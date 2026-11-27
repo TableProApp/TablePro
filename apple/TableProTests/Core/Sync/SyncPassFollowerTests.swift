@@ -455,7 +455,7 @@ struct SyncPulledStoresTests {
                 connectionId: UUID().uuidString,
                 connectionName: "shop",
                 executedAtMs: 1_764_000_000_000,
-                durationMs: 40,
+                durationUs: 40_000,
                 rowsAffected: 7,
                 outcome: .succeeded,
                 details: HistoryRunDetails(
@@ -463,8 +463,8 @@ struct SyncPulledStoresTests {
                     schema: nil,
                     source: nil,
                     statementType: nil,
-                    firstRowMs: nil,
-                    serverMs: nil,
+                    firstRowUs: nil,
+                    serverUs: nil,
                     fingerprint: nil
                 )
             )])
