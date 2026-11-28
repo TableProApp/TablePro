@@ -18,11 +18,9 @@ jobs:
   ios:
     name: iOS and Package Tests
     runs-on: xcode-27
-    # The core's release build takes part of it when its cache is cold, and a runtime download part of the
-    # simulator step's 20 minutes.
+    # The core's release build takes part of it when its cache is cold, and a busy simctl part of the simulator
+    # step's 20 minutes.
     timeout-minutes: 85
-    env:
-      SIMULATOR: iPhone 18 Pro
     defaults:
       run:
         working-directory: apple
@@ -78,14 +76,14 @@ jobs:
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=NO \
             | xcbeautify --renderer github-actions
 
-      # The image can unmount a simulator runtime mid-job (actions/runner-images#14946). xcodebuild then finds
-      # the device and fails to install on it, so the runtime is checked here, right before the tests. The
-      # script stops at 15 minutes; the limit is for a hung simctl.
+      # An iPhone on the runtime of the selected Xcode's Simulator SDK, never a model named here: the image
+      # can drop a model from that runtime, and it unmounts a runtime it registers twice mid-job
+      # (actions/runner-images#14946). The script stops at 15 minutes; the limit is for a hung simctl.
       - name: Boot a simulator the tests can install on
         id: simulator
         timeout-minutes: 20
         run: |
-          udid="$(python3 scripts/ci/boot-ios-simulator.py "$SIMULATOR")"
+          udid="$(python3 scripts/ci/boot-ios-simulator.py)"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       # One simulator, not clones: on a 3-core runner a second booted simulator killed runs with

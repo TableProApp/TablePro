@@ -19,104 +19,109 @@ SPEC = importlib.util.spec_from_file_location("boot_ios_simulator", Path(__file_
 boot = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(boot)
 
-NAME = "iPhone 18 Pro"
-IOS = "com.apple.CoreSimulator.SimRuntime.iOS-"
 FAIL, HANG = "fail", "hang"
+IPHONE_18_PRO = {"name": "iPhone 18 Pro", "productFamily": "iPhone",
+                 "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"}
+IPHONE_DUO = {"name": "iPhone Duo", "productFamily": "iPhone",
+              "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"}
+IPAD = {"name": "iPad (A16)", "productFamily": "iPad", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPad-A16"}
+WATCH = {"name": "Apple Watch Ultra 4 (49mm)", "productFamily": "Apple Watch",
+         "identifier": "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Ultra-4-49mm"}
 
 
 class FakeSimulators:
     def __init__(self, root):
         self.root = root
+        self.sdk = "27.1"
+        self.sdk_fault = None
         self.runtimes = []
         self.devices = {}
+        self.created = 0
+        self.create_fault = None
         self.booted = set()
         self.on_boot = {}
-        self.on_tick = {}
-        self.ticks = 0
-        self.download_status = 0
-        self.download_seconds = 0
-        self.on_download = None
         self.list_faults = {}
         self.now = 0.0
         self.calls = []
 
-    def runtime(self, version, available=True, mounted=True, platform="iOS"):
+    def runtime(self, version, device_types, available=True, mounted=True, platform="iOS", build="24A94425"):
         identifier = f"com.apple.CoreSimulator.SimRuntime.{platform}-{version.replace('.', '-')}"
-        bundle = self.root / f"{platform} {version}.simruntime"
+        bundle = self.root / f"{platform} {version} {build}.simruntime"
         if mounted:
             bundle.mkdir()
-        self.runtimes.append({
-            "identifier": identifier, "version": version, "platform": platform,
-            "isAvailable": available, "bundlePath": str(bundle),
-        })
-        return identifier, bundle
+        entry = {
+            "identifier": identifier, "version": version, "buildversion": build, "platform": platform,
+            "isAvailable": available, "bundlePath": str(bundle), "supportedDeviceTypes": device_types,
+        }
+        if not available:
+            entry["availabilityError"] = "runtime profile not found"
+        self.runtimes.append(entry)
+        return entry
 
-    def device(self, runtime, udid, name=NAME, available=True):
-        self.devices.setdefault(runtime, []).append({"udid": udid, "name": name, "isAvailable": available})
+    # One entry per boot, in order: FAIL, HANG, or a callable run once the device booted.
+    def boot_effects(self, *effects):
+        self.on_boot = list(effects)
 
-    # One entry per boot of the device, in order: FAIL, HANG, or a callable run once it booted.
-    def boot_effects(self, udid, *effects):
-        self.on_boot[udid] = list(effects)
+    # One entry per list of that kind, in order: FAIL, HANG, "garbage", or None for a good answer.
+    def list_effects(self, kind, *effects):
+        self.list_faults[kind] = list(effects)
 
     def __call__(self, arguments, **options):
         self.calls.append((arguments, options.get("stdout") is sys.stderr, options.get("timeout")))
         if options.get("timeout") is None:
             raise AssertionError(f"{arguments} has no timeout and could block the step")
+        if arguments == ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"]:
+            if self.sdk_fault == HANG:
+                self.hang(arguments, options["timeout"])
+            if self.sdk_fault == FAIL:
+                return subprocess.CompletedProcess(arguments, 1, "", "SDK \"iphonesimulator\" cannot be located")
+            return subprocess.CompletedProcess(arguments, 0, f"{self.sdk}\n", "")
         if arguments[:4] == ["xcrun", "simctl", "list", "-j"]:
-            fault = self.list_faults.get(arguments[4])
+            faults = self.list_faults.get(arguments[4], [])
+            fault = faults.pop(0) if len(faults) > 1 else (faults[0] if faults else None)
             if fault == HANG:
                 self.hang(arguments, options["timeout"])
             if fault == FAIL:
                 return subprocess.CompletedProcess(arguments, 1, "", "CoreSimulatorService connection became invalid")
             text = "Unable to locate device set" if fault == "garbage" else json.dumps(self.listing(arguments[4]))
-            return self.finish(arguments, options, 0, text if options.get("capture_output") else None)
+            return subprocess.CompletedProcess(arguments, 0, text, "")
+        if arguments[:3] == ["xcrun", "simctl", "create"]:
+            if self.create_fault == FAIL:
+                return subprocess.CompletedProcess(arguments, 1, "", "Invalid device type")
+            self.created += 1
+            udid = f"UDID-{self.created}"
+            self.devices.setdefault(arguments[5], []).append({"udid": udid, "name": arguments[3],
+                                                             "deviceTypeIdentifier": arguments[4]})
+            return subprocess.CompletedProcess(arguments, 0, f"{udid}\n", "")
         if arguments[:3] == ["xcrun", "simctl", "bootstatus"]:
-            effects = self.on_boot.get(arguments[3]) or [None]
-            effect = effects.pop(0)
+            effect = self.on_boot.pop(0) if self.on_boot else None
             if effect == HANG:
                 self.hang(arguments, options["timeout"])
             if effect == FAIL:
-                return self.finish(arguments, options, 1)
+                return subprocess.CompletedProcess(arguments, 1)
             self.booted.add(arguments[3])
             if effect is not None:
                 effect()
-            return self.finish(arguments, options, 0)
-        if arguments == ["xcrun", "simctl", "shutdown", "all"]:
-            self.booted.clear()
-        if arguments[:2] == ["xcodebuild", "-downloadPlatform"]:
-            if self.download_seconds > options["timeout"]:
-                self.hang(arguments, options["timeout"])
-            self.now += self.download_seconds
-            if self.on_download is not None:
-                self.on_download()
-            return self.finish(arguments, options, self.download_status)
-        return self.finish(arguments, options, 0)
+            return subprocess.CompletedProcess(arguments, 0)
+        if arguments[:3] == ["xcrun", "simctl", "shutdown"]:
+            self.booted.discard(arguments[3])
+        return subprocess.CompletedProcess(arguments, 0)
 
     def hang(self, arguments, timeout):
         self.now += timeout
         raise subprocess.TimeoutExpired(arguments, timeout)
-
-    @staticmethod
-    def finish(arguments, options, status, stdout=""):
-        if status and options.get("check"):
-            raise subprocess.CalledProcessError(status, arguments)
-        return subprocess.CompletedProcess(arguments, status, stdout, "")
 
     def monotonic(self):
         return self.now
 
     def sleep(self, seconds):
         self.now += seconds
-        self.ticks += 1
-        effect = self.on_tick.pop(self.ticks, None)
-        if effect is not None:
-            effect()
 
     def listing(self, kind):
         if kind == "runtimes":
             return {"runtimes": self.runtimes}
         return {"devices": {
-            runtime: [{**device, "state": "Booted" if device["udid"] in self.booted else "Shutdown"}
+            runtime: [{**device, "isAvailable": True, "state": "Booted" if device["udid"] in self.booted else "Shutdown"}
                       for device in entries]
             for runtime, entries in self.devices.items()
         }}
@@ -124,8 +129,8 @@ class FakeSimulators:
     def commands(self):
         return [arguments for arguments, _, _ in self.calls]
 
-    def downloads(self):
-        return [arguments for arguments in self.commands() if arguments[:2] == ["xcodebuild", "-downloadPlatform"]]
+    def creates(self):
+        return [arguments[3:] for arguments in self.commands() if arguments[:3] == ["xcrun", "simctl", "create"]]
 
     def boots(self):
         return [arguments[3] for arguments in self.commands() if arguments[:3] == ["xcrun", "simctl", "bootstatus"]]
@@ -137,212 +142,176 @@ class BootIOSSimulatorTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.sims = FakeSimulators(self.root)
 
-    def run_script(self):
+    def run_script(self, arguments=()):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(boot.subprocess, "run", self.sims), \
                 mock.patch.object(boot.time, "sleep", self.sims.sleep), \
                 mock.patch.object(boot.time, "monotonic", self.sims.monotonic), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = boot.main([NAME])
+            status = boot.main(list(arguments))
         return status, out.getvalue().strip(), err.getvalue()
 
-    def test_boots_the_device_on_the_newest_mounted_runtime(self):
-        old, _ = self.sims.runtime("27.0")
-        new, _ = self.sims.runtime("27.2")
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.device(new, "DUO", name="iPhone Duo")
-        self.assertEqual(self.run_script()[:2], (0, "NEW"))
-        self.assertEqual(self.sims.booted, {"NEW"})
-        self.assertEqual(self.sims.ticks, boot.SETTLE_SECONDS // boot.SETTLE_INTERVAL)
+    def assert_fails(self, message):
+        status, udid, err = self.run_script()
+        self.assertEqual((status, udid), (1, ""))
+        self.assertIn(f"::error::{message}", err)
+        self.assertEqual(self.sims.commands()[-1], ["xcrun", "simctl", "list", "runtimes"])
+        return err
+
+    def xcode_27_image(self):
+        self.sims.runtime("27.0", [IPHONE_18_PRO, IPAD], build="24A434")
+        sdk_runtime = self.sims.runtime("27.1", [IPHONE_DUO])
+        self.sims.runtime("27.2", [IPHONE_18_PRO, IPAD], build="24B8117")
+        self.sims.runtime("27.2", [WATCH], platform="watchOS", build="24R500")
+        return sdk_runtime
+
+    def test_boots_the_first_iphone_of_the_runtime_that_matches_the_sdk(self):
+        runtime = self.xcode_27_image()
+        status, udid, err = self.run_script()
+        self.assertEqual((status, udid), (0, "UDID-1"))
+        self.assertEqual(self.sims.creates(), [["iPhone Duo", IPHONE_DUO["identifier"], runtime["identifier"]]])
+        self.assertEqual(self.sims.booted, {"UDID-1"})
+        self.assertIn("Created iPhone Duo UDID-1 on iOS 27.1 (24A94425) for the iOS 27.1 Simulator SDK", err)
+        self.assertIn(["xcrun", "simctl", "runtime", "list"], self.sims.commands())
+
+    def test_takes_the_first_iphone_the_runtime_lists_and_no_other_family(self):
+        self.sims.runtime("27.1", [IPAD, IPHONE_18_PRO, IPHONE_DUO])
+        self.assertEqual(self.run_script()[0], 0)
+        self.assertEqual(self.sims.creates()[0][0], "iPhone 18 Pro")
+
+    def test_a_runtime_of_the_sdk_with_a_patch_version_matches_and_the_newest_wins(self):
+        self.sims.runtime("27.1", [IPHONE_18_PRO], build="24A94232")
+        self.sims.runtime("27.1.1", [IPHONE_DUO])
+        self.sims.runtime("27.10", [IPHONE_18_PRO], build="24C100")
+        self.assertEqual(self.run_script()[0], 0)
+        self.assertEqual(self.sims.creates()[0][2], "com.apple.CoreSimulator.SimRuntime.iOS-27-1-1")
+
+    def test_fails_when_no_runtime_matches_the_sdk_and_boots_no_other(self):
+        self.sims.runtime("27.0", [IPHONE_18_PRO])
+        self.sims.runtime("27.2", [IPHONE_18_PRO])
+        self.assert_fails("No usable iOS 27.1 runtime for the selected Xcode's iOS 27.1 Simulator SDK.")
+        self.assertEqual((self.sims.creates(), self.sims.boots()), ([], []))
+
+    def test_fails_naming_a_matching_runtime_that_is_unavailable_or_unmounted(self):
+        self.sims.runtime("27.1", [IPHONE_DUO], available=False)
+        self.sims.runtime("27.1.1", [IPHONE_DUO], mounted=False)
+        self.sims.runtime("27.2", [IPHONE_18_PRO])
+        err = self.assert_fails("No usable iOS 27.1 runtime")
+        self.assertIn("iOS-27-1: runtime profile not found", err)
+        self.assertIn("iOS-27-1-1: bundle not mounted at", err)
+        self.assertEqual(self.sims.boots(), [])
+
+    def test_fails_when_the_runtime_supports_no_iphone(self):
+        self.sims.runtime("27.1", [IPAD])
+        self.assert_fails("The iOS 27.1 (24A94425) runtime supports no iPhone")
+        self.assertEqual(self.sims.creates(), [])
+
+    def test_fails_when_xcode_reports_no_simulator_sdk(self):
+        self.xcode_27_image()
+        for fault in [FAIL, HANG]:
+            with self.subTest(fault=fault):
+                self.sims.sdk_fault = fault
+                self.assert_fails("The selected Xcode reports no iOS Simulator SDK version")
+                self.assertEqual(self.sims.creates(), [])
+
+    def test_fails_when_the_device_cannot_be_created(self):
+        self.xcode_27_image()
+        self.sims.create_fault = FAIL
+        self.assert_fails("xcrun simctl create could not make a iPhone Duo on iOS 27.1 (24A94425)")
+        self.assertEqual(self.sims.boots(), [])
+
+    # Every iOS job from 2026-11-27 to 11-28 failed here: a list over 30 s after the boot was taken as a lost runtime.
+    def test_waits_for_a_list_that_does_not_answer_after_the_boot(self):
+        self.xcode_27_image()
+        self.sims.list_effects("devices", HANG, HANG, FAIL, None)
+        status, udid, err = self.run_script()
+        self.assertEqual((status, udid), (0, "UDID-1"))
+        self.assertEqual(self.sims.boots(), ["UDID-1"])
+        self.assertIn("did not answer in time", err)
+        self.assertNotIn("shutdown", " ".join(" ".join(command) for command in self.sims.commands()))
+
+    def test_waits_for_a_runtime_list_that_does_not_answer_at_first(self):
+        self.xcode_27_image()
+        self.sims.list_effects("runtimes", HANG, "garbage", None)
+        status, udid, err = self.run_script()
+        self.assertEqual((status, udid), (0, "UDID-1"))
+        self.assertIn("printed no JSON", err)
+
+    def test_boots_the_same_device_again_when_it_shut_down_after_the_boot(self):
+        self.xcode_27_image()
+        self.sims.boot_effects(lambda: self.sims.booted.discard("UDID-1"))
+        status, udid, err = self.run_script()
+        self.assertEqual((status, udid), (0, "UDID-1"))
+        self.assertEqual(self.sims.boots(), ["UDID-1", "UDID-1"])
+        self.assertEqual(len(self.sims.creates()), 1)
+        self.assertIn("UDID-1 is Shutdown 60 s after its boot", err)
+
+    def test_boots_again_on_the_runtime_mounted_again_after_an_unmount(self):
+        runtime = self.xcode_27_image()
+
+        def unmount_and_remount():
+            Path(runtime["bundlePath"]).rmdir()
+            runtime["bundlePath"] = str(self.root / "remounted.simruntime")
+            Path(runtime["bundlePath"]).mkdir()
+
+        self.sims.boot_effects(unmount_and_remount)
+        status, udid, err = self.run_script()
+        self.assertEqual((status, udid), (0, "UDID-1"))
+        self.assertEqual(self.sims.boots(), ["UDID-1", "UDID-1"])
+        self.assertIn("UDID-1 booted, then its runtime was unmounted", err)
+
+    def test_fails_when_the_runtime_is_gone_after_the_boot(self):
+        runtime = self.xcode_27_image()
+        self.sims.boot_effects(lambda: Path(runtime["bundlePath"]).rmdir())
+        err = self.assert_fails("No usable iOS 27.1 runtime")
+        self.assertIn("UDID-1 booted, then its runtime was unmounted", err)
+        self.assertEqual(self.sims.boots(), ["UDID-1"])
+
+    def test_fails_after_every_boot_fails_or_hangs(self):
+        self.xcode_27_image()
+        self.sims.boot_effects(FAIL, HANG)
+        err = self.assert_fails("UDID-1 did not stay booted")
+        self.assertEqual(self.sims.boots(), ["UDID-1", "UDID-1"])
+        self.assertEqual(err.count("UDID-1 did not boot"), 2)
+
+    def test_fails_when_simctl_never_answers_after_the_boot(self):
+        self.xcode_27_image()
+        self.sims.list_effects("devices", HANG)
+        err = self.assert_fails("UDID-1 did not stay booted")
+        self.assertIn("CoreSimulatorService stopped answering after UDID-1 booted", err)
+        self.assertLessEqual(self.sims.now, boot.BUDGET + boot.SIMCTL_TIMEOUT)
+
+    def test_fails_when_simctl_cannot_list_the_runtimes(self):
+        for fault in [FAIL, HANG, "garbage"]:
+            with self.subTest(fault=fault):
+                self.sims.now = 0.0
+                self.sims.list_effects("runtimes", fault)
+                self.assert_fails("xcrun simctl list runtimes did not answer")
+                self.assertLessEqual(self.sims.now, boot.BUDGET + boot.SIMCTL_TIMEOUT)
+                self.assertEqual(self.sims.boots(), [])
+
+    def test_ends_in_the_error_within_the_budget_when_boots_hang(self):
+        self.xcode_27_image()
+        self.sims.boot_effects(HANG, HANG)
+        self.assert_fails("UDID-1 did not stay booted")
+        # The last boot's timeout keeps the settle window inside the budget.
+        self.assertLessEqual(self.sims.now, boot.BUDGET + boot.SIMCTL_TIMEOUT)
 
     def test_keeps_child_output_off_stdout(self):
-        old, _ = self.sims.runtime("27.0")
-        new, bundle = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.boot_effects("OLD", FAIL, FAIL)
-        self.sims.on_download = bundle.mkdir
-        self.sims.boot_effects("NEW", FAIL)
+        self.xcode_27_image()
+        self.sims.boot_effects(FAIL, FAIL)
         self.assertEqual(self.run_script()[0], 1)
-        for command in [["xcrun", "simctl", "shutdown", "all"], ["xcrun", "simctl", "list", "runtimes"]]:
-            self.assertIn(command, self.sims.commands())
         for arguments, to_stderr, _ in self.sims.calls:
-            if arguments[:4] != ["xcrun", "simctl", "list", "-j"]:
+            if arguments[:3] in (["xcrun", "simctl", "bootstatus"], ["xcrun", "simctl", "shutdown"]) \
+                    or arguments[2:4] == ["list", "runtimes"] or arguments[2:4] == ["runtime", "list"]:
                 with self.subTest(arguments=arguments):
                     self.assertTrue(to_stderr)
 
-    def test_skips_a_runtime_listed_as_available_whose_bundle_is_gone(self):
-        old, _ = self.sims.runtime("27.0")
-        new, _ = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.assertEqual(self.run_script()[:2], (0, "OLD"))
-
-    def test_skips_unavailable_devices_runtimes_and_other_platforms(self):
-        ios, _ = self.sims.runtime("27.0")
-        gone, _ = self.sims.runtime("27.2", available=False)
-        watch, _ = self.sims.runtime("27.2", platform="watchOS")
-        self.sims.device(ios, "BROKEN", available=False)
-        self.sims.device(ios, "GOOD")
-        self.sims.device(gone, "GONE")
-        self.sims.device(watch, "WATCH")
-        self.assertEqual(self.run_script()[:2], (0, "GOOD"))
-
-    def test_moves_on_when_the_runtime_unmounts_during_the_boot(self):
-        old, _ = self.sims.runtime("27.0")
-        new, bundle = self.sims.runtime("27.2")
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.boot_effects("NEW", bundle.rmdir)
-        status, udid, err = self.run_script()
-        self.assertEqual((status, udid), (0, "OLD"))
-        self.assertIn(["xcrun", "simctl", "shutdown", "all"], self.sims.commands())
-        self.assertIn("NEW booted, then lost its runtime", err)
-        self.assertEqual(self.sims.booted, {"OLD"})
-        self.assertEqual(self.sims.downloads(), [])
-
-    def test_moves_on_when_the_runtime_unmounts_while_it_settles(self):
-        old, _ = self.sims.runtime("27.0")
-        new, bundle = self.sims.runtime("27.2")
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.on_tick[5] = bundle.rmdir
-        self.assertEqual(self.run_script()[:2], (0, "OLD"))
-        self.assertEqual(self.sims.boots(), ["NEW", "OLD"])
-
-    def test_moves_on_when_the_device_shuts_down_on_a_mounted_runtime(self):
-        old, _ = self.sims.runtime("27.0")
-        new, _ = self.sims.runtime("27.2")
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.on_tick[1] = lambda: self.sims.booted.discard("NEW")
-        self.assertEqual(self.run_script()[:2], (0, "OLD"))
-
-    def test_moves_on_when_a_boot_fails_or_hangs(self):
-        old, _ = self.sims.runtime("27.0")
-        new, _ = self.sims.runtime("27.2")
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.device(new, "SLOW")
-        self.sims.boot_effects("NEW", FAIL)
-        self.sims.boot_effects("SLOW", HANG)
-        status, udid, err = self.run_script()
-        self.assertEqual((status, udid), (0, "OLD"))
-        self.assertEqual(self.sims.boots(), ["NEW", "SLOW", "OLD"])
-        self.assertIn("NEW did not boot", err)
-        self.assertIn("SLOW did not boot", err)
-
-    def test_downloads_a_runtime_that_is_gone_and_tries_every_mounted_device_again(self):
-        old, _ = self.sims.runtime("27.0")
-        new, bundle = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.boot_effects("OLD", FAIL, FAIL)
-        self.sims.boot_effects("NEW", FAIL)
-        self.sims.on_download = bundle.mkdir
-        self.assertEqual(self.run_script()[0], 1)
-        self.assertEqual(self.sims.downloads(), [["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", "27.2"]])
-        self.assertEqual(self.sims.boots(), ["OLD", "NEW", "OLD"])
-
-    def test_boots_the_downloaded_runtime(self):
-        old, _ = self.sims.runtime("27.0", available=False)
-        new, bundle = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.on_download = bundle.mkdir
-        self.assertEqual(self.run_script()[:2], (0, "NEW"))
-
-    def test_boots_a_device_again_without_a_download_when_its_runtime_is_still_mounted(self):
-        new, _ = self.sims.runtime("27.2")
-        self.sims.device(new, "NEW")
-        self.sims.boot_effects("NEW", lambda: self.sims.booted.discard("NEW"))
-        self.assertEqual(self.run_script()[:2], (0, "NEW"))
-        self.assertEqual(self.sims.downloads(), [])
-        self.assertEqual(self.sims.boots(), ["NEW", "NEW"])
-
-    def test_still_tries_again_when_the_download_fails(self):
-        new, bundle = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(new, "NEW")
-        self.sims.download_status = 70
-        self.sims.on_download = bundle.mkdir
-        status, udid, err = self.run_script()
-        self.assertEqual((status, udid), (0, "NEW"))
-        self.assertIn("The download exited 70", err)
-
-    def test_fails_clearly_when_the_download_does_not_bring_the_runtime_back(self):
-        new, _ = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(new, "NEW")
-        status, udid, err = self.run_script()
-        self.assertEqual((status, udid), (1, ""))
-        self.assertIn(f"::error::No {NAME} simulator has an iOS runtime it can boot on", err)
-        self.assertEqual(len(self.sims.downloads()), 1)
-        self.assertEqual(self.sims.boots(), [])
-
-    def test_fails_without_a_download_when_no_device_has_the_name(self):
-        ios, _ = self.sims.runtime("27.1")
-        self.sims.device(ios, "DUO", name="iPhone Duo")
-        status, _, err = self.run_script()
-        self.assertEqual(status, 1)
-        self.assertIn("::error::", err)
-        self.assertEqual(self.sims.downloads(), [])
-
-    def test_fails_clearly_when_simctl_cannot_list(self):
-        for fault, message in [(FAIL, "CoreSimulatorService connection became invalid"), (HANG, "timed out"),
-                               ("garbage", "printed no JSON")]:
-            with self.subTest(fault=fault):
-                self.sims.list_faults = {"devices": fault, "runtimes": fault}
-                status, udid, err = self.run_script()
-                self.assertEqual((status, udid), (1, ""))
-                self.assertIn(message, err)
-                self.assertIn("::error::", err)
-
-    def test_downloads_nothing_when_simctl_cannot_list_the_runtimes(self):
-        new, _ = self.sims.runtime("27.2")
-        self.sims.device(new, "NEW")
-        self.sims.list_faults = {"runtimes": FAIL}
-        status, _, err = self.run_script()
-        self.assertEqual(status, 1)
-        self.assertIn("::error::", err)
-        self.assertEqual(self.sims.downloads(), [])
-
-    def test_ends_in_the_error_before_the_step_limit_when_boots_hang(self):
-        old, _ = self.sims.runtime("27.0")
-        new, _ = self.sims.runtime("27.2")
-        self.sims.device(old, "OLD")
-        self.sims.device(new, "NEW")
-        self.sims.boot_effects("OLD", HANG, HANG)
-        self.sims.boot_effects("NEW", HANG, HANG)
-        status, _, err = self.run_script()
-        self.assertEqual(status, 1)
-        self.assertEqual(self.sims.boots(), ["NEW", "OLD", "NEW"])
-        self.assertIn("Out of time to boot another", err)
-        self.assertIn("::error::", err)
-        self.assertIn(["xcrun", "simctl", "list", "runtimes"], self.sims.commands())
-        # The last boot's timeout keeps the settle window inside the budget.
-        self.assertLessEqual(self.sims.now, boot.BUDGET - boot.SETTLE_SECONDS)
-
-    def test_a_download_that_runs_out_of_time_ends_in_the_error(self):
-        new, _ = self.sims.runtime("27.2", mounted=False)
-        self.sims.device(new, "NEW")
-        self.sims.download_seconds = 3600
-        status, _, err = self.run_script()
-        self.assertEqual(status, 1)
-        self.assertIn("The download ran out of time", err)
-        self.assertIn("::error::", err)
-        self.assertLessEqual(self.sims.now, boot.BUDGET)
-
-    def test_wanted_runtime_is_the_newest_a_device_was_on(self):
-        devices = {"devices": {
-            f"{IOS}27-0": [{"name": NAME}],
-            f"{IOS}27-10": [{"name": NAME}],
-            f"{IOS}27-2": [{"name": NAME}],
-            f"{IOS}28-0": [{"name": "iPhone Duo"}],
-            "com.apple.CoreSimulator.SimRuntime.watchOS-29-0": [{"name": NAME}],
-        }}
-        self.assertEqual(boot.wanted_runtime(NAME, devices), f"{IOS}27-10")
-        self.assertEqual(boot.runtime_version(f"{IOS}27-10"), "27.10")
-        self.assertIsNone(boot.wanted_runtime("iPad", devices))
+    def test_takes_no_arguments(self):
+        status, _, err = self.run_script(["iPhone 18 Pro"])
+        self.assertEqual(status, 2)
+        self.assertIn("Usage:", err)
+        self.assertEqual(self.sims.calls, [])
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Boot the newest simulator with the given name whose iOS runtime stays mounted, and print its UDID.
+"""Create an iPhone simulator on the iOS runtime of the selected Xcode's iOS Simulator SDK, boot it, and print its UDID.
 
-The xcode-27 image can unmount a runtime while a job runs (actions/runner-images#14946): xcodebuild still lists
-the device, then fails to install with "runtime path not found". A device that does not stay booted is shut down
-and the next one tried. When none is left, the runtime it was on is downloaded if it is gone, and every device on
-a mounted runtime is tried once more.
+The runtime is the one whose version is the SDK's, and the device type is the first iPhone that runtime supports.
+A model name picked by hand can exist only on a runtime the selected Xcode was not built for: on xcode-27, Xcode
+27.1's iOS 27.1 runtime has the iPhone Duo only, and the iPhone 18 Pro is on iOS 27.0 and on the iOS 27.2 runtime
+that the image registers twice and unmounts mid-job (actions/runner-images#14946).
 
 Usage:
-    python3 scripts/ci/boot-ios-simulator.py <device name>
+    python3 scripts/ci/boot-ios-simulator.py
 """
 
 from __future__ import annotations
@@ -19,147 +19,157 @@ import sys
 import time
 
 IOS_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-"
-# Under the workflow step's 20-minute limit, so the error and the runtime list still print when boots hang.
+# Under the workflow step's 20-minute limit, with room for the runtime list printed on failure.
 BUDGET = 15 * 60
 BOOT_TIMEOUT = 300
-SIMCTL_TIMEOUT = 30
+# Right after a first boot on the 3-core runner, CoreSimulatorService takes over 30 s to answer a list.
+SIMCTL_TIMEOUT = 120
+RETRY_SECONDS = 5
 # simdiskimaged unmounts a duplicate runtime 20 to 60 s after a mount or a boot (actions/runner-images#14946).
 SETTLE_SECONDS = 60
-SETTLE_INTERVAL = 5
+BOOT_ATTEMPTS = 2
 
 
 def log(text):
     print(text, file=sys.stderr, flush=True)
 
 
-def simctl_list(kind):
+def time_left(deadline, limit):
+    return max(min(limit, deadline - time.monotonic()), 1)
+
+
+def capture(arguments, deadline):
     try:
-        result = subprocess.run(["xcrun", "simctl", "list", "-j", kind], capture_output=True, text=True,
-                                timeout=SIMCTL_TIMEOUT)
+        result = subprocess.run(arguments, capture_output=True, text=True,
+                                timeout=time_left(deadline, SIMCTL_TIMEOUT))
     except subprocess.TimeoutExpired:
-        log(f"xcrun simctl list {kind} timed out")
-        return {}
+        log(f"{' '.join(arguments)} did not answer in time")
+        return None
     if result.returncode != 0:
-        log(f"xcrun simctl list {kind} failed: {result.stderr.strip()}")
-        return {}
-    try:
-        return json.loads(result.stdout)
-    except ValueError:
-        log(f"xcrun simctl list {kind} printed no JSON: {result.stdout[:200]}")
-        return {}
+        log(f"{' '.join(arguments)} exited {result.returncode}: {result.stderr.strip()}")
+        return None
+    return result.stdout
 
 
-def simctl(*arguments):
+def show(arguments, deadline, limit=SIMCTL_TIMEOUT):
     try:
-        subprocess.run(["xcrun", "simctl", *arguments], stdout=sys.stderr, stderr=sys.stderr, timeout=SIMCTL_TIMEOUT)
+        return subprocess.run(arguments, stdout=sys.stderr, stderr=sys.stderr,
+                              timeout=time_left(deadline, limit)).returncode
     except subprocess.TimeoutExpired:
-        log(f"xcrun simctl {' '.join(arguments)} timed out")
+        log(f"{' '.join(arguments)} did not answer in time")
+        return None
+
+
+# A list that does not answer is CoreSimulatorService being busy, not an answer, so it is asked again.
+def simctl_list(kind, deadline):
+    while time.monotonic() < deadline:
+        text = capture(["xcrun", "simctl", "list", "-j", kind], deadline)
+        if text is not None:
+            try:
+                return json.loads(text)
+            except ValueError:
+                log(f"xcrun simctl list {kind} printed no JSON: {text[:200]}")
+        time.sleep(RETRY_SECONDS)
+    return None
 
 
 def version(text):
     return tuple(int(part) for part in text.split(".") if part.isdigit())
 
 
-def mounted_runtimes(runtimes):
-    return {
-        runtime["identifier"]: runtime for runtime in runtimes.get("runtimes", [])
-        if runtime.get("identifier", "").startswith(IOS_RUNTIME) and runtime.get("isAvailable")
-        and os.path.isdir(runtime.get("bundlePath", ""))
-    }
+def mounted(runtime):
+    return runtime.get("isAvailable") and os.path.isdir(runtime.get("bundlePath", ""))
 
 
-def usable_devices(name, devices, runtimes):
-    mounted = mounted_runtimes(runtimes)
-    found = [
-        (version(mounted[runtime].get("version", "")), device)
-        for runtime, entries in devices.get("devices", {}).items() if runtime in mounted
-        for device in entries if device.get("name") == name and device.get("isAvailable")
+def sdk_runtimes(sdk, runtimes):
+    return [
+        runtime for runtime in runtimes.get("runtimes", [])
+        if runtime.get("identifier", "").startswith(IOS_RUNTIME) and version(runtime.get("version", ""))[:2] == sdk[:2]
     ]
-    return [device for _, device in sorted(found, key=lambda pair: pair[0], reverse=True)]
 
 
-# The newest iOS runtime any device with the name was created on, mounted or not.
-def wanted_runtime(name, devices):
-    runtimes = [
-        runtime for runtime, entries in devices.get("devices", {}).items()
-        if runtime.startswith(IOS_RUNTIME) and any(device.get("name") == name for device in entries)
-    ]
-    return max(runtimes, key=lambda runtime: version(runtime_version(runtime)), default=None)
+def describe(runtime):
+    if not runtime.get("isAvailable"):
+        return runtime.get("availabilityError") or "unavailable"
+    return f"bundle not mounted at {runtime.get('bundlePath')}"
 
 
-def runtime_version(runtime):
-    return runtime[len(IOS_RUNTIME):].replace("-", ".")
+def device_state(udid, deadline):
+    devices = simctl_list("devices", deadline)
+    if devices is None:
+        return None
+    return next((device.get("state", "") for entries in devices.get("devices", {}).values()
+                 for device in entries if device.get("udid") == udid), "gone")
 
 
-def still_booted(udid, name):
-    device = [device for device in usable_devices(name, simctl_list("devices"), simctl_list("runtimes"))
-              if device.get("udid") == udid]
-    return bool(device) and device[0].get("state") == "Booted"
-
-
-def boots(udid, name, deadline):
-    try:
-        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True,
-                       timeout=min(BOOT_TIMEOUT, deadline - time.monotonic() - SETTLE_SECONDS), stdout=sys.stderr)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        log(f"{udid} did not boot: {error}")
+def boots(udid, runtime, deadline):
+    if show(["xcrun", "simctl", "bootstatus", udid, "-b"], deadline - SETTLE_SECONDS, BOOT_TIMEOUT) != 0:
+        log(f"{udid} did not boot")
         return False
-    settled = time.monotonic() + SETTLE_SECONDS
-    while time.monotonic() < settled:
-        time.sleep(SETTLE_INTERVAL)
-        if not still_booted(udid, name):
-            log(f"{udid} booted, then lost its runtime")
-            return False
+    time.sleep(SETTLE_SECONDS)
+    state = device_state(udid, deadline)
+    if state is None:
+        log(f"CoreSimulatorService stopped answering after {udid} booted")
+        return False
+    if state != "Booted":
+        log(f"{udid} is {state} {SETTLE_SECONDS} s after its boot")
+        return False
+    if not os.path.isdir(runtime["bundlePath"]):
+        log(f"{udid} booted, then its runtime was unmounted from {runtime['bundlePath']}")
+        return False
     return True
 
 
-def boot_first(name, deadline):
-    for device in usable_devices(name, simctl_list("devices"), simctl_list("runtimes")):
-        if deadline - time.monotonic() <= SETTLE_SECONDS:
-            log(f"Out of time to boot another {name}")
-            return None
-        udid = device["udid"]
-        log(f"Booting {name} {udid}")
-        if boots(udid, name, deadline):
-            return udid
-        # All of them: on the 3-core runner a second booted simulator kills runs.
-        simctl("shutdown", "all")
-    return None
-
-
-def download(runtime, deadline):
-    log(f"Downloading the iOS {runtime_version(runtime)} runtime")
-    try:
-        result = subprocess.run(["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", runtime_version(runtime)],
-                                stdout=sys.stderr, timeout=max(deadline - time.monotonic(), 1))
-    except subprocess.TimeoutExpired:
-        log("The download ran out of time")
-        return
-    if result.returncode != 0:
-        log(f"The download exited {result.returncode}")
+def fail(message):
+    log(f"::error::{message}. xcrun simctl list runtimes:")
+    show(["xcrun", "simctl", "list", "runtimes"], time.monotonic() + SIMCTL_TIMEOUT)
+    return 1
 
 
 def main(arguments):
-    if len(arguments) != 1:
+    if arguments:
         log(__doc__.strip())
         return 2
-    name = arguments[0]
     deadline = time.monotonic() + BUDGET
-    udid = boot_first(name, deadline)
-    wanted = wanted_runtime(name, simctl_list("devices")) if udid is None else None
-    if wanted is not None:
-        runtimes = simctl_list("runtimes")
-        if runtimes and wanted not in mounted_runtimes(runtimes):
-            log(f"No {name} simulator stayed booted and the iOS {runtime_version(wanted)} runtime is gone")
-            download(wanted, deadline)
-        # A runtime whose duplicate simdiskimaged already dropped can stay up on a second boot.
-        udid = boot_first(name, deadline)
-    if udid is None:
-        log(f"::error::No {name} simulator has an iOS runtime it can boot on. xcrun simctl list runtimes:")
-        simctl("list", "runtimes")
-        return 1
-    print(udid)
-    return 0
+    # Shows a runtime registered twice, which simdiskimaged later unmounts.
+    show(["xcrun", "simctl", "runtime", "list"], deadline)
+    sdk_text = (capture(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], deadline) or "").strip()
+    sdk = version(sdk_text)
+    if len(sdk) < 2:
+        return fail(f"The selected Xcode reports no iOS Simulator SDK version ('{sdk_text}')")
+
+    udid = None
+    for _ in range(BOOT_ATTEMPTS):
+        if udid is not None and deadline - time.monotonic() <= SETTLE_SECONDS:
+            log(f"Out of time to boot {udid} again")
+            break
+        runtimes = simctl_list("runtimes", deadline)
+        if runtimes is None:
+            return fail("xcrun simctl list runtimes did not answer")
+        candidates = sdk_runtimes(sdk, runtimes)
+        runtime = max((runtime for runtime in candidates if mounted(runtime)),
+                      key=lambda runtime: version(runtime["version"]), default=None)
+        if runtime is None:
+            found = "; ".join(f"{runtime['identifier']}: {describe(runtime)}" for runtime in candidates)
+            return fail(f"No usable iOS {sdk_text} runtime for the selected Xcode's iOS {sdk_text} Simulator SDK"
+                        + (f" ({found})" if found else ""))
+        name = f"iOS {runtime['version']} ({runtime.get('buildversion', 'unknown build')})"
+        if udid is None:
+            device_type = next((device_type for device_type in runtime.get("supportedDeviceTypes", [])
+                                if device_type.get("productFamily") == "iPhone"), None)
+            if device_type is None:
+                return fail(f"The {name} runtime supports no iPhone")
+            udid = (capture(["xcrun", "simctl", "create", device_type["name"], device_type["identifier"],
+                             runtime["identifier"]], deadline) or "").strip()
+            if not udid:
+                return fail(f"xcrun simctl create could not make a {device_type['name']} on {name}")
+            log(f"Created {device_type['name']} {udid} on {name} for the iOS {sdk_text} Simulator SDK")
+        log(f"Booting {udid} on {name}")
+        if boots(udid, runtime, deadline):
+            print(udid)
+            return 0
+        show(["xcrun", "simctl", "shutdown", udid], deadline)
+    return fail(f"{udid} did not stay booted")
 
 
 if __name__ == "__main__":
