@@ -1280,6 +1280,73 @@ async fn a_choice_on_a_restored_wait_keeps_the_engine_s_own_file() {
     assert_eq!(restored.service.service_account(), kept);
 }
 
+// E2E F36: the server removed this Mac's row, the Mac signed itself out, and its next sign-in to the same account got a
+// new row. The state file still named the removed row, so every call answered `sync.state.wrong_identity`. The start
+// now takes the file over: the Mac syncs again and asks for approval as a new device, and the removed row's keys are
+// gone.
+#[tokio::test]
+async fn a_sign_in_on_a_new_row_after_a_removal_starts_as_a_new_device() {
+    use tablepro_sync::api::device_store::DeviceItem;
+
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    server.add_team(TeamId(Uuid::new_v4()), &[(account, Role::Owner)]);
+    let dir = tempfile::tempdir().unwrap();
+    let device_store = Arc::new(FakeDeviceStore::new());
+    let files: Arc<dyn StateFiles> = Arc::new(SqliteStateFiles::at(dir.path().join("sync"), device_store.clone()));
+    let removed = link(&server, account);
+    let removed_keys = DeviceItem::DeviceKeys {
+        origin: removed.origin.clone(),
+        account,
+        device_row: removed.device_row.clone(),
+    };
+    let first = open(
+        &tasks,
+        on_one_mac(&files, &device_store, removed.clone(), SyncProviderTag::Off),
+    )
+    .await;
+    first_upload(&first.service).await;
+    let kept = first.service.service_account();
+    drop(first);
+    server.remove_row(&removed.device_row);
+    let held_before = device_store.holds(&removed_keys);
+
+    let again = open(&tasks, |parts| OpenParts {
+        config: SyncConfig {
+            service_account: kept.clone(),
+            ..config(SyncProviderTag::TableproSync)
+        },
+        files: Some(Arc::clone(&files)),
+        device_store: Some(device_store.clone() as Arc<dyn tablepro_sync::api::HostDeviceStore>),
+        link: Ok(second_link(&server, account)),
+        ..parts
+    })
+    .await;
+    let passed = again.service.sync_now(PassReasonTag::Person).await;
+    let mut keys = again.service.key_state().await;
+    for _ in 0..100 {
+        if matches!(keys, Ok(KeyStateInfo::NeedsApproval { .. })) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        keys = again.service.key_state().await;
+    }
+    let approvals = again.service.approvals().await;
+
+    assert!(held_before);
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+    assert!(
+        approvals.is_ok(),
+        "{:?}",
+        approvals.map_err(|error| code(&error).to_owned())
+    );
+    let keys = keys.map_err(|error| code(&error).to_owned()).unwrap();
+    assert!(matches!(keys, KeyStateInfo::NeedsApproval { .. }), "{keys:?}");
+    assert!(!device_store.holds(&removed_keys));
+    assert_ne!(again.service.service_account(), kept);
+}
+
 // A sign-in to another account than the one whose file this device used last pushes nothing personal until the person
 // picks Move my data or Start empty; a new sign-in of the same account is no switch (core ADR 0054, Another account or
 // server).

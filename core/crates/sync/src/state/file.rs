@@ -8,6 +8,7 @@ use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqliteLockingMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
 use sqlx::{AssertSqlSafe, ConnectOptions, Sqlite, Transaction};
+use tablepro_keys::encoding::Origin;
 use tablepro_storage::StoragePaths;
 use uuid::Uuid;
 
@@ -16,7 +17,7 @@ use super::integrity::{self, Bound, Seal, Written};
 use super::name::state_path;
 use crate::api::device_store::HostDeviceStore;
 use crate::api::error::StateError;
-use crate::api::ids::FileId;
+use crate::api::ids::{DeviceRowId, FileId};
 use crate::api::state::{
     BindingRow, Committed, KeysSettled, Opened, Provider, Row, RowKey, RowRange, StateFiles, StateIdentity, StateStore,
     StateTxn, Table,
@@ -295,6 +296,16 @@ async fn bind(tx: &mut Transaction<'static, Sqlite>, identity: &StateIdentity) -
     }
 }
 
+async fn open_sealed(
+    pool: &SqlitePool,
+    identity: &StateIdentity,
+    device_store: &Arc<dyn HostDeviceStore>,
+) -> Result<(Arc<Seal>, Opened), StateError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
+    let bound = bind(&mut tx, identity).await?;
+    integrity::open(tx, identity, bound, Arc::clone(device_store)).await
+}
+
 #[async_trait]
 impl StateFiles for SqliteStateFiles {
     async fn open(&self, identity: StateIdentity) -> Result<Arc<dyn StateStore>, StateError> {
@@ -302,9 +313,15 @@ impl StateFiles for SqliteStateFiles {
         let lock = take_lock(&path)?;
         self.close(&path).await;
         let pool = connect(&path).await?;
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
-        let bound = bind(&mut tx, &identity).await?;
-        let (seal, opened) = integrity::open(tx, &identity, bound, Arc::clone(&self.device_store)).await?;
+        let (seal, opened) = match open_sealed(&pool, &identity, &self.device_store).await {
+            Ok(sealed) => sealed,
+            // Closed while the lock is held, so the next open never waits on this connection's exclusive lock, as one
+            // after a file of another row does (0081).
+            Err(error) => {
+                pool.close().await;
+                return Err(error);
+            }
+        };
         self.pools().insert(path, pool.clone());
         Ok(Arc::new(SqliteState {
             identity,
@@ -332,6 +349,47 @@ impl StateFiles for SqliteStateFiles {
         integrity::forget(self.device_store.as_ref(), &identity).await?;
         drop(lock);
         Ok(())
+    }
+
+    async fn other_row(&self, identity: &StateIdentity) -> Result<Option<StateIdentity>, StateError> {
+        let StateIdentity::Service {
+            origin,
+            sign_in,
+            account,
+            device_row,
+        } = identity
+        else {
+            return Ok(None);
+        };
+        let path = self.path(identity);
+        // An open would make the file; this only reads one that is there.
+        if !std::fs::exists(&path).map_err(io)? {
+            return Ok(None);
+        }
+        let _lock = take_lock(&path)?;
+        self.close(&path).await;
+        let pool = connect(&path).await?;
+        let held = match pool.begin().await {
+            Ok(mut tx) => read(&mut tx, &RowKey::Binding).await,
+            Err(error) => Err(sql(error)),
+        };
+        pool.close().await;
+        let Some(Row::Binding(binding)) = held? else {
+            return Ok(None);
+        };
+        let (provider, held_origin, held_account, _) = expected_binding(identity);
+        let same_account = binding.provider == provider
+            && binding.origin.as_ref().map(Origin::as_str) == held_origin.as_deref()
+            && binding.account == held_account;
+        if !same_account || binding.device == device_row.0 {
+            return Ok(None);
+        }
+        Ok(Some(StateIdentity::Service {
+            origin: origin.clone(),
+            sign_in: sign_in.clone(),
+            account: *account,
+            device_row: DeviceRowId(binding.device),
+        }))
     }
 }
 
@@ -396,6 +454,24 @@ impl StateStore for SqliteState {
         .execute(&self.pool)
         .await
         .map_err(sql)?;
+        Ok(())
+    }
+
+    // Key state never crosses rows: keys belong to (origin, account, device row) (0056, Keys).
+    async fn move_to_row(&self, device_row: DeviceRowId) -> Result<(), StateError> {
+        if self.seal.provider() != Provider::Service {
+            return Err(StateError::WrongIdentity);
+        }
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
+        if integrity::holds_key_rows(&mut tx).await? {
+            return Err(StateError::WrongIdentity);
+        }
+        let Some(Row::Binding(mut binding)) = read(&mut tx, &RowKey::Binding).await? else {
+            return Err(StateError::Integrity);
+        };
+        binding.device = device_row.0;
+        write(&mut tx, &Row::Binding(binding)).await?;
+        integrity::commit(&self.seal, tx, Written::default()).await?;
         Ok(())
     }
 }

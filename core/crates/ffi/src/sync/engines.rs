@@ -287,7 +287,7 @@ impl ServiceEngine {
     // Called on the runtime: it opens the sign-in's state file, and the scheduler's task needs the runtime. A sign-in
     // to another account or server than `last` named counts what that file held unsent, for the Move my data or Start
     // empty prompt, and lets the file go, as iCloud does with the last account's file (0054, Another account or
-    // server).
+    // server). A new row of the same account takes over the file its last row left (0081).
     pub(crate) async fn start(
         hosts: &Hosts,
         link: ServiceLink,
@@ -302,7 +302,13 @@ impl ServiceEngine {
             account: link.account,
             device_row: link.device_row.clone(),
         };
-        let state = hosts.files.open(identity).await?;
+        let state = tablepro_sync::keys::open_service_state(
+            hosts.files.as_ref(),
+            identity,
+            &hosts.device_store,
+            &link.transport,
+        )
+        .await?;
         let previous = last.filter(|previous| another_sign_in(previous, &link.origin, link.account));
         let follows = match &previous {
             Some(previous) => {

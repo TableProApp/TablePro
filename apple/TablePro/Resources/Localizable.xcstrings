@@ -207870,6 +207870,12 @@
     "TablePro couldn't reach the team library." : {
 
     },
+    "TablePro couldn't read this Mac's sync data for the account, so no Team Library change can be uploaded. Signing out discards any there are." : {
+
+    },
+    "TablePro couldn't read this Mac's sync data for the account." : {
+
+    },
     "TablePro couldn't save a token for this client to the Keychain, so the client wasn't paired. Try pairing again." : {
 
     },
@@ -229688,6 +229694,9 @@
 
     },
     "This Mac's keys can't be checked" : {
+
+    },
+    "this Mac's sync data couldn't be read" : {
 
     },
     "This machine is not activated for this license." : {

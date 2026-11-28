@@ -14,6 +14,7 @@ pub mod personal;
 mod personal_envelopes;
 pub mod pins;
 mod pins_alerts;
+mod replaced_row;
 mod reset;
 mod restore;
 mod rotation;
@@ -50,6 +51,7 @@ pub use account::{AccountObjectsPlan, HeldDeviceKeys, KeptDevice, OwnAccount, Re
 // The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 pub use personal::{CurrentPersonal, ScopeKeyPlan};
 pub use pins::{IkStanding, PinChange};
+pub use replaced_row::open_service_state;
 #[cfg(test)]
 pub(crate) use restore::tests::{fakes as test_fakes, world as test_world};
 
