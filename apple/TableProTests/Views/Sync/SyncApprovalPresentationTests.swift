@@ -537,6 +537,23 @@ struct SyncApprovalPresentationTests {
         #expect(SyncApprovalPresentation.spoken(new) == String(format: String(localized: "%1$@: %2$@"), "Host", "b"))
     }
 
+    @Test("The intro names who made the changes listed: other devices, teammates, or both")
+    func introNamesWhoChanged() {
+        let devices = SyncApprovalPresentation.intro(personal: true, team: false)
+        let teammates = SyncApprovalPresentation.intro(personal: false, team: true)
+        let both = SyncApprovalPresentation.intro(personal: true, team: true)
+
+        #expect(devices.hasPrefix(String(localized: "Your other devices changed these.")))
+        #expect(teammates.hasPrefix(String(localized: "Your teammates changed these.")))
+        #expect(both.hasPrefix(String(localized: "Your other devices or your teammates changed these.")))
+        #expect(Set([devices, teammates, both]).count == 3)
+        for intro in [devices, teammates, both] {
+            #expect(intro.hasSuffix("so nothing here applies on this Mac until you approve it."))
+        }
+        // Before the list reads, either may have.
+        #expect(SyncApprovalPresentation.intro(personal: false, team: false) == both)
+    }
+
     @Test("The count reads as one change or many")
     func waitingLine() {
         #expect(SyncApprovalPresentation.waitingLine(1) == String(localized: "1 change needs your approval"))

@@ -572,6 +572,37 @@ internal enum SyncApprovalPresentation {
         TeamLibraryConflictText.visible(text, keepingLineBreaks: false)
     }
 
+    // MARK: - Intro
+
+    // Who made the changes listed: this person's other devices for their library, teammates for Team Library. Before
+    // the list reads, either may have.
+    nonisolated static func intro(personal: Bool, team: Bool) -> String {
+        switch (personal, team) {
+        case (true, false):
+            String(
+                localized: """
+                    Your other devices changed these. They can change where a connection signs in, what it runs when it \
+                    connects, or what AI features send, so nothing here applies on this Mac until you approve it.
+                    """
+            )
+        case (false, true):
+            String(
+                localized: """
+                    Your teammates changed these. They can change where a connection signs in, what it runs when it \
+                    connects, or what AI features send, so nothing here applies on this Mac until you approve it.
+                    """
+            )
+        case (true, true), (false, false):
+            String(
+                localized: """
+                    Your other devices or your teammates changed these. They can change where a connection signs in, \
+                    what it runs when it connects, or what AI features send, so nothing here applies on this Mac until \
+                    you approve it.
+                    """
+            )
+        }
+    }
+
     // MARK: - Counts
 
     // The status line, the Welcome window and the sheet say it the same way. Two keys rather than inflection markup,

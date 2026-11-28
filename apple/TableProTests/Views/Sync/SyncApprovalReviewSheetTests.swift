@@ -52,6 +52,32 @@ struct SyncApprovalReviewSheetTests {
         try await waitUntil { model.records.count == 1 }
     }
 
+    @Test("The sheet's intro follows the sections it lists")
+    func introFollowsTheSections() async throws {
+        let team = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-1", kind: "library_connection", scope: SyncApprovalFixture.team),
+            name: "Shared Warehouse",
+            isNew: false,
+            fields: [("/host", "\"a.example.com\"", "\"b.example.com\"")]
+        )
+        let cases: [([RecordApprovalInfo], String)] = [
+            ([SyncApprovalFixture.changedConnection()], SyncApprovalPresentation.intro(personal: true, team: false)),
+            ([team], SyncApprovalPresentation.intro(personal: false, team: true)),
+            ([SyncApprovalFixture.changedConnection(), team], SyncApprovalPresentation.intro(personal: true, team: true))
+        ]
+        for (records, expected) in cases {
+            let model = await Self.model(FakeSyncApprovalEngine(records))
+            let window = try await HostedAccessibility.host(
+                SyncApprovalReviewSheet(model: model, lookup: .none),
+                showing: "sync-approvals-intro",
+                size: NSSize(width: 640, height: 480)
+            )
+            defer { window.orderOut(nil) }
+            let intro = try #require(HostedAccessibility.element("sync-approvals-intro", in: window))
+            #expect(HostedAccessibility.value(of: intro) == expected)
+        }
+    }
+
     @Test("What VoiceOver reads of the status is the count of changes waiting, as the row shows it")
     func statusValueIsTheCount() async throws {
         let title = SyncApprovalPresentation.waitingLine(3)
