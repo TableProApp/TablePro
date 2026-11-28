@@ -1,23 +1,30 @@
 // One device as the app wires it: its state file, device store, the key flows and the engine over one set of hooks.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
 
 use secrecy::SecretString;
+use tokio::sync::Notify;
 
-use tablepro_keys::encoding::AccountId;
+use tablepro_keys::encoding::{AccountId, TeamId, Version};
 use tablepro_storage::{StoragePaths, TeamLibraryOwner, TeamLibraryStore};
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
+use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
-use tablepro_sync::api::transport::ServiceTransport;
+use tablepro_sync::api::transport::{
+    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
+    TransportError,
+};
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
 use tablepro_sync::service::{PassReport, ServiceParts, ServiceSync};
-use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
+use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
 
 use super::harness::{origin, typed_back};
 
@@ -30,11 +37,78 @@ impl Clock for ServerClock {
     }
 }
 
+// The device's client, which can hold its next push until the test lets it go, as when another device writes between
+// this one's pull and its push.
+pub struct Wire {
+    client: FakeClient,
+    held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+}
+
+impl Wire {
+    fn new(client: FakeClient) -> Self {
+        Self {
+            client,
+            held: Mutex::new(None),
+        }
+    }
+
+    // The first notify says the push was reached; the push goes once the second is notified.
+    pub fn hold_next_push(&self) -> (Arc<Notify>, Arc<Notify>) {
+        let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        *self.held.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
+        (reached, release)
+    }
+}
+
+#[async_trait]
+impl Transport for Wire {
+    async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
+        self.client.pull(request).await
+    }
+
+    async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+        let held = self.held.lock().unwrap().take();
+        if let Some((reached, release)) = held {
+            reached.notify_one();
+            release.notified().await;
+        }
+        self.client.push(batch).await
+    }
+}
+
+#[async_trait]
+impl ServiceTransport for Wire {
+    async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        self.client.scopes(if_none_match, proof).await
+    }
+
+    async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.revoke_key_device(proof).await
+    }
+
+    async fn report_stopped(&self, team: TeamId, version: Version, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.report_stopped(team, version, proof).await
+    }
+
+    async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.withdraw_stopped(team, proof).await
+    }
+
+    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.remove_device_row(device, proof).await
+    }
+
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        self.client.rows_with_key_devices().await
+    }
+}
+
 pub struct Device {
     pub keys: Arc<KeyService>,
     pub sync: ServiceSync,
     pub state: Arc<dyn StateStore>,
     pub server: Arc<FakeServer>,
+    pub wire: Arc<Wire>,
     pub row: DeviceRowId,
     // The Team Library store, when the device runs Team Library.
     pub store: Option<TeamLibraryStore>,
@@ -89,7 +163,7 @@ impl Device {
             })
             .await
             .unwrap();
-        let transport = Arc::new(server.client(account, row.clone()));
+        let transport = Arc::new(Wire::new(server.client(account, row.clone())));
         let wake = Wake::new();
         let hooks = Arc::new(EngineHooks::new(wake.clone(), None));
         let keys = Arc::new(KeyService::new(KeyServiceParts {
@@ -108,7 +182,7 @@ impl Device {
             adapters.push(Arc::new(TeamEnvelopeAdapter::new(store)) as Arc<dyn RecordAdapter>);
         }
         let sync = ServiceSync::new(ServiceParts {
-            transport,
+            transport: Arc::clone(&transport) as Arc<dyn ServiceTransport>,
             state: Arc::clone(&state),
             adapters: Adapters::new(adapters),
             keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
@@ -129,6 +203,7 @@ impl Device {
             sync,
             state,
             server: Arc::clone(server),
+            wire: transport,
             row,
             store,
         }

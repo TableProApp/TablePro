@@ -184,6 +184,13 @@ pub enum TeamSecrets {
     Keep,
     // Every secret the connection signs in with: each kind not named here loses its envelope.
     Set(Vec<TeamSecret>),
+    // An edit of the team's copy names only what the person changed. Every other secret keeps the team's envelope, sealed
+    // again for a moved copy when this device opens it for the destination the team's copy names now, else left as it
+    // is; one the edited copy no longer uses loses it.
+    Edit {
+        set: Vec<TeamSecret>,
+        cleared: Vec<SecretKind>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

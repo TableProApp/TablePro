@@ -3,7 +3,7 @@
 // engine sends and pulls any record, and opened only when the app asks for them, for the destination the store's copy
 // names then. Nothing plaintext is written anywhere.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use secrecy::ExposeSecret;
 use serde_json::Value;
@@ -17,6 +17,7 @@ use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 use super::super::scopes::kind_off;
 use super::super::{ServiceSync, begin};
 use crate::adapters::envelopes::team_envelope_of;
+use crate::api::control::ConflictChoice;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, ScopeName};
 use crate::api::scopes::{Role, ScopeInfo};
@@ -25,11 +26,28 @@ use crate::api::team_library::{SecretsLeftOut, TeamSecret};
 use crate::api::transport::RejectedCode;
 
 // A connection a publish carries secrets for: the id the team stores it under, the fields it goes up with, and every
-// secret it signs in with.
+// secret it signs in with, or for an edit the secrets it names.
 pub(super) struct SecretTarget {
     pub(super) id: String,
     pub(super) fields: Value,
     pub(super) secrets: Vec<TeamSecret>,
+    pub(super) edit: Option<SecretEdit>,
+}
+
+// What an edit says of the secrets it does not set: the kinds it cleared, and the copy the team's library holds now,
+// whose destination a kept secret must open for before it is sealed again for the edited one.
+pub(super) struct SecretEdit {
+    pub(super) cleared: Vec<SecretKind>,
+    pub(super) held: Option<Value>,
+}
+
+// What one connection's publish writes of its envelopes, or why this device could not seal them.
+enum TargetWrites {
+    Writes {
+        puts: Vec<TeamLibraryEnvelope>,
+        removes: Vec<String>,
+    },
+    LeftOut(SecretsLeftOut),
 }
 
 // What a publish writes of the team's envelopes, and why it left its connections' secrets out, when it did.
@@ -50,10 +68,19 @@ impl EnvelopeWrites {
     }
 }
 
+// The secrets a team connection's envelopes hold, as 0056 lists them.
+pub(super) const TEAM_SECRETS: [SecretKind; 5] = [
+    SecretKind::Password,
+    SecretKind::SslKeyPassphrase,
+    SecretKind::SshPassword,
+    SecretKind::SshKeyPassphrase,
+    SecretKind::SshTotpSecret,
+];
+
 // Whether the copy uses the secret at all: the SSH ones only through a tunnel that is on, and the TOTP secret only when
 // it asks for a code. A key passphrase never: it opens a key file on the device that published, which a team copy does
 // not name. A driver's own fields have no store here.
-fn applies(kind: &SecretKind, fields: &Value) -> bool {
+pub(super) fn applies(kind: &SecretKind, fields: &Value) -> bool {
     let ssh = fields
         .get("sshConfig")
         .filter(|ssh| ssh.get("enabled") == Some(&Value::Bool(true)));
@@ -71,10 +98,18 @@ fn applies(kind: &SecretKind, fields: &Value) -> bool {
 
 // The connection a held envelope belongs to and the secret it holds, for a team connection's envelope only.
 fn parent_of(envelope: &TeamLibraryEnvelope) -> Option<(&str, SecretKind)> {
-    match parse_envelope_id(&envelope.id) {
+    connection_of(&envelope.id)
+}
+
+fn connection_of(envelope: &str) -> Option<(&str, SecretKind)> {
+    match parse_envelope_id(envelope) {
         Some((Kind::LibraryConnection, parent, kind)) => Some((parent, kind)),
         _ => None,
     }
+}
+
+fn belongs_to(envelope: &str, connection: &str) -> bool {
+    connection_of(envelope).is_some_and(|(parent, _)| library_ids_match(parent, connection))
 }
 
 // Why a seal was refused, as the publish reports it; anything that is not about the keys fails the publish.
@@ -177,53 +212,127 @@ impl ServiceSync {
         let mut puts = Vec::new();
         let mut removes = Vec::new();
         for target in targets {
-            let theirs = of(&target.id);
-            let mut kept: HashSet<String> = HashSet::new();
-            for secret in target
-                .secrets
-                .iter()
-                .filter(|secret| applies(&secret.kind, &target.fields))
+            match self
+                .target_writes(team, version, info.role, &target, &of(&target.id))
+                .await?
             {
-                let Some(envelope) = team_envelope_of(&target.id, &secret.kind) else {
-                    continue;
-                };
-                let id = envelope.to_wire();
-                if !kept.insert(id.clone()) {
-                    continue;
+                TargetWrites::Writes {
+                    puts: sealed,
+                    removes: gone,
+                } => {
+                    puts.extend(sealed);
+                    removes.extend(gone);
                 }
-                let dest = destination(Kind::LibraryConnection, &secret.kind, &target.fields);
-                let current = match theirs.iter().find(|held| held.id == id) {
-                    Some(held) => {
-                        self.still_opens(team, &envelope, &held.fields, secret, &dest, version)
-                            .await
-                    }
-                    None => false,
-                };
-                if current {
-                    continue;
-                }
-                match self
-                    .keys
-                    .seal_team_envelope(team, envelope, secret.value.clone(), dest)
-                    .await
-                {
-                    Ok(fields) => puts.push(TeamLibraryEnvelope { id, fields }),
-                    Err(error) => {
-                        writes.left_out = Some(left_out(error, info.role)?);
-                        return Ok(writes);
-                    }
+                TargetWrites::LeftOut(reason) => {
+                    writes.left_out = Some(reason);
+                    return Ok(writes);
                 }
             }
-            removes.extend(
-                theirs
-                    .into_iter()
-                    .filter(|held| !kept.contains(&held.id))
-                    .map(|held| held.id.clone()),
-            );
         }
         writes.puts = puts;
         writes.removes.extend(removes);
         Ok(writes)
+    }
+
+    // One sealed copy per secret the copy uses, each kept while it still opens as it would be written; the team's other
+    // envelopes of the connection go, but those an edit leaves as they are.
+    async fn target_writes(
+        &self,
+        team: TeamId,
+        version: Version,
+        role: Option<Role>,
+        target: &SecretTarget,
+        theirs: &[&TeamLibraryEnvelope],
+    ) -> Result<TargetWrites, SyncError> {
+        let (sealing, mut kept) = self.edited_secrets(team, target, theirs).await?;
+        let mut puts = Vec::new();
+        for secret in sealing.iter().filter(|secret| applies(&secret.kind, &target.fields)) {
+            let Some(envelope) = team_envelope_of(&target.id, &secret.kind) else {
+                continue;
+            };
+            let id = envelope.to_wire();
+            if !kept.insert(id.clone()) {
+                continue;
+            }
+            let dest = destination(Kind::LibraryConnection, &secret.kind, &target.fields);
+            let current = match theirs.iter().find(|held| held.id == id) {
+                Some(held) => {
+                    self.still_opens(team, &envelope, &held.fields, secret, &dest, version)
+                        .await
+                }
+                None => false,
+            };
+            if current {
+                continue;
+            }
+            match self
+                .keys
+                .seal_team_envelope(team, envelope, secret.value.clone(), dest)
+                .await
+            {
+                Ok(fields) => puts.push(TeamLibraryEnvelope { id, fields }),
+                Err(error) => return Ok(TargetWrites::LeftOut(left_out(error, role)?)),
+            }
+        }
+        let removes = theirs
+            .iter()
+            .filter(|held| !kept.contains(&held.id))
+            .map(|held| held.id.clone())
+            .collect();
+        Ok(TargetWrites::Writes { puts, removes })
+    }
+
+    // The secrets a publish seals, and the team's envelopes it leaves as they are. A publish that names every secret
+    // seals those. An edit seals those it set and each other the team keeps for a kind the edited copy uses, opened here
+    // for the destination the team's copy names now; one that does not open, or was sealed for another destination,
+    // stays as it is, since only the person's own clear removes a secret.
+    async fn edited_secrets(
+        &self,
+        team: TeamId,
+        target: &SecretTarget,
+        theirs: &[&TeamLibraryEnvelope],
+    ) -> Result<(Vec<TeamSecret>, HashSet<String>), SyncError> {
+        let mut sealing = target.secrets.clone();
+        let mut left = HashSet::new();
+        let Some(edit) = &target.edit else {
+            return Ok((sealing, left));
+        };
+        for held in theirs {
+            let Some((_, kind)) = parent_of(held) else {
+                continue;
+            };
+            if sealing.iter().any(|secret| secret.kind == kind)
+                || edit.cleared.contains(&kind)
+                || !applies(&kind, &target.fields)
+            {
+                continue;
+            }
+            self.check_stop()?;
+            let opened = match EnvelopeId::parse(&held.id) {
+                Ok(id) => self
+                    .keys
+                    .open_held_team_envelope(team, id, held.fields.clone())
+                    .await
+                    .map_err(|error| tracing::debug!(code = error.code(), "a kept team secret did not open"))
+                    .ok(),
+                Err(_) => None,
+            };
+            let sealed_for_copy = |dest: &Value| {
+                edit.held
+                    .as_ref()
+                    .is_some_and(|copy| *dest == destination(Kind::LibraryConnection, &kind, copy))
+            };
+            match opened {
+                Some(opened) if sealed_for_copy(&opened.dest) => sealing.push(TeamSecret {
+                    kind,
+                    value: opened.secret,
+                }),
+                _ => {
+                    left.insert(held.id.clone());
+                }
+            }
+        }
+        Ok((sealing, left))
     }
 
     // Under the publish's session lock and policy read, each write checking the sign-in just before it lands.
@@ -371,16 +480,27 @@ impl ServiceSync {
             .map(|(_, refusal)| refusal.code))
     }
 
-    // A discard puts the team's sealed copies back as the server last agreed on them.
-    pub(super) async fn revert_envelopes(&self, scope: ScopeName) -> Result<(), SyncError> {
+    // A discard puts the team's sealed copies back as the server last agreed on them, and a choice over a connection
+    // those it settles on the team's.
+    pub(super) async fn revert_envelopes(
+        &self,
+        scope: ScopeName,
+        only: Option<&HashSet<String>>,
+    ) -> Result<(), SyncError> {
+        let named = |id: &str| only.is_none_or(|only| only.contains(id));
         let live: HashMap<String, Value> = self
             .bases_in(scope, Kind::SecretEnvelope)
             .await?
             .into_iter()
-            .filter(|base| base.deleted.is_none())
+            .filter(|base| base.deleted.is_none() && named(&base.key.record_id))
             .filter_map(|base| base.fields.map(|fields| (base.key.record_id, fields)))
             .collect();
-        let held = self.team_envelopes(scope).await?;
+        let held: Vec<TeamLibraryEnvelope> = self
+            .team_envelopes(scope)
+            .await?
+            .into_iter()
+            .filter(|envelope| named(&envelope.id))
+            .collect();
         let removes: Vec<String> = held
             .iter()
             .filter(|envelope| !live.contains_key(&envelope.id))
@@ -411,7 +531,9 @@ impl ServiceSync {
             .await?
             .into_iter()
             .filter_map(|row| match row {
-                Row::Refused(row) if row.key.kind == KindName::of(Kind::SecretEnvelope) => {
+                Row::Refused(row)
+                    if row.key.kind == KindName::of(Kind::SecretEnvelope) && named(&row.key.record_id) =>
+                {
                     Some(RowKey::Refused(row.key))
                 }
                 _ => None,
@@ -426,6 +548,102 @@ impl ServiceSync {
             txn.commit().await?;
         }
         Ok(())
+    }
+
+    // A choice over a connection keeps, of each of its secrets, the envelope that opens for the copy the team holds once
+    // the choice is sent: the chosen side's first, the other side's when only it does, as when this device's own move of
+    // the connection outlives Keep Theirs, else the chosen side's. This device's goes up once the conflict is gone; the
+    // team's is put back here.
+    pub(super) async fn settle_envelopes(
+        &self,
+        scope: ScopeName,
+        connection: &str,
+        kept: Option<&Value>,
+        keep: ConflictChoice,
+    ) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(());
+        };
+        let theirs: HashMap<String, Value> = self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .into_iter()
+            .filter(|base| base.deleted.is_none() && belongs_to(&base.key.record_id, connection))
+            .filter_map(|base| base.fields.map(|fields| (base.key.record_id, fields)))
+            .collect();
+        let mine: HashMap<String, Value> = self
+            .team_envelopes(scope)
+            .await?
+            .into_iter()
+            .filter(|envelope| belongs_to(&envelope.id, connection))
+            .map(|envelope| (envelope.id, envelope.fields))
+            .collect();
+        let ids: BTreeSet<&String> = theirs.keys().chain(mine.keys()).collect();
+        let mut reverting = HashSet::new();
+        for id in ids {
+            let (held, team_held) = (mine.get(id), theirs.get(id));
+            if held == team_held {
+                continue;
+            }
+            let mine_fits = self.fits(team, id, held, kept).await;
+            let theirs_fit = self.fits(team, id, team_held, kept).await;
+            let take_theirs = match keep {
+                ConflictChoice::KeepTheirs => theirs_fit || !mine_fits,
+                ConflictChoice::KeepMine => theirs_fit && !mine_fits,
+            };
+            if take_theirs {
+                reverting.insert(id.clone());
+            }
+        }
+        if reverting.is_empty() {
+            return Ok(());
+        }
+        self.revert_envelopes(scope, Some(&reverting)).await
+    }
+
+    // Whether a sealed copy opens here for the copy a choice leaves. A deletion fits nothing.
+    async fn fits(&self, team: TeamId, id: &str, sealed: Option<&Value>, kept: Option<&Value>) -> bool {
+        let (Some(sealed), Some(kept), Some((_, kind)), Ok(envelope)) =
+            (sealed, kept, connection_of(id), EnvelopeId::parse(id))
+        else {
+            return false;
+        };
+        match self.keys.open_held_team_envelope(team, envelope, sealed.clone()).await {
+            Ok(opened) => opened.dest == destination(Kind::LibraryConnection, &kind, kept),
+            Err(error) => {
+                tracing::debug!(code = error.code(), "a team envelope under a conflict did not open");
+                false
+            }
+        }
+    }
+
+    // The envelopes of the connections with an open conflict, as this device and the server last agreed on them hold
+    // them. Each is sealed for one side's destination, so what this device wrote of them waits with the conflict: Keep
+    // Mine sends it and Keep Theirs puts the team's back, and meanwhile the team keeps a password sealed for the copy it
+    // holds.
+    pub(in crate::service) async fn contested_envelopes(
+        &self,
+        scope: ScopeName,
+        connections: &[String],
+    ) -> Result<HashSet<String>, SyncError> {
+        let contested = |id: &str| connections.iter().any(|connection| belongs_to(id, connection));
+        let mut ids: HashSet<String> = self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .into_iter()
+            .map(|base| base.key.record_id)
+            .filter(|id| contested(id))
+            .collect();
+        if self.team_library.attached.get().is_some() {
+            ids.extend(
+                self.team_envelopes(scope)
+                    .await?
+                    .into_iter()
+                    .map(|envelope| envelope.id)
+                    .filter(|id| contested(id)),
+            );
+        }
+        Ok(ids)
     }
 
     // Each secret the team keeps for the connection that opens here, sealed for the destination the store's copy of it

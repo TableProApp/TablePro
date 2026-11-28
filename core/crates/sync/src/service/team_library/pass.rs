@@ -6,11 +6,12 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 use tablepro_records::record_id::library_ids_match;
-use tablepro_storage::TeamLibraryCopy;
+use tablepro_storage::{TeamLibraryCopy, TeamLibraryKind};
 
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::{library_kind, team_of};
-use crate::api::control::ConflictChoice;
+use crate::adapters::conflict::settled;
+use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{Row, RowKey};
@@ -118,6 +119,28 @@ impl ServiceSync {
                 _ => None,
             },
         )
+    }
+
+    // A choice over a connection settles its envelopes before the conflict goes, under the same session lock, so a
+    // failure leaves the conflict open, still holding this device's envelopes back, and the choice can be made again.
+    pub(in crate::service) async fn team_choosing(
+        &self,
+        key: &RecordKey,
+        seen: [u8; 32],
+        keep: ConflictChoice,
+    ) -> Result<(), SyncError> {
+        if key.kind.known().and_then(library_kind) != Some(TeamLibraryKind::Connection) {
+            return Ok(());
+        }
+        let Some(Row::Conflict(row)) = begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await? else {
+            return Err(SyncError::Unknown { what: "conflict" });
+        };
+        if conflict_digest(row.base.as_ref(), row.mine.as_ref(), row.theirs.as_ref()) != seen {
+            return Err(SyncError::Changed { what: "conflict" });
+        }
+        let kept = settled(&row, keep);
+        self.settle_envelopes(key.scope, &key.record_id, kept.as_ref(), keep)
+            .await
     }
 
     // Keep Theirs turns this device's copy down, so a later publish leaves the team's alone until the copy here changes,
