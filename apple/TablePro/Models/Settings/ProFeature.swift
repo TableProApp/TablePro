@@ -90,7 +90,7 @@ internal enum ProFeature: String, CaseIterable {
         case .teamCatalog:
             return String(localized: "Publish connections to a shared folder your team reads from. Passwords are never included.")
         case .teamLibrary:
-            return String(localized: "Share connections and saved queries with your team through your account. Passwords are never included.")
+            return String(localized: "Share connections and saved queries with your team through your account. Passwords are end-to-end encrypted, unless your team doesn't sync them.")
         case .compareSync:
             return String(localized: "Compare structure or data between two connections and generate the sync script.")
         case .dataRewind:

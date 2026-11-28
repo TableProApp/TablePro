@@ -560,7 +560,7 @@ struct LocalCredentialConsentTests {
         #expect(socket.sharedRowLocalUses(sshUses: []) == [.file(path: "/run/postgresql")])
     }
 
-    @Test("A SQLite or DuckDB file row's question opens the file on this Mac, and signs in nowhere")
+    @Test("A SQLite or DuckDB file row's question opens the file on this Mac, signs in nowhere, and says who chose the file")
     func fileRowQuestionNamesTheFile() {
         var sqlite = DatabaseConnection(name: "Local", host: "localhost", port: 0, database: "/tmp/app.sqlite", type: .sqlite)
         sqlite.origin = .teamLibrary
@@ -582,6 +582,8 @@ struct LocalCredentialConsentTests {
             #expect(message.hasPrefix("Connection “\(connection.name)” opens the database file \(file) on this Mac."))
             #expect(!message.contains("signs in to"))
             #expect(!message.contains("localhost:0"))
+            #expect(message.contains("chose the database file it opens"))
+            #expect(!message.contains("chose the server"))
         }
     }
 
@@ -604,6 +606,7 @@ struct LocalCredentialConsentTests {
         #expect(postgres.localDatabaseFiles.isEmpty)
         #expect(!socketQuestion.opensFile && socketQuestion.signsIn)
         #expect(LocalCredentialPrompt.title(for: socketQuestion) == "Sign In with Credentials from This Mac?")
+        #expect(LocalCredentialPrompt.message(for: socketQuestion).contains("a teammate chose the server and how it signs in"))
     }
 
     @Test("The same tunnel and file on a row of this Mac's own asks nothing")

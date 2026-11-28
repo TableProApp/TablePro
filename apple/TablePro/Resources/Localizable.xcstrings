@@ -188891,6 +188891,9 @@
         }
       }
     },
+    "Share connections and saved queries with your team through your account. Passwords are end-to-end encrypted, unless your team doesn't sync them." : {
+
+    },
     "Share connections and saved queries with your team through your account. Passwords are never included." : {
       "localizations" : {
         "fr" : {
@@ -225890,10 +225893,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "This connection comes from a file in a linked folder, so its author chose the database file it opens." : {
+
+    },
     "This connection comes from a file in a linked folder, so its author chose the server and how it signs in." : {
 
     },
     "This connection comes from a file in a linked folder, so its author chose the server and the variables." : {
+
+    },
+    "This connection comes from your team library, so a teammate chose the database file it opens." : {
 
     },
     "This connection comes from your team library, so a teammate chose the server and how it signs in." : {
@@ -226357,10 +226366,16 @@
         }
       }
     },
+    "This connection was imported, so someone else may have chosen the database file it opens." : {
+
+    },
     "This connection was imported, so someone else may have chosen the server and how it signs in." : {
 
     },
     "This connection was imported, so someone else may have chosen the server and the variables." : {
+
+    },
+    "This connection was opened from a link, so its sender chose the database file it opens." : {
 
     },
     "This connection was opened from a link, so its sender chose the server and how it signs in." : {
