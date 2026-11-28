@@ -13,6 +13,10 @@ internal struct LocalCredentialQuestion: Equatable, Sendable {
     let uses: [String]
     let destination: String
     let origin: ConnectionOrigin
+    // The destination is a database file this Mac opens, which the prompt names as a file rather than a server.
+    var opensFile = false
+    // Something beyond files: a credential, an SSH key or agent, a profile.
+    var signsIn = true
 }
 
 internal enum LocalCredentialConsentError: Error, Equatable, Sendable {
@@ -135,13 +139,19 @@ internal final class LocalCredentialConsent {
     internal static func question(for connection: DatabaseConnection, uses: [SharedRowLocalUse] = []) -> LocalCredentialQuestion {
         let fields = PluginMetadataRegistry.shared.snapshot(for: connection.type)?
             .connection.additionalConnectionFields ?? []
+        let routed = SSHProfileStorage.shared.refreshingLinkedProfile(connection)
+        let credentials = ConnectionFieldCatalog.localCredentialUses(in: connection.additionalFields)
+        let file = routed.localDatabaseFiles.first
+        // The file the sentence names is not listed again below it.
+        let listed = uses.filter { $0 != file.map { .file(path: $0) } }
         return LocalCredentialQuestion(
             connectionName: connection.name,
-            uses: ConnectionFieldCatalog.localCredentialUses(in: connection.additionalFields).map { use in
-                describe(use, fields: fields)
-            } + uses.map(describe),
-            destination: SSHProfileStorage.shared.refreshingLinkedProfile(connection).destinationSummary,
-            origin: connection.origin
+            uses: credentials.map { describe($0, fields: fields) } + listed.map(describe),
+            destination: routed.destinationSummary,
+            origin: connection.origin,
+            opensFile: file != nil,
+            // A socket or an attachment is a file use too, but only a database file here makes the question about one.
+            signsIn: file == nil || !credentials.isEmpty || listed.contains { if case .file = $0 { false } else { true } }
         )
     }
 
@@ -300,35 +310,14 @@ extension DatabaseConnection {
     // holds are not here; a path from the root or the home folder always is.
     @MainActor
     private func localFileUses(tunnel: SSHConfiguration) -> [SharedRowLocalUse] {
-        func local(_ value: String?) -> String? {
-            guard let path = value?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else { return nil }
-            if path.hasPrefix("/") || path.hasPrefix("~") { return path }
-            let lowered = path.lowercased()
-            let remote = path == ":memory:"
-                || ["md:", "libsql://", "http://", "https://", "ws://", "wss://"].contains { lowered.hasPrefix($0) }
-            return remote ? nil : path
-        }
-        func inLocalMode(_ modeField: String) -> Bool {
-            (additionalFields[modeField] ?? "local") == "local"
-        }
-        var paths: [String] = []
-        if PluginManager.shared.connectionMode(for: type) == .fileBased, !tunnel.forwardsRemoteFile,
-           let path = local(database) {
-            paths.append(path)
-        }
-        if inLocalMode("duckdbMode"), let path = local(additionalFields["duckdbFilePath"]) {
-            paths.append(path)
-        }
-        if inLocalMode("libsqlMode"), let path = local(additionalFields["libsqlFilePath"]) {
-            paths.append(path)
-        }
+        var paths = localDatabaseFiles
         let attached = (try? AttachedDatabaseList.decode(additionalFields[AttachedDatabaseList.fieldId])) ?? []
-        paths += attached.compactMap { local($0.path) }
+        paths += attached.compactMap { Self.localPath($0.path) }
         // A host given as a path is the server's socket, or the folder that holds it; a tunnel never dials one here.
         if !tunnel.enabled, host.hasPrefix("/") {
             paths.append(host)
         }
-        if let socket = local(localSocketPath) {
+        if let socket = Self.localPath(localSocketPath) {
             paths.append(socket)
         }
         return paths.map { .file(path: $0) }

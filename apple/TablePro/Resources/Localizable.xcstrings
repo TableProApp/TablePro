@@ -27349,6 +27349,9 @@
     "Allow NULL" : {
 
     },
+    "Allow this only if you trust the file the connection opens." : {
+
+    },
     "Allow this only if you trust where the connection signs in." : {
 
     },
@@ -33224,6 +33227,9 @@
     "Ask the SSH server's administrator to turn on a method TablePro supports." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Ask your administrator about a feature your organization's license does not include." : {
+
     },
     "Ask your administrator about it." : {
 
@@ -55656,6 +55662,12 @@
           }
         }
       }
+    },
+    "Connection “%1$@” opens the database file %2$@ on this Mac, and uses these from this Mac:" : {
+
+    },
+    "Connection “%1$@” opens the database file %2$@ on this Mac." : {
+
     },
     "Connection “%1$@” signs in to %2$@ with credentials stored on this Mac:" : {
 
@@ -146065,6 +146077,9 @@
           }
         }
       }
+    },
+    "Open a Database File on This Mac?" : {
+
     },
     "Open a database to browse its tables." : {
       "localizations" : {

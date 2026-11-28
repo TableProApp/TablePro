@@ -75,7 +75,7 @@ internal static class TeamDialogs
         var library = workbench.TeamLibrary;
         // A dialog already closing keeps its answer when the sign-in changes, so each answer is checked against it.
         var session = workbench.SignInSession;
-        while (workbench.SignInSession == session && library.Conflicts.FirstOrDefault() is { } conflict)
+        while (workbench.SignInSession == session && library.Conflicts is [var conflict, ..])
         {
             var dialog = KeyDialogs.Dialog(owner, "TeamConflictDialog");
             dialog.Title = TeamText.ConflictTitle(conflict);

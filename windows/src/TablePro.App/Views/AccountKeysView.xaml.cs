@@ -321,7 +321,8 @@ public sealed partial class AccountKeysView : UserControl
         }
     }
 
-    private Task ApproveAsync(ApprovalRequest request) => KeyDialogs.ApprovalAsync(this, _workbench, request, null);
+    private Task<KeyDialogResult> ApproveAsync(ApprovalRequest request) =>
+        KeyDialogs.ApprovalAsync(this, _workbench, request, null);
 
     private Task RecoverAsync() => KeyDialogs.RecoverAsync(this, _workbench);
 
@@ -355,7 +356,7 @@ public sealed partial class AccountKeysView : UserControl
         await KeyDialogs.RemovalAsync(this, _workbench, device).ConfigureAwait(true);
     }
 
-    private Task ResetAsync(ResetKind kind) => KeyDialogs.ResetAsync(this, _workbench, kind);
+    private Task<KeyDialogResult> ResetAsync(ResetKind kind) => KeyDialogs.ResetAsync(this, _workbench, kind);
 
     private async Task CancelResetAsync(PendingReset reset)
     {
@@ -438,7 +439,17 @@ public sealed partial class AccountKeysView : UserControl
 
     private static SettingsCard Card(string automationId, string header, string? description, object? content)
     {
-        var card = new SettingsCard { Header = header, Description = description, Content = content };
+        var card = new SettingsCard { Header = header };
+        if (description is not null)
+        {
+            card.Description = description;
+        }
+
+        if (content is not null)
+        {
+            card.Content = content;
+        }
+
         AutomationProperties.SetAutomationId(card, automationId);
         return card;
     }

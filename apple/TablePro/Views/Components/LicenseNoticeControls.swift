@@ -116,25 +116,34 @@ internal enum LicenseGateAlert {
     static func present(for feature: ProFeature, in window: NSWindow?, access: FeatureAccess = .shared) {
         guard let notice = LicensePresentation.gate(for: feature, state: access.state) else { return }
         Telemetry.shared.featureGateShown(feature, access: access.check(feature))
-        let actions = [notice.action, notice.alternative].compactMap { $0 }
-        // A state with no way out of its own opens the pane that explains it.
-        guard !actions.isEmpty else {
-            WindowOpener.shared.openSettings(tab: .account)
-            return
-        }
-
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = notice.title
-        alert.informativeText = notice.message
-        for action in actions {
-            alert.addButton(withTitle: action.title)
-        }
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        AlertHelper.present(alert, in: window) { response in
+        let actions = Self.actions(for: notice)
+        AlertHelper.present(makeAlert(for: notice), in: window) { response in
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard actions.indices.contains(index) else { return }
             actions[index].perform(referrer: .featureGate(feature))
         }
+    }
+
+    static func actions(for notice: LicenseNotice) -> [LicenseNoticeAction] {
+        [notice.action, notice.alternative].compactMap { $0 }
+    }
+
+    // A notice with no way out, such as a feature a company's license leaves out, still says why: the Account pane
+    // never explains it, so opening it instead left the person with no reason.
+    static func makeAlert(for notice: LicenseNotice) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = notice.title
+        alert.informativeText = notice.message
+        let actions = Self.actions(for: notice)
+        guard !actions.isEmpty else {
+            alert.addButton(withTitle: String(localized: "OK"))
+            return alert
+        }
+        for action in actions {
+            alert.addButton(withTitle: action.title)
+        }
+        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
+        return alert
     }
 }
