@@ -116,6 +116,13 @@ impl KeyService {
                     .and_then(|(_, next)| next.check_typed_back(typed))
             })??;
         }
+        // Another device may have removed a row, or one signed out, while the draft was open. A replace already built
+        // goes up as it was.
+        let rows = if held.is_none() {
+            self.transport().rows_with_key_devices().await?
+        } else {
+            Vec::new()
+        };
         let mut txn = self.begin().await?;
         let own = self.rotating_account(txn.as_mut()).await?;
         let mut keep_ids: Vec<KeyDeviceId> = Vec::new();
@@ -125,6 +132,15 @@ impl KeyService {
             }
         }
         keep_ids.sort();
+        if held.is_none()
+            && keep_ids
+                .iter()
+                .any(|device| keepable.contains(device) && !rows.iter().any(|row| row.key_device == *device))
+        {
+            return Err(SyncError::NotAllowed {
+                what: "keep a device no row holds any more",
+            });
+        }
         // A retry after an answer that never came, when a pull since showed the replace applied: its certificate is
         // the one in force at its `av`, however far the account has moved since.
         if let Some(built) = &held

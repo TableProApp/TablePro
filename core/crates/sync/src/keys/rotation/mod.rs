@@ -179,9 +179,19 @@ impl KeyService {
                 what: "keep a device the review did not offer",
             });
         }
+        drop(txn);
+        // Another device may have removed a row, or one signed out, while the review was open.
+        let rows = self.transport().rows_with_key_devices().await?;
+        if keep
+            .iter()
+            .any(|device| *device != own.device.key_device && !rows.iter().any(|row| row.key_device == *device))
+        {
+            return Err(SyncError::NotAllowed {
+                what: "keep a device no row holds any more",
+            });
+        }
         // A rotation this device pushed and never heard the end of goes up again first, the same objects: a new one
         // must never stand in for one that applied (0054, `key_objects`).
-        drop(txn);
         if let Resent::Applied = self.push_own_candidates(own.av.next()?).await? {
             return Err(SyncError::NotAllowed {
                 what: "remove again: this device's earlier rotation applied",

@@ -1685,3 +1685,76 @@ async fn a_replace_never_keeps_a_compared_device_that_signed_out() {
     assert!(stored(&server, account, "key.device", &certified(b_device).to_wire()).is_none());
     assert!(stored(&server, account, "key.device", &certified(c_device).to_wire()).is_some());
 }
+
+// A device that signs out while the review is open is not kept, though the review offered it: the rows are read again
+// before anything is built.
+#[tokio::test]
+async fn a_device_that_signs_out_while_the_review_is_open_is_not_kept() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    approve(&c, &a).await;
+    let (b_device, c_device) = (key_device(&b).await, key_device(&c).await);
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(c.row.clone()).await.unwrap();
+
+    let review = a.service.begin_removal(r, vec![c_device]).await.unwrap();
+    let offered = review
+        .devices
+        .iter()
+        .any(|reviewed| reviewed.device.key_device == b_device && reviewed.can_keep);
+    b.service.sign_out().await.unwrap();
+    let refused = a
+        .service
+        .finish_removal(review.review, vec![b_device], Vec::new())
+        .await;
+
+    assert!(offered);
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a device no row holds any more"
+        }
+    );
+    assert_eq!(a.av().await, 1);
+}
+
+// The same for a replace: the draft offered the device, which signed out before the replace was built.
+#[tokio::test]
+async fn a_device_that_signs_out_while_a_replace_draft_is_open_is_not_kept() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let b_device = key_device(&b).await;
+
+    let draft = a.service.begin_replace(r).await.unwrap();
+    let offered = draft
+        .devices
+        .iter()
+        .any(|reviewed| reviewed.device.key_device == b_device && reviewed.can_keep);
+    b.service.sign_out().await.unwrap();
+    let refused = a
+        .service
+        .finish_replace(
+            draft.recovery.draft,
+            crate::harness::typed_back(&draft.recovery),
+            vec![b_device],
+        )
+        .await;
+
+    assert!(offered);
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a device no row holds any more"
+        }
+    );
+    assert_eq!(a.av().await, 1);
+}
