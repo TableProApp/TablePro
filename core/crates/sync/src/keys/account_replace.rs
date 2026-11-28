@@ -125,13 +125,7 @@ impl KeyService {
         };
         let mut txn = self.begin().await?;
         let own = self.rotating_account(txn.as_mut()).await?;
-        let mut keep_ids: Vec<KeyDeviceId> = Vec::new();
-        for key_device in keep {
-            if *key_device != own.device.key_device && !keep_ids.contains(key_device) {
-                keep_ids.push(*key_device);
-            }
-        }
-        keep_ids.sort();
+        let keep_ids = kept_others(keep, own.device.key_device);
         if held.is_none()
             && keep_ids
                 .iter()
@@ -547,6 +541,14 @@ impl KeyService {
         }
         Ok((objects, keys))
     }
+}
+
+// The other devices a replace keeps, once each and in order, so a retry compares equal to what was built.
+fn kept_others(keep: &[KeyDeviceId], own: KeyDeviceId) -> Vec<KeyDeviceId> {
+    let mut ids: Vec<KeyDeviceId> = keep.iter().copied().filter(|device| *device != own).collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 fn account_device(key_device: KeyDeviceId, this_device: bool, device: Option<DeviceRowId>) -> AccountDevice {
