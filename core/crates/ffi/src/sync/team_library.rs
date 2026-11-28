@@ -124,6 +124,13 @@ pub struct TeamSecretArg {
     pub value: SecretString,
 }
 
+// A secret an edit of a team copy changes, by the same names: a value sets it, None clears it.
+#[derive(Clone, uniffi::Record)]
+pub struct TeamSecretChangeArg {
+    pub kind: String,
+    pub value: Option<SecretString>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum UnsentTeamEditTag {
     Pending,
@@ -529,11 +536,23 @@ const TEAM_SECRETS: [SecretKind; 5] = [
     SecretKind::SshTotpSecret,
 ];
 
-fn team_secret(arg: TeamSecretArg) -> Result<TeamSecret, CoreError> {
-    let kind = SecretKind::parse(Kind::LibraryConnection, &arg.kind)
+fn team_secret_kind(kind: &str) -> Result<SecretKind, CoreError> {
+    SecretKind::parse(Kind::LibraryConnection, kind)
         .filter(|kind| TEAM_SECRETS.contains(kind))
-        .ok_or_else(|| malformed("secret kind"))?;
-    Ok(TeamSecret { kind, value: arg.value })
+        .ok_or_else(|| malformed("secret kind"))
+}
+
+// An empty value is no secret, so it clears as None does.
+fn team_secret_edit(changes: Vec<TeamSecretChangeArg>) -> Result<TeamSecrets, CoreError> {
+    let (mut set, mut cleared) = (Vec::new(), Vec::new());
+    for change in changes {
+        let kind = team_secret_kind(&change.kind)?;
+        match change.value.filter(|value| !value.expose_secret().is_empty()) {
+            Some(value) => set.push(TeamSecret { kind, value }),
+            None => cleared.push(kind),
+        }
+    }
+    Ok(TeamSecrets::Edit { set, cleared })
 }
 
 fn team_secret_arg(secret: TeamSecret) -> TeamSecretArg {
@@ -920,22 +939,19 @@ impl SyncService {
 #[uniffi::export]
 impl SyncService {
     // An editor's edit of a team copy, which this device never saves: `connection.connection.id` is the id the team
-    // stores. `secrets` None leaves the team's envelopes of it as they are; Some is every secret it signs in with, each
-    // sealed again for the edited destination, and a kind left out loses its envelope.
+    // stores. `changes` names only the secrets the person set or cleared; every other keeps the team's envelope, sealed
+    // again for a moved copy when this device opens it for where the team's copy goes now, else left as it is.
     pub async fn publish_team_connection_edit(
         &self,
         expected_owner: TeamLibraryOwnerArg,
         team_id: String,
         connection: LibraryConnectionRecord,
-        secrets: Option<Vec<TeamSecretArg>>,
+        changes: Vec<TeamSecretChangeArg>,
     ) -> Result<TeamPublishInfo, CoreError> {
         let team = team(&team_id)?;
         let (names, profiles) = (self.driver_names(), self.held_profiles());
         let (mut connection, _) = self::connection(connection, names, &profiles)?;
-        connection.secrets = match secrets {
-            Some(secrets) => TeamSecrets::Set(secrets.into_iter().map(team_secret).collect::<Result<_, _>>()?),
-            None => TeamSecrets::Keep,
-        };
+        connection.secrets = team_secret_edit(changes)?;
         let publish = self
             .on_team_library(expected_owner, move |control| async move {
                 control.publish_team_connections(team, vec![connection]).await
@@ -1477,22 +1493,62 @@ mod tests {
     // An edit's secrets cross by their 0056 names; a name no team envelope holds is refused, and each goes back by name.
     #[test]
     fn an_edit_s_secret_kinds_are_the_envelope_table_s_and_anything_else_is_refused() {
-        let arg = |kind: &str| TeamSecretArg {
+        let change = |kind: &str| TeamSecretChangeArg {
             kind: kind.to_owned(),
-            value: SecretString::from("x".to_owned()),
+            value: Some(SecretString::from("x".to_owned())),
         };
 
-        let password = team_secret(arg("ssh_key_passphrase")).unwrap();
-        let back = team_secret_arg(password.clone());
+        let TeamSecrets::Edit { set, .. } = team_secret_edit(vec![change("ssh_key_passphrase")]).unwrap() else {
+            panic!("an edit");
+        };
+        let back = team_secret_arg(set[0].clone());
 
-        assert_eq!(password.kind, SecretKind::SshKeyPassphrase);
+        assert_eq!(set[0].kind, SecretKind::SshKeyPassphrase);
         assert_eq!(
             (back.kind.as_str(), back.value.expose_secret()),
             ("ssh_key_passphrase", "x")
         );
         for bad in ["ai_key.openai", "plugin.token", "token", ""] {
-            assert_eq!(team_secret(arg(bad)).unwrap_err().code(), "sync.team_library.malformed");
+            assert_eq!(
+                team_secret_edit(vec![change(bad)]).unwrap_err().code(),
+                "sync.team_library.malformed"
+            );
         }
+    }
+
+    // A field the person left alone is not named, so the team's envelope stays; only a set or a cleared one changes.
+    #[test]
+    fn an_edit_names_only_what_the_person_set_or_cleared() {
+        let change = |kind: &str, value: Option<&str>| TeamSecretChangeArg {
+            kind: kind.to_owned(),
+            value: value.map(|value| SecretString::from(value.to_owned())),
+        };
+
+        let edit = team_secret_edit(vec![
+            change("password", Some("typed")),
+            change("ssh_password", None),
+            change("ssh_totp_secret", Some("")),
+        ])
+        .unwrap();
+        let untouched = team_secret_edit(Vec::new()).unwrap();
+
+        assert_eq!(
+            edit,
+            TeamSecrets::Edit {
+                set: vec![TeamSecret {
+                    kind: SecretKind::Password,
+                    value: SecretString::from("typed".to_owned()),
+                }],
+                cleared: vec![SecretKind::SshPassword, SecretKind::SshTotpSecret],
+            }
+        );
+        assert_eq!(
+            untouched,
+            TeamSecrets::Edit {
+                set: Vec::new(),
+                cleared: Vec::new(),
+            }
+        );
     }
 
     #[test]

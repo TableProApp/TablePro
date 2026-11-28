@@ -27,7 +27,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var teamReadGate: AsyncGate?
     private var passGate: AsyncGate?
     private(set) var connectionPublishes: [(team: String, connections: [LibraryConnectionRecord])] = []
-    private(set) var connectionEdits: [(team: String, connection: LibraryConnectionRecord, secrets: [TeamSecretArg]?)] = []
+    private(set) var connectionEdits: [(team: String, connection: LibraryConnectionRecord, changes: [TeamSecretChangeArg])] = []
     private var heldSecrets: [String: [TeamSecretArg]] = [:]
     private var secretsFailure: CoreError?
     private(set) var queryPublishes: [(team: String, folders: [TeamFolderArg], queries: [TeamQueryArg])] = []
@@ -139,12 +139,12 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         expectedOwner: TeamLibraryOwnerArg,
         teamId: String,
         connection: LibraryConnectionRecord,
-        secrets: [TeamSecretArg]?
+        changes: [TeamSecretChangeArg]
     ) async throws -> TeamPublishInfo {
         try check(expectedOwner)
         try signedIn()
         return try state.withLock {
-            connectionEdits.append((teamId, connection, secrets))
+            connectionEdits.append((teamId, connection, changes))
             return try publishAnswer.get()
         }
     }

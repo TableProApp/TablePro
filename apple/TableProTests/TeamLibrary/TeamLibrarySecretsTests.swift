@@ -88,7 +88,7 @@ struct TeamLibrarySecretsTests {
         #expect(try TeamLibrary.result(of: info) == .publishedWithoutPasswords(0, .off))
     }
 
-    @Test("An edit goes to its team under the team's id with the whole set of secrets, or none to keep the team's")
+    @Test("An edit goes to its team under the team's id naming only the secrets set or cleared, and never a key passphrase")
     func editPublishesUnderTheTeamsId() async throws {
         let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(role: .editor, items: [
             TeamLibraryFixture.connection("c1", name: "Prod")
@@ -104,18 +104,18 @@ struct TeamLibrarySecretsTests {
         let result = try await fixture.library.publishConnectionEdit(
             edited,
             of: original,
-            secrets: [.password: "rotated", .sshPassword: "", .sshKeyPassphrase: "key file"],
+            secretChanges: [.password: "rotated", .sshPassword: "", .sshKeyPassphrase: "key file"],
             to: destination
         )
-        _ = try await fixture.library.publishConnectionEdit(edited, of: original, secrets: nil, to: destination)
+        _ = try await fixture.library.publishConnectionEdit(edited, of: original, secretChanges: [:], to: destination)
 
         #expect(result == .published(1))
         let first = try #require(engine.connectionEdits.first)
         #expect(first.team == TeamLibraryFixture.team)
         #expect(first.connection.connection.id == "c1")
         #expect(first.connection.connection.port == 5_433)
-        #expect(first.secrets?.map { "\($0.kind)=\($0.value)" } == ["password=rotated"])
-        #expect(engine.connectionEdits.last.map { $0.secrets == nil } == true)
+        #expect(first.changes.map { "\($0.kind)=\($0.value ?? "cleared")" } == ["password=rotated", "ssh_password=cleared"])
+        #expect(engine.connectionEdits.last.map { $0.changes.isEmpty } == true)
     }
 
     @Test("A member's edit is refused before it reaches the engine")
@@ -132,7 +132,7 @@ struct TeamLibrarySecretsTests {
             try await fixture.library.publishConnectionEdit(
                 original.connection,
                 of: original,
-                secrets: nil,
+                secretChanges: [:],
                 to: fixture.library.destination(TeamLibraryFixture.team)
             )
         }

@@ -9,13 +9,14 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::{Map, Value};
+use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
 use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal};
 use uuid::Uuid;
 
-use super::secrets::SecretTarget;
+use super::secrets::{SecretEdit, SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
 use crate::api::team_library::{TeamConnection, TeamFolder, TeamItemRef, TeamQuery, TeamSecrets};
 use crate::api::transport::DeletedReason;
@@ -291,27 +292,52 @@ pub(super) fn connections(view: &TeamView<'_>, connections: &[TeamConnection]) -
 }
 
 // The connections whose secrets a publish names, under the id the team stores each, left out where `connections` leaves
-// the connection itself out: an id in other case, or a copy Keep Theirs turned down.
+// the connection itself out: an id in other case, or a copy Keep Theirs turned down. An edit that names no secret and
+// leaves the copy going where the team's goes, using the same secrets, changes no envelope.
 pub(super) fn secret_targets(view: &TeamView<'_>, connections: &[TeamConnection]) -> Vec<SecretTarget> {
     connections
         .iter()
         .filter_map(|connection| {
-            let TeamSecrets::Set(secrets) = &connection.secrets else {
-                return None;
-            };
             let kind = TeamLibraryKind::Connection;
             let id = view.stored_id(kind, connection.id);
             let fields = without_secret_keys(connection.settings.clone());
             if view.collides(kind, &id) || view.declines(kind, &id, &fields) {
                 return None;
             }
+            let (secrets, edit) = match &connection.secrets {
+                TeamSecrets::Keep => return None,
+                TeamSecrets::Set(secrets) => (secrets.clone(), None),
+                TeamSecrets::Edit { set, cleared } => {
+                    let held = view.held(kind, &id).map(|held| held.fields.clone());
+                    let moved = held.as_ref().is_some_and(|held| changes_secrets(held, &fields));
+                    if set.is_empty() && cleared.is_empty() && !moved {
+                        return None;
+                    }
+                    let edit = SecretEdit {
+                        cleared: cleared.clone(),
+                        held,
+                    };
+                    (set.clone(), Some(edit))
+                }
+            };
             Some(SecretTarget {
                 id,
                 fields,
-                secrets: secrets.clone(),
+                secrets,
+                edit,
             })
         })
         .collect()
+}
+
+// A password's destination names every member any team secret is sealed for. A secret the copy starts or stops using
+// also changes its envelopes.
+fn changes_secrets(held: &Value, edited: &Value) -> bool {
+    let to = |fields: &Value| destination(tablepro_records::Kind::LibraryConnection, &SecretKind::Password, fields);
+    to(held) != to(edited)
+        || TEAM_SECRETS
+            .iter()
+            .any(|kind| applies(kind, held) != applies(kind, edited))
 }
 
 fn object(members: Vec<(&str, Value)>) -> Value {

@@ -9,12 +9,13 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::key_flows::TeamFlows;
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{
     SecretsLeftOut, TeamConnection, TeamItemRef, TeamLibraryControl, TeamSecret, TeamSecrets,
 };
+use tablepro_sync::api::transport::TransportError;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use uuid::Uuid;
@@ -439,4 +440,362 @@ async fn a_kind_left_out_loses_its_envelope_keep_changes_none_and_a_removal_take
     assert!(stored(&world, "password").is_none());
     assert!(stored(&world, "ssh_password").is_none());
     assert!(held_envelopes(&world.owner, world.team).is_empty());
+}
+
+// The owner's publish stays on its device while the server answers nothing, as a paused sync leaves it.
+async fn published_offline(device: &Device, team: TeamId, connection: TeamConnection) {
+    for _ in 0..2 {
+        device.server.fail_next(TransportError::Network {
+            detail: "paused".to_owned(),
+        });
+    }
+    let held = device
+        .sync
+        .publish_team_connections(team, vec![connection])
+        .await
+        .unwrap();
+    assert!(held.unsent > 0, "{held:?}");
+}
+
+// The owner moved the port while the editor moved it elsewhere, both sealing the password for their own port.
+async fn moved_on_both_sides(world: &World) {
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    published_offline(&world.owner, world.team, with_password(6000, "s3cret")).await;
+    world
+        .editor
+        .sync
+        .publish_team_connections(world.team, vec![with_password(7000, "s3cret")])
+        .await
+        .unwrap();
+    world.owner.pass().await;
+}
+
+async fn decide(device: &Device, keep: ConflictChoice) {
+    let open = device.sync.conflicts().await.unwrap();
+    assert_eq!(open.len(), 1, "{open:?}");
+    let conflict = &open[0];
+    device
+        .sync
+        .resolve_conflict(conflict.key.clone(), conflict.digest, keep)
+        .await
+        .unwrap();
+    approve_all(device).await;
+    device.pass().await;
+}
+
+fn port(world: &World) -> Option<Value> {
+    world
+        .server
+        .stored(ScopeOwner::Team(world.team), "library_connection", &connection_id())
+        .and_then(|record| record.fields)
+        .and_then(|fields| fields.get("port").cloned())
+}
+
+// Ciphertext does not merge, but a team secret is sealed for its connection's destination: while the copy waits for
+// Keep Mine or Keep Theirs, the team keeps the password sealed for the copy it holds, and each choice keeps the two
+// together.
+#[tokio::test]
+async fn a_conflict_over_the_destination_keeps_the_team_s_password_until_the_choice_and_keep_theirs_keeps_theirs() {
+    let world = world().await;
+    moved_on_both_sides(&world).await;
+    pulled(&world.viewer).await;
+    let while_open = secrets(&world.viewer, world.team).await;
+
+    decide(&world.owner, ConflictChoice::KeepTheirs).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert_eq!(while_open, expected);
+    assert_eq!(port(&world), Some(json!(7000)));
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+#[tokio::test]
+async fn keep_mine_over_the_destination_sends_the_password_sealed_for_mine() {
+    let world = world().await;
+    moved_on_both_sides(&world).await;
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert_eq!(port(&world), Some(json!(6000)));
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+fn edit(fields: Value, set: Vec<TeamSecret>, cleared: Vec<SecretKind>) -> TeamConnection {
+    connection(fields, TeamSecrets::Edit { set, cleared })
+}
+
+// The Edit form's save after a choice left the team's password sealed for another port: the field could not be filled,
+// and the person never touched it, so the envelope stays for an editor who can open it to seal again.
+#[tokio::test]
+async fn an_edit_naming_no_secret_keeps_an_envelope_this_device_cannot_open_for_the_team_s_copy() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![connection(settings(6000), TeamSecrets::Keep)])
+        .await
+        .unwrap();
+    let sealed = stored(&world, "password").unwrap();
+
+    let saved = world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![edit(settings(56432), Vec::new(), Vec::new())])
+        .await
+        .unwrap();
+
+    assert_eq!((saved.edits, saved.unsent), (1, 0), "{saved:?}");
+    assert_eq!(port(&world), Some(json!(56432)));
+    assert_eq!(stored(&world, "password"), Some(sealed));
+}
+
+#[tokio::test]
+async fn an_edit_that_moves_the_copy_seals_the_team_s_secrets_again_for_the_new_destination() {
+    let world = world().await;
+    let both = TeamSecrets::Set(vec![
+        secret(SecretKind::Password, "s3cret"),
+        secret(SecretKind::SshPassword, "tunnel"),
+    ]);
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![connection(tunnelled(5432), both)])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+
+    let moved = world
+        .editor
+        .sync
+        .publish_team_connections(world.team, vec![edit(tunnelled(5433), Vec::new(), Vec::new())])
+        .await
+        .unwrap();
+    pulled(&world.viewer).await;
+
+    assert_eq!((moved.unsent, moved.secrets_left_out), (0, None), "{moved:?}");
+    let mut opened = secrets(&world.viewer, world.team).await;
+    opened.sort_by_key(|(kind, _)| kind.to_string());
+    assert_eq!(
+        opened,
+        vec![
+            (SecretKind::Password, "s3cret".to_owned()),
+            (SecretKind::SshPassword, "tunnel".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_edit_sets_what_it_names_clears_what_it_cleared_and_leaves_the_rest() {
+    let world = world().await;
+    let both = TeamSecrets::Set(vec![
+        secret(SecretKind::Password, "s3cret"),
+        secret(SecretKind::SshPassword, "tunnel"),
+    ]);
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![connection(tunnelled(5432), both)])
+        .await
+        .unwrap();
+    let tunnel = stored(&world, "ssh_password").unwrap();
+
+    let typed = world
+        .owner
+        .sync
+        .publish_team_connections(
+            world.team,
+            vec![edit(
+                tunnelled(5432),
+                vec![secret(SecretKind::Password, "typed")],
+                Vec::new(),
+            )],
+        )
+        .await
+        .unwrap();
+    let after_typed = stored(&world, "ssh_password");
+    let renamed = world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![edit(tunnelled(5432), Vec::new(), Vec::new())])
+        .await
+        .unwrap();
+    let cleared = world
+        .owner
+        .sync
+        .publish_team_connections(
+            world.team,
+            vec![edit(tunnelled(5432), Vec::new(), vec![SecretKind::Password])],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(typed.edits, 1, "{typed:?}");
+    assert_eq!(after_typed, Some(tunnel));
+    assert_eq!((renamed.edits, renamed.secrets_left_out), (0, None), "{renamed:?}");
+    assert_eq!(cleared.edits, 1, "{cleared:?}");
+    assert!(stored(&world, "password").is_none());
+}
+
+// The editor renamed the connection after the owner's last pull, so the owner's push meets a conflict over the name. The
+// password the owner changed waits with that conflict instead of going up beside the copy the team turned down, and
+// Keep Theirs leaves the team's.
+#[tokio::test]
+async fn a_password_sent_with_a_connection_the_team_turns_down_waits_with_its_conflict() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    let sealed = stored(&world, "password").unwrap();
+    let mut mine = settings(5432);
+    mine["name"] = json!("Shop (owner)");
+    let changed = TeamSecrets::Set(vec![secret(SecretKind::Password, "changed")]);
+    published_offline(&world.owner, world.team, connection(mine, changed)).await;
+    let mut theirs = settings(5432);
+    theirs["name"] = json!("Shop (editor)");
+
+    let (reached, release) = world.owner.wire.hold_next_push();
+    let renamed_there = async {
+        reached.notified().await;
+        world
+            .editor
+            .sync
+            .publish_team_connections(world.team, vec![connection(theirs, TeamSecrets::Keep)])
+            .await
+            .unwrap();
+        release.notify_one();
+    };
+    tokio::join!(world.owner.pass(), renamed_there);
+    let while_open = stored(&world, "password");
+    decide(&world.owner, ConflictChoice::KeepTheirs).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert_eq!(while_open, Some(sealed.clone()));
+    assert_eq!(stored(&world, "password"), Some(sealed));
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+// Turning the code off is the person's own change: the TOTP secret the copy no longer uses goes, the rest stay.
+#[tokio::test]
+async fn an_edit_that_stops_asking_for_a_code_drops_only_the_totp_secret() {
+    let world = world().await;
+    let with_code = |mode: &str| {
+        let mut fields = tunnelled(5432);
+        fields["sshConfig"]["totpMode"] = json!(mode);
+        fields
+    };
+    let all = TeamSecrets::Set(vec![
+        secret(SecretKind::Password, "s3cret"),
+        secret(SecretKind::SshPassword, "tunnel"),
+        secret(SecretKind::SshTotpSecret, "JBSWY3DP"),
+    ]);
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![connection(with_code("Auto Generate"), all)])
+        .await
+        .unwrap();
+    let (password, tunnel) = (stored(&world, "password"), stored(&world, "ssh_password"));
+
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![edit(with_code("none"), Vec::new(), Vec::new())])
+        .await
+        .unwrap();
+
+    assert!(stored(&world, "ssh_totp_secret").is_none());
+    assert_eq!(stored(&world, "password"), password);
+    assert_eq!(stored(&world, "ssh_password"), tunnel);
+}
+
+fn named(port: u16, name: &str) -> Value {
+    let mut fields = settings(port);
+    fields["name"] = json!(name);
+    fields
+}
+
+// Only the name is contested: the owner's own move to 6000 outlives Keep Theirs, so the password it sealed for 6000 is
+// the one that fits the team's copy and goes up.
+#[tokio::test]
+async fn keep_theirs_keeps_the_password_sealed_for_a_move_of_mine_that_outlives_it() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    let resealed = TeamSecrets::Set(vec![secret(SecretKind::Password, "s3cret")]);
+    published_offline(&world.owner, world.team, connection(named(6000, "Owner's"), resealed)).await;
+    world
+        .editor
+        .sync
+        .publish_team_connections(world.team, vec![connection(named(5432, "Editor's"), TeamSecrets::Keep)])
+        .await
+        .unwrap();
+    world.owner.pass().await;
+
+    decide(&world.owner, ConflictChoice::KeepTheirs).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert_eq!(port(&world), Some(json!(6000)));
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+// Only the name is contested and the editor moved the port: Keep Mine leaves the editor's port, so the team's password
+// sealed for it stays and the owner's, sealed for the old port, does not go up.
+#[tokio::test]
+async fn keep_mine_keeps_the_team_s_password_when_only_it_fits_the_copy() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    let changed = TeamSecrets::Set(vec![secret(SecretKind::Password, "changed")]);
+    published_offline(&world.owner, world.team, connection(named(5432, "Owner's"), changed)).await;
+    let resealed = TeamSecrets::Set(vec![secret(SecretKind::Password, "s3cret")]);
+    world
+        .editor
+        .sync
+        .publish_team_connections(world.team, vec![connection(named(7000, "Editor's"), resealed)])
+        .await
+        .unwrap();
+    world.owner.pass().await;
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert_eq!(port(&world), Some(json!(7000)));
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
 }
