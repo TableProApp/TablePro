@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import TablePro
 import Testing
@@ -150,6 +151,64 @@ struct LicensePresentationTests {
         ))
         #expect(without?.action == nil)
         #expect(without?.title != ProFeature.teamLibrary.paidPlanRequirement)
+    }
+
+    private static let companyWithoutFeatures = AccountState(
+        isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []), server: AccountSettingsContentTests.companyServer
+    )
+    private static let personalFree = AccountState(isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []))
+
+    @Test("A company license without a feature names the organization, and the Features page says who to ask")
+    func companyLicenseWithoutTheFeature() throws {
+        let state = AccountSettingsContentTests.withCoreGate(Self.companyWithoutFeatures)
+        let gate = try #require(LicensePresentation.gate(for: .iCloudSync, state: state))
+
+        #expect(gate.title == String(format: String(localized: "%@ is not part of your organization's license"), ProFeature.iCloudSync.displayName))
+        #expect(gate.message == String(localized: "Ask your administrator about it."))
+        #expect(LicensePresentation.featuresFootnote(state: state) != nil)
+    }
+
+    @Test("A personal free plan keeps the paid-plan wording, with no footnote about an administrator")
+    func personalFreePlan() throws {
+        let state = AccountSettingsContentTests.withCoreGate(Self.personalFree)
+        let gate = try #require(LicensePresentation.gate(for: .iCloudSync, state: state))
+
+        #expect(gate.title == ProFeature.iCloudSync.paidPlanRequirement)
+        #expect(LicensePresentation.featuresFootnote(state: state) == nil)
+    }
+
+    @Test("A company license that includes every feature has nothing to explain on the Features page")
+    func companyLicenseWithEveryFeature() {
+        let state = AccountSettingsContentTests.withCoreGate(AccountState(
+            isSignedIn: true, entitlement: Self.entitlement(), server: AccountSettingsContentTests.companyServer
+        ))
+        #expect(LicensePresentation.featuresFootnote(state: state) == nil)
+    }
+
+    @MainActor
+    @Test("A gate with no way out still shows its reason, with OK alone")
+    func gateAlertWithoutAction() throws {
+        let gate = try #require(Self.gate(.iCloudSync, Self.companyWithoutFeatures))
+        let alert = LicenseGateAlert.makeAlert(for: gate)
+
+        let buttons = alert.buttons.map { $0.title }
+
+        #expect(LicenseGateAlert.actions(for: gate).isEmpty)
+        #expect(alert.messageText == gate.title)
+        #expect(alert.informativeText == gate.message)
+        #expect(buttons == [String(localized: "OK")])
+    }
+
+    @MainActor
+    @Test("A gate with a way out offers it, with Cancel beside it")
+    func gateAlertWithAction() throws {
+        let gate = try #require(Self.gate(.iCloudSync, Self.personalFree))
+        let alert = LicenseGateAlert.makeAlert(for: gate)
+
+        let buttons = alert.buttons.map { $0.title }
+
+        #expect(LicenseGateAlert.actions(for: gate) == [.upgrade])
+        #expect(buttons == [LicenseNoticeAction.upgrade.title, String(localized: "Cancel")])
     }
 
     @Test("Welcome offers sign-in to a Mac with no account")
