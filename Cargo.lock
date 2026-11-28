@@ -7568,7 +7568,6 @@ dependencies = [
  "glib-build-tools",
  "glycin",
  "gtk4",
- "indexmap 2.14.2",
  "libadwaita",
  "log",
  "num-bigint 0.4.8",
