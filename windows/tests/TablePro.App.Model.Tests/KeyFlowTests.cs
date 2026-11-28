@@ -75,9 +75,9 @@ public sealed class KeyFlowTests
     {
         _keys.Reviewed =
         [
-            new ReviewedDevice(ThisComputer, true),
-            new ReviewedDevice(Laptop, true),
-            new ReviewedDevice(Phone, true),
+            new ReviewedDevice(ThisComputer, true, false),
+            new ReviewedDevice(Laptop, true, true),
+            new ReviewedDevice(Phone, true, false),
         ];
         var flow = new RecoveryKeyFlow(RecoveryKeyPurpose.Replace, Flows) { CurrentKey = " OLD-KEY " };
 
@@ -184,7 +184,7 @@ public sealed class KeyFlowTests
     {
         var teammate = new ReviewedMember("team_a", "Data", "ACC-2", "Ana", null, false, 3);
         var self = new ReviewedMember("team_a", "Data", "ACC-1", "Me", null, true, 3);
-        _keys.Reviewed = [new ReviewedDevice(ThisComputer, true), new ReviewedDevice(Laptop, true)];
+        _keys.Reviewed = [new ReviewedDevice(ThisComputer, true, false), new ReviewedDevice(Laptop, true, true)];
         _keys.Members = [self, teammate];
         var flow = new RemovalFlow(Phone, Flows) { RecoveryKey = FakeKeyFlows.Key };
 
@@ -208,7 +208,7 @@ public sealed class KeyFlowTests
     public async Task AFailedRotationAsksForTheRecoveryKeyAgainAndKeepsTheChoices()
     {
         var teammate = new ReviewedMember("team_a", "Data", "ACC-2", "Ana", null, false, 3);
-        _keys.Reviewed = [new ReviewedDevice(Laptop, false)];
+        _keys.Reviewed = [new ReviewedDevice(Laptop, false, true)];
         _keys.Members = [teammate];
         var flow = new RemovalFlow(Phone, Flows) { RecoveryKey = FakeKeyFlows.Key };
         await flow.AdvanceAsync();

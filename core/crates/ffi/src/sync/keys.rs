@@ -197,6 +197,8 @@ pub struct AccountDeviceInfo {
 pub struct ReviewedDeviceInfo {
     pub device: AccountDeviceInfo,
     pub keep_by_default: bool,
+    // The person can tick it. A key device no row holds was removed or signed out, and is never one.
+    pub can_keep: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -520,7 +522,9 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let draft = engine.keys.begin_replace(recovery_key).await?;
-            let rows = DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await;
+            let rows = engine
+                .seen_rows
+                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
             Ok(RotationDraftInfo {
                 recovery: draft.recovery.into(),
                 devices: draft
@@ -613,7 +617,9 @@ impl SyncService {
             if requests.is_empty() {
                 return Ok(Vec::new());
             }
-            let rows = DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await;
+            let rows = engine
+                .seen_rows
+                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
             Ok(requests
                 .into_iter()
                 .map(|request| ApprovalRequestInfo::from(rows.name_request(request)))
@@ -663,7 +669,9 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let devices = engine.keys.account_devices().await?;
-            let rows = DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await;
+            let rows = engine
+                .seen_rows
+                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
             Ok(devices
                 .into_iter()
                 .map(|device| AccountDeviceInfo::from(rows.name(device)))
@@ -690,7 +698,9 @@ impl SyncService {
             let mut review = engine.keys.begin_removal(recovery_key, lost).await?;
             let teams: Vec<TeamId> = review.members.iter().map(|member| member.team).collect();
             let names = Names::read(account.as_ref(), engine.binding.as_ref(), &teams).await;
-            let rows = DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await;
+            let rows = engine
+                .seen_rows
+                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
             review.devices = review
                 .devices
                 .into_iter()

@@ -23,7 +23,7 @@ use tablepro_sync::api::state::{
     StateIdentity, StateStore, StateTxn, Table,
 };
 use tablepro_sync::api::transport::{
-    Change, ChangeOutcome, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RejectedCode,
+    Change, ChangeOutcome, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RejectedCode, RowKeyDevice,
     ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -325,6 +325,10 @@ impl ServiceTransport for Wire {
 
     async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
         self.client.remove_device_row(device, proof).await
+    }
+
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        self.client.rows_with_key_devices().await
     }
 }
 

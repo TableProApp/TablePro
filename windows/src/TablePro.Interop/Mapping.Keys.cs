@@ -18,7 +18,7 @@ internal static partial class Mapping
         device.Compared);
 
     public static ReviewedDevice Reviewed(Native.ReviewedDeviceInfo reviewed) =>
-        new(Device(reviewed.Device), reviewed.KeepByDefault);
+        new(Device(reviewed.Device), reviewed.KeepByDefault, reviewed.CanKeep);
 
     public static ReviewedMember Member(Native.ReviewedMemberInfo member) => new(
         member.Team,

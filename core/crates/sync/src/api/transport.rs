@@ -2,7 +2,7 @@ use std::fmt;
 
 use async_trait::async_trait;
 use serde_json::Value;
-use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_keys::encoding::{KeyDeviceId, TeamId, Version};
 use tablepro_keys::keys::Ed25519Seed;
 
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
@@ -37,6 +37,17 @@ pub trait ServiceTransport: Transport {
     // The apps' removal of a device row of an account with keys: `DELETE /v2/devices/{id}` with a proof from an
     // approved device, which needs a fresh step-up (0051, Removals).
     async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError>;
+
+    // `GET /v2/devices`, every page: the account's rows that hold a key device. A removed row is not listed and a
+    // signed-out one holds none, so a key device on no row is never kept by a rotation (0056, Removing a device).
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError>;
+}
+
+// A device row of the account and the key device it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowKeyDevice {
+    pub device: DeviceRowId,
+    pub key_device: KeyDeviceId,
 }
 
 // The device signing key a DPoP proof is signed with (0051, Whose key the proof carries). Which DSK that is depends on

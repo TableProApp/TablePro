@@ -65,9 +65,10 @@ internal final class AccountRecoveryKeyFlow: ObservableObject, Identifiable {
         }
     }
 
-    // A device the rotation may keep: one this Mac compared words with. This Mac always stays.
+    // A device the rotation may keep, as the core offers it: one this Mac compared words with that a row still holds.
+    // This Mac always stays.
     func canKeep(_ device: ReviewedDeviceInfo) -> Bool {
-        device.device.compared && !device.device.thisDevice
+        device.canKeep && !device.device.thisDevice
     }
 
     func setKeep(_ device: ReviewedDeviceInfo, _ kept: Bool) {

@@ -1512,3 +1512,249 @@ async fn a_wrap_from_this_device_s_refused_rotation_leaves_the_team_rotation_due
 
     assert!(stored_in_team(&server, team, "key.version", &team_version(team, 3)));
 }
+
+// E2E F32: B signed out, signed in again on the same row and was approved under a new key device. Removing B's row
+// drops both of its key devices. The one from before the sign-out is compared, yet no row holds it, so the review
+// never offers it, a keep that names it is refused, and the rotation certifies neither.
+#[tokio::test]
+async fn removing_a_row_drops_its_key_device_from_before_a_sign_out_though_it_was_compared() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let before = key_device(&b).await;
+    b.service.sign_out().await.unwrap();
+    approve(&b, &a).await;
+    let after = key_device(&b).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    approve(&c, &a).await;
+    let c_device = key_device(&c).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
+
+    let review = a.service.begin_removal(r.clone(), vec![after]).await.unwrap();
+    let offered = |key_device: KeyDeviceId| {
+        review
+            .devices
+            .iter()
+            .find(|reviewed| reviewed.device.key_device == key_device)
+            .map(|reviewed| (reviewed.device.compared, reviewed.can_keep, reviewed.keep_by_default))
+    };
+    let offers = (offered(before), offered(after), offered(c_device));
+    let refused = a.service.finish_removal(review.review, vec![before], Vec::new()).await;
+    let review = a.service.begin_removal(r, vec![after]).await.unwrap();
+    a.service
+        .finish_removal(review.review, vec![c_device], Vec::new())
+        .await
+        .unwrap();
+    a.server_approves().await;
+    a.pull().await;
+
+    assert_ne!(before, after);
+    assert_eq!(
+        offers,
+        (
+            Some((true, false, false)),
+            Some((true, false, false)),
+            Some((true, true, true))
+        )
+    );
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a lost device"
+        }
+    );
+    assert_eq!(a.av().await, 2);
+    let left: Vec<KeyDeviceId> = a
+        .service
+        .account_devices()
+        .await
+        .unwrap()
+        .iter()
+        .map(|device| device.key_device)
+        .collect();
+    assert!(left.contains(&c_device));
+    for gone in [before, after] {
+        assert!(!left.contains(&gone));
+        let certified = KeyRecordId::Device {
+            account,
+            key_device: gone,
+            av: crate::harness::v(2),
+        };
+        assert!(stored(&server, account, "key.device", &certified.to_wire()).is_none());
+    }
+}
+
+// Finish removing a signed-out device: every key device no row holds goes with it, a compared one too, so the review
+// leaves it unticked and locked off and a keep that names it is refused.
+#[tokio::test]
+async fn a_key_device_no_row_holds_is_never_offered_to_a_removal_even_when_compared() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    approve(&c, &a).await;
+    let (b_device, c_device) = (key_device(&b).await, key_device(&c).await);
+    b.service.sign_out().await.unwrap();
+    c.service.sign_out().await.unwrap();
+    a.pull().await;
+
+    let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
+    let c_offered = review
+        .devices
+        .iter()
+        .find(|reviewed| reviewed.device.key_device == c_device)
+        .map(|reviewed| (reviewed.device.compared, reviewed.can_keep, reviewed.keep_by_default));
+    let kept_c = a
+        .service
+        .finish_removal(review.review, vec![c_device], Vec::new())
+        .await;
+
+    assert_eq!(c_offered, Some((true, false, false)));
+    assert_eq!(
+        kept_c.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a lost device"
+        }
+    );
+    assert_eq!(a.av().await, 1);
+}
+
+// Replace Recovery Key keeps only devices a row holds: a compared device that signed out is listed but not offered,
+// and a keep that names it is refused before anything is built.
+#[tokio::test]
+async fn a_replace_never_keeps_a_compared_device_that_signed_out() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    approve(&c, &a).await;
+    let (b_device, c_device) = (key_device(&b).await, key_device(&c).await);
+    b.service.sign_out().await.unwrap();
+    a.pull().await;
+
+    let draft = a.service.begin_replace(r.clone()).await.unwrap();
+    let offered = |key_device: KeyDeviceId| {
+        draft
+            .devices
+            .iter()
+            .find(|reviewed| reviewed.device.key_device == key_device)
+            .map(|reviewed| (reviewed.can_keep, reviewed.keep_by_default))
+    };
+    let offers = (offered(b_device), offered(c_device));
+    let refused = a
+        .service
+        .finish_replace(
+            draft.recovery.draft,
+            crate::harness::typed_back(&draft.recovery),
+            vec![b_device, c_device],
+        )
+        .await;
+    let again = a.service.begin_replace(r).await.unwrap();
+    a.service
+        .finish_replace(
+            again.recovery.draft,
+            crate::harness::typed_back(&again.recovery),
+            vec![c_device],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(offers, (Some((false, false)), Some((true, true))));
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a device the draft did not offer"
+        }
+    );
+    assert_eq!(a.av().await, 2);
+    let certified = |key_device| KeyRecordId::Device {
+        account,
+        key_device,
+        av: crate::harness::v(2),
+    };
+    assert!(stored(&server, account, "key.device", &certified(b_device).to_wire()).is_none());
+    assert!(stored(&server, account, "key.device", &certified(c_device).to_wire()).is_some());
+}
+
+// A device that signs out while the review is open is not kept, though the review offered it: the rows are read again
+// before anything is built.
+#[tokio::test]
+async fn a_device_that_signs_out_while_the_review_is_open_is_not_kept() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    approve(&c, &a).await;
+    let (b_device, c_device) = (key_device(&b).await, key_device(&c).await);
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(c.row.clone()).await.unwrap();
+
+    let review = a.service.begin_removal(r, vec![c_device]).await.unwrap();
+    let offered = review
+        .devices
+        .iter()
+        .any(|reviewed| reviewed.device.key_device == b_device && reviewed.can_keep);
+    b.service.sign_out().await.unwrap();
+    let refused = a
+        .service
+        .finish_removal(review.review, vec![b_device], Vec::new())
+        .await;
+
+    assert!(offered);
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a device no row holds any more"
+        }
+    );
+    assert_eq!(a.av().await, 1);
+}
+
+// The same for a replace: the draft offered the device, which signed out before the replace was built.
+#[tokio::test]
+async fn a_device_that_signs_out_while_a_replace_draft_is_open_is_not_kept() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let b_device = key_device(&b).await;
+
+    let draft = a.service.begin_replace(r).await.unwrap();
+    let offered = draft
+        .devices
+        .iter()
+        .any(|reviewed| reviewed.device.key_device == b_device && reviewed.can_keep);
+    b.service.sign_out().await.unwrap();
+    let refused = a
+        .service
+        .finish_replace(
+            draft.recovery.draft,
+            crate::harness::typed_back(&draft.recovery),
+            vec![b_device],
+        )
+        .await;
+
+    assert!(offered);
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a device no row holds any more"
+        }
+    );
+    assert_eq!(a.av().await, 1);
+}

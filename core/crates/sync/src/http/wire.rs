@@ -6,15 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tablepro_cloud_api::v2::types;
-use tablepro_keys::encoding::{AccountId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Version};
 
 use crate::api::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, KindName, ScopeName, parse_typeid, typeid};
 use crate::api::scopes::{
     LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesBody, ServerLimits, StopReport, TeamMember,
 };
 use crate::api::transport::{
-    AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, PulledPage, PulledRecord, RejectedCode, ServiceMeta,
-    StoredCopy, StoredStamp,
+    AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, PulledPage, PulledRecord, RejectedCode, RowKeyDevice,
+    ServiceMeta, StoredCopy, StoredStamp,
 };
 
 const EPOCH: &str = "epoch_";
@@ -315,6 +315,23 @@ fn scope_info(scope: types::SyncScope) -> Result<Option<ScopeInfo>, Malformed> {
 // A device row is named by its TypeID on the wire, which the engine keeps as text.
 pub(super) fn device_row_ok(device: &DeviceRowId) -> bool {
     parse_typeid("dev_", &device.0).is_some()
+}
+
+// A page of `GET /v2/devices`: the rows that hold a key device, and the next page's cursor.
+pub(super) fn device_page(body: &[u8]) -> Result<(Vec<RowKeyDevice>, Option<String>), Malformed> {
+    let page: types::DeviceList = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    let mut rows = Vec::new();
+    for row in page.data {
+        let device = DeviceRowId(row.id);
+        if !device_row_ok(&device) {
+            return Err(Malformed);
+        }
+        if let Some(text) = row.key_device {
+            let key_device = KeyDeviceId::from_wire(&text).map_err(|_| Malformed)?;
+            rows.push(RowKeyDevice { device, key_device });
+        }
+    }
+    Ok((rows, page.next_cursor))
 }
 
 #[cfg(test)]

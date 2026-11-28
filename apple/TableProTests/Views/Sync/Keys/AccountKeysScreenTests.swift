@@ -85,9 +85,9 @@ struct AccountKeysScreenTests {
             return sheet(.recoveryKey(flow), model)
         case .replaceCurrentKey, .replaceDevices:
             flows.rotationDevices = [
-                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", name: "MacBook Air", thisDevice: true), keepByDefault: false),
-                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-mini", name: "Mac mini", compared: true), keepByDefault: true),
-                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-phone", name: "iPhone"), keepByDefault: false),
+                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", name: "MacBook Air", thisDevice: true), keepByDefault: false, canKeep: false),
+                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-mini", name: "Mac mini", compared: true), keepByDefault: true, canKeep: true),
+                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-phone", name: "iPhone"), keepByDefault: false, canKeep: false),
             ]
             let flow = AccountRecoveryKeyFlow(purpose: .replace) { flows }
             if screen == .replaceDevices {
@@ -114,9 +114,9 @@ struct AccountKeysScreenTests {
             flows.review = RemovalReviewInfo(
                 review: "review-1",
                 devices: [
-                    ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", name: "MacBook Air", thisDevice: true), keepByDefault: false),
-                    ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-mini", name: "Mac mini", compared: true), keepByDefault: true),
-                    ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-old", name: "Old MacBook Pro"), keepByDefault: false),
+                    ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", name: "MacBook Air", thisDevice: true), keepByDefault: false, canKeep: false),
+                    ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-mini", name: "Mac mini", compared: true), keepByDefault: true, canKeep: true),
+                    ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-old", name: "Old MacBook Pro"), keepByDefault: false, canKeep: false),
                 ],
                 members: [
                     FakeAccountKeyFlows.member("team_a", "A", teamName: "Data Platform", name: "Ana Silva"),

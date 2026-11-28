@@ -449,7 +449,9 @@ extension ProviderMoves {
 
     nonisolated static func message(forCode code: String) -> String {
         switch code {
-        case "sync.locked", "sync.not_allowed", "sync.device_not_approved", "sync.device_removed":
+        case "sync.device_removed":
+            return String(localized: "This Mac was removed from your account. Sign in again to use TablePro Sync here.")
+        case "sync.locked", "sync.not_allowed", "sync.device_not_approved":
             return String(localized: "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key.")
         case "sync.network", "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "account.unreachable":
             return String(localized: "TablePro Sync cannot be reached. Your data stays on this Mac; try again once you are online.")

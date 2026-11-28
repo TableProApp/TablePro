@@ -8,7 +8,12 @@ internal struct AccountSettingsView: View {
     var body: some View {
         let content = model.content
         Form {
-            AccountIdentitySection(model: model, identity: content.identity, canRefresh: content.canRefresh)
+            AccountIdentitySection(
+                model: model,
+                identity: content.identity,
+                canRefresh: content.canRefresh,
+                removedFromAccount: content.removedFromAccount
+            )
 
             AccountServerSection(model: model, content: content)
 
@@ -57,6 +62,7 @@ private struct AccountIdentitySection: View {
     @ObservedObject var model: AccountSettingsModel
     let identity: AccountSettingsContent.Identity
     let canRefresh: Bool
+    let removedFromAccount: Bool
 
     var body: some View {
         Section {
@@ -141,6 +147,13 @@ private struct AccountIdentitySection: View {
         }
 
         signInFailure
+
+        if removedFromAccount {
+            AccountFailureLine(
+                message: String(localized: "This Mac was removed from your account. Sign in again to use it here."),
+                identifier: "account-removed"
+            )
+        }
 
         if server.isProduction, server.othersAllowed {
             LabeledContent {

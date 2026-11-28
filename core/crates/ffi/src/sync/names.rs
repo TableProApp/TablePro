@@ -2,6 +2,7 @@
 // key device's from the account's device rows.
 
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 use tablepro_account::{Account, Device};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
@@ -105,9 +106,33 @@ impl Names {
 
 // The account's device rows, each naming the key device it holds, so a key device shows its row's name, platform and
 // row: the server's device rows the key flows leave to the app (core ADR 0056, Removing a device). Read as `Names`
-// are, only while the account holds the engine's sign-in; a list that does not load names nothing.
+// are, only while the account holds the engine's sign-in; a list that does not load names nothing. `gone` holds the
+// rows this engine was shown before that the list no longer has, which still name their key devices.
 #[derive(Debug, Default)]
-pub(crate) struct DeviceRows(Vec<Device>);
+pub(crate) struct DeviceRows {
+    rows: Vec<Device>,
+    gone: Vec<Device>,
+}
+
+// Every row the engine's reads listed, by id, so a key device whose row was removed since keeps the name the Devices
+// list showed it under. An engine is one sign-in's, so no name crosses to another account.
+#[derive(Debug, Default)]
+pub(crate) struct SeenRows(Mutex<HashMap<String, Device>>);
+
+impl SeenRows {
+    pub(crate) fn with(&self, read: DeviceRows) -> DeviceRows {
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for row in &read.rows {
+            seen.insert(row.id.clone(), row.clone());
+        }
+        let gone = seen
+            .values()
+            .filter(|row| !read.rows.iter().any(|listed| listed.id == row.id))
+            .cloned()
+            .collect();
+        DeviceRows { rows: read.rows, gone }
+    }
+}
 
 impl DeviceRows {
     pub(crate) async fn read(account: Option<&Account>, binding: Option<&Binding>) -> Self {
@@ -125,32 +150,34 @@ impl DeviceRows {
             }
         };
         if still_bound(account, binding).await {
-            Self(rows)
+            Self { rows, gone: Vec::new() }
         } else {
             Self::default()
         }
     }
 
     // What the engine left out, from the row that holds the key device, or for this device its own row. A key device
-    // no row holds any more, as after its Sign Out, takes only the name and platform of the row that asked for it: it
-    // still waits to be removed, so that row is not its own.
+    // no row holds any more, as after its Sign Out or once its row was removed, takes only the name and platform of
+    // the row that held it or asked for it: it still waits to be removed, so that row is not its own.
     pub(crate) fn name(&self, mut device: AccountDevice) -> AccountDevice {
-        let row = self.0.iter().find(|row| {
+        let holds = |row: &&Device| {
             row.key_device
                 .as_deref()
                 .and_then(|text| KeyDeviceId::from_wire(text).ok())
                 == Some(device.key_device)
-                || device.device.as_ref().is_some_and(|own| own.0 == row.id)
-        });
+        };
+        let row = self
+            .rows
+            .iter()
+            .find(|row| holds(row) || device.device.as_ref().is_some_and(|own| own.0 == row.id));
         if let Some(row) = row {
             device.device.get_or_insert_with(|| DeviceRowId(row.id.clone()));
         }
-        let named = row.or_else(|| {
-            device
-                .requested_by
-                .as_ref()
-                .and_then(|asked| self.0.iter().find(|row| row.id == asked.0))
-        });
+        let asked = |row: &&Device| device.requested_by.as_ref().is_some_and(|asked| asked.0 == row.id);
+        let named = row
+            .or_else(|| self.rows.iter().find(asked))
+            .or_else(|| self.gone.iter().find(holds))
+            .or_else(|| self.gone.iter().find(asked));
         if let Some(row) = named {
             device.name.get_or_insert_with(|| row.name.clone());
             device.platform.get_or_insert_with(|| row.platform.clone());
@@ -164,7 +191,7 @@ impl DeviceRows {
         let row = request
             .device
             .as_ref()
-            .and_then(|device| self.0.iter().find(|row| row.id == device.0));
+            .and_then(|device| self.rows.iter().find(|row| row.id == device.0));
         if let Some(row) = row {
             request.device_name.get_or_insert_with(|| row.name.clone());
             request.platform.get_or_insert_with(|| row.platform.clone());
@@ -181,6 +208,6 @@ impl DeviceRows {
 
     #[cfg(test)]
     pub(crate) fn of(rows: Vec<Device>) -> Self {
-        Self(rows)
+        Self { rows, gone: Vec::new() }
     }
 }
