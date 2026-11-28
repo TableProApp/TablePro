@@ -370,7 +370,12 @@ public sealed partial class TeamKeysView : UserControl
 
     private static SettingsCard Card(string automationId, string header, string? description, object? content)
     {
-        var card = new SettingsCard { Header = header, Description = description };
+        var card = new SettingsCard { Header = header };
+        if (description is not null)
+        {
+            card.Description = description;
+        }
+
         if (content is not null)
         {
             card.Content = content;
