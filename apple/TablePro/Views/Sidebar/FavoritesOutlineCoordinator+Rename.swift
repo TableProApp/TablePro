@@ -78,7 +78,7 @@ extension FavoritesOutlineCoordinator {
               let node = node(forId: session.nodeId),
               case .query(let favoriteNode) = node.kind,
               let folder = favoriteNode.asFolder else {
-            owner.actions.cancelRename()
+            owner.actions.cancelRename(session.folderId)
             return
         }
         owner.actions.commitRename(folder, value)

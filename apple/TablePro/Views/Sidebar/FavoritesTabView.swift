@@ -359,7 +359,7 @@ internal struct FavoritesTabView: View {
                 primaryAction: { handlePrimaryAction($0) },
                 deleteSelection: { deleteNode($0) },
                 commitRename: { folder, name in viewModel.commitRenameFolder(folder, to: name) },
-                cancelRename: { viewModel.renamingFolderId = nil },
+                cancelRename: { viewModel.cancelRenameFolder(id: $0) },
                 performMenuCommand: { perform($0) }
             ),
             row: { outlineRow($0) }
