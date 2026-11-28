@@ -206,28 +206,26 @@ internal final class TeamLibrary: ObservableObject {
 
     // MARK: - Publishing
 
-    // An edit of the team's copy by an owner, admin or editor, under the team's id for it. Nil secrets keep the team's
-    // envelopes as they are; otherwise they are the whole set, sealed again for the edited destination.
+    // An edit of the team's copy by an owner, admin or editor, under the team's id for it. `secretChanges` names only
+    // the secrets the person set, or cleared with an empty value; the team keeps every other.
     func publishConnectionEdit(
         _ edited: DatabaseConnection,
         of original: TeamLibraryConnection,
-        secrets: [ConnectionSecretItem: String]?,
+        secretChanges: [ConnectionSecretItem: String],
         to destination: TeamLibraryDestination
     ) async throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
         var record = LibraryRecordMapping.record(edited, keeping: nil)
         record.connection.id = original.id
-        let arguments = secrets.map { secrets in
-            ConnectionSecretItem.teamEnvelopeItems.compactMap { item -> TeamSecretArg? in
-                guard let kind = item.teamEnvelopeKind, let value = secrets[item], !value.isEmpty else { return nil }
-                return TeamSecretArg(kind: kind, value: value)
-            }
+        let changes = ConnectionSecretItem.teamEnvelopeItems.compactMap { item -> TeamSecretChangeArg? in
+            guard let kind = item.teamEnvelopeKind, let value = secretChanges[item] else { return nil }
+            return TeamSecretChangeArg(kind: kind, value: value.isEmpty ? nil : value)
         }
         return try await publish(to: destination) { engine, owner in
             try await engine.publishTeamConnectionEdit(
                 expectedOwner: owner,
                 teamId: original.teamID,
                 connection: record,
-                secrets: arguments
+                changes: changes
             )
         }
     }

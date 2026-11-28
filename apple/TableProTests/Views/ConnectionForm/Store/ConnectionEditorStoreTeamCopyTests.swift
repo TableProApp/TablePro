@@ -42,8 +42,8 @@ struct ConnectionEditorStoreTeamCopyTests {
         try await waitUntil { dismissed }
     }
 
-    private func secrets(_ edit: (team: String, connection: LibraryConnectionRecord, secrets: [TeamSecretArg]?)?) -> [String]? {
-        edit?.secrets?.map { "\($0.kind)=\($0.value)" }.sorted()
+    private func changes(_ edit: (team: String, connection: LibraryConnectionRecord, changes: [TeamSecretChangeArg])?) -> [String]? {
+        edit?.changes.map { "\($0.kind)=\($0.value ?? "cleared")" }.sorted()
     }
 
     @Test("A team's copy opens with the password its envelopes hold, and is never one the library can delete")
@@ -61,8 +61,8 @@ struct ConnectionEditorStoreTeamCopyTests {
         #expect(editor.storage.loadConnections().isEmpty)
     }
 
-    @Test("A port change publishes under the team's id with the team's secrets sealed again, and writes nothing here")
-    func movedEditCarriesTheTeamsSecrets() async throws {
+    @Test("A port change publishes under the team's id naming no secret, so the team seals its own again, and writes nothing here")
+    func movedEditNamesNoSecret() async throws {
         let (team, original) = try await teamCopy()
         let editor = try ConnectionEditorStoreFixture()
         let store = editor.makeStore(.editTeamCopy(target(original, secrets: [.password: "s3cret"], in: team)), teamLibrary: team.library)
@@ -72,13 +72,13 @@ struct ConnectionEditorStoreTeamCopyTests {
         let edit = try #require(team.engine.connectionEdits.first)
         #expect(edit.connection.connection.id == "c1")
         #expect(edit.connection.connection.port == 5_433)
-        #expect(secrets(edit) == ["password=s3cret"])
+        #expect(changes(edit) == [])
         #expect(editor.storage.loadConnections().isEmpty)
         #expect(editor.secretKeys(for: original.connection.id).isEmpty)
         #expect(!store.isPublishingTeamCopy)
     }
 
-    @Test("A password a teammate rotated after the form opened is the one sealed again, never the one the form read")
+    @Test("A password a teammate rotated after the form opened is never overwritten with the one the form read")
     func rotatedPasswordIsKept() async throws {
         let (team, original) = try await teamCopy()
         let editor = try ConnectionEditorStoreFixture()
@@ -87,7 +87,24 @@ struct ConnectionEditorStoreTeamCopyTests {
 
         try await save(store) { $0.portText = "5433" }
 
-        #expect(secrets(team.engine.connectionEdits.first) == ["password=rotated"])
+        #expect(changes(team.engine.connectionEdits.first) == [])
+    }
+
+    @Test(
+        "A password field the form could not fill and the person left alone keeps the team's password",
+        arguments: [[:], nil] as [[ConnectionSecretItem: String]?]
+    )
+    func unfilledPasswordIsKept(opened: [ConnectionSecretItem: String]?) async throws {
+        let (team, original) = try await teamCopy(secrets: [])
+        let editor = try ConnectionEditorStoreFixture()
+        let store = editor.makeStore(.editTeamCopy(target(original, secrets: opened, in: team)), teamLibrary: team.library)
+        #expect(store.draft.credentials.password.isEmpty)
+
+        try await save(store) { $0.portText = "56432" }
+
+        let edit = try #require(team.engine.connectionEdits.first)
+        #expect(edit.connection.connection.port == 56_432)
+        #expect(changes(edit) == [])
     }
 
     @Test("A typed password replaces the team's, and a cleared one removes it")
@@ -107,7 +124,7 @@ struct ConnectionEditorStoreTeamCopyTests {
             $0.ssh.password = ""
         }
 
-        #expect(secrets(team.engine.connectionEdits.first) == ["password=typed"])
+        #expect(changes(team.engine.connectionEdits.first) == ["password=typed", "ssh_password=cleared"])
     }
 
     @Test("A name-only change leaves the team's envelopes as they are")
@@ -120,7 +137,7 @@ struct ConnectionEditorStoreTeamCopyTests {
 
         let edit = try #require(team.engine.connectionEdits.first)
         #expect(edit.connection.connection.name == "Production")
-        #expect(edit.secrets == nil)
+        #expect(changes(edit) == [])
     }
 
     @Test("A team edit with key passphrases set sends no passphrase: they belong to this Mac's key files")
@@ -135,26 +152,25 @@ struct ConnectionEditorStoreTeamCopyTests {
 
         try await save(store) {
             $0.portText = "5433"
+            $0.credentials.password = "typed"
             $0.ssh.keyPassphrase = "key file"
             $0.ssl.clientKeyPassphrase = "client key"
         }
 
-        #expect(team.engine.connectionEdits.first?.secrets?.map { $0.kind } == ["password"])
+        #expect(team.engine.connectionEdits.first?.changes.map { $0.kind } == ["password"])
     }
 
-    @Test("A password typed while the team's secrets cannot be read is refused, and nothing is sent")
-    func unreadableSecretsRefuseATypedOne() async throws {
+    @Test("A password typed while the team's secrets cannot be read goes up alone")
+    func typedPasswordGoesUpWhenTheTeamsCannotBeRead() async throws {
         let (team, original) = try await teamCopy()
         team.engine.failSecretReads(with: TeamConflictFixture.failure("sync.server"))
         let editor = try ConnectionEditorStoreFixture()
         let store = editor.makeStore(.editTeamCopy(target(original, secrets: nil, in: team)), teamLibrary: team.library)
 
-        store.update { $0.credentials.password = "typed" }
-        _ = store.save()
+        try await save(store) { $0.credentials.password = "typed" }
 
-        try await waitUntil { store.saveError != nil }
-        #expect(team.engine.connectionEdits.isEmpty)
-        #expect(!store.isPublishingTeamCopy)
+        #expect(changes(team.engine.connectionEdits.first) == ["password=typed"])
+        #expect(store.saveError == nil)
     }
 
     @Test("An edit the team refuses keeps the window open and says why")

@@ -1446,6 +1446,9 @@ impl SyncControl for ServiceSync {
             });
         }
         let mine = self.team_conflict_side(&key).await?;
+        if mine.is_some() {
+            self.team_choosing(&key, seen, keep).await?;
+        }
         if let (Some(_), ConflictChoice::KeepMine) = (&mine, keep) {
             let _read = self.team_keep_mine().await?;
             let fence = team_library::TeamCommitFence(self);
