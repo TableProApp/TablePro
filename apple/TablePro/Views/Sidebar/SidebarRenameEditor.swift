@@ -6,11 +6,11 @@
 import AppKit
 import SwiftUI
 
-// How the editor takes the keyboard: a rename that just began selects the name, one carried across a reload keeps
-// what was typed.
+// How the editor takes the keyboard: a rename that just began selects the name, one carried across a reload gets back
+// the caret or selection it had.
 internal enum SidebarRenameFocus: Equatable {
     case selectingAll
-    case keepingText
+    case selecting(NSRange)
 }
 
 /// Where a source list's in-place rename editor goes. AppKit decides which cell a row gets and when, so the editor
@@ -53,8 +53,10 @@ internal enum SidebarRenameEditor {
         switch focus {
         case .selectingAll:
             field.currentEditor()?.selectAll(nil)
-        case .keepingText:
-            field.currentEditor()?.moveToEndOfDocument(nil)
+        case .selecting(let range):
+            let length = (field.stringValue as NSString).length
+            let location = min(range.location, length)
+            field.currentEditor()?.selectedRange = NSRange(location: location, length: min(range.length, length - location))
         }
         return true
     }
