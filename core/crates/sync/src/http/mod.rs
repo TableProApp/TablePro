@@ -21,7 +21,8 @@ use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
 use crate::api::scopes::ScopesAnswer;
 use crate::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, ServiceTransport, Transport, TransportError,
+    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
+    TransportError,
 };
 
 // A page stops at 4 MiB of records but never inside a change set, which can itself take a 4 MiB push and its 10,000
@@ -29,6 +30,9 @@ use crate::api::transport::{
 // change, up to 10,000, and a scopes body one member row per seat of every team.
 const PAGE_BYTES: usize = 32 << 20;
 const ANSWER_BYTES: usize = 8 << 20;
+// The most rows a device page holds, and the pages read before a server that keeps answering with a cursor is cut off.
+const DEVICE_PAGE: u32 = 200;
+const DEVICE_PAGES: usize = 10;
 const DPOP: &str = "DPoP";
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
@@ -61,6 +65,9 @@ pub trait SignIn: Send + Sync {
 
     // The server answered 401 to this token, so the next read refreshes it.
     async fn rejected(&self, token: &SecretString);
+
+    // The server answered `device_removed` to this token: the row was removed, so the sign-in ends.
+    async fn device_removed(&self, token: &SecretString);
 }
 
 // What the transport was opened for, which every later call must still be.
@@ -213,14 +220,19 @@ impl HttpTransport {
         Ok(request)
     }
 
-    async fn send(&self, call: &Call<'_>) -> Result<Response, TransportError> {
+    async fn send(&self, call: &Call<'_>) -> Result<(Response, SecretString), TransportError> {
         self.send_within(call, None).await
     }
 
     // One retry with the server's nonce and one with a fresh token; a 401 after both ends the sign-in's calls. Every
     // other answer goes back to the caller as it came. With `within`, an answer that has not started by then is the
-    // network's failure: a server that took the connection and sends nothing back is out of reach.
-    async fn send_within(&self, call: &Call<'_>, within: Option<Duration>) -> Result<Response, TransportError> {
+    // network's failure: a server that took the connection and sends nothing back is out of reach. The answer comes
+    // with the token it was sent under.
+    async fn send_within(
+        &self,
+        call: &Call<'_>,
+        within: Option<Duration>,
+    ) -> Result<(Response, SecretString), TransportError> {
         let (mut nonce_retried, mut token_retried) = (false, false);
         loop {
             let token = self.token().await?;
@@ -240,7 +252,7 @@ impl HttpTransport {
                 *self.nonce() = Some(nonce);
             }
             if answer.status() != StatusCode::UNAUTHORIZED {
-                return Ok(answer);
+                return Ok((answer, token));
             }
             if let Some(challenge) = StepUpChallenge::from_headers(answer.headers()) {
                 return Err(errors::step_up(challenge));
@@ -276,12 +288,29 @@ impl HttpTransport {
 
     // A 2xx answer's body; any other status as its refusal.
     async fn answered(&self, call: &Call<'_>, limit: usize) -> Result<Vec<u8>, TransportError> {
-        let (status, headers, body) = Self::body(self.send(call).await?, limit).await?;
+        let (answer, token) = self.send(call).await?;
+        let (status, headers, body) = Self::body(answer, limit).await?;
         if status.is_success() {
             Ok(body)
         } else {
-            Err(errors::refusal(status, &headers, &body))
+            Err(self.refused(&token, status, &headers, &body).await)
         }
+    }
+
+    // A refusal as its error. `device_removed` also ends the sign-in it answered, so the app shows the device was
+    // removed at once rather than at the account's next call.
+    async fn refused(
+        &self,
+        token: &SecretString,
+        status: StatusCode,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> TransportError {
+        let error = errors::refusal(status, headers, body);
+        if error == TransportError::DeviceRemoved {
+            self.sign_in.device_removed(token).await;
+        }
+        error
     }
 
     fn proof(proof: &Proof) -> Option<&DpopKey> {
@@ -364,7 +393,7 @@ impl ServiceTransport for HttpTransport {
             body: None,
             proof: Self::proof(&proof),
         };
-        let answer = self.send_within(&call, Some(self.answer_within)).await?;
+        let (answer, token) = self.send_within(&call, Some(self.answer_within)).await?;
         let (status, headers, body) = Self::body(answer, ANSWER_BYTES).await?;
         match status {
             StatusCode::NOT_MODIFIED if if_none_match.is_some() => Ok(ScopesAnswer::NotModified),
@@ -382,7 +411,7 @@ impl ServiceTransport for HttpTransport {
                     etag,
                 })
             }
-            status => Err(errors::refusal(status, &headers, &body)),
+            status => Err(self.refused(&token, status, &headers, &body).await),
         }
     }
 
@@ -435,6 +464,34 @@ impl ServiceTransport for HttpTransport {
             proof: Some(&proof),
         };
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
+    }
+
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        let mut rows = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..DEVICE_PAGES {
+            let mut query = vec![("limit", DEVICE_PAGE.to_string())];
+            if let Some(cursor) = cursor.take() {
+                query.push(("cursor", cursor));
+            }
+            let call = Call {
+                method: Method::GET,
+                path: "/devices".to_owned(),
+                query,
+                headers: Vec::new(),
+                body: None,
+                proof: None,
+            };
+            let body = self.answered(&call, ANSWER_BYTES).await?;
+            let (page, next) = wire::device_page(&body).map_err(|_| errors::malformed(StatusCode::OK))?;
+            rows.extend(page);
+            match next {
+                Some(next) => cursor = Some(next),
+                None => return Ok(rows),
+            }
+        }
+        // A list cut short could leave out a row that holds a key device, which the review would take for removed.
+        Err(errors::malformed(StatusCode::OK))
     }
 }
 

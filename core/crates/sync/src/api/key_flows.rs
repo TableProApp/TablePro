@@ -57,13 +57,14 @@ pub trait AccountFlows: Send + Sync {
     }
 
     // Replace Recovery Key: a rotation with R' and IK' endorsed by the old IK, which needs the current R.
-    // Shows R' and the devices the rotation can keep: this one, and those it compared with.
+    // Shows R' and the devices the rotation can keep: this one, and those it compared with that a device row holds.
     async fn begin_replace(&self, recovery_key: SecretString) -> Result<RotationDraft, SyncError> {
         let _ = recovery_key;
         unimplemented("keys.begin_replace")
     }
 
-    // `keep` is the own-device pins the person ticked; every other device joins again by approval.
+    // `keep` is the own-device pins the person ticked, each one the draft could keep; every other device joins again
+    // by approval.
     async fn finish_replace(&self, draft: DraftId, typed: TypedBack, keep: Vec<KeyDeviceId>) -> Result<(), SyncError> {
         let _ = (draft, typed, keep);
         unimplemented("keys.finish_replace")
@@ -242,7 +243,8 @@ pub trait DeviceFlows: Send + Sync {
         unimplemented("keys.remove_device_row")
     }
 
-    // Step 2: R typed, the sheet of devices to keep and members to review.
+    // Step 2: R typed, the sheet of devices to keep and members to review. Every key device no device row holds is
+    // lost with `lost`: removing a row drops each key device it held, those from before a sign-out too.
     async fn begin_removal(
         &self,
         recovery_key: SecretString,
@@ -567,7 +569,7 @@ pub struct HeldRestart {
     pub words: Fingerprint,
 }
 
-// R' as a draft, with the devices a rotation can keep, ticked by default when compared.
+// R' as a draft, with the devices a rotation can keep, ticked by default when they can be kept.
 #[derive(Debug, Clone)]
 pub struct RotationDraft {
     pub recovery: RecoveryKeyDraft,
@@ -740,8 +742,11 @@ pub struct RemovalReview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewedDevice {
     pub device: AccountDevice,
-    // Ticked by default: compared, and not one of the lost devices.
+    // Ticked by default: every device the person can keep.
     pub keep_by_default: bool,
+    // The person can tick it: compared, held by a device row, and not lost. A key device no row holds was removed or
+    // signed out, and the rotation leaves it out whatever is ticked. This device stays, so it is never one to tick.
+    pub can_keep: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

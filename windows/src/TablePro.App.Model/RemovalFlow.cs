@@ -65,11 +65,12 @@ public sealed class RemovalFlow
         return member.Team + "/" + member.Account;
     }
 
-    // Only a device this PC compared words with can keep its keys; every other one joins again by approval.
+    // The core decides: a device this PC compared words with that a row still holds. Every other one joins again by
+    // approval, and one no row holds was removed or signed out, so it goes with the lost one.
     public bool CanKeep(ReviewedDevice device)
     {
         ArgumentNullException.ThrowIfNull(device);
-        return device.Device.Compared && !device.Device.IsThisDevice && device.Device.KeyDeviceId != Lost.KeyDeviceId;
+        return device.CanKeep && !device.Device.IsThisDevice && device.Device.KeyDeviceId != Lost.KeyDeviceId;
     }
 
     public bool Keeps(ReviewedDevice device)

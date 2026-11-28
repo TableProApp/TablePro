@@ -715,6 +715,15 @@ struct ProviderMovesTests {
         #expect(!message.isEmpty)
         #expect(!message.contains(code))
     }
+
+    // E2E F33: approval can't help a removed Mac, so its words are its own.
+    @Test("A removed Mac is told it was removed, not to ask for approval")
+    func removedMacHasItsOwnWords() {
+        let removed = ProviderMoves.message(forCode: "sync.device_removed")
+
+        #expect(removed == String(localized: "This Mac was removed from your account. Sign in again to use TablePro Sync here."))
+        #expect(removed != ProviderMoves.message(forCode: "sync.device_not_approved"))
+    }
 }
 
 // The core engine as both the iCloud coordinator and the moves drive it, one per provider it is opened for, so the

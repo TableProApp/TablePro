@@ -172,6 +172,11 @@ struct SyncPaneLayout: Equatable {
         serverPolicies.contains(.passwordsOff) || serverPolicies.contains(.personalSyncOff)
     }
 
+    // Shows what is in effect, as a setting a profile manages does; the stored choice comes back once the server allows it.
+    func passwordSwitch(_ settings: SyncSettings) -> Bool {
+        !passwordsOffOnServer && settings.passwordSwitch(on: settings.provider)
+    }
+
     // `personal_sync` off holds history too, so it is the one notice then.
     static func serverPolicies(_ scopes: [ScopeStatusInfo]) -> [SyncServerPolicy] {
         let personal = scopes.first { $0.scope == "personal" }

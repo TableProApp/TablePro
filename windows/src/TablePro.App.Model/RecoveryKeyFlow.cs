@@ -74,11 +74,12 @@ public sealed class RecoveryKeyFlow
     // As the person types; the dialog reads CanContinue after.
     public void SetTyped(int index, string text) => _typed[index] = text ?? string.Empty;
 
-    // A device the rotation may keep: one this PC compared words with. This PC always stays.
+    // A device the rotation may keep, as the core offers it: one this PC compared words with that a row still holds.
+    // This PC always stays.
     public static bool CanKeep(ReviewedDevice device)
     {
         ArgumentNullException.ThrowIfNull(device);
-        return device.Device.Compared && !device.Device.IsThisDevice;
+        return device.CanKeep && !device.Device.IsThisDevice;
     }
 
     public bool Keeps(ReviewedDevice device)

@@ -568,6 +568,67 @@ fn a_key_device_takes_the_name_platform_and_row_of_the_row_that_holds_it() {
     );
 }
 
+// E2E F32: g read h's row before removing it. The removal review reads the rows again with h's gone, and still names
+// h's key devices as the Devices list did: the one h held by that row, and the one from before h's sign-out by the row
+// that asked for it. Neither gets a row back, so both still read as removed.
+#[test]
+fn a_key_device_whose_row_was_removed_keeps_the_name_the_engine_read_before() {
+    use tablepro_keys::encoding::KeyDeviceId;
+    use tablepro_sync::api::key_flows::AccountDevice;
+
+    let (mine, held, before_sign_out) = (
+        KeyDeviceId(Uuid::from_u128(1)),
+        KeyDeviceId(Uuid::from_u128(2)),
+        KeyDeviceId(Uuid::from_u128(3)),
+    );
+    let row = |id: &str, name: &str, key_device: KeyDeviceId| tablepro_account::Device {
+        id: id.to_owned(),
+        machine_id: "0".repeat(64),
+        platform: "macos".to_owned(),
+        name: name.to_owned(),
+        app_version: "1.0.0".to_owned(),
+        os_version: "26.1".to_owned(),
+        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+        licensed_at: None,
+        offline_until: None,
+        key_device: Some(key_device.to_wire()),
+    };
+    let key = |key_device, requested_by: Option<&str>| AccountDevice {
+        key_device,
+        device: None,
+        requested_by: requested_by.map(|id| DeviceRowId(id.to_owned())),
+        name: None,
+        platform: None,
+        added_at_us: None,
+        this_device: false,
+        compared: true,
+    };
+    let seen = super::names::SeenRows::default();
+    let before = seen.with(super::names::DeviceRows::of(vec![
+        row("dev_g", "Lab (g)", mine),
+        row("dev_h", "Lab (h)", held),
+    ]));
+    let listed_before = before.name(key(held, None));
+
+    let after = seen.with(super::names::DeviceRows::of(vec![row("dev_g", "Lab (g)", mine)]));
+    let held_after = after.name(key(held, None));
+    let older_after = after.name(key(before_sign_out, Some("dev_h")));
+    let unseen = super::names::SeenRows::default()
+        .with(super::names::DeviceRows::of(vec![row("dev_g", "Lab (g)", mine)]))
+        .name(key(held, None));
+
+    assert_eq!(
+        (listed_before.device.clone(), listed_before.name.as_deref()),
+        (Some(DeviceRowId("dev_h".to_owned())), Some("Lab (h)"))
+    );
+    assert_eq!((held_after.device, held_after.name.as_deref()), (None, Some("Lab (h)")));
+    assert_eq!(
+        (older_after.device, older_after.name.as_deref()),
+        (None, Some("Lab (h)"))
+    );
+    assert_eq!((unseen.device, unseen.name), (None, None));
+}
+
 // A new device's request is named by the row that wrote it, as the server serves it beside the request; its key device
 // is on no row yet. A request served with no row stays unnamed.
 #[test]

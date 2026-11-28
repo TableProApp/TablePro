@@ -60,7 +60,7 @@ internal struct AccountRemovalSheet: View {
                     Section {
                         ForEach(review.devices, id: \.device.keyDevice) { device in
                             AccountKeepDeviceToggle(
-                                device: device.device,
+                                reviewed: device,
                                 isOn: Binding(
                                     get: { device.device.thisDevice || flow.keep.contains(device.device.keyDevice) },
                                     set: { flow.setKeep(device, $0) }

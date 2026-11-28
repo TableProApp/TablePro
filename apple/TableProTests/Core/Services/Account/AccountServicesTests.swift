@@ -113,6 +113,23 @@ struct AccountServicesTests {
         }
     }
 
+    // E2E F33: Settings says this Mac was removed until it signs in again.
+    @Test("Why the core signed the account out stays on its state until the next sign-in")
+    func signOutCauseStaysUntilSignIn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        await fixture.server.set(Self.revokesDevice)
+
+        await fixture.services.refreshEntitlement()
+        let removed = fixture.access.state.signedOutBy
+        await fixture.server.set { $0.deviceRevoked = false }
+        try await fixture.signIn()
+
+        #expect(removed == .deviceRevoked)
+        #expect(fixture.access.state.isSignedIn)
+        #expect(fixture.access.state.signedOutBy == nil)
+    }
+
     @Test("A key an older build stored is exchanged once through the core, then deleted with its payload")
     func storedKeyIsExchanged() async throws {
         let fixture = try AccountFixture()
