@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::HistoryId;
 use tablepro_records::Kind;
-use tablepro_records::record_id::parse_uuid;
+use tablepro_records::record_id::{library_ids_match, parse_envelope_id, parse_uuid};
 use uuid::Uuid;
 
 use super::scopes::kind_off;
@@ -248,6 +248,30 @@ fn deletes_last(pending: &mut [Pending]) {
     pending.sort_by_key(rank);
 }
 
+// A team connection's envelopes go after the connection's own write is taken: the server answers each change on its
+// own, so one sent beside a write the team turns down as a conflict would leave this device's secret over the team's
+// before the person chose (0080). Returns whether any waits.
+fn envelopes_after_connections(pending: &mut Vec<Pending>) -> bool {
+    let written: Vec<String> = pending
+        .iter()
+        .filter(|pending| {
+            matches!(pending.op, PendingOp::Write { .. }) && pending.key.kind.known() == Some(Kind::LibraryConnection)
+        })
+        .map(|pending| pending.key.record_id.clone())
+        .collect();
+    if written.is_empty() {
+        return false;
+    }
+    let before = pending.len();
+    pending.retain(|pending| {
+        pending.key.kind.known() != Some(Kind::SecretEnvelope)
+            || !parse_envelope_id(&pending.key.record_id).is_some_and(|(parent, connection, _)| {
+                parent == Kind::LibraryConnection && written.iter().any(|id| library_ids_match(id, connection))
+            })
+    });
+    pending.len() != before
+}
+
 impl ServiceSync {
     pub(super) async fn push_scope(&self, ctx: &mut PassCtx, info: &ScopeInfo) -> Result<AfterPush, SyncError> {
         let scope = info.scope;
@@ -285,15 +309,19 @@ impl ServiceSync {
             self.reseal_unsent_envelopes(scope).await?;
         }
         let mut pending = self.pending(ctx, &row).await?;
+        let mut waiting = false;
         if matches!(scope, ScopeName::Team(_)) {
+            waiting = envelopes_after_connections(&mut pending);
             deletes_last(&mut pending);
         }
         ctx.report.queued += pending.len();
         *ctx.report.queued_in.entry(scope).or_default() += pending.len();
-        if pending.is_empty() {
+        if pending.is_empty() && !waiting {
             self.clear_outbox(scope).await?;
         }
-        let mut after = AfterPush::Done;
+        // The pull after this push shows whether the team took each connection, and holds a conflicted one's envelopes
+        // with it; the next round sends the rest.
+        let mut after = if waiting { AfterPush::Pull } else { AfterPush::Done };
         let limits = ctx.body.limits;
         for batch in split(pending, &limits, |pending: &Pending| change_bytes(&pending.change())) {
             match self.send(ctx, scope, epoch, &batch).await? {
@@ -632,17 +660,29 @@ impl ServiceSync {
     }
 
     pub(super) async fn skipped(&self, scope: ScopeName) -> Result<HashMap<KindName, HashSet<String>>, SyncError> {
-        let mut txn = begin(&self.state).await?;
         let mut skip: HashMap<KindName, HashSet<String>> = HashMap::new();
-        for table in [Table::Held, Table::Conflicts] {
-            for row in txn.scan(&RowRange::Scope(table, scope)).await? {
-                let key = match row {
-                    Row::Held(row) => row.key,
-                    Row::Conflict(row) => row.key,
-                    _ => continue,
-                };
-                skip.entry(key.kind).or_default().insert(key.record_id);
+        let mut contested = Vec::new();
+        {
+            let mut txn = begin(&self.state).await?;
+            for table in [Table::Held, Table::Conflicts] {
+                for row in txn.scan(&RowRange::Scope(table, scope)).await? {
+                    let key = match row {
+                        Row::Held(row) => row.key,
+                        Row::Conflict(row) => row.key,
+                        _ => continue,
+                    };
+                    if table == Table::Conflicts && key.kind == KindName::of(Kind::LibraryConnection) {
+                        contested.push(key.record_id.clone());
+                    }
+                    skip.entry(key.kind).or_default().insert(key.record_id);
+                }
             }
+        }
+        if !contested.is_empty() {
+            let envelopes = self.contested_envelopes(scope, &contested).await?;
+            skip.entry(KindName::of(Kind::SecretEnvelope))
+                .or_default()
+                .extend(envelopes);
         }
         Ok(skip)
     }

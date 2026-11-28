@@ -81,24 +81,23 @@ extension ConnectionEditorStore {
             let current = library.content.connection(rowID: target.original.connection.id) ?? target.original
             let record = enforcingInvariants(edits.applied(to: current.connection, since: since)).record
             let outcome: TeamLibraryPublishOutcome
-            switch await teamSecrets(for: record, current: current, changed: changed, library: library) {
-            case .unreadable:
-                outcome = .failed(.failed(.unavailable))
-            case .secrets(let secrets):
-                do throws(TeamLibraryPublishError) {
-                    outcome = .finished(try await library.publishConnectionEdit(
-                        record, of: target.original, secrets: secrets, to: target.destination
-                    ))
-                } catch {
-                    outcome = .failed(error)
-                }
+            do throws(TeamLibraryPublishError) {
+                outcome = .finished(try await library.publishConnectionEdit(
+                    record,
+                    of: target.original,
+                    secretChanges: teamSecretChanges(for: record, current: current, changed: changed),
+                    to: target.destination
+                ))
+            } catch {
+                outcome = .failed(error)
             }
             finishTeamPublish(outcome, published: saving)
         }
         return .failure(.teamPublishInFlight)
     }
 
-    // What the person changed of the secrets a team envelope carries; an emptied field removes that secret.
+    // What the person changed of the secrets a team envelope carries; an emptied field clears that secret. A field left
+    // alone is not here, whether the form could fill it or not.
     func changedTeamSecrets(of saving: ConnectionDraft) -> [ConnectionSecretItem: String] {
         var changed: [ConnectionSecretItem: String] = [:]
         if saving.credentials.password != baseline.credentials.password {
@@ -113,42 +112,32 @@ extension ConnectionEditorStore {
         return changed
     }
 
-    enum TeamCopySecrets {
-        // Nil keeps the team's envelopes as they are.
-        case secrets([ConnectionSecretItem: String]?)
-        // A secret changed or the connection moved, and the team's secrets could not be read to carry the rest.
-        case unreadable
-    }
-
-    // Nil while nothing secret changed and the connection still goes where the team's secrets were sealed for. Else
-    // the whole set: the team's secrets as they are now with the person's changes, and a linked profile's in place of
-    // the form's, since the copy goes out with that profile's values. A key file's passphrase stays on this Mac.
-    func teamSecrets(
+    // The secrets the edit names, an empty value clearing one. The core keeps the team's envelope of every other secret
+    // and seals it again for a moved copy when it opens on this Mac, so a field the form could not fill never removes
+    // the team's secret. A linked profile's secrets stand in for the form's, since the copy goes out with that
+    // profile's values; one the profile does not hold is left as the team has it. A key file's passphrase stays on this
+    // Mac.
+    func teamSecretChanges(
         for record: DatabaseConnection,
         current: TeamLibraryConnection,
-        changed: [ConnectionSecretItem: String],
-        library: TeamLibrary
-    ) async -> TeamCopySecrets {
+        changed: [ConnectionSecretItem: String]
+    ) -> [ConnectionSecretItem: String] {
         let was = current.connection
         let moved = record.destination != was.destination
             || record.username != was.username
             || record.sshProfileId != was.sshProfileId
             || record.credentialMode != was.credentialMode
-        guard moved || !changed.isEmpty else { return .secrets(nil) }
-        guard var secrets = await library.secrets(for: current) else {
-            return changed.isEmpty ? .secrets(nil) : .unreadable
-        }
-        for (item, value) in changed {
-            secrets[item] = value.isEmpty ? nil : value
-        }
+        guard moved || !changed.isEmpty else { return [:] }
+        var changes = changed
+        let stored = { (value: String?) in value.flatMap { $0.isEmpty ? nil : $0 } }
         if case .profile(let profileId, _) = record.sshTunnelMode {
-            secrets[.sshPassword] = services.sshProfileStorage.loadSSHPassword(for: profileId)
-            secrets[.totpSecret] = services.sshProfileStorage.loadTOTPSecret(for: profileId)
+            changes[.sshPassword] = stored(services.sshProfileStorage.loadSSHPassword(for: profileId))
+            changes[.totpSecret] = stored(services.sshProfileStorage.loadTOTPSecret(for: profileId))
         }
         if let profileId = record.credentialMode.profileId {
-            secrets[.password] = services.credentialProfileStorage.loadPassword(for: profileId)
+            changes[.password] = stored(services.credentialProfileStorage.loadPassword(for: profileId))
         }
-        return .secrets(secrets.filter { !$0.value.isEmpty })
+        return changes
     }
 
     // Edits typed while the publish ran were not in it, so the window stays with them unsaved.

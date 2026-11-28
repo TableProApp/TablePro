@@ -23,7 +23,7 @@ nonisolated protocol TeamLibraryEngine: TeamConflictEngine {
         expectedOwner: TeamLibraryOwnerArg,
         teamId: String,
         connection: LibraryConnectionRecord,
-        secrets: [TeamSecretArg]?
+        changes: [TeamSecretChangeArg]
     ) async throws -> TeamPublishInfo
     func teamConnectionSecrets(
         expectedOwner: TeamLibraryOwnerArg,

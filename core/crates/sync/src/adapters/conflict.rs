@@ -58,6 +58,31 @@ pub fn contested(row: &ConflictRow) -> Vec<String> {
         .collect()
 }
 
+// The record the team holds once this device sends what a choice leaves: the chosen side in the contested members, this
+// device's own changes in the others, and the team's copy for the rest. A deletion against an edit leaves the chosen
+// side whole, None when the record goes.
+pub fn settled(row: &ConflictRow, keep: ConflictChoice) -> Option<Value> {
+    let (Some(mine), Some(theirs)) = (row.mine.as_ref(), row.theirs.as_ref()) else {
+        return match keep {
+            ConflictChoice::KeepMine => row.mine.clone(),
+            ConflictChoice::KeepTheirs => row.theirs.clone(),
+        };
+    };
+    let base = row.base.as_ref();
+    let contested = contested(row);
+    let mine_wins: Vec<String> = names([base, Some(mine), Some(theirs)])
+        .into_iter()
+        .filter(|name| {
+            if contested.contains(name) {
+                keep == ConflictChoice::KeepMine
+            } else {
+                member(Some(mine), name) != member(base, name)
+            }
+        })
+        .collect();
+    Some(overlay(theirs, Some(mine), &mine_wins))
+}
+
 pub fn overlay(onto: &Value, from: Option<&Value>, names: &[String]) -> Value {
     let mut out = onto.clone();
     let Some(members) = out.as_object_mut() else {

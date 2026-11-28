@@ -201,6 +201,8 @@ impl ServiceSync {
             None => self.known_teams(session).await?,
         };
         for scope in scopes {
+            // Before the conflicts go, which hold back this device's envelopes of their connections.
+            self.revert_envelopes(scope, None).await?;
             // The team keeps its copy of each, so none becomes this device's.
             let mut reverted = Vec::new();
             for row in self.team_conflicts(scope).await? {
@@ -210,7 +212,6 @@ impl ServiceSync {
                 reverted.push((row.kind, row.key.record_id));
             }
             reverted.extend(self.revert(scope).await?);
-            self.revert_envelopes(scope).await?;
             self.forget_refusals(scope).await?;
             self.update_local(scope, move |local| {
                 local.imports.clear();
