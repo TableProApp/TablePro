@@ -89,6 +89,8 @@ internal enum TeamLibraryPublishing {
             return String(localized: "The team library refused the change. It may be too large or hold a field the library never stores.")
         case .deletePending:
             return String(localized: "TablePro is still deleting the Team Library data of the last account on this Mac. Team Library stays off until it is gone.")
+        case .stateUnreadable:
+            return String(localized: "TablePro couldn't read this Mac's sync data for the account.")
         case .unavailable:
             return String(localized: "Team Library isn't available on this Mac right now.")
         }

@@ -227,7 +227,7 @@ async fn canonical_rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, S
     Ok(true)
 }
 
-async fn holds_key_rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, StateError> {
+pub(crate) async fn holds_key_rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, StateError> {
     for table in Table::KEY {
         let statement = format!("SELECT EXISTS (SELECT 1 FROM {})", table.name());
         let held: bool = sqlx::query_scalar(AssertSqlSafe(statement))

@@ -336,19 +336,19 @@ internal final class TeamLibrary: ObservableObject {
     // MARK: - Sign Out
 
     // The edits Sign Out lists, read from the engine whatever shows, since a lost team_library hides the library but
-    // keeps its edits. Nil when they could not be read.
-    func unsentChanges() async -> [String]? {
-        guard let owner else { return nil }
+    // keeps its edits. The failure says why they could not be read.
+    func unsentChanges() async -> Result<[String], TeamLibraryFailure> {
+        guard let owner else { return .failure(.unavailable) }
         do {
-            return try await source.engine().unsentTeamEdits(expectedOwner: owner).map(Self.name(of:))
+            return .success(try await source.engine().unsentTeamEdits(expectedOwner: owner).map(Self.name(of:)))
         } catch {
             Self.logger.error("Listing the unsent Team Library edits failed: \(error.publicLogShape, privacy: .public)")
-            return nil
+            return .failure(TeamLibraryFailure(error))
         }
     }
 
-    // Upload: one pass now. What the team has still not taken comes back, with why; nil when it could not be read.
-    func upload() async -> (unsent: [String]?, failure: TeamLibraryFailure?) {
+    // Upload: one pass now. What the team has still not taken comes back, with why.
+    func upload() async -> (unsent: Result<[String], TeamLibraryFailure>, failure: TeamLibraryFailure?) {
         var failure: TeamLibraryFailure?
         do {
             try await source.engine().syncNow(why: .person)
@@ -356,10 +356,16 @@ internal final class TeamLibrary: ObservableObject {
             failure = TeamLibraryFailure(error)
         }
         await refresh()
-        guard let left = await unsentChanges() else { return (nil, failure ?? .unavailable) }
-        guard !left.isEmpty else { return ([], nil) }
+        let left: [String]
+        switch await unsentChanges() {
+        case .success(let listed):
+            left = listed
+        case .failure(let listing):
+            return (.failure(listing), failure ?? listing)
+        }
+        guard !left.isEmpty else { return (.success([]), nil) }
         let problem = lastStatuses.lazy.compactMap(\.problem).first.map(TeamLibraryFailure.init(code:))
-        return (left, failure ?? problem ?? .offline)
+        return (.success(left), failure ?? problem ?? .offline)
     }
 
     // The sign-out of `session`, then all of the account's Team Library data, verified gone: the engine's, through the
