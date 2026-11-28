@@ -150,7 +150,8 @@ internal final class LocalCredentialConsent {
             destination: routed.destinationSummary,
             origin: connection.origin,
             opensFile: file != nil,
-            signsIn: !credentials.isEmpty || listed.contains { if case .file = $0 { false } else { true } }
+            // A socket or an attachment is a file use too, but only a database file here makes the question about one.
+            signsIn: file == nil || !credentials.isEmpty || listed.contains { if case .file = $0 { false } else { true } }
         )
     }
 

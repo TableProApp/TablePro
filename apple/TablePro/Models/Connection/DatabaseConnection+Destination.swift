@@ -37,7 +37,7 @@ extension DatabaseConnection {
     }
 
     // A database file this Mac opens for the row: a file engine's database, and DuckDB's and libSQL's file in their
-    // local mode. MotherDuck's `md:`, a server URL, memory and a file the SSH server holds are not here.
+    // local mode, on those engines only. MotherDuck's `md:`, a server URL, memory and a file the SSH server holds are not here.
     var localDatabaseFiles: [String] {
         var paths: [String] = []
         if PluginMetadataRegistry.shared.snapshot(for: type)?.connectionMode == .fileBased,
@@ -45,9 +45,13 @@ extension DatabaseConnection {
            let path = Self.localPath(database) {
             paths.append(path)
         }
-        for (fileField, modeField) in [("duckdbFilePath", "duckdbMode"), ("libsqlFilePath", "libsqlMode")]
-            where (additionalFields[modeField] ?? "local") == "local" {
-            if let path = Self.localPath(additionalFields[fileField]) {
+        // Only the engine that reads a file field: another engine's row never names one in place of its server.
+        let fileFields: [(engines: [DatabaseType], file: String, mode: String)] = [
+            ([.duckdb], "duckdbFilePath", "duckdbMode"),
+            ([.libsql, .turso], "libsqlFilePath", "libsqlMode"),
+        ]
+        for field in fileFields where field.engines.contains(type) && (additionalFields[field.mode] ?? "local") == "local" {
+            if let path = Self.localPath(additionalFields[field.file]) {
                 paths.append(path)
             }
         }

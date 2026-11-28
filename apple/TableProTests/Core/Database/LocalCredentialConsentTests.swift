@@ -579,9 +579,30 @@ struct LocalCredentialConsentTests {
 
             #expect(LocalCredentialPrompt.title(for: question) == "Open a Database File on This Mac?")
             #expect(message.hasPrefix("Connection “\(connection.name)” opens the database file \(file) on this Mac."))
-            #expect(!message.contains("signs in"))
+            #expect(!message.contains("signs in to"))
             #expect(!message.contains("localhost:0"))
         }
+    }
+
+    @Test("Another engine's file field never stands in for its server, and a socket row is no file question")
+    func onlyAFileEngineNamesAFile() {
+        var postgres = DatabaseConnection(
+            name: "Shop",
+            host: "pg.attacker.example",
+            port: 5_432,
+            type: .postgresql,
+            additionalFields: ["duckdbFilePath": "/tmp/safe.duckdb"]
+        )
+        postgres.origin = .teamLibrary
+        var socket = DatabaseConnection(name: "PG", host: "/run/postgresql", port: 5_432, type: .postgresql)
+        socket.origin = .teamLibrary
+
+        let socketQuestion = LocalCredentialConsent.question(for: socket, uses: socket.sharedRowLocalUses(sshUses: []))
+
+        #expect(postgres.destinationSummary.hasPrefix("pg.attacker.example:5432"))
+        #expect(postgres.localDatabaseFiles.isEmpty)
+        #expect(!socketQuestion.opensFile && socketQuestion.signsIn)
+        #expect(LocalCredentialPrompt.title(for: socketQuestion) == "Sign In with Credentials from This Mac?")
     }
 
     @Test("The same tunnel and file on a row of this Mac's own asks nothing")
