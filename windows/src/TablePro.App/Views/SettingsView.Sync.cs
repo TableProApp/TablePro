@@ -22,7 +22,6 @@ public sealed partial class SettingsView
     {
         var sync = _workbench.Settings.Sync;
         SyncConnectionsSwitch.IsOn = sync.Connections;
-        SyncPasswordsSwitch.IsOn = sync.Passwords;
         SyncGroupsSwitch.IsOn = sync.GroupsAndTags;
         SyncSavedQueriesSwitch.IsOn = sync.SavedQueries;
         SyncTableFavoritesSwitch.IsOn = sync.TableFavorites;
@@ -46,6 +45,7 @@ public sealed partial class SettingsView
             host.AccountChoice is not null));
         _loading = true;
         LoadSync();
+        SyncPasswordsSwitch.IsOn = pane.PasswordsSwitch(sync);
         _loading = false;
         SyncProviderTableProSyncItem.IsEnabled = pane.OffersTableProSync;
         SyncProviderBox.IsEnabled = !_syncChoosing && !host.IsMoving;
@@ -348,7 +348,6 @@ public sealed partial class SettingsView
         }
 
         var connections = SyncConnectionsSwitch.IsOn;
-        var passwords = SyncPasswordsSwitch.IsOn;
         var groups = SyncGroupsSwitch.IsOn;
         var savedQueries = SyncSavedQueriesSwitch.IsOn;
         var tableFavorites = SyncTableFavoritesSwitch.IsOn;
@@ -357,13 +356,25 @@ public sealed partial class SettingsView
         {
             Sync = (settings.Sync with
             {
-                Passwords = passwords,
                 GroupsAndTags = groups,
                 SavedQueries = savedQueries,
                 TableFavorites = tableFavorites,
                 DatabaseFavorites = databaseFavorites,
             }).WithConnections(connections),
         });
+        ShowSync();
+    }
+
+    // Its own handler: while the server holds passwords the switch shows off, and that is never the person's choice.
+    private void OnSyncPasswordsToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var passwords = SyncPasswordsSwitch.IsOn;
+        _workbench.UpdateSettings(settings => settings with { Sync = settings.Sync with { Passwords = passwords } });
         ShowSync();
     }
 

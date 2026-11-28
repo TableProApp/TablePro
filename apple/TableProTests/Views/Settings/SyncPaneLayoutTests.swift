@@ -520,6 +520,25 @@ struct SyncPaneLayoutTests {
         }
     }
 
+    @Test("A server that holds passwords back shows the switch off, and the stored choice shows again once it allows them")
+    func passwordSwitchShowsTheServersHold() {
+        var settings = SyncSettings.default
+        settings.provider = .tableproSync
+        let stored = settings
+
+        for hold in [Self.scope("personal", passwords: false), Self.scope("personal", personal: false)] {
+            let layout = Self.layout(provider: .tableproSync, scopes: [hold])
+            #expect(layout.passwordsOffOnServer)
+            #expect(!layout.passwordSwitch(settings))
+        }
+        #expect(settings == stored)
+        #expect(settings.passwordSwitch(on: .tableproSync))
+
+        let allowed = Self.layout(provider: .tableproSync, scopes: [Self.scope("personal", passwords: true)])
+        #expect(allowed.passwordSwitch(settings))
+        #expect(!allowed.passwordSwitch(settings.settingPasswords(false, on: .tableproSync)))
+    }
+
     @Test("A personal scope the server keeps read-only is pull-only, as past grace")
     func readOnlyScopeIsPullOnly() {
         let layout = Self.layout(provider: .tableproSync, scopes: [Self.scope("personal", writable: false)])

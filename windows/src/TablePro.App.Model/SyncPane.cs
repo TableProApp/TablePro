@@ -77,6 +77,13 @@ public sealed record SyncPane(
         ServerPolicies.Contains(SyncServerPolicy.PasswordsOff)
         || ServerPolicies.Contains(SyncServerPolicy.PersonalSyncOff);
 
+    // Shows what is in effect, as a setting a policy manages does; the stored choice comes back once the server allows it.
+    public bool PasswordsSwitch(SyncSettings sync)
+    {
+        ArgumentNullException.ThrowIfNull(sync);
+        return sync.Passwords && !PasswordsOffOnServer;
+    }
+
     public static SyncPane For(SyncPaneInputs inputs)
     {
         ArgumentNullException.ThrowIfNull(inputs);

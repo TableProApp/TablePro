@@ -84,7 +84,7 @@
                         <ToggleSwitch x:Name="SyncConnectionsSwitch" x:Uid="SyncConnectionsSwitch" AutomationProperties.AutomationId="SyncConnectionsSwitch" Toggled="OnSyncCategoryToggled" />
                     </toolkit:SettingsCard>
                     <toolkit:SettingsCard x:Uid="SyncPasswordsCard" x:Name="SyncPasswordsCard">
-                        <ToggleSwitch x:Name="SyncPasswordsSwitch" x:Uid="SyncPasswordsSwitch" AutomationProperties.AutomationId="SyncPasswordsSwitch" Toggled="OnSyncCategoryToggled" />
+                        <ToggleSwitch x:Name="SyncPasswordsSwitch" x:Uid="SyncPasswordsSwitch" AutomationProperties.AutomationId="SyncPasswordsSwitch" Toggled="OnSyncPasswordsToggled" />
                     </toolkit:SettingsCard>
                     <toolkit:SettingsCard x:Uid="SyncGroupsCard">
                         <ToggleSwitch x:Name="SyncGroupsSwitch" x:Uid="SyncGroupsSwitch" AutomationProperties.AutomationId="SyncGroupsSwitch" Toggled="OnSyncCategoryToggled" />

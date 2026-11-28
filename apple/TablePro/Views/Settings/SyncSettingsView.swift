@@ -103,7 +103,7 @@ struct SyncSettingsView: View {
             }
 
             if layout.showsCategories {
-                categoriesSection
+                categoriesSection(layout)
             }
         }
         .formStyle(.grouped)
@@ -325,7 +325,7 @@ struct SyncSettingsView: View {
         }
     }
 
-    private var categoriesSection: some View {
+    private func categoriesSection(_ layout: SyncPaneLayout) -> some View {
         Section("What Syncs") {
             Toggle(isOn: syncConnections) {
                 Text("Connections")
@@ -333,11 +333,11 @@ struct SyncSettingsView: View {
             }
             .accessibilityIdentifier("settings-sync-category-connections")
 
-            Toggle(isOn: passwords) {
+            Toggle(isOn: passwords(layout)) {
                 Text("Passwords")
-                Text(passwordsDetail)
+                Text(passwordsDetail(layout))
             }
-            .disabled(!settings.syncConnections || passwordsOffOnServer)
+            .disabled(!settings.syncConnections || layout.passwordsOffOnServer)
             .accessibilityIdentifier("settings-sync-category-passwords")
 
             Toggle("Groups & Tags", isOn: $settings.syncGroupsAndTags)
@@ -372,12 +372,8 @@ struct SyncSettingsView: View {
         }
     }
 
-    private var passwordsOffOnServer: Bool {
-        layout.passwordsOffOnServer
-    }
-
-    private var passwordsDetail: String {
-        if passwordsOffOnServer {
+    private func passwordsDetail(_ layout: SyncPaneLayout) -> String {
+        if layout.passwordsOffOnServer {
             return String(localized: "Your server does not sync passwords. Each one stays on this Mac.")
         }
         if settings.provider == .tableproSync {
@@ -391,10 +387,10 @@ struct SyncSettingsView: View {
     }
 
     // iCloud Keychain and TablePro Sync each keep their own switch.
-    private var passwords: Binding<Bool> {
+    private func passwords(_ layout: SyncPaneLayout) -> Binding<Bool> {
         let settings = $settings
         return Binding(
-            get: { settings.wrappedValue.passwordSwitch(on: settings.wrappedValue.provider) },
+            get: { layout.passwordSwitch(settings.wrappedValue) },
             set: { settings.wrappedValue = settings.wrappedValue.settingPasswords($0, on: settings.wrappedValue.provider) }
         )
     }
