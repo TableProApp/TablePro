@@ -358,6 +358,29 @@ struct SyncPaneLayoutTests {
         #expect(layout.lastSynced == Date(timeIntervalSince1970: 1_764_000_000))
     }
 
+    // E2E F21: for the first minute after a relaunch with the server paused, the pane said Sync Off and Never.
+    @Test("On TablePro Sync before the engine opens: Connecting, never Sync Off, and no Last synced row to say Never")
+    func launchBeforeTheEngineOpens() {
+        let layout = Self.layout(provider: .tableproSync, engine: nil)
+        #expect(layout.serviceStatus == .connecting)
+        #expect(!layout.showsLastSynced)
+        #expect(!layout.offersSyncNow)
+        #expect(layout.serviceProblem == nil)
+
+        let opened = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, lastSyncedMs: 1_764_000_000_000))
+        #expect(opened.serviceStatus == .upToDate)
+        #expect(opened.showsLastSynced)
+        #expect(opened.lastSynced == Date(timeIntervalSince1970: 1_764_000_000))
+    }
+
+    @Test("A retry the core runs while the server stays out of reach still reads Waiting to Retry")
+    func retryInFlightWaits() {
+        let retrying = Self.engine(.tableproSync, .waiting(retryInMs: 0), problem: "sync.network", lastSyncedMs: 1_764_000_000_000)
+        let layout = Self.layout(provider: .tableproSync, engine: retrying)
+        #expect(layout.serviceStatus == .waiting)
+        #expect(layout.lastSynced == Date(timeIntervalSince1970: 1_764_000_000))
+    }
+
     @Test("Last synced follows the provider: the core's on TablePro Sync, the coordinator's on iCloud, none while off")
     func lastSyncedFollowsTheProvider() {
         var inputs = SyncPaneInputs(

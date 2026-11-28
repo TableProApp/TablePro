@@ -48,6 +48,8 @@ enum SyncServiceNotice: Equatable {
 }
 
 enum SyncServiceStatus: Equatable {
+    // The engine has not opened yet, so nothing about this Mac's sync is known.
+    case connecting
     case upToDate
     case syncing
     case waiting
@@ -128,9 +130,10 @@ struct SyncPaneLayout: Equatable {
             let status = live ? Self.serviceStatus(inputs.engine?.phase, problem: inputs.engine?.problem) : nil
             serviceStatus = status
             serviceProblem = status == .unavailable ? inputs.engine?.problem.map(ProviderMoves.message(forCode:)) : nil
-            showsLastSynced = live
+            // The engine keeps the last sync, so the row waits for it rather than say Never.
+            showsLastSynced = live && status != .connecting
             lastSynced = inputs.engine?.lastSyncedMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
-            offersSyncNow = live && status != .syncing
+            offersSyncNow = live && status != .syncing && status != .connecting
         case .off:
             let forcedService = inputs.choices.forced == .tableproSync
             // A forced TablePro Sync on a Mac that is not signed in leaves sync off, and the gate says why.
@@ -216,7 +219,9 @@ struct SyncPaneLayout: Equatable {
         case .syncing: .syncing
         case .waiting: .waiting
         case .pullOnly: .downloadOnly
-        case .off, .none: .off
+        case .off: .off
+        // On TablePro Sync before the engine opens: it is neither off nor known yet (E2E F21).
+        case .none: .connecting
         case .unavailable, .zoneRemoved, .newIdentity: .unavailable
         }
     }

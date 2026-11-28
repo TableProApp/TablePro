@@ -272,6 +272,9 @@ final class SyncEngineHost {
             signInChanges: AccountServices.shared.events.map { _ in }.eraseToAnyPublisher(),
             open: { provider, listener in
                 let settings = AppSettingsStorage.shared.loadSync()
+                // The sign-in comes from the account's local restore, never from a refresh still waiting on the server,
+                // so a Mac on TablePro Sync opens its engine and shows its last sync while the server is out of reach.
+                await AccountServices.shared.waitUntilRestored()
                 let account = await AccountServices.shared.syncAccount?.accountService()
                 return try await CoreStoreHost.shared.core().openSync(
                     config: openConfig(
