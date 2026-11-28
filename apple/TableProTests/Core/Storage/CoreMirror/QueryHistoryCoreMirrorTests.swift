@@ -302,6 +302,26 @@ struct QueryHistoryCoreMirrorTests {
         #expect(theirs.executionTime == 0.000_09)
     }
 
+    @Test("A run under a millisecond reaches the core in microseconds, not as no time")
+    func aRunUnderAMillisecondKeepsItsMicroseconds() async throws {
+        #expect(await storage.record(run("SELECT quick", at: 1_700_000_000, taking: 0.000_09)))
+
+        await mirror.push()
+
+        let filter = HistoryFilterArg(
+            text: "quick",
+            connectionIds: nil,
+            projectId: nil,
+            sources: nil,
+            status: .any,
+            executedAfterMs: nil,
+            executedBeforeMs: nil
+        )
+        let page = try await fixture.core.history().search(filter: filter, after: nil, limit: 10)
+        let entry = try #require(page.entries.first)
+        #expect(entry.durationUs == 90)
+    }
+
     @Test("A run recorded through the manager reaches the core, and a deleted one leaves it")
     func recordedAndDeletedRunsReachTheCore() async throws {
         let entry = run("SELECT 1", at: 1_700_000_000)
