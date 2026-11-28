@@ -27217,6 +27217,9 @@
     "Allow NULL" : {
 
     },
+    "Allow this only if you trust the file the connection opens." : {
+
+    },
     "Allow this only if you trust where the connection signs in." : {
 
     },
@@ -55291,6 +55294,12 @@
           }
         }
       }
+    },
+    "Connection “%1$@” opens the database file %2$@ on this Mac, and uses these from this Mac:" : {
+
+    },
+    "Connection “%1$@” opens the database file %2$@ on this Mac." : {
+
     },
     "Connection “%1$@” signs in to %2$@ with credentials stored on this Mac:" : {
 
@@ -145342,6 +145351,9 @@
           }
         }
       }
+    },
+    "Open a Database File on This Mac?" : {
+
     },
     "Open a database to browse its tables." : {
       "localizations" : {

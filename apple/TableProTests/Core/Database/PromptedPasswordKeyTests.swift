@@ -105,6 +105,25 @@ struct PromptedPasswordKeyTests {
         #expect(!connection.destinationSummary.contains("bastion.example.com"))
     }
 
+    @Test("A file engine's summary names the file it opens, never a host and port, and MotherDuck stays a server")
+    func summaryNamesTheFile() {
+        let sqlite = DatabaseConnection(name: "Local", host: "localhost", port: 0, database: "~/data/app.sqlite", type: .sqlite)
+        let duckdb = DatabaseConnection(
+            name: "Sales",
+            type: .duckdb,
+            additionalFields: ["duckdbMode": "local", "duckdbFilePath": "/tmp/sales.duckdb"]
+        )
+        let motherDuck = DatabaseConnection(
+            name: "Cloud",
+            type: .duckdb,
+            additionalFields: ["duckdbMode": "motherduck", "duckdbFilePath": "md:analytics"]
+        )
+
+        #expect(sqlite.destinationSummary == "~/data/app.sqlite")
+        #expect(duckdb.destinationSummary == "/tmp/sales.duckdb")
+        #expect(motherDuck.localDatabaseFiles.isEmpty)
+    }
+
     @Test("A Snowflake account on another engine is not named")
     func snowflakeAccountOnlyForSnowflake() {
         let connection = DatabaseConnection(

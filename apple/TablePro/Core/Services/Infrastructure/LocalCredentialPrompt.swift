@@ -10,21 +10,44 @@ import Foundation
 internal enum LocalCredentialPrompt {
     internal static func ask(_ question: LocalCredentialQuestion) async -> ConsentAnswer {
         await AlertHelper.askConsent(
-            title: String(localized: "Sign In with Credentials from This Mac?"),
+            title: title(for: question),
             message: message(for: question),
-            confirmButton: String(localized: "Sign In"),
+            confirmButton: question.signsIn ? String(localized: "Sign In") : String(localized: "Open"),
             window: NSApp.keyWindow
         )
     }
 
+    // A row that only opens files here signs in nowhere, so it asks about the file.
+    internal static func title(for question: LocalCredentialQuestion) -> String {
+        question.signsIn
+            ? String(localized: "Sign In with Credentials from This Mac?")
+            : String(localized: "Open a Database File on This Mac?")
+    }
+
     internal static func message(for question: LocalCredentialQuestion) -> String {
-        let summary = String(
-            format: String(localized: "Connection “%1$@” signs in to %2$@ with credentials stored on this Mac:"),
-            LoadableExtensionPrompt.singleLine(question.connectionName),
-            LoadableExtensionPrompt.singleLine(question.destination)
-        )
-        let uses = question.uses.map(LoadableExtensionPrompt.singleLine).joined(separator: "\n")
-        let warning = String(localized: "Allow this only if you trust where the connection signs in.")
+        let name = LoadableExtensionPrompt.singleLine(question.connectionName)
+        let destination = LoadableExtensionPrompt.singleLine(question.destination)
+        let summary: String
+        switch (question.opensFile, question.uses.isEmpty) {
+        case (true, true):
+            summary = String(format: String(localized: "Connection “%1$@” opens the database file %2$@ on this Mac."), name, destination)
+        case (true, false):
+            summary = String(
+                format: String(localized: "Connection “%1$@” opens the database file %2$@ on this Mac, and uses these from this Mac:"),
+                name,
+                destination
+            )
+        case (false, _):
+            summary = String(
+                format: String(localized: "Connection “%1$@” signs in to %2$@ with credentials stored on this Mac:"),
+                name,
+                destination
+            )
+        }
+        let uses = question.uses.isEmpty ? nil : question.uses.map(LoadableExtensionPrompt.singleLine).joined(separator: "\n")
+        let warning = question.signsIn
+            ? String(localized: "Allow this only if you trust where the connection signs in.")
+            : String(localized: "Allow this only if you trust the file the connection opens.")
         return [summary, uses, originLine(question.origin), warning]
             .compactMap { $0 }
             .joined(separator: "\n\n")

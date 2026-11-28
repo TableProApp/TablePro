@@ -548,11 +548,61 @@ struct LocalCredentialConsentTests {
         try await makeConsent().check(file, trigger: .request)
         try await makeConsent().check(file, trigger: .background)
 
-        #expect(spy.questions.map(\.uses) == [["Database File: /tmp/team-copy.sqlite"]])
+        let question = try #require(spy.questions.first)
+        #expect(spy.questions.count == 1)
+        #expect(question.destination == "/tmp/team-copy.sqlite")
+        #expect(question.uses.isEmpty)
+        #expect(question.opensFile && !question.signsIn)
         #expect(!makeConsent().requiresApproval(motherDuck))
         var socket = DatabaseConnection(name: "PG", host: "/run/postgresql", port: 5_432, type: .postgresql)
         socket.origin = .teamLibrary
         #expect(socket.sharedRowLocalUses(sshUses: []) == [.file(path: "/run/postgresql")])
+    }
+
+    @Test("A SQLite or DuckDB file row's question opens the file on this Mac, and signs in nowhere")
+    func fileRowQuestionNamesTheFile() {
+        var sqlite = DatabaseConnection(name: "Local", host: "localhost", port: 0, database: "/tmp/app.sqlite", type: .sqlite)
+        sqlite.origin = .teamLibrary
+        var duckdb = DatabaseConnection(
+            name: "Sales",
+            type: .duckdb,
+            additionalFields: ["duckdbMode": "local", "duckdbFilePath": "/tmp/sales.duckdb"]
+        )
+        duckdb.origin = .linkedFolder
+
+        for (connection, file) in [(sqlite, "/tmp/app.sqlite"), (duckdb, "/tmp/sales.duckdb")] {
+            let question = LocalCredentialConsent.question(
+                for: connection,
+                uses: connection.sharedRowLocalUses(sshUses: [])
+            )
+            let message = LocalCredentialPrompt.message(for: question)
+
+            #expect(LocalCredentialPrompt.title(for: question) == "Open a Database File on This Mac?")
+            #expect(message.hasPrefix("Connection “\(connection.name)” opens the database file \(file) on this Mac."))
+            #expect(!message.contains("signs in to"))
+            #expect(!message.contains("localhost:0"))
+        }
+    }
+
+    @Test("Another engine's file field never stands in for its server, and a socket row is no file question")
+    func onlyAFileEngineNamesAFile() {
+        var postgres = DatabaseConnection(
+            name: "Shop",
+            host: "pg.attacker.example",
+            port: 5_432,
+            type: .postgresql,
+            additionalFields: ["duckdbFilePath": "/tmp/safe.duckdb"]
+        )
+        postgres.origin = .teamLibrary
+        var socket = DatabaseConnection(name: "PG", host: "/run/postgresql", port: 5_432, type: .postgresql)
+        socket.origin = .teamLibrary
+
+        let socketQuestion = LocalCredentialConsent.question(for: socket, uses: socket.sharedRowLocalUses(sshUses: []))
+
+        #expect(postgres.destinationSummary.hasPrefix("pg.attacker.example:5432"))
+        #expect(postgres.localDatabaseFiles.isEmpty)
+        #expect(!socketQuestion.opensFile && socketQuestion.signsIn)
+        #expect(LocalCredentialPrompt.title(for: socketQuestion) == "Sign In with Credentials from This Mac?")
     }
 
     @Test("The same tunnel and file on a row of this Mac's own asks nothing")
