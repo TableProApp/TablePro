@@ -48,25 +48,34 @@ internal enum LocalCredentialPrompt {
         let warning = question.signsIn
             ? String(localized: "Allow this only if you trust where the connection signs in.")
             : String(localized: "Allow this only if you trust the file the connection opens.")
-        return [summary, uses, originLine(question.origin), warning]
+        return [summary, uses, originLine(question.origin, signsIn: question.signsIn), warning]
             .compactMap { $0 }
             .joined(separator: "\n\n")
     }
 
-    private static func originLine(_ origin: ConnectionOrigin) -> String? {
-        switch origin {
-        case .thisMac:
+    // A row that signs in nowhere only opens a file, so the line names the file, not a server.
+    private static func originLine(_ origin: ConnectionOrigin, signsIn: Bool) -> String? {
+        switch (origin, signsIn) {
+        case (.thisMac, _):
             nil
-        case .imported:
-            String(localized: "This connection was imported, so someone else may have chosen the server and how it signs in.")
-        case .synced:
+        case (.synced, _):
             String(localized: "This connection arrived through iCloud from another device.")
-        case .link:
+        case (.imported, true):
+            String(localized: "This connection was imported, so someone else may have chosen the server and how it signs in.")
+        case (.imported, false):
+            String(localized: "This connection was imported, so someone else may have chosen the database file it opens.")
+        case (.link, true):
             String(localized: "This connection was opened from a link, so its sender chose the server and how it signs in.")
-        case .linkedFolder:
+        case (.link, false):
+            String(localized: "This connection was opened from a link, so its sender chose the database file it opens.")
+        case (.linkedFolder, true):
             String(localized: "This connection comes from a file in a linked folder, so its author chose the server and how it signs in.")
-        case .teamLibrary:
+        case (.linkedFolder, false):
+            String(localized: "This connection comes from a file in a linked folder, so its author chose the database file it opens.")
+        case (.teamLibrary, true):
             String(localized: "This connection comes from your team library, so a teammate chose the server and how it signs in.")
+        case (.teamLibrary, false):
+            String(localized: "This connection comes from your team library, so a teammate chose the database file it opens.")
         }
     }
 }
