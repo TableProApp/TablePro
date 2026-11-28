@@ -329,6 +329,20 @@ impl Account {
         }
     }
 
+    // TablePro Sync answered `device_removed` to this token: the row was removed, so the sign-in ends as it does when
+    // the account's own calls meet `device_revoked`. An answer to an earlier sign-in's token ends nothing.
+    pub async fn device_removed(&self, token: &SecretString) {
+        let mut session = self.inner.session.lock().await;
+        let held = session
+            .access
+            .as_ref()
+            .is_some_and(|(held, _)| held.expose_secret() == token.expose_secret());
+        if held && session.refresh.is_some() {
+            tracing::info!("the server removed this device's row");
+            self.forget(&mut session, SignOutCause::DeviceRevoked).await;
+        }
+    }
+
     // A Mac's license key from before accounts, traded for a sign-in on tablepro.app (api.md, Legacy key exchange). A
     // company server never sees one.
     pub async fn use_license_key(&self, key: &SecretString) -> Result<(), AccountError> {

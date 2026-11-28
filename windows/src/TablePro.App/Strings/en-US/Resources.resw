@@ -7455,6 +7455,9 @@ New fingerprint: {2}</value>
   <data name="KeysAsksAgain" xml:space="preserve">
     <value>Asks for approval again</value>
   </data>
+  <data name="KeysRemoved" xml:space="preserve">
+    <value>Removed</value>
+  </data>
   <data name="KeysYou" xml:space="preserve">
     <value>You</value>
   </data>

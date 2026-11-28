@@ -61,6 +61,8 @@ internal final class AccountServices: AccountBackendListener {
     // Whether subscribers know of a session, so a sign-out reaches them once, whether the core's listener or the
     // call that caused it gets here first.
     private var announcedSession = false
+    // Why the last sign-in ended, for Settings to say so until the next one.
+    private var signedOutBy: AccountSignOutCause?
 
     init(
         backend: any AccountBackend,
@@ -314,8 +316,9 @@ internal final class AccountServices: AccountBackendListener {
 
     // A sign-out the person asked for is announced by the call that made it.
     func accountStatusChanged(signedOutBy cause: AccountSignOutCause?) {
-        if cause != nil {
+        if let cause {
             verifiedAt = nil
+            signedOutBy = cause == .user ? nil : cause
         }
         publish()
         guard let cause, cause != .user, !isSignedIn else { return }
@@ -397,6 +400,7 @@ internal final class AccountServices: AccountBackendListener {
         }
         if snapshot.state == .signedIn {
             announcedSession = true
+            signedOutBy = nil
         }
         let license = backend.license()
         access.update(AccountState(
@@ -408,7 +412,8 @@ internal final class AccountServices: AccountBackendListener {
             features: features,
             verifiedAt: verifiedAt,
             isRestored: isRestored,
-            sessionID: snapshot.sessionID
+            sessionID: snapshot.sessionID,
+            signedOutBy: signedOutBy
         ))
         let current = now()
         let boundaries = [entitlement?.expiresAt, license?.expiresAt, license?.graceEndsAt].compactMap { $0 }

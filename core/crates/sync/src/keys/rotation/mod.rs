@@ -15,7 +15,8 @@ use tablepro_keys::keys::{AccountKeys, DeviceKeys, Signature};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::recovery::RecoveryKey;
 
-use self::plan::{Rotation, check_recovery_key, kept_devices};
+pub(crate) use self::plan::reviewed_device;
+use self::plan::{Rotation, check_recovery_key, kept_devices, on_no_row};
 use self::review::TeamSteps;
 use super::approval::{Pushed, pushed};
 use super::{HeldDeviceKeys, KeyService, create_change};
@@ -38,10 +39,12 @@ pub(crate) fn rotation_still_rotates(state: &[u8], team: TeamId) -> bool {
         .is_none_or(|steps| steps.still_rotates(team))
 }
 
-// What a removal holds between the review and the rotation: R, the lost devices and the members it listed.
+// What a removal holds between the review and the rotation: R, the lost devices, those it offered to keep and the
+// members it listed.
 struct RemovalDraft {
     recovery: RecoveryKey,
     lost: Vec<KeyDeviceId>,
+    keepable: Vec<KeyDeviceId>,
     members: Vec<ReviewedMember>,
 }
 
@@ -80,22 +83,35 @@ impl DeviceFlows for KeyService {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
         let recovery = recovery_key(&recovery_key_text)?;
+        {
+            let mut txn = self.begin().await?;
+            let own = self.approved_device_account(txn.as_mut(), "remove a device").await?;
+            check_recovery_key(self, &recovery, &own.ik)?;
+        }
+        let rows = self.transport().rows_with_key_devices().await?;
         let mut txn = self.begin().await?;
-        let own = self.approved_device_account(txn.as_mut(), "remove a device").await?;
-        check_recovery_key(self, &recovery, &own.ik)?;
-        let devices = self
-            .devices_of_account(txn.as_mut())
-            .await?
+        let devices = self.devices_of_account(txn.as_mut()).await?;
+        // Every key device of a removed row goes, one from before its sign-out too, and so does a signed-out row's.
+        let mut lost = lost;
+        for key_device in on_no_row(&devices, &rows) {
+            if !lost.contains(&key_device) {
+                lost.push(key_device);
+            }
+        }
+        let devices: Vec<ReviewedDevice> = devices
             .into_iter()
-            .map(|device| ReviewedDevice {
-                keep_by_default: device.compared && !lost.contains(&device.key_device),
-                device,
-            })
+            .map(|device| reviewed_device(device, &rows, &lost))
+            .collect();
+        let keepable = devices
+            .iter()
+            .filter(|reviewed| reviewed.can_keep)
+            .map(|reviewed| reviewed.device.key_device)
             .collect();
         let members = self.removal_review(txn.as_mut(), &lost).await?;
         let review = self.drafts().put(RemovalDraft {
             recovery,
             lost,
+            keepable,
             members: members.clone(),
         })?;
         Ok(RemovalReview {
@@ -150,6 +166,19 @@ impl KeyService {
         let mut txn = self.begin().await?;
         let own = self.approved_device_account(txn.as_mut(), "remove a device").await?;
         check_recovery_key(self, &draft.recovery, &own.ik)?;
+        for device in keep {
+            if *device == own.device.key_device || draft.keepable.contains(device) {
+                continue;
+            }
+            // One never compared is refused as it always was; a compared one the review did not offer, as no row
+            // holds it, is refused too.
+            if txn.get(&RowKey::KeyDevicePin(*device)).await?.is_none() {
+                return Err(tablepro_keys::KeysError::NotCompared.into());
+            }
+            return Err(SyncError::NotAllowed {
+                what: "keep a device the review did not offer",
+            });
+        }
         // A rotation this device pushed and never heard the end of goes up again first, the same objects: a new one
         // must never stand in for one that applied (0054, `key_objects`).
         drop(txn);

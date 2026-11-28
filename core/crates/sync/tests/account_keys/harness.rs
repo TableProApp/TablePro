@@ -23,7 +23,7 @@ use tablepro_sync::api::state::{
 };
 use tablepro_sync::api::transport::{
     ChangeOutcome, DpopKey, Proof, PullRequest, PulledPage, PulledRecord, PushAnswer, PushBatch, RejectedCode,
-    ServiceTransport, Transport, TransportError,
+    RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts, create_change};
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles, RecordingHooks};
@@ -115,6 +115,10 @@ impl ServiceTransport for Recorded {
 
     async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
         self.client.remove_device_row(device, proof).await
+    }
+
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        self.client.rows_with_key_devices().await
     }
 }
 

@@ -21,7 +21,7 @@ use tablepro_sync::api::transport::DpopKey;
 use uuid::Uuid;
 
 use super::{
-    DraftPurpose, FakeKeyFlows, Model, check_typed_back, keep_compared, new_draft, require_approved, rotate,
+    DraftPurpose, FakeKeyFlows, Model, check_typed_back, keep_compared, keepable, new_draft, require_approved, rotate,
     same_recovery_key, supersede_reset, version,
 };
 
@@ -204,7 +204,8 @@ impl AccountFlows for FakeKeyFlows {
             .devices
             .iter()
             .map(|device| ReviewedDevice {
-                keep_by_default: device.compared,
+                keep_by_default: keepable(device),
+                can_keep: keepable(device),
                 device: device.clone(),
             })
             .collect();

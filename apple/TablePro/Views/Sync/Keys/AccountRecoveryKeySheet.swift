@@ -67,7 +67,7 @@ internal struct AccountRecoveryKeySheet: View {
                 Section {
                     ForEach(flow.devices, id: \.device.keyDevice) { device in
                         AccountKeepDeviceToggle(
-                            device: device.device,
+                            reviewed: device,
                             isOn: Binding(
                                 get: { device.device.thisDevice || flow.keep.contains(device.device.keyDevice) },
                                 set: { flow.setKeep(device, $0) }
@@ -230,23 +230,33 @@ internal struct AccountRecoveryKeySheet: View {
 
 // A device a rotation can keep, ticked for those it keeps. This Mac always stays.
 internal struct AccountKeepDeviceToggle: View {
-    let device: AccountDeviceInfo
+    let reviewed: ReviewedDeviceInfo
     let isOn: Binding<Bool>
     let isEnabled: Bool
 
-    private var subtitle: String {
+    private var device: AccountDeviceInfo {
+        reviewed.device
+    }
+
+    // A key device no row holds goes with the rotation, as the Devices list shows it removed.
+    static func subtitle(_ reviewed: ReviewedDeviceInfo) -> String {
+        let device = reviewed.device
         if device.thisDevice {
             return String(localized: "This Mac")
         }
-        return isEnabled
-            ? String(localized: "You compared words with it")
-            : String(localized: "Asks for approval again")
+        if reviewed.canKeep {
+            return String(localized: "You compared words with it")
+        }
+        if device.device == nil {
+            return String(localized: "Removed")
+        }
+        return String(localized: "Asks for approval again")
     }
 
     var body: some View {
         Toggle(isOn: isOn) {
             Text(verbatim: AccountKeysText.deviceName(device.name))
-            Text(verbatim: [AccountKeysText.platform(device.platform), subtitle].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: [AccountKeysText.platform(device.platform), Self.subtitle(reviewed)].compactMap { $0 }.joined(separator: " · "))
         }
         .disabled(!isEnabled)
         .accessibilityIdentifier("account-keep-device-\(device.keyDevice)")

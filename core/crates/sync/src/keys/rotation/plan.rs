@@ -13,8 +13,9 @@ use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::Start;
 
 use crate::api::error::SyncError;
+use crate::api::key_flows::{AccountDevice, ReviewedDevice};
 use crate::api::state::{KeyDevicePinRow, Row, RowRange, StateTxn, Table};
-use crate::api::transport::DpopKey;
+use crate::api::transport::{DpopKey, RowKeyDevice};
 use crate::keys::{AccountObjectsPlan, KeptDevice, KeyService, ScopeKeyPlan};
 
 // The personal or history key in force before the rotation, which the next version's ring seals.
@@ -56,6 +57,34 @@ pub(crate) fn check_recovery_key(
         return Err(KeysError::Signature.into());
     }
     Ok(seed)
+}
+
+// A device as a review lists it, under the row that holds it. A key device no row holds was removed or signed out, so
+// only a compared one a row holds, not lost, can be kept; this device stays whatever is ticked.
+pub(crate) fn reviewed_device(
+    mut device: AccountDevice,
+    rows: &[RowKeyDevice],
+    lost: &[KeyDeviceId],
+) -> ReviewedDevice {
+    let row = rows.iter().find(|row| row.key_device == device.key_device);
+    if let Some(row) = row {
+        device.device.get_or_insert_with(|| row.device.clone());
+    }
+    let can_keep = device.compared && !device.this_device && row.is_some() && !lost.contains(&device.key_device);
+    ReviewedDevice {
+        keep_by_default: can_keep,
+        can_keep,
+        device,
+    }
+}
+
+// The certified key devices no row holds, other than this device's: each one went with a removed or signed-out row.
+pub(crate) fn on_no_row(devices: &[AccountDevice], rows: &[RowKeyDevice]) -> Vec<KeyDeviceId> {
+    devices
+        .iter()
+        .filter(|device| !device.this_device && !rows.iter().any(|row| row.key_device == device.key_device))
+        .map(|device| device.key_device)
+        .collect()
 }
 
 // The devices a rotation keeps: X itself, and only own-device pins, never a certificate's keys.

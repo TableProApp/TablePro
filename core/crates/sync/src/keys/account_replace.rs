@@ -16,18 +16,19 @@ use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::Start;
 
 use super::account_genesis::{ShownKey, refusal};
+use super::rotation::reviewed_device;
 use super::{AccountObjectsPlan, KeptDevice, KeyService, OwnAccount, ScopeKeyPlan, create_change};
 use crate::api::error::SyncError;
 use crate::api::ids::{DeviceRowId, ScopeName};
-use crate::api::key_flows::{
-    AccountDevice, DraftId, KeyState, RecoveryKeyDraft, ReviewedDevice, RotationDraft, TypedBack,
-};
+use crate::api::key_flows::{AccountDevice, DraftId, KeyState, RecoveryKeyDraft, RotationDraft, TypedBack};
 use crate::api::state::{KeyPendingRow, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn, Table};
 use crate::api::transport::DpopKey;
 
 struct ReplaceDraft {
     // R and R', wiped once the change set is built (0056, Rotation, step 4).
     secrets: Option<(RecoveryKey, ShownKey)>,
+    // The devices the draft offered to keep.
+    keepable: Vec<KeyDeviceId>,
     built: Option<BuiltReplace>,
 }
 
@@ -61,16 +62,33 @@ impl KeyService {
         if current.identity_seed(self.origin(), self.account())?.public()? != own.ik {
             return Err(KeysError::Signature.into());
         }
+        drop(txn);
+        let rows = self.transport().rows_with_key_devices().await?;
+        let mut txn = self.begin().await?;
+        let own = self.rotating_account(txn.as_mut()).await?;
         let requesting = self.requesting_rows(txn.as_mut()).await?;
-        let mut devices = vec![reviewed(own.device.key_device, true, None)];
+        let mut devices = vec![reviewed_device(
+            account_device(own.device.key_device, true, Some(self.device_row().clone())),
+            &rows,
+            &[],
+        )];
         for kept in self.certified_pins(txn.as_mut(), &own).await? {
-            let requested_by = requesting.get(&kept.key_device).cloned();
-            devices.push(reviewed(kept.key_device, false, requested_by));
+            let device = AccountDevice {
+                requested_by: requesting.get(&kept.key_device).cloned(),
+                ..account_device(kept.key_device, false, None)
+            };
+            devices.push(reviewed_device(device, &rows, &[]));
         }
+        let keepable = devices
+            .iter()
+            .filter(|reviewed| reviewed.can_keep)
+            .map(|reviewed| reviewed.device.key_device)
+            .collect();
         let next = ShownKey::new()?;
         let recovery = next.draft(DraftId(uuid::Uuid::nil()))?;
         let draft = self.drafts().put(ReplaceDraft {
             secrets: Some((current, next)),
+            keepable,
             built: None,
         })?;
         Ok(RotationDraft {
@@ -87,9 +105,9 @@ impl KeyService {
     ) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
-        let held = self
-            .drafts()
-            .with(draft, |held: &mut ReplaceDraft| held.built.clone())?;
+        let (held, keepable) = self.drafts().with(draft, |held: &mut ReplaceDraft| {
+            (held.built.clone(), held.keepable.clone())
+        })?;
         if held.is_none() {
             self.drafts().with(draft, |held: &mut ReplaceDraft| {
                 held.secrets
@@ -139,7 +157,10 @@ impl KeyService {
                     what: "replace while an earlier rotation on this device is unresolved",
                 });
             }
-            None => match self.build_replace(txn.as_mut(), draft, &own, &keep_ids, av).await {
+            None => match self
+                .build_replace(txn.as_mut(), draft, &own, &keep_ids, &keepable, av)
+                .await
+            {
                 Ok(built) => built,
                 Err(error) => {
                     self.drafts().remove(draft);
@@ -220,20 +241,26 @@ impl KeyService {
     }
 
     // The replace's change set, from the draft's R and R', which go once it is built. Only devices the account still
-    // certifies at its current `av` can be kept.
+    // certifies at its current `av`, and that the draft offered as a row held them, can be kept.
     async fn build_replace(
         &self,
         txn: &mut dyn StateTxn,
         draft: DraftId,
         own: &OwnAccount,
         keep: &[KeyDeviceId],
+        keepable: &[KeyDeviceId],
         av: Version,
     ) -> Result<BuiltReplace, SyncError> {
         let mut kept = vec![KeptDevice::of(&own.device)?];
         let certified = self.certified_pins(txn, own).await?;
         for key_device in keep {
             match certified.iter().find(|kept| kept.key_device == *key_device) {
-                Some(device) => kept.push(*device),
+                Some(device) if keepable.contains(key_device) => kept.push(*device),
+                Some(_) => {
+                    return Err(SyncError::NotAllowed {
+                        what: "keep a device the draft did not offer",
+                    });
+                }
                 None if txn.get(&RowKey::KeyDevicePin(*key_device)).await?.is_some() => {
                     return Err(SyncError::NotAllowed {
                         what: "keep a device the account no longer certifies",
@@ -506,19 +533,16 @@ impl KeyService {
     }
 }
 
-fn reviewed(key_device: KeyDeviceId, this_device: bool, requested_by: Option<DeviceRowId>) -> ReviewedDevice {
-    ReviewedDevice {
-        device: AccountDevice {
-            key_device,
-            device: None,
-            requested_by,
-            name: None,
-            platform: None,
-            added_at_us: None,
-            this_device,
-            compared: true,
-        },
-        keep_by_default: true,
+fn account_device(key_device: KeyDeviceId, this_device: bool, device: Option<DeviceRowId>) -> AccountDevice {
+    AccountDevice {
+        key_device,
+        device,
+        requested_by: None,
+        name: None,
+        platform: None,
+        added_at_us: None,
+        this_device,
+        compared: true,
     }
 }
 

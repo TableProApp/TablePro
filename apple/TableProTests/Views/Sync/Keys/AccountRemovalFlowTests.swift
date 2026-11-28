@@ -21,10 +21,10 @@ struct AccountRemovalFlowTests {
         RemovalReviewInfo(
             review: "review-1",
             devices: [
-                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", thisDevice: true), keepByDefault: false),
-                ReviewedDeviceInfo(device: lost, keepByDefault: false),
-                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-phone", compared: true), keepByDefault: true),
-                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-tablet"), keepByDefault: false),
+                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", thisDevice: true), keepByDefault: false, canKeep: false),
+                ReviewedDeviceInfo(device: lost, keepByDefault: false, canKeep: false),
+                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-phone", compared: true), keepByDefault: true, canKeep: true),
+                ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-tablet"), keepByDefault: false, canKeep: false),
             ],
             members: [
                 FakeAccountKeyFlows.member("team_a", "ACCT-1", teamName: "Acme", name: "Ana"),
@@ -95,6 +95,47 @@ struct AccountRemovalFlowTests {
         #expect(!flow.canKeep(review.devices[0]))
         #expect(!flow.canKeep(review.devices[1]))
         #expect(flow.canKeep(review.devices[2]))
+    }
+
+    // E2E F32: a device that signed out keeps its compared key device on no row. The review takes the core's word that
+    // it can't be kept, leaves it off, reads it as removed under the name the Devices list showed, and never sends it.
+    @Test("A compared device no row holds is never kept and reads as removed")
+    func removedDeviceIsNeverKept() async throws {
+        let flows = FakeAccountKeyFlows()
+        let signedOut = FakeAccountKeyFlows.device("key-signed-out", row: nil, name: "Mac mini (h)", compared: true)
+        let phone = FakeAccountKeyFlows.device("key-phone", row: "row-phone", name: "iPhone", compared: true)
+        flows.review = RemovalReviewInfo(
+            review: "review-1",
+            devices: [
+                ReviewedDeviceInfo(
+                    device: FakeAccountKeyFlows.device("key-this", row: "row-this", thisDevice: true),
+                    keepByDefault: false,
+                    canKeep: false
+                ),
+                ReviewedDeviceInfo(device: Self.lost, keepByDefault: false, canKeep: false),
+                ReviewedDeviceInfo(device: signedOut, keepByDefault: true, canKeep: false),
+                ReviewedDeviceInfo(device: phone, keepByDefault: true, canKeep: true),
+            ],
+            members: []
+        )
+        let flow = Self.flow(flows, opened: Opened())
+        flow.recoveryKey = "key"
+        await flow.advance()
+        let review = try #require(flow.review)
+
+        let byDefault = flow.keep
+        flow.setKeep(review.devices[2], true)
+        await flow.advance()
+
+        #expect(byDefault == ["key-phone"])
+        #expect(!flow.canKeep(review.devices[2]))
+        #expect(review.devices[2].device.name == "Mac mini (h)")
+        #expect(AccountKeepDeviceToggle.subtitle(review.devices[2]) == String(localized: "Removed"))
+        #expect(AccountKeepDeviceToggle.subtitle(review.devices[1]) == String(localized: "Removed"))
+        #expect(AccountKeepDeviceToggle.subtitle(review.devices[3]) == String(localized: "You compared words with it"))
+        #expect(flows.calls(named: "finishDeviceRemoval") == [
+            FakeAccountKeyFlows.Call("finishDeviceRemoval", ["review-1", "key-phone"])
+        ])
     }
 
     @Test("Marked teammates send the person to their teams first, then Change Keys removes them and keeps the ticked devices")

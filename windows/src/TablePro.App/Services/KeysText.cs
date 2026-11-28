@@ -36,8 +36,18 @@ internal static class KeysText
             return Strings.Get("DeviceThisComputer");
         }
 
-        var how = Strings.Get(device.Device.Compared ? "KeysCompared" : "KeysAsksAgain");
-        return Strings.List(new[] { Platform(device.Device.Platform), how }.OfType<string>());
+        // A key device no row holds goes with the rotation, as the Devices list shows it removed.
+        string how;
+        if (device.CanKeep)
+        {
+            how = "KeysCompared";
+        }
+        else
+        {
+            how = device.Device.Device is null ? "KeysRemoved" : "KeysAsksAgain";
+        }
+
+        return Strings.List(new[] { Platform(device.Device.Platform), Strings.Get(how) }.OfType<string>());
     }
 
     public static string Member(ReviewedMember member)

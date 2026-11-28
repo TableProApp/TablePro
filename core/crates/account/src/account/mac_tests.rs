@@ -542,6 +542,29 @@ async fn the_access_token_is_refreshed_once_the_api_rejected_it_and_each_sign_ou
     assert_eq!(sign_outs.try_recv().ok(), Some(SignOutCause::Requested));
 }
 
+// E2E F33: TablePro Sync heard `device_removed`. The sign-in ends as removed, with no refresh asked for, so the Mac
+// says why; an answer to a token this sign-in no longer holds ends nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_row_heard_by_sync_signs_out_as_device_revoked() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    keep(dir.path(), None).await;
+    let requests = Asked::default();
+    let keyring = Keyring::holding(Some("kept-refresh"));
+    let account = mac(dir.path(), production_stub(requests.clone()), keyring.clone(), None);
+    account.restore().await;
+    let mut sign_outs = account.sign_outs();
+    let held = account.access_token().await.expect("a token");
+
+    account.device_removed(&SecretString::from("an earlier token")).await;
+    let after_stale = matches!(*account.status().borrow(), AccountStatus::SignedIn(_));
+    account.device_removed(&held.token).await;
+
+    assert!(after_stale);
+    assert!(matches!(*account.status().borrow(), AccountStatus::SignedOut));
+    assert_eq!(sign_outs.try_recv().ok(), Some(SignOutCause::DeviceRevoked));
+    assert!(account.access_token().await.is_err());
+}
+
 // The account file's folder is a link to nothing: it reads as missing, and no file can be written there.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

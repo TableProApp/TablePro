@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tablepro_keys::b64;
+use tablepro_keys::encoding::KeyDeviceId;
 use tablepro_keys::keys::Ed25519Seed;
 use uuid::Uuid;
 
@@ -108,6 +109,7 @@ fn server(
 struct Account {
     now: Mutex<SignedIn>,
     rejected: AtomicUsize,
+    removed: Mutex<Vec<String>>,
 }
 
 impl Account {
@@ -125,6 +127,7 @@ impl Account {
                 },
             }),
             rejected: AtomicUsize::new(0),
+            removed: Mutex::new(Vec::new()),
         })
     }
 }
@@ -142,6 +145,13 @@ impl SignIn for Account {
     async fn rejected(&self, _: &SecretString) {
         self.rejected.fetch_add(1, Ordering::SeqCst);
         self.now.lock().expect("the sign-in").token = SecretString::from("access-2");
+    }
+
+    async fn device_removed(&self, token: &SecretString) {
+        self.removed
+            .lock()
+            .expect("the removals")
+            .push(token.expose_secret().to_owned());
     }
 }
 
@@ -412,6 +422,8 @@ impl SignIn for OutOfReach {
     }
 
     async fn rejected(&self, _: &SecretString) {}
+
+    async fn device_removed(&self, _: &SecretString) {}
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -533,7 +545,7 @@ async fn a_step_up_challenge_and_the_whole_request_refusals_read_as_their_errors
         ),
         _ => (404, String::new(), String::new()),
     });
-    let (transport, _) = transport(&api).await;
+    let (transport, account) = transport(&api).await;
     let device = DeviceRowId(DEVICE.to_owned());
 
     let step_up = transport.remove_device_row(device.clone(), key()).await;
@@ -555,6 +567,8 @@ async fn a_step_up_challenge_and_the_whole_request_refusals_read_as_their_errors
     assert_eq!(removed, Err(TransportError::DeviceRemoved));
     assert_eq!(too_old, Err(TransportError::ServerTooOld));
     assert_eq!(refused_path, Err(TransportError::ValidationFailed));
+    // E2E F33: only the removal ends the sign-in, under the token it answered.
+    assert_eq!(*account.removed.lock().unwrap(), vec![TOKEN.to_owned()]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -597,5 +611,55 @@ async fn an_answer_past_its_cap_is_refused_with_no_status_the_scheduler_retries(
             code: "answer_too_large".to_owned(),
             retry_after_ms: None,
         })
+    );
+}
+
+// The review of a removal reads every page of the account's rows, and keeps only those that hold a key device.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_rows_with_key_devices_come_from_every_page_of_the_device_list() {
+    let row = |id: &str, key_device: Option<&str>| {
+        let key = key_device.map_or(String::new(), |key| format!(r#""key_device":"{key}","#));
+        format!(
+            r#"{{"id":"{id}",{key}"machine_id":"{}","platform":"macos","name":"Mac","app_version":"1.0.0","os_version":"26.1","created_at":"2026-11-26T00:00:00Z","last_seen_at":"2026-11-26T00:00:00Z"}}"#,
+            "0".repeat(64)
+        )
+    };
+    let (first, second) = (
+        format!(
+            r#"{{"data":[{},{}],"next_cursor":"c2"}}"#,
+            row(DEVICE, Some("48B87E89-A724-41E8-9DD1-42A0F295B1BA")),
+            row("dev_01k8d6wpggfd68tbhz818p4ww5", None)
+        ),
+        format!(
+            r#"{{"data":[{}]}}"#,
+            row(
+                "dev_01k8d6wpggfd68tbhz818p4ww6",
+                Some("58B87E89-A724-41E8-9DD1-42A0F295B1BA")
+            )
+        ),
+    );
+    let (api, log) = server(move |index, _| ok(if index == 0 { first.clone() } else { second.clone() }));
+    let (transport, _) = transport(&api).await;
+
+    let rows = transport.rows_with_key_devices().await.expect("the rows");
+
+    let sent = log.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].method, "GET");
+    assert_eq!(sent[0].target, "/v2/devices?limit=200");
+    assert_eq!(sent[1].target, "/v2/devices?limit=200&cursor=c2");
+    assert_eq!(sent[0].header("dpop"), None);
+    assert_eq!(
+        rows,
+        vec![
+            RowKeyDevice {
+                device: DeviceRowId(DEVICE.to_owned()),
+                key_device: KeyDeviceId::from_wire("48B87E89-A724-41E8-9DD1-42A0F295B1BA").unwrap(),
+            },
+            RowKeyDevice {
+                device: DeviceRowId("dev_01k8d6wpggfd68tbhz818p4ww6".to_owned()),
+                key_device: KeyDeviceId::from_wire("58B87E89-A724-41E8-9DD1-42A0F295B1BA").unwrap(),
+            },
+        ]
     );
 }

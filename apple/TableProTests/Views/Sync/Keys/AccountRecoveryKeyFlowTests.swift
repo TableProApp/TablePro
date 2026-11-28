@@ -99,10 +99,10 @@ struct AccountRecoveryKeyFlowTests {
         let phone = FakeAccountKeyFlows.device("key-phone", compared: true)
         let stranger = FakeAccountKeyFlows.device("key-stranger")
         flows.rotationDevices = [
-            ReviewedDeviceInfo(device: this, keepByDefault: false),
-            ReviewedDeviceInfo(device: mini, keepByDefault: true),
-            ReviewedDeviceInfo(device: phone, keepByDefault: true),
-            ReviewedDeviceInfo(device: stranger, keepByDefault: true),
+            ReviewedDeviceInfo(device: this, keepByDefault: false, canKeep: false),
+            ReviewedDeviceInfo(device: mini, keepByDefault: true, canKeep: true),
+            ReviewedDeviceInfo(device: phone, keepByDefault: true, canKeep: true),
+            ReviewedDeviceInfo(device: stranger, keepByDefault: true, canKeep: false),
         ]
         let flow = Self.flow(.replace, flows)
         #expect(flow.step == .enterCurrentKey)
@@ -127,6 +127,29 @@ struct AccountRecoveryKeyFlowTests {
         #expect(flow.step == .done)
         #expect(flows.calls(named: "beginReplace") == [FakeAccountKeyFlows.Call("beginReplace", [FakeAccountKeyFlows.recoveryKey])])
         #expect(flows.calls(named: "finishReplace") == [FakeAccountKeyFlows.Call("finishReplace", ["replace-1"] + Self.groups([0, 13]) + ["key-mini"])])
+    }
+
+    // E2E F32: a compared device whose row signed out is on no row, so Replace never keeps it.
+    @Test("Replace never keeps a compared device the core can't keep")
+    func replaceSkipsRemovedDevice() async {
+        let flows = FakeAccountKeyFlows()
+        let signedOut = FakeAccountKeyFlows.device("key-signed-out", row: nil, compared: true)
+        let mini = FakeAccountKeyFlows.device("key-mini", row: "row-mini", compared: true)
+        flows.rotationDevices = [
+            ReviewedDeviceInfo(device: FakeAccountKeyFlows.device("key-this", thisDevice: true), keepByDefault: false, canKeep: false),
+            ReviewedDeviceInfo(device: signedOut, keepByDefault: true, canKeep: false),
+            ReviewedDeviceInfo(device: mini, keepByDefault: true, canKeep: true),
+        ]
+        let flow = Self.flow(.replace, flows)
+        flow.currentKey = FakeAccountKeyFlows.recoveryKey
+        await flow.advance()
+
+        flow.setKeep(flows.rotationDevices[1], true)
+
+        #expect(flow.step == .chooseDevices)
+        #expect(flow.keep == ["key-mini"])
+        #expect(!flow.canKeep(flows.rotationDevices[1]))
+        #expect(AccountKeepDeviceToggle.subtitle(flows.rotationDevices[1]) == String(localized: "Removed"))
     }
 
     @Test("A wrong current key stays on its field with the reason")

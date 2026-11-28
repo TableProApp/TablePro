@@ -5,13 +5,14 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
     LineageEpoch, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits, StopReport, TeamMember,
 };
 use tablepro_sync::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, ServiceTransport, StepUpChallenge, Transport,
-    TransportError,
+    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, StepUpChallenge,
+    Transport, TransportError,
 };
 
 use super::{Approval, FakeClient, ScopeOwner, State};
@@ -256,5 +257,36 @@ impl ServiceTransport for FakeClient {
         state.removed_rows.insert(device.clone());
         state.stopped.retain(|(_, row), _| *row != device);
         Ok(())
+    }
+
+    // A row holds the key device whose certificate names the DSK `approve` gave it.
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        let mut state = self.server.lock();
+        self.admit(&mut state, None)?;
+        let records = state.scopes.get(&ScopeOwner::Personal(self.account));
+        let mut rows: Vec<RowKeyDevice> = state
+            .rows
+            .iter()
+            .filter(|(row, account)| **account == self.account && !state.removed_rows.contains(*row))
+            .filter_map(|(row, _)| {
+                let dsk = state.approved.get(row)?;
+                let key_device = records?.records.values().find_map(|record| {
+                    let fields = record.fields.as_ref()?;
+                    if record.kind.as_str() != "key.device" || super::push::key_field(fields, "dsk") != Some(*dsk) {
+                        return None;
+                    }
+                    match KeyRecordId::parse(KeyKind::Device, &record.record_id).ok()? {
+                        KeyRecordId::Device { key_device, .. } => Some(key_device),
+                        _ => None,
+                    }
+                })?;
+                Some(RowKeyDevice {
+                    device: row.clone(),
+                    key_device,
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| a.device.0.cmp(&b.device.0));
+        Ok(rows)
     }
 }
