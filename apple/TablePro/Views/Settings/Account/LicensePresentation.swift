@@ -61,14 +61,7 @@ internal enum LicensePresentation {
                     action: .openAccountSettings(page: .accountDevices)
                 )
             }
-            guard sellsPlans else {
-                return LicenseNotice(
-                    title: String(format: String(localized: "%@ is not part of your organization's license"), feature.displayName),
-                    message: String(localized: "Ask your administrator about it."),
-                    action: nil
-                )
-            }
-            return LicenseNotice(title: feature.paidPlanRequirement, message: feature.featureDescription, action: .upgrade)
+            return notIncluded(feature, sellsPlans: sellsPlans)
         // The core reads a failed refresh first; an entitlement that carried the feature has lapsed either way.
         case .expired, .refreshFailed:
             if let entitlement = state.entitlement, entitlement.features.contains(feature.rawValue) {
@@ -76,6 +69,25 @@ internal enum LicensePresentation {
             }
             return notice(.verificationFailed(message: nil))
         }
+    }
+
+    static func notIncluded(_ feature: ProFeature, sellsPlans: Bool) -> LicenseNotice {
+        guard sellsPlans else {
+            return LicenseNotice(
+                title: String(format: String(localized: "%@ is not part of your organization's license"), feature.displayName),
+                message: String(localized: "Ask your administrator about it."),
+                action: nil
+            )
+        }
+        return LicenseNotice(title: feature.paidPlanRequirement, message: feature.featureDescription, action: .upgrade)
+    }
+
+    // The Features page names the reason per row; who to ask is the same for every row a company's license leaves out.
+    static func featuresFootnote(state: AccountState) -> String? {
+        guard !state.server.isProduction,
+              ProFeature.allCases.contains(where: { gate(for: $0, state: state) == notIncluded($0, sellsPlans: false) })
+        else { return nil }
+        return String(localized: "Ask your administrator about a feature your organization's license does not include.")
     }
 
     // The pane's first notice, then Sign In for a Mac with no account. A canceling plan stays in the pane: the person
