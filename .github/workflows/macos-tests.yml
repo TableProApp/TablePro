@@ -15,7 +15,7 @@ jobs:
   macos:
     name: macOS Tests
     runs-on: xcode-27
-    # A warm run takes about 105 minutes. A Cargo.lock change misses the Rust cache and adds about 20 to building the core.
+    # A warm run takes about 105 minutes. A Cargo.lock change misses the Rust cache and adds about 20 minutes to rebuild the core.
     timeout-minutes: 150
     env:
       NSUnbufferedIO: "YES"
