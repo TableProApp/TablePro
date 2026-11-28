@@ -7,7 +7,7 @@ use tablepro_keys::trust::{PinHow, Replaced};
 use uuid::Uuid;
 
 use super::error::StateError;
-use super::ids::{ChangeTag, Cursor, EpochId, FileId, IdempotencyKey, KindName, RecordKey, ScopeName};
+use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, FileId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use super::scopes::{LineageEpoch, Role, ScopePolicies};
 use super::transport::{DeletedReason, PulledRecord};
 
@@ -43,6 +43,14 @@ pub trait StateStore: Send + Sync {
     async fn set_last_synced_ms(&self, at_ms: i64) -> Result<(), StateError> {
         let _ = at_ms;
         Ok(())
+    }
+
+    // Binds the file to another row of the account it is bound to, once its key tables are empty: the server gave this
+    // device a new row, and the old row's keys are gone (0081). The store then still names the old row, so the caller
+    // opens the file again. A store that keeps one file per identity never meets a file of another row.
+    async fn move_to_row(&self, device_row: DeviceRowId) -> Result<(), StateError> {
+        let _ = device_row;
+        Err(StateError::WrongIdentity)
     }
 }
 
@@ -84,6 +92,15 @@ pub trait StateFiles: Send + Sync {
     async fn open(&self, identity: StateIdentity) -> Result<std::sync::Arc<dyn StateStore>, StateError>;
 
     async fn delete(&self, identity: StateIdentity) -> Result<(), StateError>;
+
+    // The identity of the file at `identity`'s place when it is bound to another device row of the same account, as
+    // after the server removed this device's row and a sign-in got a new one (0081). None when there is no file, or it
+    // is this row's, another account's or another server's. Read before the file verifies: an open under the identity
+    // returned checks it.
+    async fn other_row(&self, identity: &StateIdentity) -> Result<Option<StateIdentity>, StateError> {
+        let _ = identity;
+        Ok(None)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,7 +117,7 @@ pub enum StateIdentity {
         // The sign-in key, which names the server and the account file (tablepro-account).
         sign_in: String,
         account: AccountId,
-        device_row: super::ids::DeviceRowId,
+        device_row: DeviceRowId,
     },
     ICloud {
         user_record_name: String,

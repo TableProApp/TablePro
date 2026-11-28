@@ -446,6 +446,30 @@ struct AccountSettingsModelTests {
         #expect(fixture.account.services.isSignedIn)
     }
 
+    @Test("Sync data this Mac can't read offers no Upload and never says an upload failed (E2E F36)")
+    func unreadableSyncDataOffersNoUpload() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.wrong_identity"))
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.discard])
+        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+
+        await model.signOut()
+
+        let asked = try #require(prompt.asked.first)
+        #expect(prompt.asked.count == 1)
+        #expect(asked.teamChanges == nil)
+        #expect(asked.listFailure == .stateUnreadable)
+        #expect(!asked.asksAboutTeamChanges)
+        #expect(asked.discardsSomething)
+        #expect(asked.message.contains(String(localized: "TablePro couldn't read this Mac's sync data for the account, so no Team Library change can be uploaded. Signing out discards any there are.")))
+        #expect(!asked.message.contains(String(localized: "The upload did not finish. %@").replacingOccurrences(of: " %@", with: "")))
+        #expect(!asked.message.contains(String(localized: "TablePro couldn't list the Team Library changes not uploaded yet. Discarding loses any there are.")))
+        #expect(engine.passes == 0)
+        #expect(!fixture.account.services.isSignedIn)
+    }
+
     @Test("A delete that fails after Sign Out says the data is still on this Mac")
     func failedDeleteIsReported() async throws {
         let engine = FakeTeamLibraryEngine()

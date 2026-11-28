@@ -17,25 +17,41 @@ internal struct AccountActionFailure: Equatable, Identifiable {
 
 internal struct AccountSignOutConfirmation: Equatable {
     // The Team Library edits the team has not taken yet, read just before the question; nil when they could not be
-    // read, so the question still offers Upload.
+    // read, so the question still offers Upload unless the reason rules every upload out.
     let teamChanges: [String]?
     var uploadFailure: TeamLibraryFailure?
     let removesOfflineFile: Bool
     // Sign Out erases this Mac's end-to-end keys, so it needs approval again after the next sign-in.
     var erasesKeys = false
+    // Why `teamChanges` could not be read.
+    var listFailure: TeamLibraryFailure?
 
-    var asksAboutTeamChanges: Bool {
+    // Edits that could not be read may still be there.
+    private var mayHoldTeamChanges: Bool {
         teamChanges.map { !$0.isEmpty } ?? true
     }
 
+    // With this Mac's sync data unreadable no upload can run, so there is nothing to ask.
+    private var uploadIsPossible: Bool {
+        teamChanges != nil || listFailure != .stateUnreadable
+    }
+
+    var asksAboutTeamChanges: Bool {
+        mayHoldTeamChanges && uploadIsPossible
+    }
+
     var discardsSomething: Bool {
-        asksAboutTeamChanges || removesOfflineFile || erasesKeys
+        mayHoldTeamChanges || removesOfflineFile || erasesKeys
     }
 
     var message: String {
         var sentences = [String(localized: "Paid features stop on this Mac until you sign in again.")]
         if let teamChanges, !teamChanges.isEmpty {
             sentences.append(TeamLibraryUnsentChanges.message(teamChanges, failure: uploadFailure))
+        } else if teamChanges == nil, !uploadIsPossible {
+            sentences.append(String(
+                localized: "TablePro couldn't read this Mac's sync data for the account, so no Team Library change can be uploaded. Signing out discards any there are."
+            ))
         } else if teamChanges == nil {
             if let uploadFailure {
                 sentences.append(String(
@@ -269,10 +285,11 @@ internal final class AccountSettingsModel: ObservableObject {
         while isCurrent() {
             asksSignOut = true
             let answer = await askSignOut(AccountSignOutConfirmation(
-                teamChanges: changes,
+                teamChanges: try? changes.get(),
                 uploadFailure: failure,
                 removesOfflineFile: services.access.state.entitlement?.isOffline == true,
-                erasesKeys: erasesKeys
+                erasesKeys: erasesKeys,
+                listFailure: Self.failure(of: changes)
             ))
             asksSignOut = false
             guard isCurrent() else { return }
@@ -284,12 +301,17 @@ internal final class AccountSettingsModel: ObservableObject {
                 return
             case .upload:
                 (changes, failure) = await teamLibrary.upload()
-                if changes?.isEmpty == true, isCurrent() {
+                if (try? changes.get())?.isEmpty == true, isCurrent() {
                     await finishSignOut(teamLibrary, session: session, isCurrent: isCurrent)
                     return
                 }
             }
         }
+    }
+
+    private static func failure(of listed: Result<[String], TeamLibraryFailure>) -> TeamLibraryFailure? {
+        guard case .failure(let failure) = listed else { return nil }
+        return failure
     }
 
     private func finishSignOut(

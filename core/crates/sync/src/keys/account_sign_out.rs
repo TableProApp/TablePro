@@ -22,23 +22,40 @@ use crate::api::transport::{DpopKey, TransportError};
 impl KeyService {
     pub(crate) async fn erase_on_sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         let _serial = self.serialized().await;
-        // A device with no store holds no keys, so there is nothing to revoke or erase. One whose store is only away
-        // this session still holds them there, and is not told it signed out.
-        if let Err(SyncError::DeviceStore(DeviceStoreError::Unavailable { detail })) = self.signing_out().await {
-            if self.holds_key_state().await? {
-                return Err(DeviceStoreError::Unavailable { detail }.into());
-            }
-            return Ok(SignOutOutcome::Revoked);
+        match self.record_sign_out().await? {
+            Some(signing_out) => self.finish_signing_out(&signing_out).await,
+            None => Ok(SignOutOutcome::Revoked),
         }
-        let signing_out = match self.signing_out().await? {
-            Some(signing_out) => signing_out,
-            None => {
+    }
+
+    // The keys of a row the server replaced, as a sign-in on the account's new row finds them (0081): Sign Out's
+    // erase with no revoke, since that sign-in proves only its own row. A cut-off run finishes the same way.
+    pub async fn erase_replaced_row(&self) -> Result<(), SyncError> {
+        let _serial = self.serialized().await;
+        match self.record_sign_out().await? {
+            Some(signing_out) => self.erase_signed_out(&signing_out).await,
+            None => Ok(()),
+        }
+    }
+
+    // What the erase takes, written down before anything goes. None for a device with no store, which holds no keys;
+    // one whose store is only away this session still holds them there, and is not told they are gone.
+    async fn record_sign_out(&self) -> Result<Option<SigningOut>, SyncError> {
+        match self.signing_out().await {
+            Ok(Some(signing_out)) => Ok(Some(signing_out)),
+            Ok(None) => {
                 let signing_out = self.what_sign_out_erases().await?;
                 self.start_signing_out(&signing_out).await?;
-                signing_out
+                Ok(Some(signing_out))
             }
-        };
-        self.finish_signing_out(&signing_out).await
+            Err(SyncError::DeviceStore(DeviceStoreError::Unavailable { detail })) => {
+                if self.holds_key_state().await? {
+                    return Err(DeviceStoreError::Unavailable { detail }.into());
+                }
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     // A Sign Out a crash cut off finishes before anything else reads the device's keys.
@@ -97,6 +114,12 @@ impl KeyService {
     }
 
     async fn finish_signing_out(&self, signing_out: &SigningOut) -> Result<SignOutOutcome, SyncError> {
+        let outcome = self.revoke_signed_out(signing_out).await?;
+        self.erase_signed_out(signing_out).await?;
+        Ok(outcome)
+    }
+
+    async fn revoke_signed_out(&self, signing_out: &SigningOut) -> Result<SignOutOutcome, SyncError> {
         let mut proofs: Vec<Ed25519Seed> = Vec::new();
         let mut held = [&signing_out.keys.current, &signing_out.keys.pending]
             .into_iter()
@@ -128,7 +151,10 @@ impl KeyService {
                 }
             }
         }
+        Ok(outcome)
+    }
 
+    async fn erase_signed_out(&self, signing_out: &SigningOut) -> Result<(), SyncError> {
         for av in self.account_key_avs().await? {
             self.erase_account_keys(av).await?;
         }
@@ -138,7 +164,7 @@ impl KeyService {
         self.clear_key_state().await?;
         // Last, since it holds the record of what this Sign Out erases.
         self.erase_device_keys().await?;
-        Ok(outcome)
+        Ok(())
     }
 
     async fn holds_key_state(&self) -> Result<bool, SyncError> {
