@@ -179,6 +179,48 @@ struct FavoritesOutlineRenameTests {
         #expect(outline.model.commits.map { $0.folderId } == [folder.id])
     }
 
+    @Test("A reload keeps the caret where it was, so the next keystroke goes into the middle of the name")
+    func reloadKeepsTheCaret() async throws {
+        let outline = OutlineWindow()
+        defer { outline.close() }
+        let folder = SQLFavoriteFolder(name: "Folder")
+        try await outline.waitForUpdate {
+            outline.model.folders = [folder]
+        }
+        outline.model.renamingFolderId = folder.id
+        try await waitUntil { outline.isEditing }
+        let caret = try #require(outline.field?.currentEditor())
+        caret.selectedRange = NSRange(location: 3, length: 0)
+
+        try await outline.waitForUpdate {
+            outline.model.favorites = [SQLFavorite(name: "Pulled", query: "SELECT 1")]
+        }
+        try await waitUntil { outline.isEditing }
+        let typing = try #require(outline.field?.currentEditor() as? NSTextView)
+        typing.insertText("X", replacementRange: typing.selectedRange())
+
+        #expect(outline.field?.stringValue == "FolXder")
+    }
+
+    @Test("A reload before the first keystroke keeps the new name selected, so typing replaces it")
+    func reloadKeepsTheNameSelected() async throws {
+        let outline = OutlineWindow()
+        defer { outline.close() }
+        let folder = SQLFavoriteFolder(name: "New Folder")
+        outline.model.renamingFolderId = folder.id
+        outline.model.folders = [folder]
+        try await waitUntil { outline.isEditing }
+
+        try await outline.waitForUpdate {
+            outline.model.favorites = [SQLFavorite(name: "Pulled", query: "SELECT 1")]
+        }
+        try await waitUntil { outline.isEditing }
+        let typing = try #require(outline.field?.currentEditor() as? NSTextView)
+        typing.insertText("Reports", replacementRange: typing.selectedRange())
+
+        #expect(outline.field?.stringValue == "Reports")
+    }
+
     @Test("Asking to rename another folder ends the rename running and starts the new one")
     func anotherFolderTakesOver() async throws {
         let outline = OutlineWindow()

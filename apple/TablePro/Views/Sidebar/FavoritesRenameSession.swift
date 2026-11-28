@@ -14,6 +14,8 @@ internal struct FavoritesRenameSession: Equatable {
     internal let folderId: UUID
     internal let nodeId: String
     internal var pendingName: String?
+    // The caret or selection when a reload took the field away, given back on the row's new cell.
+    internal var selection: NSRange?
 }
 
 internal enum FavoritesRenameDecision: Equatable {
