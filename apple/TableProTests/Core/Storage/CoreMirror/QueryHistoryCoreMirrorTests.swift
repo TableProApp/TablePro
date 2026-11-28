@@ -21,7 +21,12 @@ struct QueryHistoryCoreMirrorTests {
         manager = QueryHistoryManager(storage: storage, isCapturePaused: { false }, coreMirror: mirror)
     }
 
-    private func run(_ query: String, succeeded: Bool = true, at seconds: TimeInterval) -> QueryHistoryEntry {
+    private func run(
+        _ query: String,
+        succeeded: Bool = true,
+        at seconds: TimeInterval,
+        taking executionTime: TimeInterval = 0.25
+    ) -> QueryHistoryEntry {
         QueryHistoryEntry(
             query: query,
             connectionId: connectionId,
@@ -29,7 +34,7 @@ struct QueryHistoryCoreMirrorTests {
             databaseType: .postgresql,
             source: .editor,
             executedAt: Date(timeIntervalSince1970: seconds),
-            executionTime: 0.25,
+            executionTime: executionTime,
             rowCount: 3,
             wasSuccessful: succeeded,
             errorMessage: succeeded ? nil : "syntax error"
@@ -53,7 +58,7 @@ struct QueryHistoryCoreMirrorTests {
     }
 
     // A run another device recorded, as a pull leaves it in the core: no source of this Mac's, and no shape.
-    private func foreignRun(_ query: String, at milliseconds: Int64) async throws -> UUID {
+    private func foreignRun(_ query: String, at milliseconds: Int64, durationUs: Int64 = 40_000) async throws -> UUID {
         let id = UUID()
         _ = try await fixture.core.history().putEntries(entries: [HistoryEntryRecord(
             recordId: id.uuidString,
@@ -62,7 +67,7 @@ struct QueryHistoryCoreMirrorTests {
             connectionId: connectionId.uuidString,
             connectionName: "shop",
             executedAtMs: milliseconds,
-            durationMs: 40,
+            durationUs: durationUs,
             rowsAffected: 7,
             outcome: .succeeded,
             details: HistoryRunDetails(
@@ -70,8 +75,8 @@ struct QueryHistoryCoreMirrorTests {
                 schema: nil,
                 source: nil,
                 statementType: nil,
-                firstRowMs: nil,
-                serverMs: nil,
+                firstRowUs: nil,
+                serverUs: nil,
                 fingerprint: nil
             )
         )])
@@ -95,7 +100,7 @@ struct QueryHistoryCoreMirrorTests {
         #expect(entry.connectionName == "shop")
         #expect(entry.driverId == DatabaseType.postgresql.rawValue)
         #expect(entry.executedAtMs == 1_700_000_000_000)
-        #expect(entry.durationMs == 250)
+        #expect(entry.durationUs == 250_000)
         #expect(entry.outcome == .failed(message: "syntax error"))
         #expect(entry.details.database == "shop")
         #expect(entry.details.source == .editor)
@@ -207,7 +212,7 @@ struct QueryHistoryCoreMirrorTests {
             connectionId: connectionId.uuidString,
             connectionName: "shop",
             executedAtMs: 1_700_000_000_000,
-            durationMs: 250,
+            durationUs: 250_000,
             rowsAffected: 3,
             outcome: .succeeded,
             details: HistoryRunDetails(
@@ -215,8 +220,8 @@ struct QueryHistoryCoreMirrorTests {
                 schema: nil,
                 source: nil,
                 statementType: nil,
-                firstRowMs: nil,
-                serverMs: nil,
+                firstRowUs: nil,
+                serverUs: nil,
                 fingerprint: nil
             )
         )])
@@ -280,6 +285,21 @@ struct QueryHistoryCoreMirrorTests {
         #expect(try await store.entriesWithoutFingerprint(limit: 10).isEmpty)
         let entry = try #require(try await store.search(filter: Self.filter(), after: nil, limit: 1).entries.first)
         #expect(entry.details.fingerprint == SQLQueryFingerprint.hash("SELECT * FROM orders WHERE id = 1", databaseType: .postgresql))
+    }
+
+    @Test("A run under a millisecond reaches the core in microseconds, and another device's reads back the same")
+    func aRunUnderAMillisecondKeepsItsMicroseconds() async throws {
+        #expect(await storage.record(run("SELECT quick", at: 1_700_000_000, taking: 0.000_09)))
+
+        await mirror.push()
+        _ = try await foreignRun("SELECT theirs", at: 1_700_000_100_000, durationUs: 90)
+
+        let page = try await fixture.core.history().search(filter: Self.filter("quick"), after: nil, limit: 10)
+        let entry = try #require(page.entries.first)
+        #expect(entry.durationUs == 90)
+        let pulled = await manager.fetch(QueryHistoryFilter(scope: .connection(connectionId)), after: nil, limit: 1)
+        let theirs = try #require(pulled.entries.first)
+        #expect(theirs.executionTime == 0.000_09)
     }
 
     @Test("A run recorded through the manager reaches the core, and a deleted one leaves it")

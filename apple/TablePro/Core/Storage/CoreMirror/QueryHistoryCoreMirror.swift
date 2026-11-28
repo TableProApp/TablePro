@@ -352,7 +352,7 @@ internal actor QueryHistoryCoreMirror {
                 connectionId: row.connectionId.uuidString,
                 connectionName: names[row.connectionId] ?? "",
                 executedAtMs: CoreMirrorTime.milliseconds(row.executedAt),
-                durationMs: CoreMirrorTime.milliseconds(seconds: row.executionTime),
+                durationUs: CoreMirrorTime.microseconds(seconds: row.executionTime),
                 rowsAffected: Int64(row.rowCount),
                 outcome: row.wasSuccessful ? .succeeded : .failed(message: row.errorMessage ?? ""),
                 details: CoreHistoryMapping.details(row)
@@ -412,8 +412,8 @@ nonisolated enum CoreHistoryMapping {
             schema: row.schemaName,
             source: row.source.map(sourceTag),
             statementType: row.statementType.map(statementTag),
-            firstRowMs: row.firstRowTime.map { CoreMirrorTime.milliseconds(seconds: $0) },
-            serverMs: row.serverTime.map { CoreMirrorTime.milliseconds(seconds: $0) },
+            firstRowUs: row.firstRowTime.map { CoreMirrorTime.microseconds(seconds: $0) },
+            serverUs: row.serverTime.map { CoreMirrorTime.microseconds(seconds: $0) },
             fingerprint: row.shapeHash == 0 ? nil : row.shapeHash
         )
     }
@@ -446,12 +446,12 @@ nonisolated enum CoreHistoryMapping {
             source: info.details.source.map(source) ?? .editor,
             statementType: info.details.statementType.map(statementType),
             executedAt: CoreMirrorTime.date(info.executedAtMs),
-            executionTime: Double(info.durationMs ?? 0) / 1_000,
+            executionTime: Double(info.durationUs ?? 0) / 1_000_000,
             rowCount: info.rowsAffected.map { Int(clamping: $0) } ?? -1,
             wasSuccessful: succeeded,
             errorMessage: message,
-            firstRowTime: info.details.firstRowMs.map { Double($0) / 1_000 },
-            serverTime: info.details.serverMs.map { Double($0) / 1_000 }
+            firstRowTime: info.details.firstRowUs.map { Double($0) / 1_000_000 },
+            serverTime: info.details.serverUs.map { Double($0) / 1_000_000 }
         )
     }
 
