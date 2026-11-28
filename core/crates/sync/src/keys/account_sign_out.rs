@@ -88,15 +88,19 @@ impl KeyService {
         Ok(SigningOut { keys, resets })
     }
 
-    // The `av`s whose account keys this device may hold: 1, its own pin's, each own certificate the key tables hold,
-    // applied or a candidate, and the one after each, since a rotation stores its new keys before it holds its
-    // candidate. The key tables go only after the erasing, so a Sign Out cut off reads the same ones again. Erasing an
-    // item that is not there succeeds, so an `av` someone planted costs one delete, never a count up to it.
+    // The `av`s whose account keys this device may hold: each from 1 to its own pin's, each own certificate the key
+    // tables hold, applied or a candidate, and the one after each, since a rotation stores its new keys before it holds
+    // its candidate. Every `av` up to the pin's counts, since older keys stay while a scope key is wrapped to them and a
+    // file repaired from its checkpoint keeps the pin but no certificate (0081). The pin's `av` is one the device
+    // verified; an `av` a held object names, which someone may have planted, costs one delete, never a count up to
+    // it. The key tables go only after the erasing, so a Sign Out cut off reads the same ones again.
     async fn account_key_avs(&self) -> Result<BTreeSet<Version>, SyncError> {
         let mut txn = self.begin().await?;
         let mut named = BTreeSet::from([Version::FIRST]);
         if let Some(pin) = self.pin(txn.as_mut(), self.account()).await? {
-            named.insert(pin.av);
+            for av in 1..=pin.av.get() {
+                named.insert(Version::new(av)?);
+            }
         }
         for held in self
             .held_objects(txn.as_mut(), ScopeName::Personal, KeyKind::Account)

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use tablepro_keys::encoding::{AccountId, Version};
+use tablepro_keys::keys::AccountKeys;
 use tablepro_records::Kind;
 use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
 use tablepro_sync::api::error::{StateError, SyncError};
@@ -192,6 +193,30 @@ async fn a_replaced_row_s_keys_go_as_sign_out_takes_them_with_no_revoke() {
     assert!(device.transport.revokes.lock().unwrap().is_empty());
     assert!(device.store.is_empty());
     assert_eq!(key_rows(&device).await, 0);
+}
+
+// A file repaired from its checkpoint keeps the pin but no older certificate; the keys of every `av` up to the pin's
+// still go.
+#[tokio::test]
+async fn account_keys_of_every_av_up_to_the_pin_go_with_the_replaced_row() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let device = Device::new(&server, account, "dev_a").await;
+    device.genesis().await;
+    let mut pin = device.pin(account).await.unwrap();
+    pin.av = Version::new(4).unwrap();
+    device.put(vec![Row::KeyPin(pin)]).await;
+    for av in [2, 3, 4] {
+        device
+            .service
+            .store_account_keys(Version::new(av).unwrap(), &AccountKeys::generate().unwrap())
+            .await
+            .unwrap();
+    }
+
+    device.service.erase_replaced_row().await.unwrap();
+
+    assert!(device.store.is_empty());
 }
 
 #[tokio::test]

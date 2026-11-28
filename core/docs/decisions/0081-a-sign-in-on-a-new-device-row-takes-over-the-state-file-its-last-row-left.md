@@ -13,7 +13,7 @@ Since E2E F33 a device told `device_removed` signs out at once. The row is gone 
 
 - **A new row of the same account takes the file over.** When the service engine starts and the file at its place is bound to another row of the same origin and account, it:
   1. opens the file under the row it is bound to, so the MAC and anchor checks run as on any open;
-  2. erases that row's keys as Sign Out does: its device keys, the account keys and reset keys the key tables name, then the key tables, with every scope's cursor cleared so each pull starts from a snapshot. It sends no revoke, since the sign-in it holds proves only the new row;
+  2. erases that row's keys as Sign Out does: its device keys, the account keys of every `av` from 1 to its own pin's and of each own certificate the key tables hold, the reset keys `key_pending` names, then the key tables, with every scope's cursor cleared so each pull starts from a snapshot. It sends no revoke, since the sign-in it holds proves only the new row. Sign Out takes the same `av`s: a file repaired from its checkpoint keeps the pin but no older certificate;
   3. binds the file to the new row in one commit, which a file that still holds key rows refuses;
   4. opens it under the new row.
 
@@ -28,3 +28,4 @@ Since E2E F33 a device told `device_removed` signs out at once. The row is gone 
 - A Mac or Windows device stuck on `sync.state.wrong_identity` after a removal heals at its next start while signed in, with no step by the person beyond the approval.
 - A server that answers `device_removed` falsely and then gives a new row can make the device erase its keys and ask for approval again, as Sign Out would. It gains nothing it could not get by refusing the device: the approval or the recovery key re-establishes the account's keys, and the approver's trust plaintext its pins (0056, Approving a device).
 - Key state never crosses rows: the file moves only once its key tables are empty.
+- A file put back from a copy older than its anchor is repaired from the checkpoint, which keeps no `key_pending`. Keys of a reset that row proposed then stay in the device store, as they do after Sign Out on such a file, since the device store lists no items by account.
