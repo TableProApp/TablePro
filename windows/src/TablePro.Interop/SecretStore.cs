@@ -15,6 +15,10 @@ public interface ISecretStore
 
     void DeleteConnection(Guid connectionId);
 
+    // Every secret of an SSH or credential profile, which the store keeps apart from connections'. NotOwned says another
+    // app keeps them, and the core stops asking.
+    SecretDeletion DeleteProfile(Guid profileId, ProfileKind kind);
+
     string? LoadItem(SecretItem item);
 
     // The app names the item in its own words.
@@ -30,8 +34,19 @@ public enum SecretKind
     SshPassphrase,
 }
 
-// A secret no connection owns.
-public enum SecretItem
+public enum ProfileKind
+{
+    Ssh,
+    Credential,
+}
+
+public enum SecretDeletion
+{
+    Deleted,
+    NotOwned,
+}
+
+public enum SecretItemKind
 {
     McpToken,
     AnthropicKey,
@@ -40,6 +55,24 @@ public enum SecretItem
 
     // The TablePro account's refresh token, which only the account asks for.
     AccountRefreshToken,
+}
+
+// A secret no connection owns. tablepro.app's refresh token has no sign-in key; another server's names one, so each
+// server keeps its own item (core ADR 0047).
+public readonly record struct SecretItem(SecretItemKind Kind, string? SignInKey = null)
+{
+    public static SecretItem McpToken { get; } = new(SecretItemKind.McpToken);
+
+    public static SecretItem AnthropicKey { get; } = new(SecretItemKind.AnthropicKey);
+
+    public static SecretItem OpenAIKey { get; } = new(SecretItemKind.OpenAIKey);
+
+    public static SecretItem OpenAICompatibleKey { get; } = new(SecretItemKind.OpenAICompatibleKey);
+
+    public static SecretItem AccountRefreshToken { get; } = new(SecretItemKind.AccountRefreshToken);
+
+    public static SecretItem AccountRefreshTokenFor(string signInKey) =>
+        new(SecretItemKind.AccountRefreshToken, signInKey);
 }
 
 public enum SecretStoreFailure
@@ -79,6 +112,9 @@ internal sealed class SecretStoreAdapter(ISecretStore store) : Native.HostSecret
 
     public void DeleteConnection(string connectionId) =>
         Call(() => store.DeleteConnection(Guid.Parse(connectionId)));
+
+    public Native.SecretDeletionTag DeleteProfile(string profileId, Native.ProfileKindTag kind) =>
+        Call(() => Mapping.Deletion(store.DeleteProfile(Guid.Parse(profileId), Mapping.Profile(kind))));
 
     public string? LoadItem(Native.SecretItemTag item) => Call(() => store.LoadItem(Mapping.Item(item)));
 

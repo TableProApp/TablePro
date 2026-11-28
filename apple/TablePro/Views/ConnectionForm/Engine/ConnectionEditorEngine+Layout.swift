@@ -609,8 +609,8 @@ extension ConnectionEditorEngine {
                 id: "tableData",
                 title: String(localized: "Table Data"),
                 footer: String(localized: """
-                    A larger binary value stays on the server until you open, copy or export it. \
-                    Applies to tables with a primary key.
+                    A larger text, JSON or binary value stays on the server until you open, copy or export it. \
+                    The grid shows the start of a text value. Applies to tables with a primary key.
                     """),
                 rows: [.builtIn(.binaryInlineLimit)]
             ))
@@ -627,11 +627,21 @@ extension ConnectionEditorEngine {
                 rows: [.builtIn(.identifierCase)]
             ))
         }
-        if context.syncEnabled {
+        switch context.syncProvider {
+        case .off:
+            break
+        case .iCloud:
             sections.append(SectionLayout(
                 id: "sync",
                 title: String(localized: "iCloud Sync"),
                 footer: String(localized: "This connection won't sync to other devices via iCloud."),
+                rows: [.builtIn(.localOnly)]
+            ))
+        case .tableproSync:
+            sections.append(SectionLayout(
+                id: "sync",
+                title: "TablePro Sync",
+                footer: String(localized: "This connection won't sync to other devices via TablePro Sync."),
                 rows: [.builtIn(.localOnly)]
             ))
         }

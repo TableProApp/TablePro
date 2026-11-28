@@ -39,8 +39,8 @@ public sealed class HistoryTests : IDisposable
             Outcome = new HistoryOutcome.Failed("no such column: nope"),
         };
         var refused = await history.RecordAsync(session, failed, cancellationToken);
-        var named = await history.SearchAsync("name people", null, null, 50, cancellationToken);
-        var both = await history.SearchAsync("PEOPLE", null, null, 50, cancellationToken);
+        var named = await history.SearchAsync("name people", null, null, null, 50, cancellationToken);
+        var both = await history.SearchAsync("PEOPLE", null, null, null, 50, cancellationToken);
 
         var entry = Assert.Single(named.Entries);
         Assert.Equal(id, entry.Id);
@@ -59,6 +59,22 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ARunUnderAMillisecondKeepsItsMicroseconds()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var session = await OpenAsync("quick.sqlite", cancellationToken);
+        using var history = await _core.OpenHistoryAsync(cancellationToken);
+
+        await history.RecordAsync(
+            session,
+            Ran("SELECT 1", At) with { Duration = TimeSpan.FromMicroseconds(90) },
+            cancellationToken);
+        var found = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
+
+        Assert.Equal(TimeSpan.FromMicroseconds(90), Assert.Single(found.Entries).Duration);
+    }
+
+    [Fact]
     public async Task ASearchKeepsToTheConnectionItNames()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -68,8 +84,8 @@ public sealed class HistoryTests : IDisposable
 
         var mine = await history.RecordAsync(first, Ran("SELECT 1", At), cancellationToken);
         await history.RecordAsync(second, Ran("SELECT 2", At.AddSeconds(1)), cancellationToken);
-        var onlyFirst = await history.SearchAsync(string.Empty, first.Id, null, 50, cancellationToken);
-        var every = await history.SearchAsync(string.Empty, null, null, 50, cancellationToken);
+        var onlyFirst = await history.SearchAsync(string.Empty, first.Id, null, null, 50, cancellationToken);
+        var every = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
 
         Assert.Equal(mine, Assert.Single(onlyFirst.Entries).Id);
         Assert.Equal(2, every.Entries.Count);
@@ -88,8 +104,8 @@ public sealed class HistoryTests : IDisposable
             ids.Add(await history.RecordAsync(session, run, cancellationToken));
         }
 
-        var first = await history.SearchAsync(string.Empty, null, null, 2, cancellationToken);
-        var second = await history.SearchAsync(string.Empty, null, first.Next, 2, cancellationToken);
+        var first = await history.SearchAsync(string.Empty, null, null, null, 2, cancellationToken);
+        var second = await history.SearchAsync(string.Empty, null, null, first.Next, 2, cancellationToken);
 
         Assert.Equal([ids[2], ids[1]], first.Entries.Select(run => (long?)run.Id));
         Assert.NotNull(first.Next);
@@ -108,9 +124,9 @@ public sealed class HistoryTests : IDisposable
 
         var id = gone ?? throw new InvalidOperationException("The run was not kept.");
         await history.DeleteAsync([id], cancellationToken);
-        var afterDelete = await history.SearchAsync(string.Empty, null, null, 50, cancellationToken);
+        var afterDelete = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
         await history.ClearAsync(cancellationToken);
-        var afterClear = await history.SearchAsync(string.Empty, null, null, 50, cancellationToken);
+        var afterClear = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
 
         Assert.Equal(left, Assert.Single(afterDelete.Entries).Id);
         Assert.Empty(afterClear.Entries);
@@ -130,7 +146,7 @@ public sealed class HistoryTests : IDisposable
 
         var aged = await history.PruneAsync(365, 0, cancellationToken);
         var capped = await history.PruneAsync(0, 2, cancellationToken);
-        var kept = await history.SearchAsync(string.Empty, null, null, 50, cancellationToken);
+        var kept = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
 
         Assert.Equal(1, aged);
         Assert.Equal(1, capped);
@@ -147,7 +163,7 @@ public sealed class HistoryTests : IDisposable
 
         var key = await history.RecordAsync(session, Ran("PRAGMA key = 'hunter2'", At), cancellationToken);
         var unclosed = await history.RecordAsync(session, Ran("SELECT 'hunter2", At), cancellationToken);
-        var kept = await history.SearchAsync(string.Empty, null, null, 50, cancellationToken);
+        var kept = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
 
         Assert.Null(key);
         Assert.Null(unclosed);

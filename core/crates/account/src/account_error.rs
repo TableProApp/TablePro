@@ -1,7 +1,11 @@
 use std::time::Duration;
 
+use tablepro_cloud_api::{ApiError, StepUpChallenge, http_text};
+
 use crate::entitlement::EntitlementError;
+use crate::license::LicenseError;
 use crate::profile::Device;
+use crate::server::ServerError;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum AccountError {
@@ -15,6 +19,8 @@ pub enum AccountError {
     SignInCanceled,
     #[error("the sign-in was refused: {error}")]
     SignInRefused { error: String, description: Option<String> },
+    #[error("the sign-in answer did not name the server it was sent to")]
+    SignInIssuerMismatch,
     #[error("not signed in")]
     SignedOut,
     #[error("this device was removed from the account")]
@@ -23,12 +29,22 @@ pub enum AccountError {
     DeviceLimitReached { devices: Vec<Device> },
     #[error("the offline file is for another account than the one signed in")]
     OtherAccount,
+    // RFC 9470: the call needs a fresher or stronger sign-in, which `Account::step_up` makes.
+    #[error("the call needs a fresh step-up")]
+    StepUpRequired(StepUpChallenge),
+    // The browser stepped up a sign-in of another account than this one, so its tokens were revoked.
+    #[error("the step-up was made for another account than the one signed in")]
+    StepUpOtherAccount,
     #[error("the server refused the request ({status} {code}): {detail}")]
     Refused { status: u16, code: String, detail: String },
     #[error("the account service asked for fewer requests (retry after {retry_after:?})")]
     RateLimited { retry_after: Option<Duration> },
     #[error(transparent)]
     Entitlement(#[from] EntitlementError),
+    #[error(transparent)]
+    Server(#[from] ServerError),
+    #[error(transparent)]
+    License(#[from] LicenseError),
     #[error("cannot keep the account's state in {path}: {detail}")]
     Storage { path: String, detail: String },
     #[error("unexpected answer from the account service: {0}")]
@@ -53,6 +69,11 @@ const WORDED_REFUSALS: [(&str, &str); 13] = [
     ("share_password_wrong", "account.share_password_wrong"),
 ];
 
+// The codes a log line names where a file, the entitlement or a managed policy value failed with no `AccountError`.
+pub(crate) const STORAGE: &str = "account.storage";
+pub(crate) const ENTITLEMENT: &str = "account.entitlement";
+pub(crate) const POLICY_IGNORED: &str = "account.policy_ignored";
+
 impl AccountError {
     // A stable code an app outside Rust words the error from.
     pub fn code(&self) -> &'static str {
@@ -62,17 +83,22 @@ impl AccountError {
             Self::SignInTimedOut => "account.sign_in_timed_out",
             Self::SignInCanceled => "account.sign_in_canceled",
             Self::SignInRefused { .. } => "account.sign_in_refused",
+            Self::SignInIssuerMismatch => "account.sign_in_issuer_mismatch",
             Self::SignedOut => "account.signed_out",
             Self::DeviceRevoked => "account.device_revoked",
             Self::DeviceLimitReached { .. } => "account.device_limit_reached",
             Self::OtherAccount => "account.other_account",
+            Self::StepUpRequired(_) => "account.step_up_required",
+            Self::StepUpOtherAccount => "account.step_up_other_account",
             Self::Refused { code, .. } => WORDED_REFUSALS
                 .iter()
                 .find(|(problem, _)| problem == code)
                 .map_or("account.refused", |(_, worded)| worded),
             Self::RateLimited { .. } => "account.rate_limited",
-            Self::Entitlement(_) => "account.entitlement",
-            Self::Storage { .. } => "account.storage",
+            Self::Entitlement(_) => ENTITLEMENT,
+            Self::Server(error) => error.code(),
+            Self::License(error) => error.code(),
+            Self::Storage { .. } => STORAGE,
             Self::Protocol(_) => "account.protocol",
         }
     }
@@ -82,17 +108,44 @@ impl AccountError {
     }
 }
 
-// Without the URL, whose path can hold a share token. reqwest keeps the cause, such as a refused connection, below.
-pub(crate) fn http_text(error: reqwest::Error) -> String {
-    let error = error.without_url();
-    let mut detail = error.to_string();
-    let mut source = std::error::Error::source(&error);
-    while let Some(cause) = source {
-        detail.push_str(": ");
-        detail.push_str(&cause.to_string());
-        source = cause.source();
+// A small call's answer, which must start within `ANSWER_TIMEOUT`: a server that took the connection and sends nothing
+// back is out of reach then. The body reads under the client's own timeout.
+pub(crate) async fn answer(request: reqwest::RequestBuilder) -> Result<reqwest::Response, AccountError> {
+    match tokio::time::timeout(tablepro_cloud_api::ANSWER_TIMEOUT, request.send()).await {
+        Ok(sent) => sent.map_err(AccountError::unreachable),
+        Err(_) => Err(AccountError::Unreachable(format!(
+            "no answer within {:?}",
+            tablepro_cloud_api::ANSWER_TIMEOUT
+        ))),
     }
-    detail
+}
+
+impl From<ApiError> for AccountError {
+    fn from(error: ApiError) -> Self {
+        match error {
+            ApiError::Unreachable(detail) => Self::Unreachable(detail),
+            ApiError::DeviceRevoked => Self::DeviceRevoked,
+            ApiError::DeviceLimitReached { devices } => Self::DeviceLimitReached {
+                devices: devices.into_iter().map(Into::into).collect(),
+            },
+            ApiError::Refused { status, code, detail } => Self::Refused { status, code, detail },
+            ApiError::StepUpRequired(challenge) => Self::StepUpRequired(challenge),
+            // The account signs no DPoP proof, so it has no retry to make.
+            ApiError::UseDpopNonce { .. } => Self::Refused {
+                status: 401,
+                code: "use_dpop_nonce".to_owned(),
+                detail: "the server wants a DPoP proof with its nonce".to_owned(),
+            },
+            // Only a share's snapshot gets that large.
+            ApiError::TooLarge => Self::Refused {
+                status: 413,
+                code: "snapshot_too_large".to_owned(),
+                detail: "the request is larger than the server takes".to_owned(),
+            },
+            ApiError::RateLimited { retry_after } => Self::RateLimited { retry_after },
+            ApiError::Protocol(detail) => Self::Protocol(detail),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{DatabaseEnvironment, FavouriteTable, QueryHistory, StoragePaths};
+use crate::{DatabaseEnvironment, FavouriteTable, SavedQueryDatabase, StoragePaths};
 
 fn paths(root: &tempfile::TempDir) -> StoragePaths {
     StoragePaths::under(root.path(), "tablepro", "app.tablepro.TablePro")
@@ -9,16 +9,16 @@ fn query(connection: Uuid, name: &str) -> NewSavedQuery {
     NewSavedQuery {
         name: name.to_owned(),
         query: format!("SELECT '{name}'"),
-        connection_id: connection,
+        connection_id: Some(connection),
         connection_name: "local".to_owned(),
     }
 }
 
-async fn save(store: &SavedQueries, connection: Uuid, name: &str) -> i64 {
+async fn save(store: &SavedQueries, connection: Uuid, name: &str) -> Uuid {
     store.save(query(connection, name)).await.expect("save").id
 }
 
-async fn order(store: &SavedQueries, connection: Uuid, folder: Option<i64>) -> Vec<i64> {
+async fn order(store: &SavedQueries, connection: Uuid, folder: Option<Uuid>) -> Vec<Uuid> {
     let mut rows = store.list(Some(connection)).await.expect("list");
     rows.retain(|row| row.folder_id == folder);
     rows.sort_by_key(|row| row.order);
@@ -32,7 +32,7 @@ async fn order(store: &SavedQueries, connection: Uuid, folder: Option<i64>) -> V
 #[tokio::test]
 async fn new_saves_append_and_replacement_keeps_identity_and_filing() {
     let root = tempfile::tempdir().expect("tempdir");
-    let history = QueryHistory::open(&paths(&root)).await.expect("open");
+    let history = SavedQueryDatabase::open(&paths(&root)).await.expect("open");
     let store = history.saved_queries();
     let connection = Uuid::new_v4();
     let z = save(&store, connection, "z").await;
@@ -49,7 +49,7 @@ async fn new_saves_append_and_replacement_keeps_identity_and_filing() {
     );
     let folder = history
         .saved_query_folders()
-        .create(connection, "Reports", None)
+        .create(Some(connection), "Reports", None)
         .await
         .expect("folder");
     store.move_to_folder(a, Some(folder), None).await.expect("file");
@@ -81,7 +81,7 @@ async fn new_saves_append_and_replacement_keeps_identity_and_filing() {
 #[tokio::test]
 async fn moving_and_deleting_queries_compacts_only_their_connection_and_place() {
     let root = tempfile::tempdir().expect("tempdir");
-    let history = QueryHistory::open(&paths(&root)).await.expect("open");
+    let history = SavedQueryDatabase::open(&paths(&root)).await.expect("open");
     let store = history.saved_queries();
     let connection = Uuid::new_v4();
     let other = Uuid::new_v4();
@@ -92,7 +92,7 @@ async fn moving_and_deleting_queries_compacts_only_their_connection_and_place() 
     let c = save(&store, connection, "c").await;
     let folder = history
         .saved_query_folders()
-        .create(connection, "Reports", None)
+        .create(Some(connection), "Reports", None)
         .await
         .expect("folder");
     store.move_to_folder(b, Some(folder), None).await.expect("file b");
@@ -114,7 +114,7 @@ async fn moving_and_deleting_queries_compacts_only_their_connection_and_place() 
 #[tokio::test]
 async fn invalid_destinations_and_self_before_leave_rows_and_revisions_alone() {
     let root = tempfile::tempdir().expect("tempdir");
-    let history = QueryHistory::open(&paths(&root)).await.expect("open");
+    let history = SavedQueryDatabase::open(&paths(&root)).await.expect("open");
     let store = history.saved_queries();
     let connection = Uuid::new_v4();
     let a = save(&store, connection, "a").await;
@@ -122,14 +122,14 @@ async fn invalid_destinations_and_self_before_leave_rows_and_revisions_alone() {
     let other = save(&store, Uuid::new_v4(), "other").await;
     let folder = history
         .saved_query_folders()
-        .create(connection, "Reports", None)
+        .create(Some(connection), "Reports", None)
         .await
         .expect("folder");
     let before = store.snapshot(connection).await.expect("snapshot");
     let changes = store.changes();
     store.move_to_folder(a, None, Some(a)).await.expect("self-before no-op");
     store.move_to_folder(b, None, None).await.expect("already last");
-    for (destination, before) in [(None, other), (Some(folder), a), (None, i64::MAX)] {
+    for (destination, before) in [(None, other), (Some(folder), a), (None, Uuid::new_v4())] {
         assert!(matches!(
             store.move_to_folder(a, destination, Some(before)).await,
             Err(StorageError::NotFound)
@@ -142,8 +142,8 @@ async fn invalid_destinations_and_self_before_leave_rows_and_revisions_alone() {
 #[tokio::test]
 async fn unicode_keywords_share_one_key_even_when_separate_handles_write_together() {
     let root = tempfile::tempdir().expect("tempdir");
-    let first = QueryHistory::open(&paths(&root)).await.expect("first handle");
-    let second = QueryHistory::open(&paths(&root)).await.expect("second handle");
+    let first = SavedQueryDatabase::open(&paths(&root)).await.expect("first handle");
+    let second = SavedQueryDatabase::open(&paths(&root)).await.expect("second handle");
     let first = first.saved_queries();
     let second = second.saved_queries();
     let connection = Uuid::new_v4();
@@ -177,15 +177,15 @@ async fn unicode_keywords_share_one_key_even_when_separate_handles_write_togethe
 #[tokio::test]
 async fn snapshots_never_return_a_query_whose_folder_was_read_from_another_generation() {
     let root = tempfile::tempdir().expect("tempdir");
-    let writer = QueryHistory::open(&paths(&root)).await.expect("writer");
-    let reader = QueryHistory::open(&paths(&root)).await.expect("reader");
+    let writer = SavedQueryDatabase::open(&paths(&root)).await.expect("writer");
+    let reader = SavedQueryDatabase::open(&paths(&root)).await.expect("reader");
     let connection = Uuid::new_v4();
     let id = save(&writer.saved_queries(), connection, "report").await;
     let change = async {
         for index in 0..40 {
             let folder = writer
                 .saved_query_folders()
-                .create(connection, &format!("Folder {index}"), None)
+                .create(Some(connection), &format!("Folder {index}"), None)
                 .await
                 .expect("create");
             writer
@@ -215,7 +215,7 @@ async fn snapshots_never_return_a_query_whose_folder_was_read_from_another_gener
 #[tokio::test]
 async fn mutation_notifications_are_shared_and_follow_successful_changes() {
     let root = tempfile::tempdir().expect("tempdir");
-    let history = QueryHistory::open(&paths(&root)).await.expect("open");
+    let history = SavedQueryDatabase::open(&paths(&root)).await.expect("open");
     let store = history.saved_queries();
     let connection = Uuid::new_v4();
     let id = save(&store, connection, "report").await;
@@ -250,13 +250,13 @@ async fn mutation_notifications_are_shared_and_follow_successful_changes() {
 #[tokio::test]
 async fn a_failed_connection_purge_preserves_every_kind_of_favorite_and_its_revision() {
     let root = tempfile::tempdir().expect("tempdir");
-    let history = QueryHistory::open(&paths(&root)).await.expect("open");
+    let history = SavedQueryDatabase::open(&paths(&root)).await.expect("open");
     let store = history.saved_queries();
     let folders = history.saved_query_folders();
     let favourites = history.favourites();
     let connection = Uuid::new_v4();
     let id = save(&store, connection, "report").await;
-    let folder = folders.create(connection, "Reports", None).await.expect("folder");
+    let folder = folders.create(Some(connection), "Reports", None).await.expect("folder");
     store.move_to_folder(id, Some(folder), None).await.expect("file");
     let table = FavouriteTable {
         connection_id: connection,
@@ -298,14 +298,14 @@ async fn a_failed_connection_purge_preserves_every_kind_of_favorite_and_its_revi
 #[tokio::test]
 async fn assigning_the_same_folder_preserves_position_and_revision() {
     let root = tempfile::tempdir().expect("tempdir");
-    let history = QueryHistory::open(&paths(&root)).await.expect("open");
+    let history = SavedQueryDatabase::open(&paths(&root)).await.expect("open");
     let store = history.saved_queries();
     let connection = Uuid::new_v4();
     let a = save(&store, connection, "a").await;
     let b = save(&store, connection, "b").await;
     let folder = history
         .saved_query_folders()
-        .create(connection, "Reports", None)
+        .create(Some(connection), "Reports", None)
         .await
         .expect("folder");
     store.set_folder(a, Some(folder)).await.expect("file a");

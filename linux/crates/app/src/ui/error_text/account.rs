@@ -22,6 +22,9 @@ pub fn account_error_message(error: &AccountError) -> String {
         AccountError::SignInRefused { error, .. } => {
             gettext_f("The account service refused the sign-in ({code}).", &[("code", error)])
         }
+        AccountError::SignInIssuerMismatch => {
+            gettext("TablePro could not confirm that the sign-in came from its account service. Sign in again.")
+        }
         AccountError::SignedOut => gettext("You were signed out. Sign in again."),
         AccountError::DeviceRevoked => {
             gettext("This computer was removed from your account, so TablePro signed out here.")
@@ -37,6 +40,12 @@ pub fn account_error_message(error: &AccountError) -> String {
         }
         AccountError::OtherAccount => gettext(
             "This file was made for another account. Make one with the account signed in here, or sign out first.",
+        ),
+        AccountError::StepUpRequired(_) => {
+            gettext("This change needs you to confirm it is you. Confirm in the browser, then try again.")
+        }
+        AccountError::StepUpOtherAccount => gettext(
+            "The browser confirmed another account. Sign in there with the account signed in here, then try again.",
         ),
         AccountError::Refused { status, code, .. } => {
             share_refusal(error.code()).unwrap_or_else(|| refused_message(*status, code))
@@ -59,6 +68,8 @@ pub fn account_error_message(error: &AccountError) -> String {
             gettext("The account service is busy. Try again in a few minutes.")
         }
         AccountError::Entitlement(error) => entitlement_message(error),
+        AccountError::Server(_) => gettext("TablePro could not use this account server."),
+        AccountError::License(_) => gettext("The account server’s TablePro license could not be verified."),
         AccountError::Storage { path, .. } => gettext_f(
             "TablePro could not keep the account’s state in {path}.",
             &[("path", path)],
@@ -182,7 +193,8 @@ fn entitlement_message(error: &EntitlementError) -> String {
         | EntitlementError::Algorithm(_)
         | EntitlementError::Type(_)
         | EntitlementError::Signature
-        | EntitlementError::Audience => gettext("This is not a TablePro entitlement, or it was changed."),
+        | EntitlementError::Audience
+        | EntitlementError::Issuer => gettext("This is not a TablePro entitlement, or it was changed."),
     }
 }
 
@@ -215,10 +227,16 @@ mod tests {
                 error: "invalid_scope".to_owned(),
                 description: Some("secret detail".to_owned()),
             },
+            AccountError::SignInIssuerMismatch,
             AccountError::SignedOut,
             AccountError::DeviceRevoked,
             AccountError::DeviceLimitReached { devices: Vec::new() },
             AccountError::OtherAccount,
+            AccountError::StepUpRequired(tablepro_account::StepUpChallenge {
+                acr_values: vec!["urn:tablepro:acr:passkey".to_owned()],
+                max_age_secs: Some(300),
+            }),
+            AccountError::StepUpOtherAccount,
             refused(409, "offline_file_active"),
             AccountError::RateLimited {
                 retry_after: Some(std::time::Duration::from_secs(30)),
@@ -283,6 +301,7 @@ mod tests {
             last_seen_at: Utc::now(),
             licensed_at: Some(Utc::now()),
             offline_until: None,
+            key_device: None,
         };
         let limited = account_error_message(&AccountError::DeviceLimitReached {
             devices: vec![device.clone(), device],

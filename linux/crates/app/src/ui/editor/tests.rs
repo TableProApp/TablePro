@@ -180,7 +180,7 @@ fn shown(harness: &Harness) -> crate::test_support::OwnedWindow<adw::Window> {
 fn confirm_writes_holds_an_update_for_an_answer_and_runs_a_select_at_once() {
     let harness = editor_with(answering(), "SELECT 1;");
     let session = harness.active.get().expect("the session");
-    assert!(session.set_safe_mode(tablepro_core::SafeModeLevel::ConfirmWrites));
+    assert!(session.set_safe_mode(tablepro_core::SafeModeLevel::Alert));
     let window = shown(&harness);
 
     run_and_wait(&harness);
@@ -1258,6 +1258,26 @@ fn editor_keys_that_the_view_binds_run_in_capture() {
             assert_eq!(phase, gtk4::PropagationPhase::Capture, "{}", entry.action);
         }
     }
+}
+
+// A shortcut preset leaves the keys it reads to the editor, so they are the editor view's own, its subclass included.
+#[gtk4::test]
+fn a_preset_reads_the_keys_the_editors_view_binds() {
+    use crate::test_support::shortcut_keys::{class_binding_keys, keystroke};
+    let harness = editor_with(answering(), "SELECT 1");
+    let view = harness.editor.imp().source_view.get();
+
+    let read = crate::application::keymap::editor_view_keys();
+
+    assert!(
+        read.contains(&keystroke("<Primary>space")),
+        "GtkSourceView's own were missed"
+    );
+    assert!(
+        read.contains(&keystroke("<Primary>period")),
+        "GtkTextView's own were missed"
+    );
+    assert_eq!(read, class_binding_keys(&view));
 }
 
 #[gtk4::test]

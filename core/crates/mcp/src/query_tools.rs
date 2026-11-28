@@ -441,14 +441,19 @@ fn history_entry(
         Err(error) => (None, Outcome::Error(error.message().to_owned())),
     };
     NewEntry {
+        record_id: uuid::Uuid::new_v4(),
         query: text.to_owned(),
         driver_id: connection.driver_id.clone(),
         connection_id: connection.id,
         connection_name: connection.name.clone(),
         executed_at,
-        duration_ms: i64::try_from(elapsed.as_millis()).ok(),
+        duration_us: i64::try_from(elapsed.as_micros()).ok(),
         rows_affected,
         outcome,
+        details: tablepro_storage::query_history::RunDetails {
+            source: Some(tablepro_storage::query_history::RunSource::Mcp),
+            ..Default::default()
+        },
     }
 }
 

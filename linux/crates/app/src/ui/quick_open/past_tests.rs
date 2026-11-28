@@ -13,14 +13,16 @@ const WAIT: Duration = Duration::from_secs(10);
 
 fn entry(connection: Uuid, query: &str, outcome: Outcome) -> NewEntry {
     NewEntry {
+        record_id: uuid::Uuid::new_v4(),
         query: query.into(),
         driver_id: "sqlite".into(),
         connection_id: connection,
         connection_name: "Test".into(),
         executed_at: SystemTime::now(),
-        duration_ms: Some(1),
+        duration_us: Some(1),
         rows_affected: None,
         outcome,
+        details: Default::default(),
     }
 }
 

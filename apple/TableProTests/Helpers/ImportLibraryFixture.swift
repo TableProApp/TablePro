@@ -16,15 +16,15 @@ final class ImportLibraryFixture {
     let directory: URL
     let keychain: InMemoryKeychain
     let appEvents: AppEvents
-    let metadata: SyncMetadataStorage
+    let journal: SyncJournalRecorder
     let connections: ConnectionStorage
     let groups: GroupStorage
     let tags: TagStorage
+    let projects: ProjectStorage
     let profiles: CredentialProfileStorage
     let sshProfiles: SSHProfileStorage
     let favorites: SQLFavoriteManager
 
-    private let syncSuite: EphemeralDefaults
     private let storeSuite: EphemeralDefaults
 
     init(damage: Set<Damage> = []) throws {
@@ -39,12 +39,10 @@ final class ImportLibraryFixture {
         self.directory = directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        syncSuite = try EphemeralDefaults("ImportLibrary.sync")
         storeSuite = try EphemeralDefaults("ImportLibrary.store")
         let defaults = storeSuite.defaults
-        let metadata = SyncMetadataStorage(userDefaults: syncSuite.defaults)
-        self.metadata = metadata
-        let tracker = SyncChangeTracker(metadataStorage: metadata)
+        let tracker = SyncJournalRecorder()
+        journal = tracker
         let integrity = ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: keychain))
 
         let connectionsURL = directory.appendingPathComponent("connections.json")
@@ -68,35 +66,38 @@ final class ImportLibraryFixture {
         let connectionStorage = ConnectionStorage(
             fileURL: connectionsURL,
             userDefaults: defaults,
-            syncTracker: tracker,
+            syncJournal: tracker.journal,
             keychain: keychain,
             appEvents: events,
             integrity: integrity
         )
         connections = connectionStorage
-        groups = GroupStorage(
-            userDefaults: defaults,
-            syncTracker: tracker,
+        let groupStorage = GroupStorage(
+            syncJournal: tracker.journal,
             connectionStorage: connectionStorage,
             appEvents: events
         )
-        tags = TagStorage(userDefaults: defaults, syncTracker: tracker, appEvents: events)
-        profiles = CredentialProfileStorage(
-            fileURL: profilesURL,
-            keychain: keychain,
-            syncTracker: tracker,
+        groups = groupStorage
+        projects = ProjectStorage(
+            syncJournal: tracker.journal,
             connectionStorage: connectionStorage,
-            integrity: integrity
+            groupStorage: groupStorage,
+            appEvents: events
+        )
+        tags = TagStorage(syncJournal: tracker.journal, connectionStorage: connectionStorage, appEvents: events)
+        profiles = CredentialProfileStorage(
+            keychain: keychain,
+            syncJournal: tracker.journal,
+            connectionStorage: connectionStorage
         )
         sshProfiles = SSHProfileStorage(
-            userDefaults: defaults,
             keychain: keychain,
-            syncTracker: tracker,
+            syncJournal: tracker.journal,
             connectionStorage: connectionStorage
         )
         favorites = SQLFavoriteManager(
             storage: SQLFavoriteStorage(databaseURL: favoritesURL, removeDatabaseOnDeinit: !damage.contains(.favorites)),
-            syncTracker: tracker,
+            syncJournal: tracker.journal,
             appEvents: events
         )
     }
@@ -108,7 +109,8 @@ final class ImportLibraryFixture {
             tags: tags,
             profiles: profiles,
             sshProfiles: sshProfiles,
-            favorites: favorites
+            favorites: favorites,
+            projects: projects
         )
     }
 
@@ -120,7 +122,8 @@ final class ImportLibraryFixture {
             profiles: profiles,
             sshProfiles: sshProfiles,
             favorites: favorites,
-            appVersion: "Tests"
+            appVersion: "Tests",
+            projects: projects
         )
     }
 
@@ -139,14 +142,23 @@ final class ImportLibraryFixture {
     func importDefaults(
         of bundle: ConnectionBundle,
         registeredTypeIds: Set<String> = ["MySQL", "PostgreSQL", "Redis"],
-        makeId: () -> UUID = UUID.init
+        targetProjectId: UUID? = nil,
+        makeId: () -> UUID = UUID.init,
+        choosing choose: (inout ImportSelection, ImportPreview) -> Void = { _, _ in }
     ) async throws -> ImportOutcome {
         let preview = ConnectionImportAnalyzer.analyze(
             CollectedImport(bundle: bundle, source: .file(name: "Shared.tablepro")),
             library: try await store.snapshot(),
             environment: Self.environment(registeredTypeIds: registeredTypeIds)
         )
-        let plan = ImportPlanner.plan(preview, selection: ImportSelection.defaults(for: preview), makeId: makeId)
+        var selection = ImportSelection.defaults(for: preview)
+        choose(&selection, preview)
+        let plan = ImportPlanner.plan(
+            preview,
+            selection: selection,
+            targetProjectId: targetProjectId,
+            makeId: makeId
+        )
         return await ImportApplier.apply(plan, library: store, savedQueries: favorites)
     }
 

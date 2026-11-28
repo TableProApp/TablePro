@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use sqlx::{AssertSqlSafe, Connection, Row, SqlitePool};
@@ -7,7 +5,13 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::error::StorageError;
+use crate::journal::{JournalEntry, RecordKind, RecordRef, Signals};
 use crate::unix_time::to_unix;
+
+#[path = "favourites_batch.rs"]
+mod batch;
+
+pub use batch::{FavouriteContents, FavouriteDigests, FavouriteWrite};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatabaseEnvironment {
@@ -42,6 +46,24 @@ pub struct FavouriteTable {
     pub name: String,
 }
 
+impl FavouriteTable {
+    fn record(&self) -> RecordRef {
+        RecordRef::Table(crate::TableRef {
+            connection_id: self.connection_id,
+            database: self.database.clone().unwrap_or_default(),
+            schema: self.schema.clone().unwrap_or_default(),
+            name: self.name.clone(),
+        })
+    }
+}
+
+fn database_record(connection_id: Uuid, database: &str) -> RecordRef {
+    RecordRef::Database {
+        connection_id,
+        database: database.to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FavouriteDatabase {
     pub connection_id: Uuid,
@@ -52,22 +74,21 @@ pub struct FavouriteDatabase {
 #[derive(Debug, Clone)]
 pub struct Favourites {
     pool: SqlitePool,
-    path: PathBuf,
-    changes: Arc<watch::Sender<u64>>,
+    files: crate::query_history::LiveFiles,
+    signals: Signals,
 }
 
 impl Favourites {
-    pub(crate) fn new(pool: SqlitePool, path: PathBuf, changes: Arc<watch::Sender<u64>>) -> Self {
-        Self { pool, path, changes }
+    pub(crate) fn new(pool: SqlitePool, files: crate::query_history::LiveFiles, signals: Signals) -> Self {
+        Self { pool, files, signals }
     }
 
     pub fn changes(&self) -> watch::Receiver<u64> {
-        self.changes.subscribe()
+        self.signals.subscribe()
     }
 
-    fn changed(&self) {
-        self.changes
-            .send_modify(|revision| *revision = revision.wrapping_add(1));
+    fn changed(&self, entry: JournalEntry) {
+        self.signals.changed(&[entry]);
     }
 
     pub async fn add_table(&self, table: &FavouriteTable) -> Result<(), StorageError> {
@@ -90,7 +111,7 @@ impl Favourites {
         .rows_affected();
         transaction.commit().await?;
         if affected > 0 {
-            self.changed();
+            self.changed(JournalEntry::new(RecordKind::FavouriteTable).wrote([table.record()]));
         }
         Ok(())
     }
@@ -98,8 +119,8 @@ impl Favourites {
     pub async fn remove_table(&self, table: &FavouriteTable) -> Result<(), StorageError> {
         let mut connection = self.pool.acquire().await?;
         let mut transaction = connection.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        crate::query_history::trim_upgrade_copies(
-            &self.path,
+        crate::query_history::trim_saved_copies(
+            &self.files,
             &[crate::query_history::CopyDelete {
                 table: "favourite_tables",
                 sql: "DELETE FROM main.favourite_tables \
@@ -126,7 +147,7 @@ impl Favourites {
         .rows_affected();
         transaction.commit().await?;
         if affected > 0 {
-            self.changed();
+            self.changed(JournalEntry::new(RecordKind::FavouriteTable).deleted([table.record()]));
         }
         Ok(())
     }
@@ -178,7 +199,9 @@ impl Favourites {
         .rows_affected();
         transaction.commit().await?;
         if affected > 0 {
-            self.changed();
+            self.changed(
+                JournalEntry::new(RecordKind::FavouriteDatabase).wrote([database_record(connection, database)]),
+            );
         }
         Ok(())
     }
@@ -186,8 +209,8 @@ impl Favourites {
     pub async fn remove_database(&self, connection: Uuid, database: &str) -> Result<(), StorageError> {
         let mut held = self.pool.acquire().await?;
         let mut transaction = held.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        crate::query_history::trim_upgrade_copies(
-            &self.path,
+        crate::query_history::trim_saved_copies(
+            &self.files,
             &[crate::query_history::CopyDelete {
                 table: "favourite_databases",
                 sql: "DELETE FROM main.favourite_databases WHERE connection_id = ? AND database = ?".to_owned(),
@@ -206,7 +229,9 @@ impl Favourites {
             .rows_affected();
         transaction.commit().await?;
         if affected > 0 {
-            self.changed();
+            self.changed(
+                JournalEntry::new(RecordKind::FavouriteDatabase).deleted([database_record(connection, database)]),
+            );
         }
         Ok(())
     }
@@ -250,8 +275,8 @@ mod tests {
         assert_eq!(DatabaseEnvironment::parse("staging"), None);
     }
 
-    async fn history(root: &tempfile::TempDir) -> crate::QueryHistory {
-        crate::QueryHistory::open(&crate::StoragePaths::under(
+    async fn history(root: &tempfile::TempDir) -> crate::SavedQueryDatabase {
+        crate::SavedQueryDatabase::open(&crate::StoragePaths::under(
             root.path(),
             "tablepro",
             "app.tablepro.TablePro",

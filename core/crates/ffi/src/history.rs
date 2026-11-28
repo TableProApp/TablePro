@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -7,32 +8,103 @@ use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
     Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, Outcome,
+    RunDetails, RunSource, StatementType, StatusFilter,
 };
-use tablepro_storage::{QueryHistory, StoragePaths};
+use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;
 
 use crate::error::CoreError;
 use crate::export::write_whole_file;
-use crate::favourites::FavouriteStore;
-use crate::library::parse_id;
+use crate::library::{optional_id, parse_ids};
 use crate::runtime::on_runtime;
-use crate::saved_queries::SavedQueryStore;
 use crate::session::DatabaseSession;
 
 #[derive(uniffi::Object)]
 pub struct QueryHistoryStore {
-    history: QueryHistory,
-    tasks: Tasks,
+    pub(crate) history: QueryHistory,
+    pub(crate) tasks: Tasks,
+    // Read to turn a project into its connections; None for a core with no library.
+    connections: Option<ConnectionStore>,
 }
 
-// A run as the editor saw it end. Times are milliseconds from the Unix epoch; the store keeps whole seconds.
+// A run as the editor saw it end. Instants are milliseconds from the Unix epoch, which the store keeps as whole
+// seconds; durations are microseconds, so a run under a millisecond keeps its time.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HistoryRun {
     pub sql: String,
     pub executed_at_ms: i64,
-    pub duration_ms: Option<i64>,
+    pub duration_us: Option<i64>,
     pub rows_affected: Option<i64>,
     pub outcome: HistoryOutcomeTag,
+    pub details: HistoryRunDetails,
+}
+
+// What the app knew of a run beyond its outcome; None where it did not say, as for every run an older build recorded.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryRunDetails {
+    pub database: Option<String>,
+    pub schema: Option<String>,
+    pub source: Option<HistorySourceTag>,
+    pub statement_type: Option<StatementTypeTag>,
+    // The client's time to the first row, and the time the engine reported, where its protocol carries one.
+    pub first_row_us: Option<i64>,
+    pub server_us: Option<i64>,
+    // The statement's shape as the app's grammar reads it. It never leaves the device, so a run another device
+    // recorded comes without one (`QueryHistoryStore::entries_without_fingerprint`).
+    pub fingerprint: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HistorySourceTag {
+    Editor,
+    Explain,
+    TableBrowse,
+    RowEdit,
+    StructureDdl,
+    Import,
+    Mcp,
+    Script,
+    Shortcuts,
+    CommandLine,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StatementTypeTag {
+    Select,
+    Insert,
+    Update,
+    Delete,
+    Ddl,
+    Other,
+}
+
+// The History pane's outcomes: Failed is every run that did not succeed, a cancelled one included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HistoryStatusTag {
+    Any,
+    Succeeded,
+    Failed,
+}
+
+// What the History pane shows. Every word of `text` appears in the run, in any case. An empty list of connections or
+// sources matches nothing; a run that names no source matches only None. Times are milliseconds, both ends inclusive.
+// `project_id` keeps the runs of the connections that project holds now, so a run whose connection was deleted shows
+// only without one; None, and an id no project holds, keep every run.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryFilterArg {
+    pub text: String,
+    pub connection_ids: Option<Vec<String>>,
+    pub project_id: Option<String>,
+    pub sources: Option<Vec<HistorySourceTag>>,
+    pub status: HistoryStatusTag,
+    pub executed_after_ms: Option<i64>,
+    pub executed_before_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryFingerprintArg {
+    pub id: i64,
+    pub fingerprint: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -44,17 +116,21 @@ pub enum HistoryOutcomeTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HistoryEntryInfo {
+    // The rowid pages, pins and deletes name; it never leaves the device.
     pub id: i64,
+    // The id the entry syncs under, UUID text (core ADR 0052).
+    pub record_id: String,
     pub sql: String,
     // None for a run stored without one.
     pub connection_id: Option<String>,
     pub connection_name: String,
     pub driver_id: String,
     pub executed_at_ms: i64,
-    pub duration_ms: Option<i64>,
+    pub duration_us: Option<i64>,
     pub rows_affected: Option<i64>,
     pub outcome: HistoryOutcomeTag,
     pub pinned: bool,
+    pub details: HistoryRunDetails,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -80,11 +156,11 @@ pub struct HistoryCursorArg {
 
 impl QueryHistoryStore {
     // The prune keeps every entry however old and drops the oldest past the store's cap.
-    pub(crate) fn saved_query_rows(&self) -> tablepro_storage::SavedQueries {
-        self.history.saved_queries()
-    }
-
-    pub(crate) async fn open(paths: StoragePaths, tasks: Tasks) -> Result<Arc<Self>, CoreError> {
+    pub(crate) async fn open(
+        paths: StoragePaths,
+        tasks: Tasks,
+        connections: Option<ConnectionStore>,
+    ) -> Result<Arc<Self>, CoreError> {
         let history = QueryHistory::open(&paths).await?;
         match history.prune(0).await {
             Ok(report) if report.removed_anything() => {
@@ -93,7 +169,11 @@ impl QueryHistoryStore {
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "could not prune the query history"),
         }
-        Ok(Arc::new(Self { history, tasks }))
+        Ok(Arc::new(Self {
+            history,
+            tasks,
+            connections,
+        }))
     }
 }
 
@@ -124,26 +204,24 @@ impl QueryHistoryStore {
         .await
     }
 
-    // Every word of `text` appears in the entry, in any case. Pinned entries first, then newest.
+    // Pinned entries first, then newest.
     pub async fn search(
         &self,
-        text: String,
-        connection_id: Option<String>,
+        filter: HistoryFilterArg,
         after: Option<HistoryCursorArg>,
         limit: u32,
     ) -> Result<HistoryPageInfo, CoreError> {
-        let mut query = HistoryQuery::from_input(&text);
-        query.connection = connection_id
-            .as_deref()
-            .filter(|id| !id.trim().is_empty())
-            .map(parse_id)
-            .transpose()?;
+        let project = optional_id(filter.project_id.as_deref())?;
+        let query = HistoryQuery::try_from(filter)?;
         let request = HistoryPageRequest {
             after: after.as_ref().map(HistoryCursorArg::cursor),
             limit: usize::try_from(limit).unwrap_or(MAX_PAGE_SIZE).min(MAX_PAGE_SIZE),
         };
         let history = self.history.clone();
+        let connections = self.connections.clone();
+        let tasks = self.tasks.clone();
         on_runtime(&self.tasks, async move {
+            let query = within_project(query, project, connections, tasks).await?;
             let page = history.search_page(&query, request).await?;
             let next = page.next.and(page.entries.last()).map(HistoryCursorArg::after);
             Ok(HistoryPageInfo {
@@ -154,6 +232,7 @@ impl QueryHistoryStore {
         .await
     }
 
+    // The person's deletion: each entry leaves a tombstone until sync has pushed it.
     pub async fn delete(&self, ids: Vec<i64>) -> Result<(), CoreError> {
         let history = self.history.clone();
         on_runtime(&self.tasks, async move {
@@ -161,6 +240,48 @@ impl QueryHistoryStore {
             Ok(())
         })
         .await
+    }
+
+    // The person's deletion of everything `filter` matches, as the pane clears what it shows. Returns the record ids
+    // that went, in rowid order, so the app can drop the same runs from its own store.
+    pub async fn delete_matching(&self, filter: HistoryFilterArg) -> Result<Vec<String>, CoreError> {
+        let project = optional_id(filter.project_id.as_deref())?;
+        let query = HistoryQuery::try_from(filter)?;
+        let history = self.history.clone();
+        let connections = self.connections.clone();
+        let tasks = self.tasks.clone();
+        on_runtime(&self.tasks, async move {
+            let query = within_project(query, project, connections, tasks).await?;
+            Ok(history
+                .delete_matching(&query)
+                .await?
+                .iter()
+                .map(ToString::to_string)
+                .collect())
+        })
+        .await
+    }
+
+    // Oldest first, at most `limit`: runs a pull or an older build brought, whose shape the app reads with its grammar.
+    pub async fn entries_without_fingerprint(&self, limit: u32) -> Result<Vec<HistoryEntryInfo>, CoreError> {
+        let limit = usize::try_from(limit).unwrap_or(MAX_PAGE_SIZE);
+        let history = self.history.clone();
+        on_runtime(&self.tasks, async move {
+            Ok(history
+                .without_fingerprint(limit)
+                .await?
+                .into_iter()
+                .map(HistoryEntryInfo::from)
+                .collect())
+        })
+        .await
+    }
+
+    // In one commit, by rowid.
+    pub async fn set_fingerprints(&self, fingerprints: Vec<HistoryFingerprintArg>) -> Result<(), CoreError> {
+        let pairs: Vec<(i64, i64)> = fingerprints.iter().map(|arg| (arg.id, arg.fingerprint)).collect();
+        let history = self.history.clone();
+        on_runtime(&self.tasks, async move { Ok(history.set_fingerprints(&pairs).await?) }).await
     }
 
     // Drops unpinned entries older than `retention_days` (0 keeps every age), then the oldest past `max_entries`
@@ -208,19 +329,44 @@ impl QueryHistoryStore {
         })
         .await
     }
+}
 
-    // The same database, so a store that opened serves both.
-    pub fn saved_queries(&self) -> Arc<SavedQueryStore> {
-        SavedQueryStore::new(
-            self.history.saved_queries(),
-            self.history.saved_query_folders(),
-            self.tasks.clone(),
-        )
+// The project's connections narrow the ones the filter picked, or stand for them when it picked none.
+async fn within_project(
+    mut query: HistoryQuery,
+    project: Option<Uuid>,
+    connections: Option<ConnectionStore>,
+    tasks: Tasks,
+) -> Result<HistoryQuery, CoreError> {
+    let (Some(project), Some(store)) = (project, connections) else {
+        return Ok(query);
+    };
+    let members = tasks
+        .spawn_blocking_task(move || members(&store, project))
+        .await
+        .map_err(|failure| CoreError::failed("ffi.panicked", failure.to_string()))??;
+    if let Some(members) = members {
+        query.connections = Some(match query.connections.take() {
+            Some(picked) => {
+                let held: HashSet<Uuid> = members.into_iter().collect();
+                picked.into_iter().filter(|id| held.contains(id)).collect()
+            }
+            None => members,
+        });
     }
+    Ok(query)
+}
 
-    pub fn favourites(&self) -> Arc<FavouriteStore> {
-        FavouriteStore::new(self.history.favourites(), self.tasks.clone())
-    }
+// None when no project holds the id, which is every connection.
+fn members(store: &ConnectionStore, project: Uuid) -> Result<Option<Vec<Uuid>>, CoreError> {
+    let list = store.list_blocking()?;
+    Ok(list.resolved_scope(Some(project)).map(|project| {
+        list.scoped(Some(project))
+            .connections
+            .iter()
+            .map(|connection| connection.id)
+            .collect()
+    }))
 }
 
 // Without a dialect nobody can say which statements hold a secret, so nothing is kept.
@@ -235,14 +381,16 @@ fn kept(session: &Session, run: HistoryRun) -> Option<NewEntry> {
     }
     let metadata = session.metadata();
     Some(NewEntry {
+        record_id: Uuid::new_v4(),
         query: run.sql,
         driver_id: metadata.driver_id.clone(),
         connection_id: metadata.id,
         connection_name: metadata.name.clone(),
         executed_at: from_millis(run.executed_at_ms),
-        duration_ms: run.duration_ms,
+        duration_us: run.duration_us,
         rows_affected: run.rows_affected,
         outcome: run.outcome.into(),
+        details: run.details.into(),
     })
 }
 
@@ -259,17 +407,19 @@ impl HistoryCursorArg {
     fn cursor(&self) -> HistoryCursor {
         HistoryCursor::after(&Entry {
             id: self.id,
+            record_id: Uuid::nil(),
             query: String::new(),
             driver_id: String::new(),
             connection_id: Uuid::nil(),
             connection_name: String::new(),
             executed_at: from_seconds(self.executed_at_secs),
-            duration_ms: None,
+            duration_us: None,
             rows_affected: None,
             success: true,
             cancelled: false,
             pinned: self.pinned,
             error: None,
+            details: RunDetails::default(),
         })
     }
 }
@@ -285,16 +435,126 @@ impl From<Entry> for HistoryEntryInfo {
         };
         Self {
             id: entry.id,
+            record_id: entry.record_id.to_string(),
             sql: entry.query,
             connection_id: (!entry.connection_id.is_nil()).then(|| entry.connection_id.to_string()),
             connection_name: entry.connection_name,
             driver_id: entry.driver_id,
             executed_at_ms: millis(entry.executed_at),
-            duration_ms: entry.duration_ms,
+            duration_us: entry.duration_us,
             rows_affected: entry.rows_affected,
             outcome,
             pinned: entry.pinned,
+            details: entry.details.into(),
         }
+    }
+}
+
+impl From<RunDetails> for HistoryRunDetails {
+    fn from(details: RunDetails) -> Self {
+        Self {
+            database: details.database,
+            schema: details.schema,
+            source: details.source.map(HistorySourceTag::from),
+            statement_type: details.statement_type.map(StatementTypeTag::from),
+            first_row_us: details.first_row_us,
+            server_us: details.server_us,
+            fingerprint: details.fingerprint,
+        }
+    }
+}
+
+impl From<HistoryRunDetails> for RunDetails {
+    fn from(details: HistoryRunDetails) -> Self {
+        Self {
+            database: details.database,
+            schema: details.schema,
+            source: details.source.map(RunSource::from),
+            statement_type: details.statement_type.map(StatementType::from),
+            first_row_us: details.first_row_us,
+            server_us: details.server_us,
+            fingerprint: details.fingerprint,
+        }
+    }
+}
+
+impl From<RunSource> for HistorySourceTag {
+    fn from(source: RunSource) -> Self {
+        match source {
+            RunSource::Editor => Self::Editor,
+            RunSource::Explain => Self::Explain,
+            RunSource::TableBrowse => Self::TableBrowse,
+            RunSource::RowEdit => Self::RowEdit,
+            RunSource::StructureDdl => Self::StructureDdl,
+            RunSource::Import => Self::Import,
+            RunSource::Mcp => Self::Mcp,
+            RunSource::Script => Self::Script,
+            RunSource::Shortcuts => Self::Shortcuts,
+            RunSource::CommandLine => Self::CommandLine,
+        }
+    }
+}
+
+impl From<HistorySourceTag> for RunSource {
+    fn from(source: HistorySourceTag) -> Self {
+        match source {
+            HistorySourceTag::Editor => Self::Editor,
+            HistorySourceTag::Explain => Self::Explain,
+            HistorySourceTag::TableBrowse => Self::TableBrowse,
+            HistorySourceTag::RowEdit => Self::RowEdit,
+            HistorySourceTag::StructureDdl => Self::StructureDdl,
+            HistorySourceTag::Import => Self::Import,
+            HistorySourceTag::Mcp => Self::Mcp,
+            HistorySourceTag::Script => Self::Script,
+            HistorySourceTag::Shortcuts => Self::Shortcuts,
+            HistorySourceTag::CommandLine => Self::CommandLine,
+        }
+    }
+}
+
+impl From<StatementType> for StatementTypeTag {
+    fn from(kind: StatementType) -> Self {
+        match kind {
+            StatementType::Select => Self::Select,
+            StatementType::Insert => Self::Insert,
+            StatementType::Update => Self::Update,
+            StatementType::Delete => Self::Delete,
+            StatementType::Ddl => Self::Ddl,
+            StatementType::Other => Self::Other,
+        }
+    }
+}
+
+impl From<StatementTypeTag> for StatementType {
+    fn from(kind: StatementTypeTag) -> Self {
+        match kind {
+            StatementTypeTag::Select => Self::Select,
+            StatementTypeTag::Insert => Self::Insert,
+            StatementTypeTag::Update => Self::Update,
+            StatementTypeTag::Delete => Self::Delete,
+            StatementTypeTag::Ddl => Self::Ddl,
+            StatementTypeTag::Other => Self::Other,
+        }
+    }
+}
+
+impl TryFrom<HistoryFilterArg> for HistoryQuery {
+    type Error = CoreError;
+
+    fn try_from(filter: HistoryFilterArg) -> Result<Self, CoreError> {
+        let mut query = HistoryQuery::from_input(&filter.text);
+        query.connections = filter.connection_ids.as_deref().map(parse_ids).transpose()?;
+        query.sources = filter
+            .sources
+            .map(|sources| sources.into_iter().map(RunSource::from).collect());
+        query.status = match filter.status {
+            HistoryStatusTag::Any => StatusFilter::Any,
+            HistoryStatusTag::Succeeded => StatusFilter::Succeeded,
+            HistoryStatusTag::Failed => StatusFilter::Unsuccessful,
+        };
+        query.executed_after = filter.executed_after_ms.map(from_millis);
+        query.executed_before = filter.executed_before_ms.map(from_millis);
+        Ok(query)
     }
 }
 
@@ -309,7 +569,7 @@ impl From<HistoryOutcomeTag> for Outcome {
 }
 
 // A time past what the clock holds lands on the epoch rather than panicking.
-fn from_millis(millis: i64) -> SystemTime {
+pub(crate) fn from_millis(millis: i64) -> SystemTime {
     from_epoch(Duration::from_millis(millis.unsigned_abs()), millis < 0)
 }
 

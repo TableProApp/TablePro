@@ -16,6 +16,22 @@ struct MachineIdentityTests {
         #expect(id.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil)
     }
 
+    @Test("A device profile is a machine of its own, the same at every launch and apart from every other profile")
+    func deviceProfileHasItsOwnID() {
+        let machine = "12b9377cbe7e5c94e8a70d9d23929523d14afa954793130f8a3959c7b849aca8"
+        let first = MachineIdentity.profiled(machine, deviceProfile: "device-a")
+        #expect(first != machine)
+        #expect(first == MachineIdentity.profiled(machine, deviceProfile: "device-a"))
+        #expect(first != MachineIdentity.profiled(machine, deviceProfile: "device-b"))
+        #expect(first.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil)
+    }
+
+    @Test("A device profile's name follows the Mac's, so profiles on one Mac are told apart")
+    func deviceProfileName() {
+        #expect(MachineDescription.name(computer: "Ada's Mac", deviceProfile: nil) == "Ada's Mac")
+        #expect(MachineDescription.name(computer: "Ada's Mac", deviceProfile: "device-a") == "Ada's Mac (device-a)")
+    }
+
     @Test("Without a hardware UUID the fallback ID is made once and kept")
     func fallbackIsStable() throws {
         let defaults = try EphemeralDefaults()
@@ -29,24 +45,5 @@ struct MachineIdentityTests {
     func osVersion() {
         #expect(MachineDescription.osVersion(OperatingSystemVersion(majorVersion: 26, minorVersion: 1, patchVersion: 0)) == "26.1")
         #expect(MachineDescription.osVersion(OperatingSystemVersion(majorVersion: 26, minorVersion: 1, patchVersion: 2)) == "26.1.2")
-    }
-
-    @Test("Release points at production, and a Debug run can point at a local stack")
-    func configuration() throws {
-        let production = AccountConfiguration.production
-        #expect(production.accountURL.absoluteString == "https://account.tablepro.app")
-        #expect(production.apiServerURL.absoluteString == "https://api.tablepro.app/v2")
-        #expect(production.tokenEndpoint.absoluteString == "https://account.tablepro.app/oauth/token")
-        #expect(production.revocationEndpoint.absoluteString == "https://account.tablepro.app/oauth/revoke")
-
-        let local = production.overridden(by: [
-            "TABLEPRO_ACCOUNT_URL": "http://account.localhost:5284",
-            "TABLEPRO_API_URL": "http://api.localhost:5284",
-            "TABLEPRO_ENTITLEMENT_KEYS": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
-        ])
-        #expect(local.tokenEndpoint.absoluteString == "http://account.localhost:5284/oauth/token")
-        #expect(local.apiServerURL.absoluteString == "http://api.localhost:5284/v2")
-        let keyIDs = local.entitlementKeys.map { EntitlementVerifier.keyID(of: $0) }
-        #expect(keyIDs.contains("kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"))
     }
 }

@@ -281,6 +281,9 @@ struct PaginationState: Equatable {
     var pageSize: Int
     var currentPage: Int = 1
     var currentOffset: Int = 0
+    // How the next read finds a keyed page, set by the move that reached it and spent by that read; nil reads at
+    // `currentOffset`. Held in memory only: a saved tab keeps the page number.
+    var seek: PageSeek?
     // Raised where rows are discarded; not derived from TabExecutionRegistry, whose claim lands a main-actor turn later.
     var isLoading: Bool = false
     var isApproximateRowCount: Bool = false
@@ -379,6 +382,14 @@ struct PaginationState: Equatable {
     private mutating func setPage(_ page: Int) {
         currentPage = page
         currentOffset = (page - 1) * pageSize
+        seek = nil
+    }
+
+    // Read backward from the end, the last page holds what its offset would: the rows past the pages before it.
+    var lastPageRowCount: Int? {
+        guard hasExactRowCount, let total = totalRowCount, total > 0 else { return nil }
+        let remainder = total - (totalPages - 1) * pageSize
+        return remainder > 0 ? remainder : nil
     }
 
     mutating func goToNextPage() {
@@ -435,6 +446,7 @@ struct PaginationState: Equatable {
     mutating func reset() {
         currentPage = 1
         currentOffset = 0
+        seek = nil
         isLoading = false
         // A superseded count's mark would otherwise suppress Count Exactly on the new table.
         isCountPending = false
@@ -456,8 +468,31 @@ struct PaginationState: Equatable {
 
     mutating func updateOffset(_ newOffset: Int) {
         guard newOffset >= 0 else { return }
+        seek = nil
         currentOffset = newOffset
         currentPage = (currentOffset / pageSize) + 1
+    }
+}
+
+// Where a keyed page starts: past the last row of the page before, before the first row of the page after, or at
+// the end of the table.
+enum PageSeek: Equatable {
+    case after([PluginCellValue])
+    case before([PluginCellValue])
+    case last
+
+    var key: [PluginCellValue]? {
+        switch self {
+        case .after(let key), .before(let key): return key
+        case .last: return nil
+        }
+    }
+
+    var readsBackward: Bool {
+        switch self {
+        case .after: return false
+        case .before, .last: return true
+        }
     }
 }
 
@@ -768,5 +803,52 @@ struct TabDisplayState: Equatable {
             && lhs.resultSets.map(\.id) == rhs.resultSets.map(\.id)
             && lhs.activeResultSetId == rhs.activeResultSetId
             && lhs.highlightRulesPresentationRequest == rhs.highlightRulesPresentationRequest
+    }
+}
+
+extension ColumnLayoutState {
+    // Every key at once, so two columns that trade names keep their own entries. A nil name drops the column's entries.
+    func remappingColumns(_ newName: (String) -> String?) -> ColumnLayoutState {
+        var layout = self
+        layout.columnWidths = Self.remapping(columnWidths, newName)
+        layout.columnContentWidths = columnContentWidths.map { Self.remapping($0, newName) }
+        layout.columnOrder = columnOrder?.compactMap { newName($0) }
+        layout.hiddenColumns = Set(hiddenColumns.compactMap { newName($0) })
+        return layout
+    }
+
+    // Columns an undo brings back take the entries they had then; every other column keeps what it has now.
+    func restoringColumns(_ names: Set<String>, from saved: ColumnLayoutState) -> ColumnLayoutState {
+        guard !names.isEmpty else { return self }
+        var layout = self
+        for name in names {
+            if saved.hiddenColumns.contains(name) {
+                layout.hiddenColumns.insert(name)
+            }
+            if let width = saved.columnWidths[name] {
+                layout.columnWidths[name] = width
+            }
+            if let width = saved.columnContentWidths?[name] {
+                layout.columnContentWidths = (layout.columnContentWidths ?? [:]).merging([name: width]) { $1 }
+            }
+        }
+        // A name missing from the order lands after every ordered column, so put it back in its old slot.
+        if var order = layout.columnOrder, let savedOrder = saved.columnOrder {
+            for (index, name) in savedOrder.enumerated() where names.contains(name) && !order.contains(name) {
+                order.insert(name, at: min(index, order.count))
+            }
+            layout.columnOrder = order
+        }
+        return layout
+    }
+
+    private static func remapping(_ widths: [String: CGFloat], _ newName: (String) -> String?) -> [String: CGFloat] {
+        var remapped: [String: CGFloat] = [:]
+        for (name, width) in widths {
+            if let moved = newName(name) {
+                remapped[moved] = width
+            }
+        }
+        return remapped
     }
 }

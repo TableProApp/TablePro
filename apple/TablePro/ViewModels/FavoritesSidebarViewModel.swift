@@ -355,6 +355,13 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
         renamingFolderId = folder.id
     }
 
+    // A request made for another folder meanwhile stays.
+    func cancelRenameFolder(id: UUID) {
+        if renamingFolderId == id {
+            renamingFolderId = nil
+        }
+    }
+
     /// The name arrives from the editor rather than through observable state, so a keystroke no
     /// longer round-trips through the view model on its way to the field.
     ///
@@ -363,7 +370,9 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
     /// scope back over one another window had set in the meantime.
     func commitRenameFolder(_ folder: SQLFavoriteFolder, to proposedName: String) {
         let newName = proposedName.trimmingCharacters(in: .whitespaces)
-        renamingFolderId = nil
+        if renamingFolderId == folder.id {
+            renamingFolderId = nil
+        }
         guard !newName.isEmpty, newName != folder.name else { return }
         Task {
             _ = await manager.renameFolder(id: folder.id, name: newName)

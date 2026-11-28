@@ -12,7 +12,7 @@ use libadwaita as adw;
 use libadwaita::prelude::{AdwDialogExt, AlertDialogExt, BinExt, PreferencesGroupExt};
 use tablepro_core::DataModel;
 use tablepro_storage::saved_queries::SavedQuery;
-use tablepro_storage::{QueryHistory, SavedQueriesSnapshot};
+use tablepro_storage::{SavedQueriesSnapshot, SavedQueryDatabase};
 use uuid::Uuid;
 
 use super::health_banner::REVIEW_HOST_KEY;
@@ -729,11 +729,10 @@ impl WorkspaceShell {
         let Some(level) = level else {
             return;
         };
-        button.set_icon_name(match level {
-            tablepro_core::SafeModeLevel::Off => crate::ui::icons::CHANGES_ALLOW,
-            tablepro_core::SafeModeLevel::ConfirmWrites | tablepro_core::SafeModeLevel::ReadOnly => {
-                crate::ui::icons::CHANGES_PREVENT
-            }
+        button.set_icon_name(if level == tablepro_core::SafeModeLevel::Silent {
+            crate::ui::icons::CHANGES_ALLOW
+        } else {
+            crate::ui::icons::CHANGES_PREVENT
         });
         let said = gettext_f("Safe Mode: {level}", &[("level", &crate::ui::safe_mode::label(level))]);
         describe_icon_button(&button, &said, None);
@@ -792,11 +791,11 @@ impl WorkspaceShell {
         let imp = self.imp();
         if imp.favorites_watch.borrow().is_none()
             && let Some((history, _)) = imp.favorites_source.get()
-            && let Some(history) = history.store()
+            && let Some(saved) = history.saved()
         {
             imp.favorites_watch
                 .replace(Some(tablepro_session::runtime::WatchForwarder::new(
-                    history.saved_queries().changes(),
+                    saved.saved_queries().changes(),
                     glib::clone!(
                         #[weak(rename_to = shell)]
                         self,
@@ -829,12 +828,12 @@ impl WorkspaceShell {
             return;
         };
         pane.loading();
-        let ready = history.ready_store();
+        let ready = history.ready_saved();
         crate::runtime::spawn_and_deliver(
             tasks,
             async move {
-                let history = ready.await?;
-                Some(history.saved_queries().snapshot(connection).await)
+                let saved = ready.await?;
+                Some(saved.saved_queries().snapshot(connection).await)
             },
             glib::clone!(
                 #[weak(rename_to = shell)]
@@ -941,22 +940,25 @@ impl WorkspaceShell {
         dialog.present(self.imp().window.upgrade().as_ref());
     }
 
-    pub(crate) fn rename_favorite(&self, id: i64, name: String) {
+    pub(crate) fn rename_favorite(&self, id: Uuid, name: String) {
         self.change_favorites(
-            async move |history| history.saved_queries().rename(id, &name).await,
+            async move |saved| saved.saved_queries().rename(id, &name).await,
             gettext("Could not rename that saved query."),
         );
     }
 
-    pub(crate) fn delete_favorite(&self, id: i64) {
+    pub(crate) fn delete_favorite(&self, id: Uuid) {
         self.change_favorites(
-            async move |history| history.saved_queries().delete(id).await,
+            async move |saved| saved.saved_queries().delete(id).await,
             gettext("Could not delete that saved query."),
         );
     }
 
-    pub(super) fn change_favorites<W>(&self, change: impl FnOnce(QueryHistory) -> W + Send + 'static, failure: String)
-    where
+    pub(super) fn change_favorites<W>(
+        &self,
+        change: impl FnOnce(SavedQueryDatabase) -> W + Send + 'static,
+        failure: String,
+    ) where
         W: std::future::Future<Output = Result<(), tablepro_storage::StorageError>> + Send + 'static,
     {
         self.change_favorites_with(change, failure, favorite_failure_text);
@@ -964,7 +966,7 @@ impl WorkspaceShell {
 
     pub(super) fn change_favorites_with<W>(
         &self,
-        change: impl FnOnce(QueryHistory) -> W + Send + 'static,
+        change: impl FnOnce(SavedQueryDatabase) -> W + Send + 'static,
         failure: String,
         describe: fn(&tablepro_storage::StorageError, &str) -> String,
     ) where
@@ -977,11 +979,11 @@ impl WorkspaceShell {
         let Some(hold) = imp.favorites_hold.get() else {
             return;
         };
-        let ready = history.ready_store();
+        let ready = history.ready_saved();
         let (send, received) = tokio::sync::oneshot::channel();
         crate::runtime::spawn_held(tasks, hold.as_ref(), async move {
             let result = match ready.await {
-                Some(history) => change(history).await,
+                Some(saved) => change(saved).await,
                 None => Err(tablepro_storage::StorageError::NotInitialised),
             };
             let _ = send.send(result);
@@ -1246,9 +1248,7 @@ fn tab_menu() -> gio::Menu {
     let rename = gio::Menu::new();
     let item = gio::MenuItem::new(Some(&gettext("_Rename Tab…")), Some("tab.rename"));
     // F2 is the shell's own key, which GtkPopoverMenu does not show by itself.
-    if let Some(key) = crate::application::triggers_for(&format!("win.{}", super::tab_rename::RENAME_TAB)).first() {
-        item.set_attribute_value("accel", Some(&key.to_variant()));
-    }
+    crate::application::keymap::show_key_of(&item, &format!("win.{}", super::tab_rename::RENAME_TAB));
     rename.append_item(&item);
     let others = gio::Menu::new();
     others.append(Some(&gettext("Close _Other Tabs")), Some("tab.close-others"));
@@ -1259,12 +1259,13 @@ fn tab_menu() -> gio::Menu {
     menu.append_section(None, &rename);
     menu.append_section(None, &others);
     menu.append_section(None, &close);
+    crate::application::keymap::follow_menu(&menu);
     menu
 }
 
 fn safe_mode_levels() -> gio::Menu {
     let levels = gio::Menu::new();
-    for level in tablepro_core::SafeModeLevel::ALL {
+    for level in tablepro_core::SafeModeLevel::ENFORCED {
         let item = gio::MenuItem::new(Some(&crate::ui::safe_mode::menu_label(level)), None);
         item.set_action_and_target_value(
             Some("win.safe-mode"),
@@ -1299,7 +1300,7 @@ mod tests {
         test.workspace()
             .with_model(|model| model.on_save_query_named(name.to_owned(), "SELECT 1".to_owned()));
         wait_until(WAIT, || test.hold.live() == 0).expect("save complete");
-        let store = test.services.history().store().expect("history").saved_queries();
+        let store = test.services.history().saved().expect("saved queries").saved_queries();
         let name = name.to_owned();
         let reading = test.services.tasks.spawn_task(async move {
             store
@@ -1342,7 +1343,7 @@ mod tests {
         release.send(()).expect("write still running");
         wait_until(WAIT, || write_hold.upgrade().is_none()).expect("rename hold released");
         wait_until(WAIT, || test.hold.live() == 0).expect("write complete");
-        let store = test.services.history().store().expect("history").saved_queries();
+        let store = test.services.history().saved().expect("saved queries").saved_queries();
         let reading = test.services.tasks.spawn_task(async move { store.get(id).await });
         let saved = finish_on_main(WAIT, reading)
             .expect("read complete")
@@ -1396,7 +1397,7 @@ mod tests {
         let favorite = saved_favorite(&test, "Orders");
         let shell = test.window.shell().expect("shell");
         let read = || {
-            let store = test.services.history().store().expect("history").saved_queries();
+            let store = test.services.history().saved().expect("saved queries").saved_queries();
             let id = favorite.id;
             let reading = test.services.tasks.spawn_task(async move { store.get(id).await });
             finish_on_main(WAIT, reading)
@@ -1433,10 +1434,10 @@ mod tests {
         shell.reload_favorites();
         let current = shell.imp().favorites_generation.get();
         let saved = SavedQuery {
-            id: 1,
+            id: Uuid::from_u128(1),
             name: "Current".to_owned(),
             query: "SELECT 1".to_owned(),
-            connection_id: connection,
+            connection_id: Some(connection),
             connection_name: "Database".to_owned(),
             keyword: None,
             folder_id: None,

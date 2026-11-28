@@ -135,6 +135,8 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
     var connectionWarning: String? { attachmentWarning.withLock { $0 } }
 
     var currentSchema: String? { nil }
+    // The file it opened, as the connection names it, so the host can tell a caller naming it from one naming another.
+    var currentDatabase: String? { config.database }
     var serverVersion: String? { backend.resolvedServerVersion }
     var supportsSchemas: Bool { false }
     var supportsTransactions: Bool { true }
@@ -482,6 +484,10 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     func fetchCheckConstraints(table: String, schema: String?) async throws -> [PluginCheckConstraintInfo] {
         try await SQLiteCatalogReads.checkConstraints(table: table, schema: schema, run: catalogRun)
+    }
+
+    func primaryKeyNamesOneRow(table: String, schema: String?) async throws -> Bool {
+        try await SQLiteCatalogReads.primaryKeyNamesOneRow(table: table, schema: schema, run: catalogRun)
     }
 
     var providesBulkColumnFetch: Bool { true }

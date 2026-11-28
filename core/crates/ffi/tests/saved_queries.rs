@@ -10,8 +10,21 @@ use std::sync::Arc;
 use secrecy::SecretString;
 use tablepro_ffi::{
     Core, DatabaseEnvironmentTag, FavouriteTableInfo, FileOpenRequest, HistoryExportFormat, HistoryOutcomeTag,
-    HistoryRun, HostConfig, HostSecretError, HostSecrets, SavedQueryDraft, SecretItemTag, SecretKindTag,
+    HistoryRun, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, SavedQueryDraft, SecretDeletionTag,
+    SecretItemTag, SecretKindTag,
 };
+
+fn shown(text: impl Into<String>, connection: Option<String>) -> tablepro_ffi::HistoryFilterArg {
+    tablepro_ffi::HistoryFilterArg {
+        text: text.into(),
+        connection_ids: connection.map(|id| vec![id]),
+        project_id: None,
+        sources: None,
+        status: tablepro_ffi::HistoryStatusTag::Any,
+        executed_after_ms: None,
+        executed_before_ms: None,
+    }
+}
 
 struct NoSecrets;
 
@@ -34,6 +47,10 @@ impl HostSecrets for NoSecrets {
 
     fn delete_connection(&self, _: String) -> Result<(), HostSecretError> {
         Ok(())
+    }
+
+    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
+        Ok(SecretDeletionTag::Deleted)
     }
 
     fn load_item(&self, _: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
@@ -65,7 +82,7 @@ fn started(dir: &Path) -> Arc<Core> {
 
 fn draft(connection: &str, name: &str, sql: &str) -> SavedQueryDraft {
     SavedQueryDraft {
-        connection_id: connection.to_owned(),
+        connection_id: Some(connection.to_owned()),
         connection_name: "shop".to_owned(),
         name: name.to_owned(),
         sql: sql.to_owned(),
@@ -76,7 +93,7 @@ fn draft(connection: &str, name: &str, sql: &str) -> SavedQueryDraft {
 async fn a_saved_query_comes_back_for_its_connection_only() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let queries = core.history().await.unwrap().saved_queries();
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
 
     let id = queries
         .save(draft(SHOP, "Orders today", "SELECT * FROM orders"), false)
@@ -96,7 +113,7 @@ async fn a_saved_query_comes_back_for_its_connection_only() {
     assert_eq!(query.name, "Orders today");
     assert_eq!(query.sql, "SELECT * FROM orders");
     assert_eq!(
-        (query.folder_id, query.keyword.as_deref(), query.order),
+        (query.folder_id.as_deref(), query.keyword.as_deref(), query.order),
         (None, None, 0)
     );
     assert!(query.updated_at_ms > 0);
@@ -107,7 +124,7 @@ async fn a_saved_query_comes_back_for_its_connection_only() {
 async fn a_taken_name_is_replaced_only_when_asked_and_keeps_its_id() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let queries = core.history().await.unwrap().saved_queries();
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
     let first = queries
         .save(draft(SHOP, "Daily", "SELECT 1"), false)
         .await
@@ -130,13 +147,13 @@ async fn a_taken_name_is_replaced_only_when_asked_and_keeps_its_id() {
 async fn folders_nest_hold_queries_in_order_and_give_them_back_to_the_top_when_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let queries = core.history().await.unwrap().saved_queries();
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
     let reports = queries
-        .create_folder(SHOP.to_owned(), "Reports".to_owned(), None)
+        .create_folder(Some(SHOP.to_owned()), "Reports".to_owned(), None)
         .await
         .unwrap();
     let monthly = queries
-        .create_folder(SHOP.to_owned(), "Monthly".to_owned(), Some(reports))
+        .create_folder(Some(SHOP.to_owned()), "Monthly".to_owned(), Some(reports.clone()))
         .await
         .unwrap();
     let a = queries
@@ -150,21 +167,27 @@ async fn folders_nest_hold_queries_in_order_and_give_them_back_to_the_top_when_d
         .unwrap()
         .unwrap();
 
-    queries.move_query(a, Some(monthly), None).await.unwrap();
-    queries.move_query(b, Some(monthly), Some(a)).await.unwrap();
+    queries
+        .move_query(a.clone(), Some(monthly.clone()), None)
+        .await
+        .unwrap();
+    queries
+        .move_query(b.clone(), Some(monthly.clone()), Some(a.clone()))
+        .await
+        .unwrap();
     let filed = queries.snapshot(SHOP.to_owned()).await.unwrap();
-    queries.delete_folder(reports).await.unwrap();
+    queries.delete_folder(reports.clone()).await.unwrap();
     let after = queries.snapshot(SHOP.to_owned()).await.unwrap();
 
     assert_eq!(filed.folders.len(), 2);
     let inner = filed.folders.iter().find(|folder| folder.id == monthly).unwrap();
     assert_eq!(inner.parent_id, Some(reports));
-    let order: Vec<(i64, Option<i64>, i64)> = filed
+    let order: Vec<(String, Option<String>, i64)> = filed
         .queries
         .iter()
-        .map(|query| (query.id, query.folder_id, query.order))
+        .map(|query| (query.id.clone(), query.folder_id.clone(), query.order))
         .collect();
-    assert_eq!(order, [(b, Some(monthly), 0), (a, Some(monthly), 1)]);
+    assert_eq!(order, [(b, Some(monthly.clone()), 0), (a, Some(monthly), 1)]);
     assert!(after.folders.is_empty());
     assert!(after.queries.iter().all(|query| query.folder_id.is_none()));
     assert_eq!(after.queries.len(), 2);
@@ -174,7 +197,7 @@ async fn folders_nest_hold_queries_in_order_and_give_them_back_to_the_top_when_d
 async fn a_rename_a_keyword_or_a_folder_name_already_taken_is_refused_by_code() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let queries = core.history().await.unwrap().saved_queries();
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
     let one = queries
         .save(draft(SHOP, "One", "SELECT 1"), false)
         .await
@@ -187,22 +210,29 @@ async fn a_rename_a_keyword_or_a_folder_name_already_taken_is_refused_by_code() 
         .unwrap();
     queries.set_keyword(one, Some("sel".to_owned())).await.unwrap();
     queries
-        .create_folder(SHOP.to_owned(), "Reports".to_owned(), None)
+        .create_folder(Some(SHOP.to_owned()), "Reports".to_owned(), None)
         .await
         .unwrap();
 
-    let name = queries.rename(two, "One".to_owned()).await.unwrap_err();
-    let keyword = queries.set_keyword(two, Some("SEL".to_owned())).await.unwrap_err();
+    let name = queries.rename(two.clone(), "One".to_owned()).await.unwrap_err();
+    let keyword = queries
+        .set_keyword(two.clone(), Some("SEL".to_owned()))
+        .await
+        .unwrap_err();
     let spaced = queries
         .set_keyword(two, Some("two words".to_owned()))
         .await
         .unwrap_err();
     let folder = queries
-        .create_folder(SHOP.to_owned(), "reports".to_owned(), None)
+        .create_folder(Some(SHOP.to_owned()), "reports".to_owned(), None)
         .await
         .unwrap_err();
     let empty = queries.save(draft(SHOP, "  ", "SELECT 3"), false).await.unwrap_err();
-    let unknown = queries.delete(9_999).await.unwrap_err();
+    let unknown = queries
+        .delete("8f1d3a52-7c6b-4e1f-9a2d-5b4c3e2f1a09".to_owned())
+        .await
+        .unwrap_err();
+    let malformed = queries.delete("9999".to_owned()).await.unwrap_err();
 
     assert_eq!(name.code(), "storage.name_taken");
     assert_eq!(keyword.code(), "storage.keyword_taken");
@@ -210,21 +240,52 @@ async fn a_rename_a_keyword_or_a_folder_name_already_taken_is_refused_by_code() 
     assert_eq!(folder.code(), "storage.folder_name_taken");
     assert_eq!(empty.code(), "storage.empty_name");
     assert_eq!(unknown.code(), "storage.not_found");
+    assert_eq!(malformed.code(), "library.invalid_id");
     let snapshot = queries.snapshot(SHOP.to_owned()).await.unwrap();
     let keywords: Vec<Option<&str>> = snapshot.queries.iter().map(|query| query.keyword.as_deref()).collect();
     assert_eq!(keywords, [Some("sel"), None]);
+}
+
+// Core ADR 0052: the FFI names a query or a folder by its record id, UUID text.
+#[tokio::test]
+async fn ids_are_uuid_text_and_a_query_with_no_connection_shows_in_every_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(dir.path());
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
+    let mut everywhere = draft(SHOP, "Everywhere", "SELECT 1");
+    everywhere.connection_id = None;
+
+    let id = queries.save(everywhere, false).await.unwrap().unwrap();
+    let folder = queries.create_folder(None, "Shared".to_owned(), None).await.unwrap();
+    queries
+        .move_query(id.clone(), Some(folder.clone()), None)
+        .await
+        .unwrap();
+
+    assert!(uuid::Uuid::parse_str(&id).is_ok() && uuid::Uuid::parse_str(&folder).is_ok());
+    for connection in [SHOP, OTHER] {
+        let shown = queries.snapshot(connection.to_owned()).await.unwrap();
+        let [query] = shown.queries.as_slice() else {
+            panic!("{:?}", shown.queries)
+        };
+        assert_eq!(
+            (&query.id, &query.connection_id, &query.folder_id),
+            (&id, &None, &Some(folder.clone()))
+        );
+        assert_eq!(shown.folders[0].connection_id, None);
+    }
 }
 
 #[tokio::test]
 async fn deleting_a_connections_data_takes_its_queries_folders_and_favourites_only() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let history = core.history().await.unwrap();
-    let queries = history.saved_queries();
-    let favourites = history.favourites();
+    let database = core.saved_query_database().await.unwrap();
+    let queries = database.saved_queries();
+    let favourites = database.favourites();
     queries.save(draft(SHOP, "Mine", "SELECT 1"), false).await.unwrap();
     queries
-        .create_folder(SHOP.to_owned(), "Reports".to_owned(), None)
+        .create_folder(Some(SHOP.to_owned()), "Reports".to_owned(), None)
         .await
         .unwrap();
     queries.save(draft(OTHER, "Theirs", "SELECT 2"), false).await.unwrap();
@@ -250,7 +311,7 @@ async fn deleting_a_connections_data_takes_its_queries_folders_and_favourites_on
 async fn favourite_tables_and_databases_are_kept_per_connection() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let favourites = core.history().await.unwrap().favourites();
+    let favourites = core.saved_query_database().await.unwrap().favourites();
     let orders = FavouriteTableInfo {
         database: Some("shop".to_owned()),
         schema: Some(String::new()),
@@ -308,9 +369,10 @@ async fn a_pinned_run_comes_first_and_an_export_writes_the_runs_asked_for() {
     let ran = |sql: &str, at_secs: i64| HistoryRun {
         sql: sql.to_owned(),
         executed_at_ms: at_secs * 1_000,
-        duration_ms: None,
+        duration_us: None,
         rows_affected: None,
         outcome: HistoryOutcomeTag::Succeeded,
+        details: Default::default(),
     };
     let old = history
         .record(session.clone(), ran("SELECT 'old'", 1_700_000_000))
@@ -324,9 +386,9 @@ async fn a_pinned_run_comes_first_and_an_export_writes_the_runs_asked_for() {
         .unwrap();
 
     history.set_pinned(old, true).await.unwrap();
-    let pinned = history.search(String::new(), None, None, 50).await.unwrap();
+    let pinned = history.search(shown(String::new(), None), None, 50).await.unwrap();
     history.set_pinned(old, false).await.unwrap();
-    let unpinned = history.search(String::new(), None, None, 50).await.unwrap();
+    let unpinned = history.search(shown(String::new(), None), None, 50).await.unwrap();
     let sql_file = dir.path().join("history.sql");
     let csv_file = dir.path().join("history.csv");
     history
@@ -362,24 +424,27 @@ async fn a_pinned_run_comes_first_and_an_export_writes_the_runs_asked_for() {
 async fn an_edit_by_id_reaches_the_query_after_a_rename_elsewhere() {
     let dir = tempfile::tempdir().unwrap();
     let core = started(dir.path());
-    let queries = core.history().await.unwrap().saved_queries();
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
     let id = queries
         .save(draft(SHOP, "Daily", "SELECT 1"), false)
         .await
         .unwrap()
         .unwrap();
-    queries.rename(id, "Weekly".to_owned()).await.unwrap();
+    queries.rename(id.clone(), "Weekly".to_owned()).await.unwrap();
 
-    queries.set_sql(id, "SELECT 7".to_owned()).await.unwrap();
-    let gone = queries.set_sql(9_999, "SELECT 2".to_owned()).await.unwrap_err();
+    queries.set_sql(id.clone(), "SELECT 7".to_owned()).await.unwrap();
+    let gone = queries
+        .set_sql("8f1d3a52-7c6b-4e1f-9a2d-5b4c3e2f1a09".to_owned(), "SELECT 2".to_owned())
+        .await
+        .unwrap_err();
 
     let snapshot = queries.snapshot(SHOP.to_owned()).await.unwrap();
     let [query] = snapshot.queries.as_slice() else {
         panic!("{:?}", snapshot.queries)
     };
     assert_eq!(
-        (query.id, query.name.as_str(), query.sql.as_str()),
-        (id, "Weekly", "SELECT 7")
+        (query.id.as_str(), query.name.as_str(), query.sql.as_str()),
+        (id.as_str(), "Weekly", "SELECT 7")
     );
     assert_eq!(gone.code(), "storage.not_found");
 }

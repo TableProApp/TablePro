@@ -13,6 +13,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         LaunchTracer.shared.mark(.willFinishLaunchingBegan)
+        // Before anything opens the core, so its first line reaches the log.
+        CoreLogBridge.install()
         // First: the migration below writes the flag that tells an existing install from a new one.
         AppModule.recordDefaults(
             in: AppStorageEnvironment.shared.defaults,
@@ -125,7 +127,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         runPostLaunchActivationIfNeeded()
         guard !AppStorageEnvironment.shared.isIsolated else { return }
-        SyncCoordinator.shared.syncIfNeeded()
+        SyncProviderCoordinator.shared.syncIfNeeded()
         AccountServices.shared.applicationDidBecomeActive()
     }
 
@@ -143,15 +145,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConnectionStorage.shared.keepLocalOnlySecretsOnDeviceIfNeeded()
         FavoriteTablesStorage.shared.migrateSyncIdentityIfNeeded()
         SoftwareUpdater.shared.start()
+        ManagedPolicyCenter.shared.startMonitoring()
         // Before the account starts, so a stored key's migration reaches it as a sign-in.
         Telemetry.shared.start(
-            sharesUsageData: AppSettingsManager.shared.generalSlice.publisher.map(\.shareAnalytics).eraseToAnyPublisher(),
+            sharesUsageData: Telemetry.sharesUsageData(
+                setting: AppSettingsManager.shared.generalSlice.publisher.map(\.shareAnalytics).eraseToAnyPublisher(),
+                policy: ManagedPolicyCenter.shared.$snapshot.eraseToAnyPublisher()
+            ),
             account: AccountServices.shared
         )
         AccountServices.shared.start()
-        SyncCoordinator.shared.start()
-        LinkedFolderWatcher.shared.start()
-        TeamLibrarySync.shared.start()
+        // Before sync starts, so a profile's provider is the switch's first state.
+        SyncProviderPolicy.shared.start()
+        KeychainProviderFollower.shared.start(host: .shared)
+        SyncProviderCoordinator.shared.start()
+        ProviderMoves.shared.start()
+        SyncApprovalsModel.shared.start()
+        SyncPassFollower.shared.start(host: .shared)
+        // Its gate reads the sign-in the core restores after launch.
+        Task {
+            await AccountServices.shared.waitUntilRestored()
+            LinkedFolderWatcher.shared.start()
+        }
+        TeamLibrary.shared.start()
         SupportAskCoordinator.shared.start()
     }
 
@@ -160,16 +176,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        SyncCoordinator.shared.pushRegistrationDidFinish(registered: true)
+        SyncProviderCoordinator.shared.pushRegistrationDidFinish(registered: true)
     }
 
     func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         Self.logger.warning("Push registration failed: \(error.localizedDescription, privacy: .private)")
-        SyncCoordinator.shared.pushRegistrationDidFinish(registered: false)
+        SyncProviderCoordinator.shared.pushRegistrationDidFinish(registered: false)
     }
 
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
-        SyncCoordinator.shared.handleRemoteNotification(userInfo)
+        SyncProviderCoordinator.shared.handleRemoteNotification(userInfo)
     }
 
     // Unhiding brings windows back with no window notification, and while hidden every window reports invisible.
@@ -198,6 +214,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             await DatabaseManager.shared.runPostDisconnectScriptsBeforeQuit()
             // A Vault lease outlives the app on the server until its TTL, so its database user goes now.
             await VaultDatabaseCredentials.shared.revokeAllLeases()
+            // Once the quit is decided, so a Cancel never waits on it.
+            await SyncProviderCoordinator.shared.flushBeforeQuit()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -258,7 +276,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         welcomeItem.target = self
         menu.addItem(welcomeItem)
 
-        let connections = ConnectionStorage.shared.loadConnections()
+        let connections = ConnectionScope.shared.connections
         if !connections.isEmpty {
             let connectionsItem = NSMenuItem(title: String(localized: "Open Connection"), action: nil, keyEquivalent: "")
             let submenu = NSMenu()

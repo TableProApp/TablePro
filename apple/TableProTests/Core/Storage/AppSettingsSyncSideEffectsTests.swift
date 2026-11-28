@@ -2,12 +2,14 @@ import AppKit
 import Foundation
 @testable import TablePro
 import TableProSyncTransport
+import TableProTestSupport
 import TableProTheme
 import Testing
 
 @MainActor
 private final class SyncSwitchRecorder {
     var calls: [Bool] = []
+    var categoryChanges = 0
 }
 
 @MainActor
@@ -19,20 +21,21 @@ struct AppSettingsSyncSideEffectsTests {
         recorder: SyncSwitchRecorder,
         root: URL
     ) throws -> AppSettingsManager {
-        let tracker = SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: try pool.make().defaults))
+        let tracker = SyncJournalRecorder()
         let catalog = ThemeCatalog(
             userDirectory: root.appendingPathComponent("Themes", isDirectory: true),
             bundleDirectory: nil,
             fileTrash: .folder(root.appendingPathComponent("Trash", isDirectory: true)),
-            syncTracker: tracker
+            syncJournal: tracker.journal
         )
         return AppSettingsManager(
             storage: AppSettingsStorage(userDefaults: try pool.make().defaults),
             themeEngine: ThemeEngine(catalog: catalog),
-            syncTracker: tracker,
+            syncJournal: tracker.journal,
             appEvents: AppEvents(),
             passwordSyncDefaults: flagDefaults,
-            switchSync: { recorder.calls.append($0) }
+            switchSync: { recorder.calls.append($0) },
+            changeSyncCategories: { recorder.categoryChanges += 1 }
         )
     }
 
@@ -61,8 +64,8 @@ struct AppSettingsSyncSideEffectsTests {
         #expect(recorder.calls == [true, false])
     }
 
-    @Test("A change that leaves sync on or off as it was does not touch the coordinator")
-    func categoryChangeLeavesTheCoordinatorAlone() throws {
+    @Test("A change that leaves sync on or off as it was tells the coordinator the categories, not the switch")
+    func categoryChangeTellsTheCategories() throws {
         let flagDefaults = try pool.make().defaults
         let recorder = SyncSwitchRecorder()
         let root = Self.makeRoot()
@@ -73,6 +76,7 @@ struct AppSettingsSyncSideEffectsTests {
         manager.sync.syncTableFavorites = false
 
         #expect(recorder.calls.isEmpty)
+        #expect(recorder.categoryChanges == 2)
         #expect(!flagDefaults.bool(forKey: KeychainHelper.passwordSyncEnabledKey))
     }
 
@@ -89,6 +93,29 @@ struct AppSettingsSyncSideEffectsTests {
         manager.sync = current
 
         #expect(recorder.calls.isEmpty)
+        #expect(recorder.categoryChanges == 0)
         #expect(flagDefaults.bool(forKey: KeychainHelper.passwordSyncEnabledKey))
     }
+
+    @Test("A profile that forces iCloud turns the switch on, and turns it on again after Reset All Settings")
+    func forcedICloudSurvivesAReset() async throws {
+        let recorder = SyncSwitchRecorder()
+        let root = Self.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = try makeManager(flagDefaults: try pool.make().defaults, recorder: recorder, root: root)
+        let policy = SyncProviderPolicy()
+
+        policy.start(center: ManagedPolicyCenter(reader: ForcedICloud()), settings: manager)
+        try await waitUntil { manager.sync.enabled }
+        manager.sync = .default
+        try await waitUntil { recorder.calls.count == 3 }
+
+        #expect(manager.sync.enabled)
+        #expect(recorder.calls == [true, false, true])
+    }
+}
+
+private struct ForcedICloud: ManagedPolicyReading {
+    func string(_ policy: ManagedPolicy) -> String? { nil }
+    func strings(_ policy: ManagedPolicy) -> [String]? { policy == .personalSyncProvider ? ["icloud"] : nil }
 }

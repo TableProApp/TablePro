@@ -59,6 +59,8 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
     internal var draggedFolderItems: [TableFolderDragItem]?
 
     internal var renameSession: DatabaseTreeRenameSession?
+    // Set while the rename's row has no view in the window yet; the row's arrival gives its editor the keyboard.
+    internal var renameFocus: SidebarRenameFocus?
     private var cachedRowContext: DatabaseTreeRowContext?
     private var cachedRowActions: DatabaseTreeRowActions?
     private var lastSelection: Set<DatabaseTreeTableRef> = []
@@ -828,7 +830,12 @@ extension DatabaseTreeOutlineCoordinator: NSOutlineViewDelegate {
             context: rowContext,
             actions: rowActions
         )
+        placeRenameEditor(in: cell, for: node)
         return cell
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        focusRenameEditor(onArrivalOf: row, in: outlineView)
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {

@@ -255,6 +255,10 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// carrying its own schema. Nil means the host asks each schema in turn.
     func fetchUserDefinedTypes(inSchemas schemas: [String]) async throws -> [PluginUserDefinedTypeInfo]?
 
+    /// The side kinds of a catalog load in as few round trips as the engine allows, one answer per kind asked.
+    /// The default asks each kind in turn.
+    func fetchCatalogSideObjects(_ request: PluginCatalogSideRequest) async -> PluginCatalogSideObjects
+
     /// Reads one type again, definition included. The type must be one this driver listed,
     /// because its `identity` is the driver's own key for finding it.
     func fetchUserDefinedType(_ type: PluginUserDefinedTypeInfo) async throws -> PluginUserDefinedTypeInfo
@@ -368,6 +372,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func fetchAllCommentDDL(schema: String?) async throws -> [String: [String]]
     func fetchAllDependentSequences(schema: String?) async throws -> [String: [PluginSequenceInfo]]
     func fetchAllDependentTypes(schema: String?) async throws -> [String: [PluginEnumTypeInfo]]
+    // `fetchTableDDL` for the tables of the schema it can answer from one snapshot, keyed by table name, each the text
+    // the per-table read gives. A table it leaves out is read alone.
+    func fetchAllTableDDL(schema: String?) async throws -> [String: String]
     func fetchAllTableMetadata(schema: String?) async throws -> [String: PluginTableMetadata]
     var providesBulkTableMetadataFetch: Bool { get }
     func fetchAllDatabaseMetadata() async throws -> [PluginDatabaseMetadata]
@@ -739,6 +746,10 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     // Nil where the engine does not check, so its views stay read-only.
     func fetchViewRowEditing(view: String, schema: String?) async throws -> PluginViewRowEditing?
 
+    // False where a read of the table can return two rows with one primary key: a PostgreSQL inheritance parent reads
+    // its children's rows, which its own key does not cover. The default is true.
+    func primaryKeyNamesOneRow(table: String, schema: String?) async throws -> Bool
+
     // Nil where the engine has no sequences, which keeps the sequence commands off the menu.
     func fetchSequenceDetails(sequence: String, schema: String?) async throws -> PluginSequenceDetails?
 
@@ -937,6 +948,10 @@ public extension PluginDatabaseDriver {
     func fetchUserDefinedTypes(schema: String?) async throws -> [PluginUserDefinedTypeInfo] { [] }
 
     func fetchUserDefinedTypes(inSchemas schemas: [String]) async throws -> [PluginUserDefinedTypeInfo]? { nil }
+
+    func fetchCatalogSideObjects(_ request: PluginCatalogSideRequest) async -> PluginCatalogSideObjects {
+        await fetchCatalogSideObjectsOneByOne(request)
+    }
 
     func fetchUserDefinedType(_ type: PluginUserDefinedTypeInfo) async throws -> PluginUserDefinedTypeInfo {
         guard let definition = type.definition, !definition.isEmpty else {
@@ -1198,6 +1213,7 @@ public extension PluginDatabaseDriver {
     func fetchAllCommentDDL(schema: String?) async throws -> [String: [String]] { [:] }
     func fetchAllDependentSequences(schema: String?) async throws -> [String: [PluginSequenceInfo]] { [:] }
     func fetchAllDependentTypes(schema: String?) async throws -> [String: [PluginEnumTypeInfo]] { [:] }
+    func fetchAllTableDDL(schema: String?) async throws -> [String: String] { [:] }
 
     // One read per table. A driver with a schema-wide query overrides it.
     func fetchAllIndexes(schema: String?) async throws -> [String: [PluginIndexInfo]] {
@@ -1588,6 +1604,8 @@ public extension PluginDatabaseDriver {
     }
 
     func fetchViewRowEditing(view: String, schema: String?) async throws -> PluginViewRowEditing? { nil }
+
+    func primaryKeyNamesOneRow(table: String, schema: String?) async throws -> Bool { true }
 
     func fetchSequenceDetails(sequence: String, schema: String?) async throws -> PluginSequenceDetails? { nil }
 

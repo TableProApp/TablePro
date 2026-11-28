@@ -43,15 +43,25 @@ public sealed partial class SettingsView : UserControl
             _workbench.McpChanged += OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.Updates.Changed += OnUpdatesChanged;
+            _workbench.SyncChanged -= OnSyncChanged;
+            _workbench.SyncChanged += OnSyncChanged;
+            _workbench.TeamLibraryChanged -= OnSyncChanged;
+            _workbench.TeamLibraryChanged += OnSyncChanged;
+            // The Team keys card shows once the teams are read.
+            _workbench.RefreshTeamLibrary();
             ShowAccount();
+            ShowSync();
             ShowMcp();
             ShowUpdateState();
+            ShowGuideChoices();
         };
         Unloaded += (_, _) =>
         {
             _workbench.AccountChanged -= OnAccountChanged;
             _workbench.McpChanged -= OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
+            _workbench.SyncChanged -= OnSyncChanged;
+            _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
     }
 
@@ -124,6 +134,49 @@ public sealed partial class SettingsView : UserControl
         LoadAssistant();
         LoadMcp();
         LoadUpdates();
+        LoadSync();
+        _loading = false;
+    }
+
+    // TablePro first, then the presets the core has for Windows; first names an app the user came from, listed on top.
+    internal static void FillPresets(ComboBox box, string? saved, string? first = null)
+    {
+        ArgumentNullException.ThrowIfNull(box);
+        box.Items.Clear();
+        box.Items.Add(new ComboBoxItem { Content = Strings.Get("ShortcutPresetTablePro"), Tag = string.Empty });
+        IReadOnlyList<KeymapPresetInfo> presets;
+        try
+        {
+            presets = TableProCore.KeymapPresets(KeymapPlatform.Windows);
+        }
+        catch (TableProException)
+        {
+            presets = [];
+        }
+
+        foreach (var preset in presets.OrderBy(preset => preset.Name == first ? 0 : 1))
+        {
+            box.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
+        }
+
+        box.SelectedItem = box.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(item => item.Tag is string id && id == (saved ?? string.Empty))
+            ?? box.Items[0];
+    }
+
+    // The setup guide writes these too, so the page shows them again each time it comes back.
+    private void ShowGuideChoices()
+    {
+        _loading = true;
+        var settings = _workbench.Settings;
+        ThemeBox.SelectedIndex = settings.Theme switch
+        {
+            AppTheme.Light => 0,
+            AppTheme.Dark => 1,
+            _ => 2,
+        };
+        VimSwitch.IsOn = settings.VimMode;
         _loading = false;
     }
 
@@ -304,6 +357,8 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
+    private void OnShortcutsCard(object sender, RoutedEventArgs e) => _shell.ShowKeyboardShortcuts();
+
     private void OnLightSchemeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_loading && LightSchemeBox.SelectedItem is ComboBoxItem { Tag: string id })
@@ -445,7 +500,12 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
-    private void OnAccountChanged(object? sender, EventArgs e) => ShowAccount();
+    // The plan's answer for TablePro Sync follows the account.
+    private void OnAccountChanged(object? sender, EventArgs e)
+    {
+        ShowAccount();
+        ShowSync();
+    }
 
     // One card names the account and holds its one action; the notice above it says what needs doing.
     private void ShowAccount()
@@ -562,11 +622,70 @@ public sealed partial class SettingsView : UserControl
                 _workbench.CancelSignIn();
                 break;
             case AccountStage.SignedIn:
-                await RunAccountAsync(account => account.SignOutAsync());
+                await SignOutAsync();
                 break;
             default:
                 await StartSignInAsync();
                 break;
+        }
+    }
+
+    // Team Library edits not uploaded are settled first, then this computer's keys are erased before the sign-in is
+    // revoked; when they could not be, the person decides (core ADR 0056, Sign Out). The account's Team Library data
+    // goes once it signed out, through the service of the sign-in that ended (TeamSignOutFlow).
+    private async Task SignOutAsync()
+    {
+        if (_accountBusy)
+        {
+            return;
+        }
+
+        var session = _workbench.SignInSession;
+        _accountBusy = true;
+        ShowAccount();
+        // A lapsed or unverified plan may still hold edits this computer cannot list without the service.
+        var hadTeamLibrary = _workbench.TeamLibrary.Teams.Count > 0
+            || _workbench.TeamLibrary.Unsent.Count > 0
+            || _workbench.Gate(PlanFeatures.TeamLibrary) is not { Kind: LicenseNoticeKind.NeedsPlan };
+        using var flow = new TeamSignOutFlow(
+            _workbench.Sync.LeaseAsync,
+            _workbench.Sync.GetKeyFlowsAsync,
+            () => _workbench.SignInSession == session,
+            hadTeamLibrary,
+            question => TeamDialogs.SignOutUnsentAsync(this, question),
+            reason =>
+            {
+                CrashLog.Note("keys sign out", reason.Code);
+                return KeyDialogs.SignOutFailedAsync(this, reason);
+            });
+        try
+        {
+            bool erased;
+            try
+            {
+                erased = await flow.BeforeSignOutAsync();
+            }
+            finally
+            {
+                _accountBusy = false;
+            }
+
+            // Another sign-in meanwhile was not the one asked to end, and its keys were not erased.
+            if (!erased || _workbench.SignInSession != session)
+            {
+                return;
+            }
+
+            await RunAccountAsync(account => account.SignOutAsync());
+            if (_workbench.SignInSession != session && await flow.AfterSignOutAsync() is { } failure)
+            {
+                CrashLog.Note("team library delete", failure.Code);
+                _accountError ??= failure;
+            }
+        }
+        finally
+        {
+            ShowAccount();
         }
     }
 

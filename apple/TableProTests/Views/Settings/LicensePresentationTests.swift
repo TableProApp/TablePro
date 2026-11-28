@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import TablePro
 import Testing
@@ -13,15 +14,13 @@ struct LicensePresentationTests {
         isOffline: Bool = false
     ) -> Entitlement {
         Entitlement(
-            token: "token", accountID: "acct_test", deviceID: "dev_this", machineID: AccountSettingsContentTests.machineID,
-            features: features, licenses: licenses, email: "ada@m16.example", name: "Ada",
-            issuedAt: now.addingTimeInterval(-20 * day), notBefore: now.addingTimeInterval(-20 * day),
+            accountID: "acct_test", features: features, licenses: licenses, email: "ada@m16.example", name: "Ada",
             expiresAt: expiresAt, isOffline: isOffline
         )
     }
 
     private static func gate(_ feature: ProFeature, _ state: AccountState) -> LicenseNotice? {
-        LicensePresentation.gate(for: feature, state: state, now: now)
+        LicensePresentation.gate(for: feature, state: AccountSettingsContentTests.withCoreGate(state))
     }
 
     private static func paneNotices(_ state: AccountState) -> [AccountSettingsContent.Notice] {
@@ -29,15 +28,7 @@ struct LicensePresentationTests {
     }
 
     private static func welcomeLine(_ state: AccountState) -> LicenseNotice? {
-        LicensePresentation.welcomeLine(state: state, configuration: AccountSettingsContentTests.configuration, now: now)
-    }
-
-    private static func legacy(expiresAt: String?, issuedAt: String) throws -> LegacyEntitlement {
-        let payload = LicensePayloadData(
-            billingCycle: nil, licenseKey: "KEY", email: "ada@m16.example", status: "active",
-            expiresAt: expiresAt, issuedAt: issuedAt, tier: "starter"
-        )
-        return try #require(LegacyEntitlement(payload: payload))
+        LicensePresentation.welcomeLine(state: AccountSettingsContentTests.withCoreGate(state), now: now)
     }
 
     @Test("An available feature has no gate")
@@ -142,21 +133,82 @@ struct LicensePresentationTests {
         }
     }
 
-    @Test("A key from an older build past its end date is asked to renew; one only past its 30 days is checked")
-    func legacyGates() throws {
-        let ended = try Self.legacy(expiresAt: "2026-01-02T00:00:00Z", issuedAt: "2026-01-01T00:00:00Z")
-        #expect(Self.gate(.iCloudSync, AccountState(legacy: ended))?.action == .renew)
-
-        let unchecked = try Self.legacy(expiresAt: nil, issuedAt: "2026-01-01T00:00:00Z")
-        #expect(Self.gate(.iCloudSync, AccountState(legacy: unchecked))?.action == .retryValidation)
-    }
-
-    @Test("Welcome says nothing about a working plan, a free account or a key an older build left")
-    func welcomeQuietWhenNothingIsNeeded() throws {
+    @Test("Welcome says nothing about a working plan or a free account")
+    func welcomeQuietWhenNothingIsNeeded() {
         #expect(Self.welcomeLine(AccountState(isSignedIn: true, entitlement: Self.entitlement())) == nil)
         #expect(Self.welcomeLine(AccountState(isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []))) == nil)
-        let legacy = try Self.legacy(expiresAt: nil, issuedAt: "2026-10-30T00:00:00Z")
-        #expect(Self.welcomeLine(AccountState(legacy: legacy)) == nil)
+    }
+
+    @Test("On a company server no gate sells a plan: signing in has no purchase beside it, and a missing feature names the organization")
+    func companyServerSellsNothing() {
+        let company = AccountSettingsContentTests.companyServer
+        let signedOut = Self.gate(.teamLibrary, AccountState(server: company))
+        #expect(signedOut?.action == .signIn)
+        #expect(signedOut?.alternative == nil)
+
+        let without = Self.gate(.teamLibrary, AccountState(
+            isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []), server: company
+        ))
+        #expect(without?.action == nil)
+        #expect(without?.title != ProFeature.teamLibrary.paidPlanRequirement)
+    }
+
+    private static let companyWithoutFeatures = AccountState(
+        isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []), server: AccountSettingsContentTests.companyServer
+    )
+    private static let personalFree = AccountState(isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []))
+
+    @Test("A company license without a feature names the organization, and the Features page says who to ask")
+    func companyLicenseWithoutTheFeature() throws {
+        let state = AccountSettingsContentTests.withCoreGate(Self.companyWithoutFeatures)
+        let gate = try #require(LicensePresentation.gate(for: .iCloudSync, state: state))
+
+        #expect(gate.title == String(format: String(localized: "%@ is not part of your organization's license"), ProFeature.iCloudSync.displayName))
+        #expect(gate.message == String(localized: "Ask your administrator about it."))
+        #expect(LicensePresentation.featuresFootnote(state: state) != nil)
+    }
+
+    @Test("A personal free plan keeps the paid-plan wording, with no footnote about an administrator")
+    func personalFreePlan() throws {
+        let state = AccountSettingsContentTests.withCoreGate(Self.personalFree)
+        let gate = try #require(LicensePresentation.gate(for: .iCloudSync, state: state))
+
+        #expect(gate.title == ProFeature.iCloudSync.paidPlanRequirement)
+        #expect(LicensePresentation.featuresFootnote(state: state) == nil)
+    }
+
+    @Test("A company license that includes every feature has nothing to explain on the Features page")
+    func companyLicenseWithEveryFeature() {
+        let state = AccountSettingsContentTests.withCoreGate(AccountState(
+            isSignedIn: true, entitlement: Self.entitlement(), server: AccountSettingsContentTests.companyServer
+        ))
+        #expect(LicensePresentation.featuresFootnote(state: state) == nil)
+    }
+
+    @MainActor
+    @Test("A gate with no way out still shows its reason, with OK alone")
+    func gateAlertWithoutAction() throws {
+        let gate = try #require(Self.gate(.iCloudSync, Self.companyWithoutFeatures))
+        let alert = LicenseGateAlert.makeAlert(for: gate)
+
+        let buttons = alert.buttons.map { $0.title }
+
+        #expect(LicenseGateAlert.actions(for: gate).isEmpty)
+        #expect(alert.messageText == gate.title)
+        #expect(alert.informativeText == gate.message)
+        #expect(buttons == [String(localized: "OK")])
+    }
+
+    @MainActor
+    @Test("A gate with a way out offers it, with Cancel beside it")
+    func gateAlertWithAction() throws {
+        let gate = try #require(Self.gate(.iCloudSync, Self.personalFree))
+        let alert = LicenseGateAlert.makeAlert(for: gate)
+
+        let buttons = alert.buttons.map { $0.title }
+
+        #expect(LicenseGateAlert.actions(for: gate) == [.upgrade])
+        #expect(buttons == [LicenseNoticeAction.upgrade.title, String(localized: "Cancel")])
     }
 
     @Test("Welcome offers sign-in to a Mac with no account")

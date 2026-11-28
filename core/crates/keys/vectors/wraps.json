@@ -1,0 +1,727 @@
+{
+  "area": "wraps",
+  "suite": "tp1",
+  "format": 1,
+  "about": "Wraps of every purpose and recipient type, their signatures, opening them and HPKE refusals (ADR 0056, Signed objects and wraps)",
+  "wraps": [
+    {
+      "name": "account keys to a new device",
+      "op": "wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+        "pk_r_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "sk_r_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "plaintext_hex": "14bb6c45cda44bb35de9be0189684abd0ee6656a484dbbe32296c4bc209b9b75ea46d0f9b44a3a46c2f721eacc885482072a2b5496211f4afd9d14c1c18d188c",
+        "signer_seed_hex": "dd2e336d0036bd6779908eb4845facdb8ea3f705266fc37eab62d37d620447eb",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284"
+      },
+      "output": {
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000076163636f756e740000000200000006646576696365000000104764a25fe6274e46a2166d9ba5db6ae30000000200000020718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "enc_hex": "a79f7f39b601fdfdf8c281027779346d9cd0a6017c0da0e7d8cdcdadea3c3948",
+        "ct_hex": "55c37f679737edd501c08cad768cb4eecaddb03edfdc58d119c3d78c20c907de5e500ecd4409ae6d78b8ce2f6ec1c27fa7a6cd2cb189c3831a942f0bf130294b626902fc842ec994aa91735475f68cad",
+        "sig_message_hex": "000000147461626c6570726f2f76312f777261702d73696700000003747031000000ac000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000076163636f756e740000000200000006646576696365000000104764a25fe6274e46a2166d9ba5db6ae30000000200000020718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a90200000020a79f7f39b601fdfdf8c281027779346d9cd0a6017c0da0e7d8cdcdadea3c39480000005055c37f679737edd501c08cad768cb4eecaddb03edfdc58d119c3d78c20c907de5e500ecd4409ae6d78b8ce2f6ec1c27fa7a6cd2cb189c3831a942f0bf130294b626902fc842ec994aa91735475f68cad00000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000200000010787a0869b5f34b8db1f5e854089d7dfd",
+        "sig_hex": "45db89b6704fa056c5332b8bcfcc906623bdb135b7948902d84c62ad33f5b8197fbe4329b2ad2bcebdc7e9faad4460154f7ae4b85cc05f1c609104ab4b7a0507",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "p59_ObYB_f34woECd3k0bZzQpgF8DaDn2M3Nreo8OUg",
+            "ct": "VcN_Z5c37dUBwIytdoy07srdsD7f3FjRGcPXjCDJB95eUA7NRAmubXi4zi9uwcJ_p6bNLLGJw4MalC8L8TApS2JpAvyELsmUqpFzVHX2jK0",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "RduJtnBPoFbFMyuLz8yQZiO9sTW3lIkC2ExirTP1uBl_vkMpsq0rzr3H6fqtRGAVT3rkuFzAXxxgkQSrS3oFBw"
+          }
+        }
+      }
+    },
+    {
+      "name": "trust to a new device",
+      "op": "wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/trust/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+        "pk_r_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "sk_r_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "plaintext_hex": "7b2276223a312c2270696e73223a5b7b226163636f756e74223a2230313941364232452d384633432d374434312d423241352d364330453946313444374238222c22696b223a22474a5071566f65574b7a38522d693472325241394d6944667a684956736f646270566852376770322d3749222c226176223a322c22686f77223a22636f6d7061726564222c22616c657274223a66616c73652c227265706c61636564223a5b5d7d2c7b226163636f756e74223a2230313941364233312d344338442d374630322d394131362d334537443542324338463930222c22696b223a226f473259775f375542676e67615f4a75314a64504734686433566463614d45674836586a67527252416141222c226176223a322c22686f77223a227265706c61636564222c22616c657274223a747275652c227265706c61636564223a5b7b22696b223a22533365736a4e576e4d7678417259716e4a7175716332567274696c4e734a553637484b6b6e793757667167222c226176223a327d5d7d5d2c2276657273696f6e73223a5b7b226f776e6572223a2230313941364232452d384633432d374434312d423241352d364330453946313444374238222c22707572706f7365223a22706572736f6e616c222c2276657273696f6e223a322c227265636f7264223a227765694f6379444d4f5a697073785876736d79516a546a375a536369445f396e4c6a413242595073343251227d2c7b226f776e6572223a2230313941364232452d384633432d374434312d423241352d364330453946313444374238222c22707572706f7365223a22686973746f7279222c2276657273696f6e223a322c227265636f7264223a227378684a6f6c305031743644494d4d4133675f4a5868724b3670704d5754684150324a6f694f68637a5234227d2c7b226f776e6572223a2230313941364233302d314432372d374539412d384334342d324635423741314530433633222c22707572706f7365223a227465616d222c2276657273696f6e223a372c227265636f7264223a22734552355f66454a78395058646c624e7565736747486a6a6e35695467646a5f374149505a754b564f3363227d5d7d80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "signer_seed_hex": "dd2e336d0036bd6779908eb4845facdb8ea3f705266fc37eab62d37d620447eb",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284"
+      },
+      "output": {
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000574727573740000000200000006646576696365000000104764a25fe6274e46a2166d9ba5db6ae30000000200000020718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "enc_hex": "29e9776b513835c99e9ff7634480dfd1b457b8c37bfc28242421cd76ccce285b",
+        "ct_hex": "4af808ecaa8c86df072c38bfa3a84798962113bd54081bbb9dc5ed42b1c307bcf7cecb850ec2d8097ae84b17ccb9c94c5d15f1905f35f8dc75178e6117caf52422bd0ed49ecdebc2649a5b27ef94e24ffc2676c6d7f42299bdf10f9260ca5b8ee17c6700a17db071f00fe3bea996e4223789e34dfb414a2ba197c8d496778c708ebe5b9bdd2f1cb6cba120ee5b0fc8dd9df90ac47297050c0e742d4d7b792714fe347d6d65144e6843caac3e071a54784fd3ce7bd41e0a77eed1d9f988b585772e657e6c09aebf6ea353fcc6dbb2ad1ed2179773a1a1c4b7bff4b63a0255122996156d0e753d40e010905e67fe1be4ee71d2f8eced06dc6b048b4e03f388a1650f6819ba8c714413ed54de19dd450e70ca335fd2ebb5385c2ef590e7e668345621948312ddd19709545d3fd1b2faab08e2227e8e08493085aff6a2a8d75c4af9d138646651e663d98fe55feeaee8f10058608aeebe6e69bd061193aec3a73fe48bb437d7f1968c5fdd98a023c8af653e7d79d9b0f7aa1c8318e67c7e932fe78bd423708af14dfe61806b687780a5e31b6cb87efed1ca743e2869c888b55ce5a1b6f55eb5b82739acf0d65fcacc9f804601cdff25df39f42b0e61178b4246610706c08d2f66ee85bc97ba6f25eef7dbb99a34e4f48cdc4278a105d270d37f06619a7094074dafc40a838fa4f0532b4e46eb5fd2ec5f0c61f827bf221c6470b04456c26644ec77bf200d8dd0f6493f4876462c0d73bb998503c5d0b6d39e18c856d88f3f612deb7776a8ad7492ba01f18f92f1bd5f3e2984ec5f690d6f4e965911d766e14e4f75588c864e8b5db03c3443f77c4094fbe9bb8acd1072ca02ba11948470132f9b7a14a042fc402bc62160b6f6abe32a502bf4289a5247c596457780167d2ab0ef2616d3aaa080b041cc81e5adbead2fe9126a58ad93702b95fdd3ece9a4586ea55b48039cc319dc8861ca714a1c616088673b98f58e292467dfc34c59ca7f0524d43228bfa7f64fdb9a181a3ba7cfc13b9fe5f0de725d28512a093057be4136ae5595c1489e11e9d36df3a7619b4f699f4a1655deed62262349d07f9816cf5e423b0135ea8f858cbad99198a65fb74d0307d52589a6335e01227583fb910942b142a4c2ab6390bea72070f55870ba3ab3b338872c897a7609ab05bc156b4bd0883e31538b9bd22f44e068374889dadacefb5b1bf92b9ade09ac59f8101d8db709bcc88ac794ed309fbc23d0fb2359afeeb67c35dfde6d332e1dc773b5792926289a9925d3bf48df44e61a99c0164c6ff434aa723d8a617e689ea0c7c183f29f25d0e0e48bb61393d249058e4b4a4f3c826aa6611f2d462677060bf57ee987b203c2f5418e7770e5486137f9cb1873da6beb0366b1e65c760da0a40f68a438796a118576a309ca83bf0e93414734f42e3087f8e8c43cad1786c79005f3eb377ef8f700135f15048894a2f757",
+        "sig_message_hex": "000000147461626c6570726f2f76312f777261702d73696700000003747031000000aa000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000574727573740000000200000006646576696365000000104764a25fe6274e46a2166d9ba5db6ae30000000200000020718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a9020000002029e9776b513835c99e9ff7634480dfd1b457b8c37bfc28242421cd76ccce285b000004104af808ecaa8c86df072c38bfa3a84798962113bd54081bbb9dc5ed42b1c307bcf7cecb850ec2d8097ae84b17ccb9c94c5d15f1905f35f8dc75178e6117caf52422bd0ed49ecdebc2649a5b27ef94e24ffc2676c6d7f42299bdf10f9260ca5b8ee17c6700a17db071f00fe3bea996e4223789e34dfb414a2ba197c8d496778c708ebe5b9bdd2f1cb6cba120ee5b0fc8dd9df90ac47297050c0e742d4d7b792714fe347d6d65144e6843caac3e071a54784fd3ce7bd41e0a77eed1d9f988b585772e657e6c09aebf6ea353fcc6dbb2ad1ed2179773a1a1c4b7bff4b63a0255122996156d0e753d40e010905e67fe1be4ee71d2f8eced06dc6b048b4e03f388a1650f6819ba8c714413ed54de19dd450e70ca335fd2ebb5385c2ef590e7e668345621948312ddd19709545d3fd1b2faab08e2227e8e08493085aff6a2a8d75c4af9d138646651e663d98fe55feeaee8f10058608aeebe6e69bd061193aec3a73fe48bb437d7f1968c5fdd98a023c8af653e7d79d9b0f7aa1c8318e67c7e932fe78bd423708af14dfe61806b687780a5e31b6cb87efed1ca743e2869c888b55ce5a1b6f55eb5b82739acf0d65fcacc9f804601cdff25df39f42b0e61178b4246610706c08d2f66ee85bc97ba6f25eef7dbb99a34e4f48cdc4278a105d270d37f06619a7094074dafc40a838fa4f0532b4e46eb5fd2ec5f0c61f827bf221c6470b04456c26644ec77bf200d8dd0f6493f4876462c0d73bb998503c5d0b6d39e18c856d88f3f612deb7776a8ad7492ba01f18f92f1bd5f3e2984ec5f690d6f4e965911d766e14e4f75588c864e8b5db03c3443f77c4094fbe9bb8acd1072ca02ba11948470132f9b7a14a042fc402bc62160b6f6abe32a502bf4289a5247c596457780167d2ab0ef2616d3aaa080b041cc81e5adbead2fe9126a58ad93702b95fdd3ece9a4586ea55b48039cc319dc8861ca714a1c616088673b98f58e292467dfc34c59ca7f0524d43228bfa7f64fdb9a181a3ba7cfc13b9fe5f0de725d28512a093057be4136ae5595c1489e11e9d36df3a7619b4f699f4a1655deed62262349d07f9816cf5e423b0135ea8f858cbad99198a65fb74d0307d52589a6335e01227583fb910942b142a4c2ab6390bea72070f55870ba3ab3b338872c897a7609ab05bc156b4bd0883e31538b9bd22f44e068374889dadacefb5b1bf92b9ade09ac59f8101d8db709bcc88ac794ed309fbc23d0fb2359afeeb67c35dfde6d332e1dc773b5792926289a9925d3bf48df44e61a99c0164c6ff434aa723d8a617e689ea0c7c183f29f25d0e0e48bb61393d249058e4b4a4f3c826aa6611f2d462677060bf57ee987b203c2f5418e7770e5486137f9cb1873da6beb0366b1e65c760da0a40f68a438796a118576a309ca83bf0e93414734f42e3087f8e8c43cad1786c79005f3eb377ef8f700135f15048894a2f75700000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000200000010787a0869b5f34b8db1f5e854089d7dfd",
+        "sig_hex": "688a32ea4cc63238c337898304c72ee40f779e1220dd62f506434f911b10680d63f39d36264091967155573b967f4566e9d007a2ada6785403985a09808ba50f",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/trust/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "Kel3a1E4Ncmen_djRIDf0bRXuMN7_CgkJCHNdszOKFs",
+            "ct": "SvgI7KqMht8HLDi_o6hHmJYhE71UCBu7ncXtQrHDB7z3zsuFDsLYCXroSxfMuclMXRXxkF81-Nx1F45hF8r1JCK9DtSezevCZJpbJ--U4k_8JnbG1_Qimb3xD5JgyluO4XxnAKF9sHHwD-O-qZbkIjeJ4037QUoroZfI1JZ3jHCOvlub3S8ctsuhIO5bD8jdnfkKxHKXBQwOdC1Ne3knFP40fW1lFE5oQ8qsPgcaVHhP08571B4Kd-7R2fmItYV3LmV-bAmuv26jU_zG27KtHtIXl3OhocS3v_S2OgJVEimWFW0OdT1A4BCQXmf-G-TucdL47O0G3GsEi04D84ihZQ9oGbqMcUQT7VTeGd1FDnDKM1_S67U4XC71kOfmaDRWIZSDEt3RlwlUXT_RsvqrCOIifo4ISTCFr_aiqNdcSvnROGRmUeZj2Y_lX-6u6PEAWGCK7r5uab0GEZOuw6c_5Iu0N9fxloxf3ZigI8ivZT59edmw96ocgxjmfH6TL-eL1CNwivFN_mGAa2h3gKXjG2y4fv7RynQ-KGnIiLVc5aG29V61uCc5rPDWX8rMn4BGAc3_Jd859CsOYReLQkZhBwbAjS9m7oW8l7pvJe7327maNOT0jNxCeKEF0nDTfwZhmnCUB02vxAqDj6TwUytORutf0uxfDGH4J78iHGRwsERWwmZE7He_IA2N0PZJP0h2RiwNc7uZhQPF0LbTnhjIVtiPP2Et63d2qK10kroB8Y-S8b1fPimE7F9pDW9OllkR12bhTk91WIyGTotdsDw0Q_d8QJT76buKzRByygK6EZSEcBMvm3oUoEL8QCvGIWC29qvjKlAr9CiaUkfFlkV3gBZ9KrDvJhbTqqCAsEHMgeWtvq0v6RJqWK2TcCuV_dPs6aRYbqVbSAOcwxnciGHKcUocYWCIZzuY9Y4pJGffw0xZyn8FJNQyKL-n9k_bmhgaO6fPwTuf5fDecl0oUSoJMFe-QTauVZXBSJ4R6dNt86dhm09pn0oWVd7tYiYjSdB_mBbPXkI7ATXqj4WMutmRmKZft00DB9UliaYzXgEidYP7kQlCsUKkwqtjkL6nIHD1WHC6OrOzOIcsiXp2CasFvBVrS9CIPjFTi5vSL0TgaDdIidrazvtbG_krmt4JrFn4EB2Ntwm8yIrHlO0wn7wj0PsjWa_utnw1395tMy4dx3O1eSkmKJqZJdO_SN9E5hqZwBZMb_Q0qnI9imF-aJ6gx8GD8p8l0ODki7YTk9JJBY5LSk88gmqmYR8tRiZ3Bgv1fumHsgPC9UGOd3DlSGE3-csYc9pr6wNmseZcdg2gpA9opDh5ahGFdqMJyoO_DpNBRzT0LjCH-OjEPK0XhseQBfPrN3749wATXxUEiJSi91c",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "aIoy6kzGMjjDN4mDBMcu5A93nhIg3WL1BkNPkRsQaA1j8502JkCRlnFVVzuWf0Vm6dAHoq2meFQDmFoJgIulDw"
+          }
+        }
+      }
+    },
+    {
+      "name": "a personal key to the account",
+      "op": "wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/personal/2/account/019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/2",
+        "pk_r_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e",
+        "sk_r_hex": "ea46d0f9b44a3a46c2f721eacc885482072a2b5496211f4afd9d14c1c18d188c",
+        "plaintext_hex": "bcad808cd8475e200a2731daa703f276d0ca067c2f28bfcc87eb6ef6c385646d",
+        "signer_seed_hex": "14bb6c45cda44bb35de9be0189684abd0ee6656a484dbbe32296c4bc209b9b75",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b"
+      },
+      "output": {
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b800000008706572736f6e616c00000002000000076163636f756e7400000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000020000002000abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e",
+        "enc_hex": "cc62c4b9772c9dacf05bfccba210d04d26481e729c7046da72b56661bf651f59",
+        "ct_hex": "14eaac5b06429df257f5a25f86b5dfc6ea31c51860535a371ddf19a272146e812e837cd582368a2ce845962a33329787",
+        "sig_message_hex": "000000147461626c6570726f2f76312f777261702d73696700000003747031000000ae000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b800000008706572736f6e616c00000002000000076163636f756e7400000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000020000002000abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e00000020cc62c4b9772c9dacf05bfccba210d04d26481e729c7046da72b56661bf651f590000003014eaac5b06429df257f5a25f86b5dfc6ea31c51860535a371ddf19a272146e812e837cd582368a2ce845962a3332978700000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000200000010787a0869b5f34b8db1f5e854089d7dfd",
+        "sig_hex": "fcf9cbdb4af8be1b7b6ab7b36d169ad993279df45e00e8aebdfdf5c9e03517df543d5e87d5b5cef81c7ed22c8143b83591c09eda2b3d5731c71ded0d6709c407",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/personal/2/account/019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "zGLEuXcsnazwW_zLohDQTSZIHnKccEbacrVmYb9lH1k",
+            "ct": "FOqsWwZCnfJX9aJfhrXfxuoxxRhgU1o3Hd8ZonIUboEug3zVgjaKLOhFliozMpeH",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "_PnL20r4vht7arezbRaa2ZMnnfReAOiuvf31yeA1F99UPV6H1bXO-Bx-0iyBQ7g1kcCe2is9VzHHHe0NZwnEBw"
+          }
+        }
+      }
+    },
+    {
+      "name": "a history key to the account",
+      "op": "wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/history/2/account/019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/2",
+        "pk_r_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e",
+        "sk_r_hex": "ea46d0f9b44a3a46c2f721eacc885482072a2b5496211f4afd9d14c1c18d188c",
+        "plaintext_hex": "c4f35e8428bc60f0bdbf3e22cdffe325e899db0b5a8d35029eefca268d2aaea8",
+        "signer_seed_hex": "14bb6c45cda44bb35de9be0189684abd0ee6656a484dbbe32296c4bc209b9b75",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b"
+      },
+      "output": {
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b800000007686973746f727900000002000000076163636f756e7400000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000020000002000abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e",
+        "enc_hex": "735609d475c701a58afcdee1c7f04f6c0593c30fd9963dadedd76c041ef1ff61",
+        "ct_hex": "2b408fc83e087046cb71921dd650388e02170d0f63f93f29a46bb749fbd6e04a91fd7acdd500ddb47053902ad47198ea",
+        "sig_message_hex": "000000147461626c6570726f2f76312f777261702d73696700000003747031000000ad000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b2e8f3c7d41b2a56c0e9f14d7b800000007686973746f727900000002000000076163636f756e7400000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000020000002000abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e00000020735609d475c701a58afcdee1c7f04f6c0593c30fd9963dadedd76c041ef1ff61000000302b408fc83e087046cb71921dd650388e02170d0f63f93f29a46bb749fbd6e04a91fd7acdd500ddb47053902ad47198ea00000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000200000010787a0869b5f34b8db1f5e854089d7dfd",
+        "sig_hex": "0479c09713799effd38009247ccc6fa7baa626d810fda1f2b6319ecd605c6a985f8a3f34ae7f3af3380ca0177a69de8a9abd7be0113880dfa5f27256cb400e00",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/history/2/account/019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "c1YJ1HXHAaWK_N7hx_BPbAWTww_Zlj2t7ddsBB7x_2E",
+            "ct": "K0CPyD4IcEbLcZId1lA4jgIXDQ9j-T8ppGu3SfvW4EqR_XrN1QDdtHBTkCrUcZjq",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "BHnAlxN5nv_TgAkkfMxvp7qmJtgQ_aHytjGezWBcaphfij80rn868zgMoBd6ad6Kmr174BE4gN-l8nJWy0AOAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "a team key to a member",
+      "op": "wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7/account/019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90/1",
+        "pk_r_hex": "ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "sk_r_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "plaintext_hex": "16ce7bba1429708d852b2ab2b799cf047c8a745765a46f715fb702e4beab47f6",
+        "signer_seed_hex": "14bb6c45cda44bb35de9be0189684abd0ee6656a484dbbe32296c4bc209b9b75",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b"
+      },
+      "output": {
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "sig_message_hex": "000000147461626c6570726f2f76312f777261702d73696700000003747031000000a6000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e00000020fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b7610819635315790000003047b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc4700000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000200000010787a0869b5f34b8db1f5e854089d7dfd",
+        "sig_hex": "983fa21ca8c2ae1a199de34ba26761f66d6c3033221cc476f765198723a0b833ab66a48e270e31c5637457518a5641e0f8f11c10fb740f5ac1358560b6bc400d",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7/account/019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90/1",
+          "fields": {
+            "suite": "tp1",
+            "enc": "-pucE62x7m4KrQBlxgF5TdoQxZfelmxQt2EIGWNTFXk",
+            "ct": "R7bpEwOiNrz60YknT4l4jPv6wjHEORlsVOTbQr7KMNd_R6ePlWFpC2pAkfrREcxH",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "mD-iHKjCrhoZneNLomdh9m1sMDMiHMR292UZhyOguDOrZqSOJw4xxWN0V1GKVkHg-PEcEPt0D1rBNYVgtrxADQ"
+          }
+        }
+      }
+    }
+  ],
+  "open": [
+    {
+      "name": "an approval wrap signed by ASK",
+      "op": "open_wrap",
+      "row": "An approval wrap signed by ASK, or by a DSK other than the compared one",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "account",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "p59_ObYB_f34woECd3k0bZzQpgF8DaDn2M3Nreo8OUg",
+            "ct": "VcN_Z5c37dUBwIytdoy07srdsD7f3FjRGcPXjCDJB95eUA7NRAmubXi4zi9uwcJ_p6bNLLGJw4MalC8L8TApS2JpAvyELsmUqpFzVHX2jK0",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "aIN4A4ENhKr8-EZoshKIi9kjRShaUaXzorVA8T-lTUtoA6X6is34CfBcFUGWQd2DYrskwbK_UrAM1Mv2KcimAA"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284",
+        "certificate_ask_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "certificate_aek_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e"
+      },
+      "error": "keys.not_compared",
+      "server": "bad_statement",
+      "clause": "An approval wrap signed by ASK, or by a DSK other than the compared one"
+    },
+    {
+      "name": "an approval wrap checked under a DSK this side did not compare",
+      "op": "open_wrap",
+      "row": "An approval wrap signed by ASK, or by a DSK other than the compared one",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "account",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "p59_ObYB_f34woECd3k0bZzQpgF8DaDn2M3Nreo8OUg",
+            "ct": "VcN_Z5c37dUBwIytdoy07srdsD7f3FjRGcPXjCDJB95eUA7NRAmubXi4zi9uwcJ_p6bNLLGJw4MalC8L8TApS2JpAvyELsmUqpFzVHX2jK0",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "RduJtnBPoFbFMyuLz8yQZiO9sTW3lIkC2ExirTP1uBl_vkMpsq0rzr3H6fqtRGAVT3rkuFzAXxxgkQSrS3oFBw"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "aad3224c633820f3553ed972fc6e434fa4de7eaf503159bd1f171c5c9bd7f211",
+        "certificate_ask_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "certificate_aek_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e"
+      },
+      "error": "keys.not_compared",
+      "server": "bad_statement",
+      "clause": "An approval wrap signed by ASK, or by a DSK other than the compared one"
+    },
+    {
+      "name": "a trust wrap checked under a DSK this side did not compare",
+      "op": "open_wrap",
+      "row": "An approval wrap signed by ASK, or by a DSK other than the compared one",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "trust",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/trust/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "Kel3a1E4Ncmen_djRIDf0bRXuMN7_CgkJCHNdszOKFs",
+            "ct": "SvgI7KqMht8HLDi_o6hHmJYhE71UCBu7ncXtQrHDB7z3zsuFDsLYCXroSxfMuclMXRXxkF81-Nx1F45hF8r1JCK9DtSezevCZJpbJ--U4k_8JnbG1_Qimb3xD5JgyluO4XxnAKF9sHHwD-O-qZbkIjeJ4037QUoroZfI1JZ3jHCOvlub3S8ctsuhIO5bD8jdnfkKxHKXBQwOdC1Ne3knFP40fW1lFE5oQ8qsPgcaVHhP08571B4Kd-7R2fmItYV3LmV-bAmuv26jU_zG27KtHtIXl3OhocS3v_S2OgJVEimWFW0OdT1A4BCQXmf-G-TucdL47O0G3GsEi04D84ihZQ9oGbqMcUQT7VTeGd1FDnDKM1_S67U4XC71kOfmaDRWIZSDEt3RlwlUXT_RsvqrCOIifo4ISTCFr_aiqNdcSvnROGRmUeZj2Y_lX-6u6PEAWGCK7r5uab0GEZOuw6c_5Iu0N9fxloxf3ZigI8ivZT59edmw96ocgxjmfH6TL-eL1CNwivFN_mGAa2h3gKXjG2y4fv7RynQ-KGnIiLVc5aG29V61uCc5rPDWX8rMn4BGAc3_Jd859CsOYReLQkZhBwbAjS9m7oW8l7pvJe7327maNOT0jNxCeKEF0nDTfwZhmnCUB02vxAqDj6TwUytORutf0uxfDGH4J78iHGRwsERWwmZE7He_IA2N0PZJP0h2RiwNc7uZhQPF0LbTnhjIVtiPP2Et63d2qK10kroB8Y-S8b1fPimE7F9pDW9OllkR12bhTk91WIyGTotdsDw0Q_d8QJT76buKzRByygK6EZSEcBMvm3oUoEL8QCvGIWC29qvjKlAr9CiaUkfFlkV3gBZ9KrDvJhbTqqCAsEHMgeWtvq0v6RJqWK2TcCuV_dPs6aRYbqVbSAOcwxnciGHKcUocYWCIZzuY9Y4pJGffw0xZyn8FJNQyKL-n9k_bmhgaO6fPwTuf5fDecl0oUSoJMFe-QTauVZXBSJ4R6dNt86dhm09pn0oWVd7tYiYjSdB_mBbPXkI7ATXqj4WMutmRmKZft00DB9UliaYzXgEidYP7kQlCsUKkwqtjkL6nIHD1WHC6OrOzOIcsiXp2CasFvBVrS9CIPjFTi5vSL0TgaDdIidrazvtbG_krmt4JrFn4EB2Ntwm8yIrHlO0wn7wj0PsjWa_utnw1395tMy4dx3O1eSkmKJqZJdO_SN9E5hqZwBZMb_Q0qnI9imF-aJ6gx8GD8p8l0ODki7YTk9JJBY5LSk88gmqmYR8tRiZ3Bgv1fumHsgPC9UGOd3DlSGE3-csYc9pr6wNmseZcdg2gpA9opDh5ahGFdqMJyoO_DpNBRzT0LjCH-OjEPK0XhseQBfPrN3749wATXxUEiJSi91c",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "aIoy6kzGMjjDN4mDBMcu5A93nhIg3WL1BkNPkRsQaA1j8502JkCRlnFVVzuWf0Vm6dAHoq2meFQDmFoJgIulDw"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "aad3224c633820f3553ed972fc6e434fa4de7eaf503159bd1f171c5c9bd7f211"
+      },
+      "error": "keys.not_compared",
+      "server": "bad_statement",
+      "clause": "An approval wrap signed by ASK, or by a DSK other than the compared one"
+    },
+    {
+      "name": "account keys that do not give the certificate's public keys",
+      "op": "open_wrap",
+      "row": "Account keys in a wrap or blob that do not match their certificate",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "account",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "p59_ObYB_f34woECd3k0bZzQpgF8DaDn2M3Nreo8OUg",
+            "ct": "VcN_Z5c37dUBwIytdoy07srdsD7f3FjRGcPXjCDJB95eUA7NRAmubXi4zi9uwcJ_p6bNLLGJw4MalC8L8TApS2JpAvyELsmUqpFzVHX2jK0",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "RduJtnBPoFbFMyuLz8yQZiO9sTW3lIkC2ExirTP1uBl_vkMpsq0rzr3H6fqtRGAVT3rkuFzAXxxgkQSrS3oFBw"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284",
+        "certificate_ask_hex": "13277db24f51b1ae64827df1a500a6d85c760865a12856a72b17ffe87a6bc853",
+        "certificate_aek_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e"
+      },
+      "error": "keys.mismatch",
+      "server": null,
+      "clause": "Account keys in a wrap or blob that do not match their certificate"
+    },
+    {
+      "name": "a wrap whose pkR differs from the recipient's certificate",
+      "op": "open_wrap",
+      "row": "A wrap whose signature fails, or whose `pkR` differs from the recipient's certificate",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "scope_key",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7/account/019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90/1",
+          "fields": {
+            "suite": "tp1",
+            "enc": "-pucE62x7m4KrQBlxgF5TdoQxZfelmxQt2EIGWNTFXk",
+            "ct": "R7bpEwOiNrz60YknT4l4jPv6wjHEORlsVOTbQr7KMNd_R6ePlWFpC2pAkfrREcxH",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "mD-iHKjCrhoZneNLomdh9m1sMDMiHMR292UZhyOguDOrZqSOJw4xxWN0V1GKVkHg-PEcEPt0D1rBNYVgtrxADQ"
+          }
+        },
+        "recipient_secret_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "certified_pk_hex": "783de4fd97330f4dc930e1d2683eaae488149b9f27987b476d62e0db98d1a138",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "version_record": {
+          "kind": "key.version",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7",
+          "fields": {
+            "suite": "tp1",
+            "start": 0,
+            "kid": "N1mxgIyOv0r5GJRye0TCBpPexegN9WuQ2Q_s4yLk9Uc",
+            "signer": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "signer_av": 2,
+            "sig": "_q1BGb89RfCQvFWdVYXH02PoYOb81VOSsMfMLtNG8LD8nfmhSOZYUwUEf1tL-FkykhMLlHaoSm0NcXS6I3o-CA"
+          }
+        }
+      },
+      "error": "keys.mismatch",
+      "server": "bad_statement",
+      "clause": "A wrap whose signature fails, or whose `pkR` differs from the recipient's certificate"
+    },
+    {
+      "name": "a wrap whose signature fails",
+      "op": "open_wrap",
+      "row": "A wrap whose signature fails, or whose `pkR` differs from the recipient's certificate",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "scope_key",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7/account/019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90/1",
+          "fields": {
+            "suite": "tp1",
+            "enc": "-pucE62x7m4KrQBlxgF5TdoQxZfelmxQt2EIGWNTFXk",
+            "ct": "R7bpEwOiNrz60YknT4l4jPv6wjHEORlsVOTbQr7KMNd_R6ePlWFpC2pAkfrREcxH",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "EREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREQ"
+          }
+        },
+        "recipient_secret_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "certified_pk_hex": "ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "version_record": {
+          "kind": "key.version",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7",
+          "fields": {
+            "suite": "tp1",
+            "start": 0,
+            "kid": "N1mxgIyOv0r5GJRye0TCBpPexegN9WuQ2Q_s4yLk9Uc",
+            "signer": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "signer_av": 2,
+            "sig": "_q1BGb89RfCQvFWdVYXH02PoYOb81VOSsMfMLtNG8LD8nfmhSOZYUwUEf1tL-FkykhMLlHaoSm0NcXS6I3o-CA"
+          }
+        }
+      },
+      "error": "keys.signature",
+      "server": "bad_statement",
+      "clause": "A wrap whose signature fails, or whose `pkR` differs from the recipient's certificate"
+    },
+    {
+      "name": "a wrapped key that does not match its version's kid",
+      "op": "open_wrap",
+      "row": "A `kid` mismatch, from a wrap or a ring",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "scope_key",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7/account/019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90/1",
+          "fields": {
+            "suite": "tp1",
+            "enc": "-pucE62x7m4KrQBlxgF5TdoQxZfelmxQt2EIGWNTFXk",
+            "ct": "R7bpEwOiNrz60YknT4l4jPv6wjHEORlsVOTbQr7KMNd_R6ePlWFpC2pAkfrREcxH",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "mD-iHKjCrhoZneNLomdh9m1sMDMiHMR292UZhyOguDOrZqSOJw4xxWN0V1GKVkHg-PEcEPt0D1rBNYVgtrxADQ"
+          }
+        },
+        "recipient_secret_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "certified_pk_hex": "ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "version_record": {
+          "kind": "key.version",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7",
+          "fields": {
+            "suite": "tp1",
+            "start": 0,
+            "kid": "3EvCIR1vqXuXJhxYKNZxb3c9xpcTP_FIpTcepKcTkuc",
+            "signer": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "signer_av": 2,
+            "sig": "AVOSxVD01JSprcNQDJ0uqZJhEf1TJs69Kj3SrtE_VKndROq7NfgexoUbKkPuufdtI0sX8RwCNLHvLPWVCHqrAA"
+          }
+        }
+      },
+      "error": "keys.kid",
+      "server": null,
+      "clause": "A `kid` mismatch, from a wrap or a ring"
+    },
+    {
+      "name": "a team key opens for its member",
+      "op": "open_wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "scope_key",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7/account/019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90/1",
+          "fields": {
+            "suite": "tp1",
+            "enc": "-pucE62x7m4KrQBlxgF5TdoQxZfelmxQt2EIGWNTFXk",
+            "ct": "R7bpEwOiNrz60YknT4l4jPv6wjHEORlsVOTbQr7KMNd_R6ePlWFpC2pAkfrREcxH",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "mD-iHKjCrhoZneNLomdh9m1sMDMiHMR292UZhyOguDOrZqSOJw4xxWN0V1GKVkHg-PEcEPt0D1rBNYVgtrxADQ"
+          }
+        },
+        "recipient_secret_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "certified_pk_hex": "ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "signer_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "version_record": {
+          "kind": "key.version",
+          "id": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63/team/7",
+          "fields": {
+            "suite": "tp1",
+            "start": 0,
+            "kid": "N1mxgIyOv0r5GJRye0TCBpPexegN9WuQ2Q_s4yLk9Uc",
+            "signer": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "signer_av": 2,
+            "sig": "_q1BGb89RfCQvFWdVYXH02PoYOb81VOSsMfMLtNG8LD8nfmhSOZYUwUEf1tL-FkykhMLlHaoSm0NcXS6I3o-CA"
+          }
+        }
+      },
+      "output": {
+        "key_hex": "16ce7bba1429708d852b2ab2b799cf047c8a745765a46f715fb702e4beab47f6"
+      }
+    },
+    {
+      "name": "trust opens for the new device",
+      "op": "open_wrap",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "trust",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/trust/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "Kel3a1E4Ncmen_djRIDf0bRXuMN7_CgkJCHNdszOKFs",
+            "ct": "SvgI7KqMht8HLDi_o6hHmJYhE71UCBu7ncXtQrHDB7z3zsuFDsLYCXroSxfMuclMXRXxkF81-Nx1F45hF8r1JCK9DtSezevCZJpbJ--U4k_8JnbG1_Qimb3xD5JgyluO4XxnAKF9sHHwD-O-qZbkIjeJ4037QUoroZfI1JZ3jHCOvlub3S8ctsuhIO5bD8jdnfkKxHKXBQwOdC1Ne3knFP40fW1lFE5oQ8qsPgcaVHhP08571B4Kd-7R2fmItYV3LmV-bAmuv26jU_zG27KtHtIXl3OhocS3v_S2OgJVEimWFW0OdT1A4BCQXmf-G-TucdL47O0G3GsEi04D84ihZQ9oGbqMcUQT7VTeGd1FDnDKM1_S67U4XC71kOfmaDRWIZSDEt3RlwlUXT_RsvqrCOIifo4ISTCFr_aiqNdcSvnROGRmUeZj2Y_lX-6u6PEAWGCK7r5uab0GEZOuw6c_5Iu0N9fxloxf3ZigI8ivZT59edmw96ocgxjmfH6TL-eL1CNwivFN_mGAa2h3gKXjG2y4fv7RynQ-KGnIiLVc5aG29V61uCc5rPDWX8rMn4BGAc3_Jd859CsOYReLQkZhBwbAjS9m7oW8l7pvJe7327maNOT0jNxCeKEF0nDTfwZhmnCUB02vxAqDj6TwUytORutf0uxfDGH4J78iHGRwsERWwmZE7He_IA2N0PZJP0h2RiwNc7uZhQPF0LbTnhjIVtiPP2Et63d2qK10kroB8Y-S8b1fPimE7F9pDW9OllkR12bhTk91WIyGTotdsDw0Q_d8QJT76buKzRByygK6EZSEcBMvm3oUoEL8QCvGIWC29qvjKlAr9CiaUkfFlkV3gBZ9KrDvJhbTqqCAsEHMgeWtvq0v6RJqWK2TcCuV_dPs6aRYbqVbSAOcwxnciGHKcUocYWCIZzuY9Y4pJGffw0xZyn8FJNQyKL-n9k_bmhgaO6fPwTuf5fDecl0oUSoJMFe-QTauVZXBSJ4R6dNt86dhm09pn0oWVd7tYiYjSdB_mBbPXkI7ATXqj4WMutmRmKZft00DB9UliaYzXgEidYP7kQlCsUKkwqtjkL6nIHD1WHC6OrOzOIcsiXp2CasFvBVrS9CIPjFTi5vSL0TgaDdIidrazvtbG_krmt4JrFn4EB2Ntwm8yIrHlO0wn7wj0PsjWa_utnw1395tMy4dx3O1eSkmKJqZJdO_SN9E5hqZwBZMb_Q0qnI9imF-aJ6gx8GD8p8l0ODki7YTk9JJBY5LSk88gmqmYR8tRiZ3Bgv1fumHsgPC9UGOd3DlSGE3-csYc9pr6wNmseZcdg2gpA9opDh5ahGFdqMJyoO_DpNBRzT0LjCH-OjEPK0XhseQBfPrN3749wATXxUEiJSi91c",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "aIoy6kzGMjjDN4mDBMcu5A93nhIg3WL1BkNPkRsQaA1j8502JkCRlnFVVzuWf0Vm6dAHoq2meFQDmFoJgIulDw"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284"
+      },
+      "output": {
+        "trust": "{\"v\":1,\"pins\":[{\"account\":\"019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8\",\"ik\":\"GJPqVoeWKz8R-i4r2RA9MiDfzhIVsodbpVhR7gp2-7I\",\"av\":2,\"how\":\"compared\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90\",\"ik\":\"oG2Yw_7UBgnga_Ju1JdPG4hd3VdcaMEgH6XjgRrRAaA\",\"av\":2,\"how\":\"replaced\",\"alert\":true,\"replaced\":[{\"ik\":\"S3esjNWnMvxArYqnJquqc2VrtilNsJU67HKkny7Wfqg\",\"av\":2}]}],\"versions\":[{\"owner\":\"019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8\",\"purpose\":\"personal\",\"version\":2,\"record\":\"weiOcyDMOZipsxXvsmyQjTj7ZSciD_9nLjA2BYPs42Q\"},{\"owner\":\"019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8\",\"purpose\":\"history\",\"version\":2,\"record\":\"sxhJol0P1t6DIMMA3g_JXhrK6ppMWThAP2JoiOhczR4\"},{\"owner\":\"019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63\",\"purpose\":\"team\",\"version\":7,\"record\":\"sER5_fEJx9PXdlbNuesgGHjjn5iTgdj_7AIPZuKVO3c\"}]}"
+      }
+    },
+    {
+      "name": "an approval wrap whose signature has S + L",
+      "op": "open_wrap",
+      "row": "An Ed25519 A of small order, a non-canonical A or R, S at or above L",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "account",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "p59_ObYB_f34woECd3k0bZzQpgF8DaDn2M3Nreo8OUg",
+            "ct": "VcN_Z5c37dUBwIytdoy07srdsD7f3FjRGcPXjCDJB95eUA7NRAmubXi4zi9uwcJ_p6bNLLGJw4MalC8L8TApS2JpAvyELsmUqpFzVHX2jK0",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "RduJtnBPoFbFMyuLz8yQZiO9sTW3lIkC2ExirTP1uBlskjmGzBA-JpRk4Z2MPj8qT3rkuFzAXxxgkQSrS3oFFw"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284",
+        "certificate_ask_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "certificate_aek_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e"
+      },
+      "error": "keys.signature",
+      "server": "bad_statement",
+      "clause": "An Ed25519 A of small order, a non-canonical A or R, S at or above L"
+    },
+    {
+      "name": "an approval wrap whose signature has a non-canonical R",
+      "op": "open_wrap",
+      "row": "An Ed25519 A of small order, a non-canonical A or R, S at or above L",
+      "input": {
+        "origin": "https://sync.example.com",
+        "mode": "account",
+        "record": {
+          "kind": "key.wrap",
+          "id": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8/account/2/device/4764A25F-E627-4E46-A216-6D9BA5DB6AE3/2",
+          "fields": {
+            "suite": "tp1",
+            "enc": "p59_ObYB_f34woECd3k0bZzQpgF8DaDn2M3Nreo8OUg",
+            "ct": "VcN_Z5c37dUBwIytdoy07srdsD7f3FjRGcPXjCDJB95eUA7NRAmubXi4zi9uwcJ_p6bNLLGJw4MalC8L8TApS2JpAvyELsmUqpFzVHX2jK0",
+            "wrapper": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+            "wrapper_av": 2,
+            "wrapper_device": "787A0869-B5F3-4B8D-B1F5-E854089D7DFD",
+            "sig": "7v_______________________________________39_vkMpsq0rzr3H6fqtRGAVT3rkuFzAXxxgkQSrS3oFBw"
+          }
+        },
+        "recipient_secret_hex": "510f538f8ee2facde1b426c3691f3cf7097f4d1376fb5284ae05ea6da2c0e356",
+        "certified_pk_hex": "718010a337e9550fea1095b9871bb89b1782ab6ef44e83ce7bd267755211a902",
+        "signer_hex": "6f5aa803055450f8082e882115375b756a6b8e648cb0aefd89f3e295f674f284",
+        "certificate_ask_hex": "b652c29af1e4d9a7384ae0e198f46895ea7d5280698a53b9a334a68af95af67b",
+        "certificate_aek_hex": "00abb6497ce4cea07636c49ff9cf3cbd485988384e89191c1dd7274a37f6f36e"
+      },
+      "error": "keys.signature",
+      "server": "bad_statement",
+      "clause": "An Ed25519 A of small order, a non-canonical A or R, S at or above L"
+    }
+  ],
+  "hpke": [
+    {
+      "name": "the wrap info with its origin changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001968747470733a2f2f6f746865722e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its owner changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its purpose changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000008706572736f6e616c00000010019a6b301d277e9a8c442f5b7a1e0c6300000008706572736f6e616c00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its version changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000008000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its recipient id changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b2e8f3c7d41b2a56c0e9f14d7b80000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its recipient version changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000200000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its pkR changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020783de4fd97330f4dc930e1d2683eaae488149b9f27987b476d62e0db98d1a138"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "the wrap info with its label changed",
+      "op": "hpke_open",
+      "row": "A wrong label, or each AAD or `info` field changed",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "fa9b9c13adb1ee6e0aad0065c601794dda10c597de966c50b761081963531579",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f57726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.open",
+      "server": null,
+      "clause": "A wrong label, or each AAD or `info` field changed"
+    },
+    {
+      "name": "an enc that is zero",
+      "op": "hpke_open",
+      "row": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.public_key",
+      "server": null,
+      "clause": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)"
+    },
+    {
+      "name": "sealing to a recipient key that is zero",
+      "op": "hpke_seal",
+      "row": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)",
+      "input": {
+        "pk_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "plaintext_hex": "16ce7bba1429708d852b2ab2b799cf047c8a745765a46f715fb702e4beab47f6"
+      },
+      "error": "keys.public_key",
+      "server": null,
+      "clause": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)"
+    },
+    {
+      "name": "an enc that is a point of order 8",
+      "op": "hpke_open",
+      "row": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)",
+      "input": {
+        "sk_hex": "5df862448824ed1011351235066f1cd7330c0e7aae7f7a11d30eefac03cb5ce6",
+        "enc_hex": "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "ct_hex": "47b6e91303a236bcfad189274f89788cfbfac231c439196c54e4db42beca30d77f47a78f9561690b6a4091fad111cc47",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e"
+      },
+      "error": "keys.public_key",
+      "server": null,
+      "clause": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)"
+    },
+    {
+      "name": "sealing to a recipient key that is a point of order 8",
+      "op": "hpke_seal",
+      "row": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)",
+      "input": {
+        "pk_hex": "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "info_hex": "000000107461626c6570726f2f76312f77726170000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c63000000047465616d00000007000000076163636f756e7400000010019a6b314c8d7f029a163e7d5b2c8f900000000100000020ce218b643ca31bfb4764e572e037aa68fb49c85fbe9c2b5974feaf91bb994c6e",
+        "plaintext_hex": "16ce7bba1429708d852b2ab2b799cf047c8a745765a46f715fb702e4beab47f6"
+      },
+      "error": "keys.public_key",
+      "server": null,
+      "clause": "Errors table: keys.public_key, an X25519 key whose shared secret is all zero (RFC 9180 section 7.1.4)"
+    }
+  ],
+  "advancing": [
+    {
+      "name": "a wrap signed under an older av than its signer's newest: it opens and adds no holder",
+      "op": "check_signed_under_newest",
+      "row": "A wrap signed under an older `av` than its signer's newest: opens, adds no holder",
+      "input": {
+        "signed_under": 1,
+        "newest_known": 2
+      },
+      "error": "keys.stale",
+      "server": null,
+      "clause": "A wrap signed under an older `av` than its signer's newest: opens, adds no holder"
+    }
+  ],
+  "trust": [
+    {
+      "name": "the trust plaintext the trust wrap carries",
+      "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8\",\"ik\":\"GJPqVoeWKz8R-i4r2RA9MiDfzhIVsodbpVhR7gp2-7I\",\"av\":2,\"how\":\"compared\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90\",\"ik\":\"oG2Yw_7UBgnga_Ju1JdPG4hd3VdcaMEgH6XjgRrRAaA\",\"av\":2,\"how\":\"replaced\",\"alert\":true,\"replaced\":[{\"ik\":\"S3esjNWnMvxArYqnJquqc2VrtilNsJU67HKkny7Wfqg\",\"av\":2}]}],\"versions\":[{\"owner\":\"019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8\",\"purpose\":\"personal\",\"version\":2,\"record\":\"weiOcyDMOZipsxXvsmyQjTj7ZSciD_9nLjA2BYPs42Q\"},{\"owner\":\"019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8\",\"purpose\":\"history\",\"version\":2,\"record\":\"sxhJol0P1t6DIMMA3g_JXhrK6ppMWThAP2JoiOhczR4\"},{\"owner\":\"019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63\",\"purpose\":\"team\",\"version\":7,\"record\":\"sER5_fEJx9PXdlbNuesgGHjjn5iTgdj_7AIPZuKVO3c\"}]}"
+    }
+  ]
+}

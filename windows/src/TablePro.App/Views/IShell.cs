@@ -24,6 +24,17 @@ internal interface IShell
 
     void ShowSettings();
 
+    void ShowKeyboardShortcuts();
+
+    // Settings > Sync > End-to-end encryption, which leads back to Settings.
+    void ShowAccountKeys();
+
+    // Settings > Sync > Team keys, which leads back to Settings.
+    void ShowTeamKeys();
+
     // Asks what a close asks, then has Windows install the update the check found and restart the app.
     Task InstallUpdateAsync();
+
+    // The paid-feature gate's dialog: false once it showed what the feature needs (docs/decisions/0023).
+    Task<bool> RequirePlanAsync(string feature);
 }
