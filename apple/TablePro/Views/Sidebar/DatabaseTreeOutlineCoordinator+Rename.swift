@@ -8,7 +8,8 @@ import AppKit
 /// Renaming a row of the object tree in the cell's own field.
 ///
 /// The `NSTextFieldDelegate` conformance itself lives on the main declaration, because the
-/// callbacks are `@objc` and reach the coordinator rather than this extension.
+/// callbacks are `@objc` and reach the coordinator rather than this extension. The session is the
+/// edit; a cell only shows it (`SidebarRenameEditor`).
 extension DatabaseTreeOutlineCoordinator {
     /// `isRecentRow` is the clicked row, not the object. A table is drawn twice when it is also in
     /// Recent, and editing the section row instead would put the field on a row the user did not
@@ -38,30 +39,63 @@ extension DatabaseTreeOutlineCoordinator {
 
         let row = outlineView.row(forItem: nodeCache[nodeId])
         guard row >= 0 else { return }
-        outlineView.scrollRowToVisible(row)
-        outlineView.layoutSubtreeIfNeeded()
-        guard let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: true)
-            as? DatabaseTreeCellView else { return }
-
         renameSession = DatabaseTreeRenameSession(
             target: target, nodeId: nodeId, originalName: name, pendingName: name
         )
-        cell.beginRename(text: name, delegate: self)
-        focus(cell)
+        renameFocus = .selectingAll
+        outlineView.scrollRowToVisible(row)
+        // A row not laid out yet gets the editor from `viewFor` and the keyboard on its arrival.
+        guard let cell: DatabaseTreeCellView = SidebarRenameEditor.mountedCell(atRow: row, in: outlineView) else { return }
+        showRenameEditor(in: cell, in: outlineView)
+    }
+
+    internal func focusRenameEditor(onArrivalOf row: Int, in outlineView: NSOutlineView) {
+        guard renameFocus != nil, let session = renameSession,
+              (outlineView.item(atRow: row) as? DatabaseTreeNode)?.id == session.nodeId,
+              let cell: DatabaseTreeCellView = SidebarRenameEditor.mountedCell(atRow: row, in: outlineView)
+        else { return }
+        showRenameEditor(in: cell, in: outlineView)
+    }
+
+    internal func placeRenameEditor(in cell: DatabaseTreeCellView, for node: DatabaseTreeNode) {
+        let session = renameSession
+        SidebarRenameEditor.place(
+            in: cell,
+            isRenamedRow: node.id == session?.nodeId,
+            text: { session?.pendingName ?? session?.originalName ?? "" },
+            delegate: self
+        )
+    }
+
+    private func showRenameEditor(in cell: DatabaseTreeCellView, in outlineView: NSOutlineView) {
+        guard let session = renameSession, let focus = renameFocus else { return }
+        SidebarRenameEditor.place(
+            in: cell,
+            isRenamedRow: true,
+            text: { session.pendingName ?? session.originalName },
+            delegate: self
+        )
+        if SidebarRenameEditor.focus(cell.editor, in: outlineView, focus) {
+            renameFocus = nil
+        }
     }
 
     /// Applies any reload the edit held back once it is over, commit or not.
     internal func endRename(commit: Bool) {
         guard let session = renameSession else { return }
         renameSession = nil
+        renameFocus = nil
         defer { applyDeferredReloadIfNeeded() }
 
         /// The field is the authority while it exists. `pendingName` is the fallback for a row that
         /// is no longer on screen, the only way there is no field left to ask.
         var typed = session.pendingName ?? session.originalName
-        if let cell = renameCell(forNodeId: session.nodeId) {
+        if let cell = renameCell(forNodeId: session.nodeId), cell.isRenaming {
+            let wasEditing = cell.editor?.currentEditor() != nil
             typed = cell.endRename()
-            outlineView?.window?.makeFirstResponder(outlineView)
+            if wasEditing {
+                outlineView?.window?.makeFirstResponder(outlineView)
+            }
         }
 
         guard commit,
@@ -80,12 +114,6 @@ extension DatabaseTreeOutlineCoordinator {
         case .userType(let ref):
             mainCoordinator?.renameUserType(ref, to: newName)
         }
-    }
-
-    private func focus(_ cell: DatabaseTreeCellView) {
-        guard let field = cell.editor else { return }
-        outlineView?.window?.makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
     }
 
     /// A table has two possible rows: its own, and the partition row a PostgreSQL partition draws
