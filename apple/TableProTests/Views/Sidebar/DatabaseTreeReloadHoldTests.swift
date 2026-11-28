@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 
 /// A reload drops every cell view, and dropping the field a name is being typed into ends the edit:
@@ -15,6 +16,7 @@ import Testing
 @MainActor
 struct DatabaseTreeReloadHoldTests {
     private struct Fixture {
+        let window: NSWindow
         let scrollView: NSScrollView
         let outlineView: NSOutlineView
         let coordinator: DatabaseTreeOutlineCoordinator
@@ -48,12 +50,26 @@ struct DatabaseTreeReloadHoldTests {
         outlineView.delegate = coordinator
         coordinator.attach(outlineView: outlineView)
         outlineView.reloadData()
-        return Fixture(scrollView: scrollView, outlineView: outlineView, coordinator: coordinator, node: node, folder: folder)
+        // The field opens only on a row laid out in a window, as in the app.
+        let window = NSWindow(contentRect: scrollView.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scrollView
+        window.orderFront(nil)
+        window.displayIfNeeded()
+        return Fixture(
+            window: window,
+            scrollView: scrollView,
+            outlineView: outlineView,
+            coordinator: coordinator,
+            node: node,
+            folder: folder
+        )
     }
 
     @Test("A reload asked for during a rename waits, and the field stays open")
-    func reloadWaitsForRename() throws {
+    func reloadWaitsForRename() async throws {
         let fixture = try makeFixture()
+        defer { fixture.window.orderOut(nil) }
         fixture.coordinator.beginRename(.folder(fixture.folder))
         #expect(fixture.coordinator.renameSession?.nodeId == fixture.node.id)
 
@@ -61,14 +77,16 @@ struct DatabaseTreeReloadHoldTests {
 
         #expect(fixture.coordinator.isReloadDeferred)
         #expect(fixture.coordinator.renameSession?.nodeId == fixture.node.id)
-        let cell = fixture.outlineView.view(atColumn: 0, row: 0, makeIfNecessary: false) as? DatabaseTreeCellView
-        #expect(cell?.isRenaming == true)
-        _ = fixture.scrollView
+        try await waitUntil {
+            (fixture.outlineView.view(atColumn: 0, row: 0, makeIfNecessary: false) as? DatabaseTreeCellView)?
+                .isRenaming == true
+        }
     }
 
     @Test("The held reload runs as soon as the rename ends")
     func heldReloadRunsWhenRenameEnds() throws {
         let fixture = try makeFixture()
+        defer { fixture.window.orderOut(nil) }
         fixture.coordinator.beginRename(.folder(fixture.folder))
         fixture.coordinator.refresh()
 
@@ -76,12 +94,12 @@ struct DatabaseTreeReloadHoldTests {
 
         #expect(!fixture.coordinator.isReloadDeferred)
         #expect(fixture.coordinator.renameSession == nil)
-        _ = fixture.scrollView
     }
 
     @Test("A reload during a drag waits for the drag to end")
     func reloadWaitsForDrag() throws {
         let fixture = try makeFixture()
+        defer { fixture.window.orderOut(nil) }
         fixture.coordinator.isDragging = true
 
         fixture.coordinator.refresh()
@@ -91,6 +109,5 @@ struct DatabaseTreeReloadHoldTests {
         fixture.coordinator.isDragging = false
         fixture.coordinator.applyDeferredReloadIfNeeded()
         #expect(!fixture.coordinator.isReloadDeferred)
-        _ = fixture.scrollView
     }
 }
