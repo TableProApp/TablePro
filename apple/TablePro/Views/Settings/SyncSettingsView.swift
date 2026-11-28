@@ -263,7 +263,7 @@ struct SyncSettingsView: View {
             title: waits ? SyncApprovalPresentation.waitingLine(layout.waitingApprovals) : status.title,
             symbolName: waits ? Self.approvalsSymbol : status.symbolName,
             isWarning: waits || status.isWarning,
-            isBusy: status == .syncing,
+            isBusy: status == .syncing || status == .connecting,
             detail: problem ?? Self.approvalsDetail(layout),
             review: layout.offersReview ? { sheet = .reviewApprovals } : nil
         )
@@ -493,6 +493,7 @@ extension SyncServerPolicy {
 extension SyncServiceStatus {
     var title: String {
         switch self {
+        case .connecting: String(localized: "Connecting…")
         case .upToDate: String(localized: "Up to Date")
         case .syncing: String(localized: "Syncing…")
         case .waiting: String(localized: "Waiting to Retry")
@@ -505,6 +506,7 @@ extension SyncServiceStatus {
     // Every symbol here ships with macOS 13.
     var symbolName: String {
         switch self {
+        case .connecting: "ellipsis.circle"
         case .upToDate: "checkmark.circle"
         case .syncing: "arrow.triangle.2.circlepath"
         case .waiting: "clock"
@@ -517,7 +519,7 @@ extension SyncServiceStatus {
     var isWarning: Bool {
         switch self {
         case .waiting, .downloadOnly, .unavailable: true
-        case .upToDate, .syncing, .off: false
+        case .connecting, .upToDate, .syncing, .off: false
         }
     }
 }
