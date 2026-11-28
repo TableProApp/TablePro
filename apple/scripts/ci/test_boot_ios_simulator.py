@@ -260,6 +260,16 @@ class BootIOSSimulatorTests(unittest.TestCase):
         self.assertEqual(self.sims.boots(), ["UDID-1", "UDID-1"])
         self.assertIn("UDID-1 booted, then its runtime was unmounted", err)
 
+    def test_creates_a_device_on_the_other_sdk_runtime_when_the_chosen_one_unmounts(self):
+        self.sims.runtime("27.1", [IPHONE_DUO])
+        newest = self.sims.runtime("27.1.1", [IPHONE_DUO], build="24A95000")
+        self.sims.boot_effects(lambda: Path(newest["bundlePath"]).rmdir())
+        status, udid, _ = self.run_script()
+        self.assertEqual((status, udid), (0, "UDID-2"))
+        self.assertEqual([create[2] for create in self.sims.creates()],
+                         [newest["identifier"], "com.apple.CoreSimulator.SimRuntime.iOS-27-1"])
+        self.assertEqual(self.sims.boots(), ["UDID-1", "UDID-2"])
+
     def test_fails_when_the_runtime_is_gone_after_the_boot(self):
         runtime = self.xcode_27_image()
         self.sims.boot_effects(lambda: Path(runtime["bundlePath"]).rmdir())

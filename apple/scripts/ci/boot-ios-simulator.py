@@ -138,7 +138,7 @@ def main(arguments):
     if len(sdk) < 2:
         return fail(f"The selected Xcode reports no iOS Simulator SDK version ('{sdk_text}')")
 
-    udid = None
+    udid = device_runtime = None
     for _ in range(BOOT_ATTEMPTS):
         if udid is not None and deadline - time.monotonic() <= SETTLE_SECONDS:
             log(f"Out of time to boot {udid} again")
@@ -154,7 +154,8 @@ def main(arguments):
             return fail(f"No usable iOS {sdk_text} runtime for the selected Xcode's iOS {sdk_text} Simulator SDK"
                         + (f" ({found})" if found else ""))
         name = f"iOS {runtime['version']} ({runtime.get('buildversion', 'unknown build')})"
-        if udid is None:
+        # A device stays on the runtime it was created on.
+        if runtime["identifier"] != device_runtime:
             device_type = next((device_type for device_type in runtime.get("supportedDeviceTypes", [])
                                 if device_type.get("productFamily") == "iPhone"), None)
             if device_type is None:
@@ -163,6 +164,7 @@ def main(arguments):
                              runtime["identifier"]], deadline) or "").strip()
             if not udid:
                 return fail(f"xcrun simctl create could not make a {device_type['name']} on {name}")
+            device_runtime = runtime["identifier"]
             log(f"Created {device_type['name']} {udid} on {name} for the iOS {sdk_text} Simulator SDK")
         log(f"Booting {udid} on {name}")
         if boots(udid, runtime, deadline):
