@@ -20,6 +20,8 @@ nonisolated final class ClickHousePlugin: NSObject, TableProPlugin, DriverPlugin
     static let databaseDisplayName = "ClickHouse"
     static let iconName = "clickhouse-icon"
     static let defaultPort = 8123
+    // Each HTTP request names its own database and keeps no session, so no statement moves it. The connect names one.
+    static let statementsCanSwitchDatabase = false
     // The trust delegate evaluates the pre-tunnel host through a forward.
     static let sslModesThroughTunnel: [SSLMode] = SSLMode.allCases
 
@@ -310,10 +312,16 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             session = URLSession(configuration: urlConfig, delegate: delegate, delegateQueue: nil)
         }
 
+        // The first request opens the connection and reads where a request naming no database lands, so the start
+        // costs one request fewer. Parallel requests would not save it: each opens its own HTTP/1.1 connection.
         let versionText: String?
+        let reportedDatabase: String?
         do {
-            let result = try await executeRaw("SELECT version()", requestTimeout: deadline.remainingSeconds())
+            let result = try await executeRaw(
+                ClickHouseServerProfile.openingQuery, requestTimeout: deadline.remainingSeconds()
+            )
             versionText = result.rows.first?.first?.asText
+            reportedDatabase = result.rows.first?[safe: 1]?.asText
         } catch {
             lock.withLock {
                 session?.invalidateAndCancel()
@@ -337,9 +345,14 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             disconnect()
             throw error
         }
+        // A request naming no database runs in the user's default, which `ALTER USER ... DEFAULT DATABASE` moves,
+        // so the connect names the one it starts in on every request after it. Unread, nothing is reported.
         lock.withLock {
             _serverVersion = versionText
             _serverProfile = profile
+            if let reportedDatabase, !reportedDatabase.isEmpty, _currentDatabase.isEmpty {
+                _currentDatabase = reportedDatabase
+            }
         }
 
         Self.logger.debug("Connected to ClickHouse at \(self.config.host):\(self.config.port)")
@@ -561,6 +574,11 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     }
 
     // MARK: - Database Switching
+
+    var currentDatabase: String? {
+        let database = lock.withLock { _currentDatabase }
+        return database.isEmpty ? nil : database
+    }
 
     func switchDatabase(to database: String) async throws {
         lock.withLock { _currentDatabase = database }

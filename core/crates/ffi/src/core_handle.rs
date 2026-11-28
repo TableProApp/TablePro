@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
 use secrecy::SecretString;
-use tablepro_account::{AccountSettings, RefreshTokenVault};
-use tablepro_ai::AiClient;
+use tablepro_account::RefreshTokenVaults;
+use tablepro_ai::{AiClient, ModelCatalog};
 use tablepro_core::credentials::{CredentialInteraction, CredentialPrompter, SecretItems, SecretKind, SecretVault};
 use tablepro_core::{
     ConnectEnvironment, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, LivenessPolicy,
@@ -27,15 +27,16 @@ use crate::cancel_token::{CancelToken, token};
 use crate::drivers::{self, DriverInfo};
 use crate::error::CoreError;
 use crate::history::QueryHistoryStore;
-use crate::host::{HostConfig, HostSecretStore, HostSecrets};
+use crate::host::{HostConfig, HostRefreshTokens, HostSecretStore, HostSecrets, SecretDeleter};
 use crate::library::{
-    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets, parse_id,
-    tls_config,
+    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets,
+    library_icon, parse_id, tls_config,
 };
 use crate::mcp::open_sessions::OpenSessions;
 use crate::mcp::{HistoryAccess, StoredTokens};
 use crate::prompter::{HostPrompter, HostPrompterBridge};
 use crate::runtime::{self, on_runtime};
+use crate::saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 use crate::session::DatabaseSession;
 
 // An app makes one and keeps it.
@@ -45,19 +46,23 @@ pub struct Core {
     connector: Arc<DriverConnector>,
     deadlines: Arc<DefaultDeadlines>,
     vault: Arc<dyn SecretVault>,
+    deleter: Arc<dyn SecretDeleter>,
     items: Arc<dyn SecretItems>,
     // The TablePro account's, in the same store as every other secret.
     refresh_tokens: RefreshTokens,
-    paths: Option<StoragePaths>,
-    store: Option<ConnectionStore>,
+    pub(crate) paths: Option<StoragePaths>,
+    pub(crate) store: Option<ConnectionStore>,
     writes: LibraryWrites,
     // Opened on first use, so a core that never shows history never migrates or prunes it.
     history: Arc<OnceCell<Arc<QueryHistoryStore>>>,
+    saved_queries: Arc<OnceCell<Arc<SavedQueryDatabaseStore>>>,
     pub(crate) tasks: Tasks,
     pub(crate) ssh: Arc<InProcessSsh>,
     client_version: String,
     // One AI client for the app, built on first use.
     ai_client: Arc<OnceCell<AiClient>>,
+    // Refreshed into the storage folder's cache, or the bundled copy without one.
+    pub(crate) ai_catalog: ModelCatalog,
     // The saved connections' sessions `connect_saved` opened, which the MCP server reaches.
     open_sessions: Arc<OpenSessions>,
     mcp_tokens: Arc<dyn TokenVault>,
@@ -84,9 +89,9 @@ impl Core {
             config,
             SystemSecrets {
                 vault: host.clone(),
+                deleter: host.clone(),
                 items: host.clone(),
-                // A host keeps one item for it, whichever server the sign-in is with.
-                refresh_tokens: Arc::new(move |_: &AccountSettings| host.clone() as Arc<dyn RefreshTokenVault>),
+                refresh_tokens: Arc::new(HostRefreshTokens(host.clone())),
                 folder_token: None,
             },
             tasks,
@@ -111,7 +116,8 @@ impl Core {
         drivers
     }
 
-    // Every assistant shares the core's one AI client.
+    // Every assistant shares the core's one AI client, and agent mode reaches the same open sessions and
+    // history store as the MCP server.
     pub fn ai_assistant(&self) -> Arc<AiAssistant> {
         Arc::new(AiAssistant::new(
             self.items.clone(),
@@ -119,6 +125,9 @@ impl Core {
             self.tasks.clone(),
             self.client_version.clone(),
             self.ai_client.clone(),
+            self.ai_catalog.clone(),
+            self.open_sessions(),
+            self.history_access(),
         ))
     }
 
@@ -127,6 +136,7 @@ impl Core {
         Ok(Arc::new(ConnectionLibrary::new(
             store,
             self.vault.clone(),
+            self.deleter.clone(),
             self.tasks.clone(),
             self.writes.clone(),
         )))
@@ -137,13 +147,39 @@ impl Core {
         let paths = self.paths.clone().ok_or_else(no_storage)?;
         let history = self.history.clone();
         let tasks = self.tasks.clone();
+        let connections = self.store.clone();
         on_runtime(&self.tasks, async move {
             history
-                .get_or_try_init(|| QueryHistoryStore::open(paths, tasks))
+                .get_or_try_init(|| QueryHistoryStore::open(paths, tasks, connections))
                 .await
                 .cloned()
         })
         .await
+    }
+
+    // Every caller shares one store. A failed open is tried again on the next call.
+    pub async fn saved_query_database(&self) -> Result<Arc<SavedQueryDatabaseStore>, CoreError> {
+        let paths = self.paths.clone().ok_or_else(no_storage)?;
+        let database = self.saved_queries.clone();
+        let tasks = self.tasks.clone();
+        on_runtime(&self.tasks, async move {
+            database
+                .get_or_try_init(|| SavedQueryDatabaseStore::open(paths, tasks))
+                .await
+                .cloned()
+        })
+        .await
+    }
+
+    // Where the stores are, whether or not they are open yet.
+    pub fn store_files(&self) -> Result<StoreFilesInfo, CoreError> {
+        let paths = self.paths.as_ref().ok_or_else(no_storage)?;
+        let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+        Ok(StoreFilesInfo {
+            history_folder: text(paths.history_folder()),
+            history_database: text(paths.history_database()),
+            saved_query_database: text(paths.saved_query_database()),
+        })
     }
 
     pub async fn open_file(
@@ -297,6 +333,7 @@ impl Core {
             id => Some(parse_id(id)?),
         };
         let tls = tls_config(&record.tls)?;
+        let icon = record.icon.as_ref().map(library_icon).transpose()?;
         let name = record.name.trim().to_owned();
         let store = self.store.clone();
         let registry = self.registry.clone();
@@ -318,7 +355,7 @@ impl Core {
                 _ => None,
             };
             let mut saved = stored.unwrap_or_else(|| blank(id.unwrap_or_else(Uuid::new_v4)));
-            apply(&record, &tls, name, saved.group_id, &mut saved);
+            apply(&record, &tls, icon, name, saved.group_id, &mut saved);
             let credentials = Prefilled::new(&saved, vault, secrets);
             let refreshed = resolve_saved(
                 &saved,
@@ -357,21 +394,27 @@ impl Core {
         };
         let paths = storage_dir.map(|dir| storage_paths(Path::new(&dir)));
         let store = paths.as_ref().map(ConnectionStore::new);
+        let ai_catalog = paths.as_ref().map_or_else(ModelCatalog::bundled, |paths| {
+            ModelCatalog::new(paths.cache.join("ai-models"))
+        });
         Arc::new(Self {
             registry: Arc::new(drivers::registry()),
             connector: Arc::new(DriverConnector::new(services, deadlines.clone())),
             deadlines,
             vault: secrets.vault,
+            deleter: secrets.deleter,
             items: secrets.items,
             refresh_tokens: secrets.refresh_tokens,
             paths,
             store,
             writes: LibraryWrites::default(),
             history: Arc::default(),
+            saved_queries: Arc::default(),
             tasks,
             ssh,
             client_version,
             ai_client: Arc::default(),
+            ai_catalog,
             open_sessions: Arc::default(),
             mcp_tokens,
         })
@@ -382,6 +425,10 @@ impl Core {
     }
 
     pub fn secret_vault(&self) -> Arc<dyn SecretVault> {
+        self.vault.clone()
+    }
+
+    pub(crate) fn vault(&self) -> Arc<dyn SecretVault> {
         self.vault.clone()
     }
 
@@ -413,6 +460,7 @@ impl Core {
         HistoryAccess {
             paths: self.paths.clone(),
             store: self.history.clone(),
+            connections: self.store.clone(),
         }
     }
 
@@ -448,11 +496,12 @@ fn no_storage() -> CoreError {
     CoreError::failed("ffi.no_storage", "the core was started without a storage folder")
 }
 
-// Where one sign-in keeps its refresh token, chosen by its settings.
-pub(crate) type RefreshTokens = Arc<dyn Fn(&AccountSettings) -> Arc<dyn RefreshTokenVault> + Send + Sync>;
+// Where each sign-in keeps its refresh token, chosen by its server and account file.
+pub(crate) type RefreshTokens = Arc<dyn RefreshTokenVaults>;
 
 struct SystemSecrets {
     vault: Arc<dyn SecretVault>,
+    deleter: Arc<dyn SecretDeleter>,
     items: Arc<dyn SecretItems>,
     refresh_tokens: RefreshTokens,
     // The platform store's MCP token for a data folder; None keeps it as the host's `SecretItem::McpToken`.
@@ -469,14 +518,9 @@ fn system_secrets(tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
     ));
     Ok(SystemSecrets {
         vault: manager.clone(),
+        deleter: manager.clone(),
         items: manager.clone(),
-        refresh_tokens: Arc::new({
-            let manager = manager.clone();
-            move |settings: &AccountSettings| {
-                Arc::new(manager.refresh_token(&settings.sign_in_key(), settings.is_production()))
-                    as Arc<dyn RefreshTokenVault>
-            }
-        }),
+        refresh_tokens: Arc::new(crate::credential_manager::SignInTokens(manager.clone())),
         folder_token: Some(Arc::new(move |dir: &str| {
             Arc::new(crate::credential_manager::FolderToken::new(manager.clone(), dir)) as Arc<dyn TokenVault>
         })),
@@ -681,7 +725,7 @@ mod tests {
     struct NoItems;
 
     #[async_trait]
-    impl RefreshTokenVault for NoItems {
+    impl tablepro_account::RefreshTokenVault for NoItems {
         async fn load_refresh_token(&self) -> Result<Option<SecretString>, SecretError> {
             Ok(None)
         }
@@ -692,6 +736,15 @@ mod tests {
 
         async fn delete_refresh_token(&self) -> Result<(), SecretError> {
             Ok(())
+        }
+    }
+
+    impl SecretDeleter for NoItems {
+        fn delete_secrets(
+            &self,
+            _: tablepro_storage::SecretOwner,
+        ) -> Result<crate::host::SecretDeletionTag, SecretError> {
+            Ok(crate::host::SecretDeletionTag::Deleted)
         }
     }
 
@@ -720,8 +773,9 @@ mod tests {
             },
             SystemSecrets {
                 vault: Arc::new(Vault::default()),
+                deleter: Arc::new(NoItems),
                 items: Arc::new(NoItems),
-                refresh_tokens: Arc::new(|_: &AccountSettings| Arc::new(NoItems) as Arc<dyn RefreshTokenVault>),
+                refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
                 folder_token: None,
             },
             runtime::tasks().unwrap(),
@@ -780,6 +834,12 @@ mod tests {
             username: None,
             jump_hosts: Vec::new(),
             auth: SavedSshAuth::Agent,
+            enabled: true,
+            kept_key_path: None,
+            agent_socket: None,
+            totp: Default::default(),
+            remote_file: Default::default(),
+            unknown: Default::default(),
         });
         let typed = || vec![(SecretKind::DatabasePassword, SecretString::from("typed"))];
         let held = |vault: Arc<dyn SecretVault>, id| async move {
@@ -860,6 +920,12 @@ mod tests {
                 },
                 _ => SavedSshAuth::Password,
             },
+            enabled: true,
+            kept_key_path: None,
+            agent_socket: None,
+            totp: Default::default(),
+            remote_file: Default::default(),
+            unknown: Default::default(),
         });
         saved
     }

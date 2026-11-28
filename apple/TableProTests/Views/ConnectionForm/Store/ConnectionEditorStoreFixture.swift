@@ -67,6 +67,9 @@ final class ConnectionEditorStoreFixture {
     let keychain = RecordingKeychain()
     let events = AppEvents()
     let storage: ConnectionStorage
+    let groups: GroupStorage
+    let projects: ProjectStorage
+    let scope: ConnectionScope
     let sshProfiles: SSHProfileStorage
     let credentialProfiles: CredentialProfileStorage
     let recents: RecentConnectionsStore
@@ -92,9 +95,23 @@ final class ConnectionEditorStoreFixture {
             appEvents: events
         )
         self.storage = storage
-        sshProfiles = SSHProfileStorage(userDefaults: defaults, keychain: keychain, connectionStorage: storage)
+        let groups = GroupStorage(connectionStorage: storage, appEvents: events)
+        self.groups = groups
+        let projects = ProjectStorage(
+            connectionStorage: storage,
+            groupStorage: groups,
+            appEvents: events
+        )
+        self.projects = projects
+        scope = ConnectionScope(
+            userDefaults: defaults,
+            connectionStorage: storage,
+            groupStorage: groups,
+            projectStorage: projects,
+            appEvents: events
+        )
+        sshProfiles = SSHProfileStorage(keychain: keychain, connectionStorage: storage)
         credentialProfiles = CredentialProfileStorage(
-            fileURL: directory.appendingPathComponent("credentialProfiles.json"),
             keychain: keychain,
             connectionStorage: storage
         )
@@ -109,7 +126,7 @@ final class ConnectionEditorStoreFixture {
             kind: .localCredentials, defaults: defaults, savedConnections: { [] }, dialedDestination: dialed
         )
         recents = RecentConnectionsStore(defaults: defaults, appEvents: events)
-        listPreferences = ConnectionListPreferences(defaults: defaults, appEvents: events)
+        listPreferences = ConnectionListPreferences(defaults: defaults, connectionStorage: storage, appEvents: events)
         let live = AppServices.live
         services = AppServices(
             appEvents: events,
@@ -129,19 +146,18 @@ final class ConnectionEditorStoreFixture {
             aiChatStorage: live.aiChatStorage,
             aiKeyStorage: live.aiKeyStorage,
             aiAccessApprovals: live.aiAccessApprovals,
-            groupStorage: live.groupStorage,
+            groupStorage: groups,
             tagStorage: live.tagStorage,
             sshProfileStorage: sshProfiles,
             credentialProfileStorage: credentialProfiles,
             featureAccess: live.featureAccess,
-            syncMetadataStorage: live.syncMetadataStorage,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncTracker: live.syncTracker,
+            syncJournal: live.syncJournal,
             welcomeRouter: live.welcomeRouter,
             telemetry: live.telemetry
         )
@@ -152,14 +168,16 @@ final class ConnectionEditorStoreFixture {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    func makeStore(_ request: ConnectionEditorStore.Request) -> ConnectionEditorStore {
+    func makeStore(_ request: ConnectionEditorStore.Request, teamLibrary: TeamLibrary = .shared) -> ConnectionEditorStore {
         ConnectionEditorStore(
             request: request,
             services: services,
             recentConnections: recents,
             listPreferences: listPreferences,
             managedPolicy: NoManagedPolicy(),
-            approvalStores: [envVarApprovals, localCredentialApprovals]
+            approvalStores: [envVarApprovals, localCredentialApprovals],
+            scope: scope,
+            teamLibrary: teamLibrary
         )
     }
 
@@ -169,10 +187,7 @@ final class ConnectionEditorStoreFixture {
     }
 
     func makeLibraryReadOnly(_ readOnly: Bool) throws {
-        try FileManager.default.setAttributes(
-            [.posixPermissions: readOnly ? 0o555 : 0o755],
-            ofItemAtPath: directory.path
-        )
+        try LibraryWriteRefusal.set(readOnly, in: directory)
         storage.invalidateCache()
     }
 

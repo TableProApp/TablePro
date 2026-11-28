@@ -26,6 +26,12 @@ internal static partial class Mapping
     {
         TlsFailure = info.TlsFailure is { } failure ? TlsFailureKind(failure) : null,
         Ai = info.Ai is { } ai ? Failure(ai) : null,
+        Sync = Failure(info.Sync),
+        StepUp = info.StepUp is { } challenge
+            ? new StepUpChallenge(
+                [.. challenge.AcrValues],
+                challenge.MaxAgeSecs is { } age ? TimeSpan.FromSeconds(checked((long)age)) : null)
+            : null,
     };
 
     private static TlsFailure TlsFailureKind(Native.TlsFailureTag failure) => failure switch
@@ -352,6 +358,18 @@ internal static partial class Mapping
         _ => Native.SecretKindTag.DatabasePassword,
     };
 
+    public static ProfileKind Profile(Native.ProfileKindTag kind) => kind switch
+    {
+        Native.ProfileKindTag.Credential => ProfileKind.Credential,
+        _ => ProfileKind.Ssh,
+    };
+
+    public static Native.SecretDeletionTag Deletion(SecretDeletion deletion) => deletion switch
+    {
+        SecretDeletion.NotOwned => Native.SecretDeletionTag.NotOwned,
+        _ => Native.SecretDeletionTag.Deleted,
+    };
+
     // A health the app hands back to wait on compares by its fields, and the reason never differs.
     private static Native.ErrorInfo Error(CoreError error) => new(
         error.Code,
@@ -398,6 +416,7 @@ internal static partial class Mapping
         Native.SecretItemTag.OpenAiKey => SecretItem.OpenAIKey,
         Native.SecretItemTag.OpenAiCompatibleKey => SecretItem.OpenAICompatibleKey,
         Native.SecretItemTag.AccountRefreshToken => SecretItem.AccountRefreshToken,
+        Native.SecretItemTag.AccountRefreshTokenFor keyed => SecretItem.AccountRefreshTokenFor(keyed.SignInKey),
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "A secret item the core added after this build."),
     };
 
@@ -409,9 +428,17 @@ internal static partial class Mapping
 
     public static Native.SafeModeTag Level(SafeMode level) => level switch
     {
-        SafeMode.ConfirmWrites => Native.SafeModeTag.ConfirmWrites,
+        SafeMode.ConfirmWrites => Native.SafeModeTag.Alert,
         SafeMode.ReadOnly => Native.SafeModeTag.ReadOnly,
-        _ => Native.SafeModeTag.Off,
+        _ => Native.SafeModeTag.Silent,
+    };
+
+    // The level a session here runs for a stored one, rounded up by the core; a save of it keeps the stored level.
+    public static SafeMode Level(Native.SafeModeTag level) => Native.CoreMethods.SafeModeEnforced(level) switch
+    {
+        Native.SafeModeTag.Silent => SafeMode.Off,
+        Native.SafeModeTag.Alert => SafeMode.ConfirmWrites,
+        _ => SafeMode.ReadOnly,
     };
 
     public static Native.ConnectionRecord Record(SavedConnection connection) => new(
@@ -434,7 +461,7 @@ internal static partial class Mapping
                 ssh.Host,
                 ssh.Port is { } port ? checked((ushort)port) : null,
                 ssh.UserName,
-                [.. ssh.JumpHosts],
+                [.. ssh.JumpHosts.SelectMany(Native.CoreMethods.ParseJumpHosts)],
                 ssh.Auth switch
                 {
                     SshAuthMethod.PrivateKey => new Native.SshAuthTag.PrivateKey(ssh.KeyPath, ssh.KeyHasPassphrase),
@@ -450,7 +477,8 @@ internal static partial class Mapping
         connection.LastOpened?.ToUnixTimeMilliseconds(),
         [.. connection.Tags.Select(tag => tag.ToString())],
         connection.AiPolicy is { } policy ? Policy(policy) : null,
-        connection.ExternalAccess is { } access ? Access(access) : null);
+        connection.ExternalAccess is { } access ? Access(access) : null,
+        connection.ProjectId?.ToString());
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -466,19 +494,15 @@ internal static partial class Mapping
             record.Tls.ClientCertificate,
             record.Tls.ClientKey,
             record.Tls.ServerName),
-        record.SafeMode switch
-        {
-            Native.SafeModeTag.ConfirmWrites => SafeMode.ConfirmWrites,
-            Native.SafeModeTag.ReadOnly => SafeMode.ReadOnly,
-            _ => SafeMode.Off,
-        },
+        Level(record.SafeMode),
         record.IntegratedAuth,
-        record.Ssh is { } ssh
+        // A tunnel switched off reads as none; the core keeps its settings, and a save without one keeps them off.
+        record.Ssh is { Enabled: not false } ssh
             ? new SshSettings(
                 ssh.Host,
                 ssh.Port,
                 ssh.Username,
-                [.. ssh.JumpHosts],
+                [.. ssh.JumpHosts.Select(hop => Native.CoreMethods.JumpHostsText([hop]))],
                 ssh.Auth switch
                 {
                     Native.SshAuthTag.PrivateKey => SshAuthMethod.PrivateKey,
@@ -497,6 +521,7 @@ internal static partial class Mapping
         Tags = [.. record.Tags.Select(Guid.Parse)],
         AiPolicy = Policy(record.AiPolicy ?? Native.AiPolicyTag.Ask),
         ExternalAccess = Access(record.ExternalAccess ?? Native.ExternalAccessTag.ReadOnly),
+        ProjectId = record.ProjectId is { } project ? Guid.Parse(project) : null,
     };
 
     public static ConnectionGroup Group(Native.GroupRecord group) => new(
@@ -504,7 +529,16 @@ internal static partial class Mapping
         group.Name,
         group.ParentId is { } parent ? Guid.Parse(parent) : null,
         checked((int)group.Order),
-        group.Color);
+        group.Color)
+    {
+        ProjectId = group.ProjectId is { } project ? Guid.Parse(project) : null,
+    };
+
+    public static ConnectionProject Project(Native.ProjectRecord project) => new(
+        Guid.Parse(project.Id),
+        project.Name,
+        checked((int)project.Order),
+        project.Color);
 
     public static LibrarySnapshot Snapshot(Native.LibrarySnapshot snapshot) => new(
         [.. snapshot.Connections.Select(Connection)],
@@ -513,6 +547,8 @@ internal static partial class Mapping
         [.. snapshot.Recent.Select(Guid.Parse)])
     {
         Tags = [.. snapshot.Tags.Select(tag => new ConnectionTag(Guid.Parse(tag.Id), tag.Name, tag.Color))],
+        Projects = [.. snapshot.Projects.Select(Project)],
+        Scope = snapshot.Scope is { } scope ? Guid.Parse(scope) : null,
     };
 
     public static ParsedConnectionUrl Url(Native.ParsedConnectionUrl url) => new(
@@ -533,6 +569,7 @@ internal static partial class Mapping
         TlsMode.Disable => Native.TlsModeTag.Disable,
         TlsMode.Prefer => Native.TlsModeTag.Prefer,
         TlsMode.Require => Native.TlsModeTag.Require,
+        TlsMode.VerifyCa => Native.TlsModeTag.VerifyCa,
         TlsMode.Strict => Native.TlsModeTag.Strict,
         _ => Native.TlsModeTag.VerifyFull,
     };
@@ -542,6 +579,7 @@ internal static partial class Mapping
         Native.TlsModeTag.Disable => TlsMode.Disable,
         Native.TlsModeTag.Prefer => TlsMode.Prefer,
         Native.TlsModeTag.Require => TlsMode.Require,
+        Native.TlsModeTag.VerifyCa => TlsMode.VerifyCa,
         Native.TlsModeTag.Strict => TlsMode.Strict,
         _ => TlsMode.VerifyFull,
     };
@@ -584,16 +622,6 @@ internal static partial class Mapping
         Native.CellEdit.Text text => new CellEdit.Text(text.TextValue),
         Native.CellEdit.Null => CellEdit.Null.Instance,
         _ => CellEdit.ServerDefault.Instance,
-    };
-
-    public static Native.RowEdit Edit(RowEdit edit) => edit switch
-    {
-        RowEdit.Update update => new Native.RowEdit.Update(
-            checked((ulong)update.Row),
-            [.. update.Cells.Select(cell => new Native.CellChange(checked((uint)cell.Column), Edit(cell.Edit)))]),
-        RowEdit.Insert insert => new Native.RowEdit.Insert([.. insert.Cells.Select(Edit)]),
-        RowEdit.Delete delete => new Native.RowEdit.Delete(checked((ulong)delete.Row)),
-        _ => throw new ArgumentException("A row edit of a kind the core does not know.", nameof(edit)),
     };
 
     public static EditLock Lock(Native.EditLock locked) => locked switch

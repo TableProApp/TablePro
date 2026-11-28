@@ -249,7 +249,8 @@ extension PluginMetadataRegistry {
                     supportsDatabaseTriggerBrowse: true,
                     defaultSSLMode: .preferred,
                     browsingRequiresSelectedDatabase: true,
-                    binaryLengthFunction: "OCTET_LENGTH",
+                    seeksKeyedPages: true,
+                    largeValueFunctions: .mySQL,
                     readsCheckListsFromDDL: false,
                     readOnlyEnforcement: .sessionDefault
                 ),
@@ -322,7 +323,8 @@ extension PluginMetadataRegistry {
                     supportsDatabaseTriggerBrowse: true,
                     defaultSSLMode: .preferred,
                     browsingRequiresSelectedDatabase: true,
-                    binaryLengthFunction: "OCTET_LENGTH",
+                    seeksKeyedPages: true,
+                    largeValueFunctions: .mySQL,
                     readsCheckListsFromDDL: false,
                     readOnlyEnforcement: .sessionDefault
                 ),
@@ -374,6 +376,7 @@ extension PluginMetadataRegistry {
                 ),
                 capabilities: PluginMetadataSnapshot.CapabilityFlags(
                     supportsSchemaSwitching: true,
+                    schemaSwitchScopesUnqualifiedNames: true,
                     supportsImport: true,
                     supportsExport: true,
                     supportsSSH: true,
@@ -402,6 +405,8 @@ extension PluginMetadataRegistry {
                     supportsUserDefinedTypeBrowse: true,
                     defaultSSLMode: .preferred,
                     verifiesServerWithSystemTrust: true,
+                    seeksKeyedPages: true,
+                    largeValueFunctions: .postgreSQL,
                     readsCheckListsFromDDL: false,
                     readOnlyEnforcement: .sessionDefault
                 ),
@@ -447,6 +452,7 @@ extension PluginMetadataRegistry {
                 connectionMode: .network, supportsDatabaseSwitching: true,
                 capabilities: PluginMetadataSnapshot.CapabilityFlags(
                     supportsSchemaSwitching: true,
+                    schemaSwitchScopesUnqualifiedNames: true,
                     supportsImport: true,
                     supportsExport: true,
                     supportsSSH: true,
@@ -515,6 +521,7 @@ extension PluginMetadataRegistry {
                 connectionMode: .network, supportsDatabaseSwitching: true,
                 capabilities: PluginMetadataSnapshot.CapabilityFlags(
                     supportsSchemaSwitching: true,
+                    schemaSwitchScopesUnqualifiedNames: true,
                     supportsImport: true,
                     supportsExport: true,
                     supportsSSH: true,
@@ -588,6 +595,7 @@ extension PluginMetadataRegistry {
                 ),
                 capabilities: PluginMetadataSnapshot.CapabilityFlags(
                     supportsSchemaSwitching: true,
+                    schemaSwitchScopesUnqualifiedNames: true,
                     supportsImport: true,
                     supportsExport: true,
                     supportsSSH: false,
@@ -681,10 +689,12 @@ extension PluginMetadataRegistry {
                     supportsCheckConstraintEditing: true,
                     supportsGeneratedColumns: true,
                     supportsDatabaseTriggerBrowse: true,
+                    seeksKeyedPages: true,
                     localFilePathField: .database,
                     newDatabaseFileExtensions: Self.sqliteFileExtensions,
                     supportsRemoteDatabaseFile: true,
                     supportsRemoteDatabaseSession: true,
+                    largeValueFunctions: .sqlite,
                     readsCheckListsFromDDL: false,
                     readOnlyEnforcement: .engineEnforced
                 ),

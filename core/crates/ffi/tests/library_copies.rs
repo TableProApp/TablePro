@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets, SafeModeTag, SecretItemTag,
-    SecretKindTag, SshAuthTag, SshSettings, TlsModeTag, TlsSettings,
+    ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, SafeModeTag,
+    SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TlsModeTag, TlsSettings,
 };
 
 type Stored = Arc<Mutex<HashMap<(String, SecretKindTag), SecretString>>>;
@@ -74,6 +74,10 @@ impl HostSecrets for MemorySecrets {
         Ok(())
     }
 
+    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
+        Ok(SecretDeletionTag::Deleted)
+    }
+
     fn load_item(&self, _: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
         Ok(None)
     }
@@ -121,8 +125,10 @@ fn record(name: &str) -> ConnectionRecord {
             username: Some("ops".to_owned()),
             jump_hosts: Vec::new(),
             auth: SshAuthTag::Password,
+            enabled: None,
+            options: None,
         }),
-        safe_mode: SafeModeTag::ConfirmWrites,
+        safe_mode: SafeModeTag::Alert,
         query_timeout_secs: Some(30),
         color: None,
         group_id: None,
@@ -130,6 +136,9 @@ fn record(name: &str) -> ConnectionRecord {
         tags: Vec::new(),
         ai_policy: None,
         external_access: None,
+        project_id: None,
+        icon: None,
+        order: 0,
     }
 }
 
@@ -146,7 +155,7 @@ async fn a_copy_lands_after_its_original_with_a_new_id_and_every_secret() {
     let dir = tempfile::tempdir().unwrap();
     let vault = MemorySecrets::default();
     let library = core(dir.path(), vault.clone()).library().unwrap();
-    let group = library.create_group("Work".to_owned(), None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
     let mut shop = record("Shop");
     shop.group_id = Some(group.id.clone());
     let shop = library.save(shop, secrets()).await.unwrap();
@@ -166,7 +175,7 @@ async fn a_copy_lands_after_its_original_with_a_new_id_and_every_secret() {
     assert_eq!(copy.group_id.as_deref(), Some(group.id.as_str()));
     assert_eq!((copy.host.as_str(), copy.port), ("db.example.com", 5432));
     assert_eq!(copy.ssh, shop.ssh);
-    assert_eq!(copy.safe_mode, SafeModeTag::ConfirmWrites);
+    assert_eq!(copy.safe_mode, SafeModeTag::Alert);
     assert_eq!(copy.last_opened_ms, None);
     let order: Vec<&str> = snapshot.connections.iter().map(|saved| saved.id.as_str()).collect();
     assert_eq!(order, [shop.id.as_str(), copy.id.as_str(), after.id.as_str()]);
@@ -224,13 +233,16 @@ async fn an_exported_file_holds_every_connection_and_no_secret_and_imports_back(
         .unwrap();
     let file = dir.path().join("connections.json");
 
-    let count = library.export_file(file.display().to_string()).await.unwrap();
+    let count = library.export_file(file.display().to_string(), None).await.unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     let elsewhere = core(&dir.path().join("two"), MemorySecrets::default())
         .library()
         .unwrap();
-    let imported = elsewhere.import_file(file.display().to_string()).await.unwrap();
-    let relative = library.export_file("connections.json".to_owned()).await.unwrap_err();
+    let imported = elsewhere.import_file(file.display().to_string(), None).await.unwrap();
+    let relative = library
+        .export_file("connections.json".to_owned(), None)
+        .await
+        .unwrap_err();
 
     assert_eq!(count, 2);
     assert!(text.contains("db.example.com") && text.contains("Warehouse"), "{text}");
@@ -243,4 +255,38 @@ async fn an_exported_file_holds_every_connection_and_no_secret_and_imports_back(
         .filter(|name| name.ends_with(".part"))
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[tokio::test]
+async fn an_imported_file_names_each_connection_it_wrote_in_file_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(&dir.path().join("one"), MemorySecrets::default())
+        .library()
+        .unwrap();
+    let shop = library
+        .save(record("Shop"), ConnectionSecrets::default())
+        .await
+        .unwrap();
+    let warehouse = library
+        .save(record("Warehouse"), ConnectionSecrets::default())
+        .await
+        .unwrap();
+    let file = dir.path().join("connections.json");
+    library.export_file(file.display().to_string(), None).await.unwrap();
+    let elsewhere = core(&dir.path().join("two"), MemorySecrets::default())
+        .library()
+        .unwrap();
+    let mine = elsewhere
+        .save(record("Mine"), ConnectionSecrets::default())
+        .await
+        .unwrap();
+
+    let first = elsewhere.import_file(file.display().to_string(), None).await.unwrap();
+    let again = elsewhere.import_file(file.display().to_string(), None).await.unwrap();
+
+    assert_eq!((first.added, first.updated), (2, 0));
+    assert_eq!(first.connection_ids, [shop.id, warehouse.id]);
+    assert_eq!((again.added, again.updated), (0, 2));
+    assert_eq!(again.connection_ids, first.connection_ids);
+    assert!(!first.connection_ids.contains(&mine.id));
 }

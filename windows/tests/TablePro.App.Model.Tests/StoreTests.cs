@@ -9,6 +9,44 @@ public sealed class StoreTests : IDisposable
     private string File(string name) => Path.Combine(_directory, name);
 
     [Fact]
+    public void TheActiveProjectIsKeptAndAFileWithoutOneShowsAllConnections()
+    {
+        var path = File("settings.json");
+        Assert.Null(new SettingsStore(path).Load().ActiveProjectId);
+        var project = Guid.NewGuid();
+
+        var store = new SettingsStore(path);
+        store.Save(new AppSettings { ActiveProjectId = project });
+
+        Assert.Equal(project, store.Load().ActiveProjectId);
+        Assert.Contains("\"activeProjectId\"", System.IO.File.ReadAllText(path), StringComparison.Ordinal);
+        store.Save(store.Load() with { ActiveProjectId = null });
+        Assert.Null(store.Load().ActiveProjectId);
+    }
+
+    [Fact]
+    public void ShortcutOverridesRoundTripAsAMapAndDropBadEntries()
+    {
+        var path = File("settings.json");
+        var store = new SettingsStore(path);
+        store.Save(new AppSettings
+        {
+            ShortcutOverrides = new ShortcutOverrideMap
+            {
+                ["newTab"] = "ctrl+shift+j",
+                ["refresh"] = string.Empty,
+                ["addRow"] = "ctrl+alt+x",
+            },
+        });
+
+        Assert.Contains("\"shortcutOverrides\"", System.IO.File.ReadAllText(path), StringComparison.Ordinal);
+        var loaded = store.Load().ShortcutOverrides;
+        Assert.Equal("ctrl+shift+j", loaded["newTab"]);
+        Assert.Equal(string.Empty, loaded["refresh"]);
+        Assert.False(loaded.ContainsKey("addRow"));
+    }
+
+    [Fact]
     public void SettingsComeBackAsSaved()
     {
         var store = new SettingsStore(File("settings.json"));
@@ -48,6 +86,29 @@ public sealed class StoreTests : IDisposable
 
         System.IO.File.WriteAllText(path, """{ "resultSetsKeptPerRun": -3 }""");
         Assert.Equal(0, new SettingsStore(path).Load().ResultSetsKeptPerRun);
+    }
+
+    [Fact]
+    public void TheSetupGuideStartsUnseenOnTableProKeysAndBothComeBackAsSaved()
+    {
+        var path = File("settings.json");
+        System.IO.File.WriteAllText(path, """{ "theme": "Dark" }""");
+        var before = new SettingsStore(path).Load();
+        Assert.False(before.SetupGuideSeen);
+        Assert.Null(before.ShortcutPreset);
+
+        var store = new SettingsStore(path);
+        store.Save(new AppSettings { SetupGuideSeen = true, ShortcutPreset = " dbeaver " });
+        var after = store.Load();
+
+        Assert.True(after.SetupGuideSeen);
+        Assert.Equal("dbeaver", after.ShortcutPreset);
+        var json = System.IO.File.ReadAllText(path);
+        Assert.Contains("\"setupGuideSeen\": true", json, StringComparison.Ordinal);
+        Assert.Contains("\"shortcutPreset\": \"dbeaver\"", json, StringComparison.Ordinal);
+
+        System.IO.File.WriteAllText(path, """{ "shortcutPreset": "   " }""");
+        Assert.Null(new SettingsStore(path).Load().ShortcutPreset);
     }
 
     [Fact]

@@ -16,20 +16,40 @@ internal struct AccountActionFailure: Equatable, Identifiable {
 }
 
 internal struct AccountSignOutConfirmation: Equatable {
-    let discardsTeamChanges: Bool
+    // The Team Library edits the team has not taken yet, read just before the question; nil when they could not be
+    // read, so the question still offers Upload.
+    let teamChanges: [String]?
+    var uploadFailure: TeamLibraryFailure?
     let removesOfflineFile: Bool
+    // Sign Out erases this Mac's end-to-end keys, so it needs approval again after the next sign-in.
+    var erasesKeys = false
+
+    var asksAboutTeamChanges: Bool {
+        teamChanges.map { !$0.isEmpty } ?? true
+    }
 
     var discardsSomething: Bool {
-        discardsTeamChanges || removesOfflineFile
+        asksAboutTeamChanges || removesOfflineFile || erasesKeys
     }
 
     var message: String {
         var sentences = [String(localized: "Paid features stop on this Mac until you sign in again.")]
-        if discardsTeamChanges {
-            sentences.append(String(localized: "Team library changes that were not sent yet are discarded."))
+        if let teamChanges, !teamChanges.isEmpty {
+            sentences.append(TeamLibraryUnsentChanges.message(teamChanges, failure: uploadFailure))
+        } else if teamChanges == nil {
+            if let uploadFailure {
+                sentences.append(String(
+                    format: String(localized: "The upload did not finish. %@"),
+                    TeamLibraryPublishing.failureText(uploadFailure)
+                ))
+            }
+            sentences.append(String(localized: "TablePro couldn't list the Team Library changes not uploaded yet. Discarding loses any there are."))
         }
         if removesOfflineFile {
             sentences.append(String(localized: "The imported offline file is removed."))
+        }
+        if erasesKeys {
+            sentences.append(String(localized: "This Mac's encryption keys are erased, so after you sign in again another device or your recovery key approves it."))
         }
         return sentences.joined(separator: " ")
     }
@@ -71,14 +91,16 @@ internal final class AccountSettingsModel: ObservableObject {
     @Published private(set) var licenseKeyPrefill: String?
     @Published var presentsOfflineImporter = false
     @Published var pendingRemoval: AccountSettingsContent.DeviceRow?
-    // Taken when Sign Out… is clicked, so the dialog names what this Mac held at that moment.
-    @Published private(set) var signOutConfirmation: AccountSignOutConfirmation?
 
     let services: AccountServices
     private let loader: Loader
     private let now: () -> Date
     private let openURL: @MainActor (URL) -> Void
-    private let hasUnsentTeamChanges: @MainActor () -> Bool
+    private let teamLibrary: @MainActor () -> TeamLibrary
+    private let keys: AccountKeysSignOut
+    private let askSignOut: @MainActor (AccountSignOutConfirmation) async -> AccountSignOutAnswer
+    private let closeSignOutQuestion: @MainActor () -> Void
+    private var asksSignOut = false
     private var stateObserver: AnyCancellable?
     private var loadedSignedIn: Bool?
     // Bumped when the loaded data is dropped, so a load still out for the old account lands nowhere.
@@ -91,18 +113,28 @@ internal final class AccountSettingsModel: ObservableObject {
         loader: Loader? = nil,
         now: @escaping () -> Date = { Date() },
         openURL: @escaping @MainActor (URL) -> Void = { _ = WebPageOpener.open($0, scope: .httpsOrLoopbackHTTP) },
-        hasUnsentTeamChanges: @escaping @MainActor () -> Bool = { TeamLibrarySync.shared.hasUnsentChanges }
+        teamLibrary: @escaping @MainActor () -> TeamLibrary = { .shared },
+        keys: AccountKeysSignOut = .live,
+        askSignOut: @escaping @MainActor (AccountSignOutConfirmation) async -> AccountSignOutAnswer = AccountSignOutPrompt.ask,
+        closeSignOutQuestion: @escaping @MainActor () -> Void = AccountSignOutPrompt.close
     ) {
         self.services = services
         self.loader = loader ?? .live(services)
         self.now = now
         self.openURL = openURL
-        self.hasUnsentTeamChanges = hasUnsentTeamChanges
+        self.teamLibrary = teamLibrary
+        self.keys = keys
+        self.askSignOut = askSignOut
+        self.closeSignOutQuestion = closeSignOutQuestion
         stateObserver = services.access.$state
             .dropFirst()
             .sink { [weak self] state in
                 guard let self else { return }
                 objectWillChange.send()
+                // Signed out some other way while Sign Out asks: nothing is left to sign out of.
+                if !state.isSignedIn, asksSignOut {
+                    closeSignOutQuestion()
+                }
                 if let loadedSignedIn, state.isSignedIn != loadedSignedIn {
                     Task { await self.reload() }
                 }
@@ -118,19 +150,13 @@ internal final class AccountSettingsModel: ObservableObject {
             state: services.access.state,
             profile: profile.value,
             devices: devices.value,
-            hasLegacyLicense: services.access.state.legacy != nil,
             machineID: services.machineID,
-            configuration: services.configuration,
             now: now()
         )
     }
 
     var isBusy: Bool {
         activity != nil
-    }
-
-    var confirmsSignOut: Bool {
-        signOutConfirmation != nil
     }
 
     // Every show of the pane and every return to the window: a portal visit may have changed the account.
@@ -225,22 +251,60 @@ internal final class AccountSettingsModel: ObservableObject {
         presentDeviceLimitIfReached()
     }
 
-    func requestSignOut() {
-        signOutConfirmation = AccountSignOutConfirmation(
-            discardsTeamChanges: hasUnsentTeamChanges(),
-            removesOfflineFile: services.access.state.entitlement?.isOffline == true
-        )
-    }
-
-    func cancelSignOut() {
-        signOutConfirmation = nil
-    }
-
+    // The whole of Sign Out. What an upload leaves is asked about again; signed out another way meanwhile, the flow
+    // ends and the data stays with its owner. Once signed out, the account's Team Library data is deleted, verified.
     func signOut() async {
-        signOutConfirmation = nil
+        guard activity == nil else { return }
         activity = .signingOut
         defer { activity = nil }
-        await services.signOut()
+        let teamLibrary = teamLibrary()
+        // Everything below is this sign-in's: another one that began meanwhile is never signed out or deleted.
+        let session = services.access.state.sessionID
+        let isCurrent: @MainActor () -> Bool = { [services] in
+            services.isSignedIn && services.access.state.sessionID == session
+        }
+        var changes = await teamLibrary.unsentChanges()
+        var failure: TeamLibraryFailure?
+        let erasesKeys = await keys.holdsKeys()
+        while isCurrent() {
+            asksSignOut = true
+            let answer = await askSignOut(AccountSignOutConfirmation(
+                teamChanges: changes,
+                uploadFailure: failure,
+                removesOfflineFile: services.access.state.entitlement?.isOffline == true,
+                erasesKeys: erasesKeys
+            ))
+            asksSignOut = false
+            guard isCurrent() else { return }
+            switch answer {
+            case .cancel:
+                return
+            case .discard:
+                await finishSignOut(teamLibrary, session: session, isCurrent: isCurrent)
+                return
+            case .upload:
+                (changes, failure) = await teamLibrary.upload()
+                if changes?.isEmpty == true, isCurrent() {
+                    await finishSignOut(teamLibrary, session: session, isCurrent: isCurrent)
+                    return
+                }
+            }
+        }
+    }
+
+    private func finishSignOut(
+        _ teamLibrary: TeamLibrary,
+        session: String?,
+        isCurrent: @escaping @MainActor () -> Bool
+    ) async {
+        // The key device is revoked while the sign-in it proves itself with still works (core ADR 0051, Sign Out).
+        guard await keys.signOut(isCurrent) else { return }
+        let deleted = await teamLibrary.signOut(session: session) { [services] in await services.signOut() }
+        guard deleted == false else { return }
+        actionFailure = AccountActionFailure(
+            title: String(localized: "Team Library data is still on this Mac"),
+            message: String(localized: "TablePro couldn't delete the Team Library data of the account you signed out of. Team Library stays off until it can.")
+        )
     }
 
     func checkNow() async {

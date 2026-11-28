@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
+use tablepro_cloud_api::v2::types;
 
-use crate::cloud_api::v2::types;
 use crate::entitlement::{LicenseClaim, TeamClaim};
 
 // Codes stay strings: a plan, cycle, status or role the app does not know still shows.
@@ -20,6 +20,26 @@ pub struct Membership {
     pub has_seat: bool,
 }
 
+// A team's member as its owners and admins see it. The ids are TypeIDs, `acct_...`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamMember {
+    pub account_id: String,
+    pub email: String,
+    pub name: Option<String>,
+    pub role: String,
+}
+
+impl From<types::Member> for TeamMember {
+    fn from(member: types::Member) -> Self {
+        Self {
+            account_id: member.account_id,
+            email: member.email,
+            name: member.name.filter(|name| !name.trim().is_empty()),
+            role: member.role,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     pub id: String,
@@ -31,6 +51,8 @@ pub struct Device {
     pub last_seen_at: DateTime<Utc>,
     pub licensed_at: Option<DateTime<Utc>>,
     pub offline_until: Option<DateTime<Utc>>,
+    // The TablePro Sync key device the row holds, as key objects name it; None while it holds none.
+    pub key_device: Option<String>,
 }
 
 impl Device {
@@ -72,6 +94,7 @@ impl From<types::Device> for Device {
             last_seen_at: device.last_seen_at,
             licensed_at: device.licensed_at,
             offline_until: device.offline_until,
+            key_device: device.key_device,
         }
     }
 }
@@ -88,6 +111,7 @@ impl From<types::LicensedDevice> for Device {
             last_seen_at: device.last_seen_at,
             licensed_at: Some(device.licensed_at),
             offline_until: device.offline_until,
+            key_device: None,
         }
     }
 }
@@ -198,6 +222,7 @@ mod tests {
             last_seen_at: now,
             licensed_at: Some(now),
             offline_until: Some(now + TimeDelta::days(30)),
+            key_device: None,
         };
 
         assert!(device.offline_file_active(now));

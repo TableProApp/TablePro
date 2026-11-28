@@ -42,6 +42,20 @@ struct AppStateLibraryTests {
         )
     }
 
+    // A read-only mode does not hold, since the core sets its folder back to 0700 before each write; a locked folder
+    // refuses that too. The lock comes off on every way out, or the fixture's folder could never be deleted.
+    private func whileLocked(_ folder: URL, _ body: () throws -> Void) throws {
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder.path)
+        defer {
+            do {
+                try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder.path)
+            } catch {
+                Issue.record("The lock on \(folder.path) stayed: \(error)")
+            }
+        }
+        try body()
+    }
+
     @Test("A library that failed to load refuses every write and leaves the file alone")
     func failedLoadRefusesWrites() throws {
         let unreadable = Data("{ not json".utf8)
@@ -176,13 +190,14 @@ struct AppStateLibraryTests {
         #expect(metadata.dirtyIds(for: .connection).contains(connection.id.uuidString))
     }
 
+    // Changed on purpose: the origin page replaces the welcome page and has its own seen key.
     @Test("Closing the first run without answering records every question as declined")
     func dismissedFirstRunDeclines() {
         let state = makeState(syncEnabled: false)
 
-        state.finishFirstRun(pages: [.welcome, .iCloud, .usageData])
+        state.finishFirstRun(pages: [.origin, .iCloud, .usageData])
 
-        #expect(state.onboarding.hasSeenWelcome)
+        #expect(state.onboarding.hasSeenOrigin)
         #expect(state.onboarding.syncChoice == false)
         #expect(state.onboarding.usageDataChoice == false)
     }
@@ -192,9 +207,61 @@ struct AppStateLibraryTests {
         let state = makeState(syncEnabled: false)
         state.setUsageDataEnabled(true)
 
-        state.finishFirstRun(pages: [.welcome, .usageData])
+        state.finishFirstRun(pages: [.origin, .usageData])
 
         #expect(state.onboarding.usageDataChoice == true)
+    }
+
+    @Test("A first run without the origin page leaves it unseen")
+    func firstRunWithoutOriginLeavesItUnseen() {
+        let state = makeState(syncEnabled: false)
+
+        state.finishFirstRun(pages: [.iCloud, .usageData])
+
+        #expect(state.onboarding.hasSeenOrigin == false)
+    }
+
+    @Test("A library with connections leaves the origin out and marks it seen at once")
+    func connectionsGateOutOrigin() {
+        let state = makeState(syncEnabled: false)
+        #expect(state.addConnection(DatabaseConnection(name: "Prod", type: .postgresql)))
+
+        let presentation = state.planLaunch(version: "1.0")
+
+        #expect(presentation == .firstRun([.iCloud, .usageData]))
+        #expect(state.onboarding.hasSeenOrigin)
+    }
+
+    @Test("The sample database counts as a connection")
+    func sampleGatesOutOrigin() throws {
+        let state = makeState(syncEnabled: false)
+        _ = try state.openSampleDatabase()
+
+        let presentation = state.planLaunch(version: "1.0")
+
+        #expect(presentation == .firstRun([.iCloud, .usageData]))
+        #expect(state.onboarding.hasSeenOrigin)
+    }
+
+    @Test("An empty library shows the origin, and only closing the sheet marks it seen")
+    func emptyLibraryShowsOrigin() {
+        let state = makeState(syncEnabled: false)
+
+        let presentation = state.planLaunch(version: "1.0")
+
+        #expect(presentation == .firstRun([.origin, .iCloud, .usageData]))
+        #expect(state.onboarding.hasSeenOrigin == false)
+    }
+
+    @Test("A library that failed to load shows no origin and leaves it unseen")
+    func failedLibraryLeavesOriginUnseen() throws {
+        try Data("{ not json".utf8).write(to: fixture.connectionsFile)
+        let state = makeState(syncEnabled: false)
+
+        let presentation = state.planLaunch(version: "1.0")
+
+        #expect(presentation == .firstRun([.iCloud, .usageData]))
+        #expect(state.onboarding.hasSeenOrigin == false)
     }
 
     // MARK: - Spotlight, tags and Handoff
@@ -589,12 +656,12 @@ struct AppStateLibraryTests {
         var renamed = original
         renamed.name = "Renamed"
 
-        try FileManager.default.removeItem(at: fixture.connectionsFile)
-        try FileManager.default.createDirectory(at: fixture.connectionsFile, withIntermediateDirectories: false)
-        #expect(!state.applySyncedConnections([renamed]))
-        #expect(!state.applySyncedConnections([renamed]))
+        // A folder that takes no new file fails the write and keeps the file, so the next write still answers for it.
+        try whileLocked(fixture.coreConnectionsFile.deletingLastPathComponent()) {
+            #expect(!state.applySyncedConnections([renamed]))
+            #expect(!state.applySyncedConnections([renamed]))
+        }
 
-        try FileManager.default.removeItem(at: fixture.connectionsFile)
         #expect(state.applySyncedConnections([renamed]))
         let reloaded = try JSONDecoder().decode([DatabaseConnection].self, from: Data(contentsOf: fixture.connectionsFile))
         #expect(reloaded.map(\.name) == ["Renamed"])

@@ -6,6 +6,10 @@ namespace TablePro.App.Services;
 internal sealed partial class Workbench
 {
     private McpServer? _mcp;
+    private IMcpAppHost? _mcpHost;
+
+    // The one host the MCP server and the in-app agent both answer connection opens through. Set at launch.
+    public IMcpAppHost? McpHost => _mcpHost;
 
     // Raised on the UI thread after the server's status or the clients it saw changed.
     public event EventHandler? McpChanged;
@@ -18,6 +22,7 @@ internal sealed partial class Workbench
     public void StartMcp(IMcpAppHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
+        _mcpHost = host;
         if (_mcp is not null)
         {
             return;
@@ -33,8 +38,22 @@ internal sealed partial class Workbench
             return;
         }
 
+        TellMcpTheProject();
         ApplyMcpSettings();
         _ = WatchMcpAsync(_mcp);
+    }
+
+    // The server lists and reaches the active project's connections from its next call on.
+    private void TellMcpTheProject()
+    {
+        try
+        {
+            _mcp?.SetActiveProject(ActiveProject);
+        }
+        catch (TableProException exception)
+        {
+            CrashLog.Write(exception);
+        }
     }
 
     // Also starts it again after a failure, as Try again asks.

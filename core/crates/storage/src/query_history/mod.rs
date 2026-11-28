@@ -3,29 +3,46 @@ mod entry;
 mod export;
 #[cfg(test)]
 mod favourites_migration_tests;
+#[cfg(test)]
+mod fixtures;
 mod history_connection;
 mod history_cursor;
 mod history_page;
 mod history_query;
+mod host_entries;
+#[cfg(test)]
+mod identity_tests;
+#[cfg(test)]
+mod microseconds_migration_tests;
 mod new_entry;
 mod outcome;
+#[cfg(test)]
+mod pane_tests;
 mod prune_report;
+#[cfg(test)]
+mod record_ids_migration_tests;
 pub mod retention;
+mod run_details;
 mod schema;
 mod search_fold;
+pub(crate) mod split;
+#[cfg(test)]
+mod split_tests;
 mod status_filter;
+mod synced;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{AssertSqlSafe, ConnectOptions, Connection, Row, SqlitePool};
-use tokio::sync::watch;
+use sqlx::{AssertSqlSafe, ConnectOptions, Connection, Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::error::StorageError;
+use crate::journal::{ChangeJournal, JournalEntry, JournalSlot, RecordKind, RecordRef};
 use crate::paths::StoragePaths;
+use crate::store_identity::StoreIdentity;
 use crate::unix_time::{from_unix, to_unix};
 
 pub use entry::Entry;
@@ -36,7 +53,9 @@ pub use history_query::HistoryQuery;
 pub use new_entry::NewEntry;
 pub use outcome::Outcome;
 pub use prune_report::PruneReport;
+pub use run_details::{RunDetails, RunSource, StatementType};
 pub use status_filter::StatusFilter;
+pub use synced::HistoryTombstone;
 
 use export::{history_csv, history_sql};
 use history_query::TermMatch;
@@ -53,8 +72,70 @@ const MAX_UNPINNED_ENTRIES: i64 = 100_000;
 /// limit on parameters.
 const IDS_PER_STATEMENT: usize = 500;
 
-const ENTRY_COLUMNS: &str = "h.id, h.query, h.driver_id, h.connection_id, h.connection_name, h.executed_at, \
-     h.duration_ms, h.rows_affected, h.success, h.cancelled, h.pinned, h.error";
+const ENTRY_COLUMNS: &str = "h.id, h.record_id, h.query, h.driver_id, h.connection_id, h.connection_name, \
+     h.executed_at, h.duration_us, h.rows_affected, h.success, h.cancelled, h.pinned, h.error, h.database, h.schema, \
+     h.source, h.statement_type, h.first_row_us, h.server_us, h.fingerprint";
+
+// The columns a new entry writes, in the order `bind_entry!` binds them.
+const INSERT_COLUMNS: &str = "record_id, query, query_folded, driver_id, connection_id, connection_name, executed_at, \
+     duration_us, rows_affected, success, cancelled, error, database, schema, source, statement_type, first_row_us, \
+     server_us, fingerprint";
+const INSERT_VALUES: &str = "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?";
+
+// Macros, since sqlx's query and scalar query share no trait for `bind`.
+macro_rules! bind_details {
+    ($statement:expr, $details:expr) => {{
+        let details: &$crate::query_history::RunDetails = $details;
+        $statement
+            .bind(details.database.clone())
+            .bind(details.schema.clone())
+            .bind(details.source.map($crate::query_history::RunSource::as_str))
+            .bind(details.statement_type.map($crate::query_history::StatementType::as_str))
+            .bind(details.first_row_us)
+            .bind(details.server_us)
+            .bind(details.fingerprint)
+    }};
+}
+
+macro_rules! bind_entry {
+    ($statement:expr, $entry:expr) => {{
+        let entry: &$crate::query_history::NewEntry = $entry;
+        let (success, cancelled, error) = entry.outcome.columns();
+        let statement = $statement
+            .bind(entry.record_id.to_string())
+            .bind(entry.query.clone())
+            .bind($crate::query_history::search_fold::fold(&entry.query))
+            .bind(entry.driver_id.clone())
+            .bind(entry.connection_id.to_string())
+            .bind(entry.connection_name.clone())
+            .bind($crate::unix_time::to_unix(entry.executed_at))
+            .bind(entry.duration_us)
+            .bind(entry.rows_affected)
+            .bind(success)
+            .bind(cancelled)
+            .bind(error.map(str::to_owned));
+        $crate::query_history::bind_details!(statement, &entry.details)
+    }};
+}
+pub(crate) use {bind_details, bind_entry};
+
+// One bound value however many ids, so a large project stays under SQLite's limit on bound parameters.
+const CONNECTION_IN_SET: &str = "h.connection_id IN (SELECT value FROM json_each(?))";
+
+pub(crate) fn id_set(ids: &[Uuid]) -> String {
+    let mut set = String::with_capacity(ids.len() * 39 + 2);
+    set.push('[');
+    for (index, id) in ids.iter().enumerate() {
+        if index > 0 {
+            set.push(',');
+        }
+        set.push('"');
+        set.push_str(&id.to_string());
+        set.push('"');
+    }
+    set.push(']');
+    set
+}
 
 /// A value for a placeholder of a statement built from parts.
 pub(crate) enum Bind {
@@ -68,36 +149,39 @@ pub(crate) enum Bind {
 pub struct QueryHistory {
     pool: SqlitePool,
     path: PathBuf,
-    // Shared by every handle `saved_queries` gives out, so a write through one reaches the others' followers.
-    saved_changes: Arc<watch::Sender<u64>>,
+    files: LiveFiles,
+    journal: JournalSlot,
 }
 
 impl QueryHistory {
-    /// SQLite creates the database, its WAL and its SHM with the umask
-    /// mode. Pre-creating the database at 0600 makes the siblings copy
-    /// that instead, so query text is never world-readable.
+    // Moves the saved queries out of an older file before its migrations drop their tables (`split`).
     pub async fn open(paths: &StoragePaths) -> Result<Self, StorageError> {
         let path = paths.history_database();
-        crate::fs::create_private_file_if_missing(&path)?;
-        let options = SqliteConnectOptions::new()
-            .filename(&path)
-            .create_if_missing(true)
-            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
-            // Query text is the user's own SQL, which may carry values
-            // they would not want in a log.
-            .disable_statement_logging();
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await?;
-        if let Some(version) = crate::upgrade_copies::pending_upgrade(&pool, &schema::MIGRATOR).await? {
-            crate::upgrade_copies::keep_database(&pool, &path, version).await?;
-        }
+        let pool = {
+            let _moving = split::MOVING.lock().await;
+            split::relocate(paths).await?;
+            let pool = connect(&path).await?;
+            // The copy keeps the saved queries too, so an older build put back reads them where it left them.
+            if let Some(version) = crate::upgrade_copies::pending_upgrade(&pool, &schema::MIGRATOR).await? {
+                crate::upgrade_copies::keep_database(&pool, &path, version).await?;
+            }
+            split::move_out(&pool, paths).await?;
+            split::compact_if_owed(&pool, &path).await;
+            pool
+        };
         schema::migrate(&pool).await?;
+        // A database made before the stamp, or whose row a hand edit removed, starts a generation.
+        sqlx::query(
+            "INSERT INTO store_identity (id, generation, sequence) VALUES (1, ?, 0) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .execute(&pool)
+        .await?;
         Ok(Self {
             pool,
             path,
-            saved_changes: Arc::new(watch::channel(0).0),
+            files: LiveFiles::of(paths),
+            journal: JournalSlot::default(),
         })
     }
 
@@ -105,18 +189,46 @@ impl QueryHistory {
         &self.path
     }
 
-    pub fn saved_queries(&self) -> crate::saved_queries::SavedQueries {
-        crate::saved_queries::SavedQueries::new(self.pool.clone(), self.path.clone(), self.saved_changes.clone())
+    #[cfg(test)]
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.pool
     }
 
-    /// The folders saved queries are filed in, in the same database.
-    pub fn saved_query_folders(&self) -> crate::saved_queries::SavedQueryFolders {
-        crate::saved_queries::SavedQueryFolders::new(self.pool.clone(), self.path.clone(), self.saved_changes.clone())
+    /// The journal every later write through this database's handles tells, or none.
+    pub fn set_journal(&self, journal: Option<Arc<dyn ChangeJournal>>) {
+        self.journal.set(journal);
     }
 
-    /// The favourite tables and databases, in the same database.
-    pub fn favourites(&self) -> crate::favourites::Favourites {
-        crate::favourites::Favourites::new(self.pool.clone(), self.path.clone(), self.saved_changes.clone())
+    pub async fn identity(&self) -> Result<StoreIdentity, StorageError> {
+        let row = sqlx::query("SELECT generation, sequence FROM store_identity WHERE id = 1")
+            .fetch_one(&self.pool)
+            .await?;
+        let generation: String = row.try_get("generation")?;
+        let sequence: i64 = row.try_get("sequence")?;
+        Ok(StoreIdentity {
+            generation: Uuid::parse_str(&generation)
+                .map_err(|_| StorageError::Schema("the history's generation is not a UUID".to_owned()))?,
+            sequence: u64::try_from(sequence).unwrap_or(0),
+        })
+    }
+
+    /// For a host that restored the database from a backup of its own: a new generation tells sync
+    /// the database is not the one it last saw.
+    pub async fn start_new_generation(&self) -> Result<StoreIdentity, StorageError> {
+        sqlx::query("UPDATE store_identity SET generation = ?, sequence = sequence + 1 WHERE id = 1")
+            .bind(Uuid::new_v4().to_string())
+            .execute(&self.pool)
+            .await?;
+        self.identity().await
+    }
+
+    fn history_changed(&self, written: impl IntoIterator<Item = Uuid>, deleted: impl IntoIterator<Item = Uuid>) {
+        let entry = JournalEntry::new(RecordKind::HistoryEntry)
+            .wrote(written.into_iter().map(RecordRef::Id))
+            .deleted(deleted.into_iter().map(RecordRef::Id));
+        if !entry.is_empty() {
+            self.journal.notify(&[entry]);
+        }
     }
 
     pub async fn record(&self, entry: NewEntry) -> Result<i64, StorageError> {
@@ -126,37 +238,24 @@ impl QueryHistory {
                 limit: MAX_QUERY_BYTES,
             });
         }
-        let executed_at = to_unix(entry.executed_at);
-        let (success, cancelled, error_text) = match &entry.outcome {
-            Outcome::Success => (1_i64, 0_i64, None),
-            Outcome::Error(msg) => (0, 0, Some(msg.clone())),
-            Outcome::Cancelled => (0, 1, None),
-        };
-        let id = sqlx::query(
-            r#"
-            INSERT INTO history (
-                query, query_folded, driver_id, connection_id, connection_name,
-                executed_at, duration_ms, rows_affected,
-                success, cancelled, error
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            "#,
-        )
-        .bind(&entry.query)
-        .bind(fold(&entry.query))
-        .bind(&entry.driver_id)
-        .bind(entry.connection_id.to_string())
-        .bind(&entry.connection_name)
-        .bind(executed_at)
-        .bind(entry.duration_ms)
-        .bind(entry.rows_affected)
-        .bind(success)
-        .bind(cancelled)
-        .bind(error_text)
-        .execute(&self.pool)
-        .await?
-        .last_insert_rowid();
-        Ok(id)
+        // An entry is written once: one a pull or an import brings again keeps the row it has.
+        let sql = format!(
+            "INSERT INTO history ({INSERT_COLUMNS}) VALUES ({INSERT_VALUES}) \
+             ON CONFLICT (record_id) DO NOTHING RETURNING id"
+        );
+        let inserted: Option<i64> = bind_entry!(sqlx::query_scalar(AssertSqlSafe(sql)), &entry)
+            .fetch_optional(&self.pool)
+            .await?;
+        match inserted {
+            Some(id) => {
+                self.history_changed([entry.record_id], []);
+                Ok(id)
+            }
+            None => Ok(sqlx::query_scalar("SELECT id FROM history WHERE record_id = ?")
+                .bind(entry.record_id.to_string())
+                .fetch_one(&self.pool)
+                .await?),
+        }
     }
 
     /// One page of the entries `query` matches, pinned first, then
@@ -168,33 +267,9 @@ impl QueryHistory {
         request: HistoryPageRequest,
     ) -> Result<HistoryPage, StorageError> {
         let limit = request.limit.clamp(1, MAX_PAGE_SIZE);
-        let mut clauses: Vec<&'static str> = Vec::new();
-        let mut binds: Vec<Bind> = Vec::new();
-        for term in query.term_matches() {
-            match term {
-                TermMatch::Trigram(phrase) => {
-                    clauses.push("h.id IN (SELECT rowid FROM history_search WHERE history_search MATCH ?)");
-                    binds.push(Bind::Text(phrase));
-                }
-                TermMatch::Substring(text) => {
-                    clauses.push("instr(h.query_folded, ?) > 0");
-                    binds.push(Bind::Text(text));
-                }
-            }
-        }
-        if let Some(connection) = query.connection {
-            clauses.push("h.connection_id = ?");
-            binds.push(Bind::Text(connection.to_string()));
-        }
-        if let Some(predicate) = query.status.predicate() {
-            clauses.push(predicate);
-        }
-        if let Some(after) = query.executed_after {
-            clauses.push("h.executed_at >= ?");
-            binds.push(Bind::Integer(to_unix(after)));
-        }
+        let (mut clauses, mut binds) = filter_clauses(query);
         if let Some(cursor) = request.after {
-            clauses.push("(h.pinned, h.executed_at, h.id) < (?, ?, ?)");
+            clauses.push("(h.pinned, h.executed_at, h.id) < (?, ?, ?)".to_owned());
             binds.push(Bind::Integer(i64::from(cursor.pinned)));
             binds.push(Bind::Integer(cursor.executed_at));
             binds.push(Bind::Integer(cursor.id));
@@ -209,14 +284,9 @@ impl QueryHistory {
         sql.push_str(" ORDER BY h.pinned DESC, h.executed_at DESC, h.id DESC LIMIT ?");
         binds.push(Bind::Integer(limit as i64 + 1));
 
-        let mut statement = sqlx::query(AssertSqlSafe(sql));
-        for bind in binds {
-            statement = match bind {
-                Bind::Text(text) => statement.bind(text),
-                Bind::Integer(value) => statement.bind(value),
-            };
-        }
-        let rows = statement.fetch_all(&self.pool).await?;
+        let rows = bound(sqlx::query(AssertSqlSafe(sql)), binds)
+            .fetch_all(&self.pool)
+            .await?;
         let mut entries = rows
             .into_iter()
             .map(Self::row_to_entry)
@@ -239,32 +309,114 @@ impl QueryHistory {
         let pinned_i: i64 = row.try_get("pinned")?;
         Ok(Entry {
             id: row.try_get("id")?,
+            record_id: crate::stored_id::uuid_column(&row, "record_id")?,
             query: row.try_get("query")?,
             driver_id: row.try_get("driver_id")?,
             connection_id,
             connection_name: row.try_get("connection_name")?,
             executed_at: from_unix(executed_at),
-            duration_ms: row.try_get::<Option<i64>, _>("duration_ms")?,
+            duration_us: row.try_get::<Option<i64>, _>("duration_us")?,
             rows_affected: row.try_get::<Option<i64>, _>("rows_affected")?,
             success: success_i != 0,
             cancelled: cancelled_i != 0,
             pinned: pinned_i != 0,
             error: row.try_get::<Option<String>, _>("error")?,
+            details: RunDetails {
+                database: row.try_get("database")?,
+                schema: row.try_get("schema")?,
+                source: row
+                    .try_get::<Option<String>, _>("source")?
+                    .as_deref()
+                    .and_then(RunSource::parse),
+                statement_type: row
+                    .try_get::<Option<String>, _>("statement_type")?
+                    .as_deref()
+                    .and_then(StatementType::parse),
+                first_row_us: row.try_get("first_row_us")?,
+                server_us: row.try_get("server_us")?,
+                fingerprint: row.try_get("fingerprint")?,
+            },
         })
     }
 
     pub async fn set_pinned(&self, id: i64, pinned: bool) -> Result<(), StorageError> {
-        sqlx::query("UPDATE history SET pinned = ? WHERE id = ?")
-            .bind(if pinned { 1_i64 } else { 0 })
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let changed: Option<String> =
+            sqlx::query_scalar("UPDATE history SET pinned = ? WHERE id = ? RETURNING record_id")
+                .bind(if pinned { 1_i64 } else { 0 })
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        self.history_changed(record_ids(changed), []);
         Ok(())
     }
 
     /// Delete the entries and hand back what they held, so the delete
     /// can be undone with `restore`.
     pub async fn delete_returning(&self, ids: &[i64]) -> Result<Vec<Entry>, StorageError> {
+        let mut connection = self.pool.acquire().await?;
+        let mut transaction = connection.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
+        let deleted = self.delete_held(&mut transaction, ids).await?;
+        transaction.commit().await?;
+        self.history_changed([], deleted.iter().map(|entry| entry.record_id));
+        Ok(deleted)
+    }
+
+    // The person's deletion of entries a host names by record id: as with `delete_returning`, each leaves a tombstone
+    // until sync has pushed it. Returns how many were there.
+    pub async fn delete_records(&self, record_ids: &[Uuid]) -> Result<u64, StorageError> {
+        let mut connection = self.pool.acquire().await?;
+        let mut transaction = connection.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
+        let mut ids = Vec::with_capacity(record_ids.len());
+        for chunk in record_ids.chunks(IDS_PER_STATEMENT) {
+            let sql = format!(
+                "SELECT id FROM history WHERE record_id IN ({})",
+                vec!["?"; chunk.len()].join(",")
+            );
+            let mut statement = sqlx::query_scalar::<_, i64>(AssertSqlSafe(sql));
+            for id in chunk {
+                statement = statement.bind(id.to_string());
+            }
+            ids.extend(statement.fetch_all(&mut *transaction).await?);
+        }
+        let deleted = self.delete_held(&mut transaction, &ids).await?;
+        transaction.commit().await?;
+        self.history_changed([], deleted.iter().map(|entry| entry.record_id));
+        Ok(deleted.len() as u64)
+    }
+
+    // The person's deletion of every entry `query` matches, as the History pane clears what it shows. Returns the record
+    // ids that went, in rowid order, so a host can drop the same runs from a store of its own.
+    pub async fn delete_matching(&self, query: &HistoryQuery) -> Result<Vec<Uuid>, StorageError> {
+        let (clauses, binds) = filter_clauses(query);
+        let mut sql = "SELECT h.id FROM history h".to_owned();
+        if !clauses.is_empty() {
+            sql.push_str(" WHERE ");
+            sql.push_str(&clauses.join(" AND "));
+        }
+        let mut connection = self.pool.acquire().await?;
+        let mut transaction = connection.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
+        let ids = bound(sqlx::query(AssertSqlSafe(sql)), binds)
+            .fetch_all(&mut *transaction)
+            .await?
+            .iter()
+            .map(|row| row.try_get::<i64, _>("id"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let deleted = self.delete_held(&mut transaction, &ids).await?;
+        // As after a prune: the delete triggers leave the queries' words in the index until it is optimized.
+        if !deleted.is_empty() {
+            sqlx::query("INSERT INTO history_search(history_search) VALUES('optimize')")
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        let gone: Vec<Uuid> = deleted.iter().map(|entry| entry.record_id).collect();
+        self.history_changed([], gone.iter().copied());
+        Ok(gone)
+    }
+
+    // Under the write lock the caller holds until it commits: from the copies first, then a tombstone for each, then
+    // the rows, which come back in rowid order.
+    async fn delete_held(&self, database: &mut SqliteConnection, ids: &[i64]) -> Result<Vec<Entry>, StorageError> {
         let from_copies: Vec<CopyDelete> = ids
             .chunks(IDS_PER_STATEMENT)
             .map(|chunk| CopyDelete {
@@ -276,27 +428,54 @@ impl QueryHistory {
                 binds: chunk.iter().map(|id| Bind::Integer(*id)).collect(),
             })
             .collect();
-        let mut connection = self.pool.acquire().await?;
-        let mut transaction = connection.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        trim_upgrade_copies(&self.path, &from_copies).await?;
+        trim_history_copies(&self.files, &from_copies).await?;
         let mut deleted = Vec::with_capacity(ids.len());
         for chunk in ids.chunks(IDS_PER_STATEMENT) {
             let placeholders = vec!["?"; chunk.len()].join(",");
+            let binds: Vec<Bind> = chunk.iter().map(|id| Bind::Integer(*id)).collect();
+            synced::tombstone(&mut *database, &format!("WHERE id IN ({placeholders})"), &binds).await?;
             let sql = format!(
-                "DELETE FROM history WHERE id IN ({placeholders}) RETURNING id, query, driver_id, connection_id, \
-                 connection_name, executed_at, duration_ms, rows_affected, success, cancelled, pinned, error"
+                "DELETE FROM history WHERE id IN ({placeholders}) RETURNING {}",
+                ENTRY_COLUMNS.replace("h.", "")
             );
             let mut statement = sqlx::query(AssertSqlSafe(sql));
             for id in chunk {
                 statement = statement.bind(id);
             }
-            for row in statement.fetch_all(&mut *transaction).await? {
+            for row in statement.fetch_all(&mut *database).await? {
                 deleted.push(Self::row_to_entry(row)?);
             }
         }
-        transaction.commit().await?;
         deleted.sort_by_key(|entry| entry.id);
         Ok(deleted)
+    }
+
+    // Entries with no fingerprint, oldest row first: the ones a pull or an older build brought, whose statements the
+    // app reads the shape of with its own grammar.
+    pub async fn without_fingerprint(&self, limit: usize) -> Result<Vec<Entry>, StorageError> {
+        let sql = format!("SELECT {ENTRY_COLUMNS} FROM history h WHERE h.fingerprint IS NULL ORDER BY h.id LIMIT ?");
+        sqlx::query(AssertSqlSafe(sql))
+            .bind(i64::try_from(limit.min(MAX_PAGE_SIZE)).unwrap_or(0))
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(Self::row_to_entry)
+            .collect()
+    }
+
+    // Each entry's fingerprint by rowid, in one commit. A fingerprint never leaves the device, so the journal hears
+    // nothing.
+    pub async fn set_fingerprints(&self, fingerprints: &[(i64, i64)]) -> Result<(), StorageError> {
+        let mut transaction = self.pool.begin().await?;
+        for (id, fingerprint) in fingerprints {
+            sqlx::query("UPDATE history SET fingerprint = ? WHERE id = ?")
+                .bind(fingerprint)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
     }
 
     /// Put deleted entries back under their own ids, pinned or not as
@@ -304,38 +483,38 @@ impl QueryHistory {
     pub async fn restore(&self, entries: &[Entry]) -> Result<(), StorageError> {
         let mut transaction = self.pool.begin().await?;
         for entry in entries {
-            sqlx::query(
-                "INSERT INTO history (
-                     id, query, query_folded, driver_id, connection_id, connection_name,
-                     executed_at, duration_ms, rows_affected, success, cancelled, pinned, error
-                 )
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(entry.id)
-            .bind(&entry.query)
-            .bind(fold(&entry.query))
-            .bind(&entry.driver_id)
-            .bind(entry.connection_id.to_string())
-            .bind(&entry.connection_name)
-            .bind(to_unix(entry.executed_at))
-            .bind(entry.duration_ms)
-            .bind(entry.rows_affected)
-            .bind(i64::from(entry.success))
-            .bind(i64::from(entry.cancelled))
-            .bind(i64::from(entry.pinned))
-            .bind(&entry.error)
-            .execute(&mut *transaction)
-            .await?;
+            let sql = format!("INSERT INTO history (id, pinned, {INSERT_COLUMNS}) VALUES (?, ?, {INSERT_VALUES})");
+            let statement = sqlx::query(AssertSqlSafe(sql))
+                .bind(entry.id)
+                .bind(i64::from(entry.pinned))
+                .bind(entry.record_id.to_string())
+                .bind(&entry.query)
+                .bind(fold(&entry.query))
+                .bind(&entry.driver_id)
+                .bind(entry.connection_id.to_string())
+                .bind(&entry.connection_name)
+                .bind(to_unix(entry.executed_at))
+                .bind(entry.duration_us)
+                .bind(entry.rows_affected)
+                .bind(i64::from(entry.success))
+                .bind(i64::from(entry.cancelled))
+                .bind(&entry.error);
+            bind_details!(statement, &entry.details)
+                .execute(&mut *transaction)
+                .await?;
         }
+        let restored: Vec<Uuid> = entries.iter().map(|entry| entry.record_id).collect();
+        synced::untombstone(&mut transaction, &restored).await?;
         transaction.commit().await?;
+        self.history_changed(restored, []);
         Ok(())
     }
 
     pub async fn clear_all(&self) -> Result<usize, StorageError> {
         let mut database = self.pool.acquire().await?;
         let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        trim_upgrade_copies(
-            &self.path,
+        trim_history_copies(
+            &self.files,
             &[CopyDelete {
                 table: "history",
                 sql: "DELETE FROM main.history".to_owned(),
@@ -343,10 +522,11 @@ impl QueryHistory {
             }],
         )
         .await?;
-        let affected = sqlx::query("DELETE FROM history")
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected();
+        synced::tombstone(&mut transaction, "", &[]).await?;
+        let removed: Vec<String> = sqlx::query_scalar("DELETE FROM history RETURNING record_id")
+            .fetch_all(&mut *transaction)
+            .await?;
+        let affected = removed.len() as u64;
         // The delete triggers leave the queries' words in the index until it is optimized.
         if affected > 0 {
             sqlx::query("INSERT INTO history_search(history_search) VALUES('optimize')")
@@ -354,6 +534,7 @@ impl QueryHistory {
                 .await?;
         }
         transaction.commit().await?;
+        self.history_changed([], record_ids(removed));
         Ok(affected as usize)
     }
 
@@ -373,24 +554,28 @@ impl QueryHistory {
 
     pub(crate) async fn prune_with_cap(&self, retention_days: u32, cap: i64) -> Result<PruneReport, StorageError> {
         let mut report = PruneReport::default();
+        let mut removed: Vec<String> = Vec::new();
 
         if let Some(cutoff) = retention::cutoff(retention_days, SystemTime::now()) {
-            report.expired = sqlx::query("DELETE FROM history WHERE pinned = 0 AND executed_at < ?")
-                .bind(to_unix(cutoff))
-                .execute(&self.pool)
-                .await?
-                .rows_affected();
+            let expired: Vec<String> =
+                sqlx::query_scalar("DELETE FROM history WHERE pinned = 0 AND executed_at < ? RETURNING record_id")
+                    .bind(to_unix(cutoff))
+                    .fetch_all(&self.pool)
+                    .await?;
+            report.expired = expired.len() as u64;
+            removed.extend(expired);
         }
 
-        report.over_cap = sqlx::query(
+        let over_cap: Vec<String> = sqlx::query_scalar(
             "DELETE FROM history WHERE pinned = 0 AND id NOT IN (
                  SELECT id FROM history WHERE pinned = 0 ORDER BY executed_at DESC, id DESC LIMIT ?
-             )",
+             ) RETURNING record_id",
         )
         .bind(cap)
-        .execute(&self.pool)
-        .await?
-        .rows_affected();
+        .fetch_all(&self.pool)
+        .await?;
+        report.over_cap = over_cap.len() as u64;
+        removed.extend(over_cap);
 
         // The delete triggers queue tombstones in the FTS index; without
         // this the index keeps growing even as the table shrinks.
@@ -402,8 +587,9 @@ impl QueryHistory {
         // Rows expired here, or unpinned since a copy was made, leave the copies too.
         let mut database = self.pool.acquire().await?;
         let transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        trim_upgrade_copies(&self.path, &[]).await?;
+        trim_history_copies(&self.files, &[]).await?;
         transaction.commit().await?;
+        self.history_changed([], record_ids(removed));
         Ok(report)
     }
 
@@ -421,8 +607,8 @@ impl QueryHistory {
     pub async fn delete_for_connection(&self, connection: Uuid) -> Result<u64, StorageError> {
         let mut database = self.pool.acquire().await?;
         let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
-        trim_upgrade_copies(
-            &self.path,
+        trim_history_copies(
+            &self.files,
             &[CopyDelete {
                 table: "history",
                 sql: "DELETE FROM main.history WHERE connection_id = ?".to_owned(),
@@ -430,11 +616,17 @@ impl QueryHistory {
             }],
         )
         .await?;
-        let removed = sqlx::query("DELETE FROM history WHERE connection_id = ?")
+        synced::tombstone(
+            &mut transaction,
+            "WHERE connection_id = ?",
+            &[Bind::Text(connection.to_string())],
+        )
+        .await?;
+        let gone: Vec<String> = sqlx::query_scalar("DELETE FROM history WHERE connection_id = ? RETURNING record_id")
             .bind(connection.to_string())
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected();
+            .fetch_all(&mut *transaction)
+            .await?;
+        let removed = gone.len() as u64;
         // As after a prune: the delete triggers leave tombstones in the
         // index until it is optimized.
         if removed > 0 {
@@ -443,25 +635,37 @@ impl QueryHistory {
                 .await?;
         }
         transaction.commit().await?;
+        self.history_changed([], record_ids(gone));
         Ok(removed)
     }
 
     /// Every connection the history holds entries for, under the name
     /// of its latest run, so a renamed connection is listed once.
     pub async fn connections_with_history(&self) -> Result<Vec<HistoryConnection>, StorageError> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
+        self.connections_with_history_in(None).await
+    }
+
+    pub async fn connections_with_history_in(
+        &self,
+        connections: Option<&[Uuid]>,
+    ) -> Result<Vec<HistoryConnection>, StorageError> {
+        let scope = connections.map_or(String::new(), |_| format!("WHERE {CONNECTION_IN_SET}"));
+        let sql = format!(
             "SELECT connection_id, connection_name FROM (
-                 SELECT connection_id, connection_name,
+                 SELECT h.connection_id, h.connection_name,
                         ROW_NUMBER() OVER (
-                            PARTITION BY connection_id ORDER BY executed_at DESC, id DESC
+                            PARTITION BY h.connection_id ORDER BY h.executed_at DESC, h.id DESC
                         ) AS recency
-                 FROM history
+                 FROM history h {scope}
              )
              WHERE recency = 1
-             ORDER BY connection_name COLLATE NOCASE, connection_id",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+             ORDER BY connection_name COLLATE NOCASE, connection_id"
+        );
+        let mut statement = sqlx::query_as(AssertSqlSafe(sql));
+        if let Some(connections) = connections {
+            statement = statement.bind(id_set(connections));
+        }
+        let rows: Vec<(String, String)> = statement.fetch_all(&self.pool).await?;
         Ok(rows
             .into_iter()
             .filter_map(|(id, name)| Uuid::parse_str(&id).ok().map(|id| HistoryConnection { id, name }))
@@ -497,6 +701,86 @@ impl QueryHistory {
     }
 }
 
+// One pooled connection in WAL mode. SQLite makes the database, its WAL and its SHM with the umask mode, so the
+// database is made 0600 first and the others copy it: query text is never world-readable. The text is the person's own
+// SQL, which may carry values they would not want in a log.
+pub(crate) async fn connect(path: &Path) -> Result<SqlitePool, StorageError> {
+    crate::fs::create_private_file_if_missing(path)?;
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .disable_statement_logging();
+    Ok(SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?)
+}
+
+// The `WHERE` clauses of the entries `query` matches, over `history h`, and their values in order.
+fn filter_clauses(query: &HistoryQuery) -> (Vec<String>, Vec<Bind>) {
+    let mut clauses: Vec<String> = Vec::new();
+    let mut binds: Vec<Bind> = Vec::new();
+    for term in query.term_matches() {
+        match term {
+            TermMatch::Trigram(phrase) => {
+                clauses.push("h.id IN (SELECT rowid FROM history_search WHERE history_search MATCH ?)".to_owned());
+                binds.push(Bind::Text(phrase));
+            }
+            TermMatch::Substring(text) => {
+                clauses.push("instr(h.query_folded, ?) > 0".to_owned());
+                binds.push(Bind::Text(text));
+            }
+        }
+    }
+    if let Some(connection) = query.connection {
+        clauses.push("h.connection_id = ?".to_owned());
+        binds.push(Bind::Text(connection.to_string()));
+    }
+    if let Some(connections) = &query.connections {
+        clauses.push(CONNECTION_IN_SET.to_owned());
+        binds.push(Bind::Text(id_set(connections)));
+    }
+    if let Some(sources) = &query.sources {
+        clauses.push(one_of("h.source", sources.len()));
+        binds.extend(sources.iter().map(|source| Bind::Text(source.as_str().to_owned())));
+    }
+    if let Some(predicate) = query.status.predicate() {
+        clauses.push(predicate.to_owned());
+    }
+    if let Some(after) = query.executed_after {
+        clauses.push("h.executed_at >= ?".to_owned());
+        binds.push(Bind::Integer(to_unix(after)));
+    }
+    if let Some(before) = query.executed_before {
+        clauses.push("h.executed_at <= ?".to_owned());
+        binds.push(Bind::Integer(to_unix(before)));
+    }
+    (clauses, binds)
+}
+
+// No placeholder for an empty list, which then matches no row. A list of run sources is far under SQLite's limit on
+// parameters.
+fn one_of(column: &str, count: usize) -> String {
+    match count {
+        0 => "0".to_owned(),
+        _ => format!("{column} IN ({})", vec!["?"; count].join(",")),
+    }
+}
+
+fn bound<'q>(
+    mut statement: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
+    binds: Vec<Bind>,
+) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
+    for bind in binds {
+        statement = match bind {
+            Bind::Text(text) => statement.bind(text),
+            Bind::Integer(value) => statement.bind(value),
+        };
+    }
+    statement
+}
+
 // A copy an upgrade kept never holds a history entry or saved query the database no longer has, so
 // what the user deleted, or the retention window dropped, is gone from it too. One transaction with
 // secure_delete, so the words leave the full-text blocks and freed pages at once, even after a crash.
@@ -508,21 +792,93 @@ pub(crate) struct CopyDelete {
     pub(crate) binds: Vec<Bind>,
 }
 
-// Callers hold the live SQLite write lock until their deletion commits, so copy reconciliation cannot restore a pending deletion.
-pub(crate) async fn trim_upgrade_copies(path: &Path, first: &[CopyDelete]) -> Result<(), StorageError> {
-    crate::upgrade_copies::remove_leftovers_blocking(path)?;
-    let copies = crate::upgrade_copies::copies_blocking(path)?;
-    if copies.is_empty() {
-        return Ok(());
+// The two databases the core keeps for queries. A copy an upgrade kept of `history.db` before saved queries moved out
+// holds the tables of both, so each side trims its own tables out of every copy that holds them.
+#[derive(Debug, Clone)]
+pub(crate) struct LiveFiles {
+    pub(crate) history: PathBuf,
+    pub(crate) saved: PathBuf,
+}
+
+impl LiveFiles {
+    pub(crate) fn of(paths: &StoragePaths) -> Self {
+        Self {
+            history: paths.history_database(),
+            saved: paths.saved_query_database(),
+        }
     }
-    let live = path.to_str().ok_or_else(|| StorageError::Io {
-        path: path.to_owned(),
-        source: std::io::Error::new(std::io::ErrorKind::InvalidInput, "the path is not UTF-8"),
-    })?;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    History,
+    Saved,
+}
+
+impl Side {
+    fn tables(self) -> &'static [&'static str] {
+        match self {
+            Self::History => &["history"],
+            Self::Saved => &[
+                "saved_queries",
+                "saved_query_folders",
+                "favourite_tables",
+                "favourite_databases",
+                "table_folders",
+                "table_folder_items",
+            ],
+        }
+    }
+
+    // The tables a copy keeps by rowid, matched against the live database that holds them now.
+    fn kept_by_rowid(self) -> &'static [&'static str] {
+        match self {
+            Self::History => &["history"],
+            Self::Saved => &["saved_queries", "saved_query_folders"],
+        }
+    }
+
+    // Only this side's live database, so a store the platform keeps locked fails no trim of the other's.
+    fn live(self, files: &LiveFiles) -> &Path {
+        match self {
+            Self::History => &files.history,
+            Self::Saved => &files.saved,
+        }
+    }
+}
+
+// Callers hold the write lock of the database their deletion commits to until it commits, so reconciling a copy
+// cannot restore a pending deletion. Each side reconciles only its own tables, so it reads the other database for
+// nothing a deletion there may still hold.
+pub(crate) async fn trim_history_copies(files: &LiveFiles, first: &[CopyDelete]) -> Result<(), StorageError> {
+    trim_copies(files, Side::History, first).await
+}
+
+pub(crate) async fn trim_saved_copies(files: &LiveFiles, first: &[CopyDelete]) -> Result<(), StorageError> {
+    trim_copies(files, Side::Saved, first).await
+}
+
+async fn trim_copies(files: &LiveFiles, side: Side, first: &[CopyDelete]) -> Result<(), StorageError> {
+    // A copy of the saved queries' database never holds the history, and only a copy of `history.db` from before
+    // the move holds the saved queries; another one is never opened, since it may be locked away from this store.
+    // What a crash left of a copy is the cleanup of its own file's store, which may be making one now.
+    let own = match side {
+        Side::History => &files.history,
+        Side::Saved => &files.saved,
+    };
+    crate::upgrade_copies::remove_leftovers_blocking(own)?;
+    let mut copies = crate::upgrade_copies::copies_blocking(own)?;
+    if side == Side::Saved {
+        copies.extend(
+            crate::upgrade_copies::copies_blocking(&files.history)?
+                .into_iter()
+                .filter(|copy| i64::try_from(copy.version).is_ok_and(|version| version < split::MOVE_OUT)),
+        );
+    }
     for copy in copies {
         // A copy that cannot be trimmed, being damaged or unreadable, goes rather than keep what the
         // user deleted.
-        match trim_copy(&copy.path, live, first).await {
+        match trim_copy(&copy.path, files, side, first).await {
             Ok(()) => {}
             // Another trim holds it: the copy is fine, and this one tries again next time.
             Err(error) if is_busy(&error) => return Err(error),
@@ -530,6 +886,14 @@ pub(crate) async fn trim_upgrade_copies(path: &Path, first: &[CopyDelete]) -> Re
         }
     }
     Ok(())
+}
+
+// After the commit, so an id that does not read is left out of the journal rather than failing a write that landed.
+fn record_ids(texts: impl IntoIterator<Item = String>) -> Vec<Uuid> {
+    texts
+        .into_iter()
+        .filter_map(|text| Uuid::parse_str(&text).ok())
+        .collect()
 }
 
 // SQLITE_BUSY and SQLITE_LOCKED, with their extended codes.
@@ -544,7 +908,38 @@ fn is_busy(error: &StorageError) -> bool {
         .is_some_and(|code| matches!(code & 0xff, 5 | 6))
 }
 
-async fn trim_copy(copy: &Path, live: &str, first: &[CopyDelete]) -> Result<(), StorageError> {
+async fn holds_any(database: &mut SqliteConnection, tables: &[&str]) -> Result<bool, StorageError> {
+    for table in tables {
+        let present: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = ?")
+                .bind(*table)
+                .fetch_one(&mut *database)
+                .await?;
+        if present > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// The side's live database as `live`. One that is not there reads as a database with no tables, which ATTACH would
+// otherwise create.
+async fn attach_live(database: &mut SqliteConnection, path: &Path) -> Result<(), StorageError> {
+    let target = match path.is_file() {
+        true => path.to_str().ok_or_else(|| StorageError::Io {
+            path: path.to_owned(),
+            source: std::io::Error::new(std::io::ErrorKind::InvalidInput, "the path is not UTF-8"),
+        })?,
+        false => ":memory:",
+    };
+    sqlx::query("ATTACH DATABASE ? AS live")
+        .bind(target.to_owned())
+        .execute(&mut *database)
+        .await?;
+    Ok(())
+}
+
+async fn trim_copy(copy: &Path, files: &LiveFiles, side: Side, first: &[CopyDelete]) -> Result<(), StorageError> {
     let mut database = SqliteConnectOptions::new()
         .filename(copy)
         .foreign_keys(false)
@@ -553,12 +948,17 @@ async fn trim_copy(copy: &Path, live: &str, first: &[CopyDelete]) -> Result<(), 
         .disable_statement_logging()
         .connect()
         .await?;
-    sqlx::query("ATTACH DATABASE ? AS live")
-        .bind(live)
-        .execute(&mut database)
-        .await?;
+    if !holds_any(&mut database, side.tables()).await? {
+        database.close().await?;
+        return Ok(());
+    }
+    attach_live(&mut database, side.live(files)).await?;
     let mut transaction = database.begin().await?;
-    let has_folders = backup_folders::reconcile(&mut transaction).await?;
+    let sequence = copy_sequence(&mut transaction).await?;
+    let has_folders = match side {
+        Side::Saved => backup_folders::reconcile(&mut transaction).await?,
+        Side::History => false,
+    };
     for delete in first {
         let present: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = ?")
@@ -576,12 +976,12 @@ async fn trim_copy(copy: &Path, live: &str, first: &[CopyDelete]) -> Result<(), 
             statement.execute(&mut *transaction).await?;
         }
     }
-    for table in ["history", "saved_queries", "saved_query_folders"] {
+    for table in side.kept_by_rowid() {
         let present: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = ?1) \
              * (SELECT COUNT(*) FROM live.sqlite_master WHERE type = 'table' AND name = ?1)",
         )
-        .bind(table)
+        .bind(*table)
         .fetch_one(&mut *transaction)
         .await?;
         if present > 0 {
@@ -593,6 +993,7 @@ async fn trim_copy(copy: &Path, live: &str, first: &[CopyDelete]) -> Result<(), 
         }
     }
     if has_folders {
+        backup_folders::repair_folders(&mut transaction).await?;
         backup_folders::repair_queries(&mut transaction).await?;
     }
     if sqlx::query("PRAGMA main.foreign_key_check")
@@ -603,11 +1004,34 @@ async fn trim_copy(copy: &Path, live: &str, first: &[CopyDelete]) -> Result<(), 
         return Err(StorageError::Schema("invalid references in an upgrade copy".to_owned()));
     }
     optimize_full_text_indexes(&mut transaction).await?;
+    if let Some(sequence) = sequence {
+        sqlx::query("UPDATE main.store_identity SET sequence = ?")
+            .bind(sequence)
+            .execute(&mut *transaction)
+            .await?;
+    }
     transaction.commit().await?;
     sqlx::query("PRAGMA foreign_keys = ON").execute(&mut database).await?;
     sqlx::query("DETACH DATABASE live").execute(&mut database).await?;
     database.close().await?;
     Ok(())
+}
+
+// The triggers raise a copy's sequence as its rows are trimmed. Put back, a copy restored later still
+// reads as the older file it is.
+async fn copy_sequence(database: &mut sqlx::SqliteConnection) -> Result<Option<i64>, StorageError> {
+    let present: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = 'store_identity'")
+            .fetch_one(&mut *database)
+            .await?;
+    if present == 0 {
+        return Ok(None);
+    }
+    Ok(
+        sqlx::query_scalar("SELECT sequence FROM main.store_identity WHERE id = 1")
+            .fetch_optional(&mut *database)
+            .await?,
+    )
 }
 
 // A copy fresh from VACUUM INTO still holds, in its full-text blocks, the words of entries deleted
@@ -659,14 +1083,16 @@ mod tests {
 
     fn entry(query: &str, connection: Uuid) -> NewEntry {
         NewEntry {
+            record_id: Uuid::new_v4(),
             query: query.to_owned(),
             driver_id: "sqlite".to_owned(),
             connection_id: connection,
             connection_name: "test".to_owned(),
             executed_at: SystemTime::now(),
-            duration_ms: Some(3),
+            duration_us: Some(3),
             rows_affected: Some(1),
             outcome: Outcome::Success,
+            details: RunDetails::default(),
         }
     }
 
@@ -757,7 +1183,7 @@ mod tests {
             .fetch_one(&history.pool)
             .await
             .expect("count migrations");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 10);
     }
 
     /// A database an earlier build wrote, with its saved queries, is kept
@@ -793,9 +1219,13 @@ mod tests {
         .expect("a saved query");
         pool.close().await;
 
-        let history = QueryHistory::open(&paths).await.expect("open");
-
-        let saved = history.saved_queries().list(Some(connection)).await.expect("list");
+        let saved = crate::SavedQueryDatabase::open(&paths)
+            .await
+            .expect("open")
+            .saved_queries()
+            .list(Some(connection))
+            .await
+            .expect("list");
         assert_eq!(saved.len(), 1);
         assert_eq!(
             (saved[0].keyword.as_deref(), saved[0].folder_id, saved[0].order),
@@ -865,8 +1295,8 @@ mod tests {
             "history_search_ad",
             "history_search_ai",
             "history_search_au",
-            "saved_queries",
-            "saved_queries_name_idx",
+            "history_tombstones",
+            "store_identity",
         ] {
             assert!(
                 names.iter().any(|name| name == expected),
@@ -951,7 +1381,7 @@ mod tests {
     /// means a change went into a file that has already run somewhere.
     #[test]
     fn migrator_embeds_every_migration() {
-        assert_eq!(schema::MIGRATOR.iter().count(), 3);
+        assert_eq!(schema::MIGRATOR.iter().count(), 10);
     }
 
     #[tokio::test]
@@ -1222,6 +1652,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_set_of_connections_scopes_the_search_and_the_connection_list() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let history = QueryHistory::open(&paths(&root)).await.expect("open");
+        let (first, second, outside) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        for (sql, connection, name) in [
+            ("SELECT 1", first, "alpha"),
+            ("SELECT 2", second, "beta"),
+            ("SELECT 3", outside, "gamma"),
+        ] {
+            let mut run = entry(sql, connection);
+            run.connection_name = name.to_owned();
+            history.record(run).await.expect("record");
+        }
+        let queries = |entries: Vec<Entry>| {
+            let mut queries: Vec<String> = entries.into_iter().map(|entry| entry.query).collect();
+            queries.sort();
+            queries
+        };
+
+        let mut scoped = HistoryQuery::from_input("select");
+        scoped.connections = Some(vec![first, second, Uuid::new_v4()]);
+        assert_eq!(queries(find(&history, &scoped).await), ["SELECT 1", "SELECT 2"]);
+
+        // The one connection narrows the set, and one outside it finds nothing.
+        scoped.connection = Some(second);
+        assert_eq!(queries(find(&history, &scoped).await), ["SELECT 2"]);
+        scoped.connection = Some(outside);
+        assert!(find(&history, &scoped).await.is_empty());
+
+        let mut nothing = HistoryQuery::default();
+        nothing.connections = Some(Vec::new());
+        assert!(find(&history, &nothing).await.is_empty());
+        assert_eq!(find(&history, &HistoryQuery::default()).await.len(), 3);
+
+        let names = |connections: Vec<HistoryConnection>| -> Vec<String> {
+            connections.into_iter().map(|connection| connection.name).collect()
+        };
+        let listed = history
+            .connections_with_history_in(Some(&[second, first]))
+            .await
+            .expect("list");
+        assert_eq!(names(listed), ["alpha", "beta"]);
+        let none = history.connections_with_history_in(Some(&[])).await.expect("list");
+        assert!(none.is_empty());
+        let every = history.connections_with_history_in(None).await.expect("list");
+        assert_eq!(names(every), ["alpha", "beta", "gamma"]);
+    }
+
+    #[tokio::test]
+    async fn a_set_past_the_bound_parameter_limit_is_one_statement() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let history = QueryHistory::open(&paths(&root)).await.expect("open");
+        let member = Uuid::new_v4();
+        history.record(entry("SELECT 1", member)).await.expect("record");
+        history.record(entry("SELECT 2", Uuid::new_v4())).await.expect("record");
+        let mut many: Vec<Uuid> = (0..40_000).map(|_| Uuid::new_v4()).collect();
+        many.push(member);
+
+        let mut scoped = HistoryQuery::default();
+        scoped.connections = Some(many.clone());
+        let found = find(&history, &scoped).await;
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].connection_id, member);
+        let listed = history.connections_with_history_in(Some(&many)).await.expect("list");
+        assert_eq!(listed.len(), 1);
+    }
+
+    #[tokio::test]
     async fn connections_with_history_uses_latest_name() {
         let root = tempfile::tempdir().expect("tempdir");
         let history = QueryHistory::open(&paths(&root)).await.expect("open");
@@ -1379,24 +1878,68 @@ mod tests {
         assert!(!indexed(&copy, "xxx").await);
     }
 
+    // A `history.db` from before the saved queries moved out, with these runs and saved queries, opened by both
+    // stores: the copy the upgrade kept holds both stores' tables.
+    async fn moved_with_a_copy(
+        root: &tempfile::TempDir,
+        runs: &[(&str, SystemTime)],
+        saved: &[&str],
+    ) -> (QueryHistory, crate::SavedQueryDatabase, PathBuf) {
+        let (paths, pool) = fixtures::old_database(root, 7).await;
+        for (query, executed_at) in runs {
+            sqlx::query(
+                "INSERT INTO history (record_id, query, query_folded, driver_id, connection_id, connection_name, \
+                 executed_at, success) VALUES (?, ?, ?, 'sqlite', ?, 'test', ?, 1)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(*query)
+            .bind(fold(query))
+            .bind(Uuid::nil().to_string())
+            .bind(to_unix(*executed_at))
+            .execute(&pool)
+            .await
+            .expect("a run");
+        }
+        for name in saved {
+            sqlx::query(
+                "INSERT INTO saved_queries (record_id, name, query, connection_id, connection_name, created_at, \
+                 updated_at) VALUES (?, ?, 'SELECT 1', ?, 'test', 1, 1)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(*name)
+            .bind(Uuid::nil().to_string())
+            .execute(&pool)
+            .await
+            .expect("a saved query");
+        }
+        pool.close().await;
+        let history = QueryHistory::open(&paths).await.expect("history");
+        let saved = crate::SavedQueryDatabase::open(&paths).await.expect("saved queries");
+        let copy = crate::upgrade_copies::copies_blocking(&paths.history_database()).expect("copies")[0]
+            .path
+            .clone();
+        (history, saved, copy)
+    }
+
+    async fn saved_names(copy: &Path) -> Vec<String> {
+        let mut database = SqliteConnectOptions::new()
+            .filename(copy)
+            .read_only(true)
+            .connect()
+            .await
+            .expect("open the copy");
+        let names = sqlx::query_scalar("SELECT name FROM saved_queries ORDER BY name")
+            .fetch_all(&mut database)
+            .await
+            .expect("names");
+        database.close().await.expect("close");
+        names
+    }
+
     #[tokio::test]
     async fn clearing_the_history_clears_the_copies_and_keeps_their_saved_queries() {
         let root = tempfile::tempdir().expect("tempdir");
-        let history = QueryHistory::open(&paths(&root)).await.expect("open");
-        history.record(entry("SELECT qqqq", Uuid::nil())).await.expect("record");
-        history
-            .saved_queries()
-            .save(crate::saved_queries::NewSavedQuery {
-                name: "kept".to_owned(),
-                query: "SELECT 1".to_owned(),
-                connection_id: Uuid::nil(),
-                connection_name: "test".to_owned(),
-            })
-            .await
-            .expect("a saved query");
-        let copy = crate::upgrade_copies::keep_database(&history.pool, &history.path, 1)
-            .await
-            .expect("a copy");
+        let (history, _saved, copy) = moved_with_a_copy(&root, &[("SELECT qqqq", SystemTime::now())], &["kept"]).await;
 
         history.clear_all().await.expect("clear");
 
@@ -1409,38 +1952,35 @@ mod tests {
             !indexed(&history.path, "qqq").await,
             "a cleared query's words stayed in the history's own index"
         );
-        let mut database = SqliteConnectOptions::new()
-            .filename(&copy)
-            .read_only(true)
-            .connect()
-            .await
-            .expect("open the copy");
-        let saved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM saved_queries")
-            .fetch_one(&mut database)
-            .await
-            .expect("count");
-        assert_eq!(saved, 1, "a saved query went with the history");
+        assert_eq!(
+            saved_names(&copy).await,
+            ["kept"],
+            "a saved query went with the history"
+        );
     }
 
     #[tokio::test]
     async fn deleted_entries_expired_ones_and_deleted_saved_queries_leave_the_copies_too() {
         let root = tempfile::tempdir().expect("tempdir");
-        let history = QueryHistory::open(&paths(&root)).await.expect("open");
-        let kept = history.record(entry("SELECT qqqq", Uuid::nil())).await.expect("record");
-        let deleted = history.record(entry("SELECT zzzz", Uuid::nil())).await.expect("record");
-        let mut old = entry("SELECT xxxx", Uuid::nil());
-        old.executed_at = SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60);
-        history.record(old).await.expect("record");
-        let saved = history.saved_queries();
-        let named = |name: &str| crate::saved_queries::NewSavedQuery {
-            name: name.to_owned(),
-            query: "SELECT 1".to_owned(),
-            connection_id: Uuid::nil(),
-            connection_name: "test".to_owned(),
-        };
-        saved.save(named("first")).await.expect("a saved query");
-        saved.save(named("second")).await.expect("a saved query");
+        let long_ago = SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60);
+        let (history, saved, copy) = moved_with_a_copy(
+            &root,
+            &[
+                ("SELECT qqqq", SystemTime::now()),
+                ("SELECT zzzz", SystemTime::now()),
+                ("SELECT xxxx", long_ago),
+            ],
+            &["first", "second"],
+        )
+        .await;
+        let deleted = all(&history)
+            .await
+            .into_iter()
+            .find(|entry| entry.query == "SELECT zzzz")
+            .expect("the run")
+            .id;
         let first = saved
+            .saved_queries()
             .list(None)
             .await
             .expect("list")
@@ -1448,13 +1988,10 @@ mod tests {
             .find(|query| query.name == "first")
             .expect("the first saved query")
             .id;
-        let copy = crate::upgrade_copies::keep_database(&history.pool, &history.path, 1)
-            .await
-            .expect("a copy");
 
         history.delete_returning(&[deleted]).await.expect("delete");
         history.prune(30).await.expect("prune");
-        saved.delete(first).await.expect("delete a saved query");
+        saved.saved_queries().delete(first).await.expect("delete a saved query");
 
         assert_eq!(
             copy_rows(&copy).await,
@@ -1464,18 +2001,11 @@ mod tests {
         assert!(!indexed(&copy, "zzz").await);
         assert!(!indexed(&copy, "xxx").await);
         assert!(indexed(&copy, "qqq").await, "a kept query went");
-        let mut database = SqliteConnectOptions::new()
-            .filename(&copy)
-            .read_only(true)
-            .connect()
-            .await
-            .expect("open the copy");
-        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM saved_queries")
-            .fetch_all(&mut database)
-            .await
-            .expect("names");
-        assert_eq!(names, ["second"], "a deleted saved query stayed in the copy");
-        assert!(all(&history).await.iter().any(|entry| entry.id == kept));
+        assert_eq!(
+            saved_names(&copy).await,
+            ["second"],
+            "a deleted saved query stayed in the copy"
+        );
     }
 
     // VACUUM INTO copies the index blocks as they are, words of entries already deleted included.
@@ -1498,18 +2028,20 @@ mod tests {
         assert!(indexed(&copy, "qqq").await);
     }
 
-    /// A copy made after the favourites existed holds no folder, table or
-    /// database the user then deleted.
+    // A copy of the saved queries' database holds no folder, table or database the person then deleted.
     #[tokio::test]
     async fn deleted_folders_and_favourites_leave_the_copies_too() {
         let root = tempfile::tempdir().expect("tempdir");
-        let history = QueryHistory::open(&paths(&root)).await.expect("open");
+        let history = crate::SavedQueryDatabase::open(&paths(&root)).await.expect("open");
         let connection = Uuid::new_v4();
         let folders = history.saved_query_folders();
         let favourites = history.favourites();
-        let folder = folders.create(connection, "Reports", None).await.expect("a folder");
+        let folder = folders
+            .create(Some(connection), "Reports", None)
+            .await
+            .expect("a folder");
         folders
-            .create(connection, "Monthly", Some(folder))
+            .create(Some(connection), "Monthly", Some(folder))
             .await
             .expect("a subfolder");
         let table = crate::favourites::FavouriteTable {
@@ -1523,7 +2055,7 @@ mod tests {
             .set_database(connection, "shop", crate::favourites::DatabaseEnvironment::Testing)
             .await
             .expect("a database");
-        let copy = crate::upgrade_copies::keep_database(&history.pool, &history.path, 1)
+        let copy = crate::upgrade_copies::keep_database(history.pool(), history.path(), 1)
             .await
             .expect("a copy");
         async fn kept(copy: &Path) -> Vec<i64> {
@@ -1561,7 +2093,7 @@ mod tests {
     async fn a_copy_that_cannot_be_trimmed_is_removed() {
         let root = tempfile::tempdir().expect("tempdir");
         let history = QueryHistory::open(&paths(&root)).await.expect("open");
-        let damaged = root.path().join("state/tablepro/history.db.v1-100");
+        let damaged = root.path().join("state/tablepro/history/history.db.v1-100");
         std::fs::write(&damaged, b"not a database").expect("seed");
 
         history.clear_all().await.expect("clear");

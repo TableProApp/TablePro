@@ -61,12 +61,31 @@ public sealed class TableProCore : IDisposable
         CoreCall.Run(() => Native.CoreMethods.CheckJumpHosts(list));
     }
 
-    // The other apps Windows has, each looked for where it keeps its files; nothing is decrypted yet.
-    public async Task<IReadOnlyList<ForeignSource>> GetForeignSourcesAsync(ForeignAppDirs dirs)
+    // The other apps Windows has, each looked for where it keeps its files; nothing is decrypted yet. Presence reads
+    // no count, for a check that has to answer quickly.
+    public async Task<IReadOnlyList<ForeignSource>> GetForeignSourcesAsync(
+        ForeignAppDirs dirs,
+        ForeignScanDepth depth = ForeignScanDepth.Inventory)
     {
         ArgumentNullException.ThrowIfNull(dirs);
-        var sources = await CoreCall.RunAsync(() => _core.ForeignSources(Mapping.Dirs(dirs))).ConfigureAwait(false);
+        var sources = await CoreCall.RunAsync(() => _core.ForeignSources(Mapping.Dirs(dirs), Mapping.Depth(depth)))
+            .ConfigureAwait(false);
         return [.. sources.Select(Mapping.Source)];
+    }
+
+    // A shortcut preset's rows for the platform named, never the one this build runs on. Throws TableProException
+    // with a keymap.* code.
+    public static IReadOnlyList<KeymapBinding> KeymapPreset(string id, KeymapPlatform platform)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var bindings = CoreCall.Run(() => Native.CoreMethods.KeymapPreset(id, Mapping.Platform(platform)));
+        return [.. bindings.Select(Mapping.Binding)];
+    }
+
+    public static IReadOnlyList<KeymapPresetInfo> KeymapPresets(KeymapPlatform platform)
+    {
+        var presets = CoreCall.Run(() => Native.CoreMethods.KeymapPresets(Mapping.Platform(platform)));
+        return [.. presets.Select(Mapping.Preset)];
     }
 
     // File is the export the user picked, for an app imported from one. Throws foreign_import.* codes.
@@ -95,6 +114,15 @@ public sealed class TableProCore : IDisposable
         return new QueryHistory(store);
     }
 
+    // The saved queries, their folders and the favourites, a store apart from the history. Opened once per core and
+    // shared, and throws as OpenHistoryAsync does.
+    public async Task<SavedQueryDatabase> OpenSavedQueryDatabaseAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var store = await CoreCall.RunAsync(() => _core.SavedQueryDatabase()).ConfigureAwait(false);
+        return new SavedQueryDatabase(store);
+    }
+
     // Keeps the entitlement fresh until disposed; account.no_machine_id or ffi.account_config when it cannot start.
     public async Task<TableProAccount> OpenAccountAsync(AccountConfiguration configuration, IAccountBrowser browser)
     {
@@ -103,9 +131,31 @@ public sealed class TableProCore : IDisposable
         var native = Mapping.Account(configuration);
         var wake = new AccountWake();
         var service = await CoreCall.RunAsync(
-                () => _core.OpenAccount(native, new AccountBrowserAdapter(browser), wake))
+                () => _core.OpenAccount(native, new AccountBrowserAdapter(browser), null, wake))
             .ConfigureAwait(false);
         return new TableProAccount(service, wake);
+    }
+
+    // On a core with a storage directory, whose stores it syncs; with no account TablePro Sync is unavailable. The core
+    // keeps the device's keys in Credential Manager itself (core ADR 0054, Integrity and freshness).
+    public async Task<TableProSync> OpenSyncAsync(SyncConfiguration configuration, TableProAccount? account)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var native = Mapping.Sync(configuration);
+        var signIn = account?.Handle;
+        var wake = new SyncWake();
+        // No synced secrets store yet: the core sends each connection's secrets as envelopes on its own (core #4665).
+        var service = await CoreCall.RunAsync(() => _core.OpenSync(
+                native,
+                signIn,
+                cloudkit: null,
+                settings: null,
+                deviceStore: null,
+                legacyMirror: null,
+                syncedSecrets: null,
+                listener: wake))
+            .ConfigureAwait(false);
+        return new TableProSync(service, wake);
     }
 
     // One per app: its tools reach the saved connections connected through this core, and the app through host.

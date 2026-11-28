@@ -10,8 +10,8 @@ use std::sync::Arc;
 use secrecy::SecretString;
 use tablepro_ffi::{
     CatalogChangeOutcome, CatalogOperation, Core, DatabaseSession, FileOpenRequest, HostConfig, HostSecretError,
-    HostSecrets, ObjectScopeArg, ResultSet, RunListener, RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretItemTag,
-    SecretKindTag, TableName,
+    HostSecrets, ObjectScopeArg, ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings, SafeModeTag,
+    SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag, TableName,
 };
 
 struct NoSecrets;
@@ -35,6 +35,10 @@ impl HostSecrets for NoSecrets {
 
     fn delete_connection(&self, _: String) -> Result<(), HostSecretError> {
         Ok(())
+    }
+
+    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
+        Ok(SecretDeletionTag::Deleted)
     }
 
     fn load_item(&self, _: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
@@ -245,7 +249,7 @@ async fn a_level_saved_after_the_plan_refuses_it_before_anything_is_sent() {
             owner: None,
         })
         .unwrap();
-    assert!(session.set_safe_mode(SafeModeTag::ConfirmWrites));
+    assert!(session.set_safe_mode(SafeModeTag::Alert));
     let refused = create.run(false, None).await.unwrap_err();
     let asked = session
         .plan_catalog_change(CatalogOperation::CreateSchema {

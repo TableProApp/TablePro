@@ -37,6 +37,7 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         ITableColumns? columns = null)
     {
         InitializeComponent();
+        DisplaySettings.FollowKeys(this, ShowKeys);
         Results.ShowsEdits = true;
         var grid = Results.GridView;
         _model = new TableTab(
@@ -128,6 +129,14 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     public DataGridView? Grid => _showsStructure && _structure is { } structure ? structure.Grid : Results.GridView;
 
     public bool GridIsTarget => _showsStructure || Results.ShowsGrid;
+
+    public bool CanUndoEdit => _model.CanUndoEdit;
+
+    public bool CanRedoEdit => _model.CanRedoEdit;
+
+    public void UndoEdit() => _model.UndoEdit();
+
+    public void RedoEdit() => _model.RedoEdit();
 
     // The rows wrap, not the structure's grid, so Structure offers no wrap.
     public bool? WrapsText => _showsStructure ? null : _model.WrapsText;
@@ -1054,6 +1063,17 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         }
     }
 
+
+    // The keys come from the shortcut preset, so the tooltips name them from it.
+    private void ShowKeys()
+    {
+        ToolTipService.SetToolTip(StopButton, DisplaySettings.Tip(StopButton.Label, "cancelQuery"));
+        ToolTipService.SetToolTip(FilterButton, DisplaySettings.Tip(FilterButton.Label, "toggleFilters"));
+        ToolTipService.SetToolTip(AddRowButton, DisplaySettings.Tip(AddRowButton.Label, "addRow"));
+        ToolTipService.SetToolTip(DuplicateRowButton, DisplaySettings.Tip(DuplicateRowButton.Label, "duplicateRow"));
+        ToolTipService.SetToolTip(SaveChangesButton, DisplaySettings.Tip(SaveChangesButton.Label, "saveChanges"));
+        ToolTipService.SetToolTip(PreviewSqlButton, DisplaySettings.Tip(PreviewSqlButton.Label, "previewSQL"));
+    }
     private void OnFilterToggled(object sender, RoutedEventArgs e)
     {
         var show = FilterButton.IsChecked == true;

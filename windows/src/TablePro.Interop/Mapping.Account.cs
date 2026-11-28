@@ -15,7 +15,19 @@ internal static partial class Mapping
         configuration.AccountFile,
         configuration.CallbackFinished,
         configuration.CallbackUnknown,
-        configuration.MachineGuid);
+        configuration.MachineGuid,
+        Native.AppClientTag.Windows,
+        MachineId: null,
+        Policy: new Native.ManagedPolicyArg.Read(new Native.ManagedPolicyValues(
+            AccountServerUrl: null,
+            AllowOtherAccountServers: null,
+            PersonalSyncProvider: null,
+            UsageDataAllowed: null,
+            PluginCatalogAllowed: null,
+            UpdateChecksAllowed: null,
+            IcloudSyncAllowed: null)),
+        LegacyEntitlementFile: null,
+        LicenseKeys: []);
 
     public static AccountStatus Status(Native.AccountStatusInfo status) => new(
         status.State switch
@@ -38,7 +50,10 @@ internal static partial class Mapping
                 new EntitlementProblem.DeviceLimitReached([.. limit.Devices.Select(Device)]),
             _ => null,
         },
-        status.Remembered);
+        status.Remembered)
+    {
+        SessionId = status.SessionId,
+    };
 
     public static FeatureAccess Access(Native.FeatureAccessTag access) => access switch
     {

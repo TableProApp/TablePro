@@ -40,6 +40,10 @@ public enum AiRole
 
 public sealed record AiProviderInfo(AiProvider Provider, string DefaultBaseUrl, bool RequiresKey, bool TakesAddress);
 
+// A model the provider offers, merged with TablePro's model catalog. Name is null when neither names it; IsOffline
+// when it comes from the catalog only, because the provider's own list was not read.
+public sealed record AiModelInfo(string Id, string? Name, bool IsDeprecated, bool IsDefault, bool IsOffline);
+
 // Address is read for OpenAICompatible only, where null is its default; the hosted providers go to their own.
 public sealed record AiSettings(AiProvider Provider, string Model, string? Address = null);
 
@@ -57,6 +61,26 @@ public sealed record AiConversationStart(string System, IReadOnlyList<string> De
 
 // The fields of an ai.* error; the provider's own words are in CoreError.Server. Detail is the transport's English.
 public sealed record AiFailure(string? Host, int? Status, AiProvider? Provider, string? Detail);
+
+// A write the agent wants to run. Database is null for the connection's own; Destructive drops, empties or rewrites
+// a whole table. The pane asks about it, apart from the MCP server's own window consent.
+public sealed record AiWriteRequest(
+    ulong Id,
+    Guid ConnectionId,
+    string ConnectionName,
+    string? Database,
+    string Sql,
+    bool Destructive);
+
+// The core calls each on a thread it lets block, so the pane may wait on its UI thread for the answer.
+public interface IAiApprover
+{
+    // False when the user denies the write, and once Withdraw names the request.
+    bool Approve(AiWriteRequest request);
+
+    // The reply ended before the question was answered, so its card comes down.
+    void Withdraw(ulong requestId);
+}
 
 // The providers, their keys in Credential Manager, and the replies. A key never comes back from the core.
 public sealed class AiAssistant
@@ -103,16 +127,26 @@ public sealed class AiAssistant
         return CoreCall.RunAsync(() => _assistant.SetKey(Mapping.Provider(provider), key));
     }
 
-    // Sorted. Throws TableProException with an ai.* code, or a secret.* one when the key cannot be read.
-    public async Task<IReadOnlyList<string>> ListModelsAsync(
+    // In the order to show them, the default first and deprecated ones last. Throws TableProException with an ai.*
+    // code, or a secret.* one when the key cannot be read; OfflineModels then gives the catalog's.
+    public async Task<IReadOnlyList<AiModelInfo>> ListModelsAsync(
         AiSettings settings,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var native = Mapping.Settings(settings);
-        return await CoreCall.RunAsync(token => _assistant.ListModels(native, token), cancellationToken)
+        var models = await CoreCall.RunAsync(token => _assistant.ListModels(native, token), cancellationToken)
             .ConfigureAwait(false);
+        return [.. models.Select(Mapping.ModelInfo)];
     }
+
+    // The catalog's models for the provider, each offline; none for OpenAICompatible.
+    public IReadOnlyList<AiModelInfo> OfflineModels(AiProvider provider) =>
+        [.. CoreCall.Run(() => _assistant.OfflineModels(Mapping.Provider(provider))).Select(Mapping.ModelInfo)];
+
+    // The model an empty setting takes on first use; null for OpenAICompatible.
+    public string? DefaultModel(AiProvider provider) =>
+        CoreCall.Run(() => _assistant.DefaultModel(Mapping.Provider(provider)));
 
     // Reads the catalog, never a row. Throws TableProException with ai.blocked when the connection's policy is Never.
     public async Task<AiConversationStart> StartConversationAsync(
@@ -143,5 +177,62 @@ public sealed class AiAssistant
             Mapping.Chat(chat),
             wake));
         return new AiReply(reply, wake);
+    }
+
+    // Agent mode: the model runs the MCP tools in rounds until a final answer. host opens connections as the picker
+    // does; approver answers writes in the pane. projectId scopes the connections the tools see, null for all.
+    // Returns at once, like Reply; a refusal or failed request is the reply's Failed event.
+    public AiReply ReplyAgentic(
+        DatabaseSession session,
+        AiSettings settings,
+        AiChat chat,
+        Guid? projectId,
+        IMcpAppHost host,
+        IAiApprover approver)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(chat);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(approver);
+        var wake = new ReplyWake();
+        var reply = CoreCall.Run(() => _assistant.ReplyAgentic(
+            session.Handle,
+            Mapping.Settings(settings),
+            Mapping.Chat(chat),
+            projectId?.ToString(),
+            new McpAppHostAdapter(host),
+            new AiApproverAdapter(approver),
+            wake));
+        return new AiReply(reply, wake);
+    }
+}
+
+// An exception would end the call as a panic in the core, so a denying answer is the safe one.
+internal sealed class AiApproverAdapter(IAiApprover approver) : Native.AiApprover
+{
+    public bool Approve(Native.AiWriteRequest request)
+    {
+        try
+        {
+            return Guid.TryParse(request.ConnectionId, out var id)
+                && approver.Approve(new AiWriteRequest(
+                    request.Id, id, request.ConnectionName, request.Database, request.Sql, request.Destructive));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    public void Withdraw(ulong requestId)
+    {
+        try
+        {
+            approver.Withdraw(requestId);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+        }
     }
 }

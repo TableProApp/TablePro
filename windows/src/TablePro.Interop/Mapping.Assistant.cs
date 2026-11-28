@@ -31,7 +31,8 @@ internal static partial class Mapping
     // A policy the core added after this build reads as Never, so nothing is sent before the app knows it.
     public static AiPolicy Policy(Native.AiPolicyTag policy) => policy switch
     {
-        Native.AiPolicyTag.Ask => AiPolicy.Ask,
+        // This app has no AI default of its own, so a connection that follows one asks; a save of Ask keeps it.
+        Native.AiPolicyTag.Ask or Native.AiPolicyTag.AppDefault => AiPolicy.Ask,
         Native.AiPolicyTag.Allow => AiPolicy.Allow,
         _ => AiPolicy.Never,
     };
@@ -47,6 +48,9 @@ internal static partial class Mapping
 
     public static AiProviderInfo ProviderInfo(Native.AiProviderInfo info) =>
         new(Provider(info.Provider), info.DefaultBaseUrl, info.RequiresKey, info.TakesAddress);
+
+    public static AiModelInfo ModelInfo(Native.AiModelInfo model) =>
+        new(model.Id, model.Name, model.Deprecated, model.IsDefault, model.Offline);
 
     public static Native.AiSettingsArg Settings(AiSettings settings) =>
         new(Provider(settings.Provider), settings.Model, settings.Address);
@@ -66,6 +70,12 @@ internal static partial class Mapping
     public static AiReplyEvent ReplyEvent(Native.AiReplyEvent replyEvent) => replyEvent switch
     {
         Native.AiReplyEvent.Text text => new AiReplyEvent.Text(text.Part),
+        Native.AiReplyEvent.ToolCall call => new AiReplyEvent.ToolCall(call.Id, call.Name, call.Input),
+        Native.AiReplyEvent.ToolStarted started => new AiReplyEvent.ToolStarted(started.Id),
+        Native.AiReplyEvent.ToolFinished finished => new AiReplyEvent.ToolFinished(
+            finished.Id,
+            finished.Output,
+            finished.IsError),
         Native.AiReplyEvent.Finished finished => new AiReplyEvent.Finished(
             finished.Stop switch
             {

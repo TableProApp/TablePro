@@ -4,14 +4,18 @@ internal struct AccountFeaturesPage: View {
     @ObservedObject var access: FeatureAccess
 
     private var offersPurchase: Bool {
-        !access.state.isSignedIn && access.state.entitlement == nil && access.state.legacy == nil
+        access.state.server.isProduction && !access.state.isSignedIn && access.state.entitlement == nil
     }
 
     var body: some View {
         Form {
             Section {
                 ForEach(ProFeature.allCases, id: \.self) { feature in
-                    AccountFeatureRow(feature: feature, isIncluded: access.isAvailable(feature))
+                    AccountFeatureRow(feature: feature, gate: LicensePresentation.gate(for: feature, state: access.state))
+                }
+            } footer: {
+                if let footnote = LicensePresentation.featuresFootnote(state: access.state) {
+                    Text(footnote)
                 }
             }
 
@@ -48,7 +52,8 @@ internal struct AccountFeaturesPage: View {
 
 private struct AccountFeatureRow: View {
     let feature: ProFeature
-    let isIncluded: Bool
+    // nil when the feature is included; otherwise what its gate says, so a company's license never reads as a plan to buy.
+    let gate: LicenseNotice?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -68,7 +73,17 @@ private struct AccountFeatureRow: View {
 
             Spacer(minLength: 12)
 
-            if isIncluded {
+            if let gate {
+                Label {
+                    Text("Not included")
+                } icon: {
+                    Image(systemName: "lock.fill")
+                }
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .help(gate.title)
+                .accessibilityLabel(Text(gate.title))
+            } else {
                 Label {
                     Text("Included")
                         .foregroundStyle(.secondary)
@@ -77,15 +92,6 @@ private struct AccountFeatureRow: View {
                         .foregroundStyle(.green)
                 }
                 .fixedSize()
-            } else {
-                Label {
-                    Text("Not included")
-                } icon: {
-                    Image(systemName: "lock.fill")
-                }
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .accessibilityLabel(Text(feature.paidPlanRequirement))
             }
         }
         .accessibilityElement(children: .combine)

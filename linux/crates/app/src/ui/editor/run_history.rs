@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use tablepro_session::ConnectionMetadata;
-use tablepro_storage::query_history::{NewEntry, Outcome};
+use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails, RunSource};
 
 use super::run_log::RunLog;
 
@@ -19,19 +19,24 @@ pub fn history_entry(query: String, metadata: &ConnectionMetadata, executed_at: 
     } else {
         Outcome::Success
     };
-    let duration_ms = SystemTime::now()
+    let duration_us = SystemTime::now()
         .duration_since(executed_at)
         .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok());
+        .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok());
     NewEntry {
+        record_id: uuid::Uuid::new_v4(),
         query,
         driver_id: metadata.driver_id.clone(),
         connection_id: metadata.id,
         connection_name: metadata.name.clone(),
         executed_at,
-        duration_ms,
+        duration_us,
         rows_affected: log.rows_for_history(),
         outcome,
+        details: RunDetails {
+            source: Some(RunSource::Editor),
+            ..RunDetails::default()
+        },
     }
 }
 

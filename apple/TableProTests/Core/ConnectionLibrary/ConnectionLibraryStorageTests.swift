@@ -28,10 +28,11 @@ struct ConnectionLibraryStorageTests {
         let unique = UUID().uuidString
         let ephemeral = try EphemeralDefaults()
         let suiteDefaults = ephemeral.defaults
-        let tracker = SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: suiteDefaults))
+        let tracker = SyncJournalRecorder()
         let storeURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("library-connections_\(unique).json")
+            .appendingPathComponent("library-connections_\(unique)", isDirectory: true)
+            .appendingPathComponent("connections.json")
         try? FileManager.default.createDirectory(
             at: storeURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -41,7 +42,7 @@ struct ConnectionLibraryStorageTests {
         let connectionStorage = ConnectionStorage(
             fileURL: storeURL,
             userDefaults: suiteDefaults,
-            syncTracker: tracker,
+            syncJournal: tracker.journal,
             appEvents: events,
             integrity: storeIntegrity
         )
@@ -51,8 +52,7 @@ struct ConnectionLibraryStorageTests {
         appEvents = events
         storage = connectionStorage
         groupStorage = GroupStorage(
-            userDefaults: suiteDefaults,
-            syncTracker: tracker,
+            syncJournal: tracker.journal,
             connectionStorage: connectionStorage,
             appEvents: events
         )
@@ -118,7 +118,7 @@ struct ConnectionLibraryStorageTests {
             storage.addConnection(connection)
         }
 
-        #expect(storage.moveConnections([c.id], toGroup: nil, before: a.id, validGroupIds: []))
+        #expect(storage.moveConnections([c.id], toGroup: nil, before: a.id, groups: []))
 
         let order = LibrarySorting.sorted(storage.loadConnections(), mode: .manual).map(\.id)
         #expect(order == [c.id, a.id, b.id])
@@ -134,7 +134,7 @@ struct ConnectionLibraryStorageTests {
         let groupId = UUID()
         #expect(storage.mutateConnections(ids: [moving.id]) { $0.groupId = groupId })
 
-        #expect(storage.moveConnections([moving.id], toGroup: nil, before: nil, validGroupIds: [groupId]))
+        #expect(storage.moveConnections([moving.id], toGroup: nil, before: nil, groups: [ConnectionGroup(id: groupId, name: "Group")]))
 
         let stored = storage.loadConnection(id: moving.id)
         #expect(stored?.groupId == nil)

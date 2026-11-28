@@ -7,7 +7,7 @@ use tablepro_account::RefreshTokenVault;
 use tablepro_core::AiProvider;
 use tablepro_core::credentials::{SecretError, SecretItem, SecretItems, SecretKind, SecretLookup, SecretVault};
 use tablepro_session::runtime::Tasks;
-use tablepro_storage::english_item_label;
+use tablepro_storage::{SecretOwner, SecretOwnerKind, english_item_label};
 use uuid::Uuid;
 use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
 use windows_sys::Win32::Security::Credentials::{
@@ -16,6 +16,8 @@ use windows_sys::Win32::Security::Credentials::{
 };
 
 use crate::credential_parts::{self, Layout, PartStore, Stored};
+use crate::host::{ProfileKindTag, SecretDeleter, SecretDeletionTag};
+use crate::sync::{DeviceItemClassTag, DeviceItemTag, device_item_target, device_store_error};
 
 static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -54,11 +56,20 @@ impl CredentialManager {
         format!("{}/connection/{id}/{}", self.prefix, kind_name(kind))
     }
 
+    // Named like a connection's, under the profile's kind, so no profile id can reach a connection's secrets.
+    fn profile_target(&self, id: Uuid, profile: ProfileKindTag, kind: SecretKind) -> String {
+        let parent = match profile {
+            ProfileKindTag::Ssh => "ssh-profile",
+            ProfileKindTag::Credential => "credential-profile",
+        };
+        format!("{}/{parent}/{id}/{}", self.prefix, kind_name(kind))
+    }
+
     fn item_target(&self, item: SecretItem) -> String {
         format!("{}/{}", self.prefix, item_name(item))
     }
 
-    // One sign-in's refresh token, by `AccountSettings::sign_in_key`, so another server or another build's state
+    // One sign-in's refresh token, by its `SignInKey`, so another server or another build's state
     // folder never reads or overwrites it. tablepro.app's first read moves a token the shared target holds.
     pub(crate) fn refresh_token(self: &Arc<Self>, sign_in_key: &str, production: bool) -> SignInToken {
         SignInToken {
@@ -367,6 +378,20 @@ impl SecretVault for CredentialManager {
     }
 }
 
+impl SecretDeleter for CredentialManager {
+    fn delete_secrets(&self, owner: SecretOwner) -> Result<SecretDeletionTag, SecretError> {
+        let target = |secret: &SecretKind| match owner.kind {
+            SecretOwnerKind::Connection => self.connection_target(owner.id, *secret),
+            SecretOwnerKind::SshProfile => self.profile_target(owner.id, ProfileKindTag::Ssh, *secret),
+            SecretOwnerKind::CredentialProfile => self.profile_target(owner.id, ProfileKindTag::Credential, *secret),
+        };
+        let targets: Vec<String> = SecretKind::ALL.iter().map(target).collect();
+        let _held = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        targets.iter().try_for_each(|target| delete(target))?;
+        Ok(SecretDeletionTag::Deleted)
+    }
+}
+
 #[async_trait]
 impl SecretItems for CredentialManager {
     async fn load_item(&self, item: SecretItem) -> Result<Option<SecretString>, SecretError> {
@@ -385,6 +410,60 @@ impl SecretItems for CredentialManager {
     async fn delete_item(&self, item: SecretItem) -> Result<(), SecretError> {
         let target = self.item_target(item);
         self.blocking(move || delete(&target)).await
+    }
+}
+
+// The sync engine's device store on Windows (core ARCHITECTURE.md, Platforms): the device and account keys and the
+// state file's anchor as bytes, on this machine only, never in a credential that roams.
+pub(crate) struct DeviceItems(pub(crate) Arc<CredentialManager>);
+
+const DEVICE_KEYS_LABEL: &str = "TablePro Sync keys";
+const DEVICE_ANCHOR_LABEL: &str = "TablePro Sync state anchor";
+
+#[async_trait]
+impl tablepro_sync::api::HostDeviceStore for DeviceItems {
+    async fn load(
+        &self,
+        item: tablepro_sync::api::DeviceItem,
+    ) -> Result<Option<Zeroizing<Vec<u8>>>, tablepro_sync::api::DeviceStoreError> {
+        let target = device_item_target(&self.0.prefix, &item);
+        self.0
+            .blocking(move || credential_parts::read_secret(&Credentials, &target))
+            .await
+            .map_err(device_store_error)
+    }
+
+    async fn store(
+        &self,
+        item: tablepro_sync::api::DeviceItem,
+        value: Zeroizing<Vec<u8>>,
+    ) -> Result<(), tablepro_sync::api::DeviceStoreError> {
+        let label = match DeviceItemTag::of(&item).class() {
+            DeviceItemClassTag::Keys => DEVICE_KEYS_LABEL,
+            DeviceItemClassTag::Anchor => DEVICE_ANCHOR_LABEL,
+        };
+        let target = device_item_target(&self.0.prefix, &item);
+        self.0
+            .blocking(move || credential_parts::write_secret(&Credentials, &target, &value, label, PART_SIZE))
+            .await
+            .map_err(device_store_error)
+    }
+
+    async fn delete(&self, item: tablepro_sync::api::DeviceItem) -> Result<(), tablepro_sync::api::DeviceStoreError> {
+        let target = device_item_target(&self.0.prefix, &item);
+        self.0
+            .blocking(move || credential_parts::delete_secret(&Credentials, &target))
+            .await
+            .map_err(device_store_error)
+    }
+}
+
+// Each sign-in's item in Credential Manager.
+pub(crate) struct SignInTokens(pub(crate) Arc<CredentialManager>);
+
+impl tablepro_account::RefreshTokenVaults for SignInTokens {
+    fn vault(&self, sign_in: &tablepro_account::SignInKey) -> Arc<dyn RefreshTokenVault> {
+        Arc::new(self.0.refresh_token(&sign_in.key, sign_in.production))
     }
 }
 
@@ -477,6 +556,32 @@ mod tests {
             Some("p\u{e4}ss \u{1f511}".to_owned())
         );
         assert!(!gone.is_stored());
+    }
+
+    #[tokio::test]
+    async fn a_profile_delete_takes_its_own_credentials_and_never_a_connection_s() {
+        let manager = manager();
+        let id = Uuid::new_v4();
+        let target = manager.profile_target(id, ProfileKindTag::Ssh, SecretKind::SshPassword);
+        manager
+            .store(id, SecretKind::SshPassword, &SecretString::from("connection"), "label")
+            .await
+            .unwrap();
+        let written = target.clone();
+        manager
+            .blocking(move || write(&written, "profile", "label"))
+            .await
+            .unwrap();
+
+        manager
+            .delete_secrets(SecretOwner::new(SecretOwnerKind::SshProfile, id))
+            .unwrap();
+
+        let profile = manager.blocking(move || read(&target)).await.unwrap();
+        let connection = manager.load(id, SecretKind::SshPassword).await.unwrap();
+        manager.delete_connection(id).await.unwrap();
+        assert!(profile.is_none());
+        assert!(connection.is_stored());
     }
 
     #[tokio::test]
@@ -609,6 +714,38 @@ mod tests {
         );
         assert!(not_text.is_err());
         assert!(gone.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_device_item_is_kept_as_bytes_and_one_past_a_blob_s_size_comes_back_whole() {
+        use tablepro_sync::api::{DeviceItem, HostDeviceStore as _};
+
+        let store = DeviceItems(Arc::new(manager()));
+        let short = DeviceItem::StateMacKey {
+            state: tablepro_sync::api::ids::StateName("ab".repeat(32)),
+        };
+        let long = DeviceItem::AnchorRoot {
+            state: tablepro_sync::api::ids::StateName("cd".repeat(32)),
+        };
+        let bytes: Vec<u8> = (0..=255).cycle().take(PART_SIZE * 2 + 7).collect();
+
+        store
+            .store(short.clone(), Zeroizing::new(vec![0, 255, 1]))
+            .await
+            .unwrap();
+        store.store(long.clone(), Zeroizing::new(bytes.clone())).await.unwrap();
+        let read = (
+            store.load(short.clone()).await.unwrap(),
+            store.load(long.clone()).await.unwrap(),
+        );
+        store.delete(short.clone()).await.unwrap();
+        store.delete(long.clone()).await.unwrap();
+        store.delete(long.clone()).await.unwrap();
+
+        assert_eq!(read.0.as_deref().map(Vec::as_slice), Some(&[0, 255, 1][..]));
+        assert_eq!(read.1.as_deref(), Some(&bytes));
+        assert!(store.load(short).await.unwrap().is_none());
+        assert!(store.load(long).await.unwrap().is_none());
     }
 
     #[tokio::test]

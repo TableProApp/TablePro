@@ -485,7 +485,12 @@ fn application_and_session_commands_have_separate_native_menus() {
     let primary = test.app.menu_by_id("primary_menu").expect("the primary menu");
     let mut app_actions = Vec::new();
     collect_actions(primary.upcast_ref(), &mut app_actions);
-    assert_eq!(app_actions.len(), 11);
+    // New Project… and Manage Projects…, and the radio item of All Connections above them.
+    assert_eq!(app_actions.len(), 15);
+    assert!(
+        app_actions.iter().any(|action| action == "win.setup-guide"),
+        "the menu has the Setup Guide"
+    );
     let button = session_menu_button(&test);
     assert!(!button.is_primary(), "F10 belongs to Main Menu");
     crate::test_support::assert_labelled(&button).expect("the menu's accessible name");
@@ -548,7 +553,7 @@ fn the_session_menu_changes_safe_mode_through_its_radio_item() {
     wait_until(WAIT, || {
         test.window
             .front_session()
-            .is_some_and(|(_, session)| session.safe_mode() == tablepro_core::SafeModeLevel::ConfirmWrites)
+            .is_some_and(|(_, session)| session.safe_mode() == tablepro_core::SafeModeLevel::Alert)
     })
     .expect("the selected level to reach the session");
     assert_eq!(

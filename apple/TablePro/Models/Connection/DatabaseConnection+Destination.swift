@@ -36,10 +36,48 @@ extension DatabaseConnection {
         )
     }
 
-    // Host and port first, then every other server or project the connection may sign in to, so a prompt never
-    // hides the real host behind a value the engine ignores, or a server behind "(+N more)". Where plugin fields name
-    // the server, as DuckDB's Remote fields do, they stand in for Host, which nothing dials.
+    // A database file this Mac opens for the row: a file engine's database, and DuckDB's and libSQL's file in their
+    // local mode, on those engines only. MotherDuck's `md:`, a server URL, memory and a file the SSH server holds are not here.
+    var localDatabaseFiles: [String] {
+        var paths: [String] = []
+        if PluginMetadataRegistry.shared.snapshot(for: type)?.connectionMode == .fileBased,
+           !resolvedSSHConfig.forwardsRemoteFile,
+           let path = Self.localPath(database) {
+            paths.append(path)
+        }
+        // Only the engine that reads a file field: another engine's row never names one in place of its server.
+        let fileFields: [(engines: [DatabaseType], file: String, mode: String)] = [
+            ([.duckdb], "duckdbFilePath", "duckdbMode"),
+            ([.libsql, .turso], "libsqlFilePath", "libsqlMode"),
+        ]
+        for field in fileFields where field.engines.contains(type) && (additionalFields[field.mode] ?? "local") == "local" {
+            if let path = Self.localPath(additionalFields[field.file]) {
+                paths.append(path)
+            }
+        }
+        var seen: Set<String> = []
+        return paths.filter { seen.insert($0).inserted }
+    }
+
+    // A path names a file here unless it is MotherDuck's `md:`, a server URL or memory; one from the root or the home
+    // folder always does.
+    static func localPath(_ value: String?) -> String? {
+        guard let path = value?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else { return nil }
+        if path.hasPrefix("/") || path.hasPrefix("~") { return path }
+        let lowered = path.lowercased()
+        let remote = path == ":memory:"
+            || ["md:", "libsql://", "http://", "https://", "ws://", "wss://"].contains { lowered.hasPrefix($0) }
+        return remote ? nil : path
+    }
+
+    // The file a file engine opens; otherwise host and port first, then every other server or project the connection
+    // may sign in to, so a prompt never hides the real host behind a value the engine ignores, or a server behind
+    // "(+N more)". Where plugin fields name the server, as DuckDB's Remote fields do, they stand in for Host, which
+    // nothing dials.
     var destinationSummary: String {
+        if let file = localDatabaseFiles.first {
+            return file
+        }
         var servers: [String]
         if activeServerEndpointFields != nil {
             let server = serverEndpoint

@@ -32,7 +32,7 @@ What the shipped drivers use:
 | PostgreSQL | tokio-postgres 0.7.18, tokio-postgres-rustls 0.14 | deadpool-postgres 0.14.2 | `Transport::open` |
 | MySQL, MariaDB | sqlx 0.9 (`mysql`) | deadpool 0.13 | `Transport::route`, dialled by sqlx |
 | SQLite | sqlx 0.9 (`sqlite-unbundled`) | sqlx, one connection | a file path |
-| DuckDB | duckdb 1.20000.1 (`bundled`), DuckDB 2.0.0 compiled in ([ADR 0031](decisions/0031-duckdb-2.md)) | deadpool 0.13, connections to the one instance the process keeps per file | a file path |
+| DuckDB | duckdb 1.20001.0 (`bundled`), DuckDB 2.0.1 compiled in ([ADR 0031](decisions/0031-duckdb-2.md)) | deadpool 0.13, connections to the one instance the process keeps per file | a file path |
 | SQL Server | tiberius 0.13 | deadpool 0.13 | `Transport::open` |
 | ClickHouse | clickhouse 0.15 over hyper-util and hyper-rustls | hyper's connection pool | `Transport::open` |
 | Cassandra, ScyllaDB | scylla 1.9 (`rustls-023`) | none: one multiplexed connection per session | a loopback relay over `Transport::open` |
@@ -340,7 +340,7 @@ A table whose scan has no order to page by, as a CQL scan in token order has non
 
 `SqlDialect::grammar()` names the engine's `SqlGrammar`, which the editor's split and completion, filter and default validation, and the history check read. `SqlGrammar` is closed: an engine with its own lexical rules adds a variant, and the compiler lists every match to extend, starting with its rules in `core/crates/core/src/sql_syntax/script/script_rules.rs`. A language that is not SQL adds a variant too, with no SQL rules ([Engines without SQL](#engines-without-sql)). Each rule gets a named case in `core/crates/core/tests/script_corpus.rs` ([testing.md](testing.md#the-script-planner)). An engine with its own error numbering adds a `ServerCode` variant the same way ([error-handling.md](error-handling.md#serverdiagnostics)).
 
-`SqlDialect::history_recording` says whether SQL the user ran may go into the query history. Implement it as `classify_for_history(<grammar>, &CREDENTIAL_RULES, sql)`, with a `CredentialRules` const next to the dialect naming the engine's statements, conditional statements and functions that can carry a password or a connection string, and test each one ([storage.md](storage.md#what-goes-into-the-history)).
+`SqlDialect::history_recording` says whether SQL the user ran may go into the query history. Implement it as `SqlGrammar::<grammar>.history_recording(sql)`. The engine's `CredentialRules`, naming its statements, conditional statements and functions that can carry a password or a connection string, go in `core/crates/core/src/sql_syntax/engine_credentials.rs`, where sync also reads them for history another app recorded, and `SqlGrammar::of_engine` names the engine by its driver id and the Apple apps' database type. Test each one ([storage.md](storage.md#what-goes-into-the-history)).
 
 ### Structure changes
 

@@ -1,5 +1,6 @@
 import Foundation
 @testable import TablePro
+import TableProFFI
 import TableProTestSupport
 import Testing
 
@@ -20,7 +21,7 @@ struct AccountSettingsModelTests {
             AccountMembership(teamID: "team_acme", teamName: "Acme", role: "member", hasSeat: false)
         ])
         #expect(model.devices.value?.map { $0.id } == [FakeAccountServer.deviceID])
-        #expect(model.content.devices?.first?.isThisMac == true)
+        #expect(model.content.devices?.first?.isThisDevice == true)
         #expect(model.content.teams?.first?.hasSeat == false)
     }
 
@@ -44,7 +45,9 @@ struct AccountSettingsModelTests {
     func signOutForgetsLoadedData() async throws {
         let fixture = try AccountFixture()
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(
+            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: .untouched, askSignOut: { _ in .discard }
+        )
         await model.reload()
 
         await model.signOut()
@@ -52,6 +55,111 @@ struct AccountSettingsModelTests {
 
         #expect(model.profile.value == nil)
         #expect(model.content.identity == .signedOut)
+    }
+
+    @Test("Sign Out says the Mac's keys go, then revokes its key device while the sign-in still works")
+    func signOutRevokesTheKeyDeviceFirst() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let flows = FakeAccountKeyFlows()
+        flows.state = .approved(av: 2, keyDevice: "key-this")
+        let prompt = ScriptedSignOutPrompt([.discard])
+        var signedInAtRevoke: Bool?
+        let live = AccountKeysSignOut.over({ flows }, askAfterFailure: { _ in .cancel })
+        let keys = AccountKeysSignOut(holdsKeys: live.holdsKeys) { isCurrent in
+            signedInAtRevoke = fixture.services.isSignedIn
+            return await live.signOut(isCurrent)
+        }
+        let model = AccountSettingsModel(
+            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: keys, askSignOut: prompt.ask
+        )
+
+        await model.signOut()
+
+        #expect(prompt.asked.first?.erasesKeys == true)
+        #expect(prompt.asked.first?.discardsSomething == true)
+        #expect(flows.calls(named: "signOutKeys").count == 1)
+        #expect(signedInAtRevoke == true)
+        #expect(!fixture.services.isSignedIn)
+    }
+
+    @Test("Keys that could not be erased ask first: Try Again revokes again, Cancel keeps the sign-in")
+    func failedKeySignOutAsks() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let flows = FakeAccountKeyFlows()
+        flows.state = .approved(av: 2, keyDevice: "key-this")
+        flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.device_store.locked"))
+        flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.device_store.locked"))
+        var answers: [AccountKeysSignOutAnswer] = [.retry, .cancel]
+        var reasons: [String] = []
+        let keys = AccountKeysSignOut.over({ flows }) { reason in
+            reasons.append(reason)
+            return answers.removeFirst()
+        }
+        let model = AccountSettingsModel(
+            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            keys: keys, askSignOut: ScriptedSignOutPrompt([.discard]).ask
+        )
+
+        await model.signOut()
+
+        #expect(flows.calls(named: "signOutKeys").count == 2)
+        #expect(reasons.count == 2)
+        #expect(fixture.services.isSignedIn)
+    }
+
+    @Test("Sign Out Anyway signs out with the keys left, and the core decides what an account with no keys erases")
+    func signOutAnywayAndNoKeys() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let flows = FakeAccountKeyFlows()
+        flows.state = .locked(cause: .unanchored)
+        flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.network"))
+        let model = AccountSettingsModel(
+            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            keys: .over({ flows }, askAfterFailure: { _ in .signOutAnyway }), askSignOut: ScriptedSignOutPrompt([.discard]).ask
+        )
+
+        await model.signOut()
+
+        #expect(!fixture.services.isSignedIn)
+
+        try await fixture.signIn()
+        let empty = FakeAccountKeyFlows()
+        let prompt = ScriptedSignOutPrompt([.discard])
+        let second = AccountSettingsModel(
+            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            keys: .over({ empty }, askAfterFailure: { _ in .cancel }), askSignOut: prompt.ask
+        )
+
+        await second.signOut()
+
+        #expect(prompt.asked.first?.erasesKeys == false)
+        #expect(empty.calls(named: "signOutKeys").count == 1)
+        #expect(!fixture.services.isSignedIn)
+    }
+
+    @Test("A service with no key engine has nothing to erase, so Sign Out asks nothing more")
+    func noKeyEngineSignsOut() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let flows = FakeAccountKeyFlows()
+        flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.unimplemented"))
+        var asked = 0
+        let model = AccountSettingsModel(
+            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            keys: .over({ flows }) { _ in
+                asked += 1
+                return .cancel
+            },
+            askSignOut: ScriptedSignOutPrompt([.discard]).ask
+        )
+
+        await model.signOut()
+
+        #expect(asked == 0)
+        #expect(!fixture.services.isSignedIn)
     }
 
     @Test("Removing a device removes it from the account and lists the devices again")
@@ -88,50 +196,44 @@ struct AccountSettingsModelTests {
         #expect(model.content.devices?.first { $0.id == "dev_air" }?.canRemove == false)
 
         await model.removeDevice(.init(
-            id: row.id, name: row.name, system: "", lastSeenAt: row.lastSeenAt, isThisMac: false, offlineUntil: nil
+            id: row.id, name: row.name, system: "", lastSeenAt: row.lastSeenAt, isThisDevice: false, offlineUntil: nil
         ))
 
         #expect(model.actionFailure?.message == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription)
         #expect(model.devices.value?.contains { $0.id == "dev_air" } == true)
     }
 
-    @Test("Use License Key replaces an interactive session, revokes it and deletes the stored key it used")
+    @Test("Use License Key is refused while signed in; signed out it signs in and deletes the stored key it used")
     func useStoredLicenseKey() async throws {
         let fixture = try AccountFixture()
         try await fixture.signIn()
-        try fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
-        let interactiveToken = try #require(Self.refreshToken(in: fixture.keychain))
+        fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
         let model = AccountSettingsModel(services: fixture.services)
         #expect(fixture.services.storedLicenseKey == FakeAccountServer.validKey)
 
+        let refused = await model.useLicenseKey(" \(FakeAccountServer.validKey) ")
+        #expect(refused == AccountError.signOutFirst.licenseKeyDescription)
+        #expect(fixture.hasLegacyLicense)
+        await fixture.services.signOut()
         let failure = await model.useLicenseKey(" \(FakeAccountServer.validKey) ")
 
         #expect(failure == nil)
-        let exchange = try #require(await fixture.server.requests(to: "/oauth/token")
-            .first { $0.form["grant_type"] == OAuthTokenClient.tokenExchangeGrant })
-        #expect(exchange.form["subject_token"] == FakeAccountServer.validKey)
-        #expect(await fixture.server.requests(to: "/oauth/revoke").first?.form["token"] == interactiveToken)
-        #expect(Self.refreshToken(in: fixture.keychain) != interactiveToken)
         #expect(!fixture.hasLegacyLicense)
-        #expect(try await fixture.services.session.accessToken().isFromLicenseKey)
+        #expect(fixture.access.state.isSignedIn)
         #expect(fixture.access.isAvailable(.iCloudSync))
     }
 
-    @Test("A key the server refuses keeps the session that was there and the key stored on this Mac")
+    @Test("A key the server refuses leaves the Mac signed out and the key stored on it")
     func refusedLicenseKey() async throws {
         let fixture = try AccountFixture()
-        try await fixture.signIn()
-        try fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
-        let interactiveToken = Self.refreshToken(in: fixture.keychain)
+        fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
         let model = AccountSettingsModel(services: fixture.services)
 
         let failure = await model.useLicenseKey("ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ")
 
         #expect(failure == AccountError.oauth("invalid_grant", description: nil).licenseKeyDescription)
-        #expect(Self.refreshToken(in: fixture.keychain) == interactiveToken)
-        #expect(await fixture.server.requests(to: "/oauth/revoke").isEmpty)
+        #expect(!fixture.access.state.isSignedIn)
         #expect(fixture.hasLegacyLicense)
-        #expect(fixture.access.isAvailable(.iCloudSync))
     }
 
     @Test("Signing in past the device limit opens the device limit sheet")
@@ -149,26 +251,23 @@ struct AccountSettingsModelTests {
     @Test("An offline file made for another machine is refused with a reason")
     func offlineFileForAnotherMachine() async throws {
         let fixture = try AccountFixture()
-        let directory = fixture.entitlementFile.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent("tablepro-offline-000000000000.jwt")
-        let token = await fixture.server.signedEntitlement(machineID: String(repeating: "0", count: 64), offline: true)
-        try Data(token.utf8).write(to: file)
+        let file = try FakeAccountBackend.offlineFile(
+            in: Self.directory(), machineID: String(repeating: "0", count: 64), expiresAt: Date().addingTimeInterval(86_400)
+        )
         let model = AccountSettingsModel(services: fixture.services)
 
         await model.importOfflineFile(at: file)
 
-        #expect(model.actionFailure?.message == AccountError.entitlementRejected(.machine).offlineFileDescription)
+        #expect(model.actionFailure?.message == AccountError.offlineFileRejected(.otherMachine).offlineFileDescription)
         #expect(model.content.identity == .signedOut)
     }
 
     @Test("A valid offline file shows its account and plan without a session")
     func offlineFileImport() async throws {
         let fixture = try AccountFixture()
-        let directory = fixture.entitlementFile.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent("tablepro-offline-abababababab.jwt")
-        try Data(await fixture.server.signedEntitlement(offline: true).utf8).write(to: file)
+        let file = try FakeAccountBackend.offlineFile(
+            in: Self.directory(), machineID: FakeAccountServer.machine.machineID, expiresAt: Date().addingTimeInterval(86_400)
+        )
         let model = AccountSettingsModel(services: fixture.services)
 
         await model.importOfflineFile(at: file)
@@ -178,6 +277,22 @@ struct AccountSettingsModelTests {
         #expect(model.content.verification?.isOfflineFile == true)
         #expect(model.content.plans.first?.title == "Pro")
         #expect(model.content.plans.first?.status == .lifetime)
+    }
+
+    @Test("An offline file imported while signed in keeps the sign-in and still reads as a file")
+    func offlineFileImportWhileSignedIn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let file = try FakeAccountBackend.offlineFile(
+            in: Self.directory(), machineID: FakeAccountServer.machine.machineID, expiresAt: Date().addingTimeInterval(86_400)
+        )
+        let model = AccountSettingsModel(services: fixture.services)
+
+        await model.importOfflineFile(at: file)
+
+        #expect(model.actionFailure == nil)
+        #expect(fixture.access.state.isSignedIn)
+        #expect(model.content.verification?.isOfflineFile == true)
     }
 
     @Test("A visit within a minute of the last load reuses it, and a later one loads again")
@@ -235,7 +350,10 @@ struct AccountSettingsModelTests {
         let gate = AsyncGate()
         let loads = CountingLoads()
         loads.profileGate = gate
-        let model = AccountSettingsModel(services: fixture.services, loader: loads.loader)
+        let model = AccountSettingsModel(
+            services: fixture.services, loader: loads.loader,
+            teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: .untouched, askSignOut: { _ in .discard }
+        )
 
         let load = Task { await model.reload() }
         await gate.arrived(1)
@@ -249,53 +367,210 @@ struct AccountSettingsModelTests {
         #expect(model.content.identity == .signedOut)
     }
 
-    @Test("Sign Out… asks first and names the team edits a sign-out discards; Cancel keeps the session")
+    @Test("Sign Out lists the edits the team has not taken; Cancel keeps the session and the edits")
     func signOutConfirmationNamesUnsentTeamChanges() async throws {
-        let fixture = try await TeamLibraryFixture()
-        await fixture.sync.sync()
-        await fixture.library { $0.pushFaults = [503] }
-        let result = try await fixture.sync.publishSavedQueries(
-            favorites: [TeamLibraryFixture.favorite(name: "Orders")],
-            folders: [],
-            to: TeamLibraryFixture.team
-        )
-        #expect(result == .queued(.server))
-        let sync = fixture.sync
-        let model = AccountSettingsModel(services: fixture.account.services, hasUnsentTeamChanges: { sync.hasUnsentChanges })
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.cancel])
+        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
 
-        model.requestSignOut()
-
-        #expect(model.confirmsSignOut)
-        #expect(model.signOutConfirmation == AccountSignOutConfirmation(discardsTeamChanges: true, removesOfflineFile: false))
-        #expect(model.signOutConfirmation?.discardsSomething == true)
-        model.cancelSignOut()
-        #expect(!model.confirmsSignOut)
-        #expect(fixture.account.services.session.isSignedIn)
-
-        #expect(await fixture.sync.sync() == .synced)
-        #expect(!fixture.sync.hasUnsentChanges)
-        model.requestSignOut()
-        #expect(model.signOutConfirmation?.discardsSomething == false)
-    }
-
-    @Test("Signing out with an imported offline file says the file goes, and it does")
-    func signOutRemovesTheOfflineFile() async throws {
-        let fixture = try AccountFixture()
-        try await fixture.signIn()
-        let directory = fixture.entitlementFile.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent("tablepro-offline-abababababab.jwt")
-        try Data(await fixture.server.signedEntitlement(offline: true).utf8).write(to: file)
-        let model = AccountSettingsModel(services: fixture.services, hasUnsentTeamChanges: { false })
-        await model.importOfflineFile(at: file)
-
-        model.requestSignOut()
-        #expect(model.signOutConfirmation == AccountSignOutConfirmation(discardsTeamChanges: false, removesOfflineFile: true))
         await model.signOut()
 
-        #expect(!model.confirmsSignOut)
-        #expect(!FileManager.default.fileExists(atPath: fixture.entitlementFile.path))
-        #expect(model.content.identity == .signedOut)
+        #expect(prompt.asked == [AccountSignOutConfirmation(teamChanges: ["Orders"], removesOfflineFile: false)])
+        #expect(prompt.asked.first?.discardsSomething == true)
+        #expect(fixture.account.services.isSignedIn)
+        #expect(engine.deletes == 0)
+        #expect(engine.discards.isEmpty)
+    }
+
+    @Test("Upload and Sign Out runs a pass first and signs out once the team took everything; a failed one asks again with why")
+    func uploadThenSignOut() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
+        engine.answerPasses(with: TeamConflictFixture.failure("sync.network"))
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        var asks = 0
+        let prompt = ScriptedSignOutPrompt([.upload, .upload]) {
+            asks += 1
+            if asks == 2 { engine.answerPasses(with: nil) }
+        }
+        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+
+        await model.signOut()
+
+        let failures = prompt.asked.map { $0.uploadFailure }
+        #expect(failures == [nil, .offline])
+        #expect(prompt.asked.last?.teamChanges == ["Orders"])
+        #expect(engine.passes == 2)
+        #expect(!fixture.account.services.isSignedIn)
+        #expect(engine.deletes == 1, "The account's Team Library data goes once it signed out")
+        #expect(model.actionFailure == nil)
+    }
+
+    @Test("Discard and Sign Out sends nothing and deletes the account's Team Library data once signed out")
+    func discardThenSignOut() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let model = AccountSettingsModel(
+            services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: ScriptedSignOutPrompt([.discard]).ask
+        )
+
+        await model.signOut()
+
+        #expect(!fixture.account.services.isSignedIn)
+        #expect(engine.passes == 0)
+        #expect(engine.deletes == 1)
+        #expect(fixture.discarded.isEmpty)
+    }
+
+    @Test("Edits the engine could not list still get Upload or Discard, never a plain Sign Out")
+    func unreadableEditsStillAsk() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.io"))
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.cancel])
+        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+
+        await model.signOut()
+
+        let asked = try #require(prompt.asked.first)
+        #expect(asked.teamChanges == nil)
+        #expect(asked.asksAboutTeamChanges)
+        #expect(asked.message.contains(String(localized: "TablePro couldn't list the Team Library changes not uploaded yet. Discarding loses any there are.")))
+        #expect(fixture.account.services.isSignedIn)
+    }
+
+    @Test("A delete that fails after Sign Out says the data is still on this Mac")
+    func failedDeleteIsReported() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.failDeletes(with: TeamConflictFixture.failure("sync.team_library.delete_failed"))
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let model = AccountSettingsModel(
+            services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: ScriptedSignOutPrompt([.discard]).ask
+        )
+
+        await model.signOut()
+
+        #expect(!fixture.account.services.isSignedIn)
+        #expect(model.actionFailure?.title == String(localized: "Team Library data is still on this Mac"))
+    }
+
+    @Test("Signed out another way while Sign Out asks: the question closes and the data stays with the account")
+    func involuntarySignOutClosesTheQuestion() async throws {
+        let fixture = try await TeamLibraryFixture()
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([], waitsUntilClosed: true)
+        let model = AccountSettingsModel(
+            services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask,
+            closeSignOutQuestion: prompt.close
+        )
+        let signingOut = Task { await model.signOut() }
+        try await waitUntil { prompt.asked.count == 1 }
+
+        try await fixture.refuseRefresh()
+        await signingOut.value
+
+        #expect(prompt.closes == 1)
+        #expect(!fixture.account.services.isSignedIn)
+        #expect(fixture.engine.deletes == 0)
+    }
+
+    @Test("Signed out another way during Upload and Sign Out: nothing more is asked and the data stays with the account")
+    func involuntarySignOutDuringUpload() async throws {
+        let gate = AsyncGate()
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
+        engine.answerPasses(with: TeamConflictFixture.failure("sync.network"))
+        engine.holdNextPass(at: gate)
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.upload, .upload])
+        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let signingOut = Task { await model.signOut() }
+        await gate.arrived(1)
+
+        try await fixture.refuseRefresh()
+        await gate.open()
+        await signingOut.value
+
+        #expect(prompt.asked.count == 1, "Nothing is asked of a sign-in that is gone")
+        #expect(engine.deletes == 0)
+        #expect(fixture.discarded.isEmpty)
+    }
+
+    @Test("Another sign-in during the keys' failure question is never erased by Try Again, nor signed out")
+    func keyRetryStopsAfterAnotherSignIn() async throws {
+        let fixture = try await TeamLibraryFixture()
+        try await fixture.start()
+        let flows = FakeAccountKeyFlows()
+        flows.state = .approved(av: 2, keyDevice: "key-this")
+        flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.network"))
+        let keys = AccountKeysSignOut.over({ flows }) { _ in
+            try? await fixture.refuseRefresh()
+            await fixture.account.server.set { $0.accountID = "acct_other" }
+            try? await fixture.account.signIn()
+            return .retry
+        }
+        let model = AccountSettingsModel(
+            services: fixture.account.services, teamLibrary: { fixture.library }, keys: keys,
+            askSignOut: ScriptedSignOutPrompt([.discard]).ask
+        )
+
+        await model.signOut()
+
+        #expect(flows.calls(named: "signOutKeys").count == 1)
+        #expect(fixture.account.services.isSignedIn)
+        #expect(fixture.account.access.state.entitlement?.accountID == "acct_other")
+        #expect(fixture.engine.deletes == 0)
+    }
+
+    @Test("Another account that signs in during Upload and Sign Out is neither signed out nor deleted")
+    func newSignInDuringUploadIsKept() async throws {
+        let gate = AsyncGate()
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
+        engine.holdNextPass(at: gate)
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.upload, .upload])
+        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let signingOut = Task { await model.signOut() }
+        await gate.arrived(1)
+
+        try await fixture.refuseRefresh()
+        await fixture.account.server.set { $0.accountID = "acct_other" }
+        try await fixture.account.signIn()
+        await gate.open()
+        await signingOut.value
+
+        #expect(fixture.account.services.isSignedIn)
+        #expect(fixture.account.access.state.entitlement?.accountID == "acct_other")
+        #expect(engine.deletes == 0)
+        #expect(prompt.asked.count == 1)
+    }
+
+    // A Team Library that holds nothing, for an account fixture that has none.
+    static func idleTeamLibrary(_ fixture: AccountFixture) -> TeamLibrary {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AccountSettingsTests-\(UUID().uuidString)", isDirectory: true)
+        return TeamLibrary(
+            source: FakeTeamLibrarySource(FakeTeamLibraryEngine(teams: [])),
+            account: fixture.services,
+            legacy: TeamLibraryLegacyImport(
+                flatDirectory: root.appendingPathComponent("TeamLibrary", isDirectory: true),
+                legacyFile: root.appendingPathComponent("team_library.json"),
+                cacheRoot: root.appendingPathComponent("TeamLibraryCache", isDirectory: true),
+                defaults: fixture.defaults.defaults
+            ),
+            reportDiscarded: { _ in }
+        )
     }
 
     @Test("Confirming a device removal clears the pending removal the dialog showed")
@@ -323,25 +598,23 @@ struct AccountSettingsModelTests {
         let opened = OpenedURLs()
         let loads = CountingLoads()
         let model = AccountSettingsModel(services: fixture.services, loader: loads.loader, openURL: { opened.urls.append($0) })
-        let entitlementPath = "/devices/\(FakeAccountServer.deviceID)/entitlement"
         await model.refreshOnVisit()
-        let checks = await fixture.server.requests(to: entitlementPath).count
+        let checks = fixture.backend.refreshCount
 
-        model.openPortal(fixture.services.configuration.portalBilling)
-        #expect(opened.urls == [fixture.services.configuration.portalBilling])
+        model.openPortal(fixture.services.portal.portalBilling)
+        #expect(opened.urls == [fixture.services.portal.portalBilling])
         await model.refreshOnVisit()
 
-        #expect(await fixture.server.requests(to: entitlementPath).count == checks + 1)
+        #expect(fixture.backend.refreshCount == checks + 1)
         #expect(loads.profile == 2)
 
         await model.refreshOnVisit()
-        #expect(await fixture.server.requests(to: entitlementPath).count == checks + 1)
+        #expect(fixture.backend.refreshCount == checks + 1)
         #expect(loads.profile == 2)
     }
 
-    private static func refreshToken(in keychain: InMemoryKeychain) -> String? {
-        guard case .found(let token) = keychain.readStringResult(forKey: AccountSession.refreshTokenKey) else { return nil }
-        return token
+    private static func directory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("AccountSettingsModelTests-\(UUID().uuidString)")
     }
 }
 
@@ -379,5 +652,39 @@ private final class CountingLoads {
                 return []
             }
         )
+    }
+}
+
+// Sign Out's question, answered from a script; with `waitsUntilClosed` it waits until the model closes it.
+@MainActor
+final class ScriptedSignOutPrompt {
+    private var answers: [AccountSignOutAnswer]
+    private let waitsUntilClosed: Bool
+    private let whileAsked: @MainActor () async -> Void
+    private var waiting: CheckedContinuation<AccountSignOutAnswer, Never>?
+    private(set) var asked: [AccountSignOutConfirmation] = []
+    private(set) var closes = 0
+
+    init(
+        _ answers: [AccountSignOutAnswer],
+        waitsUntilClosed: Bool = false,
+        whileAsked: @escaping @MainActor () async -> Void = {}
+    ) {
+        self.answers = answers
+        self.waitsUntilClosed = waitsUntilClosed
+        self.whileAsked = whileAsked
+    }
+
+    func ask(_ confirmation: AccountSignOutConfirmation) async -> AccountSignOutAnswer {
+        asked.append(confirmation)
+        await whileAsked()
+        guard waitsUntilClosed else { return answers.isEmpty ? .cancel : answers.removeFirst() }
+        return await withCheckedContinuation { waiting = $0 }
+    }
+
+    func close() {
+        closes += 1
+        waiting?.resume(returning: .cancel)
+        waiting = nil
     }
 }

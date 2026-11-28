@@ -335,6 +335,16 @@ extension PluginManager {
             .capabilities.supportsSchemaSwitching ?? false
     }
 
+    func statementsCanSwitchDatabase(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.statementsCanSwitchDatabase ?? true
+    }
+
+    func schemaSwitchScopesUnqualifiedNames(for databaseType: DatabaseType) -> Bool {
+        supportsSchemaSwitching(for: databaseType)
+            && PluginMetadataRegistry.shared.snapshot(for: databaseType)?
+                .capabilities.schemaSwitchScopesUnqualifiedNames ?? false
+    }
+
     /// Every container dimension the engine can switch, ordered outermost first. An engine can have
     /// both, which is why this is a list: PostgreSQL browses a database and a schema within it, and
     /// naming only one of them is what left the schema with no control of its own.
@@ -455,6 +465,10 @@ extension PluginManager {
     /// would read every table it opens end to end, so neither is counted until the user asks.
     func countsRowsAutomatically(for databaseType: DatabaseType) -> Bool {
         paginationCapability(for: databaseType).allowsSeeking && !exactRowCountIsFullScan(for: databaseType)
+    }
+
+    func seeksKeyedPages(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.seeksKeyedPages ?? false
     }
 
     func supportsColumnSort(for databaseType: DatabaseType) -> Bool {
@@ -646,8 +660,8 @@ extension PluginManager {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.schema.rowMatchTextTypePrefixes ?? []
     }
 
-    func binaryLengthFunction(for databaseType: DatabaseType) -> String? {
-        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.binaryLengthFunction
+    func largeValueFunctions(for databaseType: DatabaseType) -> LargeValueFunctions? {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.largeValueFunctions
     }
 
     func readsCheckListsFromDDL(for databaseType: DatabaseType) -> Bool {

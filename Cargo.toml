@@ -5,14 +5,19 @@ members = [
     "core/crates/ai",
     "core/crates/bindgen",
     "core/crates/cli",
+    "core/crates/cloud-api",
     "core/crates/core",
     "core/crates/ffi",
     "core/crates/foreign-import",
+    "core/crates/keys",
     "core/crates/mcp",
     "core/crates/net",
+    "core/crates/records",
     "core/crates/session",
     "core/crates/ssh",
     "core/crates/storage",
+    "core/crates/sync",
+    "core/crates/sync/testing",
     "core/crates/test-fixtures",
     "core/crates/test-support",
     "core/crates/drivers/cassandra",
@@ -38,6 +43,7 @@ publish = false
 tablepro-account = { path = "core/crates/account" }
 tablepro-ai = { path = "core/crates/ai" }
 tablepro-cli = { path = "core/crates/cli" }
+tablepro-cloud-api = { path = "core/crates/cloud-api" }
 tablepro-core = { path = "core/crates/core" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
@@ -49,12 +55,16 @@ tablepro-driver-postgres = { path = "core/crates/drivers/postgres" }
 tablepro-driver-redis = { path = "core/crates/drivers/redis" }
 tablepro-driver-sqlite = { path = "core/crates/drivers/sqlite" }
 tablepro-foreign-import = { path = "core/crates/foreign-import" }
+tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
 tablepro-net = { path = "core/crates/net" }
+tablepro-records = { path = "core/crates/records" }
 tablepro-linux-platform = { path = "linux/crates/platform" }
 tablepro-session = { path = "core/crates/session" }
 tablepro-ssh = { path = "core/crates/ssh" }
 tablepro-storage = { path = "core/crates/storage" }
+tablepro-sync = { path = "core/crates/sync" }
+tablepro-sync-testing = { path = "core/crates/sync/testing" }
 tablepro-test-fixtures = { path = "core/crates/test-fixtures" }
 tablepro-test-support = { path = "core/crates/test-support" }
 async-trait = "0.1"
@@ -133,7 +143,7 @@ libsqlite3-sys = "0.40.0"
 # DuckDB 2.0, compiled from the sources the crate ships, since only Ubuntu
 # 26.10 packages libduckdb (docs/decisions/0031-duckdb-2.md). json and
 # parquet are linked in, since extensions are never downloaded.
-duckdb = { version = "~1.20000.1", default-features = false, features = ["bundled", "json", "parquet"] }
+duckdb = { version = "~1.20001.0", default-features = false, features = ["bundled", "json", "parquet"] }
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 proptest = "1.11"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

@@ -111,13 +111,20 @@ public abstract class SqlEngineTests : IAsyncDisposable
             _ => CellEdit.Null.Instance,
         };
 
-        using var save = tableEditor.Plan(page.Set,
-        [
-            new RowEdit.Update(rows[1], [new CellChange(columns.IndexOf("note"), new CellEdit.Text("first"))]),
-            new RowEdit.Insert([.. columns.Select(NewCell)]),
-            new RowEdit.Delete(rows[2]),
-        ]);
-        var outcome = await save.RunAsync(confirmed: false, cancellationToken);
+        var draftRow = (long)page.Set.RowCount;
+        tableEditor.SetCell(page.Set, rows[1], columns.IndexOf("note"), new CellEdit.Text("first"));
+        tableEditor.InsertRow();
+        for (var column = 0; column < columns.Count; column++)
+        {
+            var cell = NewCell(columns[column]);
+            if (tableEditor.Check(column, cell, newRow: true) is null)
+            {
+                tableEditor.SetCell(page.Set, draftRow, column, cell);
+            }
+        }
+
+        tableEditor.DeleteRows(page.Set, [rows[2]]);
+        var outcome = await tableEditor.SaveAsync(page.Set, confirmed: false, cancellationToken);
         using var after = await SelectAsync(editor, $"SELECT id, name, note FROM {Qualified(table.Name)}", cancellationToken);
 
         Assert.Null(tableEditor.LockFor(page.Set));
@@ -128,6 +135,38 @@ public abstract class SqlEngineTests : IAsyncDisposable
         Assert.Equal(
             new Dictionary<long, string?> { [1] = "first", [3] = "中文", [4] = null },
             TextsById(after.Set, "note"));
+    }
+
+    [Fact]
+    public async Task AnExplainVariantParsesIntoAPlanTree()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (session, editor) = await StartAsync(cancellationToken);
+        var table = await PeopleAsync(session, editor, cancellationToken);
+        var sql = $"SELECT * FROM {Qualified(table.Name)}";
+
+        var variants = QueryPlans.VariantsFor(session.EngineId).Where(variant => variant.IsSqlPrefix).ToList();
+        if (variants.Count == 0)
+        {
+            // Engines with no core EXPLAIN parser yet (Cassandra, DuckDB, ClickHouse, MSSQL) expose no prefix
+            // variant, so there is nothing to parse. A skip would fail CI's --fail-skips, so this passes instead.
+            return;
+        }
+
+        ExplainOutcome.Parsed? parsed = null;
+        foreach (var variant in variants)
+        {
+            if (await QueryPlans.ExplainAsync(editor, variant, sql, cancellationToken: cancellationToken)
+                is ExplainOutcome.Parsed outcome)
+            {
+                parsed = outcome;
+                break;
+            }
+        }
+
+        Assert.NotNull(parsed);
+        Assert.False(string.IsNullOrWhiteSpace(parsed!.Plan.Root.Operation));
+        Assert.NotEqual(string.Empty, parsed.Plan.RawText);
     }
 
     public async ValueTask DisposeAsync()

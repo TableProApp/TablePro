@@ -41,7 +41,10 @@ final class CoordinatorFixture {
 
     isolated deinit {
         if !coordinator.isTearingDown { coordinator.teardown() }
-        if injectedSession { DatabaseManager.shared.removeSession(for: connection.id) }
+        if injectedSession {
+            MetadataConnectionPool.shared.closeAll(connectionId: connection.id)
+            DatabaseManager.shared.removeSession(for: connection.id)
+        }
     }
 }
 
@@ -77,14 +80,13 @@ extension AppServices {
             sshProfileStorage: sshProfileStorage,
             credentialProfileStorage: credentialProfileStorage,
             featureAccess: featureAccess,
-            syncMetadataStorage: syncMetadataStorage,
             favoritesExpansionState: favoritesExpansionState,
             linkedFolderWatcher: linkedFolderWatcher,
             queryHistoryManager: queryHistoryManager,
             dateFormattingService: dateFormattingService,
             copilotService: copilotService,
             mcpServerManager: mcpServerManager,
-            syncTracker: syncTracker,
+            syncJournal: syncJournal,
             welcomeRouter: welcomeRouter,
             telemetry: telemetry
         )
@@ -115,14 +117,13 @@ extension AppServices {
             sshProfileStorage: sshProfileStorage,
             credentialProfileStorage: credentialProfileStorage,
             featureAccess: featureAccess,
-            syncMetadataStorage: syncMetadataStorage,
             favoritesExpansionState: favoritesExpansionState,
             linkedFolderWatcher: linkedFolderWatcher,
             queryHistoryManager: queryHistoryManager,
             dateFormattingService: dateFormattingService,
             copilotService: copilotService,
             mcpServerManager: mcpServerManager,
-            syncTracker: syncTracker,
+            syncJournal: syncJournal,
             welcomeRouter: welcomeRouter,
             telemetry: telemetry
         )

@@ -5,12 +5,15 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 using TablePro.App.ConnectionForm;
 using TablePro.App.Model;
+using TablePro.App.Model.QuickSwitcher;
 using TablePro.App.Services;
 using TablePro.App.Views;
+using TablePro.Editor.Model;
 using TablePro.Interop;
 using Windows.Graphics;
 using Windows.System;
@@ -50,10 +53,26 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private readonly SessionEnd? _sessionEnd;
     private TimeSpan _nextRetry = SaveDelay;
     private SettingsView? _settings;
+    private KeyboardShortcutsView? _keyboard;
+    private AccountKeysView? _keys;
+    private TeamKeysView? _teamKeys;
     private OpenConnection? _front;
 
     // The connection whose cue the title bar shows, painted again when the theme changes.
     private OpenConnection? _cue;
+
+    // The setup guide while it is the page in front; leaving it by any route ends it (core 0057).
+    private SetupView? _setup;
+    private bool _launchGateAsked;
+    private bool _choosingRail;
+    private EffectiveKeymap? _keysShown;
+
+    // The command palette while it is open, its per-connection frecency, and the commands and connections a committed
+    // row routes to, filled each time it opens.
+    private CommandPalette? _palette;
+    private PaletteFrecencyStore? _frecency;
+    private IReadOnlyDictionary<string, Action> _paletteCommands = new Dictionary<string, Action>(StringComparer.Ordinal);
+    private IReadOnlyList<SavedConnection> _paletteConnections = [];
 
     // A tab window that has not taken a tab yet, kept hidden for the next drag out of a strip.
     private MainWindow? _spare;
@@ -93,6 +112,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         workbench.ObjectPaneWidth = session.ObjectPaneWidth ?? ObjectPane.DefaultWidth;
         workbench.LoadRecentFiles(session.RecentFiles);
         _home = new HomeView(workbench, this);
+        _home.LibraryRead += OnLibraryRead;
+        _home.SetupGuideRequested += (_, _) => ShowSetupGuide();
         Rail.Content = _home;
         Rail.SelectedItem = HomeItem;
         Closed += (_, _) => _home.WindowClosed();
@@ -354,6 +375,55 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuOpenRecent.Items.Add(clear);
     }
 
+    // Built again when the projects or the scope change, in each window's own menu bar.
+    private void ShowProjects()
+    {
+        ProjectMenus.Fill(
+            MenuProject.Items,
+            _workbench,
+            "Menu",
+            async () => await NewProjectAsync(),
+            async () => await ManageProjectsAsync());
+        if (_home is not null && ReferenceEquals(Rail.Content, _home))
+        {
+            AppTitleBar.Subtitle = ProjectSubtitle();
+        }
+    }
+
+    private void OnProjectChanged(object? sender, EventArgs e) => ShowProjects();
+
+    // The item clicked checked itself; the menu goes back to the project the lists show.
+    private void OnScopeReadFailed(object? sender, ScopeReadFailedEventArgs e) => ShowProjects();
+
+    // All connections adds nothing to the title, so a library with no project looks as it did.
+    private string ProjectSubtitle() => _workbench.ActiveProjectRecord?.Name ?? string.Empty;
+
+    private async Task NewProjectAsync()
+    {
+        if (_home is null)
+        {
+            _primary.Activate();
+            await _primary.NewProjectAsync();
+            return;
+        }
+
+        ShowHome();
+        await _home.NewProjectAsync();
+    }
+
+    private async Task ManageProjectsAsync()
+    {
+        if (_home is null)
+        {
+            _primary.Activate();
+            await _primary.ManageProjectsAsync();
+            return;
+        }
+
+        ShowHome();
+        await _home.ManageProjectsAsync();
+    }
+
     public async Task ImportAsync()
     {
         if (_home is null)
@@ -374,9 +444,10 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         ShowHome();
         try
         {
-            var summary = await _workbench.Library.ImportAsync(result.Path);
+            var summary = await _workbench.Library.ImportAsync(result.Path, _workbench.ActiveProject);
             _workbench.NotifyLibraryChanged();
             _home.ShowMessage(Strings.Format("ImportDone", summary.Added, summary.Updated), InfoBarSeverity.Success);
+            await HandOffAsync(SetupGuide.Handoff(summary.ConnectionIds, ImportSource.FileOrLink));
         }
         catch (TableProException exception)
         {
@@ -410,7 +481,136 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             _workbench.NotifySavedQueriesChanged();
         }
 
-        _home.ShowMessage(ImportFromAppDialog.Describe(ending), ImportFromAppDialog.Severity(ending));
+        _home.ShowMessage(ImportFromAppPanel.Describe(ending), ImportFromAppPanel.Severity(ending));
+        await HandOffAsync(SetupGuide.Handoff(ending.ConnectionIds, ending.Source));
+    }
+
+    // Help > Setup Guide and the Connections page's card open it whatever the library holds (core 0057, G6).
+    public void ShowSetupGuide()
+    {
+        if (_home is null)
+        {
+            _primary.Activate();
+            _primary.ShowSetupGuide();
+            return;
+        }
+
+        if (_setup is { } shown)
+        {
+            Show(shown);
+            return;
+        }
+
+        var importer = new CoreForeignImporter(_workbench.Core, ForeignAppDirs.ForCurrentUser());
+        var guide = new SetupGuide(importer);
+        var setup = new SetupView(_workbench, this, importer, guide);
+        setup.Ended += async (_, ending) => await FinishSetupAsync(setup, ending);
+        setup.BackChanged += (_, _) => ShowSetupBack();
+        _setup = setup;
+        if (Rail.IsPaneVisible)
+        {
+            // Nothing on the rail stays selected, so Connections leaves the guide as any other item does.
+            _choosingRail = true;
+            Rail.SelectedItem = null;
+            _choosingRail = false;
+        }
+
+        Show(setup);
+        _ = guide.ProbeAsync(SetupGuide.ProbeLimit);
+    }
+
+    // The launch's first read of the library decides whether the guide shows, while the Connections page is in front.
+    private async void OnLibraryRead(object? sender, LibrarySnapshot snapshot)
+    {
+        if (_launchGateAsked)
+        {
+            return;
+        }
+
+        _launchGateAsked = true;
+        // A snapshot narrowed to a project counts that project; the guide is for a library with nothing anywhere.
+        var connections = snapshot.Connections.Count;
+        if (connections == 0 && snapshot.Scope is not null)
+        {
+            try
+            {
+                connections = (await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true)).Connections.Count;
+            }
+            catch (TableProException)
+            {
+                return;
+            }
+        }
+
+        var gate = new SetupGate(
+            false, true, connections, _workbench.Settings.SetupGuideSeen, LaunchWork: _waitingFiles.Count > 0);
+        if (ReferenceEquals(Rail.Content, _home) && SetupGuide.ShouldShow(gate))
+        {
+            ShowSetupGuide();
+        }
+    }
+
+    // Finish and Skip: seen first, then the recorded connection, else what the guide's imports wrote.
+    private async Task FinishSetupAsync(SetupView setup, SetupEnding ending)
+    {
+        if (!ReferenceEquals(_setup, setup))
+        {
+            return;
+        }
+
+        _setup = null;
+        _workbench.UpdateSettings(settings => settings with { SetupGuideSeen = true });
+        setup.Dispose();
+        switch (ending)
+        {
+            case SetupEnding.NewConnection:
+                ShowHome();
+                NewConnection();
+                break;
+            case SetupEnding.Sample:
+                await OpenSampleAsync();
+                break;
+            default:
+                ShowHome();
+                await HandOffAsync(ending);
+                break;
+        }
+    }
+
+    // Open connects, a selection shows checked on the Connections page, none leaves the page as it is.
+    private async Task HandOffAsync(SetupEnding ending)
+    {
+        switch (ending)
+        {
+            case SetupEnding.Open open:
+                try
+                {
+                    var snapshot = await _workbench.Library.GetSnapshotAsync();
+                    if (snapshot.Connections.FirstOrDefault(saved => saved.Id == open.Id) is { } connection)
+                    {
+                        Connect(connection);
+                    }
+                }
+                catch (TableProException exception)
+                {
+                    _home?.ShowMessage(Strings.Error(exception.Error), InfoBarSeverity.Error);
+                }
+
+                break;
+            case SetupEnding.SelectInLibrary select:
+                _home?.SelectConnections(select.Ids);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void ShowSetupBack()
+    {
+        if (_setup is { } setup && ReferenceEquals(Rail.Content, setup))
+        {
+            AppTitleBar.IsBackButtonVisible = setup.CanGoBack;
+        }
     }
 
     public async Task ExportConnectionsAsync()
@@ -463,6 +663,51 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         {
             Show(Settings());
         }
+    }
+
+    // A sub-page of Settings: it leads back there, as Settings leads back to the Connections page.
+    public void ShowKeyboardShortcuts()
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.ShowKeyboardShortcuts();
+            return;
+        }
+
+        var page = _keyboard ??= new KeyboardShortcutsView(_workbench);
+        page.Refresh();
+        Show(page);
+    }
+
+    // A sub-page of Settings, as the keyboard shortcuts page is.
+    public void ShowAccountKeys()
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.ShowAccountKeys();
+            return;
+        }
+
+        var page = _keys ??= new AccountKeysView(_workbench);
+        page.Refresh();
+        Show(page);
+    }
+
+    // A sub-page of Settings, as the end-to-end encryption page is.
+    public void ShowTeamKeys()
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.ShowTeamKeys();
+            return;
+        }
+
+        var page = _teamKeys ??= new TeamKeysView(_workbench);
+        page.Refresh();
+        Show(page);
     }
 
     WindowId IWorkspaceHost.TearOutWindow(OpenConnection connection) => _primary.SpareFor(connection);
@@ -598,9 +843,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 await workspace.CheckFileAsync();
             }
         };
+        ShowKeys();
         ShowRecentFiles();
+        ShowProjects();
         WatchUpdates();
         _workbench.RecentFilesChanged += OnRecentFilesChanged;
+        _workbench.ProjectChanged += OnProjectChanged;
+        _workbench.ScopeChanged += OnProjectChanged;
+        _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
         AppWindow.Closing += OnClosing;
@@ -707,7 +957,90 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private async void OnLibraryChanged(object? sender, EventArgs e) => await RefreshMarksAsync();
 
-    private void OnSettingsChanged(object? sender, EventArgs e) => Themes.Apply(this, _workbench.Settings.Theme);
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        Themes.Apply(this, _workbench.Settings.Theme);
+        ShowKeys();
+    }
+
+    // An accelerator sits on one element, so each window sets its own; every keyed item gets a label, a space for none.
+    private void ShowKeys()
+    {
+        var keymap = DisplaySettings.Keymap;
+        if (ReferenceEquals(_keysShown, keymap))
+        {
+            return;
+        }
+
+        _keysShown = keymap;
+        foreach (var (item, action) in KeyedItems())
+        {
+            item.KeyboardAcceleratorTextOverride = DisplaySettings.KeyLabel(action);
+        }
+
+        foreach (var (item, action) in AcceleratedItems())
+        {
+            item.KeyboardAccelerators.Clear();
+            foreach (var chord in keymap.KeysOf(action))
+            {
+                if (EditorKey.VirtualKeyOf(chord.Key) is { } code)
+                {
+                    item.KeyboardAccelerators.Add(new KeyboardAccelerator
+                    {
+                        Key = (VirtualKey)code,
+                        Modifiers = (chord.Control ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None)
+                            | (chord.Alt ? VirtualKeyModifiers.Menu : VirtualKeyModifiers.None)
+                            | (chord.Shift ? VirtualKeyModifiers.Shift : VirtualKeyModifiers.None),
+                    });
+                }
+            }
+        }
+    }
+
+    // The menu items whose keys the keymap sets; MenuDocumentation keeps F1, which no preset moves.
+    private (MenuFlyoutItem Item, string Action)[] AcceleratedItems() =>
+    [
+        (MenuNewConnection, "newConnection"),
+        (MenuOpenFile, "openFile"),
+        (MenuCommandPalette, "quickSwitcher"),
+        (MenuNewQueryTab, "newTab"),
+        (MenuCloseTab, "closeTab"),
+        (MenuReopenTab, "reopenClosedTab"),
+        (MenuSaveChanges, "saveChanges"),
+        (MenuSaveAs, "saveAs"),
+        (MenuDiscardChanges, "discardChanges"),
+        (MenuExportResults, "exportResults"),
+        (MenuSettings, "showSettings"),
+        (MenuAddRow, "addRow"),
+        (MenuDuplicateRow, "duplicateRow"),
+        (MenuPreviewSql, "previewSQL"),
+        (MenuShowConnections, "manageConnections"),
+        (MenuShowObjects, "toggleTableBrowser"),
+        (MenuFilterObjects, "focusSidebarSearch"),
+        (MenuShowHistory, "toggleHistory"),
+        (MenuRefresh, "refresh"),
+        (MenuSwitchDatabase, "openDatabase"),
+        (MenuRun, "executeAllStatements"),
+        (MenuRunStatement, "executeQuery"),
+        (MenuStop, "cancelQuery"),
+        (MenuFilterRows, "toggleFilters"),
+    ];
+
+    // The editor, the grid and Windows answer these keys themselves, so their items only name them.
+    private (MenuFlyoutItem Item, string Action)[] KeyedItems() =>
+    [
+        .. AcceleratedItems(),
+        (MenuUndo, "undo"),
+        (MenuRedo, "redo"),
+        (MenuCut, "cut"),
+        (MenuCopy, "copy"),
+        (MenuPaste, "paste"),
+        (MenuSelectAll, "selectAll"),
+        (MenuFind, "find"),
+        (MenuReplace, "findAndReplace"),
+        (MenuFormatQuery, "formatQuery"),
+        (MenuDeleteRows, "delete"),
+    ];
 
     private async Task RefreshMarksAsync()
     {
@@ -819,10 +1152,16 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Show(UIElement page)
     {
         SetContent(page);
-        AppTitleBar.Subtitle = string.Empty;
+        AppTitleBar.Subtitle = ReferenceEquals(page, _home) ? ProjectSubtitle() : string.Empty;
         ShowCue(null);
-        // While the rail is hidden, Settings is reached from the Connections page, so the title bar leads back.
-        AppTitleBar.IsBackButtonVisible = !Rail.IsPaneVisible && ReferenceEquals(page, _settings);
+        // The keyboard page always leads back to Settings; while the rail is hidden, Settings is reached from the
+        // Connections page, so the title bar leads back from it too.
+        AppTitleBar.IsBackButtonVisible = page is SetupView setup
+            ? setup.CanGoBack
+            : ReferenceEquals(page, _keyboard)
+                || ReferenceEquals(page, _keys)
+                || ReferenceEquals(page, _teamKeys)
+                || (!Rail.IsPaneVisible && ReferenceEquals(page, _settings));
         UpdateCommands();
     }
 
@@ -831,6 +1170,15 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         if (Rail.Content is WorkspaceView shown && !ReferenceEquals(shown, page))
         {
             shown.Leave();
+        }
+
+        // Any route away from the guide ends it, with nothing run; closing the window is quitting and writes nothing.
+        if (_setup is { } setup && ReferenceEquals(Rail.Content, setup) && !ReferenceEquals(page, setup))
+        {
+            _setup = null;
+            setup.Leave();
+            setup.Dispose();
+            _workbench.UpdateSettings(settings => settings with { SetupGuideSeen = true });
         }
 
         Rail.Content = page;
@@ -1147,7 +1495,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnRailSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (_home is null)
+        if (_home is null || _choosingRail)
         {
             return;
         }
@@ -1168,6 +1516,18 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnBackRequested(TitleBar sender, object args)
     {
+        if (Rail.Content is SetupView setup)
+        {
+            setup.Back();
+            return;
+        }
+
+        if (Rail.Content is KeyboardShortcutsView or AccountKeysView or TeamKeysView)
+        {
+            Show(Settings());
+            return;
+        }
+
         if (_home is not null)
         {
             Show(_home);
@@ -1409,6 +1769,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         _workbench.SettingsChanged -= OnSettingsChanged;
         _workbench.LibraryChanged -= OnLibraryChanged;
+        _workbench.ProjectChanged -= OnProjectChanged;
+        _workbench.ScopeChanged -= OnProjectChanged;
+        _workbench.ScopeReadFailed -= OnScopeReadFailed;
         _workbench.RecentFilesChanged -= OnRecentFilesChanged;
         if (IsPrimary)
         {
@@ -1624,6 +1987,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuAiReview.IsEnabled = canAsk;
         MenuAiExplain.IsEnabled = canAsk;
         MenuAiOptimize.IsEnabled = canAsk;
+        MenuExplainPlan.IsEnabled = workspace?.CanExplainPlan ?? false;
         MenuSaveQuery.IsEnabled = workspace?.CanSaveQuery ?? false;
         MenuExportResults.IsEnabled = workspace?.CanExport ?? false;
         MenuShareResult.IsEnabled = workspace?.CanShareResult ?? false;
@@ -1675,6 +2039,85 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnNewQueryTab(object sender, RoutedEventArgs e) => Workspace?.NewQueryTab();
 
+    private void OnCommandPalette(object sender, RoutedEventArgs e) => ShowCommandPalette();
+
+    // Open over this window's Root, toggling off when it is already up, as macOS does. Each window shows its own.
+    internal void ShowCommandPalette()
+    {
+        if (_palette is { IsOpen: true } open)
+        {
+            open.Dismiss();
+            return;
+        }
+
+        _frecency ??= new PaletteFrecencyStore(Path.Combine(AppStorage.DataFolder, "quick-switcher.json"));
+        var model = new PaletteModel(_front?.ConnectionId ?? Guid.Empty, _frecency);
+        var palette = new CommandPalette(Root, model);
+        palette.Committed += OnPaletteCommitted;
+        palette.Dismissed += (_, _) => _palette = null;
+        _palette = palette;
+        palette.Show();
+        _ = LoadPaletteAsync(model);
+    }
+
+    private async Task LoadPaletteAsync(PaletteModel model)
+    {
+        var items = new List<PaletteItem>();
+        if (Workspace is { } workspace)
+        {
+            try
+            {
+                items.AddRange(await workspace.BuildPaletteItemsAsync(CancellationToken.None));
+            }
+            catch (TableProException)
+            {
+                // The catalog could not be read; the palette still offers connections and commands.
+            }
+        }
+
+        var snapshot = await _workbench.Library.GetSnapshotAsync();
+        _paletteConnections = snapshot.Connections;
+        foreach (var saved in snapshot.Connections)
+        {
+            if (saved.Id is not { } id)
+            {
+                continue;
+            }
+
+            items.Add(new PaletteItem
+            {
+                FrecencyKey = "connection:" + id,
+                Name = saved.Name,
+                Kind = PaletteItemKind.Connection,
+                Subtitle = _workbench.EngineName(saved.EngineId),
+                Payload = id.ToString(),
+            });
+        }
+
+        var (commands, invoke) = PaletteCommands.Build(AcceleratedItems());
+        _paletteCommands = invoke;
+        items.AddRange(commands);
+
+        model.SetItems(items);
+    }
+
+    private void OnPaletteCommitted(object? sender, PaletteCommitEventArgs e)
+    {
+        switch (e.Item.Kind)
+        {
+            case PaletteItemKind.Connection when e.Item.Payload is { } id
+                && _paletteConnections.FirstOrDefault(saved => string.Equals(saved.Id?.ToString(), id, StringComparison.Ordinal)) is { } connection:
+                Connect(connection);
+                break;
+            case PaletteItemKind.Command when e.Item.Action is { } action && _paletteCommands.TryGetValue(action, out var run):
+                run();
+                break;
+            default:
+                Workspace?.CommitPalette(e.Item, e.Intent);
+                break;
+        }
+    }
+
     private void OnCloseTab(object sender, RoutedEventArgs e) => Workspace?.CloseActiveTab();
 
     private void OnReopenTab(object sender, RoutedEventArgs e) => Workspace?.ReopenClosedTab();
@@ -1686,9 +2129,28 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // Exit ends the app from any window; the primary saves every window as it closes.
     private async void OnExit(object sender, RoutedEventArgs e) => await _primary.RequestCloseAsync();
 
-    private void OnUndo(object sender, RoutedEventArgs e) => EditorKey(VirtualKey.Z);
+    // Undo and redo reach the grid's row edits when it, not the editor, had focus last; otherwise the SQL editor.
+    private void OnUndo(object sender, RoutedEventArgs e)
+    {
+        if (Workspace?.ActiveTab is { GridIsTarget: true, CanUndoEdit: true } tab)
+        {
+            tab.UndoEdit();
+            return;
+        }
 
-    private void OnRedo(object sender, RoutedEventArgs e) => EditorKey(VirtualKey.Y);
+        RunEditorCommand(EditorCommand.Undo);
+    }
+
+    private void OnRedo(object sender, RoutedEventArgs e)
+    {
+        if (Workspace?.ActiveTab is { GridIsTarget: true, CanRedoEdit: true } tab)
+        {
+            tab.RedoEdit();
+            return;
+        }
+
+        RunEditorCommand(EditorCommand.Redo);
+    }
 
     private void OnCut(object sender, RoutedEventArgs e) => Workspace?.ActiveTab?.Editor?.Cut();
 
@@ -1734,12 +2196,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             return;
         }
 
-        EditorKey(VirtualKey.A);
+        RunEditorCommand(EditorCommand.SelectAll);
     }
 
-    private void OnFind(object sender, RoutedEventArgs e) => EditorKey(VirtualKey.F);
+    private void OnFind(object sender, RoutedEventArgs e) => RunEditorCommand(EditorCommand.Find);
 
-    private void OnReplace(object sender, RoutedEventArgs e) => EditorKey(VirtualKey.H);
+    private void OnReplace(object sender, RoutedEventArgs e) => RunEditorCommand(EditorCommand.Replace);
 
     private void OnSwitchDatabase(object sender, RoutedEventArgs e) => Workspace?.OpenDatabaseMenu();
 
@@ -1759,14 +2221,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    // The menu sends the editor the key it already answers, so a menu command and its shortcut cannot differ.
-    private void EditorKey(VirtualKey key)
+    // The command itself, not its key: under a preset the key may run something else (docs/decisions/0025).
+    private void RunEditorCommand(EditorCommand command)
     {
         if (Workspace?.ActiveTab?.Editor is { } editor)
         {
-            editor.HandleKey(key, control: true, shift: false, alt: false);
+            editor.Run(command);
             // Find and Replace put the keyboard in the find bar's box, which a focus on the editor would take back.
-            if (key is not (VirtualKey.F or VirtualKey.H))
+            if (command is not (EditorCommand.Find or EditorCommand.Replace))
             {
                 editor.Focus(FocusState.Programmatic);
             }
@@ -1835,6 +2297,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void OnAiExplain(object sender, RoutedEventArgs e) => Workspace?.AskAssistant(AiAction.Explain);
 
     private void OnAiOptimize(object sender, RoutedEventArgs e) => Workspace?.AskAssistant(AiAction.Optimize);
+
+    private void OnExplainPlan(object sender, RoutedEventArgs e) => Workspace?.ExplainPlan();
 
     private async void OnSaveQuery(object sender, RoutedEventArgs e)
     {
@@ -2009,6 +2473,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         await Launcher.LaunchUriAsync(SettingsView.IssuesUri);
 
     private async void OnOpenSample(object sender, RoutedEventArgs e) => await OpenSampleAsync();
+
+    private void OnSetupGuide(object sender, RoutedEventArgs e) => ShowSetupGuide();
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {

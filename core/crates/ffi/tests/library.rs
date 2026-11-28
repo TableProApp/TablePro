@@ -15,8 +15,9 @@ use russh::keys::ssh_key::private::Ed25519Keypair;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
     ConnectionRecord, ConnectionSecrets, Core, CoreError, FileOpenRequest, HostConfig, HostPrompter, HostSecretError,
-    HostSecrets, ObjectScopeArg, PromptAnswer, PromptPurposeTag, PromptRequest, RunOutcome, RunSettings, SafeModeTag,
-    SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TableName, TlsModeTag, TlsSettings,
+    HostSecrets, ObjectScopeArg, ProfileKindTag, PromptAnswer, PromptPurposeTag, PromptRequest, RunOutcome,
+    RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TableName,
+    TlsModeTag, TlsSettings,
 };
 use tokio::net::TcpListener;
 
@@ -53,6 +54,10 @@ impl HostSecrets for MemorySecrets {
     fn delete_connection(&self, connection_id: String) -> Result<(), HostSecretError> {
         self.0.lock().unwrap().retain(|(id, _), _| *id != connection_id);
         Ok(())
+    }
+
+    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
+        Ok(SecretDeletionTag::Deleted)
     }
 
     fn load_item(&self, _: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
@@ -140,6 +145,10 @@ impl HostSecrets for RefusingSecrets {
         self.memory.delete_connection(connection_id)
     }
 
+    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
+        Ok(SecretDeletionTag::Deleted)
+    }
+
     fn load_item(&self, item: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
         self.memory.load_item(item)
     }
@@ -182,7 +191,7 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
             server_name: None,
         },
         ssh: None,
-        safe_mode: SafeModeTag::Off,
+        safe_mode: SafeModeTag::Silent,
         query_timeout_secs: None,
         color: None,
         group_id: None,
@@ -190,6 +199,9 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
         tags: Vec::new(),
         ai_policy: None,
         external_access: None,
+        project_id: None,
+        icon: None,
+        order: 0,
     }
 }
 
@@ -227,9 +239,9 @@ async fn a_saved_connection_comes_back_in_its_group_and_among_the_favourites() {
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
 
-    let group = library.create_group("Work".to_owned(), None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
     let nested = library
-        .create_group("Staging".to_owned(), Some(group.id.clone()))
+        .create_group("Staging".to_owned(), Some(group.id.clone()), None)
         .await
         .unwrap();
     let mut shop = record("shop", "postgres", "shop");
@@ -252,7 +264,7 @@ async fn a_groups_colour_is_set_taken_off_and_an_unknown_one_refused() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
-    let group = library.create_group("Work".to_owned(), None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
 
     library
         .set_group_color(group.id.clone(), Some("red".to_owned()))
@@ -798,6 +810,8 @@ fn through_ssh(port: u16) -> ConnectionRecord {
         username: Some("tester".to_owned()),
         jump_hosts: Vec::new(),
         auth: SshAuthTag::Password,
+        enabled: None,
+        options: None,
     });
     shop
 }
@@ -924,14 +938,14 @@ async fn a_tag_goes_on_several_connections_and_a_rename_reaches_all_of_them() {
         .await
         .unwrap();
     library
-        .update_tag(tag.id.clone(), "production".to_owned(), "orange".to_owned())
+        .update_tag(tag.id.clone(), "production".to_owned(), Some("orange".to_owned()))
         .await
         .unwrap();
     let snapshot = library.snapshot().await.unwrap();
 
     assert_eq!(snapshot.tags.len(), 1);
     assert_eq!(snapshot.tags[0].name, "production");
-    assert_eq!(snapshot.tags[0].color, "orange");
+    assert_eq!(snapshot.tags[0].color.as_deref(), Some("orange"));
     assert!(snapshot.connections.iter().all(|saved| saved.tags == [tag.id.clone()]));
 
     library
@@ -1039,7 +1053,7 @@ async fn a_drop_places_connections_before_another_and_reorders_favourites() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
-    let group = library.create_group("Work".to_owned(), None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
     let mut ids = Vec::new();
     for name in ["a", "b", "c"] {
         let saved = library
@@ -1089,8 +1103,8 @@ async fn a_group_dropped_on_another_goes_inside_it_but_not_inside_itself() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
-    let work = library.create_group("Work".to_owned(), None).await.unwrap();
-    let staging = library.create_group("Staging".to_owned(), None).await.unwrap();
+    let work = library.create_group("Work".to_owned(), None, None).await.unwrap();
+    let staging = library.create_group("Staging".to_owned(), None, None).await.unwrap();
 
     library
         .move_groups(vec![staging.id.clone()], Some(work.id.clone()), None)
