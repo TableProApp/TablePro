@@ -181,13 +181,16 @@ public sealed partial class TeamKeysView : UserControl
             TeamsHost.Children.Add(bar);
         }
 
-        var card = new SettingsExpander
+        var card = new SettingsExpander { Header = name, Description = Describe(model), IsExpanded = true };
+        if (model.Work is not null)
         {
-            Header = name,
-            Description = Describe(model),
-            Content = model.Work is not null ? Ring() : Action(model),
-            IsExpanded = true,
-        };
+            card.Content = Ring();
+        }
+        else if (Action(model) is { } action)
+        {
+            card.Content = action;
+        }
+
         AutomationProperties.SetAutomationId(card, "TeamKeysCard");
         AutomationProperties.SetName(card, name);
         foreach (var notice in model.Notices)
@@ -367,7 +370,12 @@ public sealed partial class TeamKeysView : UserControl
 
     private static SettingsCard Card(string automationId, string header, string? description, object? content)
     {
-        var card = new SettingsCard { Header = header, Description = description, Content = content };
+        var card = new SettingsCard { Header = header, Description = description };
+        if (content is not null)
+        {
+            card.Content = content;
+        }
+
         AutomationProperties.SetAutomationId(card, automationId);
         return card;
     }

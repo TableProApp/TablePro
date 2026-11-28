@@ -438,7 +438,12 @@ public sealed partial class AccountKeysView : UserControl
 
     private static SettingsCard Card(string automationId, string header, string? description, object? content)
     {
-        var card = new SettingsCard { Header = header, Description = description, Content = content };
+        var card = new SettingsCard { Header = header, Description = description };
+        if (content is not null)
+        {
+            card.Content = content;
+        }
+
         AutomationProperties.SetAutomationId(card, automationId);
         return card;
     }
