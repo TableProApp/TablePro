@@ -32,7 +32,8 @@ public sealed record KeyDevice(
     bool IsThisDevice,
     bool Compared);
 
-public sealed record ReviewedDevice(KeyDevice Device, bool KeepByDefault);
+// CanKeep is the core's word that the person can tick it: compared, still on a device row, and not lost.
+public sealed record ReviewedDevice(KeyDevice Device, bool KeepByDefault, bool CanKeep);
 
 // A teammate confirmed under this account's keys, whom a removal may leave out of the next team keys.
 public sealed record ReviewedMember(

@@ -363,6 +363,11 @@ pub(crate) fn rotate(model: &mut Model) {
 }
 
 // Only a device this one compared with can be kept (0056, Rotation); the others leave the account's list.
+// A device a rotation can keep: compared, and on a row, since one no row holds was removed or signed out.
+pub(crate) fn keepable(device: &AccountDevice) -> bool {
+    device.compared && !device.this_device && device.device.is_some()
+}
+
 pub(crate) fn keep_compared(model: &mut Model, keep: &[KeyDeviceId]) -> Result<(), SyncError> {
     let comparable = |id: &KeyDeviceId| {
         model
@@ -372,6 +377,17 @@ pub(crate) fn keep_compared(model: &mut Model, keep: &[KeyDeviceId]) -> Result<(
     };
     if !keep.iter().all(comparable) {
         return Err(SyncError::Keys(KeysError::NotCompared));
+    }
+    let on_a_row = |id: &KeyDeviceId| {
+        model
+            .devices
+            .iter()
+            .any(|device| device.key_device == *id && (device.this_device || device.device.is_some()))
+    };
+    if !keep.iter().all(on_a_row) {
+        return Err(SyncError::NotAllowed {
+            what: "keep a device the review did not offer",
+        });
     }
     model
         .devices

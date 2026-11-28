@@ -185,10 +185,17 @@ async fn removing_a_device_needs_a_step_up_then_r_and_keeps_only_compared_device
     let lost = KeyDeviceId(Uuid::new_v4());
     let kept = KeyDeviceId(Uuid::new_v4());
     let never_compared = KeyDeviceId(Uuid::new_v4());
-    for (key_device, compared) in [(lost, true), (kept, true), (never_compared, false)] {
+    // Compared before its row signed out: no row holds it, so it goes with the lost one.
+    let signed_out = KeyDeviceId(Uuid::new_v4());
+    for (key_device, row, compared) in [
+        (lost, Some("dev_lost"), true),
+        (kept, Some("dev_kept"), true),
+        (never_compared, Some("dev_never"), false),
+        (signed_out, None, true),
+    ] {
         flows.add_device(AccountDevice {
             key_device,
-            device: None,
+            device: row.map(|row| tablepro_sync::api::ids::DeviceRowId(row.to_owned())),
             requested_by: None,
             name: None,
             platform: None,
@@ -219,6 +226,11 @@ async fn removing_a_device_needs_a_step_up_then_r_and_keeps_only_compared_device
         .begin_removal(flows.recovery_key().unwrap(), vec![lost])
         .await
         .unwrap();
+    let signed_out_kept = flows.finish_removal(review.review, vec![signed_out], Vec::new()).await;
+    let review = flows
+        .begin_removal(flows.recovery_key().unwrap(), vec![lost])
+        .await
+        .unwrap();
     flows
         .finish_removal(review.review, vec![kept], Vec::new())
         .await
@@ -230,6 +242,12 @@ async fn removing_a_device_needs_a_step_up_then_r_and_keeps_only_compared_device
     ));
     assert_eq!(by_default, [kept]);
     assert_eq!(refused.unwrap_err(), SyncError::Keys(KeysError::NotCompared));
+    assert_eq!(
+        signed_out_kept.unwrap_err(),
+        SyncError::NotAllowed {
+            what: "keep a lost device"
+        }
+    );
     let left: Vec<_> = flows
         .account_devices()
         .await

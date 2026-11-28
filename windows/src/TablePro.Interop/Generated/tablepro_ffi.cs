@@ -34566,7 +34566,8 @@ class FfiConverterTypeResultColumnInfo: FfiConverterRustBuffer<ResultColumnInfo>
 
 internal record ReviewedDeviceInfo (
     AccountDeviceInfo Device, 
-    bool KeepByDefault
+    bool KeepByDefault, 
+    bool CanKeep
 ) {
 }
 
@@ -34576,19 +34577,22 @@ class FfiConverterTypeReviewedDeviceInfo: FfiConverterRustBuffer<ReviewedDeviceI
     public override ReviewedDeviceInfo Read(BigEndianStream stream) {
         return new ReviewedDeviceInfo(
             Device: FfiConverterTypeAccountDeviceInfo.INSTANCE.Read(stream),
-            KeepByDefault: FfiConverterBoolean.INSTANCE.Read(stream)
+            KeepByDefault: FfiConverterBoolean.INSTANCE.Read(stream),
+            CanKeep: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(ReviewedDeviceInfo value) {
         return 0
             + FfiConverterTypeAccountDeviceInfo.INSTANCE.AllocationSize(value.Device)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.KeepByDefault);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.KeepByDefault)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanKeep);
     }
 
     public override void Write(ReviewedDeviceInfo value, BigEndianStream stream) {
             FfiConverterTypeAccountDeviceInfo.INSTANCE.Write(value.Device, stream);
             FfiConverterBoolean.INSTANCE.Write(value.KeepByDefault, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.CanKeep, stream);
     }
 }
 

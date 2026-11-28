@@ -106,6 +106,21 @@ struct AccountSettingsContentTests {
         #expect(content.machineID == Self.machineID)
     }
 
+    // E2E F33: the server removed this Mac's row, which ended its sign-in. Signed out, the page says why; any other
+    // sign-out the core made says nothing more than signed out.
+    @Test("Signed out because this Mac was removed says so, and only then")
+    func signedOutAsRemoved() {
+        let removed = Self.make(AccountState(signedOutBy: .deviceRevoked))
+        let refused = Self.make(AccountState(signedOutBy: .refreshRefused))
+        let signedIn = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signedOutBy: .deviceRevoked))
+
+        #expect(removed.identity == .signedOut)
+        #expect(removed.removedFromAccount)
+        #expect(!refused.removedFromAccount)
+        #expect(!signedIn.removedFromAccount)
+        #expect(!Self.make(AccountState()).removedFromAccount)
+    }
+
     @Test("A lifetime starter-tier license reads as Pro with a Lifetime status, owned personally, with the personal billing page")
     func starterLifetime() throws {
         let content = Self.make(AccountState(

@@ -74,9 +74,10 @@ internal final class AccountRemovalFlow: ObservableObject, Identifiable {
         }
     }
 
-    // Only a device this Mac compared words with can keep its keys; every other one joins again by approval.
+    // The core decides: a device this Mac compared words with that a row still holds. Every other one joins again by
+    // approval, and one no row holds was removed or signed out, so it goes with the lost one.
     func canKeep(_ device: ReviewedDeviceInfo) -> Bool {
-        device.device.compared && !device.device.thisDevice && device.device.keyDevice != lost.keyDevice
+        device.canKeep && !device.device.thisDevice && device.device.keyDevice != lost.keyDevice
     }
 
     func setKeep(_ device: ReviewedDeviceInfo, _ kept: Bool) {

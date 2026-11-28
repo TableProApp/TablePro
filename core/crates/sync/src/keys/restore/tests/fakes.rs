@@ -22,7 +22,8 @@ use crate::api::state::{
     Committed, Opened, Row, RowKey, RowRange, StateIdentity, StateStore, StateTxn, StoppedCause, Table,
 };
 use crate::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, ServiceTransport, Transport, TransportError,
+    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
+    TransportError,
 };
 use crate::keys::restore::plan::ServerView;
 use crate::keys::{Clock, KeyService, KeyServiceParts};
@@ -171,6 +172,10 @@ impl ServiceTransport for Service {
 
     async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
         let _ = (device, proof);
+        Err(TransportError::NotFound)
+    }
+
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
         Err(TransportError::NotFound)
     }
 }

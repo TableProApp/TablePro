@@ -86,6 +86,8 @@ internal struct AccountSettingsContent: Equatable {
     static let expiryWarning: TimeInterval = 3 * 24 * 60 * 60
 
     let identity: Identity
+    // The server removed this Mac's row, which ended its sign-in (core ADR 0056, A locked device).
+    let removedFromAccount: Bool
     let notices: [Notice]
     let showsPlan: Bool
     let plans: [PlanRow]
@@ -125,6 +127,7 @@ internal struct AccountSettingsContent: Equatable {
 
         return AccountSettingsContent(
             identity: identity(state: state, profile: profile),
+            removedFromAccount: !state.isSignedIn && entitlement == nil && state.signedOutBy == .deviceRevoked,
             notices: notices(state: state, plans: plans, isDeviceLimit: isDeviceLimit, now: now),
             showsPlan: showsPlan,
             plans: plans,

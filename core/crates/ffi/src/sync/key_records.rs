@@ -300,6 +300,7 @@ impl From<ReviewedDevice> for ReviewedDeviceInfo {
         Self {
             device: device.device.into(),
             keep_by_default: device.keep_by_default,
+            can_keep: device.can_keep,
         }
     }
 }

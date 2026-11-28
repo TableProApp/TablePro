@@ -39,6 +39,10 @@ impl SignIn for Account {
     async fn rejected(&self, token: &SecretString) {
         self.access_token_rejected(token).await;
     }
+
+    async fn device_removed(&self, token: &SecretString) {
+        Account::device_removed(self, token).await;
+    }
 }
 
 // A refusal keeps its status, so the scheduler backs off from a 5xx at the token endpoint as from one of `/v2/sync`.

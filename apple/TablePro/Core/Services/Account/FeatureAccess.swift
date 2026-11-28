@@ -27,6 +27,8 @@ internal struct AccountState: Equatable, Sendable {
     var isRestored = false
     // The core's id of the sign-in; what the app keeps for a sign-in goes with it.
     var sessionID: String?
+    // Why the last sign-in ended when the person did not end it; nil once signed in again.
+    var signedOutBy: AccountSignOutCause?
 }
 
 // Whether the person in front of the app has paid, which losing the network cannot undo.

@@ -197,6 +197,33 @@ public sealed class SyncPaneTests
     }
 
     [Fact]
+    public void AServerThatHoldsPasswordsShowsTheSwitchOffAndTheStoredChoiceComesBackOnceItAllowsThem()
+    {
+        var sync = new SyncSettings { Provider = SyncProvider.TableProSync };
+        var stored = sync with { };
+        var inputs = Inputs(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved);
+
+        SyncScopeStatus[] holds =
+        [
+            new("personal", true, null, false, null),
+            new("personal", true, false, null, null),
+        ];
+        foreach (var hold in holds)
+        {
+            var held = SyncPane.For(inputs with { Scopes = [hold] });
+            Assert.True(held.PasswordsOffOnServer);
+            Assert.False(held.PasswordsSwitch(sync));
+        }
+
+        Assert.Equal(stored, sync);
+        Assert.True(sync.Passwords);
+
+        var allowed = SyncPane.For(inputs with { Scopes = [new SyncScopeStatus("personal", true, null, true, null)] });
+        Assert.True(allowed.PasswordsSwitch(sync));
+        Assert.False(allowed.PasswordsSwitch(sync with { Passwords = false }));
+    }
+
+    [Fact]
     public void AnotherAccountIsAskedAboutWhileOffToo()
     {
         var off = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { AwaitsAccountChoice = true });
