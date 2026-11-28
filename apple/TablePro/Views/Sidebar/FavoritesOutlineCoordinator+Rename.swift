@@ -34,15 +34,18 @@ extension FavoritesOutlineCoordinator {
         }
     }
 
-    /// A reload drops every cell view. The edit comes back on the row's new cell with what was typed,
-    /// or ends when its row is gone.
+    /// A reload drops every cell view. The edit comes back on the row's new cell with what was typed
+    /// and where the caret was, or ends when its row is gone. One that never had the keyboard keeps
+    /// the focus it was waiting for.
     internal func restoreRenameAfterReload() {
         guard let session = renameSession, let outlineView else { return }
         guard let node = node(forId: session.nodeId), outlineView.row(forItem: node) >= 0 else {
             endRename(commit: false)
             return
         }
-        showRenameEditor(of: node, in: outlineView, focus: .keepingText)
+        let end = NSRange(location: ((session.pendingName ?? "") as NSString).length, length: 0)
+        let focus = renameFocus ?? .selecting(session.selection ?? end)
+        showRenameEditor(of: node, in: outlineView, focus: focus)
     }
 
     /// The field gives the keyboard back before its cell goes, under a flag that keeps that end of
@@ -52,7 +55,8 @@ extension FavoritesOutlineCoordinator {
               let cell = cell(forNodeId: session.nodeId, in: outlineView), cell.isRenaming,
               let field = cell.editor else { return }
         renameSession?.pendingName = field.stringValue
-        guard field.currentEditor() != nil else { return }
+        guard let editor = field.currentEditor() else { return }
+        renameSession?.selection = editor.selectedRange
         isSuspendingRename = true
         outlineView.window?.makeFirstResponder(outlineView)
         isSuspendingRename = false
