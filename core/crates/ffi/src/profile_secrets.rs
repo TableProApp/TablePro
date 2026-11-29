@@ -1,5 +1,4 @@
-// SSH and credential profiles' secrets as the Core's own store keeps them for TablePro Sync where the app names none
-// (core ADR 0088): the kinds kept and the item each is kept under, which a profile's delete takes too.
+// The profile secrets the Core keeps for TablePro Sync where the app names none (core ADR 0088).
 
 use uuid::Uuid;
 
@@ -7,10 +6,8 @@ use crate::host::{HostSecretError, ProfileKindTag};
 use crate::sync::{SyncedSecretParentTag, SyncedSecretRef};
 
 struct Kept {
-    // The envelope table's name.
     kind: &'static str,
     item: &'static str,
-    // In English, as every label the Core writes.
     label: &'static str,
 }
 
@@ -63,7 +60,7 @@ pub(crate) fn kinds(parent: SyncedSecretParentTag) -> Vec<String> {
     kept(profile).iter().map(|entry| entry.kind.to_owned()).collect()
 }
 
-// Every item a profile of this kind can hold, for its delete.
+// A profile's delete takes every item, the one-time code secret included.
 pub(crate) fn items(profile: ProfileKindTag) -> impl Iterator<Item = &'static str> {
     kept(profile).iter().map(|entry| entry.item)
 }
