@@ -3,40 +3,78 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// When the app may ask someone who has not paid to buy a license: the core's rules (core 0098), over the counts that
-// settings.json keeps under the names and shapes the previous release still reads.
+// The core's rules for the license ask (core 0098), over settings.json, whose older names the previous release reads.
 public static class LicenseAsk
 {
     // The distinct local days the app was in use; the count never leaves the computer.
-    public static AppSettings RecordUse(AppSettings settings, DateOnly today)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        var usage = Support.RecordUse(new UsageDays(settings.UsageDays, settings.LastUsageDay), today);
-        return usage.Count == settings.UsageDays && usage.LastDay == settings.LastUsageDay
-            ? settings
-            : settings with { UsageDays = usage.Count, LastUsageDay = usage.LastDay };
-    }
+    public static AppSettings RecordUse(AppSettings settings, DateOnly today) =>
+        With(settings, Support.RecordedUse(State(settings), today));
 
-    public static bool IsDue(AppSettings settings, bool hasPaid, DateOnly today)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        return Support.AskIsDue(settings.UsageDays, settings.LicenseAskDay, hasPaid, today);
-    }
+    // A query that finished without an error.
+    public static AppSettings RecordQuery(AppSettings settings) =>
+        With(settings, Support.RecordedQuery(State(settings)));
 
     // Recorded as it shows, so quitting while it shows still counts as an ask.
-    public static AppSettings Asked(AppSettings settings, DateOnly today)
+    public static AppSettings Asked(AppSettings settings, DateOnly today) =>
+        With(settings, Support.RecordedAsk(State(settings), today));
+
+    public static bool IsDue(AppSettings settings, bool hasPaid, DateOnly today) =>
+        Support.AskIsDue(State(settings), hasPaid, today);
+
+    // The UI tests' shorter launch wait stands in for the core's; the core still weighs the input and the busy views.
+    public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan launchWait, TimeSpan sinceInput, bool busy)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        return settings with { LicenseAskDay = today };
+        var launched = sinceLaunch < launchWait
+            ? TimeSpan.Zero
+            : TimeSpan.FromTicks(Math.Max(sinceLaunch.Ticks, Support.Timing.LaunchQuiet.Ticks));
+        return Support.IsQuietMoment(launched, sinceInput, busy);
     }
 
-    // Never over a run someone is waiting for, and not before the wait QuietPeriod gives: the core's, or the UI tests'.
-    public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan quietPeriod, bool busy) =>
-        !busy && sinceLaunch >= quietPeriod;
-
     // Whole seconds, for the UI tests; anything else keeps the core's wait.
-    public static TimeSpan QuietPeriod(string? seconds) =>
+    public static TimeSpan LaunchWait(string? seconds) =>
         int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
             ? TimeSpan.FromSeconds(value)
-            : Support.QuietPeriod;
+            : Support.Timing.LaunchQuiet;
+
+    // The previous release kept only the last ask's day, which reads as the one ask so far.
+    public static SupportAskState State(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        IReadOnlyList<DateOnly> asked = settings.LicenseAskDays;
+        if (asked.Count == 0 && settings.LicenseAskDay is { } day)
+        {
+            asked = [day];
+        }
+
+        return new SupportAskState(
+            settings.UsageDays,
+            settings.LastUsageDay,
+            settings.CompletedQueries,
+            asked,
+            settings.UsageDaysAtLastAsk);
+    }
+
+    // The same settings when nothing changed, so a look that records nothing writes no file.
+    private static AppSettings With(AppSettings settings, SupportAskState state)
+    {
+        var before = State(settings);
+        if (state.UsageDays == before.UsageDays
+            && state.LastUsageDay == before.LastUsageDay
+            && state.CompletedQueries == before.CompletedQueries
+            && state.UsageDaysAtLastAsk == before.UsageDaysAtLastAsk
+            && state.AskedDays.SequenceEqual(before.AskedDays))
+        {
+            return settings;
+        }
+
+        return settings with
+        {
+            UsageDays = state.UsageDays,
+            LastUsageDay = state.LastUsageDay,
+            CompletedQueries = state.CompletedQueries,
+            LicenseAskDays = state.AskedDays,
+            LicenseAskDay = state.AskedDays.Count > 0 ? state.AskedDays[^1] : null,
+            UsageDaysAtLastAsk = state.UsageDaysAtLastAsk,
+        };
+    }
 }

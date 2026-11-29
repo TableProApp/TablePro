@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -13,15 +14,17 @@ namespace TablePro.App;
 // primary counts the days of use and keeps the window in use; the ask shows on that window.
 public sealed partial class MainWindow
 {
-    // The UI tests set it so the ask does not wait out its five minutes.
+    // The UI tests set it so the ask does not wait out the core's minutes after launch.
     private const string AskQuietVariable = "TABLEPRO_LICENSE_ASK_QUIET_SECONDS";
 
-    // A day that turns while a window stays in front still counts, within this.
-    private static readonly TimeSpan AskLooksEvery = TimeSpan.FromHours(1);
+    // Someone still typing after a run is looked at again a few times, then the ask waits for the next run.
+    private const int AskLooks = 3;
 
     private long? _launchedAt;
-    private TimeSpan _askQuietPeriod;
+    private TimeSpan _askLaunchWait;
     private MainWindow? _windowInUse;
+    private DispatcherQueueTimer? _askTimer;
+    private int _askLooksLeft;
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
 
@@ -29,31 +32,68 @@ public sealed partial class MainWindow
     internal void StartLicenseAsk()
     {
         _launchedAt = Stopwatch.GetTimestamp();
-        _askQuietPeriod = LicenseAsk.QuietPeriod(Environment.GetEnvironmentVariable(AskQuietVariable));
+        _askLaunchWait = LicenseAsk.LaunchWait(Environment.GetEnvironmentVariable(AskQuietVariable));
         RecordUse();
-        var timer = DispatcherQueue.CreateTimer();
-        timer.IsRepeating = false;
-        timer.Interval = _askQuietPeriod;
-        timer.Tick += OnAskTimer;
-        timer.Start();
+        var askTimer = DispatcherQueue.CreateTimer();
+        askTimer.IsRepeating = false;
+        askTimer.Interval = Support.Timing.InputIdle;
+        askTimer.Tick += OnAskTimer;
+        _askTimer = askTimer;
+        var dayTimer = DispatcherQueue.CreateTimer();
+        dayTimer.IsRepeating = false;
+        dayTimer.Interval = UntilTomorrow();
+        dayTimer.Tick += OnDayTimer;
+        dayTimer.Start();
         _workbench.AccountChanged += OnAccountKnown;
         Closed += (_, _) =>
         {
-            timer.Stop();
+            askTimer.Stop();
+            dayTimer.Stop();
             _workbench.AccountChanged -= OnAccountKnown;
         };
     }
 
-    private void OnAskTimer(Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object args)
+    // A query that finished without an error is the one moment the ask may come, once the person pauses after it.
+    private void NoteQueryFinished()
+    {
+        _workbench.UpdateSettings(LicenseAsk.RecordQuery);
+        if (_askTimer is not { } timer)
+        {
+            return;
+        }
+
+        _askLooksLeft = AskLooks;
+        timer.Stop();
+        timer.Start();
+    }
+
+    void Views.IWorkspaceHost.NoteQueryFinished() => _primary.NoteQueryFinished();
+
+    private void OnAskTimer(DispatcherQueueTimer timer, object args)
+    {
+        if (AskIfDue() && --_askLooksLeft > 0)
+        {
+            timer.Start();
+        }
+    }
+
+    // A day that turns while a window stays in front still counts.
+    private void OnDayTimer(DispatcherQueueTimer timer, object args)
     {
         if (_windowInUse is not null)
         {
             RecordUse();
         }
 
-        AskIfDue();
-        timer.Interval = AskLooksEvery;
+        timer.Interval = UntilTomorrow();
         timer.Start();
+    }
+
+    // A second into the next local day; a clock change at worst makes it look once more.
+    private static TimeSpan UntilTomorrow()
+    {
+        var wait = DateTime.Today.AddDays(1).AddSeconds(1) - DateTime.Now;
+        return wait > TimeSpan.FromSeconds(1) ? wait : TimeSpan.FromSeconds(1);
     }
 
     // Whether this person has paid is known only once the account has read its file; a license found later ends it.
@@ -62,10 +102,7 @@ public sealed partial class MainWindow
         if (_workbench.HasPaid is true)
         {
             CloseLicenseAsk();
-            return;
         }
-
-        AskIfDue();
     }
 
     private void CloseLicenseAsk()
@@ -98,7 +135,6 @@ public sealed partial class MainWindow
         if (_launchedAt is not null)
         {
             RecordUse();
-            AskIfDue();
         }
     }
 
@@ -106,25 +142,33 @@ public sealed partial class MainWindow
 
     private bool IsBusy => _open.Any(open => open.View.IsBusy);
 
-    // Each check is cheap, and the first that fails ends the look.
-    private void AskIfDue()
+    // Each check is cheap, and the first that fails ends the look; true only when the moment was not quiet yet.
+    private bool AskIfDue()
     {
-        if (_launchedAt is not { } launched
-            || _closing
-            || _checkingClose
+        if (_launchedAt is not { } launched || _closing || _checkingClose)
+        {
+            return false;
+        }
+
+        if (WindowInterop.SinceLastInput() is not { } sinceInput
+            || !LicenseAsk.IsQuietMoment(
+                Stopwatch.GetElapsedTime(launched), _askLaunchWait, sinceInput, AllWindows.Any(each => each.IsBusy)))
+        {
+            return true;
+        }
+
+        if (_workbench.HasPaid is not false
+            || !LicenseAsk.IsDue(_workbench.Settings, hasPaid: false, Today)
             || _windowInUse is not { _isSpare: false } window
             || !window.AppWindow.IsVisible
-            || _workbench.HasPaid is not false
-            || !LicenseAsk.IsDue(_workbench.Settings, hasPaid: false, Today)
-            || !LicenseAsk.IsQuietMoment(
-                Stopwatch.GetElapsedTime(launched), _askQuietPeriod, AllWindows.Any(each => each.IsBusy))
             || AllWindows.Any(each => WindowDialogs.IsOpen(each.Content.XamlRoot)))
         {
-            return;
+            return false;
         }
 
         _workbench.UpdateSettings(settings => LicenseAsk.Asked(settings, Today));
         window.ShowLicenseAsk(_workbench.Settings.UsageDays);
+        return false;
     }
 
     // Its close button is Not now, which keeps nothing: the day it showed already holds off the next ask.
@@ -139,7 +183,7 @@ public sealed partial class MainWindow
 
     private async void OnLicenseAskBuy(TeachingTip sender, object args)
     {
-        sender.IsOpen = false;
+        LicenseAskTip.IsOpen = false;
         await Launcher.LaunchUriAsync(Support.Page(SupportPage.Pricing, SupportReferrer.Ask));
     }
 

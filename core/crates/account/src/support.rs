@@ -10,12 +10,19 @@ use chrono::{Days, NaiveDate};
 use crate::account_status::{AccountStatus, EntitlementProblem};
 use crate::server::ServerInfo;
 
-// A person who has made TablePro part of their weeks, not someone trying it.
-pub const FIRST_ASK_DAY: u32 = 30;
-// At most four asks a year.
+// The first ask comes after a week of real use in which TablePro did its job: early, since most people who pay do so
+// the first or second time they are asked, and after enough queries that the person has seen what they would pay for.
+pub const FIRST_ASK_DAY: u32 = 7;
+pub const FIRST_ASK_QUERIES: u32 = 10;
+// The second ask follows soon after, once the person has kept using the app; later ones are a season apart.
+pub const SECOND_ASK_AFTER_DAYS: u64 = 14;
+pub const SECOND_ASK_MORE_USAGE_DAYS: u32 = 5;
 pub const DAYS_BETWEEN_ASKS: u64 = 90;
+pub const MAX_ASKS_PER_YEAR: usize = 4;
 // Someone who just launched the app came to do something; the ask waits until they have.
-pub const LAUNCH_QUIET_PERIOD: Duration = Duration::from_secs(5 * 60);
+pub const LAUNCH_QUIET_PERIOD: Duration = Duration::from_secs(2 * 60);
+// A query that just finished is a natural break only once the person stops typing or clicking.
+pub const INPUT_IDLE_PERIOD: Duration = Duration::from_secs(2);
 
 pub const LICENSING_GUIDE: &str = "https://docs.tablepro.app/features/licensing";
 
@@ -39,44 +46,74 @@ pub fn has_paid(status: &AccountStatus, server: &ServerInfo) -> bool {
     }
 }
 
-// The distinct local days TablePro was in use. A day is a calendar date, so counting it twice is harmless however
-// often the app comes to the front. The count never leaves the computer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct UsageDays {
-    pub count: u32,
-    pub last_day: Option<NaiveDate>,
+// What each app keeps of the ask, in its own settings store; the count never leaves the computer. A day is a local
+// calendar date, so recording it twice is harmless however often the app comes to the front.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SupportAskState {
+    pub usage_days: u32,
+    pub last_usage_day: Option<NaiveDate>,
+    // Queries that finished without an error.
+    pub completed_queries: u32,
+    // The days the ask showed, oldest first; the last MAX_ASKS_PER_YEAR are enough to keep the yearly cap.
+    pub asked_days: Vec<NaiveDate>,
+    pub usage_days_at_last_ask: u32,
 }
 
-impl UsageDays {
+impl SupportAskState {
     #[must_use]
-    pub fn recorded(self, today: NaiveDate) -> Self {
-        if self.last_day == Some(today) {
-            return self;
+    pub fn recorded_use(mut self, today: NaiveDate) -> Self {
+        if self.last_usage_day != Some(today) {
+            self.usage_days = self.usage_days.saturating_add(1);
+            self.last_usage_day = Some(today);
         }
-        Self {
-            count: self.count.saturating_add(1),
-            last_day: Some(today),
+        self
+    }
+
+    #[must_use]
+    pub fn recorded_query(mut self) -> Self {
+        self.completed_queries = self.completed_queries.saturating_add(1);
+        self
+    }
+
+    // Recorded as the ask shows, so quitting while it shows still counts.
+    #[must_use]
+    pub fn asked(mut self, today: NaiveDate) -> Self {
+        self.asked_days.push(today);
+        let excess = self.asked_days.len().saturating_sub(MAX_ASKS_PER_YEAR);
+        self.asked_days.drain(..excess);
+        self.usage_days_at_last_ask = self.usage_days;
+        self
+    }
+
+    pub fn is_due(&self, has_paid: bool, today: NaiveDate) -> bool {
+        if has_paid {
+            return false;
         }
+        let Some(&last) = self.asked_days.last() else {
+            return self.usage_days >= FIRST_ASK_DAY && self.completed_queries >= FIRST_ASK_QUERIES;
+        };
+        let year_ago = today.checked_sub_days(Days::new(365));
+        let this_year = self
+            .asked_days
+            .iter()
+            .filter(|day| year_ago.is_none_or(|start| **day > start))
+            .count();
+        if this_year >= MAX_ASKS_PER_YEAR {
+            return false;
+        }
+        let (wait, more_use) = match self.asked_days.len() {
+            1 => (SECOND_ASK_AFTER_DAYS, SECOND_ASK_MORE_USAGE_DAYS),
+            _ => (DAYS_BETWEEN_ASKS, 0),
+        };
+        last.checked_add_days(Days::new(wait)).is_some_and(|next| today >= next)
+            && self.usage_days >= self.usage_days_at_last_ask.saturating_add(more_use)
     }
 }
 
-// The 30th day of use opens the ask, and each ask closes it for 90 days. The app records the day it showed, as it
-// shows, so quitting while it shows still counts.
-pub fn ask_is_due(usage_days: u32, last_asked: Option<NaiveDate>, has_paid: bool, today: NaiveDate) -> bool {
-    if has_paid || usage_days < FIRST_ASK_DAY {
-        return false;
-    }
-    let Some(last_asked) = last_asked else {
-        return true;
-    };
-    last_asked
-        .checked_add_days(Days::new(DAYS_BETWEEN_ASKS))
-        .is_some_and(|next| today >= next)
-}
-
-// Never over work someone is waiting for, and never in the first minutes after launch.
-pub fn is_quiet_moment(since_launch: Duration, busy: bool) -> bool {
-    !busy && since_launch >= LAUNCH_QUIET_PERIOD
+// Never over work someone is waiting for, never in the first minutes after launch, and only once the person has
+// paused after the query that just finished.
+pub fn is_quiet_moment(since_launch: Duration, since_input: Duration, busy: bool) -> bool {
+    !busy && since_launch >= LAUNCH_QUIET_PERIOD && since_input >= INPUT_IDLE_PERIOD
 }
 
 // How the ask was answered, as usage data names it.
@@ -280,55 +317,106 @@ mod tests {
         assert!(!has_paid(&AccountStatus::SignedOut, &server(Kind::Development)));
     }
 
+    fn ready() -> SupportAskState {
+        SupportAskState {
+            usage_days: FIRST_ASK_DAY,
+            last_usage_day: Some(day("2026-11-29")),
+            completed_queries: FIRST_ASK_QUERIES,
+            ..SupportAskState::default()
+        }
+    }
+
     #[test]
     fn a_day_counts_once() {
-        let first = UsageDays::default().recorded(day("2026-11-01"));
-        let again = first.recorded(day("2026-11-01"));
-        let next = again.recorded(day("2026-11-03"));
+        let first = SupportAskState::default().recorded_use(day("2026-11-01"));
+        let again = first.clone().recorded_use(day("2026-11-01"));
+        let next = again.clone().recorded_use(day("2026-11-03"));
 
-        assert_eq!(
-            first,
-            UsageDays {
-                count: 1,
-                last_day: Some(day("2026-11-01"))
-            }
-        );
+        assert_eq!((first.usage_days, first.last_usage_day), (1, Some(day("2026-11-01"))));
         assert_eq!(again, first);
-        assert_eq!(
-            next,
-            UsageDays {
-                count: 2,
-                last_day: Some(day("2026-11-03"))
-            }
-        );
+        assert_eq!((next.usage_days, next.last_usage_day), (2, Some(day("2026-11-03"))));
     }
 
     #[test]
-    fn the_first_ask_waits_for_the_thirtieth_day() {
+    fn the_first_ask_waits_for_a_week_of_use_and_ten_queries() {
         let today = day("2026-11-29");
+        let early = SupportAskState {
+            usage_days: FIRST_ASK_DAY - 1,
+            ..ready()
+        };
+        let idle = SupportAskState {
+            completed_queries: FIRST_ASK_QUERIES - 1,
+            ..ready()
+        };
 
-        assert!(!ask_is_due(29, None, false, today));
-        assert!(ask_is_due(30, None, false, today));
+        assert!(!early.is_due(false, today));
+        assert!(!idle.is_due(false, today));
+        assert!(ready().is_due(false, today));
+        assert!(!ready().is_due(true, today));
     }
 
     #[test]
-    fn an_ask_comes_back_ninety_days_later() {
-        let asked = day("2026-08-31");
+    fn the_second_ask_follows_two_weeks_and_five_days_of_use_later() {
+        let asked = ready().asked(day("2026-11-01"));
+        let used = SupportAskState {
+            usage_days: asked.usage_days + SECOND_ASK_MORE_USAGE_DAYS,
+            ..asked.clone()
+        };
 
-        assert!(!ask_is_due(40, Some(asked), false, day("2026-11-28")));
-        assert!(ask_is_due(40, Some(asked), false, day("2026-11-29")));
+        assert!(!used.is_due(false, day("2026-11-14")));
+        assert!(used.is_due(false, day("2026-11-15")));
+        assert!(!asked.is_due(false, day("2026-12-31")));
     }
 
     #[test]
-    fn someone_who_paid_is_never_asked() {
-        assert!(!ask_is_due(400, None, true, day("2026-11-29")));
+    fn later_asks_are_ninety_days_apart() {
+        let twice = ready().asked(day("2026-01-01")).asked(day("2026-01-15"));
+
+        assert!(!twice.is_due(false, day("2026-04-14")));
+        assert!(twice.is_due(false, day("2026-04-15")));
     }
 
     #[test]
-    fn the_ask_waits_out_the_launch_and_any_running_work() {
-        assert!(!is_quiet_moment(LAUNCH_QUIET_PERIOD - Duration::from_secs(1), false));
-        assert!(!is_quiet_moment(LAUNCH_QUIET_PERIOD, true));
-        assert!(is_quiet_moment(LAUNCH_QUIET_PERIOD, false));
+    fn no_more_than_four_asks_in_a_year() {
+        let four = ready()
+            .asked(day("2026-01-01"))
+            .asked(day("2026-01-15"))
+            .asked(day("2026-04-15"))
+            .asked(day("2026-07-14"));
+
+        assert_eq!(four.asked_days.len(), MAX_ASKS_PER_YEAR);
+        assert!(!four.is_due(false, day("2026-12-31")));
+        assert!(four.is_due(false, day("2027-01-02")));
+    }
+
+    #[test]
+    fn only_the_last_asks_are_kept() {
+        let five = ready()
+            .asked(day("2025-01-01"))
+            .asked(day("2025-01-15"))
+            .asked(day("2025-04-15"))
+            .asked(day("2025-07-14"))
+            .asked(day("2025-10-12"));
+
+        assert_eq!(five.asked_days.first(), Some(&day("2025-01-15")));
+        assert_eq!(five.asked_days.len(), MAX_ASKS_PER_YEAR);
+    }
+
+    #[test]
+    fn the_ask_waits_out_the_launch_any_input_and_any_running_work() {
+        let idle = INPUT_IDLE_PERIOD;
+        assert!(!is_quiet_moment(
+            LAUNCH_QUIET_PERIOD - Duration::from_secs(1),
+            idle,
+            false
+        ));
+        assert!(!is_quiet_moment(
+            LAUNCH_QUIET_PERIOD,
+            idle - Duration::from_millis(1),
+            false
+        ));
+        assert!(!is_quiet_moment(LAUNCH_QUIET_PERIOD, idle, true));
+        assert!(is_quiet_moment(LAUNCH_QUIET_PERIOD, idle, false));
     }
 
     #[test]

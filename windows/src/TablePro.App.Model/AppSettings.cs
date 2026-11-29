@@ -162,8 +162,16 @@ public sealed record AppSettings
 
     public DateOnly? LastUsageDay { get; set; }
 
-    // The day the license ask last showed, null until it does.
+    // The day the license ask last showed, null until it does; the previous release reads only this one.
     public DateOnly? LicenseAskDay { get; set; }
+
+    // Every day it showed within the core's yearly cap, oldest first, and the usage days counted at the last.
+    public IReadOnlyList<DateOnly> LicenseAskDays { get; set; } = [];
+
+    public int UsageDaysAtLastAsk { get; set; }
+
+    // Queries that finished without an error, which the first ask waits for.
+    public int CompletedQueries { get; set; }
 
     // Off until the person uploads this PC's data to TablePro Sync.
     public SyncSettings Sync { get; set; } = new();
@@ -237,6 +245,9 @@ public sealed record AppSettings
         UpdateChannel = UpdateChannel is { } channel && Enum.IsDefined(channel) ? channel : null,
         LastLaunchedVersion = ReleaseVersions.TryParse(LastLaunchedVersion, out var launched) ? launched.ToString() : null,
         UsageDays = Math.Max(0, UsageDays),
+        LicenseAskDays = LicenseAskDays ?? [],
+        UsageDaysAtLastAsk = Math.Max(0, UsageDaysAtLastAsk),
+        CompletedQueries = Math.Max(0, CompletedQueries),
         Sync = (Sync ?? new SyncSettings()).Normalized(),
     };
 }

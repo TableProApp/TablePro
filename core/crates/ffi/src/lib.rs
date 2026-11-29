@@ -67,10 +67,11 @@ pub use account::{
     HostWebAuthenticator, LicenseInfo, LicenseStateTag, ManagedPolicyArg, ManagedPolicyValues, MembershipInfo,
     PersonalSyncChoices, ProfileInfo, SecretHitInfo, SecretHitKindTag, ServerInfo, ServerLicenseInfo, ShareExpiryTag,
     ShareInfo, ShareKindTag, ShareLimitsInfo, SharePageInfo, ShareRequestArg, ShareTeamInfo, SharedLinkInfo,
-    SignOutCauseTag, SupportAskAnswerTag, SupportPageTag, SupportReferrerArg, SyncProviderTag, TeamInfo, UsageDaysInfo,
-    licensing_guide_url, personal_sync_choices, scan_columns_for_secrets, scan_sql_for_secrets, settled_sync_provider,
-    share_token_from_link, support_ask_answer_code, support_ask_is_due, support_ask_is_quiet,
-    support_ask_quiet_period_seconds, support_page_url, support_referrer_code, usage_days_recorded,
+    SignOutCauseTag, SupportAskAnswerTag, SupportAskStateInfo, SupportAskTimingInfo, SupportPageTag,
+    SupportReferrerArg, SyncProviderTag, TeamInfo, licensing_guide_url, personal_sync_choices,
+    scan_columns_for_secrets, scan_sql_for_secrets, settled_sync_provider, share_token_from_link,
+    support_ask_answer_code, support_ask_is_due, support_ask_is_quiet, support_ask_recorded_ask,
+    support_ask_recorded_query, support_ask_recorded_use, support_ask_timing, support_page_url, support_referrer_code,
 };
 pub use ai::{
     AiActionTag, AiApprover, AiAssistant, AiChatArg, AiConversationArg, AiConversationStart, AiFailureInfo,

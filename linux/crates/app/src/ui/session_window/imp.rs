@@ -102,6 +102,8 @@ pub struct SessionWindow {
     /// Every toast shown, which the overlay does not list.
     #[cfg(test)]
     pub(super) toasts: RefCell<Vec<adw::Toast>>,
+    /// The last key press or click in the window, which the license ask waits a pause after.
+    pub(super) last_input: Cell<Option<std::time::Instant>>,
     /// Every answer to the license ask the window sent.
     #[cfg(test)]
     pub(super) ask_answers: RefCell<Vec<tablepro_account::support::AskAnswer>>,

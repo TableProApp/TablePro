@@ -27,6 +27,9 @@ internal interface IWorkspaceHost
     // The Settings page, in the window with the rail.
     void ShowSettings();
 
+    // A query tab's run finished without an error: the one moment the license ask may come (docs/decisions/0032).
+    void NoteQueryFinished();
+
     // Every window's workspace on this session, whose query tabs number as one strip, as macOS numbers a connection's.
     IEnumerable<WorkspaceView> WorkspacesOf(DatabaseSession session);
 }

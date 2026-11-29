@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
@@ -81,6 +82,39 @@ impl SessionWindow {
             .unzip();
         shown.into_iter().flatten().for_each(withdraw);
         notices
+    }
+
+    // Seen before any widget of the window takes the event, so a key a text view handles still counts; neither one
+    // claims or stops anything.
+    pub(super) fn follow_input(&self) {
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let window = self.downgrade();
+        keys.connect_key_pressed(move |_, _, _, _| {
+            if let Some(window) = window.upgrade() {
+                window.imp().last_input.set(Some(Instant::now()));
+            }
+            glib::Propagation::Proceed
+        });
+        self.add_controller(keys);
+        let clicks = gtk4::GestureClick::new();
+        clicks.set_button(0);
+        clicks.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let window = self.downgrade();
+        clicks.connect_pressed(move |_, _, _, _| {
+            if let Some(window) = window.upgrade() {
+                window.imp().last_input.set(Some(Instant::now()));
+            }
+        });
+        self.add_controller(clicks);
+    }
+
+    // A window no one has typed or clicked in has been idle as long as can be.
+    pub(crate) fn since_input(&self) -> Duration {
+        self.imp()
+            .last_input
+            .get()
+            .map_or(Duration::MAX, |input| input.elapsed())
     }
 
     // The person has paid, so the ask goes with no answer and is not said again.
