@@ -8241,6 +8241,7 @@ dependencies = [
  "aws-lc-rs",
  "chrono",
  "hex",
+ "httpdate",
  "reqwest",
  "secrecy",
  "serde",

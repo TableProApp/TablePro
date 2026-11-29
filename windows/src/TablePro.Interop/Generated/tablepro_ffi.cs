@@ -36245,7 +36245,7 @@ class FfiConverterTypeServerMessage: FfiConverterRustBuffer<ServerMessage> {
 
 internal record SettingsCategoryArg (
     string Category, 
-    string Document
+    string? Document
 ) {
 }
 
@@ -36255,19 +36255,19 @@ class FfiConverterTypeSettingsCategoryArg: FfiConverterRustBuffer<SettingsCatego
     public override SettingsCategoryArg Read(BigEndianStream stream) {
         return new SettingsCategoryArg(
             Category: FfiConverterString.INSTANCE.Read(stream),
-            Document: FfiConverterString.INSTANCE.Read(stream)
+            Document: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(SettingsCategoryArg value) {
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Category)
-            + FfiConverterString.INSTANCE.AllocationSize(value.Document);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Document);
     }
 
     public override void Write(SettingsCategoryArg value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Category, stream);
-            FfiConverterString.INSTANCE.Write(value.Document, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Document, stream);
     }
 }
 

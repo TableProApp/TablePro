@@ -98,11 +98,11 @@ struct AppHostSettingsStoresTests {
     @Test("Only a category saved on this Mac is reported, so defaults never go up over another Mac's choice")
     func onlySavedCategoriesAreReported() throws {
         let harness = try Harness()
-        #expect(try harness.stores.documents().isEmpty)
+        #expect(try harness.stores.documents() == HostSettingsDocuments())
 
         harness.manager.tabs = TabSettings(enablePreviewTabs: false)
 
-        let documents = try harness.stores.documents()
+        let documents = try harness.stores.documents().readable
         #expect(Set(documents.keys) == ["tabs"])
         #expect(try Self.object(documents["tabs"])["enablePreviewTabs"] as? Bool == false)
     }
@@ -139,7 +139,7 @@ struct AppHostSettingsStoresTests {
         try harness.slashCommands.add(command)
         harness.slashCommands.delete(id: command.id)
 
-        let reported = try harness.stores.documents()[CustomSlashCommandStorage.syncCategory]
+        let reported = try harness.stores.documents().readable[CustomSlashCommandStorage.syncCategory]
 
         #expect(reported.map { String(decoding: $0, as: UTF8.self) } == "[]")
     }
@@ -153,14 +153,14 @@ struct AppHostSettingsStoresTests {
         _ = try harness.stores.write(Data(#"{"columnWidths":{"email":220,"id":40}}"#.utf8), for: category)
 
         #expect(harness.columnLayouts.load(for: key)?.columnWidths == ["email": 220, "id": 40])
-        #expect(try Self.object(try harness.stores.documents()[category])["columnWidths"] as? [String: Double] == [
+        #expect(try Self.object(try harness.stores.documents().readable[category])["columnWidths"] as? [String: Double] == [
             "email": 220, "id": 40,
         ])
 
         try harness.stores.remove(category)
 
         #expect(harness.columnLayouts.load(for: key) == nil)
-        #expect(try harness.stores.documents()[category] == nil)
+        #expect(try harness.stores.documents().readable[category] == nil)
     }
 
     @Test("A theme is written, read back and removed")
@@ -172,12 +172,12 @@ struct AppHostSettingsStoresTests {
         _ = try harness.stores.write(try ThemeFileFormat.encode(theme), for: category)
 
         #expect(harness.themes.storedTheme(id: theme.id) == theme)
-        #expect(try harness.stores.documents()[category] == (try ThemeFileFormat.encode(theme)))
+        #expect(try harness.stores.documents().readable[category] == (try ThemeFileFormat.encode(theme)))
 
         try harness.stores.remove(category)
 
         #expect(harness.themes.storedTheme(id: theme.id) == nil)
-        #expect(try harness.stores.documents()[category] == nil)
+        #expect(try harness.stores.documents().readable[category] == nil)
     }
 
     @Test("A theme this build refuses leaves the catalog alone and goes back as sent")
@@ -201,7 +201,7 @@ struct AppHostSettingsStoresTests {
         try catalog.apply("tabs", document: Data(#"{"enablePreviewTabs":false,"newerOption":3}"#.utf8))
 
         #expect(harness.manager.tabs.enablePreviewTabs == false)
-        let reported = try Self.object(try catalog.categories()["tabs"])
+        let reported = try Self.object(try catalog.categories().readable["tabs"])
         #expect(reported["newerOption"] as? Int == 3)
         #expect(reported["enablePreviewTabs"] as? Bool == false)
     }
@@ -260,17 +260,21 @@ struct AppHostSettingsStoresTests {
         try bytes.write(to: themes.appendingPathComponent("user.newer.json"))
         harness.themes.reloadSynchronously()
 
-        let documents = try harness.stores.documents()
+        let documents = try harness.stores.documents().readable
 
         #expect(documents[ThemeCatalog.syncCategory(for: "user.newer")] == bytes)
     }
 
-    @Test("Saved slash commands that no longer decode fail the read rather than reading as every command removed")
-    func unreadableSlashCommandsFailTheRead() throws {
+    @Test("Saved slash commands that no longer decode are reported as unreadable, never as every command removed")
+    func unreadableSlashCommandsAreReportedApart() throws {
         let harness = try Harness()
         harness.slashCommandDefaults.set(Data("not json".utf8), forKey: "ai.customSlashCommands.v1")
+        harness.manager.tabs = TabSettings(enablePreviewTabs: false)
 
-        #expect(throws: (any Error).self) { try harness.stores.documents() }
+        let documents = try harness.stores.documents()
+
+        #expect(documents.unreadable == [CustomSlashCommandStorage.syncCategory])
+        #expect(Set(documents.readable.keys) == ["tabs"])
     }
 
     @Test("A theme file the catalog has not listed yet is read, not left out")
@@ -281,7 +285,7 @@ struct AppHostSettingsStoresTests {
         try FileManager.default.createDirectory(at: themes, withIntermediateDirectories: true)
         try ThemeFileFormat.encode(theme).write(to: themes.appendingPathComponent("dropped.json"))
 
-        let documents = try harness.stores.documents()
+        let documents = try harness.stores.documents().readable
 
         #expect(documents[ThemeCatalog.syncCategory(for: theme.id)] == (try ThemeFileFormat.encode(theme)))
     }
@@ -301,12 +305,16 @@ struct AppHostSettingsStoresTests {
         #expect(throws: (any Error).self) { try catalog.syncPayloads() }
     }
 
-    @Test("A saved preferences category that no longer decodes fails the read rather than reading as the defaults")
-    func unreadablePreferencesFailTheRead() throws {
+    @Test("A saved preferences category that no longer decodes is reported as unreadable, not as the defaults, and the others still read")
+    func unreadablePreferencesAreReportedApart() throws {
         let harness = try Harness()
+        harness.manager.editor = EditorSettings(tabWidth: 2)
         harness.storageDefaults.set(Data("not json".utf8), forKey: "com.TablePro.settings.tabs")
 
-        #expect(throws: (any Error).self) { try harness.stores.documents() }
+        let documents = try harness.stores.documents()
+
+        #expect(documents.unreadable == ["tabs"])
+        #expect(Set(documents.readable.keys) == ["editor"])
     }
 
     @Test("A pulled category equal to the defaults is saved, so an edit of one option keeps the newer one")
@@ -336,6 +344,6 @@ struct AppHostSettingsStoresTests {
         try harness.catalog().apply(category, document: nil)
 
         #expect(!FileManager.default.fileExists(atPath: file.path))
-        #expect(try harness.stores.documents()[category] == nil)
+        #expect(try harness.stores.documents().readable[category] == nil)
     }
 }
