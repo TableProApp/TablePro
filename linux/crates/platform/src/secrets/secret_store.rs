@@ -94,14 +94,40 @@ impl SecretStore {
             .await
     }
 
-    pub async fn load_account_token(&self) -> Result<Option<SecretString>, SecretError> {
-        self.load_text(&secret_attributes::for_account_token(&self.schema))
-            .await
+    // A sign-in's refresh token. tablepro.app's moves over from the item builds kept before company servers, so the
+    // sign-in it holds survives the update.
+    pub async fn load_sign_in_token(
+        &self,
+        sign_in: &str,
+        production: bool,
+        label: &str,
+    ) -> Result<Option<SecretString>, SecretError> {
+        let attributes = secret_attributes::for_sign_in_token(&self.schema, sign_in);
+        if let Some(token) = self.load_text(&attributes).await? {
+            return Ok(Some(token));
+        }
+        if !production {
+            return Ok(None);
+        }
+        let old = secret_attributes::for_account_token(&self.schema);
+        let Some(token) = self.load_text(&old).await? else {
+            return Ok(None);
+        };
+        self.store_sign_in_token(sign_in, &token, label).await?;
+        if let Err(error) = self.with_backend(async |backend| backend.delete(&old).await).await {
+            tracing::warn!(%error, "the moved refresh token stays in its old item too");
+        }
+        Ok(Some(token))
     }
 
     // Replaces the item: the server rotates the token on every refresh.
-    pub async fn store_account_token(&self, token: &SecretString, label: &str) -> Result<(), SecretError> {
-        let attributes = secret_attributes::for_account_token(&self.schema);
+    pub async fn store_sign_in_token(
+        &self,
+        sign_in: &str,
+        token: &SecretString,
+        label: &str,
+    ) -> Result<(), SecretError> {
+        let attributes = secret_attributes::for_sign_in_token(&self.schema, sign_in);
         self.with_backend(async |backend| {
             backend
                 .store(label, &attributes, oo7::Secret::text(token.expose_secret()))
@@ -110,10 +136,16 @@ impl SecretStore {
         .await
     }
 
-    pub async fn delete_account_token(&self) -> Result<(), SecretError> {
-        let attributes = secret_attributes::for_account_token(&self.schema);
+    // tablepro.app's old item goes too, or the next start would move a signed-out token back.
+    pub async fn delete_sign_in_token(&self, sign_in: &str, production: bool) -> Result<(), SecretError> {
+        let attributes = secret_attributes::for_sign_in_token(&self.schema, sign_in);
         self.with_backend(async |backend| backend.delete(&attributes).await)
-            .await
+            .await?;
+        if production {
+            let old = secret_attributes::for_account_token(&self.schema);
+            self.with_backend(async |backend| backend.delete(&old).await).await?;
+        }
+        Ok(())
     }
 
     /// The text of the first item matching `attributes`.
@@ -519,5 +551,72 @@ mod tests {
             "{:?}",
             retried.err()
         );
+    }
+
+    #[tokio::test]
+    async fn tablepro_apps_sign_in_moves_out_of_the_old_item_and_a_company_servers_never_reads_it() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("default.keyring");
+        let old = secret_attributes::for_account_token(SCHEMA);
+        oo7_keyring(&path)
+            .await
+            .create_item("saved by beta.5", &old, oo7::Secret::text("rt_production"), true)
+            .await
+            .expect("oo7 stores the item");
+        let store = file_store(&path).await;
+
+        let company = store
+            .load_sign_in_token("company0000000000", false, "sign-in")
+            .await
+            .unwrap();
+        assert!(
+            company.is_none(),
+            "a company server's sign-in read tablepro.app's token"
+        );
+
+        let moved = store
+            .load_sign_in_token("production000000", true, "sign-in")
+            .await
+            .unwrap();
+        assert_eq!(moved.as_ref().map(ExposeSecret::expose_secret), Some("rt_production"));
+        let left = store.load_text(&old).await.unwrap();
+        assert!(left.is_none(), "the old item stayed after the move");
+        let again = store
+            .load_sign_in_token("production000000", true, "sign-in")
+            .await
+            .unwrap();
+        assert_eq!(again.as_ref().map(ExposeSecret::expose_secret), Some("rt_production"));
+    }
+
+    #[tokio::test]
+    async fn each_sign_in_keeps_its_own_token_and_a_delete_leaves_the_others() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("default.keyring");
+        let store = file_store(&path).await;
+        store
+            .store_sign_in_token("production000000", &SecretString::from("rt_a"), "sign-in")
+            .await
+            .unwrap();
+        store
+            .store_sign_in_token("company0000000000", &SecretString::from("rt_b"), "sign-in")
+            .await
+            .unwrap();
+        store
+            .store_sign_in_token("company0000000000", &SecretString::from("rt_c"), "sign-in")
+            .await
+            .unwrap();
+
+        store.delete_sign_in_token("production000000", true).await.unwrap();
+
+        let production = store
+            .load_sign_in_token("production000000", true, "sign-in")
+            .await
+            .unwrap();
+        let company = store
+            .load_sign_in_token("company0000000000", false, "sign-in")
+            .await
+            .unwrap();
+        assert!(production.is_none());
+        assert_eq!(company.as_ref().map(ExposeSecret::expose_secret), Some("rt_c"));
     }
 }
