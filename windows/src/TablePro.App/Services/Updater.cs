@@ -36,6 +36,8 @@ internal sealed class Updater
 
     private Uri? _offered;
     private int _generation;
+    // Apart from State, since an install under way keeps its state and a failed one must not let checks run.
+    private bool _checksAllowed = true;
     // The check under way, cancelled when the organization turns checks off so it sends nothing more.
     private CancellationTokenSource? _checking;
 
@@ -80,6 +82,7 @@ internal sealed class Updater
     // Windows still checks an App Installer install on its own; a check under way stops, an install goes on.
     public void Manage(bool checksAllowed)
     {
+        _checksAllowed = checksAllowed;
         switch (State)
         {
             case UpdateState.Unsupported or UpdateState.Installing or UpdateState.ReadyToRestart:
@@ -99,7 +102,7 @@ internal sealed class Updater
     // A check started while another runs replaces it, so a channel changed mid-check reads the new channel's file.
     public async Task CheckAsync(UpdateChannel? channel)
     {
-        if (State is UpdateState.Unsupported or UpdateState.Managed
+        if (!_checksAllowed || State is UpdateState.Unsupported or UpdateState.Managed
             or UpdateState.Installing or UpdateState.ReadyToRestart)
         {
             return;
@@ -184,7 +187,9 @@ internal sealed class Updater
         catch (Exception exception)
         {
             CrashLog.Write(exception);
-            Set(new UpdateState.Failed(exception.Message, DateTimeOffset.Now));
+            Set(_checksAllowed
+                ? new UpdateState.Failed(exception.Message, DateTimeOffset.Now)
+                : new UpdateState.Managed());
         }
     }
 

@@ -20,8 +20,9 @@ internal sealed partial class Workbench
     public void StartPolicy(DispatcherQueue queue)
     {
         ArgumentNullException.ThrowIfNull(queue);
-        Take(PolicyRegistry.Read());
+        // Watched before the first read, so a change in between reads again after it.
         _policyWatch = PolicyRegistry.Watch(next => queue.TryEnqueue(() => FollowPolicy(next)));
+        Take(PolicyRegistry.Read());
     }
 
     private void FollowPolicy(ManagedPolicy next)

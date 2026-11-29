@@ -13,6 +13,7 @@ namespace TablePro.App.Services;
 // An MDM's ADMX ingestion raises no Group Policy event, so the keys are watched with RegNotifyChangeKeyValue.
 internal sealed partial class PolicyRegistry : IDisposable
 {
+    private const string SoftwarePath = "SOFTWARE";
     private const string PoliciesPath = @"SOFTWARE\Policies";
     private const string VendorPath = @"SOFTWARE\Policies\TablePro";
     private const int NotifyName = 0x1;
@@ -27,6 +28,8 @@ internal sealed partial class PolicyRegistry : IDisposable
     private static readonly TimeSpan MostWait = TimeSpan.FromSeconds(10);
 
     private readonly Lock _gate = new();
+    // One read at a time, apart from _gate, so a notification during a read still counts as a change.
+    private readonly Lock _reading = new();
     private readonly Action<ManagedPolicy> _report;
     private readonly List<Watched> _watched = [];
     private readonly Timer _settle;
@@ -98,24 +101,33 @@ internal sealed partial class PolicyRegistry : IDisposable
         }
     }
 
-    // A write that lands during the read waits again, until MostWait has passed since the first.
+    // A read that a write overlapped is dropped: the write's own notification reads again.
     private void Fire()
     {
+        long generation;
         lock (_gate)
         {
-            if (_disposed || _pendingSince is not { } since)
+            if (_disposed || _pendingSince is null)
             {
                 return;
             }
 
-            var generation = _generation;
+            generation = _generation;
+        }
+
+        lock (_reading)
+        {
             var policy = Read();
-            if (generation != _generation && Stopwatch.GetElapsedTime(since) < MostWait)
+            lock (_gate)
             {
-                return;
+                if (_disposed || generation != _generation)
+                {
+                    return;
+                }
+
+                _pendingSince = null;
             }
 
-            _pendingSince = null;
             _report(policy);
         }
     }
@@ -128,15 +140,27 @@ internal sealed partial class PolicyRegistry : IDisposable
         SafeWaitHandle changed,
         [MarshalAs(UnmanagedType.Bool)] bool asynchronous);
 
-    // The TablePro key and everything under it, or the Policies key alone while TablePro's is missing.
+    private enum Reach
+    {
+        Open,
+        Denied,
+        Missing,
+    }
+
+    // The TablePro key and all under it, else the nearest key above it, for its creation or the ACL that lets it in.
     private sealed class Watched : IDisposable
     {
+        private const int All = NotifyName | NotifyLastSet | NotifySecurity;
+        private const int KeyDeleted = 1018;
+
         private readonly RegistryKey _root;
         private readonly Action _changed;
         private readonly AutoResetEvent _signal = new(false);
         private readonly RegisteredWaitHandle _wait;
         private readonly Lock _gate = new();
         private RegistryKey? _key;
+        private string? _path;
+        private bool _subtree;
         private bool _disposed;
 
         public Watched(RegistryKey root, Action changed)
@@ -189,37 +213,81 @@ internal sealed partial class PolicyRegistry : IDisposable
             _changed();
         }
 
-        // Opened afresh each time, since a deleted key cannot be armed again and one created since needs its own.
+        // Closing a watched key signals once more, so the key is kept and armed again until the target moves.
         private void Arm()
         {
-            _key?.Dispose();
-            var vendor = Open(VendorPath);
-            _key = vendor ?? Open(PoliciesPath);
+            var (path, subtree, filter, below) = Target();
+            if (_key is null || path != _path || subtree != _subtree)
+            {
+                _key?.Dispose();
+                _key = TryOpen(path);
+                _path = _key is null ? null : path;
+                _subtree = subtree;
+            }
+
             if (_key is null)
             {
                 return;
             }
 
-            var filter = vendor is null ? NotifyName : NotifyName | NotifyLastSet | NotifySecurity;
             var result = RegNotifyChangeKeyValue(
-                _key.Handle, vendor is not null, filter | NotifyThreadAgnostic, _signal.SafeWaitHandle, true);
+                _key.Handle, subtree, filter | NotifyThreadAgnostic, _signal.SafeWaitHandle, true);
             if (result != 0)
             {
                 CrashLog.Note("policy watch", "win32:" + result.ToString(CultureInfo.InvariantCulture));
                 _key.Dispose();
                 _key = null;
+                _path = null;
+                // Deleted since it was opened: the next arm watches from above. Any other failure waits for a launch.
+                if (result == KeyDeleted)
+                {
+                    _signal.Set();
+                }
+
+                return;
+            }
+
+            // A key below that appeared before the watch was armed raised no notification of its own.
+            if (below is not null && Reachable(below) != Reach.Missing)
+            {
+                _signal.Set();
             }
         }
 
-        private RegistryKey? Open(string path)
+        private (string Path, bool Subtree, int Filter, string? Below) Target() =>
+            (Reachable(VendorPath), Reachable(PoliciesPath)) switch
+            {
+                (Reach.Open, _) => (VendorPath, true, All, null),
+                (Reach.Denied, _) => (PoliciesPath, true, All, null),
+                (Reach.Missing, Reach.Open) => (PoliciesPath, false, NotifyName, VendorPath),
+                (_, Reach.Denied) => (SoftwarePath, true, All, null),
+                _ => (SoftwarePath, false, NotifyName, PoliciesPath),
+            };
+
+        private Reach Reachable(string path)
         {
             try
             {
-                return _root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadSubTree, RegistryRights.Notify);
+                using var key = Open(path);
+                return key is null ? Reach.Missing : Reach.Open;
             }
             catch (Exception exception) when (exception is SecurityException or UnauthorizedAccessException)
             {
-                CrashLog.Note("policy watch", exception.GetType().Name);
+                return Reach.Denied;
+            }
+        }
+
+        private RegistryKey? Open(string path) =>
+            _root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadSubTree, RegistryRights.Notify);
+
+        private RegistryKey? TryOpen(string path)
+        {
+            try
+            {
+                return Open(path);
+            }
+            catch (Exception exception) when (exception is SecurityException or UnauthorizedAccessException)
+            {
                 return null;
             }
         }
