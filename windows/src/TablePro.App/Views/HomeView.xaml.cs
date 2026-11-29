@@ -973,6 +973,17 @@ public sealed partial class HomeView : UserControl
             _workbench.NotifyLibraryChanged();
         }
 
+        // As listed, since a save hands back no Local only, which the copy keeps from its original.
+        try
+        {
+            var listed = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
+            copy = listed.Connections.FirstOrDefault(connection => connection.Id == copy.Id) ?? copy;
+        }
+        catch (TableProException exception)
+        {
+            CrashLog.Note("duplicate read back", exception.Code);
+        }
+
         _shell.EditConnection(copy);
     }
 

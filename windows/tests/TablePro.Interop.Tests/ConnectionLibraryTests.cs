@@ -85,14 +85,15 @@ public sealed class ConnectionLibraryTests : IDisposable
 
         var added = await library.SaveAsync(Network("shop") with { LocalOnly = true }, ConnectionSecrets.None);
         var id = added.Id!.Value;
-        var renamed = await library.SaveAsync(added with { Name = "shop (prod)", LocalOnly = null }, ConnectionSecrets.None);
+        await library.SaveAsync(added with { Name = "shop (prod)" }, ConnectionSecrets.None);
         var plain = await library.SaveAsync(Network("crm"), ConnectionSecrets.None);
+        var kept = await library.GetSnapshotAsync();
         await library.SetLocalOnlyAsync([id, plain.Id!.Value], false);
         var snapshot = await library.GetSnapshotAsync();
 
-        Assert.True(added.LocalOnly);
-        Assert.True(renamed.LocalOnly);
-        Assert.False(plain.LocalOnly);
+        Assert.Null(added.LocalOnly);
+        Assert.True(kept.Connections.Single(connection => connection.Id == id).LocalOnly);
+        Assert.False(kept.Connections.Single(connection => connection.Id == plain.Id).LocalOnly);
         Assert.All(snapshot.Connections, connection => Assert.False(connection.LocalOnly));
         await Assert.ThrowsAsync<TableProException>(() => library.SetLocalOnlyAsync([Guid.NewGuid()], true));
     }

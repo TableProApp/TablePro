@@ -101,7 +101,7 @@ public sealed record SavedConnection(
     // no group, and null keeps the stored one.
     public Guid? ProjectId { get; init; }
 
-    // Off TablePro Sync; always set read back, and null on a save keeps the stored flag, off for a new connection.
+    // Off TablePro Sync; set in a snapshot, null from a save, and null on a save keeps the stored flag.
     public bool? LocalOnly { get; init; }
 }
 

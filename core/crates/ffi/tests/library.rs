@@ -285,7 +285,7 @@ async fn a_groups_colour_is_set_taken_off_and_an_unknown_one_refused() {
 }
 
 #[tokio::test]
-async fn local_only_is_kept_by_a_save_that_leaves_it_and_set_from_the_list() {
+async fn local_only_is_kept_by_a_save_that_leaves_it_listed_and_set_from_the_list() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
@@ -315,6 +315,7 @@ async fn local_only_is_kept_by_a_save_that_leaves_it_and_set_from_the_list() {
         .save(record("two", "sqlite", "C:/data/two.db"), ConnectionSecrets::default())
         .await
         .unwrap();
+    let kept = library.snapshot().await.unwrap();
     library
         .set_local_only(vec![added.id.clone(), plain.id.clone()], false)
         .await
@@ -325,15 +326,9 @@ async fn local_only_is_kept_by_a_save_that_leaves_it_and_set_from_the_list() {
         .await
         .unwrap_err();
 
-    assert_eq!(added.local_only, Some(true));
-    assert_eq!(renamed.local_only, Some(true));
-    assert_eq!(plain.local_only, Some(false));
-    assert!(
-        listed
-            .connections
-            .iter()
-            .all(|connection| connection.local_only == Some(false))
-    );
+    assert_eq!(kept.local_only, [added.id.clone()]);
+    assert_eq!(renamed.local_only, None);
+    assert!(listed.local_only.is_empty());
     assert_eq!(unknown.code(), "storage.connection_not_found");
 }
 
@@ -431,7 +426,7 @@ async fn local_only_set_while_a_refused_save_puts_its_connection_back_stays() {
 
     assert_eq!(refused.code(), "secret.locked");
     assert_eq!(listed.connections[0].name, "shop");
-    assert_eq!(listed.connections[0].local_only, Some(true));
+    assert_eq!(listed.local_only, [saved.id.clone()]);
 }
 
 #[test]

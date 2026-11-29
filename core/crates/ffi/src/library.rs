@@ -302,8 +302,8 @@ pub struct ConnectionRecord {
     // The place among its group's connections. A save keeps the stored place; a library write stores this one.
     #[uniffi(default = 0)]
     pub order: u32,
-    // Kept on this device and off every sync. Set on a snapshot's record; None on a save keeps the stored flag, off for
-    // a new connection. A library's contents carry it in their device settings instead, so it is None there.
+    // Kept on this device and off every sync. None on a save keeps the stored flag, off for a new connection; read back
+    // as None, so a record saved again never undoes a change made since, and `LibrarySnapshot::local_only` lists them.
     #[uniffi(default = None)]
     pub local_only: Option<bool>,
 }
@@ -396,6 +396,8 @@ pub struct LibrarySnapshot {
     pub projects: Vec<ProjectRecord>,
     // The project the lists are narrowed to; None for all connections, also when the id asked for names no project.
     pub scope: Option<String>,
+    // The listed connections kept on this device, off every sync.
+    pub local_only: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -1214,6 +1216,12 @@ fn snapshot_of(whole: &ConnectionList, project: Option<Uuid>) -> LibrarySnapshot
             .collect(),
         projects: whole.projects_in_order().into_iter().map(ProjectRecord::from).collect(),
         scope: scope.map(|id| id.to_string()),
+        local_only: list
+            .connections
+            .iter()
+            .filter(|saved| saved.device.local_only)
+            .map(|saved| saved.id.to_string())
+            .collect(),
     }
 }
 
@@ -1642,7 +1650,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             project_id: saved.project_id.map(|id| id.to_string()),
             icon: saved.icon.as_ref().map(LibraryIconRecord::from),
             order: saved.order,
-            local_only: Some(saved.device.local_only),
+            local_only: None,
         }
     }
 }
