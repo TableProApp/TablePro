@@ -77,6 +77,14 @@ public sealed class ConnectionDraftTests
     }
 
     [Fact]
+    public void LocalOnlyIsOfferedWhileTableProSyncSyncsAndNeverForATeamsCopy()
+    {
+        Assert.True(ConnectionDraft.OffersLocalOnly(SyncProvider.TableProSync, teamCopy: false));
+        Assert.False(ConnectionDraft.OffersLocalOnly(SyncProvider.TableProSync, teamCopy: true));
+        Assert.False(ConnectionDraft.OffersLocalOnly(SyncProvider.Off, teamCopy: false));
+    }
+
+    [Fact]
     public void JumpHostsShowAsOneListAndAnEditedListIsSavedAsOneEntry()
     {
         var saved = new SavedConnection(

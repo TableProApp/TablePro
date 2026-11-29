@@ -284,8 +284,7 @@ public sealed partial class ConnectionFormWindow : Window
         AiPolicyBox.SelectedIndex = (int)draft.AiPolicy;
         ExternalAccessBox.SelectedIndex = (int)draft.ExternalAccess;
         TimeoutBox.Text = draft.Timeout;
-        // As on the Mac, only while a service syncs; the flag stays with the connection either way.
-        LocalOnlyCard.Visibility = _workbench.Settings.Sync.Provider == SyncProvider.TableProSync
+        LocalOnlyCard.Visibility = ConnectionDraft.OffersLocalOnly(_workbench.Settings.Sync.Provider, _teamCopy is not null)
             ? Visibility.Visible
             : Visibility.Collapsed;
         LocalOnlySwitch.IsOn = draft.LocalOnly;

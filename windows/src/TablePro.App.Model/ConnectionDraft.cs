@@ -378,6 +378,10 @@ public sealed class ConnectionDraft
     private ExternalAccess? ChosenExternalAccess() =>
         ExternalAccess == (_savedExternalAccess ?? ExternalAccess.ReadOnly) ? _savedExternalAccess : ExternalAccess;
 
+    // As on the Mac, only while a service syncs; a team's copy goes to its team, so the switch would do nothing there.
+    public static bool OffersLocalOnly(SyncProvider provider, bool teamCopy) =>
+        provider == SyncProvider.TableProSync && !teamCopy;
+
     // Unchanged, the save sends nothing, so an exclusion made from the list while the form was open stands.
     private bool? ChosenLocalOnly() => LocalOnly == (_savedLocalOnly ?? false) ? null : LocalOnly;
 
