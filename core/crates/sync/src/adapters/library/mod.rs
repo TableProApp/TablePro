@@ -431,13 +431,9 @@ impl NamedProfile for SshProfile {
 }
 
 // A picker tells two profiles of one name apart by nothing else, so a pull that brings a name another profile holds
-// numbers the name's whole group by id (0052, Collisions; 0083). The group is every profile named `<name>` or
-// `<name> (N)`, compared without case: a device can't tell a number this rule gave from one a person typed, and a
-// number given on an earlier page or by another device has to count. The lowest id named `<name>` itself keeps it,
-// since a profile keeps no creation date, and the others take `(2)`, `(3)` and on in id order. Every device that holds
-// the whole group then gives profiles made under one name with no number the same names, whatever page brought each. A
-// number already in the names changes only on a collision, so it can take a rename or two more to settle. A renamed
-// profile this device held goes up as its own edit.
+// numbers the name's whole group, compared without case, by `tablepro_storage::numbered_names` (0052, Collisions;
+// 0083). The lowest id stands in for the creation date a profile doesn't keep. A renamed profile this device held goes
+// up as its own edit.
 fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec<LibraryChange>) -> Vec<LibraryChange> {
     let mut held: std::collections::BTreeMap<Uuid, P> = P::held(list)
         .iter()
@@ -452,56 +448,22 @@ fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec
             held.remove(&id);
         }
     }
-    let fold = |name: &str| name.to_lowercase();
-    let mut groups: std::collections::BTreeMap<String, Vec<(Uuid, String)>> = std::collections::BTreeMap::new();
-    for profile in held.values() {
-        groups
-            .entry(fold(unnumbered(profile.name())))
-            .or_default()
-            .push((profile.id(), fold(profile.name())));
-    }
-    for (group, mut members) in groups {
-        let mut names = std::collections::HashSet::new();
-        let collides = !members.iter().all(|(_, name)| names.insert(name.as_str()));
-        if !collides || !members.iter().any(|(id, _)| arriving.contains(id)) {
-            continue;
-        }
-        members.sort_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
-        let keeper = members.iter().find(|(_, name)| *name == group).map(|(id, _)| *id);
-        let mut number: usize = 2;
-        for (id, _) in members {
-            if Some(id) == keeper {
-                continue;
-            }
-            let Some(profile) = held.get_mut(&id) else { continue };
-            let name = format!("{} ({number})", unnumbered(profile.name()));
-            number += 1;
-            if profile.name() == name {
-                continue;
-            }
-            profile.rename(name);
-            let renamed = profile.clone().change();
-            match changes
-                .iter_mut()
-                .find(|change| P::put(change).is_some_and(|put| put.id() == id))
-            {
-                Some(change) => *change = renamed,
-                None => changes.push(renamed),
-            }
+    let mut ranked: Vec<(Uuid, &str)> = held.values().map(|profile| (profile.id(), profile.name())).collect();
+    ranked.sort_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
+    let renamed = tablepro_storage::numbered_names(&ranked, str::to_lowercase, |id| arriving.contains(&id));
+    for (id, name) in renamed {
+        let Some(profile) = held.get_mut(&id) else { continue };
+        profile.rename(name);
+        let renamed = profile.clone().change();
+        match changes
+            .iter_mut()
+            .find(|change| P::put(change).is_some_and(|put| put.id() == id))
+        {
+            Some(change) => *change = renamed,
+            None => changes.push(renamed),
         }
     }
     changes
-}
-
-// The name a numbered copy was made from: `Ops` for `Ops (2)`. Only a number this rule could write counts, one from 2
-// with no leading zero, so `Ops (1)` and `Ops (02)` are names of their own.
-fn unnumbered(name: &str) -> &str {
-    let Some((stem, number)) = name.strip_suffix(')').and_then(|rest| rest.rsplit_once(" (")) else {
-        return name;
-    };
-    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
-    let from_two = !number.starts_with('0') && number != "1";
-    if digits && from_two { stem } else { name }
 }
 
 fn gone(kind: Kind, id: Uuid) -> LibraryChange {

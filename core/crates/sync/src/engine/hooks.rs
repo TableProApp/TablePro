@@ -70,12 +70,6 @@ impl EngineHooks {
         self.state().lock
     }
 
-    // An approval or a recovery merged into the key tables.
-    pub fn unlock(&self) {
-        self.state().lock = None;
-        self.keys_changed();
-    }
-
     // What the key flows hold at the start of a pass, which outlives the process and a flow's own calls here: their
     // lock, and the scopes whose key version stopped or ended (0054, `key_versions`). A Sign Out or an approval that
     // cleared them clears them here too. `device_removed` is the server's answer, which only a new sign-in ends.
