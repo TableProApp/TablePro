@@ -19,6 +19,18 @@ public interface ITeamCalls
         IReadOnlyList<TeamFolderEdit> folders,
         IReadOnlyList<TeamQueryEdit> queries);
 
+    // The saved connections named, as this computer's library holds them.
+    Task<TeamPublish> PublishTeamConnectionsAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<Guid> connections);
+
+    Task<TeamPublish> PublishTeamConnectionEditAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamConnectionCopy copy,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes);
+
+    Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(TeamLibraryOwner owner, string teamId, string connectionId);
+
     Task<TeamPublish> RemoveTeamItemsAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items);
 
     Task<IReadOnlyList<UnsentTeamEdit>> GetUnsentTeamEditsAsync(TeamLibraryOwner owner);

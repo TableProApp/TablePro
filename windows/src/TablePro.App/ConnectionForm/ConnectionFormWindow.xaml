@@ -249,7 +249,7 @@
                             <toolkit:SettingsCard x:Uid="ColorCard">
                                 <ComboBox x:Name="ColorBox" x:Uid="ColorBox" MinWidth="240" AutomationProperties.AutomationId="ColorBox" SelectionChanged="OnSummaryChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard x:Uid="GroupCard">
+                            <toolkit:SettingsCard x:Uid="GroupCard" x:Name="GroupCard">
                                 <ComboBox x:Name="GroupBox" x:Uid="GroupBox" MinWidth="240" SelectionChanged="OnSummaryChanged" />
                             </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>

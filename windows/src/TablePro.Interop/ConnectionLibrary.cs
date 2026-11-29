@@ -36,6 +36,18 @@ public sealed class ConnectionLibrary : IDisposable
         return Mapping.Connection(saved);
     }
 
+    // The library's records of these connections, as a Team Library publish sends them; one the library no longer
+    // holds is left out.
+    internal async Task<Native.LibraryConnectionRecord[]> RecordsAsync(IReadOnlyCollection<Guid> ids)
+    {
+        var contents = await CoreCall.RunAsync(() => _library.LibraryContents()).ConfigureAwait(false);
+        return
+        [
+            .. contents.Connections.Where(record =>
+                Guid.TryParse(record.Connection.Id, out var id) && ids.Contains(id)),
+        ];
+    }
+
     public Task DeleteAsync(Guid id) => CoreCall.RunAsync(() => _library.Delete(id.ToString()));
 
     public Task SetFavoriteAsync(Guid id, bool favorite) =>

@@ -14,6 +14,12 @@ internal interface IShell
 
     void Connect(SavedConnection connection);
 
+    // A team's copy, which this computer never saves.
+    void Connect(TeamConnectionRow row);
+
+    // An owner's, admin's or editor's edit of a team's copy, which goes to the team.
+    void EditTeamConnection(TeamConnectionRow row);
+
     Task OpenFileAsync();
 
     Task ImportAsync();

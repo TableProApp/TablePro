@@ -24,6 +24,7 @@ internal static class TeamText
         {
             TeamPublishOutcome.Unchanged => Strings.Get("TeamPublishUnchanged"),
             TeamPublishOutcome.Published published => Strings.Plural("TeamPublished", published.Edits, published.Edits),
+            TeamPublishOutcome.PublishedWithoutPasswords left => SyncText.Code(left.Reason),
             TeamPublishOutcome.Conflicts conflicts => Strings.Plural("TeamPublishConflicts", conflicts.Count, conflicts.Count),
             TeamPublishOutcome.Queued queued => Strings.Sentences(
                 queued.Code is { } code ? SyncText.Code(code) : null,
