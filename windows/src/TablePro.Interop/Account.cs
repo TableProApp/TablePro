@@ -253,8 +253,7 @@ public sealed class TableProAccount : IDisposable
 
     public Task RefreshAsync() => CoreCall.RunAsync(() => _service.Refresh());
 
-    // Values read again after Windows reported a change. They apply before this returns; the server signed in to
-    // still changes only at the next launch, and stops being called at once if the values no longer allow it.
+    // Applied before this returns; the server signed in to changes only at the next launch (core ADR 0055).
     public void ApplyPolicy(ManagedPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(policy);

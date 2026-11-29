@@ -4,8 +4,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-// The organization's policy (docs/decisions/0035-managed-policy.md): read before the account opens, and again on the
-// UI thread whenever Windows reports a change under either Policies key.
+// Read before the account opens and again after a change settles (docs/decisions/0035-managed-policy.md).
 internal sealed partial class Workbench
 {
     private PolicyRegistry? _policyWatch;
@@ -22,12 +21,11 @@ internal sealed partial class Workbench
     {
         ArgumentNullException.ThrowIfNull(queue);
         Take(PolicyRegistry.Read());
-        _policyWatch = PolicyRegistry.Watch(() => queue.TryEnqueue(ReadPolicyAgain));
+        _policyWatch = PolicyRegistry.Watch(next => queue.TryEnqueue(() => FollowPolicy(next)));
     }
 
-    private void ReadPolicyAgain()
+    private void FollowPolicy(ManagedPolicy next)
     {
-        var next = PolicyRegistry.Read();
         if (next == Policy)
         {
             return;

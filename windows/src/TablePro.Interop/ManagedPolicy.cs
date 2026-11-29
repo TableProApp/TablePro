@@ -2,8 +2,7 @@ using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
-// The values Group Policy or an MDM wrote for TablePro, as the host read them (core ADR 0055, Keys). Null is absent,
-// which leaves the person's own setting; the core applies every rule over them.
+// Group Policy's or an MDM's values as the host read them (core ADR 0055); null leaves the person's own setting.
 public sealed record ManagedPolicy(
     string? AccountServerUrl = null,
     bool? AllowOtherAccountServers = null,
@@ -28,7 +27,8 @@ public sealed record ManagedPolicy(
     // The providers this app offers that the values leave it, by the core's one rule for every app.
     public PersonalSyncChoices SyncChoices()
     {
-        var choices = Native.CoreMethods.PersonalSyncChoices(Mapping.Policy(this), [.. Offered.Select(Mapping.Provider)]);
+        var offered = Offered.Select(Mapping.Provider).ToArray();
+        var choices = Native.CoreMethods.PersonalSyncChoices(Mapping.Policy(this), offered);
         return new PersonalSyncChoices(
             [.. choices.Providers.Select(Mapping.Provider)],
             choices.Forced is { } forced ? Mapping.Provider(forced) : null,
@@ -56,11 +56,17 @@ public sealed record ManagedPolicy(
         && UpdateChecksAllowed == other.UpdateChecksAllowed;
 
     public override int GetHashCode() => HashCode.Combine(
-        IsRefused, AccountServerUrl, AllowOtherAccountServers, PersonalSyncProvider?.Count, UsageDataAllowed, UpdateChecksAllowed);
+        IsRefused,
+        AccountServerUrl,
+        AllowOtherAccountServers,
+        PersonalSyncProvider?.Count,
+        UsageDataAllowed,
+        UpdateChecksAllowed);
 }
 
 // One choice or none locks the picker: the provider is then the organization's.
 public sealed record PersonalSyncChoices(IReadOnlyList<SyncProvider> Providers, SyncProvider? Forced, bool Locked)
 {
-    public static PersonalSyncChoices Unrestricted { get; } = new([SyncProvider.Off, SyncProvider.TableProSync], null, false);
+    public static PersonalSyncChoices Unrestricted { get; } =
+        new([SyncProvider.Off, SyncProvider.TableProSync], null, false);
 }

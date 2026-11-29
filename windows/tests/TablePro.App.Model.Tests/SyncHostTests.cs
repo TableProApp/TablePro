@@ -254,6 +254,29 @@ public sealed class SyncHostTests
     }
 
     [Fact]
+    public async Task APolicyThatTakesTableProSyncAwayDuringTheUploadTurnsItOffOnceTheUploadEnds()
+    {
+        SyncHost? host = null;
+        var opens = 0;
+        _app.Prepare = opened =>
+        {
+            if (++opens == 2)
+            {
+                _app.SyncChoices = new PersonalSyncChoices([SyncProvider.Off], SyncProvider.Off, true);
+                _ = host!.FollowPolicyAsync();
+            }
+        };
+        using var created = new SyncHost(_app);
+        host = created;
+        host.Start();
+
+        var outcome = await host.UploadAsync("account-1");
+
+        Assert.Equal(UploadOutcome.Uploaded.Instance, outcome);
+        Assert.Equal(SyncProvider.Off, _app.Sync.Provider);
+    }
+
+    [Fact]
     public async Task APolicyThatRequiresTableProSyncLeavesAPcThatIsOffWaitingForTheUpload()
     {
         _app.SyncChoices = new PersonalSyncChoices([SyncProvider.TableProSync], SyncProvider.TableProSync, true);

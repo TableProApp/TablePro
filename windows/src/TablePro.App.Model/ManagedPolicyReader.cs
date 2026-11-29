@@ -89,11 +89,11 @@ public static class ManagedPolicyReader
         }
     }
 
-    // A subkey Group Policy emptied, as it does when the policy is disabled, is no list: `off` alone forbids every
-    // provider. A list is never merged across the two hives.
+    // Group Policy empties the subkey to disable the policy, so an empty one is no list; `off` forbids every provider.
     private static List<string>? Entries(IReadOnlyList<IPolicyHive> hives, Action<string, string> report)
     {
-        var list = hives.Select(hive => hive.List(PersonalSyncProvider)).FirstOrDefault(values => values is { Count: > 0 });
+        var list = hives.Select(hive => hive.List(PersonalSyncProvider))
+            .FirstOrDefault(values => values is { Count: > 0 });
         if (list is null)
         {
             return null;
@@ -104,7 +104,8 @@ public static class ManagedPolicyReader
             .ToList();
         if (texts.Count != list.Count)
         {
-            report(PersonalSyncProvider, string.Create(CultureInfo.InvariantCulture, $"entries_not_strings:{list.Count - texts.Count}"));
+            var skipped = list.Count - texts.Count;
+            report(PersonalSyncProvider, string.Create(CultureInfo.InvariantCulture, $"entries_not_strings:{skipped}"));
         }
 
         return texts;

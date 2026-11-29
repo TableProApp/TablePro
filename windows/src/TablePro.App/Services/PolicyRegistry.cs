@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -9,27 +10,34 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-// The policy Group Policy or an MDM's ADMX writes under SOFTWARE\Policies\TablePro\TablePro, in HKLM and HKCU
-// (docs/decisions/0035-managed-policy.md). An MDM raises no Group Policy event, so each Policies key is watched with
-// RegNotifyChangeKeyValue.
+// An MDM's ADMX ingestion raises no Group Policy event, so the keys are watched with RegNotifyChangeKeyValue.
 internal sealed partial class PolicyRegistry : IDisposable
 {
     private const string PoliciesPath = @"SOFTWARE\Policies";
+    private const string VendorPath = @"SOFTWARE\Policies\TablePro";
     private const int NotifyName = 0x1;
     private const int NotifyLastSet = 0x4;
+    private const int NotifySecurity = 0x8;
     // Lets a pool thread arm the watch: without it the watch ends with the thread that asked for it.
     private const int NotifyThreadAgnostic = 0x10000000;
+    private const int Attempts = 3;
 
-    // Group Policy deletes a key's values before it writes them again, so a read waits for the writes to settle: half a
-    // list read mid-refresh could force a provider for a moment and turn sync off.
+    // Group Policy deletes a key's values before it writes them again, and half a list could force a provider.
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan MostWait = TimeSpan.FromSeconds(10);
 
+    private readonly Lock _gate = new();
+    private readonly Action<ManagedPolicy> _report;
     private readonly List<Watched> _watched = [];
     private readonly Timer _settle;
+    private long _generation;
+    private long? _pendingSince;
+    private bool _disposed;
 
-    private PolicyRegistry(Action changed)
+    private PolicyRegistry(Action<ManagedPolicy> report)
     {
-        _settle = new Timer(_ => changed(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _report = report;
+        _settle = new Timer(_ => Fire(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     public static ManagedPolicy Read() =>
@@ -37,17 +45,14 @@ internal sealed partial class PolicyRegistry : IDisposable
             [Hive.Open(Registry.LocalMachine), Hive.Open(Registry.CurrentUser)],
             (key, why) => CrashLog.Note("policy " + key, why));
 
-    // `changed` runs on a pool thread once the values under either Policies key stopped changing.
-    public static PolicyRegistry Watch(Action changed)
+    // `report` runs on a pool thread once the writes under either hive's TablePro key settled.
+    public static PolicyRegistry Watch(Action<ManagedPolicy> report)
     {
-        ArgumentNullException.ThrowIfNull(changed);
-        var watch = new PolicyRegistry(changed);
+        ArgumentNullException.ThrowIfNull(report);
+        var watch = new PolicyRegistry(report);
         foreach (var root in new[] { Registry.LocalMachine, Registry.CurrentUser })
         {
-            if (Watched.Start(root, watch.Changed) is { } watched)
-            {
-                watch._watched.Add(watched);
-            }
+            watch._watched.Add(new Watched(root, watch.Changed));
         }
 
         return watch;
@@ -55,16 +60,65 @@ internal sealed partial class PolicyRegistry : IDisposable
 
     public void Dispose()
     {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
         foreach (var watched in _watched)
         {
             watched.Dispose();
         }
 
-        _watched.Clear();
-        _settle.Dispose();
+        using var stopped = new ManualResetEvent(false);
+        if (_settle.Dispose(stopped))
+        {
+            stopped.WaitOne();
+        }
     }
 
-    private void Changed() => _settle.Change(Settle, Timeout.InfiniteTimeSpan);
+    private void Changed()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _generation++;
+            _pendingSince ??= Stopwatch.GetTimestamp();
+            var due = Stopwatch.GetElapsedTime(_pendingSince.Value) >= MostWait ? TimeSpan.Zero : Settle;
+            _settle.Change(due, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // A write that lands during the read waits again, until MostWait has passed since the first.
+    private void Fire()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _pendingSince is not { } since)
+            {
+                return;
+            }
+
+            var generation = _generation;
+            var policy = Read();
+            if (generation != _generation && Stopwatch.GetElapsedTime(since) < MostWait)
+            {
+                return;
+            }
+
+            _pendingSince = null;
+            _report(policy);
+        }
+    }
 
     [LibraryImport("advapi32.dll")]
     private static partial int RegNotifyChangeKeyValue(
@@ -74,82 +128,104 @@ internal sealed partial class PolicyRegistry : IDisposable
         SafeWaitHandle changed,
         [MarshalAs(UnmanagedType.Bool)] bool asynchronous);
 
+    // The TablePro key and everything under it, or the Policies key alone while TablePro's is missing.
     private sealed class Watched : IDisposable
     {
-        private readonly RegistryKey _key;
-        private readonly AutoResetEvent _changed = new(false);
-        private readonly Action _report;
+        private readonly RegistryKey _root;
+        private readonly Action _changed;
+        private readonly AutoResetEvent _signal = new(false);
         private readonly RegisteredWaitHandle _wait;
+        private readonly Lock _gate = new();
+        private RegistryKey? _key;
+        private bool _disposed;
 
-        private Watched(RegistryKey key, Action report)
+        public Watched(RegistryKey root, Action changed)
         {
-            _key = key;
-            _report = report;
+            _root = root;
+            _changed = changed;
             _wait = ThreadPool.RegisterWaitForSingleObject(
-                _changed, (_, _) => OnChanged(), null, Timeout.Infinite, executeOnlyOnce: false);
+                _signal, (_, _) => OnSignal(), null, Timeout.Infinite, executeOnlyOnce: false);
+            lock (_gate)
+            {
+                Arm();
+            }
         }
 
-        // Null when the key is missing or the watch could not start; the values are then read at the next launch.
-        public static Watched? Start(RegistryKey root, Action report)
+        public void Dispose()
         {
-            RegistryKey? key;
+            lock (_gate)
+            {
+                _disposed = true;
+            }
+
+            using var stopped = new ManualResetEvent(false);
+            if (_wait.Unregister(stopped))
+            {
+                stopped.WaitOne();
+            }
+
+            lock (_gate)
+            {
+                _key?.Dispose();
+                _key = null;
+            }
+
+            _signal.Dispose();
+        }
+
+        private void OnSignal()
+        {
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                // Armed again before the values are read, so a change made during the read is not missed.
+                Arm();
+            }
+
+            _changed();
+        }
+
+        // Opened afresh each time, since a deleted key cannot be armed again and one created since needs its own.
+        private void Arm()
+        {
+            _key?.Dispose();
+            var vendor = Open(VendorPath);
+            _key = vendor ?? Open(PoliciesPath);
+            if (_key is null)
+            {
+                return;
+            }
+
+            var filter = vendor is null ? NotifyName : NotifyName | NotifyLastSet | NotifySecurity;
+            var result = RegNotifyChangeKeyValue(
+                _key.Handle, vendor is not null, filter | NotifyThreadAgnostic, _signal.SafeWaitHandle, true);
+            if (result != 0)
+            {
+                CrashLog.Note("policy watch", "win32:" + result.ToString(CultureInfo.InvariantCulture));
+                _key.Dispose();
+                _key = null;
+            }
+        }
+
+        private RegistryKey? Open(string path)
+        {
             try
             {
-                key = root.OpenSubKey(PoliciesPath, RegistryKeyPermissionCheck.ReadSubTree, RegistryRights.Notify);
+                return _root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadSubTree, RegistryRights.Notify);
             }
             catch (Exception exception) when (exception is SecurityException or UnauthorizedAccessException)
             {
                 CrashLog.Note("policy watch", exception.GetType().Name);
                 return null;
             }
-
-            if (key is null)
-            {
-                return null;
-            }
-
-            var watched = new Watched(key, report);
-            if (!watched.Arm())
-            {
-                watched.Dispose();
-                return null;
-            }
-
-            return watched;
-        }
-
-        public void Dispose()
-        {
-            _wait.Unregister(null);
-            _key.Dispose();
-            _changed.Dispose();
-        }
-
-        // Armed again before the values are read, so a change made during the read is not missed.
-        private void OnChanged()
-        {
-            Arm();
-            _report();
-        }
-
-        private bool Arm()
-        {
-            var result = RegNotifyChangeKeyValue(
-                _key.Handle,
-                true,
-                NotifyName | NotifyLastSet | NotifyThreadAgnostic,
-                _changed.SafeWaitHandle,
-                true);
-            if (result != 0)
-            {
-                CrashLog.Note("policy watch", "win32:" + result.ToString(CultureInfo.InvariantCulture));
-            }
-
-            return result == 0;
         }
     }
 
-    // What one hive holds, read whole at once so a read never mixes values from before and after a change.
+    // Read whole at once, so a read never mixes values from before and after a change.
     private sealed class Hive : IPolicyHive
     {
         private readonly Dictionary<string, PolicyValue> _values = new(StringComparer.OrdinalIgnoreCase);
@@ -157,49 +233,66 @@ internal sealed partial class PolicyRegistry : IDisposable
 
         public bool Unreadable { get; private init; }
 
+        // A key deleted while it is read is read again; one that keeps failing may hold the organization's policy.
         public static Hive Open(RegistryKey root)
         {
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                using var key = root.OpenSubKey(ManagedPolicyReader.KeyPath);
-                var hive = new Hive();
-                if (key is null)
+                try
                 {
-                    return hive;
+                    return Snapshot(root);
                 }
-
-                foreach (var name in key.GetValueNames())
+                catch (Exception exception) when (exception is SecurityException or UnauthorizedAccessException)
                 {
-                    if (Of(key, name) is { } value)
-                    {
-                        hive._values[name] = value;
-                    }
+                    return new Hive { Unreadable = true };
                 }
-
-                foreach (var name in key.GetSubKeyNames())
+                catch (IOException) when (attempt < Attempts)
                 {
-                    using var list = key.OpenSubKey(name);
-                    if (list is not null)
-                    {
-                        // The key's default value is no list entry.
-                        hive._lists[name] = [.. list.GetValueNames()
-                            .Where(value => value.Length > 0)
-                            .Select(value => Of(list, value))
-                            .OfType<PolicyValue>()];
-                    }
+                    // Read again: Group Policy deleted the key between listing and reading it.
                 }
-
-                return hive;
-            }
-            catch (Exception exception) when (exception is SecurityException or UnauthorizedAccessException)
-            {
-                return new Hive { Unreadable = true };
+                catch (IOException)
+                {
+                    return new Hive { Unreadable = true };
+                }
             }
         }
 
         public PolicyValue? Value(string name) => _values.GetValueOrDefault(name);
 
         public IReadOnlyList<PolicyValue>? List(string name) => _lists.GetValueOrDefault(name);
+
+        private static Hive Snapshot(RegistryKey root)
+        {
+            using var key = root.OpenSubKey(ManagedPolicyReader.KeyPath);
+            var hive = new Hive();
+            if (key is null)
+            {
+                return hive;
+            }
+
+            foreach (var name in key.GetValueNames())
+            {
+                if (Of(key, name) is { } value)
+                {
+                    hive._values[name] = value;
+                }
+            }
+
+            foreach (var name in key.GetSubKeyNames())
+            {
+                using var list = key.OpenSubKey(name);
+                if (list is not null)
+                {
+                    // The key's default value is no list entry.
+                    hive._lists[name] = [.. list.GetValueNames()
+                        .Where(value => value.Length > 0)
+                        .Select(value => Of(list, value))
+                        .OfType<PolicyValue>()];
+                }
+            }
+
+            return hive;
+        }
 
         // A value deleted between listing and reading is gone, not unreadable: the next change reads again.
         private static PolicyValue? Of(RegistryKey key, string name)

@@ -20,8 +20,7 @@ public enum SyncNotice
     // Past the license's grace or after a lapse the server takes key objects only (core ADR 0051, Gates).
     UploadsPaused,
 
-    // The organization requires TablePro Sync, and this PC stays off until the person reviews its first upload (core
-    // ADR 0055, PersonalSyncProvider).
+    // The organization requires TablePro Sync, and this PC waits for the person to review its first upload (core 0055).
     AwaitsUpload,
 
     // A company server's license ended and its grace runs on (core ADR 0046).
@@ -125,9 +124,7 @@ public sealed record SyncPane(
         var selfHosted = inputs.ServerLicense is not null;
         if (inputs.Provider == SyncProvider.Off)
         {
-            // A forced TablePro Sync waits for the person's review of the upload, or for a plan that has it. The
-            // switches apply before the first upload, so they show while sync is off too. The team scopes run while
-            // personal sync is off, so another account's choice is asked here too, first.
+            // The switches show before the first upload; another account's choice comes before a forced provider.
             var forced = choices.Forced == SyncProvider.TableProSync;
             SyncNotice? waiting = inputs.AwaitsAccountChoice
                 ? SyncNotice.NewIdentity

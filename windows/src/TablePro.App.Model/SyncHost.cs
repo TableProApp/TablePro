@@ -281,6 +281,11 @@ public sealed class SyncHost : IDisposable
                 return new UploadOutcome.NeedsKeys(keys);
             }
 
+            if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+            {
+                return new UploadOutcome.Refused(SyncRefusal.ManagedPolicy);
+            }
+
             await engine.ChooseProviderAsync(SyncProvider.TableProSync).ConfigureAwait(true);
             _app.UpdateSync(sync => sync with { Provider = SyncProvider.TableProSync });
             await FirstPassAsync(await ReopenAsync().ConfigureAwait(true)).ConfigureAwait(true);
@@ -300,8 +305,7 @@ public sealed class SyncHost : IDisposable
         }
     }
 
-    // A provider the policy took away stops at once and keeps this PC's data; the core has already stopped it, so this
-    // keeps the stored choice in line. A forced TablePro Sync never starts here: the person reviews its upload first.
+    // The core already stopped a provider the policy took away; a forced one still waits for the upload review.
     public Task FollowPolicyAsync() =>
         _app.Sync.Provider == SyncProvider.TableProSync
             && !_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync)
@@ -878,10 +882,12 @@ public sealed class SyncHost : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    // A policy that changed during the move found it busy, so it is followed once the move ends.
     private void EndMove()
     {
         _moving = false;
         Changed?.Invoke(this, EventArgs.Empty);
+        _ = FollowPolicyAsync();
     }
 }
 
