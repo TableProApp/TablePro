@@ -1,6 +1,6 @@
 # 0008: Signing in to the TablePro account
 
-- **Status**: Accepted; Settings' Account section amended by [0023](0023-license-ask-and-paid-feature-gate.md)
+- **Status**: Accepted; Settings' Account section amended by [0023](0023-license-ask-and-paid-feature-gate.md); the Release build's server amended by [0033](0033-signing-in-to-a-company-server.md)
 - **Date**: 2026-11-13
 
 ## Context
@@ -26,7 +26,7 @@ The app opens one account at launch and shows it on the Settings page, with the 
 - An InfoBar above the card says what needs doing: an error a press met, an entitlement that expired or could not refresh (with Refresh or Try again), the device limit (with Remove a device..., which opens a dialog of the devices holding the license: Remove asks in a flyout, since the dialog is the one ContentDialog shown, a removed device leaves the list, the core asks the account again, and the dialog closes once the license is under its limit; a removal whose refresh failed says so apart from a removal that failed), a sign-in Credential Manager did not keep, or, signed out, that another device removed this one from the account (the core's sign-out cause, `AccountStatus.SignedOutBy`).
 - `AccountPanel` turns the status and the sign-in's progress into the stage, title, plan and notice the page shows. Pro is the entitlement's `shared_links` feature, as the server resolves it.
 - Every `account.*` code, and the FFI's own account and share codes, has its sentence in `Strings/en-US/Resources.resw` as `Error_<code>`.
-- A Debug build signs in to a local tablepro-cloud when `TABLEPRO_ACCOUNT_URL` and `TABLEPRO_API_URL` are set, with `TABLEPRO_ENTITLEMENT_KEYS` for its signing keys. A Release build always uses tablepro.app.
+- A Debug build signs in to a local tablepro-cloud when `TABLEPRO_ACCOUNT_URL` and `TABLEPRO_API_URL` are set, with `TABLEPRO_ENTITLEMENT_KEYS` for its signing keys. A Release build signs in to tablepro.app or a company server ([0033](0033-signing-in-to-a-company-server.md)).
 
 ## Rationale
 

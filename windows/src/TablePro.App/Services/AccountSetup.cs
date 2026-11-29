@@ -4,10 +4,15 @@ using Windows.System;
 
 namespace TablePro.App.Services;
 
-// The TablePro account's settings (docs/decisions/0008-tablepro-account.md); a release build always uses tablepro.app.
+// The TablePro account's settings (docs/decisions/0008-tablepro-account.md). A release build signs in to tablepro.app or
+// the company server the person or the organization picked, which the core keeps (docs/decisions/0033).
 internal static class AccountSetup
 {
     public static readonly Uri ProductionPortal = new("https://account.tablepro.app");
+
+    // Named rather than null when the person leaves a company server: null would take the organization's server.
+    public static readonly Uri ProductionApi = new("https://api.tablepro.app");
+
     public static readonly Uri LicensingGuide = new("https://docs.tablepro.app/features/licensing");
 
     // The referrer goes before the fragment, as the macOS app sends it; inside #pricing nothing reads it.

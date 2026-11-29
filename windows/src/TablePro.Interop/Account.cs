@@ -120,6 +120,33 @@ public sealed record AccountProfile(
     IReadOnlyList<AccountLicense> Licenses,
     IReadOnlyList<AccountMembership> Teams);
 
+// The server the account signs in to as the core resolved it: a managed value, else the person's choice, else
+// tablepro.app (core ADR 0044, App configuration). AccountOrigin is null until a company server's discovery has run.
+public sealed record AccountServer(
+    Uri ApiOrigin,
+    Uri? AccountOrigin,
+    string Host,
+    bool IsProduction,
+    bool IsManaged,
+    bool OthersAllowed);
+
+public enum ServerLicenseState
+{
+    Active,
+    Grace,
+    Lapsed,
+}
+
+// A company server's license as this app verified it. LicenseType stays the core's code: trial or paid.
+public sealed record ServerLicense(
+    string Id,
+    string LicenseType,
+    int Seats,
+    IReadOnlyList<string> Features,
+    DateTimeOffset? ExpiresAt,
+    DateTimeOffset? GraceEndsAt,
+    ServerLicenseState State);
+
 // Until OfflineUntil, removing the device is refused with the server's offline_file_active.
 public sealed record AccountDevice(
     string Id,
@@ -158,6 +185,12 @@ public sealed class TableProAccount : IDisposable
 
     // Sync opens over the sign-in this holds.
     internal Native.AccountService Handle => _service;
+
+    // Read again after each status change: a choice of server changes the status too.
+    public AccountServer Server => Mapping.Server(_service.Server());
+
+    // Null until a company server's license is verified, and for tablepro.app.
+    public ServerLicense? License => _service.License() is { } license ? Mapping.ServerLicense(license) : null;
 
     // From the entitlement's feature codes only: the app knows no plan or tier.
     public FeatureAccess Access(string feature)
@@ -199,6 +232,15 @@ public sealed class TableProAccount : IDisposable
 
     // Signs out here even when the server could not be told, which the error then says.
     public Task SignOutAsync() => CoreCall.RunAsync(() => _service.SignOut());
+
+    // A company server's API origin, checked and discovered by the core and kept beside the account file; null for the
+    // organization's server, else tablepro.app. Leaving the server signed in to signs out of it, and
+    // account.server_managed refuses it when the organization allows no other.
+    public Task ChooseServerAsync(Uri? apiOrigin)
+    {
+        var origin = apiOrigin?.GetLeftPart(UriPartial.Authority);
+        return CoreCall.RunAsync(() => _service.ChooseServer(origin));
+    }
 
     public Task RefreshAsync() => CoreCall.RunAsync(() => _service.Refresh());
 
