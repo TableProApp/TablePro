@@ -84,8 +84,8 @@ pub(crate) async fn key_digest_in(
     Ok(hasher.finalize().into())
 }
 
-// The sync tables a schema's digest takes, in order. Schema 1 had no `stores_kinds`, `refused` or `moves` (0066, The
-// state file).
+// The sync tables a schema's digest takes, in order. Schema 1 had no `stores_kinds`, `refused`, `moves` or
+// `left_behind` (0066 and 0073, The state file).
 fn sync_tables(schema: u32) -> impl Iterator<Item = Table> {
     Table::SYNC.into_iter().filter(move |table| {
         schema > 1

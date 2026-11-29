@@ -1,5 +1,7 @@
-// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file). It opens as the
-// file it was, in this schema's rows and sealed again under its anchor, and the anchor's format 1 checkpoint reads.
+// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file). Its generator
+// builds only against that build, so it is not kept here: it is `fixtures/schema_1.rs` in 98bb0b75ce. The file opens
+// as the file it was, in this schema's rows and sealed again under its anchor, and the anchor's format 1 checkpoint
+// reads.
 
 use std::path::Path;
 use std::sync::Arc;

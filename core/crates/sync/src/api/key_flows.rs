@@ -458,7 +458,8 @@ pub trait RestoreFlows: Send + Sync {
         unimplemented("keys.push_back")
     }
 
-    // Every refusal is final: the scope ends on this device, or the account's devices lock.
+    // A refused account set locks the account's devices and a refused team version ends the team on this device. A
+    // wrap or `key.member` alone ends nothing, and a set refused only for `key_dependency` waits (0064).
     async fn push_back_answered(
         &self,
         set: KeyChangeSet,
