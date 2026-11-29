@@ -161,7 +161,7 @@ public sealed class SyncHost : IDisposable
     public bool IsMoving => _moving;
 
     // Once the account has read what this PC holds, since TablePro Sync stays bound to the sign-in it opens under. A PC
-    // on TablePro Sync opens it now, and its scheduler polls from then on.
+    // that wants the service opens it now, and its scheduler polls from then on.
     public void Start()
     {
         if (_started || _disposed)
@@ -170,11 +170,15 @@ public sealed class SyncHost : IDisposable
         }
 
         _started = true;
-        if (_app.Sync.Provider == SyncProvider.TableProSync)
+        if (Wanted)
         {
             _ = GetEngineAsync();
         }
     }
+
+    // A signed-in PC runs the service whatever its provider, as the macOS app does: off TablePro Sync it runs the team
+    // scopes alone, so team changes and approvals arrive with no page open. Signed out, only TablePro Sync opens it.
+    private bool Wanted => _app.SignIn is not null || _app.Sync.Provider == SyncProvider.TableProSync;
 
     // Null when it could not open, which OpenFailure says.
     public Task<ISyncEngine?> GetEngineAsync()
@@ -208,7 +212,7 @@ public sealed class SyncHost : IDisposable
             return;
         }
 
-        var reopen = _engine is not null || _opening is not null || _app.Sync.Provider == SyncProvider.TableProSync;
+        var reopen = _engine is not null || _opening is not null || Wanted;
         Close();
         if (reopen)
         {

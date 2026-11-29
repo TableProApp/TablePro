@@ -7,7 +7,7 @@ public sealed class SyncHostTests
     private readonly FakeSyncApp _app = new();
 
     [Fact]
-    public async Task APcOnTableProSyncOpensAtStartAndOneThatIsOffWaitsForFirstUse()
+    public async Task ASignedInPcOpensTheServiceAtStartWhateverItsProvider()
     {
         _app.Sync = new SyncSettings { Provider = SyncProvider.TableProSync, ServiceAccount = "service-1" };
         using var syncing = new SyncHost(_app);
@@ -17,12 +17,45 @@ public sealed class SyncHostTests
         syncing.Start();
         off.Start();
         await syncing.GetEngineAsync();
+        await off.GetEngineAsync();
 
         var configuration = Assert.Single(_app.Configurations);
         Assert.Equal(SyncProvider.TableProSync, configuration.Provider);
         Assert.Equal("service-1", configuration.ServiceAccount);
         Assert.Equal(5_000, Assert.Single(_app.Opened).HistoryWindow);
+        // Off a provider the service runs the team scopes alone, so team changes and approvals arrive with no page open.
+        Assert.Equal(SyncProvider.Off, Assert.Single(offApp.Configurations).Provider);
+    }
+
+    [Fact]
+    public void ASignedOutPcOpensTheServiceAtStartOnlyOnTableProSync()
+    {
+        var offApp = new FakeSyncApp { SignIn = null };
+        using var off = new SyncHost(offApp);
+        var syncingApp = new FakeSyncApp { SignIn = null, Sync = new SyncSettings { Provider = SyncProvider.TableProSync } };
+        using var syncing = new SyncHost(syncingApp);
+
+        off.Start();
+        syncing.Start();
+
         Assert.Empty(offApp.Configurations);
+        Assert.Single(syncingApp.Configurations);
+    }
+
+    [Fact]
+    public async Task ASignInOnAnOffPcOpensTheServiceForItsTeams()
+    {
+        _app.SignIn = null;
+        using var host = new SyncHost(_app);
+        host.Start();
+        var beforeSignIn = _app.Opened.Count;
+
+        _app.SignIn = "account-1";
+        host.SignInChanged();
+        await host.GetEngineAsync();
+
+        Assert.Equal(0, beforeSignIn);
+        Assert.Equal(SyncProvider.Off, Assert.Single(_app.Configurations).Provider);
     }
 
     [Fact]
@@ -100,8 +133,9 @@ public sealed class SyncHostTests
     }
 
     [Fact]
-    public void ASignInChangeOpensNothingThatWasNeitherOpenNorWanted()
+    public void ASignOutOpensNothingThatWasNeitherOpenNorWanted()
     {
+        _app.SignIn = null;
         using var host = new SyncHost(_app);
         host.Start();
 
@@ -137,7 +171,7 @@ public sealed class SyncHostTests
         var outcome = await host.UploadAsync("account-0");
 
         Assert.Equal(new UploadOutcome.Refused(SyncRefusal.SignInChanged), outcome);
-        Assert.Empty(_app.Opened);
+        Assert.Empty(Assert.Single(_app.Opened).Calls);
     }
 
     [Fact]
@@ -214,7 +248,8 @@ public sealed class SyncHostTests
         Assert.Equal("sync.device_store.unavailable", Assert.IsType<UploadOutcome.Failed>(outcome).Error.Code);
         Assert.NotNull(opened);
         Assert.Null(host.OpenFailure);
-        Assert.Equal(["open: sync.device_store.unavailable"], _app.Notes);
+        // The open at start and the upload's each tried, and each failure went to the log.
+        Assert.Equal(["open: sync.device_store.unavailable", "open: sync.device_store.unavailable"], _app.Notes);
     }
 
     [Fact]
