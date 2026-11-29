@@ -490,6 +490,12 @@ private struct AccountRefreshControl: View {
 
 internal struct AccountDevicesPage: View {
     @ObservedObject var model: AccountSettingsModel
+    @ObservedObject var keys: AccountKeysModel
+
+    init(model: AccountSettingsModel) {
+        _model = ObservedObject(wrappedValue: model)
+        _keys = ObservedObject(wrappedValue: model.deviceKeys)
+    }
 
     var body: some View {
         let devices = model.content.devices
@@ -504,10 +510,10 @@ internal struct AccountDevicesPage: View {
                     ForEach(devices) { device in
                         AccountDeviceRow(
                             device: device,
-                            isRemoving: model.activity == .removing(device.id),
-                            isDisabled: model.isBusy
+                            isRemoving: model.activity == .removing(device.id) || keys.removingRow == device.id,
+                            isDisabled: model.isBusy || keys.removingRow != nil || keys.sheet != nil
                         ) {
-                            model.pendingRemoval = device
+                            Task { await model.requestRemoval(device) }
                         }
                     }
                 } else if model.devices.isLoading {
@@ -530,6 +536,7 @@ internal struct AccountDevicesPage: View {
         .formStyle(.grouped)
         // Another device can sign in while the pane stays open, so the list is read again each time it shows.
         .task { await model.loadDevices() }
+        .modifier(AccountKeysPresentations(model: keys))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.accountDevices.pageIdentifier)
     }

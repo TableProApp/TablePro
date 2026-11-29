@@ -38,7 +38,6 @@ struct ERDiagramCanvasActions {
     let copyImage: () -> Void
     var toggleSelection: (UUID) -> Void = { _ in }
     var buildJoinQuery: (() -> Void)?
-    var edgeAt: (CGPoint, CGFloat) -> UUID? = { _, _ in nil }
     var columnAt: (CGPoint) -> ERDiagramColumnHit? = { _ in nil }
     var selectEdge: (UUID?) -> Void = { _ in }
     var openTable: (UUID) -> Void = { _ in }
@@ -64,8 +63,9 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
                 _ = accessibilityTree.elements(for: scene, owner: self)
             }
             announceSelectionChange(from: oldValue.selectedNodeIds)
-            // A table that moved or grew under a still pointer moves its column rows with it.
+            // A table that moved or grew under a still pointer moves its column rows and lines with it.
             hoveredColumn = nil
+            toolTipArea = nil
             if let lastHoverPoint, press == nil {
                 updateHover(at: lastHoverPoint)
             }
@@ -95,6 +95,12 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
     private static let edgeHitTolerance: CGFloat = 5
     private static let handleRadius: CGFloat = 4.5
     private static let handleHitRadius: CGFloat = 8
+    // Tooltip regions are registered only this far around the pointer: removing one costs time that
+    // grows with how many the view holds, measured at 77 ms to clear 7,000 and 620 ms for 20,000.
+    private static let toolTipReach: CGFloat = 160
+    // In document points, so a diagram zoomed far out does not register every line it shows.
+    private static let maximumToolTipReach: CGFloat = 1_600
+    private static let maximumToolTipPadding: CGFloat = 40
 
     /// The distance the SwiftUI drag gesture waited for, so a click that wobbles by a point still
     /// selects the table instead of starting a drag.
@@ -102,7 +108,12 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
 
     private var press: Press?
     private var hoveredColumn: ERDiagramColumnHit?
+    private var hoveredEdgeId: UUID?
     private var lastHoverPoint: CGPoint?
+    private let toolTips = ERDiagramRelationshipToolTips()
+    private var toolTipTags: [NSView.ToolTipTag] = []
+    private var toolTipRects: [CGRect] = []
+    private var toolTipArea: (centre: CGPoint, magnification: CGFloat)?
     private var linkDraft: LinkDraft?
     private var isShowingHandCursor = false
     private let accessibilityTree = ERDiagramAccessibilityTree()
@@ -138,6 +149,7 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
         ))
         themeCancellable = AppEvents.shared.themeChanged
             .sink { [weak self] _ in self?.discardPalette() }
+        toolTips.text = { [weak self] point in self?.toolTip(at: point) ?? "" }
     }
 
     @available(*, unavailable)
@@ -148,11 +160,32 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let canvas = ERDiagramContextCanvas(context: context)
-        let routes = routes
-            ?? ERDiagramEdgeRenderer.routes(edges: scene.edges, nodeRects: scene.nodeRects, nodeIndex: scene.nodeIndex)
-        self.routes = routes
-        ERDiagramSceneRenderer.draw(scene, palette: palette, dirtyRect: dirtyRect, routes: routes, on: canvas)
+        ERDiagramSceneRenderer.draw(
+            scene,
+            palette: palette,
+            dirtyRect: dirtyRect,
+            routes: currentRoutes(),
+            hoveredEdgeId: hoveredEdgeId,
+            on: canvas
+        )
         drawLinkAffordances(on: canvas)
+    }
+
+    private func currentRoutes() -> [ERDiagramEdgeRenderer.Route] {
+        if let routes { return routes }
+        let computed = ERDiagramEdgeRenderer.routes(for: scene)
+        routes = computed
+        return computed
+    }
+
+    private func edgeId(at point: CGPoint) -> UUID? {
+        ERDiagramEdgeRenderer.edgeId(
+            at: point,
+            tolerance: Self.edgeHitTolerance / magnification,
+            in: currentRoutes(),
+            selectedEdgeId: scene.selectedEdgeId,
+            hoveredEdgeId: hoveredEdgeId
+        )
     }
 
     // Drawn by the view rather than the scene, so a hover or a drag in progress never reaches an export.
@@ -227,6 +260,8 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
         super.viewWillMove(toWindow: newWindow)
         guard newWindow == nil else { return }
         hoveredColumn = nil
+        hoveredEdgeId = nil
+        clearToolTips()
         linkDraft = nil
         guard let press else { return }
         self.press = nil
@@ -305,7 +340,7 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
         } else if let nodeId = actions.nodeAt(point), let table = tableName(of: nodeId) {
             selectKeepingSelection(nodeId)
             target = .table(table)
-        } else if let edgeId = actions.edgeAt(point, Self.edgeHitTolerance / magnification) {
+        } else if let edgeId = edgeId(at: point) {
             actions.selectEdge(edgeId)
             target = .edge(edgeId)
         } else {
@@ -400,16 +435,18 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
             )
             return
         }
-        updateHover(at: nil)
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let nodeId = actions?.nodeAt(point)
+        // Read while the hovered line is still drawn on top, so the click takes the line it shows.
+        let edgeId = nodeId == nil ? edgeId(at: point) : nil
+        updateHover(at: nil)
         press = Press(
             documentStart: point,
             windowStart: event.locationInWindow,
             lastWindowPoint: event.locationInWindow,
             nodeId: nodeId,
             togglesSelection: modifiers.contains(.command) || modifiers.contains(.shift),
-            edgeId: nodeId == nil ? actions?.edgeAt(point, Self.edgeHitTolerance / magnification) : nil
+            edgeId: edgeId
         )
     }
 
@@ -503,14 +540,73 @@ final class ERDiagramSceneView: NSView, NSMenuItemValidation {
         if point != nil, press != nil { return }
         lastHoverPoint = point
         let next = point.flatMap(hoverTarget(at:))
-        guard next != hoveredColumn else { return }
-        if let previous = hoveredColumn {
-            setNeedsDisplay(handleBounds(of: previous))
+        if next != hoveredColumn {
+            if let previous = hoveredColumn {
+                setNeedsDisplay(handleBounds(of: previous))
+            }
+            hoveredColumn = next
+            if let next {
+                setNeedsDisplay(handleBounds(of: next))
+            }
         }
-        hoveredColumn = next
-        if let next {
-            setNeedsDisplay(handleBounds(of: next))
+        // Lines run under the tables, so a pointer over a table hovers no line.
+        let edge = next == nil ? point.flatMap { actions?.nodeAt($0) == nil ? edgeId(at: $0) : nil } : nil
+        if edge != hoveredEdgeId {
+            hoveredEdgeId = edge
+            needsDisplay = true
         }
+        updateToolTips(near: point)
+    }
+
+    // MARK: - Tooltips
+
+    /// A tooltip shows when the pointer enters its region, and AppKit asks no more while it stays
+    /// inside one. So each line gets thin regions along its path before the pointer can reach it,
+    /// re-registered once the pointer has moved a third of the way to their edge.
+    private func updateToolTips(near point: CGPoint?) {
+        guard let point, press == nil, window != nil else {
+            clearToolTips()
+            return
+        }
+        let magnification = magnification
+        let reach = min(Self.toolTipReach / magnification, Self.maximumToolTipReach)
+        if let area = toolTipArea, area.magnification == magnification,
+           hypot(point.x - area.centre.x, point.y - area.centre.y) < reach / 3 {
+            return
+        }
+        toolTipArea = (point, magnification)
+        let region = CGRect(x: point.x - reach, y: point.y - reach, width: reach * 2, height: reach * 2)
+        let padding = min(Self.edgeHitTolerance / magnification, Self.maximumToolTipPadding)
+        var rects: [CGRect] = []
+        for route in currentRoutes() where route.reaches(region) {
+            rects += ERDiagramEdgeRenderer.toolTipRects(for: route, padding: padding).filter { $0.intersects(region) }
+        }
+        // A region re-added under a still pointer never fires, so an unchanged set stays registered.
+        guard rects != toolTipRects else { return }
+        removeToolTipRegions()
+        toolTipRects = rects
+        toolTipTags = rects.map { addToolTip($0, owner: toolTips, userData: nil) }
+    }
+
+    private func clearToolTips() {
+        removeToolTipRegions()
+        toolTipArea = nil
+    }
+
+    private func removeToolTipRegions() {
+        for tag in toolTipTags {
+            removeToolTip(tag)
+        }
+        toolTipTags = []
+        toolTipRects = []
+    }
+
+    private func toolTip(at point: CGPoint) -> String {
+        guard press == nil, actions?.nodeAt(point) == nil,
+              let id = edgeId(at: point),
+              let edge = scene.edges.first(where: { $0.id == id })
+        else { return "" }
+        return ERDiagramRelationshipDescription.toolTip(for: edge)
     }
 
     // The handle sits on the table's edge, half outside it, so it stays up while the pointer is on it.

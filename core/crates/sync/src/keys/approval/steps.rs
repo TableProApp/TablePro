@@ -142,7 +142,11 @@ impl KeyService {
         Ok(match self.state_of_keys(txn).await? {
             KeyState::NeedsApproval { .. } => true,
             KeyState::Locked { cause } => cause != LockCause::AccountEnded,
-            KeyState::NoDeviceStore | KeyState::Unknown | KeyState::NoKeys | KeyState::Approved { .. } => false,
+            KeyState::NoDeviceStore
+            | KeyState::Unknown
+            | KeyState::NotIncluded
+            | KeyState::NoKeys
+            | KeyState::Approved { .. } => false,
         })
     }
 

@@ -27,6 +27,11 @@ impl AccountFlows for KeyService {
         self.state_of_keys(txn.as_mut()).await
     }
 
+    fn saw_personal_scope(&self, listed: bool) {
+        self.personal_unlisted
+            .store(!listed, std::sync::atomic::Ordering::SeqCst);
+    }
+
     async fn begin_genesis(&self) -> Result<RecoveryKeyDraft, SyncError> {
         self.start_genesis().await
     }

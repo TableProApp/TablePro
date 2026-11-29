@@ -3445,6 +3445,9 @@ New fingerprint: {2}</value>
   <data name="Error_account_share_password_wrong" xml:space="preserve">
     <value>That password is not correct.</value>
   </data>
+  <data name="Error_account_device_not_approved" xml:space="preserve">
+    <value>Only a device that has your end-to-end keys can remove another. Approve this computer under End-to-end encryption in Settings, or remove it from one of your other devices.</value>
+  </data>
   <data name="Error_ffi_account_config" xml:space="preserve">
     <value>The account settings of this build are not valid.</value>
   </data>
@@ -7320,6 +7323,15 @@ New fingerprint: {2}</value>
   <data name="KeysChecking" xml:space="preserve">
     <value>Checking your keys...</value>
   </data>
+  <data name="KeysUncheckedMessage" xml:space="preserve">
+    <value>TablePro couldn't check your keys. Try again in a moment.</value>
+  </data>
+  <data name="KeysNotIncludedTitle" xml:space="preserve">
+    <value>Not included in your plan</value>
+  </data>
+  <data name="KeysNotIncludedMessage" xml:space="preserve">
+    <value>End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this computer needs no keys.</value>
+  </data>
   <data name="KeysNoDeviceStoreTitle" xml:space="preserve">
     <value>This computer can't keep keys</value>
   </data>
@@ -7379,6 +7391,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysRemoveMessage" xml:space="preserve">
     <value>It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys.</value>
+  </data>
+  <data name="KeysRemoveRowMessage" xml:space="preserve">
+    <value>TablePro on that device signs out the next time it checks your account. It holds none of your end-to-end keys, so only confirm it's you in your browser.</value>
   </data>
   <data name="KeysRemoveFailedTitle" xml:space="preserve">
     <value>Could not remove “{0}”</value>

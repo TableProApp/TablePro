@@ -235,6 +235,9 @@ internal sealed class FakeKeyFlows : IKeyFlows
 
     public IReadOnlyList<KeyDevice> Devices { get; set; } = [];
 
+    // A row the server says holds a key device this computer has not pulled, by row id.
+    public Dictionary<string, KeyDevice> RowKeys { get; } = new(StringComparer.Ordinal);
+
     public IReadOnlyList<ApprovalRequest> Requests { get; set; } = [];
 
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
@@ -308,9 +311,25 @@ internal sealed class FakeKeyFlows : IKeyFlows
 
     public Task CancelApprovalSessionAsync(string request) => Answer($"cancel {request}", true);
 
+    // What a key pass pulled, as another device's approval or the plan's keys.
+    public Action? OnSyncKeys { get; set; }
+
+    public async Task SyncKeysNowAsync()
+    {
+        await Answer("sync keys", true).ConfigureAwait(false);
+        OnSyncKeys?.Invoke();
+    }
+
     public Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() => Answer("devices", Devices);
 
-    public Task RemoveDeviceRowAsync(string device) => Answer($"remove row {device}", true);
+    // The server's rows: a row holds the key device Devices lists on it, unless RowKeys says otherwise.
+    public Task<KeyDevice?> GetRowKeyDeviceAsync(string device) => Answer(
+        $"row key {device}",
+        RowKeys.TryGetValue(device, out var held) ? held : Devices.FirstOrDefault(listed => listed.Device == device));
+
+    public Task<KeyDevice?> RemoveDeviceRowAsync(string device) => Answer(
+        $"remove row {device}",
+        RowKeys.TryGetValue(device, out var held) ? held : Devices.FirstOrDefault(listed => listed.Device == device));
 
     public Task<RemovalReview> BeginDeviceRemovalAsync(string recoveryKey, IReadOnlyList<string> lost) =>
         Answer($"begin removal {recoveryKey} {string.Join(',', lost)}", new RemovalReview("REVIEW", Reviewed, Members));

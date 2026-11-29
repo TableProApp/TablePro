@@ -257,24 +257,9 @@ extension ERDiagramViewModel {
             nodeId: nodeId,
             tableName: node.tableName,
             columnName: column.name,
-            rowRect: CGRect(
-                x: rect.minX,
-                y: rect.minY + ERDiagramLayout.headerHeight + CGFloat(index) * ERDiagramLayout.columnRowHeight,
-                width: rect.width,
-                height: ERDiagramLayout.columnRowHeight
-            ),
+            rowRect: ERDiagramLayout.rowRect(at: index, in: rect),
             isDropped: column.stagedEdit == .dropped,
             canHoldKey: column.stagedEdit != .dropped && allows(.addForeignKey, on: node.tableName)
-        )
-    }
-
-    func edgeId(at point: CGPoint, tolerance: CGFloat) -> UUID? {
-        ERDiagramEdgeRenderer.edgeId(
-            at: point,
-            tolerance: tolerance,
-            edges: graph.edges,
-            nodeRects: cachedNodeRects,
-            nodeIndex: graph.nodeIndex
         )
     }
 
@@ -309,7 +294,7 @@ extension ERDiagramViewModel {
             }
             // Destructive items go last, behind a separator, the way macOS sets them apart.
             var dropItems = graph.edges
-                .filter { $0.fromTable == table && $0.fromColumn == column && canDrop($0) }
+                .filter { CatalogName.same($0.fromTable, table) && $0.fromColumns.contains(column) && canDrop($0) }
                 .map {
                     ERDiagramMenuEntry(
                         String(format: String(localized: "Delete Foreign Key %@"), $0.fkName),
@@ -436,9 +421,14 @@ extension ERDiagramViewModel {
 
     private func dropForeignKey(_ id: UUID) {
         guard let edge = edge(withId: id), canDrop(edge) else { return }
+        let tables = savedGraph.nodes.map(\.tableName)
         stage {
             try await $0.dropForeignKey(
-                named: edge.fkName, column: edge.fromColumn, referencing: edge.toTable, on: edge.fromTable
+                named: edge.fkName,
+                columns: edge.fromColumns,
+                referencing: edge.toTable,
+                on: edge.fromTable,
+                tables: tables
             )
         }
     }
@@ -485,9 +475,10 @@ extension ERDiagramViewModel {
         return keys.isEmpty ? kept.prefix(1).map(\.name) : keys
     }
 
-    // MySQL wants a foreign key's name unique in the whole database, so it is checked against every key drawn.
+    // MySQL wants a foreign key's name unique in the whole database, so it is checked against every key
+    // read, drawn or not.
     func defaultForeignKeyName(table: String, column: String) -> String {
-        let taken = Set(stagedFullGraph.edges.filter { $0.stagedEdit != .dropped }.map(\.fkName))
+        let taken = takenForeignKeyNames
         let base = String("fk_\(table)_\(column)".prefix(Self.identifierLimit))
         guard taken.contains(base) else { return base }
         for suffix in 2...999 {
@@ -500,7 +491,12 @@ extension ERDiagramViewModel {
 
     // A key staged for dropping gives its name back, so it can be replaced in the same save.
     func isForeignKeyNameTaken(_ name: String) -> Bool {
-        stagedFullGraph.edges.contains { $0.fkName == name && $0.stagedEdit != .dropped }
+        takenForeignKeyNames.contains(name)
+    }
+
+    private var takenForeignKeyNames: Set<String> {
+        Set(stagedFullGraph.edges.filter { $0.stagedEdit != .dropped }.map(\.fkName))
+            .union(savedGraph.undrawnForeignKeyNames.values.joined())
     }
 
     private static let identifierLimit = 63

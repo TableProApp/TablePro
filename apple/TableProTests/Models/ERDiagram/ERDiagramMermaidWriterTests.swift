@@ -48,6 +48,27 @@ struct ERDiagramMermaidWriterTests {
         """)
     }
 
+    private var shipments: ERDiagramGraph {
+        ERDiagramGraphBuilder.build(
+            allColumns: [
+                "order_lines": [column("order_id", primaryKey: true), column("line_no", primaryKey: true)],
+                "shipments": [column("id", primaryKey: true), column("order_id"), column("line_no", nullable: true)],
+            ],
+            allForeignKeys: ["shipments": [
+                foreignKey("fk_shipments_line", column: "order_id", references: "order_lines", "order_id"),
+                foreignKey("fk_shipments_line", column: "line_no", references: "order_lines", "line_no"),
+            ]]
+        )
+    }
+
+    @Test("A composite key is one relationship named after all of its columns")
+    func compositeKeyIsOneRelationship() {
+        let document = ERDiagramMermaidWriter.document(for: shipments)
+
+        #expect(document.contains("    \"shipments\" }o--|| \"order_lines\" : \"order_id, line_no\"\n"))
+        #expect(document.components(separatedBy: "}o--||").count == 2)
+    }
+
     @Test("Each cardinality carries the markers the canvas draws at each end", arguments: [
         (ERCardinality.oneToOne, "||--||"),
         (.zeroOrOneToOne, "|o--||"),

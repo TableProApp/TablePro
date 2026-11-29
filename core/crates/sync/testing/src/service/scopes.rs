@@ -25,10 +25,18 @@ impl FakeClient {
             Approval::NoProof => None,
             approval => Some(approval == Approval::Approved),
         };
-        let mut scopes = vec![
-            self.scope_info(state, ScopeName::Personal, approved),
-            self.scope_info(state, ScopeName::History, approved),
-        ];
+        let keyless = state.keyless_plans.contains(&self.account);
+        let mut scopes: Vec<ScopeInfo> = [ScopeName::Personal, ScopeName::History]
+            .into_iter()
+            .filter(|scope| {
+                !keyless
+                    || state
+                        .scopes
+                        .get(&ScopeOwner::of(*scope, self.account))
+                        .is_some_and(|data| !data.records.is_empty())
+            })
+            .map(|scope| self.scope_info(state, scope, approved))
+            .collect();
         let teams = state
             .teams
             .iter()

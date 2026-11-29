@@ -98,7 +98,11 @@ impl KeyService {
                 Some(Row::Scope(row)) => row.caught_up || row.cursor.is_some(),
                 _ => false,
             };
-            return Ok(if read { KeyState::NoKeys } else { KeyState::Unknown });
+            return Ok(match read {
+                true => KeyState::NoKeys,
+                false if self.personal_unlisted() => KeyState::NotIncluded,
+                false => KeyState::Unknown,
+            });
         };
         if self.is_unanchored() {
             return Ok(locked(LockCause::Unanchored));

@@ -40,6 +40,11 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.key_state")
     }
 
+    // Whether the scopes body a pass just read lists the personal scope.
+    fn saw_personal_scope(&self, listed: bool) {
+        let _ = listed;
+    }
+
     // Genesis step 1: R is made and shown, with the two groups the person types back before anything is pushed.
     async fn begin_genesis(&self) -> Result<RecoveryKeyDraft, SyncError> {
         unimplemented("keys.begin_genesis")
@@ -237,8 +242,17 @@ pub trait DeviceFlows: Send + Sync {
         unimplemented("keys.account_devices")
     }
 
+    // The key device the server says a device row holds now, None when it holds none. Read where a failure shows, so a
+    // removal never takes a row for keyless on a list that did not load (E2E F38).
+    async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
+        let _ = device;
+        unimplemented("keys.row_key_device")
+    }
+
     // Step 1 of a removal: the row goes first, behind a fresh step-up (`sync.step_up_required` carries the challenge).
-    async fn remove_device_row(&self, device: DeviceRowId) -> Result<(), SyncError> {
+    // Returns the key device the server had the row hold just before, which the key change then takes, whatever the
+    // app read when the person chose the row.
+    async fn remove_device_row(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
         let _ = device;
         unimplemented("keys.remove_device_row")
     }
@@ -507,6 +521,9 @@ pub enum KeyState {
     NoDeviceStore,
     // The key kinds have not been read yet.
     Unknown,
+    // The server lists no personal scope: the plan includes neither TablePro Sync nor a Team Library seat, and the
+    // account has never written one, so it has no keys and can make none (0051, Gates).
+    NotIncluded,
     // The account has no `key.account`: genesis is offered.
     NoKeys,
     // The account has keys and this device holds none it can use: approval, recovery or reset is offered.

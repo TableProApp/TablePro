@@ -294,14 +294,28 @@ public sealed partial class TableProSync
         return CoreCall.RunAsync(() => _service.CancelApprovalSession(request));
     }
 
+    // A pass of the engine holding the account's keys, with no iCloud pass: the keys page runs one as it opens.
+    public Task SyncKeysNowAsync() => CoreCall.RunAsync(() => _service.SyncKeysNow());
+
     public async Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() =>
         [.. (await CoreCall.RunAsync(() => _service.AccountDevices()).ConfigureAwait(false)).Select(Mapping.Device)];
 
-    // A device's account row goes first, behind a fresh step-up: sync.step_up_required carries the challenge until then.
-    public Task RemoveDeviceRowAsync(string device)
+    // The key device the server says a device row holds, null when it holds none. A list that did not load throws,
+    // so a removal never takes a row for keyless on it.
+    public async Task<KeyDevice?> GetRowKeyDeviceAsync(string device)
     {
         ArgumentException.ThrowIfNullOrEmpty(device);
-        return CoreCall.RunAsync(() => _service.RemoveDeviceRow(device));
+        var held = await CoreCall.RunAsync(() => _service.RowKeyDevice(device)).ConfigureAwait(false);
+        return held is null ? null : Mapping.Device(held);
+    }
+
+    // A device's account row goes first, behind a fresh step-up: sync.step_up_required carries the challenge until then.
+    // The key device the row held just before it went, which the key change takes; null when it held none.
+    public async Task<KeyDevice?> RemoveDeviceRowAsync(string device)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(device);
+        var held = await CoreCall.RunAsync(() => _service.RemoveDeviceRow(device)).ConfigureAwait(false);
+        return held is null ? null : Mapping.Device(held);
     }
 
     // The recovery key, then the devices to keep and the teammates to leave out of the next keys.

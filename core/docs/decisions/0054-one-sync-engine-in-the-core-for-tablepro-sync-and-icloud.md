@@ -263,6 +263,8 @@ A device that erases its keys, on Sign Out or when another account signs in on i
 6. Keychain secrets are sealed into envelopes and get device-only copies.
 7. iCloud turns off on this device. The zone stays until the person deletes it.
 
+**When the last pass cannot run**, because there is no iCloud account, CloudKit is out of reach, the license or a profile leaves iCloud out, or the pass fails, the move sheet says why and that what other devices changed on iCloud since this device's last pass stays there. The move goes on only once the person agrees. It then skips step 1 and meets the service against this device's CloudKit bases alone, as when the values forbid iCloud (0055), so the device's unsent edits merge and nothing it holds is lost. With no zone listing, a deletion made on iCloud after another device moved the record does not reach the service, and the record comes back to this device.
+
 **Deletions made on a device still on iCloud.** A later mover deletes a service record when both of these hold:
 
 - this device holds a CloudKit deletion for its id, or its id has a CloudKit base here and no local record;

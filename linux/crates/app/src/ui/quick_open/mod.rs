@@ -558,9 +558,7 @@ impl QuickOpen {
             u32::try_from(selected).unwrap_or(0)
         });
         if items.is_empty() {
-            let loading = imp.requests.borrow().is_pending(Request::Queries)
-                || imp.requests.borrow().is_pending(Request::Past)
-                || (imp.generation.get().is_none() && !imp.catalog_error.get());
+            let loading = self.loading();
             widgets.status.set_title(&if loading {
                 gettext("Loading Results")
             } else {
@@ -592,6 +590,13 @@ impl QuickOpen {
             .is_some_and(|widgets| imp.rendered.borrow().as_deref() == Some(widgets.entry.text().as_str()))
             && !imp.requests.borrow().is_pending(Request::Index)
             && !imp.requests.borrow().is_pending(Request::Search)
+    }
+
+    fn loading(&self) -> bool {
+        let imp = self.imp();
+        imp.requests.borrow().is_pending(Request::Queries)
+            || imp.requests.borrow().is_pending(Request::Past)
+            || (imp.generation.get().is_none() && !imp.catalog_error.get())
     }
 
     fn activate(&self, structure: bool) {

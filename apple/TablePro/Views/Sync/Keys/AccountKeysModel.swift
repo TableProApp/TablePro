@@ -1,8 +1,3 @@
-//
-//  AccountKeysModel.swift
-//  TablePro
-//
-
 import Combine
 import Foundation
 import os
@@ -29,6 +24,30 @@ internal final class AccountKeysModel: ObservableObject {
         }
     }
 
+    // A removal waiting for the person to confirm it.
+    enum PendingRemoval: Equatable {
+        // A device holding the account's keys: its row behind a step-up, then the recovery key and the key change.
+        case keyDevice(AccountDeviceInfo)
+        // A row holding none of them, as a device never approved: the step-up and the row, with nothing to change.
+        case row(id: String, name: String)
+
+        var name: String {
+            switch self {
+            case .keyDevice(let device): AccountKeysText.deviceName(device.name)
+            case .row(_, let name): name
+            }
+        }
+    }
+
+    // The page's own pass, which an `unknown` key state waits for. It always ends, so the page never waits on it for
+    // good.
+    enum KeysPass: Equatable {
+        case notRun
+        case running
+        case failed(String)
+        case done
+    }
+
     // How often an approved Mac reads the requests waiting for it while the page is on screen.
     static let requestsInterval: Duration = .seconds(5)
 
@@ -37,11 +56,16 @@ internal final class AccountKeysModel: ObservableObject {
     @Published private(set) var state = AccountRemote<KeyStateInfo>()
     @Published private(set) var devices = AccountRemote<[AccountDeviceInfo]>()
     @Published private(set) var requests: [ApprovalRequestInfo] = []
+    @Published private(set) var keysPass = KeysPass.notRun
     // The key device whose row is being removed.
     @Published private(set) var removing: String?
+    // The device row a removal is choosing its way for or removing, for the pages that list rows.
+    @Published private(set) var removingRow: String?
     @Published var sheet: Sheet?
-    @Published var pendingRemoval: AccountDeviceInfo?
+    @Published var pendingRemoval: PendingRemoval?
     @Published var actionFailure: AccountActionFailure?
+    // Each device row this model removed, once the server took it.
+    let rowRemoved = PassthroughSubject<String, Never>()
 
     let environment: AccountKeysEnvironment
     // The reset rows, over the same service and step-up, kept with the page so a return to it shows what it read.
@@ -49,8 +73,9 @@ internal final class AccountKeysModel: ObservableObject {
     private var changes: Set<AnyCancellable> = []
     private var reloading: Task<Void, Never>?
     private var reloadsAgain = false
-    // Bumped when the account signs in or out, so a read still out for the old one lands nowhere.
-    private var generation = 0
+    // Bumped when the account signs in or out, so a read still out for the old one lands nowhere, and the page runs
+    // its pass again for the new one.
+    @Published private(set) var generation = 0
 
     init(environment: AccountKeysEnvironment) {
         self.environment = environment
@@ -105,9 +130,12 @@ internal final class AccountKeysModel: ObservableObject {
         await task.value
     }
 
-    // As the page opens: what this Mac holds, then once a pass has run, what other devices changed since (E2E F21). A
-    // pass that fails, as offline, keeps the first read.
+    // As the page opens, and its Try Again: what this Mac holds, then once a pass has run, what other devices changed
+    // since (E2E F21). A pass that fails, as offline, keeps the first read. One at a time.
     func refresh() async {
+        guard keysPass != .running else { return }
+        keysPass = .running
+        let started = generation
         await reload()
         do {
             try await environment.flows().syncKeysNow()
@@ -115,9 +143,15 @@ internal final class AccountKeysModel: ObservableObject {
             Self.logger.notice(
                 "The pass for the keys page did not run: \(LogRedaction.publicDescription(of: error), privacy: .public)"
             )
+            if started == generation {
+                keysPass = .failed(AccountKeysText.message(for: error))
+            }
             return
         }
         await reload()
+        if started == generation {
+            keysPass = .done
+        }
     }
 
     // While the page is on screen. Cancelled with the page's task.
@@ -160,42 +194,137 @@ internal final class AccountKeysModel: ObservableObject {
         sheet = .recover(AccountRecoverFlow(flows: environment.flows))
     }
 
-    // The row goes first, behind a fresh step-up (core ADR 0051, Step-up); then the recovery key and the review. A
-    // device whose row is already gone goes straight to the recovery key.
+    // Remove… on a row in Account > Devices or the device limit sheet. A row of an account with keys goes only from a
+    // device that holds them, behind a step-up (core ADR 0051, Removals), so it is removed here as on this page. False
+    // leaves the row to the account's own removal: no keys on the account, or a Mac that can't tell, where a server
+    // refusal then says why.
+    func offerRemoval(row: String, name: String) async -> Bool {
+        guard removingRow == nil, sheet == nil else { return true }
+        let started = generation
+        removingRow = row
+        defer { removingRow = nil }
+        guard let flows = await removalFlows() else { return false }
+        guard started == generation else { return true }
+        switch flows.state {
+        case .noKeys, .noDeviceStore, .unknown, .notIncluded:
+            return false
+        case .needsApproval, .locked:
+            actionFailure = AccountActionFailure(
+                title: String(format: String(localized: "This Mac can't remove “%@”"), name),
+                message: AccountKeysText.removalNeedsKeys
+            )
+        case .approved:
+            do {
+                var held = try await flows.service.rowKeyDevice(device: row)
+                guard started == generation else { return true }
+                // The row's name from the list the person picked it in, when the core's read named nothing.
+                if held?.name == nil {
+                    held?.name = name
+                }
+                pendingRemoval = held.map(PendingRemoval.keyDevice) ?? .row(id: row, name: name)
+            } catch {
+                guard started == generation else { return true }
+                Self.logger.error("A row's key device did not load: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+                report(name, AccountKeysText.message(for: error))
+            }
+        }
+        return true
+    }
+
+    func remove(_ removal: PendingRemoval) async {
+        switch removal {
+        case .keyDevice(let device):
+            await remove(device)
+        case .row(let row, let name):
+            pendingRemoval = nil
+            let started = generation
+            // A row approved while the person confirmed held keys after all, so they change as for any other.
+            guard case .removed(var held?) = await removeRow(row, name: name, started: started) else { return }
+            if held.name == nil {
+                held.name = name
+            }
+            await askForKeyChange(lost: held, started: started)
+        }
+    }
+
+    // The row goes first; then the recovery key and the review. A device whose row is already gone goes straight to the
+    // recovery key.
     func remove(_ device: AccountDeviceInfo) async {
         pendingRemoval = nil
         let started = generation
         if let row = device.device {
             removing = device.keyDevice
             defer { removing = nil }
-            do {
-                try await environment.stepUp.run {
-                    guard started == self.generation else { throw CancellationError() }
-                    try await self.environment.flows().removeDeviceRow(device: row)
-                }
-            } catch {
-                // The account changed while the row was going: nothing of the old one is shown.
-                guard started == generation else { return }
-                switch StepUpRetry.failure(error) {
-                case .canceled?:
-                    return
-                case .failed(let message)?:
-                    report(device, message)
-                    return
-                case nil:
-                    report(device, AccountKeysText.message(for: error))
-                    return
-                }
+            guard case .removed = await removeRow(row, name: AccountKeysText.deviceName(device.name), started: started) else {
+                return
             }
         }
+        await askForKeyChange(lost: device, started: started)
+    }
+
+    private func askForKeyChange(lost: AccountDeviceInfo, started: Int) async {
         guard started == generation else { return }
         sheet = .removal(AccountRemovalFlow(
-            lost: device,
+            lost: lost,
             flows: environment.flows,
             portal: environment.portal,
             openURL: environment.openURL
         ))
         await readDevices()
+    }
+
+    private enum RowRemoval {
+        case stayed
+        // With the key device the server had the row hold just before it went.
+        case removed(AccountDeviceInfo?)
+    }
+
+    // Behind a fresh step-up (core ADR 0051, Step-up). The row stays after saying why.
+    private func removeRow(_ row: String, name: String, started: Int) async -> RowRemoval {
+        removingRow = row
+        defer { removingRow = nil }
+        let held: AccountDeviceInfo?
+        do {
+            held = try await environment.stepUp.run {
+                guard started == self.generation else { throw CancellationError() }
+                return try await self.environment.flows().removeDeviceRow(device: row)
+            }
+        } catch {
+            // The account changed while the row was going: nothing of the old one is shown.
+            guard started == generation else { return .stayed }
+            let message: String
+            switch StepUpRetry.failure(error) {
+            case .canceled?:
+                return .stayed
+            case .failed(let text)?:
+                message = text
+            case nil:
+                message = AccountKeysText.message(for: error)
+            }
+            Self.logger.error("A device row was not removed: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+            report(name, message)
+            return .stayed
+        }
+        guard started == generation else { return .stayed }
+        rowRemoved.send(row)
+        return .removed(held)
+    }
+
+    // The key state as a removal reads it. `unknown` means the engine has not read the key kinds yet, so one pass reads
+    // them. Nil when there is no key engine to ask.
+    private func removalFlows() async -> (service: any AccountKeyFlows, state: KeyStateInfo)? {
+        do {
+            let service = try await environment.flows()
+            let state = try await service.keyState()
+            guard state == .unknown else { return (service, state) }
+            try await service.syncKeysNow()
+            return (service, try await service.keyState())
+        } catch {
+            Self.logger.notice(
+                "No key state for a device removal, so the account removes it: \(LogRedaction.publicDescription(of: error), privacy: .public)"
+            )
+            return nil
+        }
     }
 
     // Genesis lost to another device's: this Mac asks that one instead.
@@ -238,6 +367,7 @@ internal final class AccountKeysModel: ObservableObject {
         state = AccountRemote()
         devices = AccountRemote()
         requests = []
+        keysPass = .notRun
     }
 
     private func read() async {
@@ -289,9 +419,9 @@ internal final class AccountKeysModel: ObservableObject {
         }
     }
 
-    private func report(_ device: AccountDeviceInfo, _ message: String) {
+    private func report(_ name: String, _ message: String) {
         actionFailure = AccountActionFailure(
-            title: String(format: String(localized: "Could not remove “%@”"), AccountKeysText.deviceName(device.name)),
+            title: String(format: String(localized: "Could not remove “%@”"), name),
             message: message
         )
     }

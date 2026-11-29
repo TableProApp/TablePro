@@ -22,13 +22,7 @@ public enum KeyspacesSigV4 {
         region: String,
         now: Date = Date()
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let amzDate = formatter.string(from: now)
-        formatter.dateFormat = "yyyyMMdd"
-        let dateStamp = formatter.string(from: now)
+        let (amzDate, dateStamp) = requestTimestamps(at: now)
 
         let scope = "\(dateStamp)/\(region)/\(service)/aws4_request"
         let credential = "\(credentials.accessKeyId)/\(scope)"
@@ -68,5 +62,25 @@ public enum KeyspacesSigV4 {
             response += ",session_token=\(sessionToken)"
         }
         return response
+    }
+
+    // Keyspaces reads amzdate as an ISO 8601 instant with milliseconds, as AWS's own plugins send it,
+    // and answers the compact SigV4 form with a server error.
+    private static func requestTimestamps(at date: Date) -> (amzDate: String, dateStamp: String) {
+        // Rounding to microseconds first keeps a Double just under a millisecond from losing it.
+        let microseconds = Int64((date.timeIntervalSince1970 * 1_000_000).rounded())
+        let milliseconds = microseconds / 1_000
+        let wholeSecond = Date(timeIntervalSince1970: TimeInterval(milliseconds / 1_000))
+        let fraction = String(milliseconds % 1_000)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        let amzDate = formatter.string(from: wholeSecond)
+            + "." + String(repeating: "0", count: 3 - fraction.count) + fraction + "Z"
+        formatter.dateFormat = "yyyyMMdd"
+        return (amzDate, formatter.string(from: wholeSecond))
     }
 }

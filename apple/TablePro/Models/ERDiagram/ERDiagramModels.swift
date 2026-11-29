@@ -38,15 +38,23 @@ enum ERCardinality: Sendable {
     case manyToMany
 }
 
+struct ERColumnPair: Hashable, Sendable {
+    let from: String
+    let to: String
+}
+
+// One foreign key constraint, its column pairs in key order. A collapsed junction has no pairs.
 struct EREdge: Identifiable, Equatable, Sendable {
     let id: UUID
     let fkName: String
     let fromTable: String
-    let fromColumn: String
     let toTable: String
-    let toColumn: String
+    var columns: [ERColumnPair]
     let cardinality: ERCardinality
     var stagedEdit: ERStagedEdit?
+
+    var fromColumns: [String] { columns.map(\.from) }
+    var toColumns: [String] { columns.map(\.to) }
 }
 
 // MARK: - Graph
@@ -57,6 +65,8 @@ struct ERDiagramGraph: Sendable {
     var nodeIndex: [CatalogName: UUID]
     var junctionTableIds: Set<UUID> = []
     var manyToManyEdges: [EREdge] = []
+    // Keys that draw no edge: into another schema, or to a table the diagram does not show.
+    var undrawnForeignKeyNames: [CatalogName: Set<String>] = [:]
 
     static let empty = ERDiagramGraph(nodes: [], edges: [], nodeIndex: [:])
 
@@ -77,7 +87,8 @@ struct ERDiagramGraph: Sendable {
             edges: visibleEdges + manyToManyEdges,
             nodeIndex: visibleNodeIndex,
             junctionTableIds: junctionTableIds,
-            manyToManyEdges: manyToManyEdges
+            manyToManyEdges: manyToManyEdges,
+            undrawnForeignKeyNames: undrawnForeignKeyNames
         )
     }
 
@@ -104,24 +115,21 @@ enum ERDiagramGraphBuilder {
         var nodeIndex: [CatalogName: UUID] = [:]
         var nodes: [ERTableNode] = []
 
-        let fkColumnsByTable: [CatalogName: Set<String>] = allForeignKeys.mapValues { fks in
-            Set(fks.map(\.column))
+        // Column names compare by their bytes, as a catalog keeps them: `é` and `e` with a combining accent are two.
+        let fkColumnsByTable: [CatalogName: Set<CatalogName>] = allForeignKeys.mapValues { fks in
+            Set(fks.map { CatalogName($0.column) })
         }
-        let columnsByTable: [CatalogName: [String: ColumnInfo]] = allColumns.mapValues { columns in
-            Dictionary(columns.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let nullabilityByTable: [CatalogName: [CatalogName: Bool]] = allColumns.mapValues { columns in
+            Dictionary(columns.map { (CatalogName($0.name), $0.isNullable) }, uniquingKeysWith: { first, _ in first })
         }
-        let uniqueSingleColumnsByTable: [CatalogName: Set<String>] = allColumns.reduce(into: [:]) { result, entry in
+        let uniqueSetsByTable: [CatalogName: [Set<CatalogName>]] = allColumns.reduce(into: [:]) { result, entry in
             let (tableName, columns) = entry
-            var unique: Set<String> = []
-            let primaryKeyColumns = columns.filter(\.isPrimaryKey).map(\.name)
-            if primaryKeyColumns.count == 1, let only = primaryKeyColumns.first {
-                unique.insert(only)
-            }
-            for index in allIndexes[tableName] ?? []
-                where index.isUnique && index.whereClause == nil && index.columns.count == 1 {
-                if let column = index.columns.first { unique.insert(column) }
-            }
-            result[tableName] = unique
+            result[tableName] = uniqueColumnSets(
+                primaryKey: columns.filter(\.isPrimaryKey).map(\.name),
+                uniqueIndexes: (allIndexes[tableName] ?? [])
+                    .filter { $0.isUnique && $0.whereClause == nil }
+                    .map(\.columns)
+            )
         }
 
         var junctionTableIds: Set<UUID> = []
@@ -140,7 +148,7 @@ enum ERDiagramGraphBuilder {
                     name: col.name,
                     dataType: col.dataType,
                     isPrimaryKey: col.isPrimaryKey,
-                    isForeignKey: fkColumns.contains(col.name),
+                    isForeignKey: fkColumns.contains(CatalogName(col.name)),
                     isNullable: col.isNullable
                 )
             }
@@ -162,27 +170,33 @@ enum ERDiagramGraphBuilder {
         }
 
         var edges: [EREdge] = []
-        var seenFKNames: Set<[CatalogName]> = []
+        var undrawn: [CatalogName: Set<String>] = [:]
+        for key in allForeignKeys.keys {
+            let drawn = (localForeignKeys[key] ?? []).filter { nodeIndex[CatalogName($0.referencedTable)] != nil }
+            let names = Set((allForeignKeys[key] ?? []).map(\.name)).subtracting(drawn.map(\.name))
+            if !names.isEmpty { undrawn[key] = names }
+        }
 
         // Sorted, because a dictionary's order changes per launch and decides port order on ties.
         for key in localForeignKeys.keys.sorted() {
             let tableName = key.text
-            for fk in localForeignKeys[key] ?? [] {
-                let edgeKey = "\(tableName).\(fk.name).\(fk.column)"
-                guard seenFKNames.insert([key, CatalogName(fk.name), CatalogName(fk.column)]).inserted else { continue }
-
-                guard nodeIndex[CatalogName(fk.referencedTable)] != nil else { continue }
-
+            let drawable = (localForeignKeys[key] ?? []).filter { nodeIndex[CatalogName($0.referencedTable)] != nil }
+            for constraint in ForeignKeyConstraint.grouped(drawable) {
                 edges.append(EREdge(
-                    id: stableId(for: edgeKey),
-                    fkName: fk.name,
+                    id: edgeId(
+                        table: tableName,
+                        name: constraint.name,
+                        referencedTable: constraint.referencedTable,
+                        columns: constraint.columns
+                    ),
+                    fkName: constraint.name,
                     fromTable: tableName,
-                    fromColumn: fk.column,
-                    toTable: fk.referencedTable,
-                    toColumn: fk.referencedColumn,
-                    cardinality: inferCardinality(
-                        column: columnsByTable[key]?[fk.column],
-                        uniqueColumns: uniqueSingleColumnsByTable[key] ?? []
+                    toTable: constraint.referencedTable,
+                    columns: constraint.columns,
+                    cardinality: cardinality(
+                        of: constraint.columns.map(\.from),
+                        uniqueSets: uniqueSetsByTable[key] ?? [],
+                        isNullable: { nullabilityByTable[key]?[CatalogName($0)] }
                     )
                 ))
             }
@@ -206,13 +220,41 @@ enum ERDiagramGraphBuilder {
             edges: edges,
             nodeIndex: nodeIndex,
             junctionTableIds: junctionTableIds,
-            manyToManyEdges: manyToManyEdges
+            manyToManyEdges: manyToManyEdges,
+            undrawnForeignKeyNames: undrawn
         )
     }
 
-    private static func inferCardinality(column: ColumnInfo?, uniqueColumns: Set<String>) -> ERCardinality {
-        guard let column else { return .zeroOrManyToOne }
-        return cardinality(isUnique: uniqueColumns.contains(column.name), isMandatory: !column.isNullable)
+    // A key with no name is told apart by its columns.
+    static func edgeId(table: String, name: String, referencedTable: String, columns: [ERColumnPair]) -> UUID {
+        stableId(of: [table, name, referencedTable] + (name.isEmpty ? columns.map(\.from) : []))
+    }
+
+    // Each part is prefixed by its length, since a name may hold any separator: the key `a.b` into `c`
+    // and the key `a` into `b.c` are two keys.
+    static func stableId(of parts: [String]) -> UUID {
+        stableId(for: "fk|" + parts.map { "\($0.utf8.count):\($0)" }.joined(separator: "|"))
+    }
+
+    static func uniqueColumnSets(primaryKey: [String], uniqueIndexes: [[String]]) -> [Set<CatalogName>] {
+        var sets = uniqueIndexes.filter { !$0.isEmpty }.map { Set($0.map { CatalogName($0) }) }
+        if !primaryKey.isEmpty {
+            sets.append(Set(primaryKey.map { CatalogName($0) }))
+        }
+        return sets
+    }
+
+    // A key holding every column of a unique set is unique itself. Under MATCH SIMPLE, the default, a
+    // row with any null key column needs no parent, so the key is mandatory only when none can be null.
+    static func cardinality(
+        of columns: [String],
+        uniqueSets: [Set<CatalogName>],
+        isNullable: (String) -> Bool?
+    ) -> ERCardinality {
+        let keyColumns = Set(columns.map { CatalogName($0) })
+        let isUnique = !keyColumns.isEmpty && uniqueSets.contains { $0.isSubset(of: keyColumns) }
+        let isMandatory = !columns.isEmpty && columns.allSatisfy { isNullable($0) == false }
+        return cardinality(isUnique: isUnique, isMandatory: isMandatory)
     }
 
     static func cardinality(isUnique: Bool, isMandatory: Bool) -> ERCardinality {
@@ -262,9 +304,8 @@ enum ERDiagramGraphBuilder {
                 id: stableId(for: "mn.\(tableName)"),
                 fkName: tableName,
                 fromTable: parentA,
-                fromColumn: "",
                 toTable: parentB,
-                toColumn: "",
+                columns: [],
                 cardinality: .manyToMany
             ))
         }
@@ -283,5 +324,40 @@ enum ERDiagramGraphBuilder {
             bytes[8], bytes[9], bytes[10], bytes[11],
             bytes[12], bytes[13], bytes[14], bytes[15]
         ))
+    }
+}
+
+// A composite key arrives as one row per column under one name, in key order.
+struct ForeignKeyConstraint: Equatable {
+    let name: String
+    let referencedTable: String
+    var columns: [ERColumnPair]
+
+    // A key with no name has nothing to group by, so each of its rows stands alone.
+    static func grouped(_ rows: [ForeignKeyInfo]) -> [ForeignKeyConstraint] {
+        var order: [[CatalogName]] = []
+        var byIdentity: [[CatalogName]: ForeignKeyConstraint] = [:]
+        for (offset, row) in rows.enumerated() {
+            let identity = row.name.isEmpty
+                ? [CatalogName(""), CatalogName(row.referencedTable), CatalogName(String(offset))]
+                : [CatalogName(row.name), CatalogName(row.referencedTable)]
+            let pair = ERColumnPair(from: row.column, to: row.referencedColumn)
+            if var existing = byIdentity[identity] {
+                // By the names' bytes, as a catalog names columns: `é` and `e` with a combining accent are two.
+                let isRepeat = existing.columns.contains {
+                    CatalogName.same($0.from, pair.from) && CatalogName.same($0.to, pair.to)
+                }
+                if !isRepeat {
+                    existing.columns.append(pair)
+                    byIdentity[identity] = existing
+                }
+            } else {
+                order.append(identity)
+                byIdentity[identity] = ForeignKeyConstraint(
+                    name: row.name, referencedTable: row.referencedTable, columns: [pair]
+                )
+            }
+        }
+        return order.compactMap { byIdentity[$0] }
     }
 }

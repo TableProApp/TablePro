@@ -1,8 +1,3 @@
-//
-//  AccountKeysText.swift
-//  TablePro
-//
-
 import Foundation
 import TableProFFI
 
@@ -45,6 +40,13 @@ internal enum AccountKeysText {
         default:
             return String(format: String(localized: "Something went wrong (%@). Try again."), info.code)
         }
+    }
+
+    // A row of an account with keys is removed only from a device approved for them (core ADR 0051, Removals).
+    static var removalNeedsKeys: String {
+        String(
+            localized: "Only a device that has your end-to-end keys can remove another. Approve this Mac in End-to-End Encryption, or remove it from one of your other devices."
+        )
     }
 
     // The code a server gave the change it refused (core ADR 0051, Push).
