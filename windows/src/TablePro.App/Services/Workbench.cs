@@ -37,7 +37,7 @@ internal sealed partial class Workbench : IDisposable
     public event EventHandler? SettingsChanged;
 
     // Only after a pull wrote them, so a page reads them again without disturbing the control being edited.
-    public event EventHandler? SettingsSynced;
+    public event EventHandler<SettingsSyncedEventArgs>? SettingsSynced;
 
     // Raised after this app changed the saved connections, so every list rebuilds from a new snapshot.
     public event EventHandler? LibraryChanged;
@@ -162,6 +162,7 @@ internal sealed partial class Workbench : IDisposable
         var before = Settings;
         if (Commit(change(Settings)))
         {
+            EndKeptSettings(before, Settings);
             // After the write landed, so the next pass reads the categories it changed (core ADR 0060).
             _ = _sync?.RecordSettingsChangesAsync(SettingsCatalog.Changed(before, Settings));
         }
@@ -174,12 +175,33 @@ internal sealed partial class Workbench : IDisposable
         var next = settings.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
         if (next == Settings)
         {
+            // The engine commits its base once this returns, so settings a failed save left in memory go to disk now.
+            if (_settingsUnsaved)
+            {
+                _settings.Save(Settings);
+                _settingsUnsaved = false;
+            }
+
             return;
         }
 
+        var before = Settings;
         _settings.Save(next);
         Commit(next, saved: true);
-        SettingsSynced?.Invoke(this, EventArgs.Empty);
+        SettingsSynced?.Invoke(this, new SettingsSyncedEventArgs(SettingsCatalog.Changed(before, Settings)));
+    }
+
+    // A kept file that will not write keeps the change in memory, and the next pass writes it.
+    private void EndKeptSettings(AppSettings before, AppSettings after)
+    {
+        try
+        {
+            _settingsHost?.Edited(before, after);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            CrashLog.Note("sync settings kept", exception.GetType().Name);
+        }
     }
 
     private bool Commit(AppSettings changed, bool saved = false)

@@ -24,6 +24,13 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
 
     private SettingsKept? _kept;
 
+    // Ended in memory by an edit whose write failed, so the next save writes it even when nothing else changed.
+    private bool _keptUnsaved;
+
+    // What each category held when the engine last read it: an option edited here since keeps its value through the
+    // pull's write, and the journal sends it up next pass.
+    private readonly Dictionary<string, JsonObject> _read = new(StringComparer.Ordinal);
+
     public Task<IReadOnlyList<SettingsDocument>> CategoriesAsync() => app.OnAppThreadAsync(Categories);
 
     public Task ApplyAsync(string category, string? document)
@@ -44,7 +51,9 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
         var reported = new List<SettingsDocument>();
         foreach (var category in SettingsCatalog.Categories)
         {
-            if (kept.Report(category, SettingsCatalog.Document(app.Settings, category)) is { } document)
+            var local = SettingsCatalog.Document(app.Settings, category);
+            _read[category] = (JsonObject)local.DeepClone();
+            if (kept.Report(category, local) is { } document)
             {
                 reported.Add(new SettingsDocument(category, document.ToJsonString()));
             }
@@ -108,8 +117,60 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
             return;
         }
 
+        var local = SettingsCatalog.Document(app.Settings, category);
+        var edited = _read.TryGetValue(category, out var read) ? SettingsCatalog.ChangedOptions(read, local) : [];
+        if (edited.Count > 0)
+        {
+            if (SettingsCatalog.MergesWhole(category))
+            {
+                return;
+            }
+
+            options = (JsonObject)options.DeepClone();
+            foreach (var key in edited)
+            {
+                // Left out, an option takes the default, which is what this PC holds when its document leaves it out.
+                if (local[key] is { } value)
+                {
+                    options[key] = value.DeepClone();
+                }
+                else
+                {
+                    options.Remove(key);
+                }
+            }
+        }
+
         app.ApplySynced(SettingsCatalog.Apply(app.Settings, category, options));
-        kept.RecordOptions(category, options, SettingsCatalog.Document(app.Settings, category));
+        var held = SettingsCatalog.Document(app.Settings, category);
+        kept.RecordOptions(category, options, held);
+        _read[category] = (JsonObject)held.DeepClone();
+    }
+
+    // After a local write, on the app's thread: what was kept for the options it changed goes.
+    public void Edited(AppSettings before, AppSettings after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var current = Kept();
+        var kept = current.Copy();
+        foreach (var category in SettingsCatalog.Categories)
+        {
+            kept.Edited(category, SettingsCatalog.ChangedOptions(
+                SettingsCatalog.Document(before, category),
+                SettingsCatalog.Document(after, category)));
+        }
+
+        try
+        {
+            Save(kept, current);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _kept = kept;
+            _keptUnsaved = true;
+            throw;
+        }
     }
 
     // Once per build, since a newer one may read what an older one kept; an edit made here is never written over.
@@ -137,11 +198,12 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
     // A copy replaces the held one only once on disk, so a failed write leaves nothing in memory the file lacks.
     private void Save(SettingsKept kept, SettingsKept before)
     {
-        if (!kept.SameAs(before))
+        if (_keptUnsaved || !kept.SameAs(before))
         {
             keptFile.Write(kept);
         }
 
         _kept = kept;
+        _keptUnsaved = false;
     }
 }

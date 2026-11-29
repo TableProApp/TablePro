@@ -126,6 +126,19 @@ public static class SettingsCatalog
         };
     }
 
+    // A shortcut has to stay unique, so the keyboard goes whole (core ADR 0091, Merge).
+    public static bool MergesWhole(string category) => category == "keyboard";
+
+    // The options whose values differ, one a document leaves out included.
+    public static IReadOnlyList<string> ChangedOptions(JsonObject before, JsonObject after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        return [.. before.Select(option => option.Key)
+            .Union(after.Select(option => option.Key), StringComparer.Ordinal)
+            .Where(key => !JsonNode.DeepEquals(before[key], after[key]))];
+    }
+
     // The categories whose documents differ, which the engine's journal is told after a local write.
     public static IReadOnlyList<string> Changed(AppSettings before, AppSettings after)
     {

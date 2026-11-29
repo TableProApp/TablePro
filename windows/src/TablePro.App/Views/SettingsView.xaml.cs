@@ -74,9 +74,11 @@ public sealed partial class SettingsView : UserControl
         AboutExpander.StartBringIntoView();
     }
 
-    private void OnSettingsSynced(object? sender, EventArgs e) => Load();
+    // A key or model being typed stays unless the pull changed the assistant's own settings.
+    private void OnSettingsSynced(object? sender, SettingsSyncedEventArgs e) =>
+        Load(assistant: e.Categories.Contains("ai", StringComparer.Ordinal));
 
-    private void Load()
+    private void Load(bool assistant = true)
     {
         _loading = true;
         var settings = _workbench.Settings;
@@ -136,7 +138,11 @@ public sealed partial class SettingsView : UserControl
         FillChoices(NotifyAfterBox, AppSettings.NotifyAfterChoices, settings.NotifyAfterSeconds, NotifyAfterLabel);
         NotifyAfterCard.IsEnabled = settings.NotifyLongWork;
         ShowNotificationState();
-        LoadAssistant();
+        if (assistant)
+        {
+            LoadAssistant();
+        }
+
         LoadMcp();
         LoadUpdates();
         LoadSync();

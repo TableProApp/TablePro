@@ -106,6 +106,26 @@ public sealed class SettingsKept
 
     public void Forget(string category) => Entries.Remove(category);
 
+    // An edit here ends what was kept for each option it changed, even one set back before the next read.
+    public void Edited(string category, IReadOnlyList<string> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Count == 0 || !Entries.TryGetValue(category, out var entry))
+        {
+            return;
+        }
+
+        if (entry.Options is not { } kept)
+        {
+            Entries.Remove(category);
+            return;
+        }
+
+        var still = kept.Where(option => !options.Contains(option.Key, StringComparer.Ordinal))
+            .ToDictionary(option => option.Key, option => option.Value, StringComparer.Ordinal);
+        Set(category, still.Count == 0 ? null : entry with { Options = still });
+    }
+
     private void Set(string category, KeptEntry? entry)
     {
         if (entry is null)

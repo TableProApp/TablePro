@@ -113,6 +113,45 @@ public sealed class SettingsSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task APullKeepsAnOptionEditedHereSinceTheEngineReadIt()
+    {
+        _app.Settings = new AppSettings { VimMode = false, WordWrap = false, ShortcutPreset = "vscode" };
+        var host = Host();
+
+        await host.CategoriesAsync();
+        _app.Settings = _app.Settings with { VimMode = true, ShortcutPreset = "datagrip" };
+        await host.ApplyAsync("editor", """{"wordWrap":true,"highlightCurrentStatement":true,"codeFolding":true,"vimMode":false}""");
+        await host.ApplyAsync("keyboard", """{"shortcutPreset":"vscode","shortcutOverrides":{"refresh":"ctrl+f5"}}""");
+        var reported = await host.CategoriesAsync();
+
+        Assert.True(_app.Settings.VimMode);
+        Assert.True(_app.Settings.WordWrap);
+        Assert.Equal("datagrip", _app.Settings.ShortcutPreset);
+        Assert.Empty(_app.Settings.ShortcutOverrides);
+        Assert.Equal(true, (bool?)Doc(reported, "editor")["vimMode"]);
+        Assert.Equal("datagrip", (string?)Doc(reported, "keyboard")["shortcutPreset"]);
+    }
+
+    [Fact]
+    public async Task AnEditHereEndsAKeptValueEvenOneSetBackBeforeTheNextRead()
+    {
+        _app.Settings = new AppSettings();
+        var host = Host();
+
+        await host.ApplyAsync("dataGrid", """{"pageSize":5}""");
+        var pulled = _app.Settings;
+        var edited = pulled with { PageSize = 500 };
+        host.Edited(pulled, edited);
+        host.Edited(edited, pulled);
+        var reported = Doc(await host.CategoriesAsync(), "dataGrid");
+        var reread = Doc(await Host().CategoriesAsync(), "dataGrid");
+
+        Assert.Equal(10, pulled.PageSize);
+        Assert.Equal(10, (int?)reported["pageSize"]);
+        Assert.Equal(10, (int?)reread["pageSize"]);
+    }
+
+    [Fact]
     public async Task ACategoryOfANewerBuildIsKeptWholeAndGoesWithItsDeletion()
     {
         _app.Settings = new AppSettings();
