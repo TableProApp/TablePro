@@ -9,7 +9,8 @@ use crate::{ConnectionColor, ConnectionProjectName, LibraryIcon};
 pub struct ConnectionProject {
     pub id: Uuid,
     pub name: ConnectionProjectName,
-    /// Every write numbers the projects from 0 again.
+    /// A reorder or a deletion numbers the projects from 0 again and a new one goes after the last; reads and pulls
+    /// keep it as stored (core ADR 0071).
     #[serde(default)]
     pub order: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]

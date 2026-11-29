@@ -1,7 +1,8 @@
 // A team connection's secrets as team envelopes (0056, Envelopes and history; 0079): sealed under the team key when a
 // publish names them, kept sealed in the Team Library store beside the copy they belong to, sent and pulled as the
-// engine sends and pulls any record, and opened only when the app asks for them, for the destination the store's copy
-// names then. Nothing plaintext is written anywhere.
+// engine sends and pulls any record, and opened to give the app a secret only for the destination the store's copy
+// names then, otherwise only to compare, seal again or settle a copy this device writes. Nothing plaintext is written
+// anywhere.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -175,7 +176,7 @@ impl ServiceSync {
 
     // A removed connection's envelopes go with it. A connection whose secrets the publish names gets one sealed copy
     // per secret it uses and loses the rest, unless the team's or this device's password sync is off or this device
-    // cannot seal: then no envelope of any connection changes, and the publish says why.
+    // cannot seal: then no envelope of a connection it names changes, and the publish says why.
     pub(super) async fn envelope_writes(
         &self,
         scope: ScopeName,

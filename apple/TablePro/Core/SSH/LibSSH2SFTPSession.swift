@@ -192,11 +192,12 @@ final class LibSSH2SFTPSession: @unchecked Sendable {
     // MARK: - Lifecycle
 
     static func open(
-        config: SSHConfiguration,
+        chain resolvedChain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         label: String,
         deadline: ConnectionDeadline = ConnectionDeadline(configuredSeconds: nil)
     ) async throws -> LibSSH2SFTPSession {
+        let config = resolvedChain.config
         let endpoint = ConnectionTimeoutEndpoint.remoteFile("\(config.host):\(config.port ?? 22)")
         let attempt = SSHConnectionAttempt(deadline: deadline, endpoint: endpoint)
         let watchdog = attempt.startWatchdog()
@@ -207,7 +208,7 @@ final class LibSSH2SFTPSession: @unchecked Sendable {
 
         return try await withTaskCancellationHandler {
             let chain = try await LibSSH2TunnelFactory.buildAuthenticatedChain(
-                config: config,
+                chain: resolvedChain,
                 credentials: credentials,
                 queueLabel: "com.TablePro.sftp.hop.\(label)",
                 deadline: deadline,

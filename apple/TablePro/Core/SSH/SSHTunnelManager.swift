@@ -29,59 +29,26 @@ actor SSHTunnelManager: TunnelManaging {
         self.localPortCandidates = localPortCandidates
     }
 
+    // Dials `chain` as it was resolved, so what signs in is what the caller read.
     func createTunnel(
         connectionId: UUID,
-        sshHost: String,
-        sshPort: Int? = nil,
-        sshUsername: String,
-        authMethod: SSHAuthMethod,
-        privateKeyPath: String? = nil,
-        keyPassphrase: String? = nil,
-        sshPassword: String? = nil,
-        agentSocketPath: String? = nil,
+        chain: ResolvedSSHChain,
+        credentials: SSHTunnelCredentials,
         destination: SSHForwardDestination,
-        jumpHosts: [SSHJumpHost] = [],
-        totpMode: TOTPMode = .none,
-        totpSecret: String? = nil,
-        totpAlgorithm: TOTPAlgorithm = .sha1,
-        totpDigits: Int = 6,
-        totpPeriod: Int = 30,
         deadline: ConnectionDeadline = ConnectionDeadline(configuredSeconds: nil)
     ) async throws -> Int {
         let generation = creations.begin(connectionId)
         defer { creations.finish(generation, for: connectionId) }
-        let timeoutEndpoint = ConnectionTimeoutEndpoint.tunnel("\(sshHost):\(sshPort ?? 22)")
+        let timeoutEndpoint = ConnectionTimeoutEndpoint.tunnel("\(chain.config.host):\(chain.config.port ?? 22)")
         try deadline.check(endpoint: timeoutEndpoint)
         if tunnels[connectionId] != nil {
             try await discardTunnel(connectionId: connectionId)
         }
 
-        let config = SSHConfiguration(
-            enabled: true,
-            host: sshHost,
-            port: sshPort,
-            username: sshUsername,
-            authMethod: authMethod,
-            privateKeyPath: privateKeyPath ?? "",
-            agentSocketPath: agentSocketPath ?? "",
-            jumpHosts: jumpHosts,
-            totpMode: totpMode,
-            totpAlgorithm: totpAlgorithm,
-            totpDigits: totpDigits,
-            totpPeriod: totpPeriod
-        )
-
-        let credentials = SSHTunnelCredentials(
-            sshPassword: sshPassword,
-            keyPassphrase: keyPassphrase,
-            totpSecret: totpSecret,
-            keyboardInteractivePromptProvider: nil
-        )
-
         try deadline.check(endpoint: timeoutEndpoint)
         let tunnel = try await SSHTunnelOpener.open(
             connectionId: connectionId,
-            config: config,
+            chain: chain,
             credentials: credentials,
             destination: destination,
             sessions: sessions,

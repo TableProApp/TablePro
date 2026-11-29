@@ -404,10 +404,10 @@ impl CloudKitSync {
         })
     }
 
-    // The move's copy while iCloud traffic is forbidden (0055: TablePro Sync forced with iCloud not allowed): the engine
-    // stops with no last pass and the file is marked moved, and the move meets the service with the state file's
-    // CloudKit bases alone. No zone is read, so no deletion made on iCloud is inferred; only what this device's bases
-    // record goes.
+    // The move's copy with no iCloud call, while iCloud traffic is forbidden (0055: TablePro Sync forced with iCloud
+    // not allowed) or once the last pass cannot run and the person goes ahead: the engine stops with no last pass and
+    // the file is marked moved, and the move meets the service with the state file's CloudKit bases alone. No zone is
+    // read, so no deletion made on iCloud is inferred; only what this device's bases record goes.
     pub(crate) async fn copy_without_icloud(&self, fence: &MoveFence<'_>) -> Result<IcloudCopy, SyncError> {
         self.stop.stop();
         let session = self.session.lock().await;
