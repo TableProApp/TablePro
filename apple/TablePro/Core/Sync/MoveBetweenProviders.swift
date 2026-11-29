@@ -157,7 +157,8 @@ internal final class ProviderMoves: ObservableObject {
     }
 
     private func tell(_ categories: SyncCategoriesArg) async {
-        guard settings.value.provider != .iCloud, let engine = host.openedEngine(.off) else { return }
+        guard settings.value.provider != .iCloud, host.openedEngine(.icloud) == nil, let engine = host.openedEngine(.off)
+        else { return }
         do {
             try await engine.setCategories(categories: categories)
         } catch {

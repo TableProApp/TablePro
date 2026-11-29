@@ -427,7 +427,8 @@ struct ProviderMovesTests {
             #expect(fixture.log.all.contains("icloud moveToServiceWithoutIcloud"))
             #expect(fixture.provider == .tableproSync)
         }
-        #expect(Fixture(provider: .iCloud).moves.iCloudLeftOut == nil)
+        let running = Fixture(provider: .iCloud)
+        #expect(running.moves.iCloudLeftOut == nil)
     }
 
     @Test("A profile that leaves TablePro Sync out refuses the move before anything runs")
