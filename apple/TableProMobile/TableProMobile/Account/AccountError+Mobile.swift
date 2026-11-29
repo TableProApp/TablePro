@@ -17,6 +17,9 @@ nonisolated extension AccountError {
             return String(localized: "This device has a valid offline file, so it keeps its license slot until the file expires.")
         case .server(_, "not_found"):
             return String(localized: "This device was already removed.")
+        // The account has end-to-end keys, which this app never holds, so the server wants a proof from a device that does.
+        case .server(_, "device_not_approved"):
+            return String(localized: "Your account has end-to-end keys, so a device is removed from TablePro on a Mac or PC that holds them, in its end-to-end encryption settings.")
         case .server(let status, _) where status > 0:
             return String(format: String(localized: "Something went wrong (error %d). Try again in a moment."), status)
         case .server:

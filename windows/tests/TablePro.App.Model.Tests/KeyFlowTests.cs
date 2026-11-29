@@ -247,6 +247,87 @@ public sealed class KeyFlowTests
         Assert.Equal(["remove row row-laptop", "remove row row-laptop"], _keys.Calls);
     }
 
+    // E2E F38: Remove in Settings > Account > Devices sent the account's removal for an account with keys, which the
+    // server refused.
+    [Fact]
+    public async Task ARowOfAnAccountWithKeysGoesTheWayTheKeysPageRemovesOne()
+    {
+        _keys.Devices = [ThisComputer, Laptop, Phone];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        var held = await page.RouteRemovalAsync("row-laptop");
+        var keyless = await page.RouteRemovalAsync("row-tablet");
+
+        Assert.Equal(new RowRemoval.KeysHeld(Laptop), held);
+        Assert.Same(RowRemoval.NoKeysHeld.Instance, keyless);
+        Assert.Null(page.RemovingRow);
+        Assert.DoesNotContain(_keys.Calls, call => call.StartsWith("remove row", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AComputerWithoutTheKeysOfAnAccountWithThemRemovesNothing()
+    {
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        _keys.State = new KeyState.NeedsApproval(null);
+        var waiting = await page.RouteRemovalAsync("row-laptop");
+        _keys.State = new KeyState.Locked(SyncLockCause.LeftOutOfRotation);
+        var locked = await page.RouteRemovalAsync("row-laptop");
+
+        Assert.Same(RowRemoval.NeedsKeys.Instance, waiting);
+        Assert.Same(RowRemoval.NeedsKeys.Instance, locked);
+        Assert.Equal("account.device_not_approved", KeyErrors.NeedsKeys.Code);
+        Assert.DoesNotContain("devices", _keys.Calls);
+    }
+
+    [Fact]
+    public async Task AnAccountWithoutKeysOrAComputerThatCannotTellLeavesTheRowToTheAccount()
+    {
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        var routes = new List<RowRemoval>();
+        KeyState[] states = [KeyState.NoKeys.Instance, KeyState.Unknown.Instance, KeyState.NoDeviceStore.Instance];
+        foreach (var state in states)
+        {
+            _keys.State = state;
+            routes.Add(await page.RouteRemovalAsync("row-laptop"));
+        }
+
+        _keys.Fails["key state"] = SyncErrors.Of("sync.unimplemented");
+        routes.Add(await page.RouteRemovalAsync("row-laptop"));
+
+        Assert.All(routes, route => Assert.Same(RowRemoval.ByAccount.Instance, route));
+    }
+
+    [Fact]
+    public async Task DevicesThatCannotBeReadSayWhyAndRemoveNothing()
+    {
+        _keys.Fails["devices"] = SyncErrors.Of("sync.network");
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        var route = await page.RouteRemovalAsync("row-laptop");
+
+        Assert.Equal("sync.network", Assert.IsType<RowRemoval.Failed>(route).Error.Code);
+    }
+
+    [Fact]
+    public async Task ARowHoldingNoKeysGoesBehindTheStepUpWithNoReview()
+    {
+        var challenge = new StepUpChallenge(["phr"], TimeSpan.FromMinutes(5));
+        _keys.Fails["remove row"] = SyncErrors.Of("sync.step_up_required") with { StepUp = challenge };
+        var asked = new List<StepUpChallenge>();
+        var page = new AccountKeysPage(Flows, new StepUpRetry(seen =>
+        {
+            asked.Add(seen);
+            return Task.CompletedTask;
+        }));
+
+        var failure = await page.RemoveRowAsync("row-tablet");
+
+        Assert.Null(failure);
+        Assert.Equal([challenge], asked);
+        Assert.Equal(["remove row row-tablet", "remove row row-tablet"], _keys.Calls);
+        Assert.Null(page.RemovingRow);
+    }
+
     [Fact]
     public async Task TheKeysPageListsThisComputerFirstAndReadsRequestsOnlyWhenApproved()
     {

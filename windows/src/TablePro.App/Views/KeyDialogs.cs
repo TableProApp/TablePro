@@ -611,6 +611,70 @@ internal static class KeyDialogs
             : null;
     }
 
+    // A device holding the account's keys, from any page that lists it: its row goes first behind a fresh step-up,
+    // then the recovery key and the review. Null once it went or the person stopped; else why the row stayed.
+    public static async Task<CoreError?> RemoveKeyDeviceAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        AccountKeysPage page,
+        KeyDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(device);
+        var name = KeysText.DeviceName(device.Name);
+        if (!await ConfirmAsync(
+                owner,
+                Strings.Format("KeysRemoveTitle", name),
+                Strings.Get("KeysRemoveMessage"),
+                Strings.Get("DeviceRemove"),
+                "KeysRemoveDialog").ConfigureAwait(true))
+        {
+            return null;
+        }
+
+        if (RowFailure(await page.RemoveRowAsync(device).ConfigureAwait(true)) is { } failure)
+        {
+            return failure;
+        }
+
+        await RemovalAsync(owner, workbench, device).ConfigureAwait(true);
+        return null;
+    }
+
+    // A row of an account with keys that holds none of them, such as a phone: the step-up and the row, with no key
+    // change. Null once it went or the person stopped; else why it stayed.
+    public static async Task<CoreError?> RemoveKeylessRowAsync(
+        FrameworkElement owner,
+        AccountKeysPage page,
+        string row,
+        string name)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (!await ConfirmAsync(
+                owner,
+                Strings.Format("KeysRemoveTitle", name),
+                Strings.Get("KeysRemoveRowMessage"),
+                Strings.Get("DeviceRemove"),
+                "KeysRemoveDialog").ConfigureAwait(true))
+        {
+            return null;
+        }
+
+        return RowFailure(await page.RemoveRowAsync(row).ConfigureAwait(true));
+    }
+
+    // The person closing the sign-in page is not a failure to show.
+    private static CoreError? RowFailure(CoreError? failure)
+    {
+        if (failure is null || failure.Code is "account.sign_in_canceled")
+        {
+            return null;
+        }
+
+        CrashLog.Note("keys remove row", failure.Code);
+        return failure;
+    }
+
     public static async Task<bool> ConfirmAsync(
         FrameworkElement owner,
         string title,

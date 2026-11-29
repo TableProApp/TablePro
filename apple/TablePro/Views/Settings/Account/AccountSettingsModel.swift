@@ -109,6 +109,8 @@ internal final class AccountSettingsModel: ObservableObject {
     @Published var pendingRemoval: AccountSettingsContent.DeviceRow?
 
     let services: AccountServices
+    // The key flows a row of an account with end-to-end keys is removed through, as End-to-End Encryption removes one.
+    let deviceKeys: AccountKeysModel
     private let loader: Loader
     private let now: () -> Date
     private let openURL: @MainActor (URL) -> Void
@@ -118,6 +120,7 @@ internal final class AccountSettingsModel: ObservableObject {
     private let closeSignOutQuestion: @MainActor () -> Void
     private var asksSignOut = false
     private var stateObserver: AnyCancellable?
+    private var keyRemovals: AnyCancellable?
     private var loadedSignedIn: Bool?
     // Bumped when the loaded data is dropped, so a load still out for the old account lands nowhere.
     private var generation = 0
@@ -126,6 +129,7 @@ internal final class AccountSettingsModel: ObservableObject {
 
     init(
         services: AccountServices,
+        deviceKeys: AccountKeysModel,
         loader: Loader? = nil,
         now: @escaping () -> Date = { Date() },
         openURL: @escaping @MainActor (URL) -> Void = { _ = WebPageOpener.open($0, scope: .httpsOrLoopbackHTTP) },
@@ -135,6 +139,7 @@ internal final class AccountSettingsModel: ObservableObject {
         closeSignOutQuestion: @escaping @MainActor () -> Void = AccountSignOutPrompt.close
     ) {
         self.services = services
+        self.deviceKeys = deviceKeys
         self.loader = loader ?? .live(services)
         self.now = now
         self.openURL = openURL
@@ -154,6 +159,10 @@ internal final class AccountSettingsModel: ObservableObject {
                 if let loadedSignedIn, state.isSignedIn != loadedSignedIn {
                     Task { await self.reload() }
                 }
+            }
+        keyRemovals = deviceKeys.rowRemoved
+            .sink { [weak self] _ in
+                Task { await self?.loadDevices() }
             }
     }
 
@@ -340,6 +349,13 @@ internal final class AccountSettingsModel: ObservableObject {
     func openPortal(_ url: URL) {
         returnsFromPortal = true
         openURL(url)
+    }
+
+    // Remove… on a row: the key flows take a row of an account with end-to-end keys, else the account's own removal
+    // asks to confirm.
+    func requestRemoval(_ device: AccountSettingsContent.DeviceRow) async {
+        guard await !deviceKeys.offerRemoval(row: device.id, name: device.name) else { return }
+        pendingRemoval = device
     }
 
     func removeDevice(_ device: AccountSettingsContent.DeviceRow) async {

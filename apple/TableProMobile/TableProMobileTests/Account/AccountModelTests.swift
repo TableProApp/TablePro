@@ -15,6 +15,7 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
         var refreshesPastLimit = 0
         var signInError: AccountError?
         var policies: [ManagedPolicyArg] = []
+        var removalError: AccountError?
     }
 
     let machineID = String(repeating: "5f", count: 32)
@@ -34,6 +35,10 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
 
     func failSignIn(with error: AccountError) {
         state.withLock { $0.signInError = error }
+    }
+
+    func failRemoval(with error: AccountError) {
+        state.withLock { $0.removalError = error }
     }
 
     func status() -> AccountSnapshot { state.withLock { $0.snapshot } }
@@ -76,7 +81,9 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
     }
 
     func devices() async throws(AccountError) -> [AccountDevice] { [] }
-    func removeDevice(_ id: String) async throws(AccountError) {}
+    func removeDevice(_ id: String) async throws(AccountError) {
+        if let failure = state.withLock({ $0.removalError }) { throw failure }
+    }
 
     func accessToken() async throws(AccountError) -> AccountAccessToken {
         throw .signedOut
@@ -233,6 +240,25 @@ struct AccountModelTests {
         try await waitUntil { backend.policies.count == 2 }
         #expect(backend.policies == [held.coreArgument, released.coreArgument])
         #expect(opened == [.unmanaged])
+    }
+
+    // E2E F38: a removal refused because the account has end-to-end keys said to try again in a moment.
+    @Test("A removal refused because the account has end-to-end keys says where devices are removed, not to try again")
+    func keyedRemovalRefusalSaysWhere() async {
+        let backend = ScriptedAccountBackend()
+        backend.set(AccountSnapshot(state: .signedIn, accountID: "acct", email: "ada@example.com"))
+        backend.failRemoval(with: .server(status: 0, code: "device_not_approved"))
+        let account = opened(backend)
+
+        do throws(AccountError) {
+            try await account.removeDevice("dev_mini")
+            Issue.record("The refusal must reach the page")
+        } catch {
+            let message = error.mobileDescription
+            #expect(message != nil)
+            #expect(message != AccountError.server(status: 0, code: nil).mobileDescription)
+            #expect(message?.contains("Try again") == false)
+        }
     }
 
     @Test("An account opened after new values came opens with them")

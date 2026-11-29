@@ -241,6 +241,13 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     }
 }
 
+extension AccountKeysModel {
+    // For an account test that removes no device of an account with keys.
+    static func idle() -> AccountKeysModel {
+        AccountKeysFixture().model()
+    }
+}
+
 extension AccountKeysSignOut {
     // For an account test that signs out with no end-to-end keys in play.
     static var untouched: AccountKeysSignOut {

@@ -38,6 +38,9 @@ public sealed class AccountKeysPage
     // The key device whose row is going.
     public string? Removing { get; private set; }
 
+    // The device row a removal is choosing its way for or removing, for the pages that list rows.
+    public string? RemovingRow { get; private set; }
+
     public bool IsApproved => State is KeyState.Approved;
 
     // A reset needs keys on the account: from an approved PC, one waiting for approval or a locked one.
@@ -72,6 +75,7 @@ public sealed class AccountKeysPage
         DevicesFailure = null;
         Requests = [];
         Removing = null;
+        RemovingRow = null;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -119,6 +123,68 @@ public sealed class AccountKeysPage
         }
     }
 
+    // Remove on a row in Settings > Account > Devices or the device-limit dialog. A row of an account with keys goes
+    // only from a device that holds them, behind a step-up (core ADR 0051, Removals), so it goes the way this page
+    // removes one. ByAccount leaves it to the account: no keys on the account, or no key state to read, where a
+    // refusal then says why.
+    public async Task<RowRemoval> RouteRemovalAsync(string row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var generation = _generation;
+        RemovingRow = row;
+        Changed?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            IKeyFlows flows;
+            KeyState state;
+            try
+            {
+                flows = await _flows().ConfigureAwait(true);
+                state = await flows.GetKeyStateAsync().ConfigureAwait(true);
+            }
+            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            {
+                return RowRemoval.ByAccount.Instance;
+            }
+
+            if (generation != _generation)
+            {
+                return new RowRemoval.Failed(KeyErrors.Changed);
+            }
+
+            switch (state)
+            {
+                case KeyState.NeedsApproval or KeyState.Locked:
+                    return RowRemoval.NeedsKeys.Instance;
+                case KeyState.Approved:
+                    try
+                    {
+                        var devices = await flows.GetAccountDevicesAsync().ConfigureAwait(true);
+                        if (generation != _generation)
+                        {
+                            return new RowRemoval.Failed(KeyErrors.Changed);
+                        }
+
+                        return devices.FirstOrDefault(device => device.Device == row) is { } held
+                            ? new RowRemoval.KeysHeld(held)
+                            : RowRemoval.NoKeysHeld.Instance;
+                    }
+                    catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+                    {
+                        return new RowRemoval.Failed(generation == _generation ? error : KeyErrors.Changed);
+                    }
+
+                default:
+                    return RowRemoval.ByAccount.Instance;
+            }
+        }
+        finally
+        {
+            RemovingRow = null;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     // The row goes first, behind a fresh step-up (core ADR 0051, Step-up); then the recovery key and the review. A
     // device whose row is already gone goes straight to the recovery key. Null when the removal goes on to the review;
     // else why the row did not go.
@@ -130,8 +196,24 @@ public sealed class AccountKeysPage
             return null;
         }
 
-        var generation = _generation;
         Removing = device.KeyDeviceId;
+        try
+        {
+            return await RemoveRowAsync(row).ConfigureAwait(true);
+        }
+        finally
+        {
+            Removing = null;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // A row behind a fresh step-up. Null once it went; else why it did not.
+    public async Task<CoreError?> RemoveRowAsync(string row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var generation = _generation;
+        RemovingRow = row;
         Changed?.Invoke(this, EventArgs.Empty);
         try
         {
@@ -145,7 +227,7 @@ public sealed class AccountKeysPage
         }
         finally
         {
-            Removing = null;
+            RemovingRow = null;
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -229,6 +311,37 @@ public sealed class AccountKeysPage
             }
         }
     }
+}
+
+// How Settings > Account > Devices and the device-limit dialog remove a row of the account (core ADR 0051, Removals).
+public abstract record RowRemoval
+{
+    private RowRemoval()
+    {
+    }
+
+    // The account removes the row, as for an account with no keys.
+    public sealed record ByAccount : RowRemoval
+    {
+        public static ByAccount Instance { get; } = new();
+    }
+
+    // A device holding the account's keys: its row behind a step-up, then the recovery key and the key change.
+    public sealed record KeysHeld(KeyDevice Device) : RowRemoval;
+
+    // A row holding none of them, such as a phone: the step-up and the row, with no key change.
+    public sealed record NoKeysHeld : RowRemoval
+    {
+        public static NoKeysHeld Instance { get; } = new();
+    }
+
+    // The account has keys this computer does not hold, so only a device that holds them removes another.
+    public sealed record NeedsKeys : RowRemoval
+    {
+        public static NeedsKeys Instance { get; } = new();
+    }
+
+    public sealed record Failed(CoreError Error) : RowRemoval;
 }
 
 public enum KeysSignOutAnswer
