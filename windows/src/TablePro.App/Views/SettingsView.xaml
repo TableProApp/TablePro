@@ -195,7 +195,7 @@
                     x:Uid="RowLimitBox"
                     AutomationProperties.AutomationId="RowLimitBox"
                     LargeChange="1000"
-                    Maximum="1000000"
+                    Maximum="2147483646"
                     Minimum="1"
                     SmallChange="100"
                     SpinButtonPlacementMode="Compact"

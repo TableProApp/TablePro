@@ -39,6 +39,7 @@ pub struct ConnectionScript {
     pub fetch_object_definition: Replies<FakeReply<Option<ObjectDefinition>>>,
     pub row_identity: Replies<FakeReply<RowIdentity>>,
     pub table_estimate: Replies<FakeReply<TableEstimate>>,
+    /// The read `stream_bound` sends, and so what `query_bound` returns.
     pub query_bound: Replies<FakeReply<QueryResult>>,
     pub count_rows: Replies<FakeReply<u64>>,
     /// The events each read sends to its sink, in order.

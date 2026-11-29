@@ -1,13 +1,15 @@
+use std::sync::Arc;
+
 use futures_util::TryStreamExt;
 use futures_util::future::BoxFuture;
 use sqlx::mysql::{MySqlConnection, MySqlStatement};
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _, Row as _, SqlSafeStr as _, Statement as _};
 use tablepro_core::column::ResultColumn;
 use tablepro_core::statement::Statement;
-use tablepro_core::{DriverError, QueryResult, RowLimit};
+use tablepro_core::{DriverError, ReadEmitter, ResultSink, RowLimit};
 
 use crate::catalog::result_column;
-use crate::decode::decode_row;
+use crate::decode::{decode_row, push_cells};
 use crate::encode::{MySqlQuery, bind_all};
 use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
@@ -34,52 +36,53 @@ pub(crate) fn prepared(statement: &Statement) -> Result<MySqlQuery<'static>, Dri
     )
 }
 
-/// Read at most `limit` rows, and one more to learn whether the result
-/// was cut short. The rest of the result stays unread on the wire and
-/// sqlx drains it before the connection's next command.
-pub(crate) fn query_bound_op(statement: Statement, limit: RowLimit) -> ReadOp<QueryResult> {
+// At most `limit` rows, a batch at a time, and one more, left undecoded, to learn whether the result was cut short.
+// The rest stays unread on the wire and sqlx drains it before the connection's next command.
+pub(crate) fn stream_bound_op(statement: Statement, limit: RowLimit, mut sink: Box<dyn ResultSink>) -> ReadOp<()> {
     read_op(move |connection, flavour| {
-        Box::pin(async move { query_bound(connection, flavour, &statement, limit).await })
+        Box::pin(async move { stream_bound(connection, flavour, &statement, limit, sink.as_mut()).await })
     })
 }
 
-pub(crate) async fn query_bound(
+async fn stream_bound(
     connection: &mut MySqlConnection,
     flavour: MySqlFlavour,
     statement: &Statement,
     limit: RowLimit,
-) -> Result<QueryResult, DriverError> {
+    sink: &mut dyn ResultSink,
+) -> Result<(), DriverError> {
     let query = prepared(statement)?;
-    let mut columns = None;
-    let mut rows = Vec::new();
-    let mut truncated = false;
+    let mut emitter = ReadEmitter::new(sink);
+    let mut more = false;
     {
         let mut stream = query.fetch(&mut *connection);
         while let Some(row) = stream.try_next().await.map_err(|error| map_error(&error, flavour))? {
-            if u64::try_from(rows.len()).is_ok_and(|kept| kept >= limit.get()) {
-                truncated = true;
+            if emitter.rows() >= limit.get() {
+                more = true;
                 break;
             }
-            if columns.is_none() {
-                columns = Some(
-                    row.columns()
-                        .iter()
-                        .map(|column| result_column(column, MySqlTimestampMode::WorkspaceUtc))
-                        .collect::<Vec<_>>(),
-                );
+            if !emitter.is_open() {
+                let columns: Arc<[ResultColumn]> = row
+                    .columns()
+                    .iter()
+                    .map(|column| result_column(column, MySqlTimestampMode::WorkspaceUtc))
+                    .collect();
+                emitter.start(columns).await?;
             }
-            rows.push(decode_row(
+            push_cells(
                 &row,
                 MySqlWireFormat::Binary,
                 MySqlTimestampMode::WorkspaceUtc,
-            ));
+                &mut emitter,
+            );
+            emitter.end_row().await?;
         }
     }
-    let columns = match columns {
-        Some(columns) => columns,
-        None => describe(connection, flavour, statement.sql()).await?,
-    };
-    Ok(QueryResult::new(columns, rows).truncated(truncated))
+    if !emitter.is_open() {
+        let columns = describe(connection, flavour, statement.sql()).await?;
+        emitter.start(columns.into()).await?;
+    }
+    emitter.finish_with(more).await
 }
 
 /// The columns of a statement that returned no rows: the prepare

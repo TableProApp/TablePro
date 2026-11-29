@@ -1094,7 +1094,12 @@ public sealed class TableTab : IWorkspaceTab
             _filters?.Remember(Table, filter);
             var next = read.NextPage?.Invoke();
             KeepResume(page.NextOffset, next);
-            _page = _page with { Rows = _results.RowCount, EndsTable = !read.CanSeek && next is null };
+            _page = _page with
+            {
+                Rows = _results.RowCount,
+                EndsTable = !read.CanSeek && next is null,
+                CutForSize = _results.SizeLimit is not null,
+            };
             // The server's rows are read again, so a save whose outcome was unknown may be judged by them now.
             Unblock();
             BindEdits();

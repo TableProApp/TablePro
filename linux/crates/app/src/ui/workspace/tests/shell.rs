@@ -10,7 +10,7 @@ use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_core::column::{ColumnType, ResultColumn};
-use tablepro_core::{EditorSession, ResultEvent, Truncation, Value};
+use tablepro_core::{EditorSession, ResultBatch, ResultEvent, Truncation, Value};
 use tablepro_test_support::{FakeEditorSession, FakeReply, FakeRun, Replies};
 
 use super::{served_table, shell_of};
@@ -602,7 +602,7 @@ fn two_rows() -> Arc<dyn EditorSession> {
     let mut runs = Replies::default();
     runs.always(FakeRun::completed(vec![
         ResultEvent::ResultSetStarted { columns },
-        ResultEvent::Rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]]),
+        ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]])),
         ResultEvent::ResultSetFinished {
             retained: 2,
             total_rows: Some(2),

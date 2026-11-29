@@ -10,6 +10,7 @@ mod temporal;
 mod time;
 mod time_with_offset;
 mod undecodable;
+mod value_ref;
 mod wide_integer;
 
 pub use bit_string::{BitString, BitStringError};
@@ -23,6 +24,7 @@ pub use temporal::Temporal;
 pub use time::{SqlTime, TimeRangeError};
 pub use time_with_offset::TimeWithOffset;
 pub use undecodable::{UndecodableReason, UndecodedValue};
+pub use value_ref::ValueRef;
 pub use wide_integer::{WideInteger, WideIntegerParseError};
 
 #[derive(Debug, Clone, PartialEq)]

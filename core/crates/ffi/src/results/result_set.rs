@@ -1,7 +1,12 @@
 use std::sync::Arc;
 
+use tokio_util::sync::CancellationToken;
+
+use super::sort::Cancelled;
 use super::{Cursor, ResultStore, ValueKind};
+use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
+use crate::masking::off_the_caller;
 use crate::window_abi::TpCursor;
 
 // One result set of a run, readable while its rows still arrive. A sorted set reads the same rows through an order.
@@ -157,18 +162,38 @@ impl ResultSet {
         cursor.expose_provenance() as u64
     }
 
-    // For a result whose statement cannot run again for a sort: the rows held now, ties in their arrival order.
-    pub fn sorted(&self, column: u32, ascending: bool) -> Result<Arc<ResultSet>, CoreError> {
-        let order = usize::try_from(column)
-            .ok()
-            .and_then(|index| self.store.row_order(index, ascending))
-            .ok_or_else(|| CoreError::failed("ffi.out_of_range", format!("no column {column}")))?;
-        Ok(Arc::new(Self {
-            index: self.index,
-            store: self.store.clone(),
-            order: Some(order.into()),
-        }))
+    // For a result whose statement cannot run again for a sort: the rows held now, ties in their arrival order. A
+    // million rows take a while, so the sort runs off the caller's thread and a cancel stops it.
+    pub async fn sorted(
+        &self,
+        column: u32,
+        ascending: bool,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<Arc<ResultSet>, CoreError> {
+        let (index, store, cancel) = (self.index, self.store.clone(), token(cancel));
+        off_the_caller(move || sort_store(index, store, column, ascending, &cancel)).await
     }
+}
+
+fn sort_store(
+    index: u32,
+    store: Arc<ResultStore>,
+    column: u32,
+    ascending: bool,
+    cancel: &CancellationToken,
+) -> Result<Arc<ResultSet>, CoreError> {
+    let order = match usize::try_from(column).map(|at| store.row_order(at, ascending, &|| cancel.is_cancelled())) {
+        Ok(Ok(Some(order))) => order,
+        Ok(Err(Cancelled)) => return Err(CoreError::Cancelled),
+        Ok(Ok(None)) | Err(_) => {
+            return Err(CoreError::failed("ffi.out_of_range", format!("no column {column}")));
+        }
+    };
+    Ok(Arc::new(ResultSet {
+        index,
+        store,
+        order: Some(order.into()),
+    }))
 }
 
 impl From<&tablepro_core::column::ResultColumn> for ResultColumnInfo {
@@ -178,5 +203,42 @@ impl From<&tablepro_core::column::ResultColumn> for ResultColumnInfo {
             type_name: column.column_type.name.clone(),
             value_kind: ValueKind::of_column(&column.column_type.kind),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::Value;
+    use tablepro_core::column::{ColumnType, ResultColumn};
+
+    use super::*;
+
+    fn set() -> ResultSet {
+        let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("n", ColumnType::untyped_text(""))].into();
+        let store = Arc::new(ResultStore::new(columns));
+        store.append_rows((0..3).rev().map(|row| vec![Value::Int(row)]).collect());
+        store.finish();
+        ResultSet::new(0, store)
+    }
+
+    #[tokio::test]
+    async fn a_sorted_set_reads_the_rows_through_its_order() {
+        let set = set();
+
+        let sorted = set.sorted(0, true, None).await.unwrap();
+
+        assert_eq!(sorted.cell_text(0, 0).unwrap().as_deref(), Some("0"));
+        assert_eq!(set.cell_text(0, 0).unwrap().as_deref(), Some("2"));
+        assert_eq!(set.sorted(1, true, None).await.unwrap_err().code(), "ffi.out_of_range");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_sort_returns_cancelled() {
+        let cancel = CancelToken::new();
+        cancel.cancel();
+
+        let sorted = set().sorted(0, true, Some(cancel)).await;
+
+        assert!(matches!(sorted, Err(CoreError::Cancelled)), "{sorted:?}");
     }
 }

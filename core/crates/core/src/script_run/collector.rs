@@ -4,9 +4,9 @@ use crate::column::ResultColumn;
 use crate::editor_session::EditorSessionState;
 use crate::error::DriverError;
 use crate::error_category::ErrorCategory;
+use crate::result_batch::ResultBatch;
 use crate::result_event::{ResultEvent, RunEnd, RunSummary, Truncation};
 use crate::transaction_state::TransactionState;
-use crate::value::Value;
 
 use super::budget::RowRoom;
 use super::entry::{ResultSetSummary, ScriptEntry, Verdict};
@@ -29,6 +29,7 @@ pub struct BatchOutcome {
 struct SetRef {
     entry: usize,
     store: usize,
+    finished: bool,
 }
 
 /// Turns one batch's `ResultEvent`s into structured log entries, sending
@@ -70,7 +71,7 @@ impl BatchCollector {
                     self.store.resolve_columns(set.store, columns);
                 }
             }
-            ResultEvent::Rows(rows) => self.rows(rows),
+            ResultEvent::Rows(batch) => self.rows(batch),
             // Until the set ends and says how far the read went, all that
             // is known is that more rows were left behind.
             ResultEvent::RowLimitReached { .. } => {
@@ -115,10 +116,14 @@ impl BatchCollector {
             set_index: store,
             summary: ResultSetSummary::complete(0),
         });
-        self.sets.push(SetRef { entry, store });
+        self.sets.push(SetRef {
+            entry,
+            store,
+            finished: false,
+        });
     }
 
-    fn rows(&mut self, rows: Vec<Vec<Value>>) {
+    fn rows(&mut self, mut batch: ResultBatch) {
         let Some(set) = self.sets.last().copied() else {
             // Rows before a result set would have no columns to name their
             // cells, so there is nowhere to keep them.
@@ -128,19 +133,16 @@ impl BatchCollector {
         // with no bytes left still brings one.
         let full = self.room.bytes_left == 0;
         let room = if full { 0 } else { self.room.left };
-        let keep = usize::try_from(room).unwrap_or(usize::MAX).min(rows.len());
+        let keep = usize::try_from(room).unwrap_or(usize::MAX).min(batch.len());
         self.room.left -= keep as u64;
-        let cut = keep < rows.len();
+        let cut = keep < batch.len();
         let cut_by = (cut && !full).then_some(self.room.run_limit);
         let cut_for_size = (cut && full).then_some(self.room.run_bytes);
-        let kept: Vec<Vec<Value>> = rows.into_iter().take(keep).collect();
-        self.kept_rows += kept.len() as u64;
-        self.kept_bytes = kept
-            .iter()
-            .flat_map(|row| row.iter())
-            .map(|value| value.retained_bytes() as u64)
-            .fold(self.kept_bytes, u64::saturating_add);
-        self.store.append(set.store, kept);
+        batch.truncate(keep);
+        self.kept_rows += batch.len() as u64;
+        // As the session's byte limit charges them: the bytes the store keeps.
+        self.kept_bytes = self.kept_bytes.saturating_add(batch.bytes());
+        self.store.append(set.store, batch.into_rows());
         if let Some(summary) = self.summary_mut(set) {
             summary.retained += keep as u64;
             summary.run_limit = summary.run_limit.or(cut_by);
@@ -164,6 +166,9 @@ impl BatchCollector {
         };
         let cut = truncation != Truncation::Complete || summary.run_limit.is_some() || summary.size_limit.is_some();
         self.store.finish_set(set.store, total_rows, cut);
+        if let Some(last) = self.sets.last_mut() {
+            last.finished = true;
+        }
         self.entries[set.entry] = ScriptEntry::ResultSet {
             set_index: set.store,
             summary,
@@ -191,6 +196,7 @@ impl BatchCollector {
         in_transaction: bool,
         error_base: usize,
     ) -> BatchOutcome {
+        self.end_open_sets();
         let lost = state == EditorSessionState::Lost;
         let (verdict, transaction) = match outcome {
             Ok(summary) => {
@@ -233,6 +239,17 @@ impl BatchCollector {
             transaction,
             kept_rows: self.kept_rows,
             kept_bytes: self.kept_bytes,
+        }
+    }
+
+    // A set an error or a stop ended before it finished keeps the rows that came, with no total and marked cut.
+    fn end_open_sets(&mut self) {
+        let open: Vec<SetRef> = self.sets.iter().filter(|set| !set.finished).copied().collect();
+        for set in open {
+            self.store.finish_set(set.store, None, true);
+            if let Some(summary) = self.summary_mut(set) {
+                summary.total_rows = None;
+            }
         }
     }
 

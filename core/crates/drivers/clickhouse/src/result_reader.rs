@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use clickhouse::query::{BytesCursor, Query};
 use tablepro_core::column::ResultColumn;
-use tablepro_core::{DriverError, Value};
+use tablepro_core::{DriverError, ReadEmitter, ResultSink, Value};
 use tokio::io::AsyncBufRead;
 
 use crate::cell_seed::CellPlan;
@@ -147,14 +147,10 @@ fn header_line(line: &[u8]) -> Result<Vec<String>, DriverError> {
 pub(crate) struct ResultTable {
     pub(crate) columns: Arc<[ResultColumn]>,
     pub(crate) rows: Vec<Vec<Value>>,
-    /// Rows past the limit were there and were not read.
-    pub(crate) truncated: bool,
 }
 
-/// Read at most `limit` rows, and one more to learn whether the result
-/// was cut short. Dropping the rest of the body closes its connection,
-/// which with `cancel_http_readonly_queries_on_client_close` stops the
-/// read on the server as well.
+// At most `limit` rows. Dropping the rest of the body closes its connection, which with
+// `cancel_http_readonly_queries_on_client_close` stops the read on the server as well.
 pub(crate) async fn read_table(query: Query, limit: Option<u64>) -> Result<ResultTable, DriverError> {
     let mut reader = ResultReader::open(query)?;
     let mut columns: Arc<[ResultColumn]> = Arc::from([]);
@@ -162,25 +158,28 @@ pub(crate) async fn read_table(query: Query, limit: Option<u64>) -> Result<Resul
     loop {
         match reader.next_event().await? {
             ReadEvent::Columns(header) => columns = header,
-            ReadEvent::Row(row) => {
-                if limit.is_some_and(|limit| u64::try_from(rows.len()).unwrap_or(u64::MAX) >= limit) {
-                    return Ok(ResultTable {
-                        columns,
-                        rows,
-                        truncated: true,
-                    });
-                }
-                rows.push(row);
+            ReadEvent::Row(_) if limit.is_some_and(|limit| u64::try_from(rows.len()).unwrap_or(u64::MAX) >= limit) => {
+                return Ok(ResultTable { columns, rows });
             }
-            ReadEvent::End => {
-                return Ok(ResultTable {
-                    columns,
-                    rows,
-                    truncated: false,
-                });
-            }
+            ReadEvent::Row(row) => rows.push(row),
+            ReadEvent::End => return Ok(ResultTable { columns, rows }),
         }
     }
+}
+
+// `read_table` a batch at a time, as `Connection::stream_bound` sends it: the row past `limit` is read, then dropped.
+pub(crate) async fn stream_table(query: Query, limit: u64, sink: &mut dyn ResultSink) -> Result<(), DriverError> {
+    let mut reader = ResultReader::open(query)?;
+    let mut emitter = ReadEmitter::new(sink);
+    let more = loop {
+        match reader.next_event().await? {
+            ReadEvent::Columns(header) => emitter.start(header).await?,
+            ReadEvent::Row(_) if emitter.rows() >= limit => break true,
+            ReadEvent::Row(row) => emitter.row(row).await?,
+            ReadEvent::End => break false,
+        }
+    };
+    emitter.finish_with(more).await
 }
 
 /// Run a statement whose rows nobody reads, to its end, and give back

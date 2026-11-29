@@ -118,7 +118,7 @@ impl ScriptResultStore for ScriptStore {
 
     fn append(&self, set_index: usize, rows: Vec<Vec<Value>>) {
         if let Some(store) = self.state.set(set_index as u32) {
-            store.append(&rows);
+            store.append_rows(rows);
         }
     }
 

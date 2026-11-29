@@ -15,6 +15,9 @@ public sealed record AppSettings
 {
     public const int DefaultRowLimit = 10_000;
 
+    // The row limit is the user's to set (core ADR 0096); the core's largest, since PostgreSQL reads its FETCH count as an int32.
+    public const int MaxRowLimit = int.MaxValue - 1;
+
     public const int DefaultPageSize = 1_000;
 
     public const long DefaultCountRowsBelow = 100_000;
@@ -222,7 +225,7 @@ public sealed record AppSettings
             : NullDisplay[..Math.Min(NullDisplay.Length, NullDisplayMaxLength)],
         HistoryRetentionDays = Math.Max(0, HistoryRetentionDays),
         HistoryMaxEntries = Math.Max(0, HistoryMaxEntries),
-        RowLimit = Math.Clamp(RowLimit, 1, 1_000_000),
+        RowLimit = Math.Clamp(RowLimit, 1, MaxRowLimit),
         PageSize = Math.Clamp(PageSize, 10, 100_000),
         QueryTimeoutSeconds = Math.Clamp(QueryTimeoutSeconds, 0, 86_400),
         CountRowsIfEstimateLessThan = Math.Max(0, CountRowsIfEstimateLessThan),

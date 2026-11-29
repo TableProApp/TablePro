@@ -139,7 +139,7 @@ impl ResultSet {
     }
 }
 
-async fn off_the_caller<T, F>(work: F) -> Result<T, CoreError>
+pub(crate) async fn off_the_caller<T, F>(work: F) -> Result<T, CoreError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, CoreError> + Send + 'static,
@@ -188,7 +188,7 @@ pub(crate) fn share_preview(
     let rows: Vec<Vec<tablepro_core::Value>> = (0..taken).map(|row| sent_row(set, &visible, &plan, row)).collect();
     let columns: Arc<[ResultColumn]> = plan.columns(&visible).into();
     let store = ResultStore::new(columns);
-    store.append(&rows);
+    store.append_rows(rows);
     let truncation = match taken < ended.held || ended.cut {
         true => Truncation::ReadPastLimit,
         false => Truncation::Complete,
@@ -313,7 +313,7 @@ mod tests {
             .collect::<Vec<_>>()
             .into();
         let store = Arc::new(ResultStore::new(columns));
-        store.append(rows);
+        store.append_rows(rows.to_vec());
         store.finish();
         ResultSet::new(0, store)
     }

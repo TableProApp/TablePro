@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use tablepro_core::export::RowEncoder;
-use tablepro_core::{ResultEvent, ResultSink, SinkFlow, Value};
+use tablepro_core::{ResultBatch, ResultEvent, ResultSink, SinkFlow};
 use tokio::sync::mpsc;
 
 use super::{ExportMessage, ExportStreamFailure, RowFormat};
@@ -58,8 +58,8 @@ impl EncodingSink {
         SinkFlow::ConsumerGone
     }
 
-    async fn rows(&mut self, rows: Vec<Vec<Value>>) -> SinkFlow {
-        for row in &rows {
+    async fn rows(&mut self, batch: ResultBatch) -> SinkFlow {
+        for row in batch.rows() {
             let Some(encoder) = self.encoder.as_mut() else {
                 tracing::warn!("rows arrived before their result set started");
                 return SinkFlow::ConsumerGone;
@@ -92,7 +92,7 @@ impl ResultSink for EncodingSink {
                 self.encoder = Some(encoder);
                 SinkFlow::Continue
             }
-            ResultEvent::Rows(rows) => self.rows(rows).await,
+            ResultEvent::Rows(batch) => self.rows(batch).await,
             ResultEvent::ResultSetFinished { .. } => {
                 if let Some(encoder) = self.encoder.as_mut() {
                     encoder.finish(&mut self.buffer);
@@ -113,9 +113,9 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
-    use tablepro_core::Truncation;
     use tablepro_core::column::{ColumnType, ResultColumn};
     use tablepro_core::export::CsvOptions;
+    use tablepro_core::{Truncation, Value};
 
     use super::*;
     use crate::test_support::paused_tasks;
@@ -141,10 +141,12 @@ mod tests {
     }
 
     /// One-cell rows that each encode to exactly 1 KiB of plain CSV.
-    fn kib_rows(count: usize) -> Vec<Vec<Value>> {
-        (0..count)
-            .map(|row| vec![Value::Text(format!("{row:01023}"))])
-            .collect()
+    fn kib_rows(count: usize) -> ResultBatch {
+        ResultBatch::from_rows(
+            (0..count)
+                .map(|row| vec![Value::Text(format!("{row:01023}"))])
+                .collect(),
+        )
     }
 
     fn started(names: &[&str]) -> ResultEvent {
@@ -231,8 +233,11 @@ mod tests {
         let (mut sink, mut received) = sink(RowFormat::Csv(CsvOptions::default()), 4);
 
         sink.accept(started(&["x", "y"])).await;
-        sink.accept(ResultEvent::Rows(vec![vec![Value::Int(1), Value::Int(2)]]))
-            .await;
+        sink.accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![
+            Value::Int(1),
+            Value::Int(2),
+        ]])))
+        .await;
         sink.accept(finished()).await;
         drop(sink);
         let (chunks, finished) = drain(&mut received).await;

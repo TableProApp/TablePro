@@ -3,14 +3,15 @@ use std::time::Instant;
 
 use tablepro_core::browse::{
     ExportFields, ExportRequest, PageRequest, PagingMode, SortKey, build_count, build_page, build_view_sql,
-    paging_mode, read_page,
+    paging_mode, stream_page,
 };
 use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimate, RowIdentity, TableRef};
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
-    ByteLimit, CallOptions, ColumnInfo, EditorSessionOptions, QueryResult, ResultEvent, ResultSink, Truncation,
+    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSessionOptions, LossPhase, ResultEvent,
+    ResultSink, SinkFlow,
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -897,59 +898,67 @@ fn start_page(session: Arc<Session>, tasks: &Tasks, plan: PagePlan, listener: Bo
     }
 }
 
-// The run's cancel reaches the driver through the operation, so a cancel stops the statement on the server.
+// The run's cancel reaches the driver through the operation, so a cancel stops the statement on the server. The page
+// streams through the run's byte limit into its store (ADR 0096).
 async fn read_into(
     session: &Session,
     plan: &PagePlan,
     state: &Arc<RunState>,
     next: &Mutex<Option<PagePosition>>,
 ) -> Result<(), OperationError> {
+    let limit = ByteLimit::EDITOR_DEFAULT;
+    let store: Box<dyn ResultSink> = Box::new(RunSink::new(state.clone(), limit));
+    // A page the server pages resumes past its whole page, so a cut would lose the rows between the cut and there.
+    let sink: Box<dyn ResultSink> = match plan.can_seek {
+        true => Box::new(ByteLimitSink::new(store, limit)),
+        false => store,
+    };
+    let slot = Arc::new(tokio::sync::Mutex::new(PageSlot { sink, sent: false }));
     let read = session
-        .run_cancellable(OperationKind::Page, &state.cancel, move |lease, options| async move {
-            let request = PageRequest {
-                table: &plan.table,
-                columns: &plan.columns,
-                filter: &plan.filter,
-                sort: &plan.sort,
-                identity: &plan.identity,
-                position: &plan.position,
-                limit: plan.limit,
-            };
-            read_page::<OperationError>(&*lease, &request, &options).await
+        .run_cancellable(OperationKind::Page, &state.cancel, move |lease, options| {
+            let slot = slot.clone();
+            async move {
+                if slot.lock().await.sent {
+                    return Err(DriverError::ConnectionLost {
+                        during: LossPhase::Statement,
+                    }
+                    .into());
+                }
+                let request = PageRequest {
+                    table: &plan.table,
+                    columns: &plan.columns,
+                    filter: &plan.filter,
+                    sort: &plan.sort,
+                    identity: &plan.identity,
+                    position: &plan.position,
+                    limit: plan.limit,
+                };
+                stream_page::<OperationError>(&*lease, &request, &options, Box::new(SlotSink(slot))).await
+            }
         })
         .await?;
-    // An engine that pages on the server hands back where more rows start, which the next page resumes from.
-    let truncation = match read.result.truncated || (read.mode == PagingMode::ServerPaging && read.next.is_some()) {
-        true => Truncation::ReadPastLimit,
-        false => Truncation::Complete,
-    };
     if let Some(position @ PagePosition::Resume(_)) = read.next {
         *next.lock().unwrap_or_else(PoisonError::into_inner) = Some(position);
     }
-    deliver(
-        RunSink::new(state.clone(), ByteLimit::EDITOR_DEFAULT),
-        read.result,
-        truncation,
-    )
-    .await;
     Ok(())
 }
 
-async fn deliver(mut sink: RunSink, result: QueryResult, truncation: Truncation) {
-    let retained = u64::try_from(result.rows.len()).unwrap_or(u64::MAX);
-    sink.accept(ResultEvent::ResultSetStarted {
-        columns: result.columns,
-    })
-    .await;
-    if !result.rows.is_empty() {
-        sink.accept(ResultEvent::Rows(result.rows)).await;
+// A read replayed on a new connection would put its rows in the store a second time, so a replay runs only while none
+// has reached it.
+struct PageSlot {
+    sink: Box<dyn ResultSink>,
+    sent: bool,
+}
+
+struct SlotSink(Arc<tokio::sync::Mutex<PageSlot>>);
+
+#[async_trait::async_trait]
+impl ResultSink for SlotSink {
+    async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
+        let mut slot = self.0.lock().await;
+        slot.sent = true;
+        slot.sink.accept(event).await
     }
-    sink.accept(ResultEvent::ResultSetFinished {
-        retained,
-        total_rows: None,
-        truncation,
-    })
-    .await;
 }
 
 impl std::fmt::Debug for DatabaseSession {

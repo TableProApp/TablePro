@@ -12,8 +12,8 @@ use tablepro_core::meta::{IndexInfo, ObjectInfo, ObjectScope, RowIdentity, Schem
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, QueryResult, ReadStatement, ResultSink,
-    RowLimit, ServerInfo, StopRequest, StreamSummary, TimeoutPhase, UnsupportedFeature, WorkspaceSettings, WriteBatch,
+    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit,
+    ServerInfo, StopRequest, StreamSummary, TimeoutPhase, UnsupportedFeature, WorkspaceSettings, WriteBatch,
     WriteReport,
 };
 use tokio::time::Instant;
@@ -279,12 +279,13 @@ impl Connection for RedisConnection {
         no_tables()
     }
 
-    async fn query_bound(
+    async fn stream_bound(
         &self,
         _statement: &Statement,
         _limit: RowLimit,
+        _sink: &mut dyn ResultSink,
         _options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
+    ) -> Result<(), DriverError> {
         no_tables()
     }
 

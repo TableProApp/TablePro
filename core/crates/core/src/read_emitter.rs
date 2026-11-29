@@ -2,17 +2,17 @@ use std::sync::Arc;
 
 use crate::column::ResultColumn;
 use crate::error::DriverError;
+use crate::result_batch::ResultBatch;
 use crate::result_event::{ResultEvent, Truncation};
 use crate::result_sink::{ResultSink, SinkFlow};
-use crate::row_batch::RowBatch;
-use crate::value::Value;
+use crate::value::{Value, ValueRef};
 
-/// A whole read's rows into a sink, for an export, in batches of
-/// `RowBatch::MAX_ROWS` rows. Each batch is awaited, so a slow consumer
+/// A whole read's rows into a sink, for an export, in batches as full as
+/// `ResultBatch::is_full` says. Each batch is awaited, so a slow consumer
 /// slows the read instead of growing a queue.
 pub struct ReadEmitter<'a> {
     sink: &'a mut dyn ResultSink,
-    batch: Vec<Vec<Value>>,
+    batch: ResultBatch,
     open: bool,
     set_rows: u64,
     rows: u64,
@@ -22,7 +22,7 @@ impl<'a> ReadEmitter<'a> {
     pub fn new(sink: &'a mut dyn ResultSink) -> Self {
         Self {
             sink,
-            batch: Vec::new(),
+            batch: ResultBatch::new(0),
             open: false,
             set_rows: 0,
             rows: 0,
@@ -40,14 +40,31 @@ impl<'a> ReadEmitter<'a> {
 
     pub async fn start(&mut self, columns: Arc<[ResultColumn]>) -> Result<(), DriverError> {
         self.open = true;
+        self.batch = ResultBatch::new(columns.len());
         self.send(ResultEvent::ResultSetStarted { columns }).await
     }
 
     pub async fn row(&mut self, values: Vec<Value>) -> Result<(), DriverError> {
-        self.batch.push(values);
+        for (column, value) in values.into_iter().enumerate() {
+            self.batch.push_value(column, value);
+        }
+        self.end_row().await
+    }
+
+    // A cell of the row being read, decoded by the caller; `end_row` closes the row.
+    pub fn push(&mut self, column: usize, value: ValueRef<'_>) {
+        self.batch.push(column, value);
+    }
+
+    // A cell the caller already holds as a `Value`, moved rather than copied.
+    pub fn push_value(&mut self, column: usize, value: Value) {
+        self.batch.push_value(column, value);
+    }
+
+    pub async fn end_row(&mut self) -> Result<(), DriverError> {
         self.rows += 1;
         self.set_rows += 1;
-        if self.batch.len() >= RowBatch::MAX_ROWS {
+        if self.batch.end_row() {
             self.flush().await?;
         }
         Ok(())
@@ -57,19 +74,27 @@ impl<'a> ReadEmitter<'a> {
         if self.batch.is_empty() {
             return Ok(());
         }
-        let rows = std::mem::take(&mut self.batch);
+        let rows = self.batch.take();
         self.send(ResultEvent::Rows(rows)).await
     }
 
     // Sent whether or not a set is open: a statement that ends with no rows still ends its set.
     pub async fn finish(&mut self) -> Result<(), DriverError> {
+        self.finish_with(false).await
+    }
+
+    // `more_rows` for a read stopped at its row limit with rows still behind it.
+    pub async fn finish_with(&mut self, more_rows: bool) -> Result<(), DriverError> {
         self.flush().await?;
         self.open = false;
         let rows = std::mem::take(&mut self.set_rows);
         self.send(ResultEvent::ResultSetFinished {
             retained: rows,
-            total_rows: Some(rows),
-            truncation: Truncation::Complete,
+            total_rows: (!more_rows).then_some(rows),
+            truncation: match more_rows {
+                true => Truncation::ReadPastLimit,
+                false => Truncation::Complete,
+            },
         })
         .await
     }
@@ -124,14 +149,14 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ResultEvent::Rows(rows) => Some(rows.len()),
+                ResultEvent::Rows(batch) => Some(batch.len()),
                 _ => None,
             })
             .collect()
     }
 
     #[tokio::test]
-    async fn rows_go_out_in_batches_of_256() {
+    async fn rows_go_out_in_batches_of_256_at_first() {
         let mut sink = Recorded::default();
         let mut emitter = ReadEmitter::new(&mut sink);
         emitter.start(columns()).await.expect("started");

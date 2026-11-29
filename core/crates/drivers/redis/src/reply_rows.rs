@@ -5,7 +5,7 @@ use tablepro_core::column::{
     ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, ResultColumn, TextLength,
 };
 use tablepro_core::value::{JsonText, Value};
-use tablepro_core::{DriverError, ResultEvent, ResultSink, RowBatch, RowLimit, SinkFlow, Truncation};
+use tablepro_core::{DriverError, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation};
 
 use crate::errors::server_error;
 use crate::key_name::quoted_argument;
@@ -122,15 +122,17 @@ pub(crate) async fn emit(sink: &mut dyn ResultSink, shape: ReplyShape, limit: Op
     let total = rows.len() as u64;
     let retained = limit.map_or(total, |limit| limit.get().min(total));
     rows.truncate(usize::try_from(retained).unwrap_or(usize::MAX));
+    let mut batch = ResultBatch::new(columns.len());
     if sink.accept(ResultEvent::ResultSetStarted { columns }).await == SinkFlow::ConsumerGone {
         return SinkFlow::ConsumerGone;
     }
-    let mut rows = rows.into_iter().peekable();
-    while rows.peek().is_some() {
-        let batch: Vec<_> = rows.by_ref().take(RowBatch::MAX_ROWS).collect();
-        if sink.accept(ResultEvent::Rows(batch)).await == SinkFlow::ConsumerGone {
+    for row in rows {
+        if batch.push_row(row) && sink.accept(ResultEvent::Rows(batch.take())).await == SinkFlow::ConsumerGone {
             return SinkFlow::ConsumerGone;
         }
+    }
+    if !batch.is_empty() && sink.accept(ResultEvent::Rows(batch)).await == SinkFlow::ConsumerGone {
+        return SinkFlow::ConsumerGone;
     }
     let cut = retained < total;
     if cut && sink.accept(ResultEvent::RowLimitReached { retained }).await == SinkFlow::ConsumerGone {

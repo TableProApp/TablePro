@@ -34,7 +34,7 @@ mod tests {
     use std::sync::Arc;
 
     use tablepro_core::column::{ColumnType, ResultColumn};
-    use tablepro_core::{ResultEvent, SinkFlow, Value};
+    use tablepro_core::{ResultBatch, ResultEvent, SinkFlow, Value};
     use tablepro_test_support::FakeDialect;
 
     use super::*;
@@ -62,7 +62,7 @@ mod tests {
             };
             let mut sink = parts.sink();
             let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("a", ColumnType::untyped_text("text"))].into();
-            let rows = (0..200).map(|row| vec![Value::Text(format!("{row:01023}"))]).collect();
+            let rows = ResultBatch::from_rows((0..200).map(|row| vec![Value::Text(format!("{row:01023}"))]).collect());
 
             sink.accept(ResultEvent::ResultSetStarted { columns }).await;
             assert_eq!(sink.accept(ResultEvent::Rows(rows)).await, SinkFlow::Continue);

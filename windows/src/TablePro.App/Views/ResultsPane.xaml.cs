@@ -178,6 +178,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     public ResultSet? ShownSet => _sorted ?? _picked?.Set;
 
+    public long? SizeLimit => _picked?.Result.SizeLimit;
+
     public long ShownRowCount => ShownSet?.RowCount ?? 0;
 
     internal bool CanViewValue =>
@@ -239,7 +241,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ErrorBar.IsOpen = true;
     }
 
-    public async Task<bool> SortHeldRowsAsync(GridSort sort)
+    public async Task<bool> SortHeldRowsAsync(GridSort sort, CancellationToken cancellationToken)
     {
         var picked = _picked;
         if (picked is null || sort.Column < 0 || sort.Column >= Columns.Count)
@@ -247,7 +249,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             return false;
         }
 
-        var sorted = await picked.Set.SortedAsync(sort.Column, sort.Direction == SortDirection.Ascending)
+        var sorted = await picked.Set
+            .SortedAsync(sort.Column, sort.Direction == SortDirection.Ascending, cancellationToken)
             .ConfigureAwait(true);
         if (!ReferenceEquals(picked, _picked))
         {

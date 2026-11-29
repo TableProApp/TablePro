@@ -14,9 +14,9 @@ use tablepro_core::meta::{
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, QueryResult,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteBatch, WriteKind, WriteLedger, WriteReport,
+    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, ReadStatement,
+    ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteBatch,
+    WriteKind, WriteLedger, WriteReport,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -33,8 +33,9 @@ use crate::mssql_manager::{MssqlPool, probe_timeouts, workspace_timeouts};
 use crate::mssql_pooled::MssqlPooled;
 use crate::standalone::Standalone;
 use crate::stream_read::stream;
-use crate::workspace_call::{Guard, ReadOp, count_op, query_bound_op, read_op};
+use crate::workspace_call::{Guard, ReadOp, count_op, read_op, stream_bound_op};
 use crate::write_batch::{WritePlan, atomicity, perform, precheck};
+use tablepro_core::bridged_sink;
 
 /// A workspace's link to one SQL Server: a pool of four connections
 /// behind the sidebar, the grid and every save.
@@ -431,14 +432,18 @@ impl Connection for MssqlConnection {
         .await
     }
 
-    async fn query_bound(
+    async fn stream_bound(
         &self,
         statement: &Statement,
         limit: RowLimit,
+        sink: &mut dyn ResultSink,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
-        self.read(options, query_bound_op(statement.clone(), limit, self.guard()))
-            .await
+    ) -> Result<(), DriverError> {
+        let (statement, guard) = (statement.clone(), self.guard());
+        bridged_sink(sink, |relay| {
+            self.read(options, stream_bound_op(statement, limit, guard, relay))
+        })
+        .await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

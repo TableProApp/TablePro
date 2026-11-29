@@ -352,8 +352,8 @@ mod tests {
     use std::time::Duration;
 
     use futures::future::BoxFuture;
-    use tablepro_core::RowLimit;
     use tablepro_core::value::Value;
+    use tablepro_core::{ResultBatch, RowLimit};
     use tokio::sync::mpsc;
     use tokio_util::bytes::Bytes;
 
@@ -371,7 +371,9 @@ mod tests {
             "BEGIN",
             FakeRun::completed(Vec::new()).leaving(TransactionState::InTransaction),
         )
-        .always(FakeRun::completed(vec![ResultEvent::Rows(vec![vec![Value::Int(1)]])]));
+        .always(FakeRun::completed(vec![ResultEvent::Rows(ResultBatch::from_rows(
+            vec![vec![Value::Int(1)]],
+        ))]));
         let session = FakeEditorSession::new(runs);
 
         let begun = session

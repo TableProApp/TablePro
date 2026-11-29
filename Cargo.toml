@@ -84,6 +84,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Pinned to the minor uniffi-bindgen-cs supports; the default feature pulls in a generator the library never runs.
 uniffi = { version = "=0.31.2", default-features = false }
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 csbindgen = "1.9.8"
 # The driver dials through its own hyper-rustls connector, so the crate's
 # own TLS features would only add a second, unused TLS stack.

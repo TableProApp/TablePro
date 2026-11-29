@@ -108,6 +108,22 @@ public sealed class ShellModelTests
     }
 
     [Fact]
+    public void APageTheByteLimitCutGoesOnFromItsFirstRowNotShown()
+    {
+        var cut = TablePage.First(1000) with { Rows = 600, CutForSize = true };
+        var next = cut.At(cut.NextOffset) with { Rows = 1000 };
+
+        Assert.True(cut.HasNext);
+        Assert.Equal(600, cut.NextOffset);
+        Assert.Equal(1, cut.Number);
+        Assert.Equal(601, next.FirstRow);
+        Assert.Equal(2, next.Number);
+        Assert.False(next.CutForSize);
+        Assert.Equal(1600, next.NextOffset);
+        Assert.False((cut with { EndsTable = true }).HasNext);
+    }
+
+    [Fact]
     public void AnEmptyTableShowsNoRowsAndNoPager()
     {
         var page = new TablePage(0, 100, 0, 0, true);

@@ -17,7 +17,7 @@ use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{RowIdentity, TableRef};
 use tablepro_core::sql_syntax::{SqlGrammar, same_name};
 use tablepro_core::value::{JsonText, OtherValue, UndecodableReason, UndecodedValue};
-use tablepro_core::{ColumnInfo, ReadStatement, ResultEvent, ResultSink, SinkFlow, Truncation, Value};
+use tablepro_core::{ColumnInfo, ReadStatement, ResultBatch, ResultEvent, ResultSink, SinkFlow, Truncation, Value};
 use tablepro_session::OperationKind;
 use tablepro_session::runtime::Tasks;
 use tokio_util::sync::CancellationToken;
@@ -380,7 +380,8 @@ impl FileSink {
         Ok(())
     }
 
-    async fn take(&mut self, rows: Vec<Vec<Value>>) -> Result<(), CoreError> {
+    async fn take(&mut self, batch: ResultBatch) -> Result<(), CoreError> {
+        let rows = batch.into_rows();
         match self.writer.take() {
             Some(Writer::Rows(mut encoder)) => {
                 let encoded = self.encode(&mut *encoder, &rows).await;
@@ -482,7 +483,7 @@ impl ResultSink for FileSink {
     async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
         let step = match event {
             ResultEvent::ResultSetStarted { columns } => self.start(columns).await,
-            ResultEvent::Rows(rows) => self.take(rows).await,
+            ResultEvent::Rows(batch) => self.take(batch).await,
             ResultEvent::ResultSetFinished { .. } => self.finish().await.map(|rows| self.end(Ok(rows))),
             _ => Ok(()),
         };
@@ -527,7 +528,13 @@ async fn feed(
             return Err(CoreError::Cancelled);
         }
         let end = total.min(next + ROWS_PER_BATCH);
-        let batch = (next..end).map(|row| held_row(set, row, columns)).collect();
+        let mut batch = ResultBatch::new(columns.len());
+        for row in next..end {
+            for (index, column) in columns.iter().enumerate() {
+                batch.push_value(index, held_value(set, row, index, column));
+            }
+            batch.end_row();
+        }
         if sink.accept(ResultEvent::Rows(batch)).await == SinkFlow::ConsumerGone {
             return Ok(());
         }
@@ -852,7 +859,7 @@ mod tests {
             ]),
         ];
         let store = Arc::new(ResultStore::new(columns.clone()));
-        store.append(std::slice::from_ref(&row));
+        store.append_rows(vec![row.clone()]);
         store.finish();
         let set = ResultSet::new(0, store);
 

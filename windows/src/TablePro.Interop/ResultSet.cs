@@ -124,11 +124,15 @@ public sealed class ResultSet : IDisposable
     }
 
     // For a statement that cannot run again: a new set over the rows held, sorted stably; this one keeps its order.
-    public Task<ResultSet> SortedAsync(int column, bool ascending)
+    public async Task<ResultSet> SortedAsync(
+        int column, bool ascending, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(column);
-        return CoreCall.RunAsync(() =>
-            Task.FromResult(new ResultSet(_set.Sorted(checked((uint)column), ascending), Index)));
+        var sorted = await CoreCall.RunAsync(
+                token => _set.Sorted(checked((uint)column), ascending, token),
+                cancellationToken)
+            .ConfigureAwait(false);
+        return new ResultSet(sorted, Index);
     }
 
     public void Dispose() => _set.Dispose();

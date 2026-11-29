@@ -272,7 +272,7 @@ async fn edits_name_rows_of_the_editor_s_own_result_sorted_or_not() {
         .result_editor(sql.to_owned(), shown.clone(), None)
         .await
         .unwrap();
-    let sorted = shown.sorted(1, false).unwrap();
+    let sorted = shown.sorted(1, false, None).await.unwrap();
     let again = run(&session, sql).await.unwrap();
     let other = run(&session, "SELECT id, age FROM people").await.unwrap();
     let sorted_lock = editor.lock_for(sorted.clone());

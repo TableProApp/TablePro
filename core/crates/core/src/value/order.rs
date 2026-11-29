@@ -92,7 +92,7 @@ pub fn row_order(values: &[Value], as_text: bool, ascending: bool) -> Vec<usize>
     rows
 }
 
-fn held_order(a: &Value, b: &Value, as_text: bool) -> Ordering {
+pub fn held_order(a: &Value, b: &Value, as_text: bool) -> Ordering {
     if !as_text {
         return compare(a, b);
     }
@@ -123,7 +123,7 @@ fn significant(digits: &[u8]) -> &[u8] {
 // A collation key is built from the whole text it is given; the head decides any order a person reads.
 const SORT_TEXT_MAX_CHARS: usize = 4_096;
 
-fn sort_head(text: &str) -> &str {
+pub fn sort_head(text: &str) -> &str {
     if text.len() <= SORT_TEXT_MAX_CHARS {
         return text;
     }

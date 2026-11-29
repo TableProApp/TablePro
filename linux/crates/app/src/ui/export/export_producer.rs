@@ -2,16 +2,14 @@ use std::sync::Arc;
 
 use tablepro_core::browse::{DeclaredPrecisionSink, build_export};
 use tablepro_core::column::ResultColumn;
-use tablepro_core::{ReadStatement, ResultEvent, ResultSink, SinkFlow, StreamSummary, Truncation};
+use tablepro_core::value::ValueRef;
+use tablepro_core::{ReadStatement, ResultBatch, ResultEvent, ResultSink, SinkFlow, StreamSummary, Truncation};
 use tablepro_session::runtime::{TaskResult, Tasks};
 use tablepro_session::{OperationError, OperationKind, Session};
 use tokio_util::sync::CancellationToken;
 
 use super::{ExportQuery, ExportSinkParts};
 use crate::services::grid::RowSnapshot;
-
-/// Rows a producer encodes before it looks at the cancel again.
-const ROWS_PER_BATCH: usize = 256;
 
 /// Encode rows the grid already holds, on the runtime, through the same
 /// sink a streamed read feeds, so both kinds of export write the same
@@ -25,17 +23,21 @@ pub(crate) fn start_rows_producer(
 ) -> TaskResult<()> {
     tasks.spawn_task(async move {
         let mut sink = parts.sink();
+        let width = columns.len();
         if sink.accept(ResultEvent::ResultSetStarted { columns }).await == SinkFlow::ConsumerGone {
             return;
         }
-        for batch in rows.chunks(ROWS_PER_BATCH) {
-            if cancel.is_cancelled() {
+        let mut batch = ResultBatch::new(width);
+        for row in &rows {
+            for column in 0..width {
+                batch.push(column, ValueRef::from(row.value(column)));
+            }
+            if batch.end_row() && !send(sink.as_mut(), batch.take(), &cancel).await {
                 return;
             }
-            let batch = batch.iter().map(RowSnapshot::to_values).collect();
-            if sink.accept(ResultEvent::Rows(batch)).await == SinkFlow::ConsumerGone {
-                return;
-            }
+        }
+        if !batch.is_empty() && !send(sink.as_mut(), batch, &cancel).await {
+            return;
         }
         if cancel.is_cancelled() {
             return;
@@ -48,6 +50,11 @@ pub(crate) fn start_rows_producer(
         })
         .await;
     })
+}
+
+// False once the export is to stop: cancelled, or its sink is gone.
+async fn send(sink: &mut dyn ResultSink, batch: ResultBatch, cancel: &CancellationToken) -> bool {
+    !cancel.is_cancelled() && sink.accept(ResultEvent::Rows(batch)).await == SinkFlow::Continue
 }
 
 /// Stream every row of `query` through `session` into a sink built

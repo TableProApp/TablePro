@@ -1,5 +1,8 @@
 use chrono::{DateTime, Days, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
-use tablepro_core::value::{OffsetTimestamp, SqlDecimal, SqlTime, Temporal, UndecodableReason, UndecodedValue, Value};
+use tablepro_core::value::{
+    OffsetTimestamp, SqlDecimal, SqlTime, Temporal, UndecodableReason, UndecodedValue, Value, ValueRef,
+};
+use tablepro_core::{ReadEmitter, ResultBatch};
 use tiberius::time::{Date, DateTime as TdsDateTime, DateTime2, DateTimeOffset, SmallDateTime, Time};
 use tiberius::{ColumnData, ColumnType as TdsType, Row};
 
@@ -19,6 +22,36 @@ pub(crate) fn decode_row(row: &Row) -> Vec<Value> {
     row.cells()
         .map(|(column, data)| decode_cell(data, column.column_type()))
         .collect()
+}
+
+// Returns whether the batch is full.
+pub(crate) fn push_row(row: &Row, batch: &mut ResultBatch) -> bool {
+    for (index, (column, data)) in row.cells().enumerate() {
+        match borrowed(data) {
+            Some(value) => batch.push(index, value),
+            None => batch.push_value(index, decode_cell(data, column.column_type())),
+        }
+    }
+    batch.end_row()
+}
+
+// The emitter takes cells by reference only, so a kind the batch keeps whole is copied there.
+pub(crate) fn push_cells(row: &Row, emitter: &mut ReadEmitter<'_>) {
+    for (index, (column, data)) in row.cells().enumerate() {
+        match borrowed(data) {
+            Some(value) => emitter.push(index, value),
+            None => emitter.push_value(index, decode_cell(data, column.column_type())),
+        }
+    }
+}
+
+// Text and bytes go into a batch from the row, as `decode_cell` would give them.
+fn borrowed(data: &ColumnData<'static>) -> Option<ValueRef<'_>> {
+    match data {
+        ColumnData::String(Some(text)) => Some(ValueRef::Text(text)),
+        ColumnData::Binary(Some(bytes)) => Some(ValueRef::Bytes(bytes)),
+        _ => None,
+    }
 }
 
 /// One cell, exactly. A NULL is the only thing that reads as `Null`; a

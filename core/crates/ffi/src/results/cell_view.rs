@@ -1,5 +1,5 @@
+use std::fmt::Display;
 use std::io::Write;
-use std::ops::Range;
 use std::str::FromStr;
 
 use chrono::{DateTime, FixedOffset, Offset, TimeDelta, Utc};
@@ -8,135 +8,137 @@ use tablepro_core::column::ColumnType;
 use tablepro_core::export::value_text;
 use tablepro_core::value::{
     BitString, OffsetTimestamp, OtherValue, SqlDecimal, SqlInterval, SqlTime, Temporal, TimeWithOffset,
-    UndecodableReason, UndecodedValue, WideInteger,
+    UndecodableReason, UndecodedValue, ValueRef, WideInteger,
 };
 
 use super::ValueKind;
 
-// Outside every `ValueKind`.
-const NULL_CELL: u8 = u8::MAX;
-// Also outside: an int32 crosses as an `Integer`, and the store keeps its width for an edit to write back.
-const INT32_CELL: u8 = u8::MAX - 1;
-
-// A value is formatted once, on arrival, into the text the core's export writes; a binary value keeps its bytes.
-#[derive(Debug, Clone, Default)]
-pub(super) struct ColumnCells {
-    kinds: Vec<u8>,
-    raw: Vec<i64>,
-    ends: Vec<usize>,
-    bytes: Vec<u8>,
-}
-
+// A cell as the window, a copy and an export read it: the kind, `raw` and text the store wrote for each value on
+// arrival before it kept the batch instead (#4522), so none of them changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Cell<'a> {
     // `None` for null.
     pub kind: Option<ValueKind>,
     pub raw: i64,
     pub bytes: &'a [u8],
+    // An int32 crosses as an `Integer`, and the store keeps its width for an edit to write back.
     pub int32: bool,
 }
 
-impl ColumnCells {
-    pub(super) fn push(&mut self, value: &Value, column: &ColumnType) {
-        let kind = ValueKind::of_value(value);
-        let raw = match value {
-            Value::Null => {
-                self.close(NULL_CELL, 0);
-                return;
-            }
-            Value::Bool(flag) => {
-                self.bytes.extend_from_slice(if *flag { b"true" } else { b"false" });
-                i64::from(*flag)
-            }
-            Value::Int32(number) => {
-                let _ = write!(self.bytes, "{number}");
-                self.close(INT32_CELL, i64::from(*number));
-                return;
-            }
-            Value::Int(number) => {
-                let _ = write!(self.bytes, "{number}");
-                *number
-            }
-            Value::UInt(number) => {
-                let _ = write!(self.bytes, "{number}");
-                i64::from_ne_bytes(number.to_ne_bytes())
-            }
-            Value::Text(text) => self.keep(text.as_bytes()),
-            Value::Json(json) => self.keep(json.as_str().as_bytes()),
-            Value::Bytes(bytes) => self.keep(bytes),
-            // No text reads it back; the type's name lets the grid say what it could not read, as Linux's does.
-            Value::Undecodable(undecoded) => self.keep(undecoded.type_name.as_bytes()),
-            other => {
-                if let Some(text) = value_text(other, column) {
-                    self.bytes.extend_from_slice(text.as_bytes());
-                }
-                raw_of(other)
-            }
-        };
-        self.close(kind as u8, raw);
-    }
+const NULL: Cell<'static> = Cell {
+    kind: None,
+    raw: 0,
+    bytes: &[],
+    int32: false,
+};
 
-    #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
-        self.kinds.len()
-    }
-
-    pub(super) fn cell(&self, index: usize) -> Cell<'_> {
-        let start = match index {
-            0 => 0,
-            _ => self.ends[index - 1],
-        };
-        let kind = self.kinds[index];
-        Cell {
-            kind: match kind {
-                NULL_CELL => None,
-                INT32_CELL => Some(ValueKind::Integer),
-                kind => Some(ValueKind::from_byte(kind)),
-            },
-            raw: self.raw[index],
-            bytes: &self.bytes[start..self.ends[index]],
-            int32: kind == INT32_CELL,
+impl<'a> Cell<'a> {
+    fn of(kind: ValueKind, raw: i64, bytes: &'a [u8]) -> Self {
+        Self {
+            kind: Some(kind),
+            raw,
+            bytes,
+            int32: false,
         }
     }
 
-    // `other` is a column of the same set.
-    pub(super) fn extend_from(&mut self, other: &ColumnCells, rows: Range<usize>) {
-        if rows.is_empty() {
-            return;
-        }
-        let first = match rows.start {
-            0 => 0,
-            start => other.ends[start - 1],
-        };
-        let last = other.ends[rows.end - 1];
-        let base = self.bytes.len();
-        self.bytes.extend_from_slice(&other.bytes[first..last]);
-        self.kinds.extend_from_slice(&other.kinds[rows.clone()]);
-        self.raw.extend_from_slice(&other.raw[rows.clone()]);
-        self.ends.extend(other.ends[rows].iter().map(|end| end - first + base));
-    }
-
-    // Once nothing more is added.
-    pub(super) fn shrink(&mut self) {
-        self.kinds.shrink_to_fit();
-        self.raw.shrink_to_fit();
-        self.ends.shrink_to_fit();
-        self.bytes.shrink_to_fit();
-    }
-
-    fn keep(&mut self, bytes: &[u8]) -> i64 {
-        self.bytes.extend_from_slice(bytes);
-        i64::try_from(bytes.len()).unwrap_or(i64::MAX)
-    }
-
-    fn close(&mut self, kind: u8, raw: i64) {
-        self.kinds.push(kind);
-        self.raw.push(raw);
-        self.ends.push(self.bytes.len());
+    fn sized(kind: ValueKind, bytes: &'a [u8]) -> Self {
+        Self::of(kind, i64::try_from(bytes.len()).unwrap_or(i64::MAX), bytes)
     }
 }
 
-// Near enough to order by: what `push` kept in `raw` or as exact text, else the display text.
+// `column` is the type the row arrived under: a later `ColumnsResolved` does not rewrite text already shown. Text and
+// bytes are borrowed from the batch; only a value written out uses `scratch`, which a caller keeps between cells.
+pub(super) fn view<'a>(value: ValueRef<'a>, column: &ColumnType, scratch: &'a mut Vec<u8>) -> Cell<'a> {
+    let value = match value {
+        ValueRef::Value(held) => ValueRef::from(held),
+        value => value,
+    };
+    scratch.clear();
+    match value {
+        ValueRef::Null => NULL,
+        ValueRef::Bool(flag) => Cell::of(
+            ValueKind::Bool,
+            i64::from(flag),
+            if flag { b"true".as_slice() } else { b"false".as_slice() },
+        ),
+        ValueRef::Int32(number) => Cell {
+            int32: true,
+            ..Cell::of(ValueKind::Integer, i64::from(number), written(scratch, &number))
+        },
+        ValueRef::Int(number) => Cell::of(ValueKind::Integer, number, written(scratch, &number)),
+        ValueRef::UInt(number) => Cell::of(
+            ValueKind::UnsignedInteger,
+            i64::from_ne_bytes(number.to_ne_bytes()),
+            written(scratch, &number),
+        ),
+        ValueRef::Float32(number) => float(&number, f64::from(number), scratch),
+        ValueRef::Float64(number) => float(&number, number, scratch),
+        ValueRef::Uuid(uuid) => Cell::of(ValueKind::Uuid, 0, written(scratch, &uuid)),
+        ValueRef::Text(text) => Cell::sized(ValueKind::Text, text.as_bytes()),
+        ValueRef::Json(text) => Cell::sized(ValueKind::Json, text.as_bytes()),
+        ValueRef::Bytes(bytes) => Cell::sized(ValueKind::Bytes, bytes),
+        ValueRef::Decimal(text) => Cell::of(
+            ValueKind::Decimal,
+            0,
+            padded(text, column.kind.decimal_scale(), scratch),
+        ),
+        ValueRef::WideInt(text) => Cell::of(ValueKind::WideInteger, 0, text.as_bytes()),
+        // No text reads it back; the type's name lets the grid say what it could not read, as Linux's does.
+        ValueRef::Value(Value::Undecodable(undecoded)) => {
+            Cell::sized(ValueKind::Undecodable, undecoded.type_name.as_bytes())
+        }
+        ValueRef::Value(Value::Other(other)) => Cell::of(ValueKind::Other, 0, other.text.as_bytes()),
+        ValueRef::Value(held) => formatted(held, column, scratch),
+        fixed => formatted(&fixed.to_value(), column, scratch),
+    }
+}
+
+fn written<'a>(scratch: &'a mut Vec<u8>, value: &dyn Display) -> &'a [u8] {
+    let _ = write!(scratch, "{value}");
+    scratch
+}
+
+// As `value_to_text` writes a float: the shortest digits at its own width, or a word for one that is not finite.
+fn float<'a>(shown: &dyn Display, number: f64, scratch: &'a mut Vec<u8>) -> Cell<'a> {
+    let bytes: &'a [u8] = match (number.is_nan(), number.is_infinite()) {
+        (true, _) => b"NaN",
+        (false, true) if number.is_sign_negative() => b"-Infinity",
+        (false, true) => b"Infinity",
+        (false, false) => written(scratch, shown),
+    };
+    Cell::of(ValueKind::Float, float_bits(number), bytes)
+}
+
+// As `value_text` pads a decimal out to its column's scale, never cutting a digit the value came with. The batch
+// holds the text `Display` writes, so only a finite value has a point to pad after.
+fn padded<'a>(text: &'a str, scale: Option<u32>, scratch: &'a mut Vec<u8>) -> &'a [u8] {
+    let finite = !matches!(text, "NaN" | "Infinity" | "-Infinity");
+    let present = text.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+    let missing = scale
+        .filter(|_| finite)
+        .and_then(|scale| usize::try_from(scale).ok())
+        .and_then(|scale| scale.checked_sub(present))
+        .filter(|missing| *missing > 0);
+    let Some(missing) = missing else {
+        return text.as_bytes();
+    };
+    scratch.extend_from_slice(text.as_bytes());
+    if present == 0 {
+        scratch.push(b'.');
+    }
+    scratch.resize(scratch.len() + missing, b'0');
+    scratch
+}
+
+fn formatted<'a>(value: &Value, column: &ColumnType, scratch: &'a mut Vec<u8>) -> Cell<'a> {
+    if let Some(text) = value_text(value, column) {
+        scratch.extend_from_slice(text.as_bytes());
+    }
+    Cell::of(ValueKind::of_value(value), raw_of(value), scratch)
+}
+
+// Near enough to order by: what `view` kept in `raw` or as exact text, else the display text.
 pub(super) fn cell_value(cell: Cell<'_>) -> Value {
     let Some(kind) = cell.kind else {
         return Value::Null;
@@ -191,7 +193,7 @@ pub(super) fn cell_value(cell: Cell<'_>) -> Value {
     })
 }
 
-// The value a row was read with, for a key or an unchanged edit: what `push` kept exactly, or the text it wrote read back
+// The value a row was read with, for a key or an unchanged edit: what `view` kept exactly, or the text it wrote read back
 // as the column it was read as, which `value_text` writes for that. `None` where neither names the stored value.
 pub(super) fn stored_value(cell: Cell<'_>, column: &ColumnType) -> Option<Value> {
     let Some(kind) = cell.kind else {
@@ -275,17 +277,20 @@ fn bits_of(text: &[u8]) -> Option<BitString> {
 
 fn raw_of(value: &Value) -> i64 {
     match value {
-        Value::Float32(number) => float_bits(f64::from(*number)),
-        Value::Float64(number) => float_bits(*number),
         Value::Date(date) => temporal(date, |date| {
             date.signed_duration_since(DateTime::UNIX_EPOCH.date_naive()).num_days()
         }),
         Value::Timestamp(stamp) => temporal(stamp, |stamp| stamp.and_utc().timestamp_micros()),
         Value::TimestampTz(stamp) => temporal(stamp, |stamp| stamp.to_datetime().timestamp_micros()),
-        Value::Time(time) => time.total_micros().unwrap_or(0),
-        Value::TimeTz(time) => time.time.total_micros().unwrap_or(0),
+        Value::Time(time) => whole_micros(time),
+        Value::TimeTz(time) => whole_micros(&time.time),
         _ => 0,
     }
+}
+
+// Cut to the microsecond as a timestamp's is, so a time with nanoseconds still reads back and orders near its value.
+fn whole_micros(time: &SqlTime) -> i64 {
+    i64::try_from(time.total_nanos() / 1_000).unwrap_or(0)
 }
 
 fn float_bits(number: f64) -> i64 {
@@ -301,25 +306,62 @@ fn temporal<T>(value: &Temporal<T>, finite: impl FnOnce(&T) -> i64) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use chrono::{NaiveDate, NaiveDateTime};
+    use tablepro_core::ResultBatch;
 
     use super::*;
+
+    // A cell read out of its batch, so a test can hold several at once.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(in crate::results) struct Read {
+        pub kind: Option<ValueKind>,
+        pub raw: i64,
+        pub bytes: Vec<u8>,
+        pub int32: bool,
+    }
+
+    impl Read {
+        pub(in crate::results) fn cell(&self) -> Cell<'_> {
+            Cell {
+                kind: self.kind,
+                raw: self.raw,
+                bytes: &self.bytes,
+                int32: self.int32,
+            }
+        }
+
+        fn text(&self) -> &str {
+            std::str::from_utf8(&self.bytes).unwrap()
+        }
+    }
+
+    pub(in crate::results) fn read(cell: Cell<'_>) -> Read {
+        Read {
+            kind: cell.kind,
+            raw: cell.raw,
+            bytes: cell.bytes.to_vec(),
+            int32: cell.int32,
+        }
+    }
+
+    pub(in crate::results) fn batch(values: &[Value]) -> ResultBatch {
+        ResultBatch::with_rows(1, values.iter().map(|value| vec![value.clone()]).collect())
+    }
+
+    pub(in crate::results) fn reads(batch: &ResultBatch, column: &ColumnType) -> Vec<Read> {
+        let mut scratch = Vec::new();
+        (0..batch.len())
+            .map(|row| read(view(batch.cell(row, 0), column, &mut scratch)))
+            .collect()
+    }
 
     fn column() -> ColumnType {
         ColumnType::untyped_text("")
     }
 
-    fn cells(values: &[Value]) -> ColumnCells {
-        let mut cells = ColumnCells::default();
-        for value in values {
-            cells.push(value, &column());
-        }
-        cells
-    }
-
-    fn text(cell: Cell<'_>) -> &str {
-        std::str::from_utf8(cell.bytes).unwrap()
+    fn cells(values: &[Value]) -> Vec<Read> {
+        reads(&batch(values), &column())
     }
 
     #[test]
@@ -338,18 +380,18 @@ mod tests {
             Value::Text("héllo".to_owned()),
         ]);
 
-        assert_eq!((text(cells.cell(0)), cells.cell(0).raw), ("-42", -42));
-        assert_eq!((text(cells.cell(1)), cells.cell(1).raw), ("18446744073709551615", -1));
-        assert_eq!(text(cells.cell(2)), "0.1");
-        assert_eq!(f64::from_bits(cells.cell(2).raw as u64), 0.1);
-        assert_eq!(text(cells.cell(3)), "2553875341786898348777948.6813196487");
-        assert_eq!((text(cells.cell(4)), cells.cell(4).raw), ("2024-01-02", 19_724));
-        assert_eq!(text(cells.cell(5)), "2024-01-02 03:04:05.600007");
-        assert_eq!(cells.cell(5).raw, stamp.and_utc().timestamp_micros());
-        assert_eq!(cells.cell(6).raw, i64::MAX);
-        assert_eq!(cells.cell(7).kind, None);
-        assert_eq!((text(cells.cell(8)), cells.cell(8).raw), ("héllo", 6));
-        assert_eq!(cells.cell(8).kind, Some(ValueKind::Text));
+        assert_eq!((cells[0].text(), cells[0].raw), ("-42", -42));
+        assert_eq!((cells[1].text(), cells[1].raw), ("18446744073709551615", -1));
+        assert_eq!(cells[2].text(), "0.1");
+        assert_eq!(f64::from_bits(cells[2].raw as u64), 0.1);
+        assert_eq!(cells[3].text(), "2553875341786898348777948.6813196487");
+        assert_eq!((cells[4].text(), cells[4].raw), ("2024-01-02", 19_724));
+        assert_eq!(cells[5].text(), "2024-01-02 03:04:05.600007");
+        assert_eq!(cells[5].raw, stamp.and_utc().timestamp_micros());
+        assert_eq!(cells[6].raw, i64::MAX);
+        assert_eq!(cells[7].kind, None);
+        assert_eq!((cells[8].text(), cells[8].raw), ("héllo", 6));
+        assert_eq!(cells[8].kind, Some(ValueKind::Text));
     }
 
     #[test]
@@ -360,20 +402,41 @@ mod tests {
         }));
         let cells = cells(&[undecoded]);
 
-        assert_eq!(cells.cell(0).kind, Some(ValueKind::Undecodable));
-        assert_eq!(text(cells.cell(0)), "money");
+        assert_eq!(cells[0].kind, Some(ValueKind::Undecodable));
+        assert_eq!(cells[0].text(), "money");
         assert!(matches!(
-            cell_value(cells.cell(0)),
+            cell_value(cells[0].cell()),
             Value::Undecodable(read) if read.type_name == "money"
         ));
     }
 
     #[test]
-    fn a_cell_reads_back_as_a_value_that_orders_as_the_one_it_was_made_from() {
-        use std::cmp::Ordering;
+    fn a_time_finer_than_a_microsecond_keeps_its_microseconds_in_raw() {
+        let time = SqlTime::new(false, 10, 0, 0, 1).unwrap();
+        let negative = SqlTime::new(true, 1, 0, 0, 1_500).unwrap();
+        let cells = cells(&[
+            Value::Time(time),
+            Value::TimeTz(TimeWithOffset {
+                time,
+                offset: FixedOffset::east_opt(3_600).unwrap(),
+            }),
+            Value::Time(negative),
+        ]);
 
-        use tablepro_core::value::order::compare;
+        assert_eq!((cells[0].text(), cells[0].raw), ("10:00:00.000000001", 36_000_000_000));
+        assert_eq!(
+            (cells[1].text(), cells[1].raw),
+            ("10:00:00.000000001+01:00", 36_000_000_000)
+        );
+        assert_eq!(cells[2].raw, -3_600_000_001);
+        assert_eq!(
+            cell_value(cells[0].cell()),
+            Value::Time(SqlTime::from_micros(36_000_000_000).unwrap()),
+            "read back at the microsecond, not as midnight"
+        );
+    }
 
+    fn order_groups() -> Vec<Vec<Value>> {
         let at = |text: &str| {
             Value::TimestampTz(Temporal::Finite(OffsetTimestamp::from_datetime(
                 DateTime::parse_from_rfc3339(text).unwrap(),
@@ -385,7 +448,15 @@ mod tests {
                 offset: FixedOffset::east_opt(offset).unwrap(),
             })
         };
-        let groups: Vec<Vec<Value>> = vec![
+        let stamp = |hour| {
+            Value::Timestamp(Temporal::Finite(
+                NaiveDate::from_ymd_opt(2024, 1, 2)
+                    .unwrap()
+                    .and_hms_opt(hour, 4, 5)
+                    .unwrap(),
+            ))
+        };
+        vec![
             vec![Value::Int(-5), Value::Int(3)],
             vec![Value::Int32(-5), Value::Int(-4), Value::Int32(3)],
             vec![Value::UInt(7), Value::UInt(u64::MAX)],
@@ -403,21 +474,18 @@ mod tests {
                 Value::Date(Temporal::Finite(NaiveDate::from_ymd_opt(1999, 12, 31).unwrap())),
                 Value::Date(Temporal::Infinity),
             ],
-            vec![
-                Value::Timestamp(Temporal::Finite(
-                    NaiveDate::from_ymd_opt(2024, 1, 2)
-                        .unwrap()
-                        .and_hms_opt(3, 4, 5)
-                        .unwrap(),
-                )),
-                Value::Timestamp(Temporal::Infinity),
-            ],
+            vec![stamp(3), Value::Timestamp(Temporal::Infinity)],
             vec![
                 at("2024-06-15T12:00:00+00:00"),
                 at("2024-06-15T19:00:00+07:00"),
                 at("2024-06-15T13:00:00+00:00"),
             ],
             vec![time_at(3_600_000_000, 0), time_at(3_600_000_000, -3600)],
+            vec![
+                Value::Time(SqlTime::from_micros(0).unwrap()),
+                Value::Time(SqlTime::new(false, 10, 0, 0, 1).unwrap()),
+                Value::Time(SqlTime::from_micros(32_400_000_000).unwrap()),
+            ],
             vec![
                 Value::Interval(SqlInterval {
                     months: 1,
@@ -442,11 +510,17 @@ mod tests {
             vec![Value::Bytes(vec![1, 2]), Value::Bytes(vec![1, 3])],
             vec![Value::Text("a".to_owned()), Value::Text("b".to_owned())],
             vec![Value::Bool(false), Value::Bool(true)],
-        ];
+        ]
+    }
 
-        for values in groups {
-            let cells = cells(&values);
-            let read: Vec<Value> = (0..values.len()).map(|index| cell_value(cells.cell(index))).collect();
+    #[test]
+    fn a_cell_reads_back_as_a_value_that_orders_as_the_one_it_was_made_from() {
+        use std::cmp::Ordering;
+
+        use tablepro_core::value::order::compare;
+
+        for values in order_groups() {
+            let read: Vec<Value> = cells(&values).iter().map(|cell| cell_value(cell.cell())).collect();
             for (left, right) in (0..values.len()).flat_map(|left| (0..values.len()).map(move |right| (left, right))) {
                 let expected: Ordering = compare(&values[left], &values[right]);
                 assert_eq!(
@@ -460,50 +534,51 @@ mod tests {
                 );
             }
         }
-        assert_eq!(cell_value(cells(&[Value::Null]).cell(0)), Value::Null);
+        assert_eq!(cell_value(cells(&[Value::Null])[0].cell()), Value::Null);
     }
 
     #[test]
     fn an_int32_crosses_as_an_integer_and_reads_back_as_an_int32() {
-        let mut target = cells(&[Value::Int(1)]);
-        let source = cells(&[Value::Int32(-7), Value::Int(-7), Value::Int32(i32::MAX)]);
-        target.extend_from(&source, 0..3);
+        let mut target = batch(&[Value::Int(1)]);
+        target
+            .append(batch(&[Value::Int32(-7), Value::Int(-7), Value::Int32(i32::MAX)]))
+            .unwrap();
+        let target = reads(&target, &column());
 
-        let int32 = target.cell(1);
+        let int32 = &target[1];
         assert_eq!(
-            (int32.kind, int32.raw, text(int32)),
+            (int32.kind, int32.raw, int32.text()),
             (Some(ValueKind::Integer), -7, "-7")
         );
-        assert_eq!(cell_value(int32), Value::Int32(-7));
-        assert_eq!(cell_value(target.cell(2)), Value::Int(-7));
-        assert_eq!(cell_value(target.cell(3)), Value::Int32(i32::MAX));
-        assert_eq!(target.cell(2).kind, Some(ValueKind::Integer));
+        assert_eq!(cell_value(int32.cell()), Value::Int32(-7));
+        assert_eq!(cell_value(target[2].cell()), Value::Int(-7));
+        assert_eq!(cell_value(target[3].cell()), Value::Int32(i32::MAX));
+        assert_eq!(target[2].kind, Some(ValueKind::Integer));
     }
 
     #[test]
-    fn a_range_copied_into_another_column_reads_the_same() {
-        let source = cells(&[
-            Value::Text("a".to_owned()),
+    fn a_batch_joined_onto_another_reads_the_same() {
+        let source = batch(&[
             Value::Null,
             Value::Text("bcd".to_owned()),
             Value::Bytes(vec![0xde, 0xad]),
         ]);
-        let mut target = cells(&[Value::Text("first".to_owned())]);
+        let mut target = batch(&[Value::Text("first".to_owned())]);
 
-        target.extend_from(&source, 1..4);
+        target.append(source).unwrap();
+        let target = reads(&target, &column());
 
         assert_eq!(target.len(), 4);
-        assert_eq!(text(target.cell(0)), "first");
-        assert_eq!(target.cell(1).kind, None);
-        assert_eq!(text(target.cell(2)), "bcd");
-        assert_eq!(target.cell(3).bytes, [0xde, 0xad]);
-        assert_eq!(target.cell(3).raw, 2);
+        assert_eq!(target[0].text(), "first");
+        assert_eq!(target[1].kind, None);
+        assert_eq!(target[2].text(), "bcd");
+        assert_eq!(target[3].bytes, [0xde, 0xad]);
+        assert_eq!(target[3].raw, 2);
     }
 
     #[test]
     fn a_stored_value_is_exact_or_absent() {
         use tablepro_core::column::{ColumnKind, ReadForm, TemporalZone};
-        use tablepro_core::value::Temporal;
 
         let stamp_type = ColumnType {
             name: "datetime2".to_owned(),
@@ -520,8 +595,7 @@ mod tests {
                 .and_then(|date| date.and_hms_nano_opt(12, 0, 0, 123_456_700))
                 .expect("a timestamp"),
         ));
-        let mut timestamps = ColumnCells::default();
-        timestamps.push(&stamp, &stamp_type);
+        let timestamps = reads(&batch(std::slice::from_ref(&stamp)), &stamp_type);
         let held = cells(&[
             Value::Int(-7),
             Value::Text(" 2024-01-01 ".to_owned()),
@@ -529,13 +603,13 @@ mod tests {
             Value::Null,
         ]);
 
-        assert_eq!(stored_value(held.cell(0), &column()), Some(Value::Int(-7)));
+        assert_eq!(stored_value(held[0].cell(), &column()), Some(Value::Int(-7)));
         assert_eq!(
-            stored_value(held.cell(1), &column()),
+            stored_value(held[1].cell(), &column()),
             Some(Value::Text(" 2024-01-01 ".to_owned()))
         );
-        assert_eq!(stored_value(held.cell(2), &column()), None);
-        assert_eq!(stored_value(held.cell(3), &column()), Some(Value::Null));
-        assert_eq!(stored_value(timestamps.cell(0), &stamp_type), Some(stamp));
+        assert_eq!(stored_value(held[2].cell(), &column()), None);
+        assert_eq!(stored_value(held[3].cell(), &column()), Some(Value::Null));
+        assert_eq!(stored_value(timestamps[0].cell(), &stamp_type), Some(stamp));
     }
 }
