@@ -46,7 +46,7 @@ The Windows app builds with Build Tools for Visual Studio 2026 (MSVC for x64 and
 
 ## Consequences
 
-- `windows/scripts/install-toolchain.ps1` installs Git, the .NET SDK, Rust with both targets in `C:\rust` for every user, and the Build Tools with clang-cl, which aws-lc-sys needs to build for Arm64, from the vendors' installers. It needs admin rights and can run one part at a time with `-Only`. A guest's disk use went from 19.6 GB to 34.7 GB.
+- `windows/scripts/install-toolchain.ps1` installs Git, the .NET SDK, Rust with both targets in `C:\rust` for every user, and the Build Tools, from the vendors' installers. It needs admin rights and can run one part at a time with `-Only`. A guest's disk use went from 19.6 GB to 34.7 GB.
 - The script installs Rust stable, but the repository pins its version in `rust-toolchain.toml`. Run `rustup target add aarch64-pc-windows-msvc x86_64-pc-windows-msvc` once in the checkout so the pinned toolchain has both targets.
 - The app ships one build per architecture, and so do its drivers ([core 0004](../../../core/docs/decisions/0004-driver-plugin-abi.md)).
 - .NET 10 supports Windows 10 1809 as the LTSC release ("E" in its support list). x64 emulation exists only on Windows 11 Arm64, so Arm64 PCs on Windows 10 need the Arm64 build.

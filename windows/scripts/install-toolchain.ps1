@@ -40,8 +40,7 @@ if ('rust' -in $Only) {
     $env:RUSTUP_HOME = 'C:\rust\rustup'; $env:CARGO_HOME = 'C:\rust\cargo'
     $exe = Get-File "https://static.rust-lang.org/rustup/dist/$rustHost/rustup-init.exe" 'rustup-init.exe'
     Invoke-Installer $exe @('-y', '--no-modify-path', '--profile', 'minimal', '--default-toolchain', 'stable', '--default-host', $rustHost)
-    # Windows PowerShell stops on rustup's stderr once the output is redirected; Start-Process keeps it out.
-    Invoke-Installer C:\rust\cargo\bin\rustup.exe @('target', 'add', 'aarch64-pc-windows-msvc', 'x86_64-pc-windows-msvc')
+    & C:\rust\cargo\bin\rustup.exe target add aarch64-pc-windows-msvc x86_64-pc-windows-msvc
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     if ($machinePath -notlike '*C:\rust\cargo\bin*') {
         [Environment]::SetEnvironmentVariable('Path', "$machinePath;C:\rust\cargo\bin", 'Machine')
@@ -56,8 +55,6 @@ if ('vs' -in $Only) {
         '--add', 'Microsoft.VisualStudio.Workload.VCTools',
         '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
         '--add', 'Microsoft.VisualStudio.Component.VC.Tools.ARM64',
-        # aws-lc-sys compiles its C with clang-cl for Arm64 and finds it in this installation.
-        '--add', 'Microsoft.VisualStudio.Component.VC.Llvm.Clang',
         '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
     )
 }
