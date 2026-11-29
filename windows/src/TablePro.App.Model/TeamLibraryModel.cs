@@ -665,7 +665,7 @@ public sealed class TeamSignOutFlow : IDisposable
     {
         _held = await _lease().ConfigureAwait(true);
         _owner = _held?.Team.Owner;
-        _unlisted = _held is null ? _openFailure()?.Code : null;
+        _unlisted = Unlisted();
         while (_asksWhenUnlisted && _owner is null)
         {
             var answer = await _ask(new TeamSignOutQuestion(null, null, _unlisted)).ConfigureAwait(true);
@@ -758,7 +758,7 @@ public sealed class TeamSignOutFlow : IDisposable
         if (_held is null)
         {
             _held = await _lease().ConfigureAwait(true);
-            _unlisted = _held is null ? _openFailure()?.Code : null;
+            _unlisted = Unlisted();
         }
         else
         {
@@ -777,6 +777,8 @@ public sealed class TeamSignOutFlow : IDisposable
     }
 
     private Task<IKeyFlows> KeyFlowsAsync() => _held is { } held ? Task.FromResult(held.Keys) : _hostFlows();
+
+    private string? Unlisted() => _held is { } held ? held.Problem : _openFailure()?.Code;
 }
 
 public enum TeamConflictCase

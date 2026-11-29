@@ -846,6 +846,9 @@ public sealed class SyncLease : IDisposable
 
     public IKeyFlows Keys => (_engine ?? throw new ObjectDisposedException(nameof(SyncLease))).Keys;
 
+    // Why the service's engine did not start, or the last pass's error: a service opens with an engine that failed.
+    public string? Problem => (_engine ?? throw new ObjectDisposedException(nameof(SyncLease))).Status.Problem;
+
     public void Dispose()
     {
         if (_engine is { } engine)

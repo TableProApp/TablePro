@@ -94,6 +94,27 @@ public sealed class TeamSignOutTests
         Assert.False(asked.CanUpload);
     }
 
+    [Theory]
+    [InlineData("sync.state.wrong_identity")]
+    [InlineData("sync.state.integrity")]
+    public async Task AServiceWhoseEngineCannotReadThisComputersSyncDataOffersNoUpload(string code)
+    {
+        _app.Prepare = engine =>
+        {
+            engine.TeamCalls.Owner = null;
+            engine.Status = SyncStatus.Off with { Problem = code };
+        };
+        using var host = new SyncHost(_app);
+        host.Start();
+        using var flow = Flow(host, hadTeamLibrary: true, TeamSignOutAnswer.Discard);
+
+        await flow.BeforeSignOutAsync();
+
+        var asked = Assert.Single(_asked);
+        Assert.Equal(code, asked.ListFailure);
+        Assert.False(asked.CanUpload);
+    }
+
     [Fact]
     public async Task AnUploadThatFindsThisComputersSyncDataUnreadableIsNotOfferedAgain()
     {
