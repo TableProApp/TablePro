@@ -24,8 +24,8 @@ use crate::api::state::{
 };
 
 // 2 since 0066: `stores_kinds` and `refused`, a scope's `push_wait`, a key object's `served` and a replace point per
-// replaced IK. An open reads a schema 1 file and upgrades it (`integrity::upgrade`).
-pub const SCHEMA_VERSION: u32 = 2;
+// replaced IK. 3 since 0086: `zone_deletions`. An open reads a schema 1 or 2 file and upgrades it (`integrity::upgrade`).
+pub const SCHEMA_VERSION: u32 = 3;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/state");
 

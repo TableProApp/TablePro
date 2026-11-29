@@ -98,6 +98,10 @@ pub struct ServiceSync {
     policy_forbids: std::sync::atomic::AtomicBool,
     // A restored or replaced file's move row was dropped, so the rows this engine writes since are its own.
     stale_move_dropped: std::sync::atomic::AtomicBool,
+    // Bumped each time a provider choice ends the moves, so a move begun before it commits nothing more (0086).
+    moves_ended: std::sync::atomic::AtomicU64,
+    // One move, or the end of the moves, at a time.
+    moving: tokio::sync::Mutex<()>,
     // The person chose for the account this engine follows another one with.
     chosen: std::sync::atomic::AtomicBool,
     // The last pass failed as a later try can get past, as the network: the passes after it wait to retry until the
@@ -283,6 +287,8 @@ impl ServiceSync {
             queued: Mutex::default(),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
             stale_move_dropped: std::sync::atomic::AtomicBool::new(false),
+            moves_ended: std::sync::atomic::AtomicU64::new(0),
+            moving: tokio::sync::Mutex::new(()),
             chosen: std::sync::atomic::AtomicBool::new(false),
             retrying: std::sync::atomic::AtomicBool::new(false),
             session: tokio::sync::Mutex::new(Session::default()),
@@ -466,6 +472,11 @@ impl ServiceSync {
         &self.stop
     }
 
+    // Returns once no pass runs, so after a stop nothing more commits.
+    pub async fn idle(&self) {
+        drop(self.session.lock().await);
+    }
+
     // Where each store's write path tells what it wrote (0060).
     pub fn journal(&self) -> &Journal {
         &self.journal
@@ -573,6 +584,32 @@ impl ServiceSync {
     // The app keeps the move's target as its provider: the row has told it and goes.
     pub async fn clear_done_move(&self) -> Result<(), SyncError> {
         if self.move_row().await?.is_some_and(|row| row.phase == MovePhase::Done) {
+            let mut txn = begin(&self.state).await?;
+            txn.delete(&RowKey::Move).await?;
+            txn.commit().await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn moving(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.moving.lock().await
+    }
+
+    // How many times a provider choice ended the moves, which a move reads as it begins.
+    pub(crate) fn moves_ended(&self) -> u64 {
+        self.moves_ended.load(Ordering::SeqCst)
+    }
+
+    // The person chose another provider than a move's: a move begun before this commits nothing more, and personal
+    // sync rests here, which ends an arrival in flight before this returns (0086).
+    pub(crate) async fn end_moves(&self) {
+        self.moves_ended.fetch_add(1, Ordering::SeqCst);
+        self.set_mode(ServiceMode::TeamsOnly).await;
+    }
+
+    // The person chose another provider than the move's, so its row goes whatever its phase (0086).
+    pub async fn drop_move(&self) -> Result<(), SyncError> {
+        if self.move_row().await?.is_some() {
             let mut txn = begin(&self.state).await?;
             txn.delete(&RowKey::Move).await?;
             txn.commit().await?;

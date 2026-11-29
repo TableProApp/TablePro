@@ -11,7 +11,7 @@ use tablepro_sync::api::cloudkit::{
     CloudKitTransport,
 };
 use tablepro_sync::api::state::{MovePhase, Provider};
-use tablepro_sync::moves::{MoveParts, Mover};
+use tablepro_sync::moves::{MoveParts, Mover, Resume};
 use tablepro_sync::service::ServiceMode;
 
 use super::service::{MoveBackPlanInfo, MovePlanInfo, SyncPlatformTag, SyncService};
@@ -217,8 +217,14 @@ pub struct OpenMoveInfo {
     pub done: bool,
 }
 
+// The move `open_move` gives the app, with the provider it left, None for a first upload.
+struct OpenMove {
+    info: OpenMoveInfo,
+    from: Option<Provider>,
+}
+
 impl SyncService {
-    async fn open_move_now(&self) -> Result<Option<OpenMoveInfo>, SyncError> {
+    async fn open_move_now(&self) -> Result<Option<OpenMove>, SyncError> {
         let moved_out = match &self.icloud {
             Ok(engine) => engine.sync.open_move().await?,
             // The values forbid iCloud or it is not the provider: the file it used last is read, with no CloudKit call.
@@ -227,9 +233,12 @@ impl SyncService {
         if self.config.provider == SyncProviderTag::Icloud
             && let Some(row) = moved_out
         {
-            return Ok(Some(OpenMoveInfo {
-                target: SyncProviderTag::TableproSync,
-                done: row.phase == MovePhase::Done,
+            return Ok(Some(OpenMove {
+                info: OpenMoveInfo {
+                    target: SyncProviderTag::TableproSync,
+                    done: row.phase == MovePhase::Done,
+                },
+                from: row.from,
             }));
         }
         let Ok(engine) = self.service.now() else {
@@ -243,16 +252,36 @@ impl SyncService {
                 Provider::ICloud if self.config.provider == SyncProviderTag::TableproSync => SyncProviderTag::Icloud,
                 Provider::Service | Provider::ICloud => return None,
             };
-            Some(OpenMoveInfo {
-                target,
-                done: row.phase == MovePhase::Done,
+            Some(OpenMove {
+                info: OpenMoveInfo {
+                    target,
+                    done: row.phase == MovePhase::Done,
+                },
+                from: row.from,
             })
         }))
+    }
+
+    // A provider the person chose over a move this device made ends that move (0086). The choice stands whatever this
+    // finds, so a move it could not end is only logged. A move needs a sign-in, so a device with none has none to end.
+    pub(crate) async fn end_moves(&self) {
+        let signed_out = SyncError::from(tablepro_sync::api::TransportError::SignedOut);
+        if let Err(error) = self.on_mover(move |mover| async move { mover.end_moves().await }).await
+            && error.code() != signed_out.code()
+        {
+            tracing::warn!(
+                code = error.code(),
+                "a move the person chose another provider over stayed"
+            );
+        }
     }
 }
 
 impl SyncService {
     async fn icloud_file_move(&self) -> Result<Option<tablepro_sync::api::state::MoveRow>, SyncError> {
+        if self.service.is_closed() {
+            return Err(super::engines::CLOSED);
+        }
         let (Some(files), Some(account)) = (&self.files, &self.config.icloud_account) else {
             return Ok(None);
         };
@@ -297,31 +326,62 @@ impl SyncService {
     }
 }
 
-// A move a restart cut short goes on as soon as sync opens: iCloud stays stopped meanwhile, and the arrival goes on
-// from the bases its first try committed (0054, Moving between providers). A move back waits for the person, who
-// confirms its count again.
-pub(crate) fn resume_open_move(service: &std::sync::Weak<SyncService>) -> impl Future<Output = ()> + Send + 'static {
+// What sync does as it opens with a move to TablePro Sync not finished: a restart cut it short, so it goes on, while
+// the app keeps the provider the move left. iCloud stays stopped meanwhile, and the arrival goes on from the bases its
+// first try committed (0054, Moving between providers). Under any other provider the person chose over it, with a build
+// that did not end it then, it ends now (0086). A move back waits for the person, who confirms its count again.
+pub(crate) async fn settle_open_move(service: &Arc<SyncService>) {
+    let provider = service.config.provider;
+    let open = match service.open_move_now().await {
+        Ok(open) => open.filter(|open| !open.info.done && open.info.target == SyncProviderTag::TableproSync),
+        Err(error) => {
+            tracing::warn!(code = error.code(), "the move this device started could not be read");
+            return;
+        }
+    };
+    let resumes = open.as_ref().is_some_and(|open| {
+        matches!(
+            (provider, open.from),
+            (SyncProviderTag::Icloud, Some(Provider::ICloud)) | (SyncProviderTag::Off, None)
+        )
+    });
+    if resumes {
+        drop(service.tasks.spawn_task(resume_open_move(&Arc::downgrade(service))));
+        return;
+    }
+    // Under Off, an iCloud file a move still marks open is one the person turned sync off over: a first upload deletes
+    // that file before it starts.
+    let left_on_icloud = provider == SyncProviderTag::Off
+        && matches!(service.icloud_file_move().await, Ok(Some(row)) if row.phase == MovePhase::Open);
+    if open.is_some() || left_on_icloud {
+        service.end_moves().await;
+    }
+}
+
+fn resume_open_move(service: &std::sync::Weak<SyncService>) -> impl Future<Output = ()> + Send + 'static {
     let service = std::sync::Weak::clone(service);
     async move {
         let Some(held) = service.upgrade() else {
             return;
         };
-        let open = match held.open_move_now().await {
-            Ok(Some(open)) if !open.done && open.target == SyncProviderTag::TableproSync => open,
-            Ok(_) => return,
-            Err(error) => {
-                tracing::warn!(code = error.code(), "the move this device started could not be read");
-                return;
-            }
-        };
-        let resumed = match held.config.provider {
-            SyncProviderTag::Icloud => held.move_to_service().await,
-            SyncProviderTag::Off => held.first_upload().await,
-            SyncProviderTag::TableproSync => Ok(()),
-        };
-        if let Err(error) = resumed {
-            tracing::warn!(code = error.code(), target = ?open.target, "the move this device started did not finish");
+        if let Err(error) = held.resume_move().await {
+            tracing::warn!(code = error.code(), "the move this device started did not finish");
         }
+    }
+}
+
+impl SyncService {
+    // The move goes on only while its row still holds it open, read in the same move as it goes on, so a provider
+    // chosen since ended it rather than starting another.
+    async fn resume_move(&self) -> Result<(), CoreError> {
+        self.allows_target(SyncProviderTag::TableproSync)?;
+        let how = match self.config.provider {
+            SyncProviderTag::Icloud if self.allows(SyncProviderTag::Icloud) => Resume::FromIcloud,
+            SyncProviderTag::Icloud => Resume::FromIcloudWithoutIt,
+            SyncProviderTag::Off => Resume::FirstUpload,
+            SyncProviderTag::TableproSync => return Ok(()),
+        };
+        self.on_mover(move |mover| async move { mover.resume(how).await }).await
     }
 }
 
@@ -348,6 +408,7 @@ impl SyncService {
                 if let Ok(engine) = &self.icloud {
                     engine.stop();
                 }
+                self.end_moves().await;
                 Ok(())
             }
             (SyncProviderTag::TableproSync, SyncProviderTag::Off) => {
@@ -358,11 +419,16 @@ impl SyncService {
                     }
                     Ok(())
                 })
-                .await
+                .await?;
+                self.end_moves().await;
+                Ok(())
             }
-            // iCloud's first pass after the app opens sync again is the whole of it; the provider it has needs nothing.
-            (SyncProviderTag::Off, SyncProviderTag::Icloud)
-            | (SyncProviderTag::Off, SyncProviderTag::Off)
+            // iCloud's first pass after the app opens sync again is the whole of it, over a file no move holds.
+            (SyncProviderTag::Off, SyncProviderTag::Icloud) => {
+                self.end_moves().await;
+                Ok(())
+            }
+            (SyncProviderTag::Off, SyncProviderTag::Off)
             | (SyncProviderTag::Icloud, SyncProviderTag::Icloud)
             | (SyncProviderTag::TableproSync, SyncProviderTag::TableproSync) => Ok(()),
         }
@@ -370,7 +436,7 @@ impl SyncService {
 
     // A move this device started that the app has not finished: the app keeps `target` as its provider once `done`.
     pub async fn open_move(&self) -> Result<Option<OpenMoveInfo>, CoreError> {
-        Ok(self.open_move_now().await?)
+        Ok(self.open_move_now().await?.map(|open| open.info))
     }
 
     pub async fn plan_move_to_service(&self) -> Result<MovePlanInfo, CoreError> {

@@ -23,7 +23,7 @@ use super::engines::{
 use super::events::{Signals, forward};
 use super::host::{HostDeviceStore, HostDeviceStoreBridge, HostSettings, HostSettingsBridge};
 use super::legacy::{HostLegacyMirror, LegacyMirrorBridge};
-use super::moves::{PolicyFenced, allowed, hold_to_policy, resume_open_move};
+use super::moves::{PolicyFenced, allowed, hold_to_policy, settle_open_move};
 use super::secrets::{CoreSecrets, HostSyncedSecrets};
 use super::service::{SyncConfig, SyncListener, SyncPlatformTag, SyncService};
 use super::service_records::categories_arg;
@@ -418,7 +418,7 @@ impl SyncService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(watching);
         service.acknowledge_moves().await;
-        drop(service.tasks.spawn_task(resume_open_move(&Arc::downgrade(&service))));
+        settle_open_move(&service).await;
         if service.service.waits_for_file() {
             drop(
                 service

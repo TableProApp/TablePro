@@ -22,8 +22,10 @@ pub(crate) enum Arrival {
 pub(crate) struct FromIcloud {
     // This device's CloudKit bases, by the ids the zone names records with (0052, Long ids).
     bases: HashMap<RecordKey, BaseRow>,
-    // Every record a full fetch found in the zone; None when the zone could not be read, so no deletion is inferred.
+    // Every record a full fetch found in the zone; None when the zone could not be read.
     listed: Option<HashSet<RecordKey>>,
+    // The deletions the zone sent this device's passes, which stand in for a listing the move could not make (0086).
+    deleted: HashSet<RecordKey>,
     // The connections this device kept off sync, by the file's standing rows.
     kept_off: std::collections::BTreeSet<uuid::Uuid>,
     // The markers the service's copies carried, by the service's ids, as the snapshot found them.
@@ -50,6 +52,7 @@ impl Arrival {
                 .map(|base| (base.key.clone(), base))
                 .collect(),
             listed: copy.listed.map(|listed| listed.into_iter().collect()),
+            deleted: copy.deleted.into_iter().collect(),
             kept_off: copy.kept_off,
             markers: Mutex::default(),
         })
@@ -105,14 +108,15 @@ impl Arrival {
             .cloned()
     }
 
-    // The zone no longer lists a record another device moved: a device still on iCloud deleted it since.
+    // The zone no longer lists a record another device moved: a device still on iCloud deleted it since. With no
+    // listing, the zone sent this device its deletion, and nothing of the record since.
     pub(crate) fn gone(&self, key: &RecordKey) -> bool {
-        let Some(icloud) = self.icloud() else {
+        let (Some(icloud), Some(named)) = (self.icloud(), in_zone(key)) else {
             return false;
         };
-        match (&icloud.listed, in_zone(key)) {
-            (Some(listed), Some(named)) => !listed.contains(&named),
-            _ => false,
+        match &icloud.listed {
+            Some(listed) => !listed.contains(&named),
+            None => icloud.deleted.contains(&named) && !icloud.bases.contains_key(&named),
         }
     }
 

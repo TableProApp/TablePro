@@ -921,6 +921,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
     func icloudAccount() -> String? { nil }
     func serviceAccount() -> String? { nil }
     func flushLegacyMarks() async throws {}
+    func close() async throws {}
     func keyState() async throws -> KeyStateInfo { .approved(av: 1, keyDevice: "DEVICE") }
     func planMoveToService() async throws -> MovePlanInfo { MovePlanInfo(records: 1, stayingBehind: 0, secretsToSeal: 0) }
     func moveToService() async throws { record("move to service") }

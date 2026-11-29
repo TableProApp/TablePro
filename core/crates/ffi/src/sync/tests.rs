@@ -1581,3 +1581,145 @@ async fn the_app_hears_a_change_to_the_values_waiting_on_its_own_call() {
     assert_eq!(listener.approvals.load(Ordering::SeqCst), 1);
     assert_eq!(listener.status.load(Ordering::SeqCst), 0);
 }
+
+// One Mac's state files, which each service the app opens in turn runs over, and the iCloud account its file is of.
+struct OneMac {
+    files: Arc<SqliteStateFiles>,
+    device_store: Arc<FakeDeviceStore>,
+    cloudkit: Arc<FakeCloudKit>,
+    _dir: tempfile::TempDir,
+}
+
+impl OneMac {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let device_store = Arc::new(FakeDeviceStore::new());
+        Self {
+            files: Arc::new(SqliteStateFiles::at(dir.path().join("sync"), device_store.clone())),
+            device_store,
+            cloudkit: Arc::new(FakeCloudKit::signed_in("_a")),
+            _dir: dir,
+        }
+    }
+
+    fn parts(&self, provider: SyncProviderTag, link: ServiceLink) -> impl FnOnce(OpenParts) -> OpenParts {
+        let files = Arc::clone(&self.files) as Arc<dyn StateFiles>;
+        let device_store = Arc::clone(&self.device_store);
+        let cloudkit = Arc::clone(&self.cloudkit) as Arc<dyn tablepro_sync::api::CloudKitTransport>;
+        move |parts| OpenParts {
+            config: SyncConfig {
+                icloud_account: Some("_a".to_owned()),
+                ..config(provider)
+            },
+            files: Some(files),
+            device_store: Some(device_store as Arc<dyn tablepro_sync::api::HostDeviceStore>),
+            cloudkit: Some(cloudkit),
+            link: Ok(link),
+            ..parts
+        }
+    }
+
+    fn icloud_file_exists(&self) -> bool {
+        self.files
+            .path(&tablepro_sync::api::state::StateIdentity::ICloud {
+                user_record_name: "_a".to_owned(),
+            })
+            .exists()
+    }
+}
+
+// A move from iCloud that stopped once iCloud stopped: the server takes no personal data past its grace, so the
+// arrival cannot finish.
+async fn a_move_that_stops_short(mac: &OneMac, tasks: &Tasks, server: &Arc<FakeServer>, account: AccountId) -> Opened {
+    let opened = open(tasks, mac.parts(SyncProviderTag::Icloud, link(server, account))).await;
+    opened.service.sync_now(PassReasonTag::Launch).await.unwrap();
+    server.set_lapsed(true);
+    let stopped = opened
+        .service
+        .choose_provider(SyncProviderTag::TableproSync)
+        .await
+        .unwrap_err();
+    server.set_lapsed(false);
+    assert_eq!(code(&stopped), "sync.move_incomplete");
+    assert_eq!(
+        opened.service.open_move().await.unwrap(),
+        Some(super::moves::OpenMoveInfo {
+            target: SyncProviderTag::TableproSync,
+            done: false,
+        })
+    );
+    opened
+}
+
+// Off chosen over a move from iCloud that stopped short ends it: iCloud chosen again later syncs, and no move starts by
+// itself as sync opens.
+#[tokio::test]
+async fn a_move_the_person_turned_sync_off_over_never_starts_again_by_itself() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
+
+    first.service.choose_provider(SyncProviderTag::Off).await.unwrap();
+    let after_off = first.service.open_move().await.unwrap();
+    first.service.close().await.unwrap();
+    drop(first);
+    let again = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let opened_with = again.service.open_move().await.unwrap();
+    let passed = again.service.sync_now(PassReasonTag::Person).await;
+
+    assert_eq!(after_off, None);
+    assert_eq!(opened_with, None);
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
+// A build that did not end such a move at Off left it open. Sync opened Off ends it rather than going on with it as a
+// first upload, which would send this device's data up and delete its iCloud file.
+#[tokio::test]
+async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
+    first.service.close().await.unwrap();
+    drop(first);
+
+    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
+    let opened_with = off.service.open_move().await.unwrap();
+    off.service.close().await.unwrap();
+    drop(off);
+    let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let passed = icloud.service.sync_now(PassReasonTag::Person).await;
+
+    assert_eq!(opened_with, None);
+    assert!(mac.icloud_file_exists());
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
+// Once close returns no pass runs on the service, which still takes calls that are none, and as the app lets it go
+// nothing holds its state files: the service the app opens next starts on them at once.
+#[tokio::test]
+async fn a_closed_service_runs_no_pass_and_lets_go_of_its_state_files() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    icloud.service.sync_now(PassReasonTag::Launch).await.unwrap();
+
+    icloud.service.close().await.unwrap();
+    icloud.service.close().await.unwrap();
+    let refused = icloud.service.sync_now(PassReasonTag::Person).await.unwrap_err();
+    let keys = icloud.service.key_state().await;
+    drop(icloud);
+    let next = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let waited = next.service.service.waits_for_file();
+    let passed = next.service.sync_now(PassReasonTag::Person).await;
+
+    assert_eq!(code(&refused), "cancelled");
+    assert!(keys.is_ok(), "{:?}", keys.map_err(|error| code(&error).to_owned()));
+    assert!(!waited, "the next service waited for a file the closed one held");
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}

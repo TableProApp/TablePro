@@ -60,6 +60,19 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public async Task AClosedServiceRefusesTheCallsAfterIt()
+    {
+        using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);
+        await sync.SyncNowAsync();
+
+        await sync.CloseAsync();
+        await sync.CloseAsync();
+        var refused = await Assert.ThrowsAsync<TableProException>(() => sync.SyncNowAsync());
+
+        Assert.Equal("sync.not_allowed", refused.Code);
+    }
+
+    [Fact]
     public async Task TheCategoriesAndTheHistoryWindowAreTakenWhileOff()
     {
         using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);

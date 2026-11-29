@@ -156,8 +156,8 @@ public abstract record SyncFailure
 }
 
 // One per app over the core's stores, bound to the sign-in it opened with: after a sign-in, a sign-out or another
-// account the app opens it again. Disposing it stops the engines. Every call throws TableProException with a sync.*
-// or keys.* code.
+// account the app opens it again. Disposing it closes the core's service and frees it once the close returns. Every
+// call throws TableProException with a sync.* or keys.* code.
 public sealed partial class TableProSync : IDisposable
 {
     private readonly Native.SyncService _service;
@@ -266,11 +266,25 @@ public sealed partial class TableProSync : IDisposable
         return CoreCall.RunAsync(() => _service.ChooseForNewIdentity(native, account));
     }
 
+    // No pass runs after it, and the core's engines let go of their state files, so the service opened next starts on
+    // them at once. Calls after it throw sync.not_allowed.
+    public Task CloseAsync() => CoreCall.RunAsync(() => _service.Close());
+
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         _wake.Close();
-        _service.Dispose();
+        // Freed once the close returns, after any call still running on the service.
+        _ = CloseAsync().ContinueWith(
+            _ => _service.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
     }
 }
 

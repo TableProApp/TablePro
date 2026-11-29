@@ -15,7 +15,7 @@ use crate::api::cloudkit::{CloudKitFailure, CloudKitFetched, CloudKitOutcome, Cl
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
-use crate::api::state::{Row, RowKey, RowRange, StateStore, Table};
+use crate::api::state::{Row, RowKey, RowRange, StateStore, StateTxn, Table};
 use crate::cloudkit::fetch::{SCOPE, wire_fields};
 use tablepro_records::cloudkit::record_name;
 
@@ -72,43 +72,54 @@ impl MoveBack {
     // The ids the personal stores hold once personal sync rests, so a pass that ran between the plan and the fence
     // leaves no base behind for a record it took off this device.
     pub(super) async fn held_now(&mut self, service: &crate::service::ServiceSync) -> Result<(), SyncError> {
-        self.held = service
-            .personal_ids()
-            .await?
-            .into_iter()
-            .flat_map(|(kind, ids)| {
-                ids.into_iter()
-                    .map(move |id| RecordKey::new(ScopeName::Personal, kind, shortened(kind, id)))
-            })
-            .collect();
+        self.held = held_in_zone(service).await?;
         Ok(())
     }
 
-    // Nothing but what the person confirmed may go from the zone: any other CloudKit base the device's stores lack,
-    // whatever the service did meanwhile, loses its base, so the iCloud engine sends no deletion for it, and the next
-    // fetch reads the zone whole and brings the record back.
+    // Nothing but what the person confirmed may go from the zone.
     pub(super) async fn keep_the_rest(&self, fence: &super::MoveFence<'_>) -> Result<(), SyncError> {
         let Some(state) = &self.state else {
             return Ok(());
         };
         let mut txn = state.begin().await?;
-        for row in txn.scan(&RowRange::Scope(Table::Bases, ScopeName::Personal)).await? {
-            if let Row::Base(base) = row
-                && !self.held.contains(&base.key)
-            {
-                txn.delete(&RowKey::Base(base.key)).await?;
-            }
-        }
-        // The file syncs on iCloud again once its move back ends, from a fetch that reads the zone whole.
-        txn.delete(&RowKey::Move).await?;
-        if let Some(Row::Scope(mut scope)) = txn.get(&RowKey::Scope(SCOPE)).await? {
-            scope.cursor = None;
-            txn.put(Row::Scope(scope)).await?;
-        }
+        reopen_for_icloud(txn.as_mut(), &self.held).await?;
         let _held = fence.hold().await?;
         txn.commit().await?;
         Ok(())
     }
+}
+
+// The iCloud file a move to TablePro Sync marked syncs on iCloud again, from a fetch that reads the zone whole. Any
+// CloudKit base the device's stores lack (`held`, by the ids the zone names records with), whatever the service did
+// meanwhile, loses its base, so the iCloud engine sends no deletion the person did not confirm, and that fetch brings
+// the record back.
+pub(crate) async fn reopen_for_icloud(txn: &mut dyn StateTxn, held: &HashSet<RecordKey>) -> Result<(), SyncError> {
+    for row in txn.scan(&RowRange::Scope(Table::Bases, ScopeName::Personal)).await? {
+        if let Row::Base(base) = row
+            && !held.contains(&base.key)
+        {
+            txn.delete(&RowKey::Base(base.key)).await?;
+        }
+    }
+    txn.delete(&RowKey::Move).await?;
+    if let Some(Row::Scope(mut scope)) = txn.get(&RowKey::Scope(SCOPE)).await? {
+        scope.cursor = None;
+        txn.put(Row::Scope(scope)).await?;
+    }
+    Ok(())
+}
+
+// The ids the device's personal stores hold, as the zone names them.
+pub(crate) async fn held_in_zone(service: &crate::service::ServiceSync) -> Result<HashSet<RecordKey>, SyncError> {
+    Ok(service
+        .personal_ids()
+        .await?
+        .into_iter()
+        .flat_map(|(kind, ids)| {
+            ids.into_iter()
+                .map(move |id| RecordKey::new(ScopeName::Personal, kind, shortened(kind, id)))
+        })
+        .collect())
 }
 
 impl Mover {
@@ -182,17 +193,7 @@ impl Mover {
                 }
             }
         }
-        let held = self
-            .parts
-            .service
-            .personal_ids()
-            .await?
-            .into_iter()
-            .flat_map(|(kind, ids)| {
-                ids.into_iter()
-                    .map(move |id| RecordKey::new(ScopeName::Personal, kind, shortened(kind, id)))
-            })
-            .collect();
+        let held = held_in_zone(&self.parts.service).await?;
         Ok(MoveBack {
             transport: Some(transport),
             account,

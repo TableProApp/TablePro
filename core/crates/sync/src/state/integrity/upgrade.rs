@@ -10,25 +10,38 @@ use super::digest;
 use crate::api::error::StateError;
 use crate::api::state::{Row, RowKey, Table};
 
-// Whether the file was in schema 1 and now holds this schema's rows. Each call after the first finds nothing to do.
+// Whether the file was in an older schema and now holds this schema's rows. Each call after the first finds nothing to
+// do.
 pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, StateError> {
     let Some(Row::Binding(mut binding)) = read(tx, &RowKey::Binding).await? else {
         return Err(StateError::Integrity);
     };
-    match binding.schema_version {
+    let added: &[Table] = match binding.schema_version {
         SCHEMA_VERSION => return Ok(false),
-        1 => {}
+        1 => &[
+            Table::StoresKinds,
+            Table::Refused,
+            Table::Moves,
+            Table::LeftBehind,
+            Table::ZoneDeletions,
+        ],
+        2 => &[Table::ZoneDeletions],
         _ => return Err(StateError::Integrity),
-    }
-    // Schema 1 had none of these tables, so no commit wrote what they hold.
-    for table in [Table::StoresKinds, Table::Refused, Table::Moves, Table::LeftBehind] {
+    };
+    // The older schema had none of these tables, so no commit wrote what they hold.
+    for table in added {
         let statement = format!("DELETE FROM {}", table.name());
         sqlx::query(AssertSqlSafe(statement))
             .execute(&mut **tx)
             .await
             .map_err(sql)?;
     }
-    for table in [Table::Scopes, Table::KeyObjects, Table::KeyPins] {
+    // Schema 2 kept every row of schema 1's tables as schema 3 does.
+    let tables: &[Table] = match binding.schema_version {
+        1 => &[Table::Scopes, Table::KeyObjects, Table::KeyPins],
+        _ => &[],
+    };
+    for &table in tables {
         let statement = format!("UPDATE {} SET columns = ? WHERE key = ?", table.name());
         for (key, columns) in digest::read_table(tx, table).await? {
             sqlx::query(AssertSqlSafe(statement.clone()))

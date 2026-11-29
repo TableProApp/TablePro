@@ -165,6 +165,14 @@ pub struct SchedulerHandle {
     task: JoinHandle<()>,
 }
 
+impl SchedulerHandle {
+    // Ends the scheduler, and with it the pass it runs, and returns once its task is gone with what it held.
+    pub async fn end(mut self) {
+        self.task.abort();
+        drop((&mut self.task).await);
+    }
+}
+
 impl Drop for SchedulerHandle {
     fn drop(&mut self) {
         self.task.abort();

@@ -20,7 +20,7 @@ use crate::api::state::{
     HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow, KeyPinRow,
     KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow, PendingFlow,
     Provider, PushWait, RefusedRow, Row, ScopeRow, Served, Standing, StandingRow, StoppedCause, StoreRow,
-    StoresKindRow, Table,
+    StoresKindRow, Table, ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord, ServiceMeta};
 
@@ -460,7 +460,7 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
         Row::Store(row) => {
             out.bytes(row.generation.as_bytes()).int(row.sequence);
         }
-        Row::StoresKind(_) | Row::DeletedHistory(_) => {}
+        Row::StoresKind(_) | Row::DeletedHistory(_) | Row::ZoneDeletion(_) => {}
         Row::Base(row) | Row::PendingBase(row) => base_columns(&mut out, row),
         Row::Standing(row) => {
             out.text(name_of(&STANDINGS, row.standing));
@@ -768,6 +768,9 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
         Table::LeftBehind => Row::LeftBehind(LeftBehindRow {
             key: record_key(&mut keys)?,
             digest: read.fixed("left behind digest")?,
+        }),
+        Table::ZoneDeletions => Row::ZoneDeletion(ZoneDeletionRow {
+            key: record_key(&mut keys)?,
         }),
         Table::Moves => Row::Move(MoveRow {
             from: read.maybe(|bytes| provider(&text(bytes)?))?,

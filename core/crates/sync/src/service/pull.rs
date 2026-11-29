@@ -892,7 +892,8 @@ impl ServiceSync {
             (Some(marker), Some(_)) => settle_moved(&key, kind, &marker, mine.as_ref(), &record),
             // Gone from the zone since another device moved it: deleted on iCloud, unless its content changed here
             // since (0054, Deletions made on a device still on iCloud). One this device's CloudKit base names that its
-            // store no longer holds is this device's own deletion, which a move with no zone listing still reads.
+            // store no longer holds is this device's own deletion. A move with no zone listing reads both from the
+            // state file, the zone's from the deletions it sent this device's passes (0086).
             (Some(marker), None)
                 if !awaiting
                     && pull.arrival.as_deref().is_some_and(|arrival| {
