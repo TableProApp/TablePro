@@ -868,7 +868,10 @@ impl ConnectionLibrary {
         let _held = self.hold_writes().await;
         self.blocking(move |store| {
             for id in ids {
-                if store.update_blocking(id, |saved| saved.device.local_only = local_only)?.is_none() {
+                if store
+                    .update_blocking(id, |saved| saved.device.local_only = local_only)?
+                    .is_none()
+                {
                     return Err(StorageError::ConnectionNotFound { id }.into());
                 }
             }
