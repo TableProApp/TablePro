@@ -43218,6 +43218,9 @@ internal record KeyStateInfo {
         LockCauseTag Cause
     ) : KeyStateInfo {}
     
+    public record NotIncluded: KeyStateInfo {}
+    
+    
 
     
 }
@@ -43250,6 +43253,9 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
                 return new KeyStateInfo.Locked(
                     FfiConverterTypeLockCauseTag.INSTANCE.Read(stream)
                 );
+            case 7:
+                return new KeyStateInfo.NotIncluded(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.Read()", value));
         }
@@ -43273,6 +43279,8 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
             case KeyStateInfo.Locked variant_value:
                 return 4
                     + FfiConverterTypeLockCauseTag.INSTANCE.AllocationSize(variant_value.Cause);
+            case KeyStateInfo.NotIncluded variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.AllocationSize()", value));
         }
@@ -43301,6 +43309,9 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
             case KeyStateInfo.Locked variant_value:
                 stream.WriteInt(6);
                 FfiConverterTypeLockCauseTag.INSTANCE.Write(variant_value.Cause, stream);
+                break;
+            case KeyStateInfo.NotIncluded variant_value:
+                stream.WriteInt(7);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.Write()", value));

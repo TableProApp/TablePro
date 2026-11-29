@@ -15,7 +15,7 @@ internal struct AccountKeysPage: View {
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.accountEncryption.pageIdentifier)
-        .task {
+        .task(id: model.generation) {
             await model.refresh()
         }
         .task {

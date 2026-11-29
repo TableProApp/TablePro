@@ -43,6 +43,8 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     var removeRowGate: AsyncGate?
     // What a key pass pulled, as another device's approval or removal.
     var onSyncKeys: (() -> Void)?
+    // Holds syncKeysNow until opened.
+    var syncKeysGate: AsyncGate?
 
     var calls: [Call] {
         locked { recorded }
@@ -191,6 +193,9 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
 
     func syncKeysNow() async throws {
         try record("syncKeysNow")
+        if let gate = locked({ syncKeysGate }) {
+            await gate.wait()
+        }
         locked { onSyncKeys }?()
     }
 

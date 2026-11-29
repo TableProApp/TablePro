@@ -86,7 +86,7 @@ public sealed partial class AccountKeysView : UserControl
     {
         if (ForgetIfSignInChanged())
         {
-            _ = ReloadAsync();
+            _ = RefreshAsync();
         }
     }
 

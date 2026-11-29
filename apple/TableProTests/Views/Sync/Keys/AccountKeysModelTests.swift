@@ -173,18 +173,39 @@ struct AccountKeysModelTests {
         #expect(fixture.flows.calls(named: "syncKeysNow").count == 2)
     }
 
-    @Test("Two opens at once run one pass")
+    @Test("A second open while the pass runs starts no other pass")
     func twoOpensRunOnePass() async {
         let fixture = AccountKeysFixture()
         fixture.flows.state = .unknown
+        let gate = AsyncGate()
+        fixture.flows.syncKeysGate = gate
         let model = fixture.model()
 
-        async let first: Void = model.refresh()
-        async let second: Void = model.refresh()
-        _ = await (first, second)
+        let first = Task { await model.refresh() }
+        await gate.arrived(1)
+        await model.refresh()
+        await gate.open()
+        await first.value
 
         #expect(fixture.flows.calls(named: "syncKeysNow").count == 1)
         #expect(model.keysPass == .done)
+    }
+
+    @Test("A sign-in change clears the pass's ending and moves the generation the page runs its pass on")
+    func accountChangeStartsOver() async throws {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        let model = fixture.model()
+        await model.refresh()
+        let before = model.generation
+
+        fixture.accountChanges.send()
+
+        try await waitUntil { model.generation == before + 1 }
+        #expect(model.keysPass == .notRun)
+        await model.refresh()
+        #expect(model.keysPass == .done)
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 2)
     }
 
     @Test("A plan with no keys offers no removal of its own")

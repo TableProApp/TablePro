@@ -73,8 +73,9 @@ internal final class AccountKeysModel: ObservableObject {
     private var changes: Set<AnyCancellable> = []
     private var reloading: Task<Void, Never>?
     private var reloadsAgain = false
-    // Bumped when the account signs in or out, so a read still out for the old one lands nowhere.
-    private var generation = 0
+    // Bumped when the account signs in or out, so a read still out for the old one lands nowhere, and the page runs
+    // its pass again for the new one.
+    @Published private(set) var generation = 0
 
     init(environment: AccountKeysEnvironment) {
         self.environment = environment
@@ -142,11 +143,15 @@ internal final class AccountKeysModel: ObservableObject {
             Self.logger.notice(
                 "The pass for the keys page did not run: \(LogRedaction.publicDescription(of: error), privacy: .public)"
             )
-            keysPass = started == generation ? .failed(AccountKeysText.message(for: error)) : .notRun
+            if started == generation {
+                keysPass = .failed(AccountKeysText.message(for: error))
+            }
             return
         }
         await reload()
-        keysPass = .done
+        if started == generation {
+            keysPass = .done
+        }
     }
 
     // While the page is on screen. Cancelled with the page's task.

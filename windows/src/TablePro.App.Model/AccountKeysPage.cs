@@ -102,14 +102,21 @@ public sealed class AccountKeysPage
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
-            Pass = generation == _generation ? new KeysPass.Failed(error) : KeysPass.NotRun.Instance;
-            Changed?.Invoke(this, EventArgs.Empty);
+            if (generation == _generation)
+            {
+                Pass = new KeysPass.Failed(error);
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+
             return;
         }
 
         await ReloadAsync().ConfigureAwait(true);
-        Pass = KeysPass.Done.Instance;
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (generation == _generation)
+        {
+            Pass = KeysPass.Done.Instance;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     // One read at a time; a change that lands during one reads again once it ends. A failed read keeps what was shown.
