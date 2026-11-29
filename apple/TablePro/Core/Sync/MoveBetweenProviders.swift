@@ -55,20 +55,20 @@ internal enum ICloudUnavailable: Equatable {
         self.init(code: info.code)
     }
 
-    var message: String {
+    var reason: String {
         switch self {
         case .leftOutByProfile:
-            String(localized: "Your organization does not allow iCloud on this Mac, so it cannot sync with iCloud one last time.")
+            String(localized: "Your organization does not allow iCloud on this Mac.")
         case .leftOutByLicense:
-            String(localized: "Your license does not include iCloud Sync on this Mac, so it cannot sync with iCloud one last time.")
+            String(localized: "Your license does not include iCloud Sync on this Mac.")
         case .noAccount:
-            String(localized: "This Mac is not signed in to iCloud, so it cannot sync with iCloud one last time.")
+            String(localized: "This Mac is not signed in to iCloud.")
         case .restricted:
-            String(localized: "iCloud is restricted on this Mac, so it cannot sync with iCloud one last time.")
+            String(localized: "iCloud is restricted on this Mac.")
         case .unreachable:
-            String(localized: "iCloud cannot be reached, so this Mac cannot sync with iCloud one last time.")
+            String(localized: "iCloud cannot be reached.")
         case .failed:
-            String(localized: "This Mac's last sync with iCloud did not finish.")
+            String(localized: "Syncing with iCloud did not finish.")
         }
     }
 }
@@ -267,7 +267,7 @@ internal final class ProviderMoves: ObservableObject {
         withoutICloud: Bool
     ) async throws -> OpenServiceMove {
         let from = current
-        leaveICloudServiceIfOff()
+        await leaveICloudService()
         let engine = try await host.engine(from)
         let keys = try await engine.keyState()
         try ensureCurrent(asked)
@@ -455,8 +455,13 @@ internal final class ProviderMoves: ObservableObject {
     // has not moved to waits for the person's confirmation, and a stored iCloud is the coordinator's.
     private func reconcile() {
         guard reconciling == nil, !isMoving, settings.value.provider == .off else { return }
-        if leaveICloudServiceIfOff() {
-            engineStatus = host.openedEngine(.off)?.status()
+        if host.openedEngine(.icloud) != nil {
+            reconciling = Task { [weak self] in
+                await self?.leaveICloudService()
+                guard let self else { return }
+                reconciling = nil
+                engineStatus = host.openedEngine(.off)?.status()
+            }
             return
         }
         guard let engine = host.openedEngine(.tableproSync), engine.status().provider == .tableproSync else { return }
@@ -479,12 +484,14 @@ internal final class ProviderMoves: ObservableObject {
     }
 
     // A service keeps the provider it was opened for, and the core moves from that one, so with Off stored one opened for
-    // iCloud goes and one opens Off in its place: a later move to TablePro Sync is the first upload (E2E F40).
-    @discardableResult
-    private func leaveICloudServiceIfOff() -> Bool {
-        guard settings.value.provider == .off, host.openedEngine(.icloud) != nil else { return false }
+    // iCloud goes and one opens Off in its place: a later move to TablePro Sync is the first upload (E2E F40). It goes
+    // once the coordinator's passes end: a pass that began before Off waits for iCloud's service, and would open
+    // another in its place.
+    private func leaveICloudService() async {
+        guard settings.value.provider == .off, host.openedEngine(.icloud) != nil else { return }
+        await host.passesFinished()
+        guard settings.value.provider == .off, host.openedEngine(.icloud) != nil else { return }
         host.closeEngine()
-        return true
     }
 
     // An Off that arrived during the operation is applied once it ends.
@@ -545,7 +552,7 @@ extension ProviderMoves {
             case .signInChanged:
                 return String(localized: "Your TablePro account changed, so nothing moved. Start again to see what this account gets.")
             case .lastICloudPassFailed(let unavailable):
-                return unavailable.message
+                return unavailable.reason
             case .engineUnavailable:
                 return message(forCode: "")
             }
@@ -558,7 +565,7 @@ extension ProviderMoves {
 
     nonisolated static func message(forCode code: String) -> String {
         if let unavailable = ICloudUnavailable(code: code) {
-            return unavailable.message
+            return unavailable.reason
         }
         switch code {
         case "sync.device_removed":

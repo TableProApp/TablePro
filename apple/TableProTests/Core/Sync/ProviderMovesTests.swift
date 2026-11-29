@@ -637,7 +637,7 @@ struct ProviderMovesTests {
 
         await fixture.moves.turnOff()
 
-        #expect(fixture.log.all == ["provider off", "closeEngine"])
+        #expect(fixture.log.all == ["provider off", "passesFinished", "closeEngine"])
         #expect(fixture.opened == nil)
     }
 
@@ -655,7 +655,7 @@ struct ProviderMovesTests {
         #expect(outcome == .moved)
         #expect(fixture.log.all == [
             "icloud keyState", "icloud chooseProvider tableproSync",
-            "provider off", "closeEngine",
+            "provider off", "passesFinished", "closeEngine",
             "off keyState", "off chooseProvider tableproSync", "provider tablepro-sync", "tablepro-sync syncNow"
         ])
     }
@@ -667,7 +667,8 @@ struct ProviderMovesTests {
         _ = try await fixture.moves.moveToService(confirmedUnder: nil)
 
         #expect(fixture.log.all == [
-            "closeEngine", "off keyState", "off chooseProvider tableproSync", "provider tablepro-sync", "tablepro-sync syncNow"
+            "passesFinished", "closeEngine", "off keyState", "off chooseProvider tableproSync", "provider tablepro-sync",
+            "tablepro-sync syncNow"
         ])
     }
 
@@ -851,11 +852,11 @@ struct ProviderMovesTests {
     func iCloudCodesNameTheReason(code: String) {
         let message = ProviderMoves.message(forCode: code)
 
-        #expect(message == ICloudUnavailable(code: code)?.message)
+        #expect(message == ICloudUnavailable(code: code)?.reason)
         #expect(message != ProviderMoves.message(forCode: ""))
         #expect(
             ProviderMoves.message(for: ProviderMoveError.lastICloudPassFailed(.leftOutByLicense))
-                == ICloudUnavailable.leftOutByLicense.message
+                == ICloudUnavailable.leftOutByLicense.reason
         )
     }
 
@@ -939,20 +940,29 @@ private final class Services {
     }
 }
 
+// The real coordinator, engine host and moves over coordinated engines. `opening` runs before each service opens.
 @MainActor
-struct ProviderMovesCoordinatorTests {
-    @Test("From a running iCloud the move runs on iCloud's service, and TablePro Sync's takes the first pass and no Off")
-    func moveFromICloudThroughTheCoordinator() async throws {
+private final class Coordinated {
+    let suite: EphemeralDefaults
+    let services: Services
+    let transport: CloudKitCoreTransport
+    let host: SyncEngineHost
+    let slice: SettingsSlice<SyncSettings>
+    let coordinator: SyncProviderCoordinator
+    let moves: ProviderMoves
+
+    init(provider: SyncProviderSetting, opening: @escaping @MainActor (SyncProviderTag) async -> Void = { _ in }) throws {
         let suite = try EphemeralDefaults("ProviderMovesCoordinatorTests")
         let services = Services()
         let transport = CloudKitCoreTransport(database: FakeCloudKitDatabase())
         let host = SyncEngineHost(transport: transport) { provider, listener in
+            await opening(provider)
             let engine = CoordinatedEngine(opened: provider, listener: listener)
             services.all.append(engine)
             return engine
         }
         var initial = SyncSettings.default
-        initial.provider = .iCloud
+        initial.provider = provider
         let slice = SettingsSlice(initial)
         let coordinator = SyncProviderCoordinator(
             host: host,
@@ -995,23 +1005,60 @@ struct ProviderMovesCoordinatorTests {
                     close: { transport.close() }
                 ),
                 policy: { ManagedPolicySnapshot() },
-                session: { nil }
+                session: { nil },
+                closeEngine: { host.close() }
             ),
             settings: slice
         )
-        coordinator.start()
-        await coordinator.passesFinished()
+        self.suite = suite
+        self.services = services
+        self.transport = transport
+        self.host = host
+        self.slice = slice
+        self.coordinator = coordinator
+        self.moves = moves
+    }
+}
 
-        #expect(try await moves.moveToService(confirmedUnder: nil) == .moved)
-        await coordinator.passesFinished()
+@MainActor
+struct ProviderMovesCoordinatorTests {
+    @Test("From a running iCloud the move runs on iCloud's service, and TablePro Sync's takes the first pass and no Off")
+    func moveFromICloudThroughTheCoordinator() async throws {
+        let setup = try Coordinated(provider: .iCloud)
+        setup.coordinator.start()
+        await setup.coordinator.passesFinished()
 
-        let iCloud = try #require(services.first(.icloud))
-        let service = try #require(services.first(.tableproSync))
+        #expect(try await setup.moves.moveToService(confirmedUnder: nil) == .moved)
+        await setup.coordinator.passesFinished()
+
+        let iCloud = try #require(setup.services.first(.icloud))
+        let service = try #require(setup.services.first(.tableproSync))
         #expect(iCloud.calls.contains("choose tableproSync"))
         // The coordinator's Off as iCloud stops goes to iCloud's service only, never to the one the move opened.
         #expect(service.calls == ["sync"])
         #expect(service.status().provider == .tableproSync)
-        #expect(transport.isClosed)
-        #expect(slice.value.provider == .tableproSync)
+        #expect(setup.transport.isClosed)
+        #expect(setup.slice.value.provider == .tableproSync)
+    }
+
+    // Codex review of E2E F40: closing iCloud's service under a pass that waits for it only opens another.
+    @Test("Off while a pass opens iCloud's service closes it once the pass ends, and opens no other")
+    func offWhileAPassOpensICloud() async throws {
+        let gate = AsyncGate()
+        let setup = try Coordinated(provider: .iCloud) { provider in
+            if provider == .icloud {
+                await gate.wait()
+            }
+        }
+        setup.moves.start()
+        setup.coordinator.start()
+        await gate.arrived(1)
+
+        setup.slice.update { $0.provider = .off }
+        await gate.open()
+        await setup.coordinator.passesFinished()
+
+        try await waitUntil { setup.host.openedEngine(for: .off) != nil && setup.host.openedEngine(for: .icloud) == nil }
+        #expect(setup.services.all.map { $0.opened } == [.icloud, .off])
     }
 }

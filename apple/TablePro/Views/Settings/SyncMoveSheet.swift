@@ -129,11 +129,11 @@ struct SyncMoveSheet: View {
 
     private func withoutICloudNotice(_ unavailable: ICloudUnavailable) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            NoticeLabel(unavailable.message)
+            NoticeLabel(unavailable.reason)
             Text(
                 """
-                Changes made on your other devices since this Mac last synced with iCloud stay in iCloud and don't come \
-                along. Everything on this Mac moves, and nothing here is lost.
+                This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices \
+                since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost.
                 """
             )
             .foregroundStyle(.secondary)
@@ -186,6 +186,11 @@ struct SyncMoveSheet: View {
         case .keys(let state):
             keysButton(SyncMoveKeysStep.step(for: state) ?? .checkAgain)
         case .withoutICloud(let unavailable):
+            Button(String(localized: "Try Again")) {
+                Task { await move() }
+            }
+            .accessibilityIdentifier("settings-sync-move-try-again")
+
             Button(String(localized: "Move Anyway")) {
                 skipsLastICloudPass = unavailable
                 Task { await move() }
