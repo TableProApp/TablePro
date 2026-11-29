@@ -36,6 +36,8 @@ public sealed partial class SyncApprovalsView : UserControl
         {
             _workbench.Approvals.Changed -= OnChanged;
             _workbench.Approvals.Changed += OnChanged;
+            // A read Refresh started may have ended before the page was in the tree to hear it.
+            OnChanged(this, EventArgs.Empty);
         };
         Unloaded += (_, _) => _workbench.Approvals.Changed -= OnChanged;
         Render();
