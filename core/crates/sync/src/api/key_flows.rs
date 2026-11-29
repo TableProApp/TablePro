@@ -386,9 +386,14 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.accept_restart")
     }
 
-    // "Credentials to rotate": the envelopes a removed party could read (0056, Old data).
-    async fn credentials_to_rotate(&self, scope: ScopeName) -> Result<Vec<EnvelopeId>, SyncError> {
-        let _ = scope;
+    // "Credentials to rotate": the envelopes a removed party could read (0056, Old data), each judged by the value
+    // `held` gives it too, so a value sealed again under a later version stays listed (0101).
+    async fn credentials_to_rotate(
+        &self,
+        scope: ScopeName,
+        held: Vec<HeldEnvelope>,
+    ) -> Result<Vec<EnvelopeId>, SyncError> {
+        let _ = (scope, held);
         unimplemented("keys.credentials_to_rotate")
     }
 
@@ -412,14 +417,17 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_writing_version")
     }
 
+    // `since` is the version a copy of the same value was first sealed under, when this seals that value again; a new
+    // value starts at the version written now (0101).
     async fn seal_team_envelope(
         &self,
         team: TeamId,
         envelope: EnvelopeId,
         secret: SecretString,
         dest: Value,
+        since: Option<Version>,
     ) -> Result<Value, SyncError> {
-        let _ = (team, envelope, secret, dest);
+        let _ = (team, envelope, secret, dest, since);
         unimplemented("keys.seal_team_envelope")
     }
 
@@ -686,6 +694,17 @@ pub struct OpenedEnvelope {
     // The destination it was sealed for, which the record's current fields must match at use.
     pub dest: Value,
     pub kv: Version,
+    // The version this value was first sealed under (0101): a team envelope's `since`, never above `kv`; `kv` for one
+    // that carries none, as every personal envelope.
+    pub since: Version,
+}
+
+// A sealed copy of a team envelope this device holds: the one the server last gave it, or the one its Team Library store
+// keeps, which differ while a write of it waits to go up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldEnvelope {
+    pub id: EnvelopeId,
+    pub fields: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

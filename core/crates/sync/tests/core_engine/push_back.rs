@@ -246,7 +246,7 @@ async fn a_member_not_yet_confirmed_keeps_the_team_s_envelopes_waiting_and_syncs
     let envelope = EnvelopeId::new(ParentKind::LibraryConnection, &parent, SecretKind::Password).unwrap();
     let sealed = owner
         .keys
-        .seal_team_envelope(team, envelope.clone(), SecretString::from("s3cret"), json!({}))
+        .seal_team_envelope(team, envelope.clone(), SecretString::from("s3cret"), json!({}), None)
         .await
         .unwrap();
     let pushed = server
@@ -288,7 +288,13 @@ pub(super) async fn push_envelope(owner: &Device, team: TeamId, secret: &str) ->
     let envelope = EnvelopeId::new(ParentKind::LibraryConnection, &parent, SecretKind::Password).unwrap();
     let sealed = owner
         .keys
-        .seal_team_envelope(team, envelope.clone(), SecretString::from(secret.to_owned()), json!({}))
+        .seal_team_envelope(
+            team,
+            envelope.clone(),
+            SecretString::from(secret.to_owned()),
+            json!({}),
+            None,
+        )
         .await
         .unwrap();
     let pushed = owner

@@ -216,6 +216,8 @@ pub struct EnvelopePlaintext {
     pub secret: SecretString,
     // The destination the secret was sealed for, compared at use with `check_destination`.
     pub dest: JsonValue,
+    // A team envelope's: the version this value was first sealed under, which a seal of the same value carries.
+    pub since: Option<Version>,
 }
 
 pub(crate) fn envelope_subkey(
@@ -244,33 +246,43 @@ pub fn envelope_aad(origin: &Origin, scope: Scope, id: &EnvelopeId, kv: Version)
     aad.finish()
 }
 
-pub fn envelope_plaintext(secret: &str, dest: &JsonValue) -> Result<Zeroizing<String>, KeysError> {
+pub fn envelope_plaintext(
+    secret: &str,
+    dest: &JsonValue,
+    since: Option<Version>,
+) -> Result<Zeroizing<String>, KeysError> {
     if !dest.is_object() {
         return Err(KeysError::encoding("`dest` is not an object"));
     }
     const HEAD: &str = "{\"v\":1,\"secret\":";
     const MIDDLE: &str = ",\"dest\":";
-    let len = HEAD.len() + json::string_len(secret) + MIDDLE.len() + dest.encoded_len() + 1;
+    const SINCE: &str = ",\"since\":";
+    let since = since.map(|since| since.get().to_string());
+    let tail = since.as_ref().map_or(0, |since| SINCE.len() + since.len());
+    let len = HEAD.len() + json::string_len(secret) + MIDDLE.len() + dest.encoded_len() + tail + 1;
     let mut out = Zeroizing::new(String::with_capacity(len));
     out.push_str(HEAD);
     push_string(&mut *out, secret);
     out.push_str(MIDDLE);
     dest.write(&mut *out);
+    if let Some(since) = since {
+        out.push_str(SINCE);
+        out.push_str(&since);
+    }
     out.push('}');
     Ok(out)
 }
 
-// `key` is the scope key at version `kv`: a PK version in the personal scope, a TK version in a team.
+// `key` is the scope key at version `kv`: a PK version in the personal scope, a TK version in a team. `plaintext` is
+// what `envelope_plaintext` wrote.
 pub fn seal_envelope(
     key: &ScopeKey,
     origin: &Origin,
     scope: Scope,
     id: &EnvelopeId,
     kv: Version,
-    secret: &str,
-    dest: &JsonValue,
+    plaintext: &str,
 ) -> Result<Sealed, KeysError> {
-    let plaintext = envelope_plaintext(secret, dest)?;
     seal_envelope_plaintext(
         key,
         origin,
@@ -315,14 +327,19 @@ pub fn open_envelope(
     parse_envelope_plaintext(padding::unpad(&padded)?)
 }
 
-// `{"v": 1, "secret": <string>, "dest": <object>}`, after the padding is removed.
+// `{"v": 1, "secret": <string>, "dest": <object>}`, and in a team envelope `"since": <version>`, after the padding is
+// removed.
 pub fn parse_envelope_plaintext(plaintext: &[u8]) -> Result<EnvelopePlaintext, KeysError> {
     let mut value = Zeroizing::new(json::parse(plaintext)?);
-    let dest = {
+    let (dest, since) = {
         let mut members = Members::of(&value)?;
         check_format(&mut members)?;
         members.string("secret")?;
-        members.object("dest")?.clone()
+        let since = members
+            .optional("since")
+            .map(|since| json::as_integer(since).and_then(Version::from_i64))
+            .transpose()?;
+        (members.object("dest")?.clone(), since)
     };
     // The secret's text moves into the SecretString, which wipes it, rather than being copied.
     // At its exact length, so SecretString's conversion to a boxed str moves nothing.
@@ -331,7 +348,7 @@ pub fn parse_envelope_plaintext(plaintext: &[u8]) -> Result<EnvelopePlaintext, K
     exact.push_str(&text);
     text.zeroize();
     let secret = SecretString::from(exact);
-    Ok(EnvelopePlaintext { secret, dest })
+    Ok(EnvelopePlaintext { secret, dest, since })
 }
 
 // At use: the sealed destination against the one built from the record's current fields.
@@ -478,8 +495,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        EnvelopeId, ParentKind, Platform, SecretKind, check_destination, open_envelope, open_history, seal_envelope,
-        seal_history,
+        EnvelopeId, ParentKind, Platform, SecretKind, check_destination, envelope_plaintext, open_envelope,
+        open_history, parse_envelope_plaintext, seal_envelope, seal_history,
     };
     use crate::KeysError;
     use crate::encoding::{AccountId, HistoryId, Origin, Scope, Version};
@@ -549,7 +566,8 @@ mod tests {
         let scope = Scope::Personal(AccountId(Uuid::from_u128(1)));
         let id = EnvelopeId::parse("connection/6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44/password").unwrap();
         let dest = parse(br#"{"engine":"postgres","host":"db.internal","port":5432}"#).unwrap();
-        let sealed = seal_envelope(&key, &origin(), scope, &id, Version::new(3).unwrap(), "hunter2", &dest).unwrap();
+        let plaintext = envelope_plaintext("hunter2", &dest, None).unwrap();
+        let sealed = seal_envelope(&key, &origin(), scope, &id, Version::new(3).unwrap(), &plaintext).unwrap();
         assert_eq!(sealed.ct.len(), 128 + 16);
         let opened = open_envelope(&key, &origin(), scope, &id, &sealed).unwrap();
         assert_eq!(opened.secret.expose_secret(), "hunter2");
@@ -573,6 +591,30 @@ mod tests {
             open_envelope(&key, &origin(), team, &id, &sealed).unwrap_err(),
             KeysError::Open
         );
+    }
+
+    #[test]
+    fn a_team_envelope_carries_the_version_its_value_was_first_sealed_under() {
+        let key = ScopeKey::generate().unwrap();
+        let team = Scope::Team(crate::encoding::TeamId(Uuid::from_u128(1)));
+        let id = EnvelopeId::parse("library_connection/6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44/password").unwrap();
+        let dest = parse(br#"{"host":"db.internal"}"#).unwrap();
+        let v = |n| Version::new(n).unwrap();
+
+        let plaintext = envelope_plaintext("hunter2", &dest, Some(v(1))).unwrap();
+        let sealed = seal_envelope(&key, &origin(), team, &id, v(3), &plaintext).unwrap();
+        let opened = open_envelope(&key, &origin(), team, &id, &sealed).unwrap();
+
+        assert_eq!(
+            &*plaintext,
+            r#"{"v":1,"secret":"hunter2","dest":{"host":"db.internal"},"since":1}"#
+        );
+        assert_eq!((opened.secret.expose_secret(), opened.since), ("hunter2", Some(v(1))));
+        let plain = |text: &str| parse_envelope_plaintext(text.as_bytes());
+        assert_eq!(plain(r#"{"v":1,"secret":"x","dest":{}}"#).unwrap().since, None);
+        assert!(plain(r#"{"v":1,"secret":"x","dest":{},"since":"1"}"#).is_err());
+        assert!(plain(r#"{"v":1,"secret":"x","dest":{},"since":0}"#).is_err());
+        assert!(plain(r#"{"v":1,"secret":"x","dest":{},"since":1,"since":1}"#).is_err());
     }
 
     #[test]

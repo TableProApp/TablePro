@@ -8,7 +8,9 @@ use tablepro_keys::KeysError;
 use tablepro_keys::body::{parse_sealed, sealed_json};
 use tablepro_keys::check::check_not_below;
 use tablepro_keys::encoding::{HistoryId, KeyPurpose, Scope, Version};
-use tablepro_keys::envelope::{EnvelopeId, Sealed, open_envelope, open_history, seal_envelope, seal_history};
+use tablepro_keys::envelope::{
+    EnvelopeId, Sealed, envelope_plaintext, open_envelope, open_history, seal_envelope, seal_history,
+};
 use tablepro_keys::json::{self, JsonValue};
 
 use super::KeyService;
@@ -95,14 +97,14 @@ impl KeyService {
         let kv = self.writing_version(txn.as_mut(), KeyPurpose::Personal).await?;
         let key = self.personal_key(txn.as_mut(), KeyPurpose::Personal, kv).await?;
         let dest = to_json_value(dest)?;
+        let plaintext = envelope_plaintext(secret.expose_secret(), &dest, None)?;
         let sealed = seal_envelope(
             &key,
             &self.origin,
             Scope::Personal(self.account),
             envelope,
             kv,
-            secret.expose_secret(),
-            &dest,
+            &plaintext,
         )?;
         let record_id = envelope.to_wire();
         let held = self.held_envelope(txn.as_mut(), &record_id).await?;
@@ -177,6 +179,7 @@ impl KeyService {
             secret: opened.secret,
             dest: from_json_value(&opened.dest)?,
             kv: sealed.kv,
+            since: sealed.kv,
         })
     }
 

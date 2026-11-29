@@ -139,6 +139,7 @@ fn record(name: &str) -> ConnectionRecord {
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 
