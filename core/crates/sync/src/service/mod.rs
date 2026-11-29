@@ -523,6 +523,10 @@ impl ServiceSync {
                 what: "personal data on TablePro Sync while the managed policy forbids it",
             });
         }
+        // A choice that ended the moves while this one read iCloud rested personal sync already, and an arrival that goes
+        // on from an open row meets no other check before the mode below turns it back on. The rest takes the session
+        // lock, so it lands before this check or stops the pass after it.
+        fence.check().await?;
         let from = arrival.from();
         let open = matches!(
             self.move_row().await?,

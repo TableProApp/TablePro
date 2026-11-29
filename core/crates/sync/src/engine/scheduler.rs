@@ -166,7 +166,8 @@ pub struct SchedulerHandle {
 }
 
 impl SchedulerHandle {
-    // Ends the scheduler, and with it the pass it runs, and returns once its task is gone with what it held.
+    // An abort alone leaves the task, the pass it runs and the state file that pass holds alive until the runtime next
+    // polls it; a close that returns before then would let the service opened next find the file busy.
     pub async fn end(mut self) {
         self.task.abort();
         drop((&mut self.task).await);

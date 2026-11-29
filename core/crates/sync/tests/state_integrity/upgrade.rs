@@ -386,13 +386,14 @@ async fn a_schema_2_file_opens_fresh_in_this_schema_with_its_rows() {
     assert_eq!(table(&state, Table::Bases).await.len(), 1);
 }
 
-// Its MAC still covers every row it wrote.
+// Its MAC still covers every row it wrote: the iCloud file's open move, changed to a done one this build reads, is
+// refused.
 #[tokio::test]
 async fn a_changed_schema_2_file_is_refused() {
     let disk = schema_2_disk("icloud", &icloud(), |rows| {
         let (_, _, columns) = rows.iter_mut().find(|(table, ..)| table == "moves").unwrap();
-        let last = columns.len() - 1;
-        columns[last] ^= 1;
+        let phase = columns.len() - b"open".len();
+        columns[phase..].copy_from_slice(b"done");
     })
     .await;
 

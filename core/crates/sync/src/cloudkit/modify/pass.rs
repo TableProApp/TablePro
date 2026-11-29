@@ -143,8 +143,9 @@ pub struct CloudKitSync {
 }
 
 // What a move meets the service with from the state file: the bases, the connections the file recorded kept off sync
-// and the deletions the zone sent. The account and the listing are the caller's.
-pub async fn copy_rows(state: &dyn StateStore) -> Result<IcloudCopy, SyncError> {
+// and the deletions the zone sent. The account and the listing are the caller's. `refill_begun`: the engine's pass
+// already started the refill a restored or replaced file owes, which the scope row then tracks.
+pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<IcloudCopy, SyncError> {
     let mut txn = state.begin().await?;
     let bases = txn
         .scan(&RowRange::Scope(Table::Bases, SCOPE))
@@ -169,7 +170,7 @@ pub async fn copy_rows(state: &dyn StateStore) -> Result<IcloudCopy, SyncError> 
         })
         .collect();
     // A restored or replaced file's rows may be older than a record saved again since, until a refill read the zone.
-    let refills = state.opened().sync_tables == SyncTrust::Refill
+    let refills = (state.opened().sync_tables == SyncTrust::Refill && !refill_begun)
         || matches!(txn.get(&RowKey::Scope(SCOPE)).await?, Some(Row::Scope(scope)) if scope.refill);
     let deleted = if refills {
         BTreeSet::new()
@@ -370,19 +371,23 @@ impl CloudKitSync {
 
     // The move to TablePro Sync this file holds ends without a move back, since the person chose another provider
     // (`Mover::end_moves`).
-    pub(crate) async fn end_move(&self, held: &std::collections::HashSet<RecordKey>) -> Result<(), SyncError> {
+    pub(crate) async fn end_move(
+        &self,
+        held: &std::collections::HashSet<RecordKey>,
+        ending: crate::moves::Ending,
+    ) -> Result<(), SyncError> {
         let session = self.session.lock().await;
         let Some(state) = self.move_file(&session).await? else {
             return Ok(());
         };
         let mut txn = state.begin().await?;
-        if matches!(
-            txn.get(&RowKey::Move).await?,
-            Some(Row::Move(MoveRow {
-                target: Provider::Service,
-                ..
-            }))
-        ) {
+        if let Some(Row::Move(MoveRow {
+            target: Provider::Service,
+            phase,
+            ..
+        })) = txn.get(&RowKey::Move).await?
+            && ending.ends(phase)
+        {
             crate::moves::reopen_for_icloud(txn.as_mut(), held).await?;
             txn.commit().await?;
         }
@@ -437,9 +442,12 @@ impl CloudKitSync {
         Ok(())
     }
 
-    async fn rows_of(state: Option<Arc<dyn StateStore>>, account: Option<String>) -> Result<IcloudCopy, SyncError> {
+    async fn rows_of(state: Option<Arc<dyn StateStore>>, session: &Session) -> Result<IcloudCopy, SyncError> {
+        // While the session holds a file, `move_file` hands back that one, and `stale_handled` says a pass began the
+        // refill it owed.
+        let refill_begun = session.state.is_some() && session.stale_handled;
         let copy = match state {
-            Some(state) => copy_rows(state.as_ref()).await?,
+            Some(state) => copy_rows(state.as_ref(), refill_begun).await?,
             None => IcloudCopy {
                 account: None,
                 bases: Vec::new(),
@@ -448,7 +456,10 @@ impl CloudKitSync {
                 deleted: BTreeSet::new(),
             },
         };
-        Ok(IcloudCopy { account, ..copy })
+        Ok(IcloudCopy {
+            account: session.account.clone(),
+            ..copy
+        })
     }
 
     // What the move meets the service's copies with, once the engine stopped: this device's CloudKit bases, and every
@@ -457,7 +468,7 @@ impl CloudKitSync {
     // the deletions the zone sent this device's passes stand in for the listing.
     pub async fn copy_for_move(&self) -> Result<IcloudCopy, SyncError> {
         let session = self.session.lock().await;
-        let copy = Self::rows_of(self.move_file(&session).await?, session.account.clone()).await?;
+        let copy = Self::rows_of(self.move_file(&session).await?, &session).await?;
         let signed_in = self.transport.account_status().await?.user_record_name;
         let listed = match &session.account {
             Some(account) if *account == signed_in && !session.zone_removed => self.listing(account).await?,
@@ -487,7 +498,7 @@ impl CloudKitSync {
                 self.mark_move(state.as_ref(), MovePhase::Open, fence).await?;
             }
         }
-        Self::rows_of(state, session.account.clone()).await
+        Self::rows_of(state, &session).await
     }
 
     async fn listing(&self, account: &str) -> Result<Option<BTreeSet<RecordKey>>, SyncError> {

@@ -9,7 +9,11 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::KeyVersionState;
-use tablepro_sync::api::{DeviceRowId, ScopeName, StateFiles};
+use tablepro_sync::api::transport::RowKeyDevice;
+use tablepro_sync::api::{
+    DeviceRowId, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, ScopeName, ScopesAnswer,
+    ServiceTransport, StateFiles, Transport, TransportError,
+};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
@@ -1696,6 +1700,107 @@ async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
     assert_eq!(opened_with, None);
     assert!(mac.icloud_file_exists());
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
+// The server's client, whose next pull waits until the test lets it go, saying when it is reached.
+struct HeldPull {
+    client: tablepro_sync_testing::FakeClient,
+    held: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pulls: AtomicUsize,
+}
+
+impl HeldPull {
+    fn hold_next(&self) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+        let (reached, release) = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.held.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
+        (reached, release)
+    }
+}
+
+#[async_trait::async_trait]
+impl Transport for HeldPull {
+    async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
+        self.pulls.fetch_add(1, Ordering::SeqCst);
+        let held = self.held.lock().unwrap().take();
+        if let Some((reached, release)) = held {
+            reached.notify_one();
+            release.notified().await;
+        }
+        self.client.pull(request).await
+    }
+
+    async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+        self.client.push(batch).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ServiceTransport for HeldPull {
+    async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        self.client.scopes(if_none_match, proof).await
+    }
+
+    async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.revoke_key_device(proof).await
+    }
+
+    async fn report_stopped(&self, team: TeamId, version: Version, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.report_stopped(team, version, proof).await
+    }
+
+    async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.withdraw_stopped(team, proof).await
+    }
+
+    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
+        self.client.remove_device_row(device, proof).await
+    }
+
+    async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        self.client.rows_with_key_devices().await
+    }
+}
+
+// Close waits for TablePro Sync's pass in flight, and the service runs none after it while the app still holds it.
+#[tokio::test]
+async fn a_closed_service_ends_tablepro_sync_s_pass_in_flight_and_runs_none_after_it() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    server.add_team(TeamId(Uuid::new_v4()), &[(account, Role::Owner)]);
+    let base = link(&server, account);
+    let wire = Arc::new(HeldPull {
+        client: server.client(account, base.device_row.clone()),
+        held: Mutex::default(),
+        pulls: AtomicUsize::new(0),
+    });
+    let transport = Arc::clone(&wire) as Arc<dyn ServiceTransport>;
+    let opened = open(&tasks, |parts| OpenParts {
+        link: Ok(ServiceLink { transport, ..base }),
+        ..parts
+    })
+    .await;
+    opened.service.sync_now(PassReasonTag::Launch).await.unwrap();
+    let (reached, release) = wire.hold_next();
+    let service = Arc::clone(&opened.service);
+    let pass = tasks.spawn_task(async move { service.sync_now(PassReasonTag::Person).await });
+    let held = tokio::time::timeout(Duration::from_secs(30), reached.notified()).await;
+
+    let service = Arc::clone(&opened.service);
+    let closing = tasks.spawn_task(async move { service.close().await });
+    release.notify_one();
+    closing.await.unwrap().unwrap();
+    let pulls = wire.pulls.load(Ordering::SeqCst);
+    let passed = pass.await.unwrap().err().map(|error| code(&error).to_owned());
+    let after = opened.service.sync_now(PassReasonTag::Person).await.unwrap_err();
+
+    assert!(held.is_ok(), "no pass pulled");
+    assert!(matches!(passed.as_deref(), None | Some("cancelled")), "{passed:?}");
+    assert_eq!(code(&after), "cancelled");
+    assert_eq!(wire.pulls.load(Ordering::SeqCst), pulls, "a pass ran after the close");
 }
 
 // Once close returns no pass runs on the service, which still takes calls that are none, and as the app lets it go
