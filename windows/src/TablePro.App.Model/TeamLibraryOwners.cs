@@ -45,12 +45,12 @@ public sealed class TeamLibraryOwners(Func<TeamLibraryOwner, Task> deleteOthers)
         return null;
     }
 
-    // The library as read for owner, so a later account's sign-in names what it deletes.
-    public void Read(TeamLibraryOwner owner, IReadOnlyList<UnsentTeamEdit> unsent)
+    // The edits the library read for the sign-in in front, so a later account's sign-in names what it deletes. The
+    // library clears itself when the sign-in changes, so what it reads is always the adopted account's.
+    public void Read(IReadOnlyList<UnsentTeamEdit> unsent)
     {
-        ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(unsent);
-        if (owner == _owner)
+        if (_owner is not null)
         {
             _unsent = unsent;
         }

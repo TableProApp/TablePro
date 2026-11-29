@@ -51,9 +51,9 @@ internal sealed partial class Workbench
         var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession);
         library.Changed += (_, _) =>
         {
-            if (library.Owner is { } owner)
+            if (library.Owner is not null)
             {
-                TeamLibraryOwners.Read(owner, library.Unsent);
+                TeamLibraryOwners.Read(library.Unsent);
             }
 
             TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
@@ -146,7 +146,7 @@ internal sealed partial class Workbench
     // builds it from the account state; the core reads both forms of the id.
     private TeamLibraryOwner? TeamLibraryOwnerOf(AccountStatus status) =>
         status is { State: AccountState.SignedIn, AccountId: { } account } && _readAccount is { } read
-            ? new TeamLibraryOwner(read.Server.ApiOrigin.ToString(), account)
+            ? new TeamLibraryOwner(read.Server.ApiOrigin.GetLeftPart(UriPartial.Authority), account)
             : null;
 
     // A switch or the history's count changed: the open service takes the new values.

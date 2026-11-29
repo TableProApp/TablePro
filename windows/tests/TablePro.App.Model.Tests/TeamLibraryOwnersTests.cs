@@ -30,7 +30,7 @@ public sealed class TeamLibraryOwnersTests
     {
         var owners = Owners();
         await owners.FollowAsync(Ada);
-        owners.Read(Ada, [Pending("Top users")]);
+        owners.Read([Pending("Top users")]);
 
         await owners.FollowAsync(null);
         await owners.FollowAsync(Ada);
@@ -44,7 +44,7 @@ public sealed class TeamLibraryOwnersTests
     {
         var owners = Owners();
         await owners.FollowAsync(Ada);
-        owners.Read(Ada, [Pending("Top users")]);
+        owners.Read([Pending("Top users")]);
 
         await owners.FollowAsync(null);
         await owners.FollowAsync(Bea);
@@ -58,7 +58,7 @@ public sealed class TeamLibraryOwnersTests
     {
         var owners = Owners();
         await owners.FollowAsync(Ada);
-        owners.Read(Ada, [Pending("Top users")]);
+        owners.Read([Pending("Top users")]);
 
         owners.Deleted(Ada);
         await owners.FollowAsync(Bea);
@@ -72,7 +72,7 @@ public sealed class TeamLibraryOwnersTests
     {
         var owners = Owners();
         await owners.FollowAsync(Ada);
-        owners.Read(Ada, [Pending("Top users")]);
+        owners.Read([Pending("Top users")]);
         _deleteFails = SyncErrors.Of("sync.team_library.delete_failed");
 
         var failure = await owners.FollowAsync(Bea);
@@ -82,11 +82,11 @@ public sealed class TeamLibraryOwnersTests
     }
 
     [Fact]
-    public async Task EditsReadForAnotherOwnerAreNotTheOnesNamed()
+    public async Task EditsReadBeforeAnyAccountWasAdoptedAreNotNamed()
     {
         var owners = Owners();
+        owners.Read([Pending("Before any sign-in")]);
         await owners.FollowAsync(Ada);
-        owners.Read(Bea, [Pending("Not Ada's")]);
 
         await owners.FollowAsync(Bea);
 
