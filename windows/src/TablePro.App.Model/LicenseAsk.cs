@@ -3,7 +3,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// When the app may ask someone who has not paid to buy a license: the core's rules (core 0083), over the counts that
+// When the app may ask someone who has not paid to buy a license: the core's rules (core 0098), over the counts that
 // settings.json keeps under the names and shapes the previous release still reads.
 public static class LicenseAsk
 {

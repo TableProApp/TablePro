@@ -1,6 +1,6 @@
 namespace TablePro.Interop.Tests;
 
-// The core writes every purchase and support link, so the site counts each app's orders alike (core 0083).
+// The core writes every purchase and support link, so the site counts each app's orders alike (core 0098).
 public sealed class SupportTests
 {
     [Fact]

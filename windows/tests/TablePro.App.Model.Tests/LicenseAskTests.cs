@@ -2,7 +2,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model.Tests;
 
-// The rules are the core's (core 0083); these pin that the app reads and writes its settings through them.
+// The rules are the core's (core 0098); these pin that the app reads and writes its settings through them.
 public sealed class LicenseAskTests
 {
     private static readonly DateOnly Today = new(2026, 11, 20);

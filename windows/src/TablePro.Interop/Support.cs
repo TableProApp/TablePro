@@ -35,7 +35,7 @@ public sealed class SupportReferrer
 // The distinct local days the app was in use and the last of them; the count never leaves the computer.
 public sealed record UsageDays(int Count, DateOnly? LastDay);
 
-// Who the support ask goes to, when, and where its links lead: the core's rules, the same in every app (core 0083).
+// Who the support ask goes to, when, and where its links lead: the core's rules, the same in every app (core 0098).
 public static class Support
 {
     // Someone who just launched the app came to do something; the ask waits this long.
