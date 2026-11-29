@@ -436,19 +436,14 @@ impl SyncService {
 
 // The service before this one still holds the state files the move rows are in: they are read once it lets go and
 // this one starts.
-fn settle_when_free(
-    service: std::sync::Weak<SyncService>,
-    settle_done: tokio::sync::watch::Sender<bool>,
-) -> impl std::future::Future<Output = ()> + Send + 'static {
-    async move {
-        let Some(slot) = service.upgrade().map(|held| Arc::downgrade(&held.service)) else {
-            return;
-        };
-        ServiceSlot::start_when_free(slot).await;
-        if let Some(held) = service.upgrade() {
-            held.acknowledge_moves().await;
-            settle_open_move(&held).await;
-        }
-        settle_done.send_replace(true);
+async fn settle_when_free(service: std::sync::Weak<SyncService>, settle_done: tokio::sync::watch::Sender<bool>) {
+    let Some(slot) = service.upgrade().map(|held| Arc::downgrade(&held.service)) else {
+        return;
+    };
+    ServiceSlot::start_when_free(slot).await;
+    if let Some(held) = service.upgrade() {
+        held.acknowledge_moves().await;
+        settle_open_move(&held).await;
     }
+    settle_done.send_replace(true);
 }

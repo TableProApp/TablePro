@@ -1762,6 +1762,7 @@ async fn a_first_upload_asked_for_before_sync_settled_waits_for_the_old_move_to_
 
     drop(first);
     let uploaded = tokio::time::timeout(Duration::from_secs(30), upload).await;
+    let icloud_file_kept = mac.icloud_file_exists();
     let open_after = off.service.open_move().await.unwrap();
 
     assert!(waited, "the service before let go of the files before Off opened");
@@ -1777,7 +1778,7 @@ async fn a_first_upload_asked_for_before_sync_settled_waits_for_the_old_move_to_
             done: true,
         })
     );
-    assert!(!mac.icloud_file_exists());
+    assert!(!icloud_file_kept, "the old move ended after the upload began");
 }
 
 // A pull that never answers, the pass in flight a close has to end. `let_go` says its future went unanswered.
