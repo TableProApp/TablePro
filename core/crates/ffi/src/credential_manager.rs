@@ -16,8 +16,12 @@ use windows_sys::Win32::Security::Credentials::{
 };
 
 use crate::credential_parts::{self, Layout, PartStore, Stored};
-use crate::host::{ProfileKindTag, SecretDeleter, SecretDeletionTag};
-use crate::sync::{DeviceItemClassTag, DeviceItemTag, device_item_target, device_store_error};
+use crate::host::{HostSecretError, ProfileKindTag, SecretDeleter, SecretDeletionTag};
+use crate::profile_secrets;
+use crate::sync::{
+    DeviceItemClassTag, DeviceItemTag, HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, device_item_target,
+    device_store_error,
+};
 
 static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -57,12 +61,12 @@ impl CredentialManager {
     }
 
     // Named like a connection's, under the profile's kind, so no profile id can reach a connection's secrets.
-    fn profile_target(&self, id: Uuid, profile: ProfileKindTag, kind: SecretKind) -> String {
+    fn profile_target(&self, id: Uuid, profile: ProfileKindTag, item: &str) -> String {
         let parent = match profile {
             ProfileKindTag::Ssh => "ssh-profile",
             ProfileKindTag::Credential => "credential-profile",
         };
-        format!("{}/{parent}/{id}/{}", self.prefix, kind_name(kind))
+        format!("{}/{parent}/{id}/{item}", self.prefix)
     }
 
     fn item_target(&self, item: SecretItem) -> String {
@@ -380,12 +384,19 @@ impl SecretVault for CredentialManager {
 
 impl SecretDeleter for CredentialManager {
     fn delete_secrets(&self, owner: SecretOwner) -> Result<SecretDeletionTag, SecretError> {
-        let target = |secret: &SecretKind| match owner.kind {
-            SecretOwnerKind::Connection => self.connection_target(owner.id, *secret),
-            SecretOwnerKind::SshProfile => self.profile_target(owner.id, ProfileKindTag::Ssh, *secret),
-            SecretOwnerKind::CredentialProfile => self.profile_target(owner.id, ProfileKindTag::Credential, *secret),
+        let profile = |kind: ProfileKindTag| -> Vec<String> {
+            profile_secrets::items(kind)
+                .map(|item| self.profile_target(owner.id, kind, item))
+                .collect()
         };
-        let targets: Vec<String> = SecretKind::ALL.iter().map(target).collect();
+        let targets: Vec<String> = match owner.kind {
+            SecretOwnerKind::Connection => SecretKind::ALL
+                .iter()
+                .map(|secret| self.connection_target(owner.id, *secret))
+                .collect(),
+            SecretOwnerKind::SshProfile => profile(ProfileKindTag::Ssh),
+            SecretOwnerKind::CredentialProfile => profile(ProfileKindTag::Credential),
+        };
         let _held = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         targets.iter().try_for_each(|target| delete(target))?;
         Ok(SecretDeletionTag::Deleted)
@@ -410,6 +421,46 @@ impl SecretItems for CredentialManager {
     async fn delete_item(&self, item: SecretItem) -> Result<(), SecretError> {
         let target = self.item_target(item);
         self.blocking(move || delete(&target)).await
+    }
+}
+
+// TablePro Sync's SSH and credential profile secrets on Windows, where the app passes none (core ADR 0088), as this
+// device's own credentials. The engine already calls it on a blocking thread, and each call takes the lock every other
+// credential write holds.
+pub(crate) struct ProfileSecrets(pub(crate) Arc<CredentialManager>);
+
+impl ProfileSecrets {
+    fn target(&self, secret: &SyncedSecretRef) -> Result<(String, &'static str), HostSecretError> {
+        let named = profile_secrets::profile_secret(secret)?;
+        Ok((self.0.profile_target(named.id, named.profile, named.item), named.label))
+    }
+}
+
+fn locked<T>(work: impl FnOnce() -> Result<T, SecretError>) -> Result<T, HostSecretError> {
+    let _held = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    work().map_err(|error| HostSecretError::Failed {
+        detail: error.to_string(),
+    })
+}
+
+impl HostSyncedSecrets for ProfileSecrets {
+    fn kinds(&self, parent: SyncedSecretParentTag) -> Vec<String> {
+        profile_secrets::kinds(parent)
+    }
+
+    fn load(&self, secret: SyncedSecretRef) -> Result<Option<SecretString>, HostSecretError> {
+        let (target, _) = self.target(&secret)?;
+        locked(|| read(&target))
+    }
+
+    fn store(&self, secret: SyncedSecretRef, value: SecretString) -> Result<(), HostSecretError> {
+        let (target, label) = self.target(&secret)?;
+        locked(|| write(&target, value.expose_secret(), label))
+    }
+
+    fn delete(&self, secret: SyncedSecretRef) -> Result<(), HostSecretError> {
+        let (target, _) = self.target(&secret)?;
+        locked(|| delete(&target))
     }
 }
 
@@ -562,7 +613,7 @@ mod tests {
     async fn a_profile_delete_takes_its_own_credentials_and_never_a_connection_s() {
         let manager = manager();
         let id = Uuid::new_v4();
-        let target = manager.profile_target(id, ProfileKindTag::Ssh, SecretKind::SshPassword);
+        let target = manager.profile_target(id, ProfileKindTag::Ssh, "ssh-password");
         manager
             .store(id, SecretKind::SshPassword, &SecretString::from("connection"), "label")
             .await
@@ -581,6 +632,65 @@ mod tests {
         let connection = manager.load(id, SecretKind::SshPassword).await.unwrap();
         manager.delete_connection(id).await.unwrap();
         assert!(profile.is_none());
+        assert!(connection.is_stored());
+    }
+
+    fn synced(parent: SyncedSecretParentTag, id: Uuid, kind: &str) -> SyncedSecretRef {
+        SyncedSecretRef {
+            parent,
+            parent_id: id.to_string().to_uppercase(),
+            kind: kind.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_profile_secret_sync_lands_is_kept_read_back_and_deleted() {
+        let secrets = ProfileSecrets(Arc::new(manager()));
+        let id = Uuid::new_v4();
+        for (parent, kind) in [
+            (SyncedSecretParentTag::SshProfile, "ssh_password"),
+            (SyncedSecretParentTag::SshProfile, "ssh_key_passphrase"),
+            (SyncedSecretParentTag::SshProfile, "ssh_totp_secret"),
+            (SyncedSecretParentTag::CredentialProfile, "password"),
+        ] {
+            let secret = synced(parent, id, kind);
+            secrets.store(secret.clone(), SecretString::from(kind)).unwrap();
+            let found = secrets.load(secret.clone()).unwrap();
+            secrets.delete(secret.clone()).unwrap();
+            let gone = secrets.load(secret.clone()).unwrap();
+
+            assert_eq!(
+                found.map(|value| value.expose_secret().to_owned()).as_deref(),
+                Some(kind)
+            );
+            assert!(gone.is_none(), "{kind} stayed after its delete");
+            secrets.delete(secret).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_profile_s_delete_takes_every_secret_sync_landed_for_it() {
+        let manager = Arc::new(manager());
+        let secrets = ProfileSecrets(manager.clone());
+        let id = Uuid::new_v4();
+        let totp = synced(SyncedSecretParentTag::SshProfile, id, "ssh_totp_secret");
+        let password = synced(SyncedSecretParentTag::SshProfile, id, "ssh_password");
+        for secret in [&totp, &password] {
+            secrets.store(secret.clone(), SecretString::from("profile")).unwrap();
+        }
+        manager
+            .store(id, SecretKind::SshPassword, &SecretString::from("connection"), "label")
+            .await
+            .unwrap();
+
+        manager
+            .delete_secrets(SecretOwner::new(SecretOwnerKind::SshProfile, id))
+            .unwrap();
+
+        let connection = manager.load(id, SecretKind::SshPassword).await.unwrap();
+        manager.delete_connection(id).await.unwrap();
+        assert!(secrets.load(totp).unwrap().is_none());
+        assert!(secrets.load(password).unwrap().is_none());
         assert!(connection.is_stored());
     }
 
