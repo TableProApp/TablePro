@@ -6,7 +6,7 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // The server the account signs in to, the choice of another while signed out, and a company server's license
-// (docs/decisions/0033-signing-in-to-a-company-server.md).
+// (docs/decisions/0036-signing-in-to-a-company-server.md).
 public sealed partial class SettingsView
 {
     private void ShowAccountServer(AccountServerPanel server)

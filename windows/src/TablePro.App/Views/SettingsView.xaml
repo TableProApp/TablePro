@@ -27,7 +27,7 @@
                     <Button x:Name="AccountButton" AutomationProperties.AutomationId="AccountButton" Click="OnAccountButton" />
                 </StackPanel>
             </toolkit:SettingsCard>
-            <!-- The server the account signs in to and the choice of another (docs/decisions/0033-signing-in-to-a-company-server.md). -->
+            <!-- The server the account signs in to and the choice of another (docs/decisions/0036-signing-in-to-a-company-server.md). -->
             <toolkit:SettingsCard x:Uid="CompanyServerCard" x:Name="CompanyServerCard" AutomationProperties.AutomationId="CompanyServerCard" Visibility="Collapsed">
                 <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
                 <Button x:Uid="UseCompanyServerButton" x:Name="UseCompanyServerButton" AutomationProperties.AutomationId="UseCompanyServerButton" Click="OnUseCompanyServer" />
