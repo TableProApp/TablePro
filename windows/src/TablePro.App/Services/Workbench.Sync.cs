@@ -28,7 +28,8 @@ internal sealed partial class Workbench
     public TeamLibraryModel TeamLibrary => _teamLibrary ??= OpenTeamLibrary();
 
     // The one account whose Team Library data this computer keeps; a sign-in by another deletes the rest.
-    public TeamLibraryOwners TeamLibraryOwners => _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
+    public TeamLibraryOwners TeamLibraryOwners =>
+        _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
 
     // The plan's team_library and a sign-in, which every team view asks first.
     public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;

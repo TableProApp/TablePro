@@ -1775,7 +1775,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
 
         TeamDiscardedBar.Title = Strings.Get("TeamDiscardedTitle");
-        TeamDiscardedBar.Message = Strings.Format("TeamDiscardedMessage", Strings.ListAnd([.. edits.Select(TeamText.Unsent)]));
+        TeamDiscardedBar.Message = Strings.Format(
+            "TeamDiscardedMessage",
+            Strings.ListAnd([.. edits.Select(TeamText.Unsent)]));
         // Narrator reads an InfoBar when it opens, not when its text changes.
         TeamDiscardedBar.IsOpen = false;
         TeamDiscardedBar.IsOpen = true;
