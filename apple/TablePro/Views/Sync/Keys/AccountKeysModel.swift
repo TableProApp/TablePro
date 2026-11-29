@@ -39,6 +39,15 @@ internal final class AccountKeysModel: ObservableObject {
         }
     }
 
+    // The page's own pass, which an `unknown` key state waits for. It always ends, so the page never waits on it for
+    // good.
+    enum KeysPass: Equatable {
+        case notRun
+        case running
+        case failed(String)
+        case done
+    }
+
     // How often an approved Mac reads the requests waiting for it while the page is on screen.
     static let requestsInterval: Duration = .seconds(5)
 
@@ -47,6 +56,7 @@ internal final class AccountKeysModel: ObservableObject {
     @Published private(set) var state = AccountRemote<KeyStateInfo>()
     @Published private(set) var devices = AccountRemote<[AccountDeviceInfo]>()
     @Published private(set) var requests: [ApprovalRequestInfo] = []
+    @Published private(set) var keysPass = KeysPass.notRun
     // The key device whose row is being removed.
     @Published private(set) var removing: String?
     // The device row a removal is choosing its way for or removing, for the pages that list rows.
@@ -119,9 +129,12 @@ internal final class AccountKeysModel: ObservableObject {
         await task.value
     }
 
-    // As the page opens: what this Mac holds, then once a pass has run, what other devices changed since (E2E F21). A
-    // pass that fails, as offline, keeps the first read.
+    // As the page opens, and its Try Again: what this Mac holds, then once a pass has run, what other devices changed
+    // since (E2E F21). A pass that fails, as offline, keeps the first read. One at a time.
     func refresh() async {
+        guard keysPass != .running else { return }
+        keysPass = .running
+        let started = generation
         await reload()
         do {
             try await environment.flows().syncKeysNow()
@@ -129,9 +142,11 @@ internal final class AccountKeysModel: ObservableObject {
             Self.logger.notice(
                 "The pass for the keys page did not run: \(LogRedaction.publicDescription(of: error), privacy: .public)"
             )
+            keysPass = started == generation ? .failed(AccountKeysText.message(for: error)) : .notRun
             return
         }
         await reload()
+        keysPass = .done
     }
 
     // While the page is on screen. Cancelled with the page's task.
@@ -186,7 +201,7 @@ internal final class AccountKeysModel: ObservableObject {
         guard let flows = await removalFlows() else { return false }
         guard started == generation else { return true }
         switch flows.state {
-        case .noKeys, .noDeviceStore, .unknown:
+        case .noKeys, .noDeviceStore, .unknown, .notIncluded:
             return false
         case .needsApproval, .locked:
             actionFailure = AccountActionFailure(
@@ -347,6 +362,7 @@ internal final class AccountKeysModel: ObservableObject {
         state = AccountRemote()
         devices = AccountRemote()
         requests = []
+        keysPass = .notRun
     }
 
     private func read() async {

@@ -158,6 +158,8 @@ pub(crate) struct State {
     pub(crate) stopped: BTreeMap<(TeamId, DeviceRowId), StopReport>,
     pub(crate) policies: Policies,
     pub(crate) lapsed: bool,
+    // Accounts whose plan gives neither service_sync nor a team_library seat.
+    pub(crate) keyless_plans: HashSet<AccountId>,
     // Each device row's sign-in with a fresh step-up, and the account each row belongs to.
     pub(crate) stepped_up: HashSet<DeviceRowId>,
     pub(crate) rows: HashMap<DeviceRowId, AccountId>,
@@ -221,6 +223,7 @@ impl FakeServer {
             stopped: BTreeMap::new(),
             policies: Policies::default(),
             lapsed: false,
+            keyless_plans: HashSet::new(),
             stepped_up: HashSet::new(),
             rows: HashMap::new(),
             fail_next: Vec::new(),
@@ -355,6 +358,17 @@ impl FakeServer {
 
     pub fn set_lapsed(&self, lapsed: bool) {
         self.lock().lapsed = lapsed;
+    }
+
+    // Without either, the scopes body lists the account's personal and history scopes only once they hold a record
+    // (0051, Gates).
+    pub fn set_plan_gives_keys(&self, account: AccountId, gives: bool) {
+        let mut state = self.lock();
+        if gives {
+            state.keyless_plans.remove(&account);
+        } else {
+            state.keyless_plans.insert(account);
+        }
     }
 
     // The next calls fail as given, in order, before anything else is checked.

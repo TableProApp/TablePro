@@ -37,6 +37,9 @@ public interface IKeyFlows
 
     Task CancelApprovalSessionAsync(string request);
 
+    // A pass of the engine holding the keys, so the page shows what another device changed since the last one.
+    Task SyncKeysNowAsync();
+
     Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync();
 
     // The key device the server says a row holds, null when it holds none; a list that did not load throws.

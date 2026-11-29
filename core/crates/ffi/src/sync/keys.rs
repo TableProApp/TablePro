@@ -62,6 +62,8 @@ pub enum KeyStateInfo {
     NeedsApproval { request: Option<String> },
     Approved { av: u32, key_device: String },
     Locked { cause: LockCauseTag },
+    // The plan gives this account no keys: neither TablePro Sync nor a Team Library seat.
+    NotIncluded,
 }
 
 // R, shown once, and the two of its 14 groups the person types back.

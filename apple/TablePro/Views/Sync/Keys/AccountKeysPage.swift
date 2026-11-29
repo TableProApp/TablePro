@@ -29,7 +29,7 @@ internal struct AccountKeysPage: View {
     private static func showsResets(_ state: KeyStateInfo?) -> Bool {
         switch state {
         case .approved?, .needsApproval?, .locked?: true
-        case .noKeys?, .noDeviceStore?, .unknown?, nil: false
+        case .noKeys?, .noDeviceStore?, .unknown?, .notIncluded?, nil: false
         }
     }
 
@@ -48,7 +48,17 @@ internal struct AccountKeysPage: View {
             }
         case .unknown?:
             Section {
-                AccountKeysLoadingRow(label: String(localized: "Checking your keys"))
+                AccountKeysUnreadRow(model: model)
+            }
+        case .notIncluded?:
+            Section {
+                AccountKeysStatusRow(
+                    symbol: "lock",
+                    title: String(localized: "Not included in your plan"),
+                    message: String(
+                        localized: "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys."
+                    )
+                )
             }
         case .noDeviceStore?:
             Section {
@@ -70,6 +80,29 @@ internal struct AccountKeysPage: View {
                 AccountKeysRequestsSection(model: model)
             }
             AccountKeysDevicesSection(model: model)
+        }
+    }
+}
+
+// Until a pass reads the key records: the page's pass ends in a state, or here in why it could not tell.
+private struct AccountKeysUnreadRow: View {
+    @ObservedObject var model: AccountKeysModel
+
+    var body: some View {
+        switch model.keysPass {
+        case .notRun, .running:
+            AccountKeysLoadingRow(label: String(localized: "Checking your keys"))
+        case .failed(let message):
+            AccountKeysFailureRow(message: message, isRetrying: false) {
+                Task { await model.refresh() }
+            }
+        case .done:
+            AccountKeysFailureRow(
+                message: String(localized: "TablePro couldn't check your keys. Try again in a moment."),
+                isRetrying: false
+            ) {
+                Task { await model.refresh() }
+            }
         }
     }
 }

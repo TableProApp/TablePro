@@ -114,6 +114,91 @@ struct AccountKeysModelTests {
         #expect(fixture.flows.calls(named: "accountDevices").count == 1)
     }
 
+    // F39: a Mac on iCloud whose account's key records no pass had read showed "Checking your keys" for good.
+    @Test("A key state the page's pass reads ends the wait")
+    func unknownResolvedByThePass() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        fixture.flows.onSyncKeys = { [flows = fixture.flows] in flows.state = .notIncluded }
+        let model = fixture.model()
+
+        await model.refresh()
+
+        #expect(model.state.value == .notIncluded)
+        #expect(model.keysPass == .done)
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 1)
+    }
+
+    @Test("A key state still unknown after the pass ends in Try Again, with no other pass or read")
+    func unknownAfterThePassStops() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        let model = fixture.model()
+
+        await model.refresh()
+
+        #expect(model.state.value == .unknown)
+        #expect(model.keysPass == .done)
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 1)
+        #expect(fixture.flows.calls(named: "keyState").count == 2)
+    }
+
+    @Test("A pass that fails on an unknown key state ends in its failure")
+    func unknownWithAFailedPass() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        fixture.flows.fail("syncKeysNow", with: FakeAccountKeyFlows.failure("sync.network"))
+        let model = fixture.model()
+
+        await model.refresh()
+
+        #expect(model.state.value == .unknown)
+        #expect(model.keysPass == .failed(AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.network"))))
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 1)
+    }
+
+    @Test("Try Again after a failed pass runs one more pass and reads the state it brings")
+    func tryAgainAfterAFailedPass() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        fixture.flows.fail("syncKeysNow", with: FakeAccountKeyFlows.failure("sync.network"))
+        let model = fixture.model()
+        await model.refresh()
+        fixture.flows.onSyncKeys = { [flows = fixture.flows] in flows.state = .noKeys }
+
+        await model.refresh()
+
+        #expect(model.state.value == .noKeys)
+        #expect(model.keysPass == .done)
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 2)
+    }
+
+    @Test("Two opens at once run one pass")
+    func twoOpensRunOnePass() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        let model = fixture.model()
+
+        async let first: Void = model.refresh()
+        async let second: Void = model.refresh()
+        _ = await (first, second)
+
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 1)
+        #expect(model.keysPass == .done)
+    }
+
+    @Test("A plan with no keys offers no removal of its own")
+    func notIncludedLeavesRemovalToTheAccount() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .notIncluded
+        let model = fixture.model()
+
+        let offered = await model.offerRemoval(row: "row-mini", name: "Mac mini")
+
+        #expect(offered == false)
+        #expect(fixture.flows.calls(named: "syncKeysNow").isEmpty)
+    }
+
     @Test("A device another Mac approves while the page is open joins the list when the core says the keys changed")
     func rosterChangeWhileOpen() async throws {
         let fixture = AccountKeysFixture()

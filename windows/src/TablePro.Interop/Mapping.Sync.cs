@@ -67,6 +67,7 @@ internal static partial class Mapping
     {
         Native.KeyStateInfo.NoDeviceStore => KeyState.NoDeviceStore.Instance,
         Native.KeyStateInfo.NoKeys => KeyState.NoKeys.Instance,
+        Native.KeyStateInfo.NotIncluded => KeyState.NotIncluded.Instance,
         Native.KeyStateInfo.NeedsApproval approval => new KeyState.NeedsApproval(approval.Request),
         Native.KeyStateInfo.Approved approved => new KeyState.Approved(approved.Av, approved.KeyDevice),
         Native.KeyStateInfo.Locked locked => new KeyState.Locked(Lock(locked.Cause)),

@@ -147,7 +147,7 @@ internal final class ResetKeysModel: ObservableObject {
         switch keyState {
         case .approved: .keepScopeKeys
         case .needsApproval, .locked: .startEmpty
-        case .noDeviceStore, .unknown, .noKeys, nil: nil
+        case .noDeviceStore, .unknown, .notIncluded, .noKeys, nil: nil
         }
     }
 

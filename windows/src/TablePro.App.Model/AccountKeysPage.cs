@@ -29,6 +29,9 @@ public sealed class AccountKeysPage
 
     public bool IsLoading { get; private set; }
 
+    // The page's own pass, which an Unknown key state waits for. It always ends, so the page never waits on it for good.
+    public KeysPass Pass { get; private set; } = KeysPass.NotRun.Instance;
+
     public IReadOnlyList<KeyDevice> Devices { get; private set; } = [];
 
     public CoreError? DevicesFailure { get; private set; }
@@ -76,6 +79,36 @@ public sealed class AccountKeysPage
         Requests = [];
         Removing = null;
         RemovingRow = null;
+        Pass = KeysPass.NotRun.Instance;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // As the page opens, and its Try again: what this PC holds, then once a pass has run, what other devices changed
+    // since. A pass that fails, as offline, keeps the first read. One at a time.
+    public async Task RefreshAsync()
+    {
+        if (Pass is KeysPass.Running)
+        {
+            return;
+        }
+
+        var generation = _generation;
+        Pass = KeysPass.Running.Instance;
+        Changed?.Invoke(this, EventArgs.Empty);
+        await ReloadAsync().ConfigureAwait(true);
+        try
+        {
+            await (await _flows().ConfigureAwait(true)).SyncKeysNowAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            Pass = generation == _generation ? new KeysPass.Failed(error) : KeysPass.NotRun.Instance;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        await ReloadAsync().ConfigureAwait(true);
+        Pass = KeysPass.Done.Instance;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -311,6 +344,31 @@ public sealed class AccountKeysPage
                 DevicesFailure = error;
             }
         }
+    }
+}
+
+// Where the page's own pass stands.
+public abstract record KeysPass
+{
+    private KeysPass()
+    {
+    }
+
+    public sealed record NotRun : KeysPass
+    {
+        public static NotRun Instance { get; } = new();
+    }
+
+    public sealed record Running : KeysPass
+    {
+        public static Running Instance { get; } = new();
+    }
+
+    public sealed record Failed(CoreError Error) : KeysPass;
+
+    public sealed record Done : KeysPass
+    {
+        public static Done Instance { get; } = new();
     }
 }
 

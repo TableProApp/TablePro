@@ -247,6 +247,49 @@ public sealed class KeyFlowTests
         Assert.Equal(["remove row row-laptop", "remove row row-laptop"], _keys.Calls);
     }
 
+    // F39: a computer whose account's key records no pass had read showed "Checking your keys" for good.
+    [Fact]
+    public async Task OpeningThePageRunsAPassThatEndsTheUnknownState()
+    {
+        _keys.State = KeyState.Unknown.Instance;
+        _keys.OnSyncKeys = () => _keys.State = KeyState.NotIncluded.Instance;
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.RefreshAsync();
+
+        Assert.Same(KeyState.NotIncluded.Instance, page.State);
+        Assert.Same(KeysPass.Done.Instance, page.Pass);
+        Assert.Equal(["key state", "sync keys", "key state"], _keys.Calls);
+    }
+
+    [Fact]
+    public async Task AnUnknownStateAfterAFailedPassEndsInItsFailureWithNoOtherCall()
+    {
+        _keys.State = KeyState.Unknown.Instance;
+        _keys.Fails["sync keys"] = SyncErrors.Of("sync.network");
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.RefreshAsync();
+
+        Assert.Same(KeyState.Unknown.Instance, page.State);
+        Assert.Equal("sync.network", Assert.IsType<KeysPass.Failed>(page.Pass).Error.Code);
+        Assert.Equal(["key state", "sync keys"], _keys.Calls);
+    }
+
+    [Fact]
+    public async Task TryAgainRunsOneMorePassAndAnUnknownStateAfterItStops()
+    {
+        _keys.State = KeyState.Unknown.Instance;
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.RefreshAsync();
+        await page.RefreshAsync();
+
+        Assert.Same(KeyState.Unknown.Instance, page.State);
+        Assert.Same(KeysPass.Done.Instance, page.Pass);
+        Assert.Equal(2, _keys.Calls.Count(call => call == "sync keys"));
+    }
+
     // E2E F38: Remove in Settings > Account > Devices sent the account's removal for an account with keys, which the
     // server refused.
     [Fact]
