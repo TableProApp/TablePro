@@ -511,17 +511,26 @@ public sealed partial class SettingsView : UserControl
     private void ShowAccount()
     {
         var panel = _workbench.AccountPanel;
+        var server = _workbench.AccountServerPanel;
         var signedIn = panel.Stage == AccountStage.SignedIn;
-        AccountCard.Header = signedIn && panel.Title is { } title ? title : Strings.Get("AccountTitle");
+        AccountCard.Header = (signedIn, panel.Title, server) switch
+        {
+            (true, { } title, _) => title,
+            (false, _, { IsCompany: true, Host: { } host }) => Strings.Format("AccountSignInTo", host),
+            _ => Strings.Get("AccountTitle"),
+        };
         AccountCard.Description = panel.Stage switch
         {
             AccountStage.Unavailable when _workbench.AccountFailure is { } failure => Strings.Error(failure),
             AccountStage.SigningIn => Strings.Get("AccountSigningIn"),
+            AccountStage.SignedIn when !server.ShowsPlan => panel.Email ?? string.Empty,
             AccountStage.SignedIn => Strings.Format(
                 "AccountSignedInDescription",
                 panel.Email ?? string.Empty,
                 Strings.Get(panel.IsPro ? "AccountPlanPro" : "AccountPlanFree")),
             AccountStage.Offline => Strings.Get("AccountOffline"),
+            _ when server is { IsCompany: true, IsManaged: true } => Strings.Get("AccountManagedSignedOut"),
+            _ when server.IsCompany => Strings.Get("AccountCompanySignedOut"),
             _ => Strings.Get("AccountSignedOut"),
         };
         AccountButton.Content = Strings.Get(panel.Stage switch
@@ -538,6 +547,7 @@ public sealed partial class SettingsView : UserControl
         AccountRefreshButton.IsEnabled = !_accountBusy;
         AccountDetails.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         DevicesExpander.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        ShowAccountServer(server);
         ShowPlanFeatures(panel);
         ShowAccountNotice(panel);
     }

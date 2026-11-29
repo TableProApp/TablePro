@@ -28,7 +28,10 @@ public sealed partial class SettingsView
         }
 
         PlanFeaturesExpander.Visibility = PlanFeatures.OnWindows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        BuyLicenseLink.Visibility = panel.Stage == AccountStage.SignedOut ? Visibility.Visible : Visibility.Collapsed;
+        // A company server's people get their features from its license, not a plan bought here.
+        BuyLicenseLink.Visibility = panel.Stage == AccountStage.SignedOut && _workbench.AccountServerPanel.ShowsPlan
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private static SettingsCard FeatureCard(string code, bool included)

@@ -75,6 +75,49 @@ public sealed record AccountPanel(
     };
 }
 
+// Which server Settings names and what it offers there (docs/decisions/0033-signing-in-to-a-company-server.md). The
+// core's AccountServer decides, from the managed values and the person's choice, so a policy that reaches the core
+// reaches the page with it. A development stack reads as TablePro's own server, as on the Mac.
+public sealed record AccountServerPanel(
+    string? Host,
+    bool IsCompany,
+    bool IsManaged,
+    bool OffersCompanyServer,
+    bool OffersTableProServer,
+    ServerLicense? License)
+{
+    public static AccountServerPanel None { get; } = new(null, false, false, false, false, null);
+
+    // The Server card: a company server, or one the organization named.
+    public bool ShowsServer => Host is not null && (IsCompany || IsManaged);
+
+    // A plan is tablepro.app's; a company server's features come from its own license.
+    public bool ShowsPlan => !IsCompany;
+
+    public static AccountServerPanel For(
+        AccountServer? server,
+        AccountStage stage,
+        bool developmentStack,
+        ServerLicense? license)
+    {
+        if (server is null)
+        {
+            return None;
+        }
+
+        var company = !server.IsProduction && !developmentStack;
+        // Another server is picked only while signed out: leaving the one signed in to would sign out of it.
+        var choosing = stage == AccountStage.SignedOut && server.OthersAllowed;
+        return new AccountServerPanel(
+            server.Host,
+            company,
+            server.IsManaged,
+            choosing && !company,
+            choosing && company,
+            company ? license : null);
+    }
+}
+
 public enum DeviceRemoval
 {
     Removed,

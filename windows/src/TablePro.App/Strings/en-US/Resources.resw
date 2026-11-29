@@ -2840,6 +2840,86 @@ New fingerprint: {2}</value>
   <data name="AccountNotRememberedMessage" xml:space="preserve">
     <value>Credential Manager did not take the sign-in, so TablePro asks for it again the next time it starts.</value>
   </data>
+  <data name="AccountSignInTo" xml:space="preserve">
+    <value>Sign in to {0}</value>
+    <comment>{0} is the host name of the organization's TablePro server.</comment>
+  </data>
+  <data name="AccountCompanySignedOut" xml:space="preserve">
+    <value>Your organization's TablePro server. Sign in with your work account.</value>
+  </data>
+  <data name="AccountManagedSignedOut" xml:space="preserve">
+    <value>Your organization set up this TablePro server. Sign in with your work account.</value>
+  </data>
+  <data name="CompanyServerCard.Header" xml:space="preserve">
+    <value>Company server</value>
+  </data>
+  <data name="CompanyServerCard.Description" xml:space="preserve">
+    <value>Sign in to your organization's own TablePro server.</value>
+  </data>
+  <data name="UseCompanyServerButton.Content" xml:space="preserve">
+    <value>Use a company server...</value>
+  </data>
+  <data name="AccountServerCard.Header" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="AccountServerManaged" xml:space="preserve">
+    <value>{0} · Managed by your organization</value>
+    <comment>{0} is the host name of the server.</comment>
+  </data>
+  <data name="UseTableProServerButton.Content" xml:space="preserve">
+    <value>Use TablePro's server instead</value>
+  </data>
+  <data name="CompanyServerTitle" xml:space="preserve">
+    <value>Use a company server</value>
+  </data>
+  <data name="CompanyServerMessage" xml:space="preserve">
+    <value>Enter the address of your organization's TablePro server. Your administrator has it.</value>
+  </data>
+  <data name="CompanyServerAddressHeader" xml:space="preserve">
+    <value>Server address</value>
+  </data>
+  <data name="CompanyServerAddressPlaceholder" xml:space="preserve">
+    <value>https://tablepro.example.com</value>
+  </data>
+  <data name="CompanyServerContinue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="CompanyServerChecking" xml:space="preserve">
+    <value>Checking the server...</value>
+  </data>
+  <data name="ServerLicense" xml:space="preserve">
+    <value>License</value>
+  </data>
+  <data name="ServerLicenseTrial" xml:space="preserve">
+    <value>Evaluation license</value>
+  </data>
+  <data name="ServerLicenseSeats_one" xml:space="preserve">
+    <value>{0:N0} seat</value>
+    <comment>{0} is the number of seats the server's license holds.</comment>
+  </data>
+  <data name="ServerLicenseSeats_other" xml:space="preserve">
+    <value>{0:N0} seats</value>
+    <comment>{0} is the number of seats the server's license holds.</comment>
+  </data>
+  <data name="ServerLicenseNoEndDate" xml:space="preserve">
+    <value>No end date</value>
+  </data>
+  <data name="ServerLicenseValidUntil" xml:space="preserve">
+    <value>Valid until {0:d}</value>
+    <comment>{0} is the date the license ends.</comment>
+  </data>
+  <data name="ServerLicenseExpired" xml:space="preserve">
+    <value>Expired on {0:d}. Ask your administrator to renew it.</value>
+    <comment>{0} is the date the license ended.</comment>
+  </data>
+  <data name="ServerLicenseGrace" xml:space="preserve">
+    <value>Expired on {0:d}. Team Library takes changes until {1:d}; ask your administrator to renew it.</value>
+    <comment>{0} is the date the license ended, {1} the last day Team Library takes changes.</comment>
+  </data>
+  <data name="ServerLicenseLapsed" xml:space="preserve">
+    <value>Expired on {0:d}. Team Library takes no changes until your administrator renews it.</value>
+    <comment>{0} is the date the license ended.</comment>
+  </data>
   <data name="AccountDetails.Header" xml:space="preserve">
     <value>Plan</value>
   </data>
@@ -7240,16 +7320,16 @@ New fingerprint: {2}</value>
     <value>You confirmed with another account. Confirm with the account signed in here.</value>
   </data>
   <data name="Error_account_server_invalid" xml:space="preserve">
-    <value>That isn't a valid server address.</value>
+    <value>Enter the server's https address, such as https://tablepro.example.com.</value>
   </data>
   <data name="Error_account_server_insecure" xml:space="preserve">
-    <value>The server address must start with https.</value>
+    <value>Enter the server's https address, such as https://tablepro.example.com.</value>
   </data>
   <data name="Error_account_server_not_tablepro" xml:space="preserve">
-    <value>That server isn't a TablePro server.</value>
+    <value>This address does not answer as a TablePro server. Check it with your administrator.</value>
   </data>
   <data name="Error_account_server_mismatch" xml:space="preserve">
-    <value>The server answered for another address.</value>
+    <value>This address does not answer as a TablePro server. Check it with your administrator.</value>
   </data>
   <data name="Error_account_server_managed" xml:space="preserve">
     <value>Your organization manages which server TablePro signs in to.</value>
@@ -7258,19 +7338,19 @@ New fingerprint: {2}</value>
     <value>Your company server doesn't support this.</value>
   </data>
   <data name="Error_account_license_not_installed" xml:space="preserve">
-    <value>Your server has no license installed. Ask your administrator.</value>
+    <value>This server has no TablePro license installed. Ask your administrator to install one.</value>
   </data>
   <data name="Error_account_license_other_server" xml:space="preserve">
-    <value>Your server's license is for another server.</value>
+    <value>This server's TablePro license is for another server. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_not_yet_valid" xml:space="preserve">
-    <value>Your server's license isn't valid yet.</value>
+    <value>This server's TablePro license isn't valid yet. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_untrusted" xml:space="preserve">
-    <value>Your server's license wasn't issued by TablePro.</value>
+    <value>This server's TablePro license wasn't issued by TablePro. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_invalid" xml:space="preserve">
-    <value>Your server's license could not be read.</value>
+    <value>This server's TablePro license could not be read. Ask your administrator.</value>
   </data>
   <data name="Error_account_offline_file_unreadable" xml:space="preserve">
     <value>The offline license file could not be read.</value>
