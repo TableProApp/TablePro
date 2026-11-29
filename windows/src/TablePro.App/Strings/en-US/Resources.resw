@@ -8404,6 +8404,33 @@ New fingerprint: {2}</value>
   <data name="Error_app_team_row_gone" xml:space="preserve">
     <value>Your team no longer has this connection, or Team Library isn't available. Open it again from Team Library.</value>
   </data>
+  <data name="TeamToRotateTitle" xml:space="preserve">
+    <value>Credentials to rotate</value>
+  </data>
+  <data name="TeamToRotateExplain" xml:space="preserve">
+    <value>Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro.</value>
+  </data>
+  <data name="TeamToRotateUnnamed" xml:space="preserve">
+    <value>A team connection</value>
+  </data>
+  <data name="TeamSecret_password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="TeamSecret_ssh_password" xml:space="preserve">
+    <value>SSH password</value>
+  </data>
+  <data name="TeamSecret_ssh_key_passphrase" xml:space="preserve">
+    <value>SSH key passphrase</value>
+  </data>
+  <data name="TeamSecret_ssh_totp_secret" xml:space="preserve">
+    <value>SSH one-time code secret</value>
+  </data>
+  <data name="TeamSecret_ssl_key_passphrase" xml:space="preserve">
+    <value>TLS key passphrase</value>
+  </data>
+  <data name="TeamSecret_other" xml:space="preserve">
+    <value>Secret</value>
+  </data>
   <data name="EditTeamConnectionTitle" xml:space="preserve">
     <value>Edit team connection</value>
   </data>

@@ -58,6 +58,8 @@ public interface ITeamCalls
 
     Task<HeldRestart?> GetHeldTeamRestartAsync(string team);
 
+    Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team);
+
     Task AcceptTeamRestartAsync(string team, string signerIdentityKey);
 
     Task<KeyFingerprint> GetOwnFingerprintAsync();

@@ -418,6 +418,8 @@ internal sealed class FakeTeamCalls : ITeamCalls
     // The teams a read after the secrets' read answers with, as a pull that landed between them.
     public IReadOnlyList<TeamLibraryTeam>? TeamsAfterSecrets { get; set; }
 
+    public IReadOnlyList<CredentialToRotate> ToRotate { get; set; } = [];
+
     public TeamKeys? Keys { get; set; }
 
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
@@ -484,6 +486,9 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
         return answer;
     }
+
+    public Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team) =>
+        Answer($"credentials {team}", ToRotate);
 
     public Task<TeamPublish> RemoveTeamItemsAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items) =>
         Answer($"remove {teamId} {string.Join(',', items.Select(item => item.Id))}", Publish, owner);
