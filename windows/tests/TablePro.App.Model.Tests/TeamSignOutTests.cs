@@ -77,6 +77,42 @@ public sealed class TeamSignOutTests
     }
 
     [Fact]
+    public async Task AServiceThatCannotReadThisComputersSyncDataOffersNoUpload()
+    {
+        _app.OpenFails = SyncErrors.Of("sync.state.wrong_identity");
+        using var host = new SyncHost(_app);
+        host.Start();
+        using var flow = Flow(host, hadTeamLibrary: true, TeamSignOutAnswer.Discard);
+
+        await flow.BeforeSignOutAsync();
+
+        var asked = Assert.Single(_asked);
+        Assert.Null(asked.Names);
+        Assert.Equal("sync.state.wrong_identity", asked.ListFailure);
+        Assert.False(asked.CanUpload);
+    }
+
+    [Fact]
+    public async Task AnUploadThatFindsThisComputersSyncDataUnreadableIsNotOfferedAgain()
+    {
+        _app.Prepare = engine =>
+        {
+            engine.TeamCalls.Owner = null;
+            engine.TeamCalls.Fails["sync"] = SyncErrors.Of("sync.state.integrity");
+        };
+        using var host = new SyncHost(_app);
+        host.Start();
+        using var flow = Flow(host, hadTeamLibrary: true, TeamSignOutAnswer.Upload, TeamSignOutAnswer.Discard);
+
+        var signsOut = await flow.BeforeSignOutAsync();
+
+        Assert.True(signsOut);
+        Assert.True(_asked[0].CanUpload);
+        Assert.Equal("sync.state.integrity", _asked[1].ListFailure);
+        Assert.False(_asked[1].CanUpload);
+    }
+
+    [Fact]
     public async Task TheKeyEraseRunsOnTheLeasedServiceWhenSyncReopensWhileSignOutAsks()
     {
         _app.Prepare = engine => engine.TeamCalls.Unsent.Add(Pending());
@@ -85,6 +121,7 @@ public sealed class TeamSignOutTests
         var first = (FakeSyncEngine)(await host.GetEngineAsync())!;
         using var flow = new TeamSignOutFlow(
             host.LeaseAsync,
+            () => host.OpenFailure,
             host.GetKeyFlowsAsync,
             () => true,
             asksWhenUnlisted: true,
@@ -116,6 +153,7 @@ public sealed class TeamSignOutTests
         var queue = new Queue<TeamSignOutAnswer>(answers);
         return new TeamSignOutFlow(
             host.LeaseAsync,
+            () => host.OpenFailure,
             host.GetKeyFlowsAsync,
             () => true,
             hadTeamLibrary,

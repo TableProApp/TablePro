@@ -649,6 +649,7 @@ public sealed partial class SettingsView : UserControl
             || _workbench.Gate(PlanFeatures.TeamLibrary) is not { Kind: LicenseNoticeKind.NeedsPlan };
         using var flow = new TeamSignOutFlow(
             _workbench.Sync.LeaseAsync,
+            () => _workbench.Sync.OpenFailure,
             _workbench.Sync.GetKeyFlowsAsync,
             () => _workbench.SignInSession == session,
             hadTeamLibrary,

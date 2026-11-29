@@ -523,9 +523,13 @@ public enum TeamSignOutAnswer
     Cancel,
 }
 
-// What Sign Out asks about: the edits by name, null when they could not be listed, and the code of an upload that did
-// not finish.
-public sealed record TeamSignOutQuestion(IReadOnlyList<string>? Names, string? UploadFailure);
+// What Sign Out asks about: the edits by name, null when they could not be listed with ListFailure's code, and the code
+// of an upload that did not finish.
+public sealed record TeamSignOutQuestion(IReadOnlyList<string>? Names, string? UploadFailure, string? ListFailure = null)
+{
+    // With this computer's sync data for the account unreadable, no upload can run (the macOS app's stateUnreadable).
+    public bool CanUpload => Names is not null || ListFailure is not ("sync.state.wrong_identity" or "sync.state.integrity");
+}
 
 // Sign out's part for Team Library (the macOS app's TeamLibrary.signOut): edits the teams have not taken are listed
 // first, to upload, discard or keep the sign-in for; once signed out, the account's Team Library data goes, verified.
@@ -547,13 +551,15 @@ public static class TeamSignOut
         while (true)
         {
             IReadOnlyList<string>? names;
+            string? unlisted = null;
             try
             {
                 names = [.. (await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true)).Select(TeamLibraryModel.Name)];
             }
-            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
             {
                 names = null;
+                unlisted = error.Code;
             }
 
             if (names is { Count: 0 })
@@ -567,7 +573,7 @@ public static class TeamSignOut
                 failure = "sync.team_library.not_pulled";
             }
 
-            switch (await ask(new TeamSignOutQuestion(names, failure)).ConfigureAwait(true))
+            switch (await ask(new TeamSignOutQuestion(names, failure, unlisted)).ConfigureAwait(true))
             {
                 case TeamSignOutAnswer.Upload:
                     uploaded = true;
@@ -615,6 +621,7 @@ public static class TeamSignOut
 public sealed class TeamSignOutFlow : IDisposable
 {
     private readonly Func<Task<SyncLease?>> _lease;
+    private readonly Func<CoreError?> _openFailure;
     private readonly Func<Task<IKeyFlows>> _hostFlows;
     private readonly Func<bool> _isCurrent;
     private readonly bool _asksWhenUnlisted;
@@ -624,9 +631,14 @@ public sealed class TeamSignOutFlow : IDisposable
     private TeamLibraryOwner? _owner;
     private bool _settled;
 
-    // AsksWhenUnlisted: the account has or had Team Library, so edits it cannot list may be waiting.
+    // Why the edits could not be listed: the open's failure, or the code of the pass Upload started.
+    private string? _unlisted;
+
+    // AsksWhenUnlisted: the account has or had Team Library, so edits it cannot list may be waiting. OpenFailure says
+    // why the service did not open when the lease is null.
     public TeamSignOutFlow(
         Func<Task<SyncLease?>> lease,
+        Func<CoreError?> openFailure,
         Func<Task<IKeyFlows>> hostFlows,
         Func<bool> isCurrent,
         bool asksWhenUnlisted,
@@ -634,11 +646,13 @@ public sealed class TeamSignOutFlow : IDisposable
         Func<CoreError, Task<KeysSignOutAnswer>> askAfterKeysFailure)
     {
         ArgumentNullException.ThrowIfNull(lease);
+        ArgumentNullException.ThrowIfNull(openFailure);
         ArgumentNullException.ThrowIfNull(hostFlows);
         ArgumentNullException.ThrowIfNull(isCurrent);
         ArgumentNullException.ThrowIfNull(ask);
         ArgumentNullException.ThrowIfNull(askAfterKeysFailure);
         _lease = lease;
+        _openFailure = openFailure;
         _hostFlows = hostFlows;
         _isCurrent = isCurrent;
         _asksWhenUnlisted = asksWhenUnlisted;
@@ -651,9 +665,10 @@ public sealed class TeamSignOutFlow : IDisposable
     {
         _held = await _lease().ConfigureAwait(true);
         _owner = _held?.Team.Owner;
+        _unlisted = _held is null ? _openFailure()?.Code : null;
         while (_asksWhenUnlisted && _owner is null)
         {
-            var answer = await _ask(new TeamSignOutQuestion(null, null)).ConfigureAwait(true);
+            var answer = await _ask(new TeamSignOutQuestion(null, null, _unlisted)).ConfigureAwait(true);
             if (answer == TeamSignOutAnswer.Cancel || !_isCurrent())
             {
                 return false;
@@ -730,9 +745,11 @@ public sealed class TeamSignOutFlow : IDisposable
     // Upload when the edits cannot be listed: the service opens again, or a pass starts its engine again first.
     private async Task StartAgainAsync()
     {
+        _unlisted = null;
         if (_held is null)
         {
             _held = await _lease().ConfigureAwait(true);
+            _unlisted = _held is null ? _openFailure()?.Code : null;
         }
         else
         {
@@ -740,9 +757,10 @@ public sealed class TeamSignOutFlow : IDisposable
             {
                 await _held.Team.SyncNowAsync().ConfigureAwait(true);
             }
-            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
             {
                 // The owner read below says whether it started.
+                _unlisted = error.Code;
             }
         }
 
