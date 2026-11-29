@@ -17,6 +17,9 @@ public interface ISyncEngine : IDisposable
 
     Task SetCategoriesAsync(SyncCategories categories);
 
+    // Records of `kind` a store the app keeps itself wrote, so the next pass reads them.
+    Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written);
+
     void SetHistoryWindow(int? entries);
 
     Task ChooseProviderAsync(SyncProvider provider);
@@ -474,6 +477,29 @@ public sealed class SyncHost : IDisposable
     }
 
     public void ApplyHistoryWindow() => _engine?.SetHistoryWindow(_app.HistoryWindow);
+
+    // After a local write landed. With no service open nothing is told: the open's first pass reads every category.
+    public async Task RecordSettingsChangesAsync(IReadOnlyList<string> categories)
+    {
+        ArgumentNullException.ThrowIfNull(categories);
+        if (categories.Count == 0 || _engine is not { } engine)
+        {
+            return;
+        }
+
+        try
+        {
+            await engine.RecordHostChangesAsync(SettingsCatalog.Kind, categories).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            _app.Note("settings changes", exception.Error);
+        }
+        catch (ObjectDisposedException)
+        {
+            // A sign-in change closed it; the next open reads every category.
+        }
+    }
 
     // A server whose personal_sync switch is off takes no personal data while this PC is signed in to it; the stored
     // provider stays, so the PC picks up again once the switch is back on (core ADR 0051, Policies; 0055).
