@@ -374,6 +374,41 @@ async fn a_move_with_icloud_forbidden_keeps_a_deleted_local_only_connection_on_t
     assert!(live(&server, 1).is_some());
 }
 
+// E2E F40: a last iCloud pass that fails stops nothing, and the person's go-ahead then moves what this device holds,
+// its unsent edit included. What another device changed on iCloud since this device's last pass stays in iCloud.
+#[tokio::test]
+async fn a_move_whose_last_icloud_pass_failed_goes_ahead_with_what_the_device_holds() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    phone.put(2, carried(2, "Phone only", 2));
+    phone.icloud_pass().await;
+    mac.put(1, carried(1, "Prod (mac)", 1));
+    cloud.fail_next(tablepro_sync::api::cloudkit::CloudKitFailure::Network);
+
+    let with_last_pass = mac.mover(true).move_to_service().await.unwrap_err();
+    let open_after_the_failure = mac.icloud.open_move().await.unwrap();
+    mac.mover(true).move_to_service_without_icloud().await.unwrap();
+
+    assert_eq!(with_last_pass.code(), "sync.icloud.network");
+    assert_eq!(open_after_the_failure, None);
+    assert_eq!(
+        live(&server, 1).map(|fields| with(fields, MEMBER, Value::Null)),
+        Some(with(carried(1, "Prod (mac)", 1), MEMBER, Value::Null))
+    );
+    assert_eq!(live(&server, 2), None);
+    assert_eq!(mac.get(2), None);
+    assert!(in_zone(&cloud, 2));
+    assert_eq!(
+        mac.icloud.open_move().await.unwrap().map(|row| row.phase),
+        Some(MovePhase::Done)
+    );
+}
+
 #[tokio::test]
 async fn local_only_records_stay_behind_and_the_plan_counts_them() {
     let server = FakeServer::new();

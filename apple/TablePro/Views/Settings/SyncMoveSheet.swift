@@ -11,6 +11,8 @@ struct SyncMoveSheet: View {
         case review(MovePlanInfo)
         case keys(KeyStateInfo)
         case moving
+        // The last iCloud pass did not run: the person moves without it, or cancels.
+        case withoutICloud(ICloudUnavailable)
         case failed(String)
     }
 
@@ -23,6 +25,8 @@ struct SyncMoveSheet: View {
     @State private var step: Step = .loading
     @State private var plan: MovePlanInfo?
     @State private var keysSheet: SyncMoveKeysStep?
+    // Why the move goes on without its last iCloud pass, once the sheet said so; nil while the pass is to run.
+    @State private var skipsLastICloudPass: ICloudUnavailable?
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "SyncMoveSheet")
 
@@ -116,9 +120,27 @@ struct SyncMoveSheet: View {
                 Text(fromICloud ? String(localized: "Moving to TablePro Sync…") : String(localized: "Uploading to TablePro Sync…"))
                     .foregroundStyle(.secondary)
             }
+        case .withoutICloud(let unavailable):
+            withoutICloudNotice(unavailable)
         case .failed(let message):
             NoticeLabel(message, severity: .error)
         }
+    }
+
+    private func withoutICloudNotice(_ unavailable: ICloudUnavailable) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NoticeLabel(unavailable.reason)
+            Text(
+                """
+                This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices \
+                since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost.
+                """
+            )
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-sync-move-without-icloud")
     }
 
     private func review(_ plan: MovePlanInfo) -> some View {
@@ -138,6 +160,10 @@ struct SyncMoveSheet: View {
             }
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+
+            if let skipsLastICloudPass {
+                withoutICloudNotice(skipsLastICloudPass)
+            }
 
             if fromICloud {
                 NoticeLabel(
@@ -159,6 +185,18 @@ struct SyncMoveSheet: View {
         switch step {
         case .keys(let state):
             keysButton(SyncMoveKeysStep.step(for: state) ?? .checkAgain)
+        case .withoutICloud(let unavailable):
+            Button(String(localized: "Try Again")) {
+                Task { await move() }
+            }
+            .accessibilityIdentifier("settings-sync-move-try-again")
+
+            Button(String(localized: "Move Anyway")) {
+                skipsLastICloudPass = unavailable
+                Task { await move() }
+            }
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("settings-sync-move-anyway")
         case .failed:
             Button(String(localized: "Try Again")) {
                 Task {
@@ -214,6 +252,10 @@ struct SyncMoveSheet: View {
         do {
             let plan = try await moves.planMoveToService()
             self.plan = plan
+            // With iCloud left out here the last pass can never run, so the review says so and its button moves without.
+            if fromICloud, skipsLastICloudPass == nil {
+                skipsLastICloudPass = moves.iCloudLeftOut
+            }
             step = .review(plan)
         } catch {
             Self.logger.error("The move plan failed: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
@@ -224,12 +266,14 @@ struct SyncMoveSheet: View {
     private func move() async {
         step = .moving
         do {
-            switch try await moves.moveToService(confirmedUnder: session) {
+            switch try await moves.moveToService(confirmedUnder: session, withoutICloud: skipsLastICloudPass != nil) {
             case .moved:
                 dismiss()
             case .needsKeys(let state):
                 step = .keys(state)
             }
+        } catch ProviderMoveError.lastICloudPassFailed(let unavailable) {
+            step = .withoutICloud(unavailable)
         } catch {
             Self.logger.error("The move to TablePro Sync failed: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
             step = .failed(ProviderMoves.message(for: error))

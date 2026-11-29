@@ -103825,6 +103825,9 @@
     "iCloud asked TablePro to wait. It tries again on its own shortly." : {
 
     },
+    "iCloud cannot be reached." : {
+
+    },
     "iCloud Connected" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -103882,6 +103885,9 @@
     "iCloud Is Restricted" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "iCloud is restricted on this Mac." : {
+
     },
     "iCloud Storage Is Full" : {
       "extractionState" : "manual",
@@ -128470,6 +128476,9 @@
 
     },
     "Move and Delete 1 Item" : {
+
+    },
+    "Move Anyway" : {
 
     },
     "Move Back" : {
@@ -204674,6 +204683,9 @@
     "Syncing the team library…" : {
 
     },
+    "Syncing with iCloud did not finish." : {
+
+    },
     "Syncing with iCloud…" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -229571,6 +229583,9 @@
     "This Mac can't remove “%@”" : {
 
     },
+    "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost." : {
+
+    },
     "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key." : {
 
     },
@@ -229593,6 +229608,9 @@
 
     },
     "This Mac is locked. Approve it again from another of your devices." : {
+
+    },
+    "This Mac is not signed in to iCloud." : {
 
     },
     "This Mac isn't approved for your keys yet." : {
@@ -251597,6 +251615,9 @@
     "Your Library" : {
 
     },
+    "Your license does not include iCloud Sync on this Mac." : {
+
+    },
     "Your license has expired" : {
       "localizations" : {
         "fr" : {
@@ -251721,6 +251742,9 @@
       }
     },
     "Your old recovery key no longer works. Devices you didn't keep ask for approval again." : {
+
+    },
+    "Your organization does not allow iCloud on this Mac." : {
 
     },
     "Your organization does not allow this on this Mac." : {

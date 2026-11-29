@@ -1100,6 +1100,71 @@ async fn a_provider_change_runs_its_own_move_and_refuses_the_ones_that_need_the_
     assert!(same.is_ok(), "{same:?}");
 }
 
+// E2E F40: a last iCloud pass that cannot run fails the move with its iCloud code, and the person's go-ahead then moves
+// with no iCloud call at all. A service opened for another provider has no iCloud to move from.
+#[tokio::test]
+async fn a_move_whose_last_icloud_pass_cannot_run_goes_ahead_without_icloud() {
+    use tablepro_sync::api::cloudkit::{CloudKitFailure, CloudKitTransport};
+
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let cloudkit = Arc::new(FakeCloudKit::signed_in("_a"));
+    cloudkit.switch_account(None);
+    let opened = open(&tasks, |parts| OpenParts {
+        config: SyncConfig {
+            icloud_account: Some("_a".to_owned()),
+            ..config(SyncProviderTag::Icloud)
+        },
+        cloudkit: Some(cloudkit.clone() as Arc<dyn CloudKitTransport>),
+        link: Ok(link(&server, AccountId(Uuid::new_v4()))),
+        ..parts
+    })
+    .await;
+    let off = open(&tasks, |parts| OpenParts {
+        link: Ok(link(&server, AccountId(Uuid::new_v4()))),
+        ..parts
+    })
+    .await;
+    let launch = opened.service.sync_now(PassReasonTag::Launch).await;
+    let draft = opened.service.begin_genesis().await.unwrap();
+    let words = typed(&draft);
+    opened.service.finish_genesis(draft.draft, words).await.unwrap();
+
+    let with_last_pass = opened
+        .service
+        .choose_provider(SyncProviderTag::TableproSync)
+        .await
+        .unwrap_err();
+    // Left for the first CloudKit call, so a move that made any takes it.
+    cloudkit.fail_next(CloudKitFailure::Network);
+    let without = opened.service.move_to_service_without_icloud().await;
+    let from_off = off.service.move_to_service_without_icloud().await.unwrap_err();
+
+    assert_eq!(
+        launch.map_err(|error| code(&error).to_owned()),
+        Err("sync.icloud.no_account".to_owned())
+    );
+    assert_eq!(code(&with_last_pass), "sync.icloud.no_account");
+    assert!(
+        without.is_ok(),
+        "{:?}",
+        without.map_err(|error| code(&error).to_owned())
+    );
+    assert_eq!(
+        cloudkit.account_status().await,
+        Err(CloudKitFailure::Network),
+        "the move called CloudKit"
+    );
+    assert_eq!(
+        opened.service.open_move().await.unwrap(),
+        Some(super::moves::OpenMoveInfo {
+            target: SyncProviderTag::TableproSync,
+            done: true,
+        })
+    );
+    assert_eq!(code(&from_off), "sync.not_allowed");
+}
+
 // The previous stable marks every write whatever the switch says, so a deletion with iCloud off still reaches the Swift
 // metadata by the time the quit returns.
 #[tokio::test]

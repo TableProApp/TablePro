@@ -20,6 +20,57 @@ internal enum ProviderMoveError: Error, Equatable {
     case serverRefusesPersonalSync
     // The account signed in or out after the person confirmed the move, so the open service may serve another one.
     case signInChanged
+    // The move from iCloud could not make its last iCloud pass. It goes ahead without one only once the person agrees.
+    case lastICloudPassFailed(ICloudUnavailable)
+}
+
+// Why the last iCloud pass of a move to TablePro Sync does not run. Without it, what other devices changed on iCloud
+// since this Mac's last iCloud sync stays there; everything this Mac holds still moves.
+internal enum ICloudUnavailable: Equatable {
+    // iCloud does not run on this Mac, so the pass never can.
+    case leftOutByProfile
+    case leftOutByLicense
+    case noAccount
+    case restricted
+    case unreachable
+    case failed
+
+    // The engine's iCloud codes; nil for a failure that is not iCloud's.
+    init?(code: String) {
+        guard code.hasPrefix("sync.icloud.") else { return nil }
+        switch code {
+        case "sync.icloud.no_account":
+            self = .noAccount
+        case "sync.icloud.restricted":
+            self = .restricted
+        case "sync.icloud.network", "sync.icloud.account_temporarily_unavailable", "sync.icloud.throttled":
+            self = .unreachable
+        default:
+            self = .failed
+        }
+    }
+
+    init?(_ error: any Error) {
+        guard let error = error as? CoreError, case .Failed(let info) = error else { return nil }
+        self.init(code: info.code)
+    }
+
+    var reason: String {
+        switch self {
+        case .leftOutByProfile:
+            String(localized: "Your organization does not allow iCloud on this Mac.")
+        case .leftOutByLicense:
+            String(localized: "Your license does not include iCloud Sync on this Mac.")
+        case .noAccount:
+            String(localized: "This Mac is not signed in to iCloud.")
+        case .restricted:
+            String(localized: "iCloud is restricted on this Mac.")
+        case .unreachable:
+            String(localized: "iCloud cannot be reached.")
+        case .failed:
+            String(localized: "Syncing with iCloud did not finish.")
+        }
+    }
 }
 
 internal enum MoveToServiceOutcome: Equatable {
@@ -35,6 +86,8 @@ internal struct ProviderMoveHost {
     var openedEngine: @MainActor (SyncProviderTag) -> (any SyncMoveEngine)?
     var engineChanges: AnyPublisher<Void, Never>
     var iCloudRuns: @MainActor () -> Bool
+    // Why the coordinator keeps iCloud stopped here; nil while it runs.
+    var iCloudStopReason: @MainActor () -> DisableReason? = { nil }
     var passesFinished: @MainActor () async -> Void
     var cloudKit: CloudKitReach
     var policy: @MainActor () -> ManagedPolicySnapshot
@@ -50,7 +103,7 @@ internal struct CloudKitReach {
 }
 
 // Moves this Mac's personal data between iCloud and TablePro Sync (core ADR 0054, Moving between providers), and keeps
-// the engine off TablePro Sync whenever the stored provider says Off, after a reset or an import too. Each call goes to
+// the open service on Off whenever the stored provider says Off, after a reset or an import too. Each call goes to
 // the service opened for the provider in use, as the core runs a move: the move to TablePro Sync runs on iCloud's and
 // stops iCloud itself after its last pass, the move back runs on TablePro Sync's. The stored provider changes once a
 // move returns, and the next open follows it.
@@ -104,7 +157,8 @@ internal final class ProviderMoves: ObservableObject {
     }
 
     private func tell(_ categories: SyncCategoriesArg) async {
-        guard settings.value.provider != .iCloud, let engine = host.openedEngine(.off) else { return }
+        guard settings.value.provider != .iCloud, host.openedEngine(.icloud) == nil, let engine = host.openedEngine(.off)
+        else { return }
         do {
             try await engine.setCategories(categories: categories)
         } catch {
@@ -152,6 +206,19 @@ internal final class ProviderMoves: ObservableObject {
         SyncProviderTag(settings.value.provider)
     }
 
+    // iCloud does not run on this Mac, so a move from it can never make its last iCloud pass.
+    var iCloudLeftOut: ICloudUnavailable? {
+        guard choices.providers.contains(.icloud) else { return .leftOutByProfile }
+        switch host.iCloudStopReason() {
+        case .managedPolicy:
+            return .leftOutByProfile
+        case .licenseRequired, .licenseExpired, .licenseUnverified:
+            return .leftOutByLicense
+        case .userDisabled, nil:
+            return nil
+        }
+    }
+
     // MARK: - To TablePro Sync
 
     func keyState() async throws -> KeyStateInfo {
@@ -163,11 +230,12 @@ internal final class ProviderMoves: ObservableObject {
     }
 
     // From iCloud the core runs the last iCloud pass and stops iCloud on this Mac itself, so the coordinator keeps
-    // CloudKit open until the move returns; only then does the stored provider change, which stops the coordinator. From
-    // Off it is the first upload, the server's copy winning a conflict. A move that fails leaves iCloud stopped in the
-    // core and the stored provider where it was, so Try Again goes on from there.
+    // CloudKit open until the move returns; only then does the stored provider change, which stops the coordinator. A
+    // last pass that cannot run fails as `lastICloudPassFailed`, and `withoutICloud` is the person's word to move
+    // without it. From Off it is the first upload, the server's copy winning a conflict. A move that fails keeps the
+    // stored provider where it was, so Try Again goes on from there.
     // `session` is the sign-in the person confirmed the move under; the move goes nowhere once another holds the account.
-    func moveToService(confirmedUnder session: String?) async throws -> MoveToServiceOutcome {
+    func moveToService(confirmedUnder session: String?, withoutICloud: Bool = false) async throws -> MoveToServiceOutcome {
         guard host.session() == session else { throw ProviderMoveError.signInChanged }
         guard choices.providers.contains(.tableproSync) else { throw ProviderMoveError.notAllowed }
         guard !Self.refusesPersonalSync(scopes) else { throw ProviderMoveError.serverRefusesPersonalSync }
@@ -175,7 +243,7 @@ internal final class ProviderMoves: ObservableObject {
         return try await exclusively {
             // TablePro Sync's service waits for the state file the service that moved still holds, so each step after
             // the move runs once that one is let go.
-            switch try await moveOnOpenService(asked, confirmedUnder: session) {
+            switch try await moveOnOpenService(asked, confirmedUnder: session, withoutICloud: withoutICloud) {
             case .needsKeys(let keys):
                 return .needsKeys(keys)
             case .superseded:
@@ -194,8 +262,13 @@ internal final class ProviderMoves: ObservableObject {
         case superseded
     }
 
-    private func moveOnOpenService(_ asked: Int, confirmedUnder session: String?) async throws -> OpenServiceMove {
+    private func moveOnOpenService(
+        _ asked: Int,
+        confirmedUnder session: String?,
+        withoutICloud: Bool
+    ) async throws -> OpenServiceMove {
         let from = current
+        await leaveICloudService()
         let engine = try await host.engine(from)
         let keys = try await engine.keyState()
         try ensureCurrent(asked)
@@ -204,7 +277,11 @@ internal final class ProviderMoves: ObservableObject {
         // moves, from Off it makes the first upload.
         guard choices.providers.contains(.tableproSync) else { throw ProviderMoveError.notAllowed }
         guard host.session() == session else { throw ProviderMoveError.signInChanged }
-        try await engine.chooseProvider(provider: .tableproSync)
+        if from == .icloud {
+            try await moveFromICloud(on: engine, withoutICloud: withoutICloud)
+        } else {
+            try await engine.chooseProvider(provider: .tableproSync)
+        }
         guard choice == asked else { return .superseded }
         setProvider(.tableproSync)
         if from == .icloud {
@@ -213,6 +290,24 @@ internal final class ProviderMoves: ObservableObject {
             await host.passesFinished()
         }
         return .moved
+    }
+
+    // The last pass runs first unless the person chose to go on without it (E2E F40).
+    private func moveFromICloud(on engine: any SyncMoveEngine, withoutICloud: Bool) async throws {
+        if withoutICloud {
+            try await engine.moveToServiceWithoutIcloud()
+            return
+        }
+        if let leftOut = iCloudLeftOut {
+            throw ProviderMoveError.lastICloudPassFailed(leftOut)
+        }
+        do {
+            try await engine.chooseProvider(provider: .tableproSync)
+        } catch {
+            guard let unavailable = ICloudUnavailable(error) else { throw error }
+            Self.logger.notice("The last iCloud pass did not run: \(error.publicLogShape, privacy: .public)")
+            throw ProviderMoveError.lastICloudPassFailed(unavailable)
+        }
     }
 
     // The core put personal data on TablePro Sync in the service that moved, which a choice made meanwhile overrides.
@@ -357,10 +452,19 @@ internal final class ProviderMoves: ObservableObject {
         reconcile()
     }
 
-    // Off is the person's word, so an engine still on TablePro Sync stops. A stored TablePro Sync the engine has not
-    // moved to waits for the person's confirmation, and iCloud is the coordinator's.
+    // Off is the person's word, so a service still on iCloud or TablePro Sync stops. A stored TablePro Sync the engine
+    // has not moved to waits for the person's confirmation, and a stored iCloud is the coordinator's.
     private func reconcile() {
         guard reconciling == nil, !isMoving, settings.value.provider == .off else { return }
+        if host.openedEngine(.icloud) != nil {
+            reconciling = Task { [weak self] in
+                await self?.leaveICloudService()
+                guard let self else { return }
+                reconciling = nil
+                engineStatus = host.openedEngine(.off)?.status()
+            }
+            return
+        }
         guard let engine = host.openedEngine(.tableproSync), engine.status().provider == .tableproSync else { return }
         // A profile that requires TablePro Sync keeps a Mac that moved on it, so a reset or an import does not take it off.
         guard choices.providers.contains(.off) else {
@@ -378,6 +482,17 @@ internal final class ProviderMoves: ObservableObject {
             reconciling = nil
             engineStatus = host.openedEngine(.off)?.status()
         }
+    }
+
+    // A service keeps the provider it was opened for, and the core moves from that one, so with Off stored one opened for
+    // iCloud goes and one opens Off in its place: a later move to TablePro Sync is the first upload (E2E F40). It goes
+    // once the coordinator's passes end: a pass that began before Off waits for iCloud's service, and would open
+    // another in its place.
+    private func leaveICloudService() async {
+        guard settings.value.provider == .off, host.openedEngine(.icloud) != nil else { return }
+        await host.passesFinished()
+        guard settings.value.provider == .off, host.openedEngine(.icloud) != nil else { return }
+        host.closeEngine()
     }
 
     // An Off that arrived during the operation is applied once it ends.
@@ -437,6 +552,8 @@ extension ProviderMoves {
                 return String(localized: "How this Mac syncs changed while this ran, so it stopped.")
             case .signInChanged:
                 return String(localized: "Your TablePro account changed, so nothing moved. Start again to see what this account gets.")
+            case .lastICloudPassFailed(let unavailable):
+                return unavailable.reason
             case .engineUnavailable:
                 return message(forCode: "")
             }
@@ -448,6 +565,9 @@ extension ProviderMoves {
     }
 
     nonisolated static func message(forCode code: String) -> String {
+        if let unavailable = ICloudUnavailable(code: code) {
+            return unavailable.reason
+        }
         switch code {
         case "sync.device_removed":
             return String(localized: "This Mac was removed from your account. Sign in again to use TablePro Sync here.")
@@ -483,6 +603,10 @@ extension ProviderMoveHost {
             openedEngine: { provider in engines.openedEngine(for: provider) as? any SyncMoveEngine },
             engineChanges: engines.statusChanges.eraseToAnyPublisher(),
             iCloudRuns: { coordinator.syncStatus.isEnabled },
+            iCloudStopReason: {
+                guard case .disabled(let reason) = coordinator.syncStatus else { return nil }
+                return reason
+            },
             passesFinished: { await coordinator.passesFinished() },
             cloudKit: CloudKitReach(
                 isClosed: { engines.transport.isClosed },
