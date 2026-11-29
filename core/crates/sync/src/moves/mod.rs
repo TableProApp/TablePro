@@ -126,10 +126,10 @@ impl Mover {
     // One that went through already is done, so calling it again moves nothing twice.
     pub async fn move_to_service(&self) -> Result<(), SyncError> {
         let _moving = self.parts.service.moving().await;
-        self.from_icloud().await
+        self.move_from_icloud().await
     }
 
-    async fn from_icloud(&self) -> Result<(), SyncError> {
+    async fn move_from_icloud(&self) -> Result<(), SyncError> {
         let icloud = self.parts.icloud.as_ref().ok_or(SyncError::NotAllowed {
             what: "move to TablePro Sync while iCloud is not the provider",
         })?;
@@ -160,10 +160,10 @@ impl Mover {
     // holds the bases then.
     pub async fn move_to_service_without_icloud(&self) -> Result<(), SyncError> {
         let _moving = self.parts.service.moving().await;
-        self.from_icloud_without_it().await
+        self.move_from_icloud_without_it().await
     }
 
-    async fn from_icloud_without_it(&self) -> Result<(), SyncError> {
+    async fn move_from_icloud_without_it(&self) -> Result<(), SyncError> {
         if let Some(icloud) = &self.parts.icloud {
             if icloud
                 .open_move()
@@ -303,8 +303,8 @@ impl Mover {
             return Ok(());
         }
         match how {
-            Resume::FromIcloud => self.from_icloud().await,
-            Resume::FromIcloudWithoutIt => self.from_icloud_without_it().await,
+            Resume::FromIcloud => self.move_from_icloud().await,
+            Resume::FromIcloudWithoutIt => self.move_from_icloud_without_it().await,
             Resume::FirstUpload => self.upload_first().await,
         }
     }
