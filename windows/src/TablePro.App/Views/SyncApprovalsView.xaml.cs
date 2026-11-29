@@ -133,7 +133,7 @@ public sealed partial class SyncApprovalsView : UserControl
         return Card("SyncApprovalsEmpty", Strings.Get("SyncApprovalsEmpty"), null);
     }
 
-    private void AddSection(string header, IReadOnlyList<ApprovalItem> items, SyncApprovals model)
+    private void AddSection(string header, List<ApprovalItem> items, SyncApprovals model)
     {
         if (items.Count == 0)
         {
