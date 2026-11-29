@@ -381,6 +381,20 @@ public sealed class SyncHostTests
     }
 
     [Fact]
+    public async Task AnUploadARestartCutShortStaysOffUnderAPolicyThatTookTableProSyncAway()
+    {
+        _app.SyncChoices = new PersonalSyncChoices([SyncProvider.Off], SyncProvider.Off, true);
+        _app.Prepare = engine => engine.OpenUpload = true;
+        using var host = new SyncHost(_app);
+        host.Start();
+
+        await host.GetEngineAsync();
+
+        Assert.Equal(SyncProvider.Off, _app.Sync.Provider);
+        Assert.Single(_app.Opened);
+    }
+
+    [Fact]
     public async Task AFailedPassIsSaidAndLogged()
     {
         _app.Prepare = engine => engine.PassFails = SyncErrors.Of("sync.rate_limited");

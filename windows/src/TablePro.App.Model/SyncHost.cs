@@ -830,6 +830,13 @@ public sealed class SyncHost : IDisposable
             return;
         }
 
+        // A policy that took TablePro Sync away since keeps this PC off it; the core sends nothing personal then.
+        if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+        {
+            _uploadResuming = false;
+            return;
+        }
+
         _uploadResuming = done == false;
         if (done == true)
         {
