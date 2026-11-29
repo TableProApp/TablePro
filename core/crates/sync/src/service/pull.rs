@@ -358,11 +358,13 @@ impl ServiceSync {
     ) -> Result<Option<CaughtUp>, SyncError> {
         for _ in 0..MAX_PAGES {
             self.check_stop()?;
-            // A history snapshot asks for no more than its window still takes.
-            let limit = pull
-                .window
-                .filter(|_| pull.older)
-                .map(|left| u32::try_from(left.max(1)).unwrap_or(u32::MAX));
+            // A history snapshot asks for no more than its window still takes, and never for more than a page holds:
+            // a window of 10,000 entries is many pages, and the server refuses a larger `limit` (0051, Limits).
+            let limit = pull.window.filter(|_| pull.older).map(|left| {
+                u32::try_from(left.max(1))
+                    .unwrap_or(u32::MAX)
+                    .min(ctx.body.limits.page_records.max(1))
+            });
             let request = PullRequest {
                 scope: pull.scope,
                 cursor: pull.cursor.clone(),

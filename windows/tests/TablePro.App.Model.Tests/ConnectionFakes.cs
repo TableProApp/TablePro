@@ -46,6 +46,20 @@ internal sealed class FakeConnector : IConnector<FakeDatabase>
     public Task<FakeDatabase> OpenFileAsync(string path, string? engineId, CancellationToken cancellationToken) =>
         OpenAsync(cancellationToken);
 
+    // Each team row connect, by the copy's name, with the secrets it logged in with.
+    public List<(string Name, ConnectionSecrets Secrets)> SharedRows { get; } = [];
+
+    public async Task<FakeDatabase> ConnectSharedRowAsync(
+        TeamConnectionCopy copy,
+        string? database,
+        ConnectionSecrets secrets,
+        CancellationToken cancellationToken)
+    {
+        Databases.Add(database);
+        SharedRows.Add((copy.Connection.Name, secrets));
+        return await OpenAsync(cancellationToken);
+    }
+
     private async Task<FakeDatabase> OpenAsync(CancellationToken cancellationToken)
     {
         if (Connecting is { } connecting)
@@ -108,6 +122,24 @@ internal sealed class FakeConnectionView : IConnectionView<FakeDatabase>
     {
         Shown.Add("host key " + failure.Host);
         return Task.FromResult(ForgetsHostKey);
+    }
+
+    public Task<bool> RecoverHostKeyAsync(SavedConnection copy, HostKeyFailure failure, CancellationToken cancellationToken)
+    {
+        Shown.Add("host key " + failure.Host + " of " + copy.Name);
+        return Task.FromResult(ForgetsHostKey);
+    }
+
+    // What the local use question answers, and each question asked, by the uses it named.
+    public LocalUseAnswer LocalUseAnswer { get; set; } = LocalUseAnswer.Connect;
+
+    public List<IReadOnlyList<LocalUse>> LocalUseQuestions { get; } = [];
+
+    public Task<LocalUseAnswer> AskLocalUseAsync(LocalUseQuestion question, CancellationToken cancellationToken)
+    {
+        LocalUseQuestions.Add(question.Uses);
+        Shown.Add("asked local use");
+        return Task.FromResult(LocalUseAnswer);
     }
 
     public void CancelRecovery() => RecoveriesCancelled++;

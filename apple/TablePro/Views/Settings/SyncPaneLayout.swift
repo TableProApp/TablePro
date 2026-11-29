@@ -16,6 +16,8 @@ struct SyncPaneInputs {
     var scopes: [ScopeStatusInfo] = []
     // Records whose pulled values wait for the person, on any provider, Team Library's included.
     var waitingApprovals = 0
+    // Team Library records this Mac and the team both changed, which wait for the person to keep one side.
+    var waitingConflicts = 0
     var iCloudLastSynced: Date?
 }
 
@@ -80,10 +82,11 @@ struct SyncPaneLayout: Equatable {
     let offersICloudDataDeletion: Bool
     let serverPolicies: [SyncServerPolicy]
     let waitingApprovals: Int
-    // The status row says how many changes wait in place of Up to Date, and offers Review wherever it shows.
-    let approvalsInStatus: Bool
-    // With no status row, as with sync off and Team Library values waiting, the count gets a row of its own.
-    let showsApprovalsRow: Bool
+    let waitingConflicts: Int
+    // The status row says what waits in place of Up to Date, and offers Review or Resolve wherever it shows.
+    let waitsInStatus: Bool
+    // With no status row, as with sync off and Team Library values waiting, what waits gets a row of its own.
+    let showsWaitingRow: Bool
 
     init(_ inputs: SyncPaneInputs) {
         let policies = Self.serverPolicies(inputs.scopes)
@@ -155,16 +158,43 @@ struct SyncPaneLayout: Equatable {
         offersICloudDataDeletion = inputs.offersICloudDataDeletion
         serverPolicies = inputs.provider == .tableproSync ? policies : []
 
-        let waiting = max(inputs.waitingApprovals, 0)
-        waitingApprovals = waiting
+        waitingApprovals = max(inputs.waitingApprovals, 0)
+        waitingConflicts = max(inputs.waitingConflicts, 0)
+        let waits = waitingApprovals > 0 || waitingConflicts > 0
         let idle = (showsICloudStatus && inputs.iCloudStatus == .idle) || serviceStatus == .upToDate
-        approvalsInStatus = waiting > 0 && idle
-        showsApprovalsRow = waiting > 0 && !showsICloudStatus && serviceStatus == nil
+        waitsInStatus = waits && idle
+        showsWaitingRow = waits && !showsICloudStatus && serviceStatus == nil
     }
 
     // Review shows beside the status while anything waits, whatever the status says.
     var offersReview: Bool {
         waitingApprovals > 0
+    }
+
+    var offersResolve: Bool {
+        waitingConflicts > 0
+    }
+
+    // Approvals first, so the status of a Mac with no conflict reads as it did before conflicts were named.
+    var waitingTitle: String? {
+        waitingLines.first
+    }
+
+    // While a pass runs or the status names a problem, what waits stays in sight under it.
+    var waitingDetail: String? {
+        let lines = waitsInStatus || showsWaitingRow ? Array(waitingLines.dropFirst()) : waitingLines
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    private var waitingLines: [String] {
+        var lines: [String] = []
+        if waitingApprovals > 0 {
+            lines.append(SyncApprovalPresentation.waitingLine(waitingApprovals))
+        }
+        if waitingConflicts > 0 {
+            lines.append(TeamLibrarySyncDescription.waitingConflicts(waitingConflicts))
+        }
+        return lines
     }
 
     // Passwords on this server stay on this Mac, so the switch has nothing to turn on.

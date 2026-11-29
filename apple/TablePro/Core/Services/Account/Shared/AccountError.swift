@@ -31,6 +31,9 @@ nonisolated internal enum AccountError: Error, Equatable {
 
     case signedOut
     case canceled
+    // The browser page was left unfinished until the core stopped waiting for it.
+    case signInTimedOut
+    case stepUpTimedOut
     case network(String)
     case oauth(String, description: String?)
     case server(status: Int, code: String?)

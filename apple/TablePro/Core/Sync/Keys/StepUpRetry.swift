@@ -33,6 +33,8 @@ nonisolated internal struct StepUpChallenge: Equatable, Sendable {
 internal enum StepUpFailure: Equatable {
     // The person closed the sign-in page.
     case canceled
+    // The page was left unfinished until the core stopped waiting for it, so the same call can ask again.
+    case timedOut
     case failed(message: String)
 }
 
@@ -63,6 +65,10 @@ internal struct StepUpRetry {
         }
     }
 
+    nonisolated static var timedOutMessage: String {
+        String(localized: "The confirmation in your browser timed out before it was finished. Try again.")
+    }
+
     // Nil for an error the step-up did not cause, which the caller words.
     static func failure(_ error: any Error) -> StepUpFailure? {
         if StepUpChallenge(error) != nil {
@@ -72,6 +78,8 @@ internal struct StepUpRetry {
         switch error {
         case .canceled, .oauth("access_denied", _):
             return .canceled
+        case .stepUpTimedOut:
+            return .timedOut
         case .server(_, "step_up_other_account"):
             return .failed(message: String(
                 localized: "The browser confirmed a different account. Confirm with the account this Mac is signed in to."

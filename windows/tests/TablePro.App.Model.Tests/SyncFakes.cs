@@ -412,6 +412,14 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public TeamPublish Publish { get; set; } = new(2, 0, 0, null);
 
+    // What the team keeps for each connection by its id, as the core opens it for where the copy points.
+    public Dictionary<string, ConnectionSecrets> Secrets { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // The teams a read after the secrets' read answers with, as a pull that landed between them.
+    public IReadOnlyList<TeamLibraryTeam>? TeamsAfterSecrets { get; set; }
+
+    public IReadOnlyList<CredentialToRotate> ToRotate { get; set; } = [];
+
     public TeamKeys? Keys { get; set; }
 
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
@@ -450,6 +458,37 @@ internal sealed class FakeTeamCalls : ITeamCalls
         IReadOnlyList<TeamFolderEdit> folders,
         IReadOnlyList<TeamQueryEdit> queries) =>
         Answer($"publish {teamId} {folders.Count} folders {queries.Count} queries", Publish, owner);
+
+    public Task<TeamPublish> PublishTeamConnectionsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<Guid> connections) =>
+        Answer($"publish {teamId} {connections.Count} connections", Publish, owner);
+
+    public Task<TeamPublish> PublishTeamConnectionEditAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamConnectionCopy copy,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes) =>
+        Answer(
+            $"edit {teamId} {edited.Name} {string.Join(',', changes.Select(change => change.Kind + "=" + (change.Value ?? "cleared")))}",
+            Publish,
+            owner);
+
+    public Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(TeamLibraryOwner owner, string teamId, string connectionId)
+    {
+        var answer = Answer($"secrets {connectionId}", Secrets.GetValueOrDefault(connectionId) ?? ConnectionSecrets.None, owner);
+        if (TeamsAfterSecrets is { } after)
+        {
+            Teams = after;
+        }
+
+        return answer;
+    }
+
+    public Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team) =>
+        Answer($"credentials {team}", ToRotate);
 
     public Task<TeamPublish> RemoveTeamItemsAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items) =>
         Answer($"remove {teamId} {string.Join(',', items.Select(item => item.Id))}", Publish, owner);
