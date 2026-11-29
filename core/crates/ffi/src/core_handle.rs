@@ -38,6 +38,7 @@ use crate::prompter::{HostPrompter, HostPrompterBridge};
 use crate::runtime::{self, on_runtime};
 use crate::saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 use crate::session::DatabaseSession;
+use crate::sync::HostSyncedSecrets;
 
 // An app makes one and keeps it.
 #[derive(uniffi::Object)]
@@ -66,6 +67,7 @@ pub struct Core {
     // The saved connections' sessions `connect_saved` opened, which the MCP server reaches.
     open_sessions: Arc<OpenSessions>,
     mcp_tokens: Arc<dyn TokenVault>,
+    synced_secrets: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -93,6 +95,7 @@ impl Core {
                 items: host.clone(),
                 refresh_tokens: Arc::new(HostRefreshTokens(host.clone())),
                 folder_token: None,
+                synced: None,
             },
             tasks,
         ))
@@ -417,6 +420,7 @@ impl Core {
             ai_catalog,
             open_sessions: Arc::default(),
             mcp_tokens,
+            synced_secrets: secrets.synced,
         })
     }
 
@@ -442,6 +446,10 @@ impl Core {
 
     pub(crate) fn writes(&self) -> LibraryWrites {
         self.writes.clone()
+    }
+
+    pub(crate) fn synced_secrets(&self) -> Option<Arc<dyn HostSyncedSecrets>> {
+        self.synced_secrets.clone()
     }
 
     pub fn secret_items(&self) -> Arc<dyn SecretItems> {
@@ -506,6 +514,8 @@ struct SystemSecrets {
     refresh_tokens: RefreshTokens,
     // The platform store's MCP token for a data folder; None keeps it as the host's `SecretItem::McpToken`.
     folder_token: Option<FolderTokens>,
+    // The secrets of synced records the vault does not reach, kept here when the app passes none to `open_sync`.
+    synced: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
 type FolderTokens = Arc<dyn Fn(&str) -> Arc<dyn TokenVault> + Send + Sync>;
@@ -521,6 +531,7 @@ fn system_secrets(tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
         deleter: manager.clone(),
         items: manager.clone(),
         refresh_tokens: Arc::new(crate::credential_manager::SignInTokens(manager.clone())),
+        synced: Some(Arc::new(crate::credential_manager::ProfileSecrets(manager.clone()))),
         folder_token: Some(Arc::new(move |dir: &str| {
             Arc::new(crate::credential_manager::FolderToken::new(manager.clone(), dir)) as Arc<dyn TokenVault>
         })),
@@ -777,6 +788,7 @@ mod tests {
                 items: Arc::new(NoItems),
                 refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
                 folder_token: None,
+                synced: None,
             },
             runtime::tasks().unwrap(),
         );

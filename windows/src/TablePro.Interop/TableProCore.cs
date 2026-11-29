@@ -144,7 +144,7 @@ public sealed class TableProCore : IDisposable
         var native = Mapping.Sync(configuration);
         var signIn = account?.Handle;
         var wake = new SyncWake();
-        // No synced secrets store yet: the core sends each connection's secrets as envelopes on its own (core #4665).
+        // The core keeps the connections' and the profiles' synced secrets in Credential Manager itself (core 0083).
         var service = await CoreCall.RunAsync(() => _core.OpenSync(
                 native,
                 signIn,
