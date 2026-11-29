@@ -206,6 +206,17 @@ public sealed record TeamKeys(
     IReadOnlyList<MemberKeys> Members,
     IReadOnlyList<StoppedDevice> Stopped);
 
+// A secret a member or device that left could read before it left, to change on the server it signs in to (core
+// readable_by_removed). Field is core ADR 0056's name for it; the connection's name and engine are this computer's, null
+// for a team's copy, which ParentId names.
+public sealed record CredentialToRotate(
+    string Envelope,
+    string ParentKind,
+    string ParentId,
+    string? ConnectionName,
+    string? EngineId,
+    string Field);
+
 // A team restart this device holds until the person compares the restarting owner's words (core ADR 0064).
 public sealed record HeldRestart(string Team, long Version, string Signer, string SignerIdentityKey, KeyFingerprint Words);
 
@@ -415,6 +426,23 @@ public sealed partial class TableProSync
         ArgumentException.ThrowIfNullOrEmpty(team);
         ArgumentException.ThrowIfNullOrEmpty(signerIdentityKey);
         return CoreCall.RunAsync(() => _service.AcceptTeamRestart(team, signerIdentityKey));
+    }
+
+    // The team's secrets someone who left could read, for Credentials to rotate.
+    public async Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(team);
+        return
+        [
+            .. (await CoreCall.RunAsync(() => _service.CredentialsToRotate(team)).ConfigureAwait(false))
+                .Select(credential => new CredentialToRotate(
+                    credential.Envelope,
+                    credential.ParentKind,
+                    credential.ParentId,
+                    credential.ConnectionName,
+                    credential.ConnectionDriver,
+                    credential.Field)),
+        ];
     }
 
     // This account's words, which a teammate compares when confirming it.

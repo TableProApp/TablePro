@@ -89,6 +89,9 @@ public sealed class TeamKeysModel
 
     public IReadOnlyList<TeamKeyNotice> Notices { get; private set; } = [];
 
+    // The team's secrets someone who left could read before they left, to change on the servers they sign in to.
+    public IReadOnlyList<CredentialToRotate> ToRotate { get; private set; } = [];
+
     public CoreError? LoadFailure { get; private set; }
 
     public TeamKeysWork? Work { get; private set; }
@@ -197,6 +200,19 @@ public sealed class TeamKeysModel
             catch (Exception exception) when (KeyErrors.Of(exception) is not null)
             {
                 // The notices stay as they were until the next read.
+            }
+
+            try
+            {
+                var toRotate = await calls.GetCredentialsToRotateAsync(Team.Id).ConfigureAwait(true);
+                if (generation == _generation)
+                {
+                    ToRotate = toRotate;
+                }
+            }
+            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            {
+                // The list stays as it was until the next read.
             }
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)

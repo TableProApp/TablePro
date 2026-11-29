@@ -25,6 +25,6 @@ Team Library shares saved queries, folders and connections with a team through t
 
 ## Consequences
 
-- Team connections, their passwords and the consent before a team row uses this computer's credentials landed together in [0033](0033-team-library-connections-and-local-credentials.md); the credentials a removed member could read are not listed yet.
+- Team connections, their passwords and the consent before a team row uses this computer's credentials landed together in [0033](0033-team-library-connections-and-local-credentials.md).
 - Deleting another account's Team Library data after an involuntary sign-out (`DeleteOtherTeamLibraryData`) is not called yet.
 - The UI tests run signed out, so the section and the page are reached only signed in; their rules are covered by the models' tests.

@@ -168,6 +168,9 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<HeldRestart?> GetHeldTeamRestartAsync(string team) => sync.GetHeldTeamRestartAsync(team);
 
+    public Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team) =>
+        sync.GetCredentialsToRotateAsync(team);
+
     public Task AcceptTeamRestartAsync(string team, string signerIdentityKey) =>
         sync.AcceptTeamRestartAsync(team, signerIdentityKey);
 
