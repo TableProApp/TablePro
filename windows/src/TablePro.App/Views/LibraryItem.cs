@@ -50,7 +50,15 @@ public sealed partial class LibraryItem : INotifyPropertyChanged
         : GroupGlyph();
 
     public string AccessibleName => Strings.List(
-        new[] { Title, Detail }.Where(part => !string.IsNullOrEmpty(part)).Concat(Tags.Select(tag => tag.Name)));
+        new[] { Title, IsLocalOnly ? Strings.Get("LibraryLocalOnly") : null, Detail }
+            .OfType<string>()
+            .Where(part => part.Length > 0)
+            .Concat(Tags.Select(tag => tag.Name)));
+
+    // Whatever the provider, as on the Mac: the flag keeps the connection here under any of them.
+    public Visibility LocalOnlyVisibility => IsLocalOnly ? Visibility.Visible : Visibility.Collapsed;
+
+    private bool IsLocalOnly => Node.Connection?.LocalOnly == true;
 
     public Style TitleStyle => (Style)Application.Current.Resources[
         Node.Kind is LibraryNodeKind.Favorites or LibraryNodeKind.Recent or LibraryNodeKind.AllConnections

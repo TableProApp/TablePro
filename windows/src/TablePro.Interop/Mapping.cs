@@ -478,7 +478,8 @@ internal static partial class Mapping
         [.. connection.Tags.Select(tag => tag.ToString())],
         connection.AiPolicy is { } policy ? Policy(policy) : null,
         connection.ExternalAccess is { } access ? Access(access) : null,
-        connection.ProjectId?.ToString());
+        connection.ProjectId?.ToString(),
+        LocalOnly: connection.LocalOnly);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -540,16 +541,20 @@ internal static partial class Mapping
         checked((int)project.Order),
         project.Color);
 
-    public static LibrarySnapshot Snapshot(Native.LibrarySnapshot snapshot) => new(
-        [.. snapshot.Connections.Select(Connection)],
-        [.. snapshot.Groups.Select(Group)],
-        [.. snapshot.Favorites.Select(Guid.Parse)],
-        [.. snapshot.Recent.Select(Guid.Parse)])
+    public static LibrarySnapshot Snapshot(Native.LibrarySnapshot snapshot)
     {
-        Tags = [.. snapshot.Tags.Select(tag => new ConnectionTag(Guid.Parse(tag.Id), tag.Name, tag.Color))],
-        Projects = [.. snapshot.Projects.Select(Project)],
-        Scope = snapshot.Scope is { } scope ? Guid.Parse(scope) : null,
-    };
+        var kept = snapshot.LocalOnly.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new(
+            [.. snapshot.Connections.Select(each => Connection(each) with { LocalOnly = kept.Contains(each.Id) })],
+            [.. snapshot.Groups.Select(Group)],
+            [.. snapshot.Favorites.Select(Guid.Parse)],
+            [.. snapshot.Recent.Select(Guid.Parse)])
+        {
+            Tags = [.. snapshot.Tags.Select(tag => new ConnectionTag(Guid.Parse(tag.Id), tag.Name, tag.Color))],
+            Projects = [.. snapshot.Projects.Select(Project)],
+            Scope = snapshot.Scope is { } scope ? Guid.Parse(scope) : null,
+        };
+    }
 
     public static ParsedConnectionUrl Url(Native.ParsedConnectionUrl url) => new(
         url.DriverId,

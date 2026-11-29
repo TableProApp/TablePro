@@ -355,6 +355,7 @@ async fn confirm_writes_asks_first_and_read_only_refuses() {
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     };
     let saved = library.save(record, ConnectionSecrets::default()).await.unwrap();
     let session = core
