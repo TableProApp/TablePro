@@ -44,7 +44,12 @@ fn save(tasks: &Tasks, history: &HistoryService, connection: Uuid, name: &str, s
         .id
 }
 
+// The catalog's outcome arrives on its own watch, in any order with the history's replies.
 fn ready(dialog: &QuickOpen) {
+    wait_until(WAIT, || !dialog.loading() && dialog.current()).unwrap();
+}
+
+fn queries_ready(dialog: &QuickOpen) {
     wait_until(WAIT, || {
         !dialog.imp().requests.borrow().is_pending(Request::Queries)
             && !dialog.imp().requests.borrow().is_pending(Request::Past)
@@ -82,6 +87,36 @@ fn saved_queries_work_when_the_catalog_fails_and_only_for_their_connection() {
     dialog.activate(false);
     wait_until(WAIT, || !chosen.borrow().is_empty()).unwrap();
     assert_eq!(chosen.borrow()[0], Pick::Query("SELECT 1;\nSELECT 2;".into()));
+}
+
+#[gtk4::test]
+fn a_late_catalog_failure_keeps_the_saved_queries_usable() {
+    adw::init().unwrap();
+    let runtime = test_runtime();
+    let (_root, history, _store) = history(&runtime.tasks());
+    let connection = Uuid::new_v4();
+    save(&runtime.tasks(), &history, connection, "Orders", "SELECT 1");
+    let release = tokio_util::sync::CancellationToken::new();
+    let mut script = ConnectionScript::default();
+    script.list_objects.always(FakeReply::UntilReleased {
+        release: release.clone(),
+        outcome: Err(DriverError::Cancelled),
+    });
+    let fake = FakeSession::start(script, [], runtime.tasks());
+    let chosen = Rc::new(RefCell::new(Vec::new()));
+    let sink = chosen.clone();
+    let dialog = QuickOpen::new(fake.session, runtime.tasks(), move |pick| sink.borrow_mut().push(pick));
+    dialog.include_queries(history, connection);
+    queries_ready(&dialog);
+    let widgets = dialog.imp().widgets.get().unwrap();
+    assert!(!widgets.banner.is_revealed());
+    release.cancel();
+    ready(&dialog);
+    assert!(widgets.banner.is_revealed());
+    assert_eq!(dialog.selected().unwrap().name(), "Orders");
+    dialog.activate(false);
+    wait_until(WAIT, || !chosen.borrow().is_empty()).unwrap();
+    assert_eq!(chosen.borrow()[0], Pick::Query("SELECT 1".into()));
 }
 
 #[gtk4::test]
@@ -185,7 +220,7 @@ fn saved_queries_arrive_before_the_catalog_and_survive_its_commit() {
     let fake = FakeSession::start(script, [], runtime.tasks());
     let dialog = QuickOpen::new(fake.session, runtime.tasks(), |_| {});
     dialog.include_queries(history, connection);
-    ready(&dialog);
+    queries_ready(&dialog);
     assert_eq!(dialog.selected().unwrap().name(), "Saved orders");
     assert!(dialog.imp().generation.get().is_none());
     release.cancel();
@@ -241,7 +276,7 @@ fn an_empty_query_source_does_not_report_no_matches_while_the_catalog_loads() {
     let fake = FakeSession::start(script, [], runtime.tasks());
     let dialog = QuickOpen::new(fake.session, runtime.tasks(), |_| {});
     dialog.include_queries(history, Uuid::new_v4());
-    ready(&dialog);
+    queries_ready(&dialog);
     let widgets = dialog.imp().widgets.get().unwrap();
     assert_eq!(widgets.status.title(), "Loading Results");
     release.cancel();
