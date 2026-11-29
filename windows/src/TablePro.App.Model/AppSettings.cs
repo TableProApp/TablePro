@@ -11,6 +11,15 @@ public enum AppTheme
     Dark,
 }
 
+// What Run All does after a statement fails (docs/decisions/0032-script-runs.md).
+public enum ScriptErrorPolicy
+{
+    // The engine's own: SQL Server goes on past a failed GO batch as sqlcmd does, every other engine stops.
+    EngineDefault,
+    Stop,
+    Continue,
+}
+
 public sealed record AppSettings
 {
     public const int DefaultRowLimit = 10_000;
@@ -130,6 +139,16 @@ public sealed record AppSettings
     // Results with rows a run keeps, the newest; 0 keeps them all.
     public int ResultSetsKeptPerRun { get; set; }
 
+    public ScriptErrorPolicy ScriptErrorPolicy { get; set; }
+
+    // The policy Run All sends with a script the engine would run under engineDefault.
+    public BatchErrorPolicy BatchErrorPolicyFor(BatchErrorPolicy engineDefault) => ScriptErrorPolicy switch
+    {
+        ScriptErrorPolicy.Stop => BatchErrorPolicy.StopScript,
+        ScriptErrorPolicy.Continue => BatchErrorPolicy.ContinueNextBatch,
+        _ => engineDefault,
+    };
+
     // Who answers the AI assistant; null while it is off, which is how it starts, so nothing is sent anywhere.
     public AiProvider? AiProvider { get; set; }
 
@@ -227,6 +246,7 @@ public sealed record AppSettings
         QueryTimeoutSeconds = Math.Clamp(QueryTimeoutSeconds, 0, 86_400),
         CountRowsIfEstimateLessThan = Math.Max(0, CountRowsIfEstimateLessThan),
         ResultSetsKeptPerRun = Math.Max(0, ResultSetsKeptPerRun),
+        ScriptErrorPolicy = Enum.IsDefined(ScriptErrorPolicy) ? ScriptErrorPolicy : ScriptErrorPolicy.EngineDefault,
         NotifyAfterSeconds = NotifyAfterChoices.Contains(NotifyAfterSeconds) ? NotifyAfterSeconds : DefaultNotifyAfterSeconds,
         AiProvider = AiProvider is { } provider && Enum.IsDefined(provider) ? provider : null,
         AnthropicModel = (AnthropicModel ?? string.Empty).Trim(),

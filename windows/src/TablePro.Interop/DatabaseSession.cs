@@ -215,6 +215,13 @@ public sealed partial class DatabaseSession : IAsyncDisposable
         return new RunGate(gate.Refused, [.. gate.Confirm], gate.Destructive);
     }
 
+    // The batches Run All sends through QueryEditor.RunScript, each read by Safe Mode at the session's level now.
+    public ScriptPlan PlanScript(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return Mapping.ScriptPlan(_session.PlanScript(sql));
+    }
+
     // The statement the caret is in, or the last one before it, split as GateRun and the driver split the text.
     public Range? StatementAt(string sql, int caret)
     {

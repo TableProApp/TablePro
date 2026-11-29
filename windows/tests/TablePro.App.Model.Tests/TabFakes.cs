@@ -333,6 +333,26 @@ internal sealed class FakeSession : ITabSession
 
     public Range? StatementAt(string sql, int caret) => Statement(sql, caret);
 
+    // The default plans the whole text as one batch, as a single statement plans.
+    public Func<string, ScriptPlan> Plan { get; set; } = sql => new ScriptPlan(
+        [new PlannedBatch(new ScriptBatch(sql.Trim()), 0, sql.Length)],
+        BatchErrorPolicy.StopScript,
+        [],
+        false,
+        []);
+
+    public int Plans { get; private set; }
+
+    public ScriptPlan PlanScript(string sql)
+    {
+        Plans++;
+        return Plan(sql);
+    }
+
+    // The events a script run gives for its batches; the default reports each as a command that completes.
+    public Func<IReadOnlyList<ScriptBatch>, BatchErrorPolicy, FakeScriptRun> Scripted { get; set; } =
+        (batches, _) => FakeScriptRun.Commands(batches.Count);
+
     public string? SortedQuery(string sql, IReadOnlyList<string> columns, int column, bool ascending) =>
         Sorted(sql, columns, column, ascending);
 
@@ -451,6 +471,22 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
         Runs.Add(sql);
         var run = session.Script(sql);
         Started.Add(run);
+        return run;
+    }
+
+    public List<(IReadOnlyList<ScriptBatch> Batches, BatchErrorPolicy Policy)> Scripts { get; } = [];
+
+    public List<FakeScriptRun> ScriptsStarted { get; } = [];
+
+    public ITabScriptRun RunScript(
+        IReadOnlyList<ScriptBatch> batches,
+        BatchErrorPolicy policy,
+        QueryOptions options,
+        CancellationToken cancellationToken)
+    {
+        Scripts.Add((batches, policy));
+        var run = session.Scripted(batches, policy);
+        ScriptsStarted.Add(run);
         return run;
     }
 
@@ -600,6 +636,35 @@ internal sealed class FakeResults : IResultsView
                     break;
                 default:
                     break;
+            }
+        }
+    }
+
+    public ScriptLog? Log { get; private set; }
+
+    // As the pane does: the log takes each event, the limit's sets go back to the run, and the counts follow the log.
+    public async Task ShowScriptAsync(ITabScriptRun run, ScriptLog log, CancellationToken cancellationToken)
+    {
+        Shown.Add("script");
+        Log = log;
+        ResultSetCount = 0;
+        Outcome = null;
+        RowsAffected = null;
+        await foreach (var scriptEvent in run.ReadEventsAsync(cancellationToken))
+        {
+            log.Apply(scriptEvent, out var released);
+            foreach (var set in released)
+            {
+                run.ReleaseSet(set);
+            }
+
+            if (scriptEvent is ScriptEvent.Finished)
+            {
+                ResultSetCount = log.ResultSetCount;
+                RowCount = log.RowCount;
+                Transaction = log.Transaction;
+                RowsAffected = log.RowsAffected;
+                Outcome = log.Outcome;
             }
         }
     }
@@ -1222,4 +1287,54 @@ internal static class Errors
 {
     public static CoreError Of(string code, SecretKind? secret = null, HostKeyFailure? hostKey = null) =>
         new(code, [code], code, null, null, secret, hostKey);
+}
+
+internal sealed class FakeScriptRun(IReadOnlyList<ScriptEvent> events) : ITabScriptRun
+{
+    // Waited at before the last event, as a run waits for the server.
+    public Gate? Reading { get; set; }
+
+    public int Cancels { get; private set; }
+
+    public int Disposals { get; private set; }
+
+    public List<int> Released { get; } = [];
+
+    public static ScriptEvent.Batch Batch(int index, BatchVerdict verdict, params ScriptEntry[] entries) =>
+        new(index, entries, verdict, TransactionState.Idle, Lost: false, TimeSpan.FromMilliseconds(5));
+
+    public static ScriptEvent.Finished Finished(TransactionState transaction = TransactionState.Idle) =>
+        new(transaction, Lost: false, RolledBack: false);
+
+    public static ScriptEntry.ResultSet Rows(int setIndex, long rows) =>
+        new(setIndex, rows, null, Truncation.Complete, null, null);
+
+    public static FakeScriptRun Commands(int batches) => new(
+    [
+        .. Enumerable.Range(0, batches).Select(index => Batch(index, BatchVerdict.Completed, new ScriptEntry.Command(1))),
+        Finished(),
+    ]);
+
+    public async IAsyncEnumerable<ScriptEvent> ReadEventsAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        for (var index = 0; index < events.Count; index++)
+        {
+            if (index == events.Count - 1 && Reading is { } reading)
+            {
+                await reading.PassAsync(cancellationToken);
+            }
+
+            yield return events[index];
+        }
+    }
+
+    // A fake run's sets live in no core.
+    public ResultSet? GetResultSet(int setIndex) => null;
+
+    public void ReleaseSet(int setIndex) => Released.Add(setIndex);
+
+    public void Cancel() => Cancels++;
+
+    public void Dispose() => Disposals++;
 }

@@ -275,15 +275,7 @@ internal static partial class Mapping
             Index(finished.SetIndex),
             Count(finished.RowCount),
             finished.TotalRows is { } total ? Count(total) : null,
-            finished.Truncation switch
-            {
-                Native.TruncationTag.Complete => Truncation.Complete,
-                Native.TruncationTag.ServerStopped => Truncation.ServerStopped,
-                Native.TruncationTag.ReadPastLimit => Truncation.ReadPastLimit,
-                Native.TruncationTag.ByteLimit => Truncation.ByteLimit,
-                _ => throw new InvalidOperationException(
-                    $"The core sent a truncation this build does not know: {finished.Truncation}"),
-            }),
+            TruncationOf(finished.Truncation)),
         Native.RunEvent.CommandCompleted command =>
             new QueryEvent.CommandCompleted(command.RowsAffected is { } affected ? Count(affected) : null),
         Native.RunEvent.Notice notice => new QueryEvent.Notice(notice.Severity, notice.Message, notice.Code),
@@ -291,6 +283,15 @@ internal static partial class Mapping
         Native.RunEvent.Finished finished =>
             new QueryEvent.Finished(Outcome(finished.Outcome), Transaction(finished.Transaction)),
         _ => throw new InvalidOperationException($"The core sent an event this build does not know: {nativeEvent}"),
+    };
+
+    private static Truncation TruncationOf(Native.TruncationTag truncation) => truncation switch
+    {
+        Native.TruncationTag.Complete => Truncation.Complete,
+        Native.TruncationTag.ServerStopped => Truncation.ServerStopped,
+        Native.TruncationTag.ReadPastLimit => Truncation.ReadPastLimit,
+        Native.TruncationTag.ByteLimit => Truncation.ByteLimit,
+        _ => throw new InvalidOperationException($"The core sent a truncation this build does not know: {truncation}"),
     };
 
     public static QueryOutcome Outcome(Native.RunOutcome outcome) => outcome switch

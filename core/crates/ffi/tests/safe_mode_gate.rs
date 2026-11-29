@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, FileOpenRequest, HostConfig, HostSecretError,
-    HostSecrets, ProfileKindTag, RunGate, RunListener, RunOutcome, RunSettings, SafeModeTag, SecretDeletionTag,
-    SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
+    BatchErrorPolicyTag, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, FileOpenRequest, HostConfig,
+    HostSecretError, HostSecrets, ProfileKindTag, RunGate, RunListener, RunOutcome, RunSettings, SafeModeTag,
+    ScriptEntryInfo, ScriptRunEvent, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
+    VerdictTag,
 };
 
 struct NoSecrets;
@@ -235,4 +236,60 @@ async fn a_session_whose_link_is_down_still_reads_sql_by_its_own_engine() {
 
     assert_eq!(run.confirm, ["DROP TABLE people"]);
     assert!(run.destructive);
+}
+
+#[tokio::test]
+async fn a_read_only_script_runs_its_reads_and_reports_its_write_as_refused_without_sending_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("people.sqlite");
+    let core = core(dir.path());
+    people(&core, &path).await;
+    let session = core.open_file(file(&path, true, false), None).await.unwrap();
+
+    let plan = session.plan_script("SELECT 1;\nINSERT INTO people (name) VALUES ('Ada');\nSELECT 2".to_owned());
+    let refused: Vec<bool> = plan.batches.iter().map(|planned| planned.batch.refused).collect();
+    let editor = session.open_editor(None, None).await.unwrap();
+    let run = editor.run_script(
+        plan.batches.iter().map(|planned| planned.batch.clone()).collect(),
+        BatchErrorPolicyTag::ContinueNextBatch,
+        RunSettings::default(),
+        Box::new(Quiet),
+    );
+    run.outcome().await.unwrap();
+    let events = run.drain_events();
+    editor.close().await.unwrap();
+    session.close().await.unwrap();
+
+    assert_eq!(refused, [false, true, false]);
+    assert!(plan.confirm.is_empty());
+    let batches: Vec<(VerdictTag, &[ScriptEntryInfo])> = events
+        .iter()
+        .filter_map(|event| match event {
+            ScriptRunEvent::Batch { verdict, entries, .. } => Some((*verdict, entries.as_slice())),
+            ScriptRunEvent::Finished { .. } => None,
+        })
+        .collect();
+    let verdicts: Vec<VerdictTag> = batches.iter().map(|(verdict, _)| *verdict).collect();
+    assert_eq!(
+        verdicts,
+        [VerdictTag::Completed, VerdictTag::Failed, VerdictTag::Completed]
+    );
+    assert!(matches!(batches[1].1, [ScriptEntryInfo::Failed { .. }]));
+}
+
+#[tokio::test]
+async fn confirm_writes_asks_about_each_write_of_a_script_and_keeps_none_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("people.sqlite");
+    let core = core(dir.path());
+    people(&core, &path).await;
+    let session = saved(&core, &path, SafeModeTag::Alert).await;
+
+    let plan = session.plan_script("SELECT 1; UPDATE people SET name = 'Ada'; DELETE FROM people".to_owned());
+    session.close().await.unwrap();
+
+    assert_eq!(plan.confirm, ["UPDATE people SET name = 'Ada'", "DELETE FROM people"]);
+    assert!(plan.destructive);
+    assert!(plan.batches.iter().all(|planned| !planned.batch.refused));
+    assert_eq!(plan.policy, BatchErrorPolicyTag::StopScript);
 }

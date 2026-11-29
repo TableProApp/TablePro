@@ -2103,6 +2103,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -5645,6 +5647,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_open_key(ulong @ptr,RustBuffer @key,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_plan_script(ulong @ptr,RustBuffer @sql,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -11452,6 +11465,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_plan_script(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_read_only(
     );
 
@@ -15067,6 +15091,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_key();
             if (checksum != 61646) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_key` checksum `61646`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_plan_script();
+            if (checksum != 18167) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_plan_script` checksum `18167`, library returned `{checksum}`");
             }
         }
         {
@@ -20269,6 +20299,7 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<QueryEditor> OpenEditor(string? @database, CancelToken? @cancel);
     KeyReader OpenKey(string @key);
+    ScriptPlanInfo PlanScript(string @sql);
     bool ReadOnly();
     /// <exception cref="CoreException"></exception>
     Task<TablePageRead> ReadTablePage(TableName @table, ColumnSort? @sort, TableFilterArg? @filter, ulong @limit, ulong @offset, PageResume? @resume, RunListener @listener, CancelToken? @cancel);
@@ -20875,6 +20906,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeKeyReader.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_open_key(thisPtr, FfiConverterString.INSTANCE.Lower(@key), ref _status)
+)));
+    }
+    
+    
+    public ScriptPlanInfo PlanScript(string @sql) {
+        return CallWithPointer(thisPtr => FfiConverterTypeScriptPlanInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_plan_script(thisPtr, FfiConverterString.INSTANCE.Lower(@sql), ref _status)
 )));
     }
     
@@ -34172,6 +34211,49 @@ class FfiConverterTypePersonalSyncChoices: FfiConverterRustBuffer<PersonalSyncCh
 
 
 
+/// <summary>
+/// A batch Run All sends, with where its text sits in the text planned.
+/// </summary>
+/// <param name="Start">
+/// UTF-16 units, which is how the host's own text counts.
+/// </param>
+internal record PlannedScriptBatch (
+    ScriptBatch Batch, 
+    /// <summary>
+    /// UTF-16 units, which is how the host's own text counts.
+    /// </summary>
+    uint Start, 
+    uint End
+) {
+}
+
+class FfiConverterTypePlannedScriptBatch: FfiConverterRustBuffer<PlannedScriptBatch> {
+    public static FfiConverterTypePlannedScriptBatch INSTANCE = new FfiConverterTypePlannedScriptBatch();
+
+    public override PlannedScriptBatch Read(BigEndianStream stream) {
+        return new PlannedScriptBatch(
+            Batch: FfiConverterTypeScriptBatch.INSTANCE.Read(stream),
+            Start: FfiConverterUInt32.INSTANCE.Read(stream),
+            End: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PlannedScriptBatch value) {
+        return 0
+            + FfiConverterTypeScriptBatch.INSTANCE.AllocationSize(value.Batch)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Start)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.End);
+    }
+
+    public override void Write(PlannedScriptBatch value, BigEndianStream stream) {
+            FfiConverterTypeScriptBatch.INSTANCE.Write(value.Batch, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Start, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.End, stream);
+    }
+}
+
+
+
 internal record PlannedStatement (
     string Sql, 
     string[] Values
@@ -35491,6 +35573,70 @@ class FfiConverterTypeScriptBatch: FfiConverterRustBuffer<ScriptBatch> {
 
 
 /// <summary>
+/// A script as Run All sends it on this session: its batches, Safe Mode's
+/// reading of each, and the engine's own error policy.
+/// </summary>
+/// <param name="Batches">
+/// The ones Read-Only keeps back are marked refused.
+/// </param>
+/// <param name="Confirm">
+/// The batches to ask about first, each as it would run.
+/// </param>
+/// <param name="Destructive">
+/// One of them drops or empties a table, or changes every row of one.
+/// </param>
+internal record ScriptPlanInfo (
+    /// <summary>
+    /// The ones Read-Only keeps back are marked refused.
+    /// </summary>
+    PlannedScriptBatch[] Batches, 
+    BatchErrorPolicyTag Policy, 
+    /// <summary>
+    /// The batches to ask about first, each as it would run.
+    /// </summary>
+    string[] Confirm, 
+    /// <summary>
+    /// One of them drops or empties a table, or changes every row of one.
+    /// </summary>
+    bool Destructive, 
+    ScriptWarning[] Warnings
+) {
+}
+
+class FfiConverterTypeScriptPlanInfo: FfiConverterRustBuffer<ScriptPlanInfo> {
+    public static FfiConverterTypeScriptPlanInfo INSTANCE = new FfiConverterTypeScriptPlanInfo();
+
+    public override ScriptPlanInfo Read(BigEndianStream stream) {
+        return new ScriptPlanInfo(
+            Batches: FfiConverterSequenceTypePlannedScriptBatch.INSTANCE.Read(stream),
+            Policy: FfiConverterTypeBatchErrorPolicyTag.INSTANCE.Read(stream),
+            Confirm: FfiConverterSequenceString.INSTANCE.Read(stream),
+            Destructive: FfiConverterBoolean.INSTANCE.Read(stream),
+            Warnings: FfiConverterSequenceTypeScriptWarning.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ScriptPlanInfo value) {
+        return 0
+            + FfiConverterSequenceTypePlannedScriptBatch.INSTANCE.AllocationSize(value.Batches)
+            + FfiConverterTypeBatchErrorPolicyTag.INSTANCE.AllocationSize(value.Policy)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Confirm)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Destructive)
+            + FfiConverterSequenceTypeScriptWarning.INSTANCE.AllocationSize(value.Warnings);
+    }
+
+    public override void Write(ScriptPlanInfo value, BigEndianStream stream) {
+            FfiConverterSequenceTypePlannedScriptBatch.INSTANCE.Write(value.Batches, stream);
+            FfiConverterTypeBatchErrorPolicyTag.INSTANCE.Write(value.Policy, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.Confirm, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Destructive, stream);
+            FfiConverterSequenceTypeScriptWarning.INSTANCE.Write(value.Warnings, stream);
+    }
+}
+
+
+
+/// <summary>
 /// The run's end, for `ScriptRun::outcome`.
 /// </summary>
 internal record ScriptRunSummary (
@@ -35522,6 +35668,46 @@ class FfiConverterTypeScriptRunSummary: FfiConverterRustBuffer<ScriptRunSummary>
             FfiConverterTypeTransactionStateTag.INSTANCE.Write(value.Transaction, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Lost, stream);
             FfiConverterBoolean.INSTANCE.Write(value.RolledBack, stream);
+    }
+}
+
+
+
+/// <summary>
+/// Something the planner noticed before sending. The text is still sent,
+/// so the server has the last word.
+/// </summary>
+/// <param name="Start">
+/// Where the construct opens, in UTF-16 units.
+/// </param>
+internal record ScriptWarning (
+    OpenConstructTag Construct, 
+    /// <summary>
+    /// Where the construct opens, in UTF-16 units.
+    /// </summary>
+    uint Start
+) {
+}
+
+class FfiConverterTypeScriptWarning: FfiConverterRustBuffer<ScriptWarning> {
+    public static FfiConverterTypeScriptWarning INSTANCE = new FfiConverterTypeScriptWarning();
+
+    public override ScriptWarning Read(BigEndianStream stream) {
+        return new ScriptWarning(
+            Construct: FfiConverterTypeOpenConstructTag.INSTANCE.Read(stream),
+            Start: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ScriptWarning value) {
+        return 0
+            + FfiConverterTypeOpenConstructTag.INSTANCE.AllocationSize(value.Construct)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Start);
+    }
+
+    public override void Write(ScriptWarning value, BigEndianStream stream) {
+            FfiConverterTypeOpenConstructTag.INSTANCE.Write(value.Construct, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Start, stream);
     }
 }
 
@@ -44413,6 +44599,48 @@ class FfiConverterTypeObjectScopeArg : FfiConverterRustBuffer<ObjectScopeArg>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeObjectScopeArg.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum OpenConstructTag: int {
+    StringLiteral,
+    QuotedIdentifier,
+    BlockComment,
+    DollarQuoted
+}
+
+class FfiConverterTypeOpenConstructTag: FfiConverterRustBuffer<OpenConstructTag> {
+    public static FfiConverterTypeOpenConstructTag INSTANCE = new FfiConverterTypeOpenConstructTag();
+
+    public override OpenConstructTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return OpenConstructTag.StringLiteral;
+            case 2: return OpenConstructTag.QuotedIdentifier;
+            case 3: return OpenConstructTag.BlockComment;
+            case 4: return OpenConstructTag.DollarQuoted;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOpenConstructTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(OpenConstructTag value) {
+        return 4;
+    }
+
+    public override void Write(OpenConstructTag value, BigEndianStream stream) {
+        switch (value) {
+            case OpenConstructTag.StringLiteral: stream.WriteInt(1); break;
+            case OpenConstructTag.QuotedIdentifier: stream.WriteInt(2); break;
+            case OpenConstructTag.BlockComment: stream.WriteInt(3); break;
+            case OpenConstructTag.DollarQuoted: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOpenConstructTag.Write()", value));
         }
     }
 }
@@ -57784,6 +58012,52 @@ class FfiConverterSequenceTypePersonalDataHitInfo: FfiConverterRustBuffer<Person
 
 
 
+class FfiConverterSequenceTypePlannedScriptBatch: FfiConverterRustBuffer<PlannedScriptBatch[]> {
+    public static FfiConverterSequenceTypePlannedScriptBatch INSTANCE = new FfiConverterSequenceTypePlannedScriptBatch();
+
+    public override PlannedScriptBatch[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new PlannedScriptBatch[length];
+        var readFn = FfiConverterTypePlannedScriptBatch.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(PlannedScriptBatch[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypePlannedScriptBatch.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(PlannedScriptBatch[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypePlannedScriptBatch.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypePlannedStatement: FfiConverterRustBuffer<PlannedStatement[]> {
     public static FfiConverterSequenceTypePlannedStatement INSTANCE = new FfiConverterSequenceTypePlannedStatement();
 
@@ -58559,6 +58833,52 @@ class FfiConverterSequenceTypeScriptBatch: FfiConverterRustBuffer<ScriptBatch[]>
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeScriptBatch.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeScriptWarning: FfiConverterRustBuffer<ScriptWarning[]> {
+    public static FfiConverterSequenceTypeScriptWarning INSTANCE = new FfiConverterSequenceTypeScriptWarning();
+
+    public override ScriptWarning[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ScriptWarning[length];
+        var readFn = FfiConverterTypeScriptWarning.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ScriptWarning[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeScriptWarning.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ScriptWarning[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeScriptWarning.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

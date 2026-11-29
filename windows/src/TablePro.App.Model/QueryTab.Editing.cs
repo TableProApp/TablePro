@@ -20,6 +20,9 @@ public enum ResultEditBlock
 
     // No statement to read the rows again: Commit or Roll back ran, the run did not finish, or the database changed.
     RunAgain,
+
+    // Run All sent the rows' statement among others, so its rows are not read again on their own.
+    Script,
 }
 
 // What would replace the result's rows, which the question about their pending edits names.

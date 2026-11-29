@@ -35,6 +35,22 @@ public sealed class RunMessages(string cutShort)
         }
     }
 
+    // A script's notices, which its list shows as lines too.
+    public void Add(ScriptEntry entry)
+    {
+        switch (entry)
+        {
+            case ScriptEntry.Notice notice:
+                NewLine().Append(notice.Severity).Append(": ").Append(notice.Message);
+                break;
+            case ScriptEntry.NoticeLimitReached:
+                NewLine().Append(cutShort);
+                break;
+            default:
+                break;
+        }
+    }
+
     // A view the user picked while the run went stays; a run that printed and returned no rows opens on what it printed.
     public ResultsView ViewAtEnd(bool hasRows, ResultsView? picked) =>
         IsEmpty ? ResultsView.Results : picked ?? (hasRows ? ResultsView.Results : ResultsView.Messages);

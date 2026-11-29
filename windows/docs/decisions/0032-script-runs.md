@@ -1,0 +1,24 @@
+# 0032: Run All as a script with an error policy
+
+- **Status**: Accepted
+- **Date**: 2026-11-29
+
+## Context
+
+Run with nothing selected sent the whole text as one run, which the driver split and sent on its own terms: a failure anywhere ended the run, and the pane listed only the result sets. The core runs a script batch by batch with an error policy and a structured log since #4656 (`tablepro_core::script_run`), and the Linux app lists that log. The macOS app stops a script at its first failed statement and goes on past a failed `GO` batch on SQL Server, as sqlcmd does.
+
+## Decision
+
+- **Core.** `script_run::plan_script` splits a text into the batches Run All sends, with each batch's place in the text, the engine's own policy and the plan's warnings; `script_run::gate_batches` marks what Safe Mode keeps back and lists what it asks about. The Linux app's planner and gate now call them. The FFI's `DatabaseSession::plan_script` returns both at the session's Safe Mode level, with offsets in UTF-16 units.
+- **Interop.** `DatabaseSession.PlanScript` gives a `ScriptPlan`. `QueryEditor.RunScript` returns a `ScriptRun` at once, as `Run` does: `ReadEventsAsync` gives one `ScriptEvent.Batch` per batch reached on the reading context and `Finished` last, a `CancellationToken` fires the core's cancel, `GetResultSet` and `ReleaseSet` reach a result's rows by its index.
+- **Which runs are scripts.** Run with nothing selected plans the document's text. Two batches or more, or one batch sent several times (`GO n`), go through `RunScript`. One statement runs as Run statement does, so its rows still sort by running it again and edit in place. A selection and Run statement run as before.
+- **Policy.** Settings > Queries > When a statement fails: As the database does (the default, the plan's own policy), Stop the script, or Go on with the next statement. A setting, not a per-run choice: both other apps decide it once, and Run keeps one key.
+- **Safe Mode.** Each batch is judged on its own, as on Linux. Read-Only sends the reads and reports each write it kept back as a failure; a script it keeps back whole opens no connection. Confirm writes asks once about every write it lists.
+- **Results pane.** A list beside the grid has a line per result of each batch, in order: rows with their count and time, a command's rows affected, a notice, a failure worded from its code, a timeout, a stop, a batch never sent, and the plan's warnings first. Picking a line shows its rows in the grid, or what it said where the rows would be. The first result shows as it arrives; once the run ends the first failure is picked, its words go on the error bar and Go to error places it in the editor. Results kept per run lets the oldest sets go, and their lines say so.
+- **The tab.** The history keeps the script as one run, failed when any batch failed. Fix with AI sends the failed batch's text. A script's rows are read only, since running its statement again on its own is not what produced them; a sort orders the rows held.
+
+## Consequences
+
+- The plan and the gate are one code path on Linux and Windows; the macOS app can take them when its editor moves to the core.
+- A text of one statement keeps the single-run path, so a script of one never shows the list.
+- The UI test covers a two-statement script with a failure; the pane's wording is covered by `LocalizationTests` and review.

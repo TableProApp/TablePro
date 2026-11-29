@@ -1,5 +1,6 @@
-use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
-use tablepro_core::{SafeModeLevel, WriteGate};
+use tablepro_core::SafeModeLevel;
+use tablepro_core::script_run::{BatchGate, gate_batches};
+use tablepro_core::sql_syntax::SqlGrammar;
 
 use super::script_runner::RunBatch;
 
@@ -12,25 +13,9 @@ pub(super) struct GatedRun {
     pub destructive: bool,
 }
 
+// The core judges each batch (`tablepro_core::script_run::gate_batches`).
 pub(super) fn gate(mut batches: Vec<RunBatch>, grammar: SqlGrammar, level: SafeModeLevel) -> GatedRun {
-    let mut confirm = Vec::new();
-    let mut destructive = false;
-    for batch in &mut batches {
-        let access = statement_access(&batch.text, grammar);
-        match level.gate(access) {
-            WriteGate::Run => {}
-            WriteGate::Refuse => batch.refused = true,
-            WriteGate::Confirm => {
-                destructive |= access == StatementAccess::Destructive;
-                // `GO 100` runs the batch a hundred times, which the
-                // question has to show.
-                confirm.push(match batch.repeat {
-                    0 | 1 => batch.text.clone(),
-                    times => format!("{}\nGO {times}", batch.text),
-                });
-            }
-        }
-    }
+    let BatchGate { confirm, destructive } = gate_batches(&mut batches, grammar, level);
     GatedRun {
         batches,
         confirm,

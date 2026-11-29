@@ -85,6 +85,9 @@ public sealed partial class SettingsView : UserControl
         FontSizeBox.Value = settings.EditorFontSize;
         RowLimitBox.Value = settings.RowLimit;
         TimeoutBox.Value = settings.QueryTimeoutSeconds;
+        ScriptErrorBox.SelectedItem = ScriptErrorBox.Items
+            .OfType<ComboBoxItem>()
+            .First(item => item.Tag is string tag && tag == settings.ScriptErrorPolicy.ToString());
         // A size the file holds that the list does not offer is shown too, so the box never reads empty.
         PageSizeBox.Items.Clear();
         foreach (var size in AppSettings.PageSizeChoices.Append(settings.PageSize).Distinct().Order())
@@ -284,6 +287,17 @@ public sealed partial class SettingsView : UserControl
     private static string ThresholdLabel(long threshold) => threshold == AppSettings.AlwaysCount
         ? Strings.Get("CountThresholdAlways")
         : Strings.Format("CountThresholdOption", threshold);
+
+    private void OnScriptErrorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || ScriptErrorBox.SelectedItem is not ComboBoxItem { Tag: string tag })
+        {
+            return;
+        }
+
+        var policy = Enum.Parse<ScriptErrorPolicy>(tag);
+        _workbench.UpdateSettings(settings => settings with { ScriptErrorPolicy = policy });
+    }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
     {

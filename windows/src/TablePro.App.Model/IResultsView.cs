@@ -34,6 +34,10 @@ public interface IResultsView
     Task ShowRunAsync(
         ITabRun run, GridSort sort, int visibleColumns, int keptSets, CancellationToken cancellationToken);
 
+    // Lists one line per result of each batch as it reports, filling log; picking a line shows its set. The counts
+    // above follow the log once its Finished arrives.
+    Task ShowScriptAsync(ITabScriptRun run, ScriptLog log, CancellationToken cancellationToken);
+
     // False when no set is shown, or a run or a pick replaced it while the rows were being sorted.
     Task<bool> SortHeldRowsAsync(GridSort sort);
 
