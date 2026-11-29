@@ -41,10 +41,7 @@ final class SnowflakeConnection: @unchecked Sendable {
     private let heartbeat = SnowflakeHeartbeat()
     private var sessionToken: String?
     private var renewalToken: String?
-    private var activeRequestIDs: [String: Set<String>] = [:]
-    // The requests a Stop can mean, and those it covered. A Stop aborts and holds back only these.
-    private var stoppableRequestIDs: Set<String> = []
-    private var stoppedRequestIDs: Set<String> = []
+    private let requestStops = SnowflakeRequestStops()
     private var sequenceId = 0
     private var connectTask: Task<Void, Error>?
     private var renewalTask: Task<Void, Error>?
@@ -205,10 +202,8 @@ final class SnowflakeConnection: @unchecked Sendable {
         lock.withLock {
             sessionToken = nil
             renewalToken = nil
-            activeRequestIDs.removeAll()
-            stoppableRequestIDs.removeAll()
-            stoppedRequestIDs.removeAll()
         }
+        requestStops.removeAll()
         Task { [weak self] in
             await self?.heartbeat.stop()
             try? await self?.postLogout(token: token)
@@ -492,17 +487,14 @@ final class SnowflakeConnection: @unchecked Sendable {
     // MARK: - Query Execution
 
     // `singleStatement` has the server refuse a text holding a second statement the host's split missed.
-    // `isUserStatement` marks a statement a Stop holds back; host cleanup after a Stop runs in the same cancelled task.
     func query(
         _ sql: String,
         parameters: [PluginCellValue] = [],
         owner: String = SnowflakeConnection.sessionOwner,
         singleStatement: Bool = false,
-        isUserStatement: Bool = false
+        kind: SnowflakeRequestStops.Kind = .app
     ) async throws -> SnowflakeQueryResult {
-        try await performQuery(
-            sql, parameters: parameters, owner: owner, singleStatement: singleStatement, isUserStatement: isUserStatement
-        )
+        try await performQuery(sql, parameters: parameters, owner: owner, singleStatement: singleStatement, kind: kind)
     }
 
     // Renewal is per request. Running a whole query again after one would submit its statement a
@@ -541,12 +533,12 @@ final class SnowflakeConnection: @unchecked Sendable {
         try await pending?.value
     }
 
-    // Checked before every send: a session renewal sends again a request the server refused, which a Stop during the
-    // renewal aborted for nothing. A user statement also checks its task, since a request sent from a cancelled task
+    // Checked before every send. A user statement also checks its task, since a request sent from a cancelled task
     // still goes out.
-    private func refuseIfStopped(_ requestID: String, isUserStatement: Bool) throws {
-        let stopped = lock.withLock { stoppedRequestIDs.contains(requestID) }
-        if stopped || (isUserStatement && Task.isCancelled) { throw CancellationError() }
+    private func refuseIfStopped(_ requestID: String, kind: SnowflakeRequestStops.Kind) throws {
+        if requestStops.refusesSend(of: requestID) || (kind == .user && Task.isCancelled) {
+            throw CancellationError()
+        }
     }
 
     private func abortRequest(_ requestID: String, token: String) async {
@@ -563,12 +555,8 @@ final class SnowflakeConnection: @unchecked Sendable {
     /// session made Stop on a query cancel a sidebar refresh running beside it, and cancel a save's
     /// remaining statements.
     func cancelQueries(owner: String) {
-        let (requestIDs, token) = lock.withLock {
-            let running = (activeRequestIDs[owner] ?? []).intersection(stoppableRequestIDs)
-            stoppedRequestIDs.formUnion(running)
-            return (running, sessionToken)
-        }
-        guard !requestIDs.isEmpty, let token else { return }
+        let requestIDs = requestStops.stop(owner: owner)
+        guard !requestIDs.isEmpty, let token = lock.withLock({ sessionToken }) else { return }
         Task { [weak self] in
             for requestID in requestIDs {
                 await self?.abortRequest(requestID, token: token)
@@ -581,10 +569,10 @@ final class SnowflakeConnection: @unchecked Sendable {
         parameters: [PluginCellValue] = [],
         owner: String,
         singleStatement: Bool,
-        isUserStatement: Bool
+        kind: SnowflakeRequestStops.Kind
     ) async throws -> SnowflakeQueryResult {
         let (data, token) = try await submitQuery(
-            sql, parameters: parameters, owner: owner, singleStatement: singleStatement, isUserStatement: isUserStatement
+            sql, parameters: parameters, owner: owner, singleStatement: singleStatement, kind: kind
         )
         if let resultIds = data["resultIds"] as? String, !resultIds.isEmpty {
             return try await collectMultiStatementResults(ids: resultIds)
@@ -598,7 +586,7 @@ final class SnowflakeConnection: @unchecked Sendable {
         parameters: [PluginCellValue],
         owner: String,
         singleStatement: Bool = false,
-        isUserStatement: Bool
+        kind: SnowflakeRequestStops.Kind
     ) async throws -> (data: [String: Any], token: String) {
         guard lock.withLock({ sessionToken }) != nil else {
             throw SnowflakeError.notConnected
@@ -607,19 +595,10 @@ final class SnowflakeConnection: @unchecked Sendable {
         let requestID = UUID().uuidString.lowercased()
         let sequence = lock.withLock { () -> Int in
             sequenceId += 1
-            activeRequestIDs[owner, default: []].insert(requestID)
-            // Not the host's cleanup, sent from a task a Stop already cancelled, such as its ROLLBACK after the Stop.
-            if isUserStatement || !Task.isCancelled { stoppableRequestIDs.insert(requestID) }
             return sequenceId
         }
-        defer {
-            lock.withLock {
-                activeRequestIDs[owner]?.remove(requestID)
-                if activeRequestIDs[owner]?.isEmpty == true { activeRequestIDs[owner] = nil }
-                stoppableRequestIDs.remove(requestID)
-                stoppedRequestIDs.remove(requestID)
-            }
-        }
+        requestStops.register(requestID, owner: owner, kind: kind)
+        defer { requestStops.finish(requestID) }
 
         var body: [String: Any] = [
             "sqlText": sql,
@@ -638,7 +617,7 @@ final class SnowflakeConnection: @unchecked Sendable {
 
         let requestBody = body
         let submitted = try await sendWithSession { token in
-            try self.refuseIfStopped(requestID, isUserStatement: isUserStatement)
+            try self.refuseIfStopped(requestID, kind: kind)
             return try await self.postJSON(
                 path: "/queries/v1/query-request",
                 queryItems: Self.trackingQueryItems(requestID: requestID),
@@ -778,7 +757,7 @@ final class SnowflakeConnection: @unchecked Sendable {
         owner: String = SnowflakeConnection.sessionOwner
     ) async throws -> StreamedResult {
         // A streamed read is the user's capped read or an export, and neither has anything to clean up after a Stop.
-        let (data, _) = try await submitQuery(sql, parameters: [], owner: owner, isUserStatement: true)
+        let (data, _) = try await submitQuery(sql, parameters: [], owner: owner, kind: .user)
         applyFinalSessionInfo(data)
 
         let columns = Self.parseColumns(data["rowtype"] as? [[String: Any]] ?? [])

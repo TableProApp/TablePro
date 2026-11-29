@@ -294,6 +294,12 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await execute(query: query)
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
+    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        guard context.isUserStatement else { return try await execute(query: query) }
+        return try await asUserCommand { try await execute(query: query) }
+    }
+
     // The user's statements, which reach `execute(query:)` like the host's own cleanup does. Run under a ticket, the
     // commands they send are held back by a Stop that lands before they go out.
     func executeUserQuery(

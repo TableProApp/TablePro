@@ -157,8 +157,10 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
         try await execute(query: query, context: PluginStatementContext())
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        try await run(query, context: context, ticket: nil)
+        guard context.isUserStatement else { return try await run(query, context: context, ticket: nil) }
+        return try await statementTickets.ticketed { try await run(query, context: context, ticket: $0) }
     }
 
     private func run(

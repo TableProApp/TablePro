@@ -63,6 +63,25 @@ struct DuckDBStopBeforeStatementTests {
         #expect(try await Self.count("SELECT count(*) FROM kept", on: driver) == "0")
     }
 
+    @Test("A statement execute(query:context:) carries as the user's from a cancelled task runs nothing")
+    func cancelledMarkedExecuteRunsNothing() async throws {
+        let driver = try await Self.connected()
+        defer { driver.disconnect() }
+        var context = PluginStatementContext()
+        context.isUserStatement = true
+        let marked = context
+
+        let failure = await Self.failure {
+            _ = try await driver.execute(query: "CREATE TABLE stopped (a INTEGER)", context: marked)
+        }
+
+        #expect(failure is CancellationError)
+        #expect(
+            try await Self.count("SELECT count(*) FROM information_schema.tables WHERE table_name = 'stopped'", on: driver)
+                == "0"
+        )
+    }
+
     // Host cleanup after a Stop runs in the cancelled task.
     @Test("A statement sent through execute(query:) still runs in a cancelled task")
     func cleanupStillRuns() async throws {

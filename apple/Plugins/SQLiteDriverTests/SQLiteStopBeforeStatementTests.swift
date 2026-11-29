@@ -80,6 +80,21 @@ struct SQLiteStopBeforeStatementTests {
         #expect(rows == "0")
     }
 
+    @Test("A user's statement sent through execute(query:context:) from a cancelled task runs nothing")
+    func cancelledMarkedExecuteRunsNothing() async throws {
+        let driver = try await connect()
+        defer { driver.disconnect() }
+
+        let failure = await Self.failure {
+            var context = PluginStatementContext()
+            context.isUserStatement = true
+            _ = try await driver.execute(query: "CREATE TABLE stopped (a INTEGER)", context: context)
+        }
+
+        #expect(failure is CancellationError)
+        #expect(try await Self.tables(on: driver).isEmpty)
+    }
+
     // Host cleanup after a Stop runs in the cancelled task: an epilogue that turns foreign keys back on is one.
     @Test("A statement sent through execute(query:) still runs in a cancelled task")
     func cleanupStillRunsInCancelledTask() async throws {

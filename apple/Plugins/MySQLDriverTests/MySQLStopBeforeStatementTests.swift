@@ -117,8 +117,24 @@ struct MySQLStopBeforeStatementTests {
         #expect(!outcome.queries.contains("UPDATE t SET a = ?"))
     }
 
-    // A script's statements and the cleanup that has to run after Stop share `execute(query:)`, which the host never
-    // checks for Stop, so the driver does not hold it back either.
+    private static var userStatement: PluginStatementContext {
+        var context = PluginStatementContext()
+        context.isUserStatement = true
+        return context
+    }
+
+    @Test("A Stop holds back a user's statement sent through execute(query:context:)")
+    func stopDuringReacquireHoldsBackMarkedExecute() async throws {
+        let outcome = try await Self.stoppingWhileReacquiring { driver in
+            _ = try await driver.execute(query: "UPDATE t SET a = 1", context: Self.userStatement)
+        }
+
+        #expect(outcome.failure is CancellationError)
+        #expect(!outcome.queries.contains("UPDATE t SET a = 1"))
+    }
+
+    // A script's statements and the cleanup that has to run after Stop share `execute(query:)`. Only one the host
+    // marks as the user's is held back.
     @Test("A Stop never holds back a statement sent through execute(query:)")
     func stopDoesNotHoldBackExecute() async throws {
         let outcome = try await Self.stoppingWhileReacquiring { driver in

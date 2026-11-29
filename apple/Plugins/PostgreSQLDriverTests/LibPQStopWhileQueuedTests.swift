@@ -109,4 +109,48 @@ struct LibPQStopWhileQueuedTests {
         #expect(!queries.contains("SELECT 'stopped'"))
         #expect(queries.last == LibPQReadOnlyTransaction.end)
     }
+
+    private static func userStatement(enforcesReadOnly: Bool) -> PluginStatementContext {
+        var context = PluginStatementContext(enforcesReadOnly: enforcesReadOnly)
+        context.isUserStatement = true
+        return context
+    }
+
+    @Test("A Stop during the read-only begin holds back a statement execute(query:context:) carries as the user's")
+    func stopDuringBeginHoldsBackMarkedExecute() async throws {
+        let trigger = Trigger()
+        let (server, driver) = try await Self.connected(firingAtBegin: trigger)
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        trigger.arm { try? driver.cancelQuery() }
+
+        let failure = await Self.failure {
+            _ = try await driver.execute(query: "SELECT 'stopped'", context: Self.userStatement(enforcesReadOnly: true))
+        }
+
+        let queries = server.queries
+        #expect(failure is CancellationError)
+        #expect(!queries.contains("SELECT 'stopped'"))
+        #expect(queries.last == LibPQReadOnlyTransaction.end)
+    }
+
+    @Test("A statement execute(query:context:) carries as the user's from a cancelled task never goes out")
+    func cancelledMarkedExecuteSendsNothing() async throws {
+        let (server, driver) = try await Self.connected(firingAtBegin: Trigger())
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        let context = Self.userStatement(enforcesReadOnly: false)
+        let statement = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try await driver.execute(query: "SELECT 'stopped'", context: context)
+        }
+        let failure = await Self.failure { try await statement.value }
+
+        #expect(failure is CancellationError)
+        #expect(!server.queries.contains("SELECT 'stopped'"))
+    }
 }
