@@ -36,6 +36,47 @@ internal final class TeamCopyEditStage {
     }
 }
 
+// Every team edit on its way, from any editor, kept until its message is read. A quit waits for each one, also one
+// whose window has closed, and stops for one the team refused or that met a teammate's change while it was asking.
+@MainActor
+internal final class TeamCopyPublishes {
+    static let shared = TeamCopyPublishes()
+
+    private var running: [UUID: Task<TeamLibraryPublishOutcome, Never>] = [:]
+    private(set) var unsettledCount = 0
+
+    var inFlight: [Task<TeamLibraryPublishOutcome, Never>] { Array(running.values) }
+
+    // The publish leaves the list from inside its own task, before anyone waiting on it resumes, so a quit that reads
+    // the list again never finds one that has already ended.
+    func run(_ publish: @escaping @MainActor () async -> TeamLibraryPublishOutcome) -> Task<TeamLibraryPublishOutcome, Never> {
+        let id = UUID()
+        let task = Task { [weak self] in
+            let outcome = await publish()
+            self?.running[id] = nil
+            if !outcome.letsQuitGoOn {
+                self?.unsettledCount += 1
+            }
+            return outcome
+        }
+        running[id] = task
+        return task
+    }
+}
+
+// Published, or kept on this Mac to go later: nothing is left for the person. A refusal shows in the form, and
+// conflicts in their sheet.
+extension TeamLibraryPublishOutcome {
+    var letsQuitGoOn: Bool {
+        switch self {
+        case .failed, .finished(.conflicts):
+            return false
+        case .declined, .finished:
+            return true
+        }
+    }
+}
+
 extension ConnectionEditorStore {
     func loadTeamCopy(_ target: TeamCopyTarget?) {
         guard let target else {
@@ -67,16 +108,15 @@ extension ConnectionEditorStore {
             focus(on: issue)
             return .failure(.invalid(issue))
         }
-        guard !isPublishingTeamCopy else { return .failure(.teamPublishInFlight) }
+        guard teamPublish == nil else { return .failure(.teamPublishInFlight) }
         let saving = ConnectionEditorEngine.normalized(draft, traits)
         let edits = ConnectionEditorEngine.edits(saving, traits, originalTraits: originalTraits, context)
         let since = baselineEdits
         let changed = changedTeamSecrets(of: saving)
         saveError = nil
-        isPublishingTeamCopy = true
         let library = teamLibrary
-        Task { [weak self] in
-            guard let self else { return }
+        teamPublish = TeamCopyPublishes.shared.run { [weak self] in
+            guard let self else { return .declined }
             // Onto the team's copy as it is now, so a field a teammate changed since the form opened stays theirs.
             let current = library.content.connection(rowID: target.original.connection.id) ?? target.original
             let record = enforcingInvariants(edits.applied(to: current.connection, since: since)).record
@@ -91,7 +131,8 @@ extension ConnectionEditorStore {
             } catch {
                 outcome = .failed(error)
             }
-            finishTeamPublish(outcome, published: saving)
+            await finishTeamPublish(outcome, published: saving)
+            return outcome
         }
         return .failure(.teamPublishInFlight)
     }
@@ -140,9 +181,10 @@ extension ConnectionEditorStore {
         return changes
     }
 
-    // Edits typed while the publish ran were not in it, so the window stays with them unsaved.
-    private func finishTeamPublish(_ outcome: TeamLibraryPublishOutcome, published: ConnectionDraft) {
-        isPublishingTeamCopy = false
+    // Edits typed while the publish ran were not in it, so the window stays with them unsaved. The publish counts as on
+    // its way until its message is read, so a quit waiting on it never leaves the message behind.
+    private func finishTeamPublish(_ outcome: TeamLibraryPublishOutcome, published: ConnectionDraft) async {
+        defer { teamPublish = nil }
         switch outcome {
         case .failed(let error):
             saveError = .teamPublish(TeamLibraryPublishing.message(for: error).text)
@@ -154,9 +196,7 @@ extension ConnectionEditorStore {
                 isClosing = true
                 dismissAction?()
             }
-            TeamLibraryPublishing.present(outcome) {
-                WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
-            }
+            await presentTeamPublishOutcome(outcome)
         }
     }
 }

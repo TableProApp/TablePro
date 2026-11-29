@@ -36,7 +36,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
             } catch {
                 outcome = .failed(error)
             }
-            TeamLibraryPublishing.present(outcome, showConflicts: showConflicts)
+            await TeamLibraryPublishing.present(outcome, showConflicts: showConflicts)
         }
     }
 
