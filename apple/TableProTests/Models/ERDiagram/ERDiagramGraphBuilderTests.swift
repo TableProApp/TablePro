@@ -51,10 +51,160 @@ struct ERDiagramGraphBuilderTests {
             allForeignKeys: ["child": [foreignKey(column: "parent_id", references: "parent", "id")]]
         )
 
-        #expect(graph.edges.map { "\($0.fromTable).\($0.fromColumn) -> \($0.toTable).\($0.toColumn)" } == [
+        #expect(graph.edges.map { edge in
+            edge.columns.map { "\(edge.fromTable).\($0.from) -> \(edge.toTable).\($0.to)" }.joined()
+        } == [
             "child.Parent_Id -> Parent.ID"
         ])
         #expect(graph.nodes.first { $0.tableName == "child" }?.columns.first { $0.name == "Parent_Id" }?.isForeignKey == true)
+    }
+
+    // MARK: - Composite Keys
+
+    private func shipmentColumns(lineNoNullable: Bool = false, primaryKey: Bool = false) -> [CatalogName: [ColumnInfo]] {
+        [
+            "order_lines": [column("order_id", primaryKey: true), column("line_no", primaryKey: true)],
+            "shipments": [
+                column("id", primaryKey: !primaryKey),
+                column("order_id", primaryKey: primaryKey),
+                column("line_no", nullable: lineNoNullable, primaryKey: primaryKey)
+            ]
+        ]
+    }
+
+    private var shipmentKey: [CatalogName: [ForeignKeyInfo]] {
+        ["shipments": [
+            foreignKey("fk_shipments_line", column: "order_id", references: "order_lines", "order_id"),
+            foreignKey("fk_shipments_line", column: "line_no", references: "order_lines", "line_no")
+        ]]
+    }
+
+    @Test("A composite key is one relationship holding its column pairs in key order")
+    func compositeKeyIsOneEdge() throws {
+        let graph = ERDiagramGraphBuilder.build(allColumns: shipmentColumns(), allForeignKeys: shipmentKey)
+
+        let edge = try #require(graph.edges.first)
+        #expect(graph.edges.count == 1)
+        #expect(edge.fkName == "fk_shipments_line")
+        #expect(edge.columns == [
+            ERColumnPair(from: "order_id", to: "order_id"),
+            ERColumnPair(from: "line_no", to: "line_no")
+        ])
+        #expect(edge.cardinality == .manyToOne)
+    }
+
+    @Test("A composite key that is the table's whole primary key is one-to-one")
+    func compositeKeyOnThePrimaryKeyIsOneToOne() {
+        let graph = ERDiagramGraphBuilder.build(allColumns: shipmentColumns(primaryKey: true), allForeignKeys: shipmentKey)
+        #expect(cardinality(from: "shipments", in: graph) == .oneToOne)
+    }
+
+    @Test("A composite key covering a composite unique index is one-to-one")
+    func compositeKeyOnAUniqueIndexIsOneToOne() {
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: shipmentColumns(),
+            allForeignKeys: shipmentKey,
+            allIndexes: ["shipments": [uniqueIndex("uq_line", columns: ["line_no", "order_id"])]]
+        )
+        #expect(cardinality(from: "shipments", in: graph) == .oneToOne)
+    }
+
+    @Test("A composite key with one nullable column needs no parent row, so it is optional")
+    func compositeKeyWithANullableColumnIsOptional() {
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: shipmentColumns(lineNoNullable: true),
+            allForeignKeys: shipmentKey
+        )
+        #expect(cardinality(from: "shipments", in: graph) == .zeroOrManyToOne)
+    }
+
+    @Test("Two keys with no name to one table are two relationships, each with an id of its own")
+    func unnamedKeysKeepTheirOwnIdentity() {
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: [
+                "users": [column("id", primaryKey: true)],
+                "orders": [column("id", primaryKey: true), column("buyer_id"), column("seller_id")]
+            ],
+            allForeignKeys: ["orders": [
+                foreignKey("", column: "buyer_id", references: "users"),
+                foreignKey("", column: "seller_id", references: "users")
+            ]]
+        )
+
+        #expect(graph.edges.count == 2)
+        #expect(Set(graph.edges.map { $0.id }).count == 2)
+    }
+
+    @Test("Keys whose names and targets join to the same dotted text are still two relationships")
+    func dottedNamesKeepTheirOwnIdentity() {
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: [
+                "c": [column("id", primaryKey: true)],
+                "b.c": [column("id", primaryKey: true)],
+                "child": [column("id", primaryKey: true), column("x"), column("y")]
+            ],
+            allForeignKeys: ["child": [
+                foreignKey("a.b", column: "x", references: "c"),
+                foreignKey("a", column: "y", references: "b.c")
+            ]]
+        )
+
+        #expect(graph.edges.count == 2)
+        #expect(Set(graph.edges.map { $0.id }).count == 2)
+    }
+
+    @Test("A composite key keeps two columns whose names differ only in Unicode form")
+    func compositeKeyKeepsByteDistinctColumns() throws {
+        let composed = "\u{E9}"
+        let decomposed = "e\u{301}"
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: [
+                "parent": [column(composed, primaryKey: true), column(decomposed, primaryKey: true)],
+                "child": [column("id", primaryKey: true), column(composed), column(decomposed)]
+            ],
+            allForeignKeys: ["child": [
+                foreignKey("fk_child", column: composed, references: "parent", composed),
+                foreignKey("fk_child", column: decomposed, references: "parent", decomposed)
+            ]]
+        )
+
+        let edge = try #require(graph.edges.first)
+        #expect(edge.columns.count == 2)
+    }
+
+    @Test("A key on one column of a two-column primary key stays many-to-one, though the names differ only in Unicode form")
+    func byteDistinctPrimaryKeyIsTwoColumns() {
+        let composed = "\u{E9}"
+        let decomposed = "e\u{301}"
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: [
+                "users": [column("id", primaryKey: true)],
+                "audit": [column(composed, primaryKey: true), column(decomposed, primaryKey: true)]
+            ],
+            allForeignKeys: ["audit": [foreignKey(column: composed, references: "users")]]
+        )
+        #expect(cardinality(from: "audit", in: graph) == .manyToOne)
+    }
+
+    @Test("A key that draws no edge is recorded by name, so a new key never reuses it")
+    func undrawnKeysAreRecorded() {
+        let graph = ERDiagramGraphBuilder.build(
+            allColumns: [
+                "users": [column("id", primaryKey: true)],
+                "orders": [column("id", primaryKey: true), column("user_id"), column("region_id")]
+            ],
+            allForeignKeys: ["orders": [
+                ForeignKeyInfo(
+                    name: "fk_orders_crm_user", column: "user_id", referencedTable: "users",
+                    referencedColumn: "id", referencedSchema: "crm"
+                ),
+                foreignKey("fk_orders_region", column: "region_id", references: "regions")
+            ]],
+            isLocal: { $0.referencedSchema == nil }
+        )
+
+        #expect(graph.edges.isEmpty)
+        #expect(graph.undrawnForeignKeyNames["orders"] == ["fk_orders_crm_user", "fk_orders_region"])
     }
 
     // MARK: - Cardinality

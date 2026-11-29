@@ -65,6 +65,9 @@ final class ERDiagramViewModel: ObservableObject {
         didSet { rebuildVisibleGraph() }
     }
 
+    // Only where the lines meet the tables changes, so the tables stay where they are.
+    @Published var connectsColumns = true
+
     var hasJunctionTables: Bool { !fullGraph.junctionTableIds.isEmpty }
 
     private var fullGraph: ERDiagramGraph = .empty

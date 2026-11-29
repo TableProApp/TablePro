@@ -11438,6 +11438,9 @@
         }
       }
     },
+    "%d relationships" : {
+
+    },
     "%d requests applied" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -11964,6 +11967,9 @@
           }
         }
       }
+    },
+    "%d tables" : {
+
     },
     "%d values in this column are not in a format the map can read. The grid still shows them as the database returned them." : {
       "localizations" : {
@@ -15396,6 +15402,9 @@
     "1 character" : {
 
     },
+    "1 column" : {
+
+    },
     "1 Conflict" : {
 
     },
@@ -15886,6 +15895,9 @@
     "1 property" : {
 
     },
+    "1 relationship" : {
+
+    },
     "1 row" : {
       "localizations" : {
         "fr" : {
@@ -16091,6 +16103,9 @@
           }
         }
       }
+    },
+    "1 table" : {
+
     },
     "1 table could not be searched." : {
 
@@ -24466,6 +24481,9 @@
       }
     },
     "Added one row to %@." : {
+
+    },
+    "Added, not saved yet" : {
 
     },
     "Adding check constraint %@ scans the table and fails if any existing row violates it." : {
@@ -42267,6 +42285,9 @@
     "Changed Team Library connection" : {
 
     },
+    "Changed, not saved yet" : {
+
+    },
     "Changes" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -54816,6 +54837,9 @@
     "Connect over Private IP" : {
 
     },
+    "Connect relationship lines to their columns instead of the table edges" : {
+
+    },
     "Connect Securely" : {
       "localizations" : {
         "fr" : {
@@ -54919,6 +54943,9 @@
           }
         }
       }
+    },
+    "Connect to Columns" : {
+
     },
     "Connect to load the database list." : {
       "localizations" : {
@@ -74161,6 +74188,9 @@
           }
         }
       }
+    },
+    "Deleted, not saved yet" : {
+
     },
     "Deletes" : {
 
@@ -123496,6 +123526,9 @@
           }
         }
       }
+    },
+    "Many-to-many through %@" : {
+
     },
     "Map" : {
       "extractionState" : "manual",

@@ -18,6 +18,14 @@ struct ERDiagramToolbar: View {
             .help(String(localized: "Compact Mode"))
             .accessibilityLabel(String(localized: "Compact Mode"))
 
+            Toggle(isOn: $viewModel.connectsColumns) {
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+            }
+            .toggleStyle(.button)
+            .help(String(localized: "Connect relationship lines to their columns instead of the table edges"))
+            .accessibilityLabel(String(localized: "Connect to Columns"))
+            .accessibilityIdentifier("er-diagram-connect-columns")
+
             if viewModel.hasJunctionTables {
                 Toggle(isOn: $viewModel.collapseJunctions) {
                     Image(systemName: "arrow.left.arrow.right")

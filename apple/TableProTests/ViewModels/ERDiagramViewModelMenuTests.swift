@@ -98,4 +98,46 @@ struct ERDiagramViewModelMenuTests {
 
         #expect(titles(sections) == ["Refresh"])
     }
+
+    @Test("A key name the diagram draws no line for is still taken, so a new key never reuses it")
+    func undrawnKeyNameIsTaken() async throws {
+        let fixture = ERDiagramLoadFixture(
+            tableCount: 2,
+            columnsPerTable: 2,
+            foreignKeys: ["table_0": [
+                ForeignKeyInfo(name: "fk_table_0_column_1", column: "column_1", referencedTable: "archive", referencedColumn: "id")
+            ]]
+        )
+        defer { fixture.tearDown() }
+        let viewModel = fixture.viewModel
+        await viewModel.loadDiagram()
+
+        #expect(viewModel.graph.edges.isEmpty)
+        #expect(viewModel.isForeignKeyNameTaken("fk_table_0_column_1"))
+        #expect(viewModel.defaultForeignKeyName(table: "table_0", column: "column_1") == "fk_table_0_column_1_2")
+    }
+
+    @Test("A composite key is one relationship, offered for deletion from each of its columns")
+    func compositeKeyIsOneRelationship() async throws {
+        let fixture = ERDiagramLoadFixture(
+            tableCount: 2,
+            columnsPerTable: 3,
+            foreignKeys: ["table_1": [
+                ForeignKeyInfo(name: "fk_pair", column: "column_1", referencedTable: "table_0", referencedColumn: "column_0"),
+                ForeignKeyInfo(name: "fk_pair", column: "column_2", referencedTable: "table_0", referencedColumn: "column_1")
+            ]]
+        )
+        defer { fixture.tearDown() }
+        let viewModel = fixture.viewModel
+        await viewModel.loadDiagram()
+
+        let edge = try #require(viewModel.graph.edges.first)
+        #expect(viewModel.graph.edges.count == 1)
+        #expect(edge.fromColumns == ["column_1", "column_2"])
+        let first = viewModel.menuSections(for: .column(table: "table_1", column: "column_1")).flatMap { $0 }.map { $0.command }
+        let second = viewModel.menuSections(for: .column(table: "table_1", column: "column_2")).flatMap { $0 }.map { $0.command }
+        let edgeCommands = viewModel.menuSections(for: .edge(edge.id)).flatMap { $0 }.map { $0.command }
+        #expect(first.contains(.dropForeignKey(edge.id)) == second.contains(.dropForeignKey(edge.id)))
+        #expect(edgeCommands.contains(.showStructure("table_1")))
+    }
 }

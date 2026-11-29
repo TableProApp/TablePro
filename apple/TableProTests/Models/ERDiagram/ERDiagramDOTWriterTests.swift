@@ -43,6 +43,29 @@ struct ERDiagramDOTWriterTests {
         #expect(document.hasSuffix("}\n"))
     }
 
+    private var shipments: ERDiagramGraph {
+        ERDiagramGraphBuilder.build(
+            allColumns: [
+                "order_lines": [column("order_id", primaryKey: true), column("line_no", primaryKey: true)],
+                "shipments": [column("id", primaryKey: true), column("order_id"), column("line_no", nullable: true)],
+            ],
+            allForeignKeys: ["shipments": [
+                foreignKey("fk_shipments_line", column: "order_id", references: "order_lines", "order_id"),
+                foreignKey("fk_shipments_line", column: "line_no", references: "order_lines", "line_no"),
+            ]]
+        )
+    }
+
+    @Test("A composite key draws a line per column pair, each with the key's one cardinality")
+    func compositeKeyDrawsEachPairWithOneCardinality() {
+        let document = ERDiagramDOTWriter.document(for: shipments)
+
+        #expect(document.contains(
+            "    \"shipments\":\"order_id\" -> \"order_lines\":\"order_id\" [arrowtail=crowodot, arrowhead=tee];\n"
+                + "    \"shipments\":\"line_no\" -> \"order_lines\":\"line_no\" [arrowtail=crowodot, arrowhead=tee];\n"
+        ))
+    }
+
     @Test("A foreign key is an edge between the two column ports")
     func edgeBetweenPorts() {
         #expect(ERDiagramDOTWriter.document(for: shop).contains(

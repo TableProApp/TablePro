@@ -20,6 +20,9 @@ internal struct ERDiagramPalette {
     internal let deletedRow: CGColor
     internal let deletedText: NSColor
     internal let droppedEdge: CGColor
+    // The rows a hovered or selected relationship joins, tinted with the selection color.
+    internal let hoveredRelationshipRow: CGColor
+    internal let selectedRelationshipRow: CGColor
 
     private let accentWash: CGColor
     private let clusterWashes: [NSColor: CGColor]
@@ -27,6 +30,8 @@ internal struct ERDiagramPalette {
     private static let accentWashAlpha: CGFloat = 0.15
     private static let clusterWashAlpha: CGFloat = 0.22
     private static let edgeAlpha: CGFloat = 0.7
+    private static let hoveredRowAlpha: CGFloat = 0.12
+    private static let selectedRowAlpha: CGFloat = 0.22
 
     internal init(appearance: NSAppearance) {
         self.appearance = appearance
@@ -43,7 +48,10 @@ internal struct ERDiagramPalette {
             : nil
         rule = Self.bake(color(.gridLine, otherwise: .tertiaryLabelColor), in: appearance)
         // The grid outlines its active cell with the focus border, so a selected table does too.
-        selectionRule = Self.bake(color(.gridFocusBorder, otherwise: .controlAccentColor), in: appearance)
+        let selection = color(.gridFocusBorder, otherwise: .controlAccentColor)
+        selectionRule = Self.bake(selection, in: appearance)
+        hoveredRelationshipRow = Self.wash(selection, alpha: Self.hoveredRowAlpha, in: appearance)
+        selectedRelationshipRow = Self.wash(selection, alpha: Self.selectedRowAlpha, in: appearance)
         edge = Self.wash(.secondaryLabelColor, alpha: Self.edgeAlpha, in: appearance)
         text = color(.gridText, otherwise: .labelColor)
         headerText = color(.gridHeaderText, otherwise: text)
