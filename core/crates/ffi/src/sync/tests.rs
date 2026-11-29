@@ -1655,8 +1655,9 @@ async fn a_move_that_stops_short(mac: &OneMac, tasks: &Tasks, server: &Arc<FakeS
     opened
 }
 
-// Off chosen over a move from iCloud that stopped short ends it: iCloud chosen again later syncs, and no move starts by
-// itself as sync opens.
+// Off chosen over a move from iCloud that stopped short ends it as sync opens Off, the provider the person keeps, even
+// when the build that stopped it ended nothing: iCloud chosen again syncs, and no move starts by itself. iCloud's own
+// service told Off ends nothing, since the Mac also tells it Off when a license or policy stops iCloud.
 #[tokio::test]
 async fn a_move_the_person_turned_sync_off_over_never_starts_again_by_itself() {
     let tasks = runtime::tasks().unwrap();
@@ -1669,54 +1670,89 @@ async fn a_move_the_person_turned_sync_off_over_never_starts_again_by_itself() {
     let after_off = first.service.open_move().await.unwrap();
     first.service.close().await.unwrap();
     drop(first);
+    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
+    let under_off = off.service.open_move().await.unwrap();
+    off.service.close().await.unwrap();
+    drop(off);
     let again = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
     let opened_with = again.service.open_move().await.unwrap();
     let passed = again.service.sync_now(PassReasonTag::Person).await;
 
-    assert_eq!(after_off, None);
-    assert_eq!(opened_with, None);
-    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
-}
-
-// A build that did not end such a move at Off left it open. Sync opened Off ends it rather than going on with it as a
-// first upload, which would send this device's data up and delete its iCloud file.
-#[tokio::test]
-async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
-    let tasks = runtime::tasks().unwrap();
-    let server = FakeServer::new();
-    let account = AccountId(Uuid::new_v4());
-    let mac = OneMac::new();
-    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
-    first.service.close().await.unwrap();
-    drop(first);
-
-    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
-    let opened_with = off.service.open_move().await.unwrap();
-    off.service.close().await.unwrap();
-    drop(off);
-    let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
-    let passed = icloud.service.sync_now(PassReasonTag::Person).await;
-
+    assert_eq!(
+        after_off,
+        Some(super::moves::OpenMoveInfo {
+            target: SyncProviderTag::TableproSync,
+            done: false,
+        })
+    );
+    assert_eq!(under_off, None);
     assert_eq!(opened_with, None);
     assert!(mac.icloud_file_exists());
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 
-// The server's client, whose next pull waits until the test lets it go, saying when it is reached.
+// The Mac tells iCloud's service Off as TablePro Sync's replaces it after a move that went through, and the move stays
+// done for the app to keep. Had the app never kept TablePro Sync, the person's Off ends it as sync opens Off, and
+// iCloud chosen again syncs the file it marked.
+#[tokio::test]
+async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    first.service.sync_now(PassReasonTag::Launch).await.unwrap();
+    first
+        .service
+        .choose_provider(SyncProviderTag::TableproSync)
+        .await
+        .unwrap();
+
+    first.service.choose_provider(SyncProviderTag::Off).await.unwrap();
+    let after_off = first.service.open_move().await.unwrap();
+    first.service.close().await.unwrap();
+    drop(first);
+    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
+    let under_off = off.service.open_move().await.unwrap();
+    off.service.close().await.unwrap();
+    drop(off);
+    let again = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let opened_with = again.service.open_move().await.unwrap();
+    let passed = again.service.sync_now(PassReasonTag::Person).await;
+
+    assert_eq!(
+        after_off,
+        Some(super::moves::OpenMoveInfo {
+            target: SyncProviderTag::TableproSync,
+            done: true,
+        })
+    );
+    assert_eq!(under_off, None);
+    assert_eq!(opened_with, None);
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
+// A pull that never answers, the pass in flight a close has to end. `let_go` says its future went unanswered.
 struct HeldPull {
     client: tablepro_sync_testing::FakeClient,
-    held: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    held: Mutex<Option<Arc<tokio::sync::Notify>>>,
     pulls: AtomicUsize,
+    let_go: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl HeldPull {
-    fn hold_next(&self) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
-        let (reached, release) = (
-            Arc::new(tokio::sync::Notify::new()),
-            Arc::new(tokio::sync::Notify::new()),
-        );
-        *self.held.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
-        (reached, release)
+    fn hold_next(&self) -> Arc<tokio::sync::Notify> {
+        let reached = Arc::new(tokio::sync::Notify::new());
+        *self.held.lock().unwrap() = Some(Arc::clone(&reached));
+        reached
+    }
+}
+
+struct Unanswered(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Unanswered {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -1725,9 +1761,10 @@ impl Transport for HeldPull {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.pulls.fetch_add(1, Ordering::SeqCst);
         let held = self.held.lock().unwrap().take();
-        if let Some((reached, release)) = held {
+        if let Some(reached) = held {
+            let _unanswered = Unanswered(Arc::clone(&self.let_go));
             reached.notify_one();
-            release.notified().await;
+            std::future::pending::<()>().await;
         }
         self.client.pull(request).await
     }
@@ -1764,7 +1801,8 @@ impl ServiceTransport for HeldPull {
     }
 }
 
-// Close waits for TablePro Sync's pass in flight, and the service runs none after it while the app still holds it.
+// Close ends TablePro Sync's pass in flight, one its scheduler runs, before it returns, and the service runs none after
+// it while the app still holds it: a pass asked for meanwhile or later is cancelled and reaches no server.
 #[tokio::test]
 async fn a_closed_service_ends_tablepro_sync_s_pass_in_flight_and_runs_none_after_it() {
     let tasks = runtime::tasks().unwrap();
@@ -1776,6 +1814,7 @@ async fn a_closed_service_ends_tablepro_sync_s_pass_in_flight_and_runs_none_afte
         client: server.client(account, base.device_row.clone()),
         held: Mutex::default(),
         pulls: AtomicUsize::new(0),
+        let_go: Arc::default(),
     });
     let transport = Arc::clone(&wire) as Arc<dyn ServiceTransport>;
     let opened = open(&tasks, |parts| OpenParts {
@@ -1784,23 +1823,35 @@ async fn a_closed_service_ends_tablepro_sync_s_pass_in_flight_and_runs_none_afte
     })
     .await;
     opened.service.sync_now(PassReasonTag::Launch).await.unwrap();
-    let (reached, release) = wire.hold_next();
-    let service = Arc::clone(&opened.service);
-    let pass = tasks.spawn_task(async move { service.sync_now(PassReasonTag::Person).await });
+    let reached = wire.hold_next();
+    opened
+        .service
+        .set_categories(SyncCategoriesArg {
+            off_kinds: vec!["connection".to_owned()],
+            passwords: false,
+        })
+        .await
+        .unwrap();
     let held = tokio::time::timeout(Duration::from_secs(30), reached.notified()).await;
-
-    let service = Arc::clone(&opened.service);
-    let closing = tasks.spawn_task(async move { service.close().await });
-    release.notify_one();
-    closing.await.unwrap().unwrap();
     let pulls = wire.pulls.load(Ordering::SeqCst);
-    let passed = pass.await.unwrap().err().map(|error| code(&error).to_owned());
+    let service = Arc::clone(&opened.service);
+    let queued = tasks.spawn_task(async move { service.sync_now(PassReasonTag::Person).await });
+
+    let closed = tokio::time::timeout(Duration::from_secs(30), opened.service.close()).await;
+    let let_go = wire.let_go.load(Ordering::SeqCst);
+    let queued = queued.await.unwrap().unwrap_err();
     let after = opened.service.sync_now(PassReasonTag::Person).await.unwrap_err();
 
-    assert!(held.is_ok(), "no pass pulled");
-    assert!(matches!(passed.as_deref(), None | Some("cancelled")), "{passed:?}");
+    assert!(held.is_ok(), "the scheduler ran no pass");
+    assert!(matches!(closed, Ok(Ok(()))), "close did not return once the pass ended");
+    assert!(let_go, "close returned before the pass in flight ended");
+    assert_eq!(code(&queued), "cancelled");
     assert_eq!(code(&after), "cancelled");
-    assert_eq!(wire.pulls.load(Ordering::SeqCst), pulls, "a pass ran after the close");
+    assert_eq!(
+        wire.pulls.load(Ordering::SeqCst),
+        pulls,
+        "a pass reached the server after the close"
+    );
 }
 
 // Once close returns no pass runs on the service, which still takes calls that are none, and as the app lets it go

@@ -11,7 +11,7 @@ use tablepro_sync::api::cloudkit::{
     CloudKitTransport,
 };
 use tablepro_sync::api::state::{MovePhase, Provider};
-use tablepro_sync::moves::{Ending, MoveParts, Mover, Resume};
+use tablepro_sync::moves::{MoveParts, Mover, Resume};
 use tablepro_sync::service::ServiceMode;
 
 use super::service::{MoveBackPlanInfo, MovePlanInfo, SyncPlatformTag, SyncService};
@@ -264,11 +264,9 @@ impl SyncService {
 
     // A provider the person chose over a move this device made ends that move (0086). The choice stands whatever this
     // finds, so a move it could not end is only logged. A move needs a sign-in, so a device with none has none to end.
-    pub(crate) async fn end_moves(&self, ending: Ending) {
+    pub(crate) async fn end_moves(&self) {
         let signed_out = SyncError::from(tablepro_sync::api::TransportError::SignedOut);
-        if let Err(error) = self
-            .on_mover(move |mover| async move { mover.end_moves(ending).await })
-            .await
+        if let Err(error) = self.on_mover(move |mover| async move { mover.end_moves().await }).await
             && error.code() != signed_out.code()
         {
             tracing::warn!(
@@ -330,18 +328,21 @@ impl SyncService {
 
 // What sync does as it opens with a move to TablePro Sync not finished: a restart cut it short, so it goes on, while
 // the app keeps the provider the move left. iCloud stays stopped meanwhile, and the arrival goes on from the bases its
-// first try committed (0054, Moving between providers). Under any other provider the person chose over it, with a build
-// that did not end it then, it ends now (0086). A move back waits for the person, who confirms its count again.
+// first try committed (0054, Moving between providers). Under any other provider the person chose over it, it ends now
+// (0086). Under Off a move from iCloud ends done too: the app never kept TablePro Sync, or left it before that
+// service ran, and the iCloud file it marked would refuse every pass once iCloud is chosen again. A move back waits for
+// the person, who confirms its count again.
 pub(crate) async fn settle_open_move(service: &Arc<SyncService>) {
     let provider = service.config.provider;
-    let open = match service.open_move_now().await {
-        Ok(open) => open.filter(|open| !open.info.done && open.info.target == SyncProviderTag::TableproSync),
+    let found = match service.open_move_now().await {
+        Ok(found) => found.filter(|found| found.info.target == SyncProviderTag::TableproSync),
         Err(error) => {
             tracing::warn!(code = error.code(), "the move this device started could not be read");
             return;
         }
     };
-    let resumes = open.as_ref().is_some_and(|open| {
+    let open = found.as_ref().filter(|found| !found.info.done);
+    let resumes = open.is_some_and(|open| {
         matches!(
             (provider, open.from),
             (SyncProviderTag::Icloud, Some(Provider::ICloud)) | (SyncProviderTag::Off, None)
@@ -351,12 +352,11 @@ pub(crate) async fn settle_open_move(service: &Arc<SyncService>) {
         drop(service.tasks.spawn_task(resume_open_move(&Arc::downgrade(service))));
         return;
     }
-    // Under Off, an iCloud file a move still marks open is one the person turned sync off over: a first upload deletes
-    // that file before it starts.
-    let left_on_icloud = provider == SyncProviderTag::Off
-        && matches!(service.icloud_file_move().await, Ok(Some(row)) if row.phase == MovePhase::Open);
-    if open.is_some() || left_on_icloud {
-        service.end_moves(Ending::Every).await;
+    let from_icloud = provider == SyncProviderTag::Off
+        && (found.as_ref().is_some_and(|found| found.from == Some(Provider::ICloud))
+            || matches!(service.icloud_file_move().await, Ok(Some(_))));
+    if open.is_some() || from_icloud {
+        service.end_moves().await;
     }
 }
 
@@ -406,12 +406,13 @@ impl SyncService {
                 what: "move back to iCloud without the count of iCloud deletions the person confirmed",
             }
             .into()),
-            // The Mac also tells iCloud's service Off as TablePro Sync's replaces it after a move that went through.
+            // The Mac tells iCloud's service Off whenever iCloud stops: the person's Off, a license or policy that stops
+            // iCloud, and TablePro Sync's service replacing it after a move. Only the first is a choice over a move, and
+            // it reaches the core as sync opens Off (`settle_open_move`), so this ends no move.
             (SyncProviderTag::Icloud, SyncProviderTag::Off) => {
                 if let Ok(engine) = &self.icloud {
                     engine.stop();
                 }
-                self.end_moves(Ending::Unfinished).await;
                 Ok(())
             }
             (SyncProviderTag::TableproSync, SyncProviderTag::Off) => {
@@ -423,12 +424,12 @@ impl SyncService {
                     Ok(())
                 })
                 .await?;
-                self.end_moves(Ending::Every).await;
+                self.end_moves().await;
                 Ok(())
             }
             // iCloud's first pass after the app opens sync again is the whole of it, over a file no move holds.
             (SyncProviderTag::Off, SyncProviderTag::Icloud) => {
-                self.end_moves(Ending::Every).await;
+                self.end_moves().await;
                 Ok(())
             }
             (SyncProviderTag::Off, SyncProviderTag::Off)

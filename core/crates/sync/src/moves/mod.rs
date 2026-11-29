@@ -76,22 +76,6 @@ impl MoveFence<'_> {
     }
 }
 
-// What of the iCloud file's move to TablePro Sync a provider choice ends (0086).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ending {
-    // The person chose another provider than the move's.
-    Every,
-    // Off told to the service iCloud runs on, as the Mac does when TablePro Sync's service replaces it: a move that
-    // went through put personal data on TablePro Sync, and the file keeps its mark until the person leaves it.
-    Unfinished,
-}
-
-impl Ending {
-    pub(crate) fn ends(self, phase: MovePhase) -> bool {
-        self == Self::Every || phase == MovePhase::Open
-    }
-}
-
 // How a move a restart cut short goes on, by the provider the app keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resume {
@@ -342,30 +326,30 @@ impl Mover {
         Ok(row.is_some_and(|row| row.phase == MovePhase::Open))
     }
 
-    // A provider the person chose over a move this device made ends it (0086): personal sync rests on the service, which
-    // stops an arrival in flight, the service file's row goes, and so does the iCloud file's mark of a move to TablePro
-    // Sync that `ending` takes, so a later choice of iCloud syncs that file again as a move back leaves it, with nothing
+    // A provider the person chose over a move this device made, finished or not, ends it (0086): personal sync rests on
+    // the service, which stops an arrival in flight, the service file's row goes, and so does an iCloud file's mark of
+    // a move to TablePro Sync, so a later choice of iCloud syncs that file again as a move back leaves it, with nothing
     // deleted on iCloud.
-    pub async fn end_moves(&self, ending: Ending) -> Result<(), SyncError> {
+    pub async fn end_moves(&self) -> Result<(), SyncError> {
         self.parts.service.end_moves().await;
         let _moving = self.parts.service.moving().await;
         self.parts.service.drop_move().await?;
         let held = back::held_in_zone(&self.parts.service).await?;
         if let Some(icloud) = &self.parts.icloud {
-            return icloud.end_move(&held, ending).await;
+            return icloud.end_move(&held).await;
         }
         let Some(account) = &self.parts.icloud_account else {
             return Ok(());
         };
         let state = self.parts.files.open(icloud_file(account)).await?;
         let mut txn = state.begin().await?;
-        if let Some(Row::Move(MoveRow {
-            target: Provider::Service,
-            phase,
-            ..
-        })) = txn.get(&RowKey::Move).await?
-            && ending.ends(phase)
-        {
+        if matches!(
+            txn.get(&RowKey::Move).await?,
+            Some(Row::Move(MoveRow {
+                target: Provider::Service,
+                ..
+            }))
+        ) {
             reopen_for_icloud(txn.as_mut(), &held).await?;
             txn.commit().await?;
         }

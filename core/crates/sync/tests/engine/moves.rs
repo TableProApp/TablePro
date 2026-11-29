@@ -24,7 +24,7 @@ use tablepro_sync::api::state::{
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{Clock, Journal, StopSignal};
-use tablepro_sync::moves::{Ending, MoveParts, Mover, Resume};
+use tablepro_sync::moves::{MoveParts, Mover, Resume};
 use tablepro_sync::service::ServiceMode;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeCloudKit, FakeServer, MemoryStateFiles};
@@ -135,7 +135,6 @@ impl Apple {
         self.mover_on(on_icloud.then(|| Arc::clone(&self.icloud)))
     }
 
-    // As `mover`, with iCloud run by `icloud`, as after a restart.
     fn mover_on(&self, icloud: Option<Arc<CloudKitSync>>) -> Mover {
         Mover::new(MoveParts {
             service: Arc::clone(&self.device.sync),
@@ -632,7 +631,7 @@ async fn a_provider_chosen_over_a_move_that_stopped_short_ends_it_and_icloud_syn
 
     let stopped = mac.mover(true).move_to_service().await.unwrap_err();
     let open = mac.icloud.open_move().await.unwrap().map(|row| row.phase);
-    mac.mover(true).end_moves(Ending::Every).await.unwrap();
+    mac.mover(true).end_moves().await.unwrap();
     mac.put(2, carried(2, "Made after", 2));
     let resumed = Apple::engine(&mac.device, &cloud, &mac.files, Some(USER));
     resumed.run_pass(PassReason::Launch).await.unwrap();
@@ -656,7 +655,7 @@ async fn a_move_begun_before_a_provider_choice_ended_the_moves_commits_nothing()
     mac.icloud_pass().await;
     let begun = mac.mover(true);
 
-    mac.mover(true).end_moves(Ending::Every).await.unwrap();
+    mac.mover(true).end_moves().await.unwrap();
     let moved = begun.move_to_service().await;
 
     assert_eq!(moved.unwrap_err().code(), "sync.cancelled");
@@ -684,7 +683,7 @@ async fn off_over_a_finished_move_lets_icloud_sync_the_file_again_and_deletes_no
     mac.device.sync().await;
     let deleted_here = mac.get(1);
 
-    mac.mover(false).end_moves(Ending::Every).await.unwrap();
+    mac.mover(false).end_moves().await.unwrap();
     let resumed = Apple::engine(&mac.device, &cloud, &mac.files, Some(USER));
     resumed.run_pass(PassReason::Launch).await.unwrap();
 
@@ -696,40 +695,7 @@ async fn off_over_a_finished_move_lets_icloud_sync_the_file_again_and_deletes_no
     assert_eq!(mac.device.sync.move_row().await.unwrap(), None);
 }
 
-// The Mac tells iCloud's service Off as TablePro Sync's replaces it after a move that went through. The iCloud file keeps
-// its mark then, so the person's Off later still lets iCloud sync it with nothing deleted there: a record deleted on
-// the service in between comes back from the zone.
-#[tokio::test]
-async fn off_told_to_icloud_s_service_after_the_move_went_through_keeps_the_file_s_mark() {
-    let server = FakeServer::new();
-    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
-    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
-    for n in [1, 2] {
-        mac.put(n, carried(n, "Prod", i64::from(n)));
-    }
-    mac.icloud_pass().await;
-    mac.mover(true).move_to_service().await.unwrap();
-
-    mac.mover(true).end_moves(Ending::Unfinished).await.unwrap();
-    let mark = mac.icloud.open_move().await.unwrap().map(|row| row.phase);
-    mac.device.sync.set_mode(ServiceMode::Personal).await;
-    let web = on_the_service(&server).await;
-    web.connections.remove(&id(1));
-    web.sync().await;
-    mac.device.sync().await;
-    let deleted_here = mac.get(1);
-    mac.mover(false).end_moves(Ending::Every).await.unwrap();
-    let resumed = Apple::engine(&mac.device, &cloud, &mac.files, Some(USER));
-    resumed.run_pass(PassReason::Launch).await.unwrap();
-
-    assert_eq!(mark, Some(MovePhase::Done));
-    assert_eq!(deleted_here, None);
-    assert!(in_zone(&cloud, 1));
-    assert!(mac.get(1).is_some());
-    assert_eq!(resumed.open_move().await.unwrap(), None);
-}
-
-// FakeCloudKit, whose next account status waits until the test lets it go, saying when it is reached.
+// Holds a move where it reads iCloud, after its fence check and before its arrival.
 struct HeldCloudKit {
     cloud: Arc<FakeCloudKit>,
     held: std::sync::Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
@@ -818,7 +784,7 @@ async fn off_chosen_while_a_resumed_move_reads_icloud_sends_nothing_up() {
     reached.notified().await;
 
     let off = mac.mover_on(Some(restarted));
-    let mut ending = std::pin::pin!(off.end_moves(Ending::Every));
+    let mut ending = std::pin::pin!(off.end_moves());
     let waited = std::future::poll_fn(|cx| std::task::Poll::Ready(ending.as_mut().poll(cx).is_pending())).await;
     release.notify_one();
     let resumed = resumed.await.unwrap();
