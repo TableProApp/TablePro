@@ -8149,7 +8149,10 @@ New fingerprint: {2}</value>
     <value>Your words</value>
   </data>
   <data name="TeamOwnWordsMessage" xml:space="preserve">
-    <value>Read these words to the owner or admin who confirms you. They are the same on every device of your account.</value>
+    <value>Read these words to the owner or admin who confirms you, or let them take a photo of the code. They are the same on every device of your account.</value>
+  </data>
+  <data name="TeamOwnWordsCodeName" xml:space="preserve">
+    <value>QR code of your words</value>
   </data>
   <data name="TeamLoadingWords" xml:space="preserve">
     <value>Loading the words</value>

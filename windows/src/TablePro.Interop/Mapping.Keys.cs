@@ -80,6 +80,8 @@ internal static partial class Mapping
     public static KeyFingerprint Fingerprint(Native.FingerprintInfo fingerprint) =>
         new([.. fingerprint.Words], fingerprint.Qr);
 
+    public static QrModules Modules(Native.QrModulesInfo modules) => new(checked((int)modules.Size), [.. modules.Dark]);
+
     public static KeyNotice Notice(Native.KeyNoticeInfo notice) => new(notice.Id, notice.Kind switch
     {
         Native.KeyNoticeKindTag.RecoveryKeyReplaced replaced => new KeyNoticeKind.RecoveryKeyReplaced(replaced.Account),
