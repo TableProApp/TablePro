@@ -83164,6 +83164,9 @@
     "End-to-End Encryption" : {
 
     },
+    "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys." : {
+
+    },
     "End-to-end keys are not available in this build yet." : {
 
     },
@@ -140975,6 +140978,9 @@
           }
         }
       }
+    },
+    "Not included in your plan" : {
+
     },
     "Not installed" : {
       "localizations" : {
@@ -207807,6 +207813,9 @@
     "TablePro couldn't check which rows in other tables reference these rows." : {
 
     },
+    "TablePro couldn't check your keys. Try again in a moment." : {
+
+    },
     "TablePro couldn't confirm that the routine ended. It may still be running on the server." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -251814,6 +251823,9 @@
           }
         }
       }
+    },
+    "Your plan doesn't include TablePro Sync." : {
+
     },
     "Your plan is canceling" : {
       "localizations" : {
