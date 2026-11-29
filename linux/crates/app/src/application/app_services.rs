@@ -576,7 +576,7 @@ mod tests {
     use chrono::{TimeDelta, Utc};
     use tablepro_account::{
         Account, AccountError, AccountSettings, AppClient, CallbackPage, DeviceDescription, Endpoints, FixedServer,
-        MachineId, ServerSettings, fakes,
+        InstallId, MachineId, ServerSettings, fakes,
     };
     use tablepro_session::SessionKey;
     use tablepro_session::fakes::FakeConnector;
@@ -647,6 +647,7 @@ mod tests {
                 app_version: "0.1.0".to_owned(),
                 os_version: "Ubuntu 26.04".to_owned(),
             },
+            install_id: InstallId::derive(&machine, b"1000"),
             machine_id: machine,
             account_file: dir.join("account.json"),
             callback_page: CallbackPage {

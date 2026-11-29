@@ -1,6 +1,6 @@
 # 0047: The Apple apps sign in through the core
 
-- **Status**: Accepted; past grace amended by 0051; share-link reads amended by 0055
+- **Status**: Accepted; past grace amended by 0051; share-link reads amended by 0055; the install ID beside the machine ID amended by 0097
 - **Date**: 2026-11-24
 
 ## Context

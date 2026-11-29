@@ -9,7 +9,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_account::{
     Account, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-    FixedServer, MachineId, ServerSettings, Url, fakes,
+    FixedServer, InstallId, MachineId, ServerSettings, Url, fakes,
 };
 use tablepro_core::Value;
 use tablepro_core::column::{ColumnType, ResultColumn};
@@ -350,6 +350,7 @@ fn settings(stub: &CloudStub, machine: MachineId, dir: &tempfile::TempDir) -> Ac
             app_version: "0.1.0".to_owned(),
             os_version: "Ubuntu 26.04".to_owned(),
         },
+        install_id: InstallId::derive(&machine, b"1000"),
         machine_id: machine,
         account_file: dir.path().join("account.json"),
         callback_page: CallbackPage {

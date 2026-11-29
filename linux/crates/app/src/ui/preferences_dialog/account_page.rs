@@ -1115,7 +1115,7 @@ mod tests {
     use chrono::TimeDelta;
     use tablepro_account::{
         Account, AccountSettings, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-        EntitlementClaims, EntitlementProblem, FixedServer, LicenseClaim, MachineId, Membership, ServerSettings,
+        EntitlementClaims, EntitlementProblem, FixedServer, InstallId, LicenseClaim, MachineId, Membership, ServerSettings,
         SignedIn, TeamClaim, Url, fakes,
     };
 
@@ -1216,6 +1216,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     os_version: "Ubuntu 26.04".to_owned(),
                 },
+                install_id: InstallId::derive(&machine_id, b"1000"),
                 machine_id,
                 account_file: self.dir.path().join("account.json"),
                 callback_page: CallbackPage {

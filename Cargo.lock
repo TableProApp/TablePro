@@ -7633,6 +7633,7 @@ dependencies = [
  "jsonwebtoken",
  "oauth2",
  "reqwest",
+ "rustix",
  "secrecy",
  "serde",
  "serde_json",
@@ -7644,6 +7645,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
