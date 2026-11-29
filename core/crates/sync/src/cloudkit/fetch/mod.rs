@@ -470,9 +470,6 @@ impl<'a> Fetcher<'a> {
     }
 }
 
-// Clears the zone's token, so the next fetch reads the whole zone. Called when a category turns on or the build
-// stores a kind it did not: a delta never sends again what earlier pulls passed over, and the deletions that waited
-// for that category apply once a full fetch read it.
 // A refill a kind owed under the store its records lived in before, as the saved queries split out of the history's
 // file, moves to the store that holds them now, so a split never drops one (K4h; Codex review round 2).
 async fn carry_marks(
@@ -512,6 +509,9 @@ async fn held_in_refill(txn: &mut dyn StateTxn) -> Result<BTreeSet<RecordKey>, S
         .collect())
 }
 
+// Clears the zone's token, so the next fetch reads the whole zone. Called when a category turns on: a delta never
+// sends again what earlier pulls passed over, and the deletions that waited for that category apply once a full fetch
+// read it.
 pub async fn read_everything_again(state: &dyn StateStore) -> Result<(), SyncError> {
     let mut txn = state.begin().await?;
     if let Some(Row::Scope(mut scope)) = txn.get(&RowKey::Scope(SCOPE)).await? {

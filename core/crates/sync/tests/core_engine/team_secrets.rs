@@ -799,3 +799,95 @@ async fn keep_mine_keeps_the_team_s_password_when_only_it_fits_the_copy() {
     assert_eq!(secrets(&world.owner, world.team).await, expected);
     assert_eq!(secrets(&world.viewer, world.team).await, expected);
 }
+
+// The owner renamed the connection offline, which leaves its password as the team holds it, and the editor removed it
+// meanwhile.
+async fn renamed_while_removed(world: &World) {
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    published_offline(
+        &world.owner,
+        world.team,
+        connection(named(5432, "Owner's"), TeamSecrets::Keep),
+    )
+    .await;
+    world
+        .editor
+        .sync
+        .remove_team_items(
+            world.team,
+            vec![TeamItemRef {
+                kind: TeamLibraryKind::Connection,
+                id: connection_id(),
+            }],
+        )
+        .await
+        .unwrap();
+    world.owner.pass().await;
+}
+
+// The pulled deletion takes the password the rename left as it was, as the team did, and Keep Mine brings the
+// connection back with it.
+#[tokio::test]
+async fn keep_mine_against_a_deletion_brings_the_connection_back_with_its_password() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+    let held = held_envelopes(&world.owner, world.team);
+    let while_open = stored(&world, "password");
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert!(held.is_empty(), "{held:?}");
+    assert!(while_open.is_none());
+    assert_eq!(port(&world), Some(json!(5432)));
+    let current = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    assert_eq!(stored(&world, "password").unwrap()["kv"], current.get());
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+// Keep Theirs takes the deletion whole: the password the conflict held back goes with the connection.
+#[tokio::test]
+async fn keep_theirs_against_a_deletion_takes_the_password_with_the_connection() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+
+    decide(&world.owner, ConflictChoice::KeepTheirs).await;
+
+    let connection = world
+        .server
+        .stored(ScopeOwner::Team(world.team), "library_connection", &connection_id());
+    assert!(connection.is_some_and(|record| record.deleted.is_some()));
+    assert!(stored(&world, "password").is_none());
+    assert!(held_envelopes(&world.owner, world.team).is_empty());
+    assert!(world.owner.sync.unsent_team_edits().await.unwrap().is_empty());
+}
+
+// A team rotation while the choice waits: Keep Mine sends the password sealed under the version the key moved on to.
+#[tokio::test]
+async fn keep_mine_after_a_rotation_seals_the_kept_password_under_the_current_version() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+    let before = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    world.server.set_rotation_due(world.team, true);
+    world.owner.pass().await;
+    world.server.set_rotation_due(world.team, false);
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    let current = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    assert!(current.get() > before.get(), "{before:?} {current:?}");
+    assert_eq!(stored(&world, "password").unwrap()["kv"], current.get());
+    assert_eq!(
+        secrets(&world.viewer, world.team).await,
+        vec![(SecretKind::Password, "s3cret".to_owned())]
+    );
+}

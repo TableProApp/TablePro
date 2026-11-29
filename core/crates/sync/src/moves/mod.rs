@@ -151,10 +151,11 @@ impl Mover {
         icloud.finish_move(&policy).await
     }
 
-    // The forward move while iCloud traffic is forbidden (0055: TablePro Sync forced, `ICloudSyncAllowed` off), or once
-    // the last pass could not run: iCloud stops at once with no last pass and no zone fetch, and each record meets the
-    // service against this device's CloudKit base, so its unsent iCloud edits merge rather than losing to the server.
-    // Deletions come from those bases and from the deletions the zone sent this device's earlier passes (0086).
+    // The forward move with no iCloud call, while iCloud traffic is forbidden (0055: TablePro Sync forced,
+    // `ICloudSyncAllowed` off) or once the last pass cannot run and the person goes ahead: iCloud stops at once with no
+    // last pass and no zone fetch, and each record meets the service against this device's CloudKit base, so its unsent
+    // iCloud edits merge rather than losing to the server. Deletions come from those bases and from the deletions the
+    // zone sent this device's earlier passes (0086).
     // The engine may never have started, as when the values forbade iCloud at launch: the state file it used last
     // holds the bases then.
     pub async fn move_to_service_without_icloud(&self) -> Result<(), SyncError> {

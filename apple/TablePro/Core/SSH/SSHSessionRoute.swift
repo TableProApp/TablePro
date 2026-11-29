@@ -60,13 +60,20 @@ internal struct SSHSessionRoute: Hashable, Sendable {
         credentials: SSHTunnelCredentials,
         destination: SSHForwardDestination
     ) {
+        hops = Self.hops(config: config, resolved: resolved)
+        self.destination = destination
+        secretsDigest = Self.digest(credentials)
+    }
+
+    // No hop id is part of it: a hop only `~/.ssh/config` names gets a new one on every read.
+    static func hops(config: SSHConfiguration, resolved: LibSSH2TunnelFactory.ResolvedChainConfiguration) -> [Hop] {
         let jumps = resolved.jumps.map { jump in
-            Self.hop(jump.target, signIn: .jump(
+            hop(jump.target, signIn: .jump(
                 method: jump.formHop?.authMethod,
                 privateKeyPath: jump.formHop?.privateKeyPath ?? ""
             ))
         }
-        let target = Self.hop(resolved.primary, signIn: .target(
+        let target = hop(resolved.primary, signIn: .target(
             method: config.authMethod,
             privateKeyPath: config.privateKeyPath,
             agentSocketPath: config.agentSocketPath,
@@ -75,19 +82,20 @@ internal struct SSHSessionRoute: Hashable, Sendable {
             totpDigits: config.totpDigits,
             totpPeriod: config.totpPeriod
         ))
-        hops = jumps + [target]
-        self.destination = destination
-        secretsDigest = Self.digest(credentials)
+        return jumps + [target]
     }
 
-    static func resolve(
-        config: SSHConfiguration,
+    init(
+        chain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         destination: SSHForwardDestination
-    ) async throws -> SSHSessionRoute {
-        let document = await SSHConfigCache.shared.current()
-        let resolved = try LibSSH2TunnelFactory.resolveChainConfiguration(config: config, document: document)
-        return SSHSessionRoute(config: config, resolved: resolved, credentials: credentials, destination: destination)
+    ) throws(SSHTunnelError) {
+        self.init(
+            config: chain.config,
+            resolved: try chain.resolution.get(),
+            credentials: credentials,
+            destination: destination
+        )
     }
 
     private static func hop(_ target: ResolvedSSHTarget, signIn: SignIn) -> Hop {

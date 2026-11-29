@@ -9,6 +9,7 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
+use tablepro_account::support::{self, Referrer, SupportPage};
 use tablepro_account::{AccountError, AccountStatus, Device, Profile, read_offline_file_blocking};
 use tablepro_session::runtime::Tasks;
 use tokio_util::sync::CancellationToken;
@@ -25,11 +26,6 @@ use crate::ui::icons;
 
 const CANCEL: &str = "cancel";
 const REMOVE: &str = "remove";
-// The source macOS's Settings > Account sends, so upgrade_clicked and the pricing page's referrer read the same
-// from both apps; the query goes before the fragment, where the site reads it.
-const UPGRADE_SOURCE: &str = "app-settings";
-const PRICING: &str = "https://tablepro.app/?ref=app-settings#pricing";
-const LICENSING_GUIDE: &str = "https://docs.tablepro.app/features/licensing";
 
 mod imp {
     use libadwaita::subclass::prelude::*;
@@ -503,7 +499,10 @@ impl AccountPage {
         }
         self.render_features(&account_view::features(&facts));
         if mode == Mode::SignedOut {
-            let buy = self.web_row(&gettext("Buy a License"), PRICING);
+            let buy = self.web_row(
+                &gettext("Buy a License"),
+                support::page_url(SupportPage::Pricing, &Referrer::Settings),
+            );
             let page = self.downgrade();
             buy.connect_activated(move |_| {
                 if let Some(page) = page.upgrade() {
@@ -512,7 +511,10 @@ impl AccountPage {
             });
             self.add(&imp.license_group, &buy);
         }
-        let guide = self.web_row(&gettext("Learn More About Licensing"), LICENSING_GUIDE);
+        let guide = self.web_row(
+            &gettext("Learn More About Licensing"),
+            support::LICENSING_GUIDE.to_owned(),
+        );
         self.add(&imp.license_group, &guide);
         imp.devices_group.set_visible(mode == Mode::SignedIn);
         imp.teams_group.set_visible(mode == Mode::SignedIn);
@@ -881,7 +883,7 @@ impl AccountPage {
         row
     }
 
-    fn web_row(&self, title: &str, address: &'static str) -> adw::ActionRow {
+    fn web_row(&self, title: &str, address: String) -> adw::ActionRow {
         let row = plain_row(title, None);
         row.set_activatable(true);
         row.add_suffix(&decoration(icons::WEB_BROWSER));
@@ -889,7 +891,7 @@ impl AccountPage {
         let page = self.downgrade();
         row.connect_activated(move |_| {
             if let Some(page) = page.upgrade() {
-                page.open_uri(address.to_owned());
+                page.open_uri(address.clone());
             }
         });
         row
@@ -1017,7 +1019,7 @@ impl AccountPage {
 
     fn upgrade_clicked(&self) {
         if let Some(deps) = self.imp().deps.get() {
-            deps.telemetry.upgrade_clicked(UPGRADE_SOURCE);
+            deps.telemetry.upgrade_clicked(&Referrer::Settings.code());
         }
     }
 
@@ -1179,6 +1181,7 @@ mod tests {
                 AccountHandle {
                     status: status_receiver,
                     start: start_receiver,
+                    restored: watch::channel(false).1,
                     portal: PORTAL.to_owned(),
                 },
                 runtime.tasks(),

@@ -1,6 +1,8 @@
-// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file). It opens as the
-// file it was, in this schema's rows and sealed again under its anchor, and the anchor's format 1 checkpoint reads. A
-// file schema 2 wrote, from `fixtures/schema_2.txt`, opens the same way with schema 3's `zone_deletions` empty (0086).
+// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file), and one schema 2
+// wrote, from `fixtures/schema_2.txt` (0086). Each generator builds only against its own build, so neither is kept here:
+// `fixtures/schema_1.rs` is in 98bb0b75ce and `fixtures/schema_2.rs` in fb0e1f9e13. Each file opens as the file it was,
+// in this schema's rows and sealed again under its anchor; the anchor's format 1 checkpoint reads, and schema 3's
+// `zone_deletions` starts empty.
 
 use std::path::Path;
 use std::sync::Arc;

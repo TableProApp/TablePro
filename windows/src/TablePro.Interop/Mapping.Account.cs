@@ -53,6 +53,7 @@ internal static partial class Mapping
         status.Remembered)
     {
         SessionId = status.SessionId,
+        HasPaid = status.HasPaid,
     };
 
     public static FeatureAccess Access(Native.FeatureAccessTag access) => access switch

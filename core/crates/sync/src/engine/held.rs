@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::api::state::{ApprovalDecision, Row};
+use crate::api::state::Row;
 use crate::state::held_reason_name;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,7 +24,7 @@ impl Waiting {
                         .entry((row.key.kind.as_str().to_owned(), held_reason_name(row.reason)))
                         .or_default() += 1;
                 }
-                Row::Approval(row) if row.decision == ApprovalDecision::Waiting => {
+                Row::Approval(row) if row.decision.is_waiting() => {
                     waiting
                         .entry(row.key.kind.as_str().to_owned())
                         .or_default()
@@ -84,7 +84,7 @@ mod tests {
 
     use super::*;
     use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
-    use crate::api::state::{ApprovalRow, HeldReason, HeldRow};
+    use crate::api::state::{ApprovalDecision, ApprovalRow, HeldReason, HeldRow};
     use crate::api::transport::PulledRecord;
 
     fn key(id: &str) -> RecordKey {
@@ -180,9 +180,9 @@ mod tests {
             held("C1", HeldReason::AwaitingApproval),
             held("C2", HeldReason::AwaitingApproval),
             held("C3", HeldReason::Unreadable),
-            approval("C1", "/host", ApprovalDecision::Waiting),
-            approval("C1", "/port", ApprovalDecision::Waiting),
-            approval("C2", "/host", ApprovalDecision::Waiting),
+            approval("C1", "/host", ApprovalDecision::Waiting { kept: None }),
+            approval("C1", "/port", ApprovalDecision::Waiting { kept: None }),
+            approval("C2", "/host", ApprovalDecision::Waiting { kept: None }),
             approval(
                 "C3",
                 "/host",

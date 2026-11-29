@@ -14135,6 +14135,9 @@
         }
       }
     },
+    "%lld Team Library conflicts" : {
+
+    },
     "%lld-%lld of ^[%lld row](inflect: true)" : {
       "localizations" : {
         "fr" : {
@@ -16111,6 +16114,9 @@
 
     },
     "1 table holds “%@”." : {
+
+    },
+    "1 Team Library conflict" : {
 
     },
     "1 visible row" : {
@@ -27605,6 +27611,9 @@
       }
     },
     "Alphabetical" : {
+
+    },
+    "Already bought one? Sign in to stop these requests." : {
 
     },
     "Already in the target." : {
@@ -104337,6 +104346,9 @@
         }
       }
     },
+    "If TablePro saves you time, please buy a license." : {
+
+    },
     "If the connection is already there" : {
       "localizations" : {
         "fr" : {
@@ -121769,6 +121781,9 @@
           }
         }
       }
+    },
+    "Local only, stays on this Mac" : {
+
     },
     "Local port" : {
       "localizations" : {
@@ -172328,6 +172343,9 @@
     "Resolve the conflict in a Git client before committing this file." : {
 
     },
+    "Resolve…" : {
+
+    },
     "Resolved" : {
 
     },
@@ -192567,6 +192585,9 @@
     "Shows the setting to fix" : {
 
     },
+    "Shows the Team Library items you and a teammate both changed" : {
+
+    },
     "Shows the version and Check for Updates under the app icon. An available update is shown either way." : {
       "localizations" : {
         "fr" : {
@@ -208476,6 +208497,9 @@
         }
       }
     },
+    "TablePro is free for everyone, at work too, and nothing free today will become paid. It has no investors and sells no data, so licenses pay for every new release." : {
+
+    },
     "TablePro is reading or writing rows on this connection with settings of its own." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -212734,6 +212758,9 @@
         }
       }
     },
+    "The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release." : {
+
+    },
     "The app stays free, all of it. If TablePro is useful to you, a license is what pays for the next release." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -214286,6 +214313,12 @@
     "The condition of index %@ cannot be written as SQL." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The confirmation in your browser timed out before it was finished." : {
+
+    },
+    "The confirmation in your browser timed out before it was finished. Try again." : {
+
     },
     "The connection “%@” has an open transaction. Changes you don’t commit are rolled back." : {
 
@@ -221928,6 +221961,9 @@
       }
     },
     "The shortcut you changed is replaced." : {
+
+    },
+    "The sign-in wasn't finished in your browser in time. Try again." : {
 
     },
     "The slow query" : {
@@ -250749,6 +250785,9 @@
         }
       }
     },
+    "You and a teammate changed the same Team Library items. Choose which version the team library keeps." : {
+
+    },
     "You and someone in %@ changed the same fields of this item. Choose the version the team library keeps." : {
 
     },
@@ -250955,6 +250994,9 @@
       }
     },
     "You have %lld windows with unsaved changes. Do you want to review these changes before closing?" : {
+
+    },
+    "You have %lld windows with unsaved changes. Do you want to review these changes before quitting?" : {
 
     },
     "You have no saved queries to publish." : {
@@ -251166,6 +251208,9 @@
           }
         }
       }
+    },
+    "You've used TablePro on %lld different days" : {
+
     },
     "Your account already has keys. Approve this Mac from another device where you use TablePro." : {
 

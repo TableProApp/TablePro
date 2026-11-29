@@ -44,6 +44,16 @@ public sealed class AccountPanelTests
         Assert.False(AccountPanel.For(SignedIn(features: ["team_library"]), signingIn: false).IsPro);
     }
 
+    // Upgrade... is for an account the core says has not paid, once its plan is read.
+    [Fact]
+    public void OnlyASignedInAccountThatHasNotPaidIsFree()
+    {
+        Assert.True(AccountPanel.For(SignedIn(), signingIn: false).IsFree);
+        Assert.False(AccountPanel.For(SignedIn() with { HasPaid = true }, signingIn: false).IsFree);
+        Assert.False(AccountPanel.For(SignedIn() with { EntitlementExpiresAt = null }, signingIn: false).IsFree);
+        Assert.False(AccountPanel.For(AccountStatus.SignedOut, signingIn: false).IsFree);
+    }
+
     [Fact]
     public void EachProblemOfASignedInAccountIsANotice()
     {

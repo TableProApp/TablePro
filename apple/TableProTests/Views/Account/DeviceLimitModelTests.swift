@@ -103,6 +103,22 @@ struct DeviceLimitModelTests {
         #expect(!model.isResolved)
     }
 
+    // The portal refuses to remove a device of an account with keys and says to do it in the app.
+    @Test("Manage Devices goes to Settings > Account > Devices for an account with keys, and to the portal otherwise")
+    func manageDevicesFollowsTheKeys() async throws {
+        let fixture = try await Self.fixtureAtTheLimit()
+        let keyed = AccountKeysFixture()
+        keyed.flows.state = .needsApproval(request: nil)
+        let keyedModel = DeviceLimitModel(services: fixture.services, keys: keyed.model(), now: { Self.now })
+        let keyless = AccountKeysFixture()
+        keyless.flows.state = .noKeys
+        let keylessModel = DeviceLimitModel(services: fixture.services, keys: keyless.model(), now: { Self.now })
+
+        #expect(await keyedModel.devicesPlace() == .accountDevices)
+        #expect(await keylessModel.devicesPlace() == .portal(fixture.services.portal.portalDevices))
+        #expect(await !fixture.server.requests.contains { $0.method == "DELETE" })
+    }
+
     @Test("A device whose offline file is valid is refused with the reason, and the app stays on Free")
     func offlineDeviceIsRefused() async throws {
         let fixture = try await Self.fixtureAtTheLimit()

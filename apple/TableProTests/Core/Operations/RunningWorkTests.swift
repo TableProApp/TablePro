@@ -153,17 +153,43 @@ struct RunningWorkTests {
 
     // The work is stopped by the quit once its commits landed, never by the approval.
     @Test("The quit a relaunch starts asks nothing and plans the approved work's stop")
-    func relaunchApprovedQuitStopsWork() throws {
+    func relaunchApprovedQuitStopsWork() async throws {
         var stopped = 0
         let registry = RunningWorkRegistry(providers: [])
         registry.begin(.restore, subject: "sales", connectionName: "", connectionIds: []) { stopped += 1 }
 
-        let plan = try #require(QuitApproval.approve(registry: registry, relaunchApproved: true))
+        let plan = try #require(await QuitApproval.approve(registry: registry, relaunchApproved: true, approveEditors: { true }))
         #expect(plan.commits.isEmpty)
         #expect(stopped == 0)
 
         registry.cancel(plan.work)
         #expect(stopped == 1)
+    }
+
+    @Test("A Cancel in a connection editor stops the quit before anything else is asked or stopped")
+    func editorCancelStopsTheQuitFirst() async throws {
+        var stopped = 0
+        let registry = RunningWorkRegistry(providers: [])
+        registry.begin(.restore, subject: "sales", connectionName: "", connectionIds: []) { stopped += 1 }
+
+        let plan = await QuitApproval.approve(registry: registry, relaunchApproved: false, approveEditors: { false })
+
+        #expect(plan == nil)
+        #expect(stopped == 0)
+    }
+
+    @Test("The quit a relaunch starts still asks the connection editors")
+    func relaunchQuitAsksTheEditors() async throws {
+        var editorsAsked = 0
+        let registry = RunningWorkRegistry(providers: [])
+
+        let plan = await QuitApproval.approve(registry: registry, relaunchApproved: true) {
+            editorsAsked += 1
+            return false
+        }
+
+        #expect(plan == nil)
+        #expect(editorsAsked == 1)
     }
 
     @Test("A sync apply says statements already run stay applied")

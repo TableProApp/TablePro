@@ -242,7 +242,11 @@ impl AccountService {
 #[uniffi::export]
 impl AccountService {
     pub fn status(&self) -> AccountStatusInfo {
-        AccountStatusInfo::of(&self.status.borrow(), self.account.machine_id().as_str())
+        AccountStatusInfo::of(
+            &self.status.borrow(),
+            self.account.machine_id().as_str(),
+            &self.account.server(),
+        )
     }
 
     // From the entitlement's feature codes only: the app knows no plan or tier.

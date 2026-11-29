@@ -1,7 +1,8 @@
 // A team connection's secrets as team envelopes (0056, Envelopes and history; 0079): sealed under the team key when a
 // publish names them, kept sealed in the Team Library store beside the copy they belong to, sent and pulled as the
-// engine sends and pulls any record, and opened only when the app asks for them, for the destination the store's copy
-// names then. Nothing plaintext is written anywhere.
+// engine sends and pulls any record, and opened to give the app a secret only for the destination the store's copy
+// names then, otherwise only to compare, seal again or settle a copy this device writes. Nothing plaintext is written
+// anywhere.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -96,6 +97,12 @@ pub(super) fn applies(kind: &SecretKind, fields: &Value) -> bool {
     }
 }
 
+// The copies a connection's choice no longer needs: its own once Keep Mine or Keep Theirs settled it, and every one
+// whose connection has no open conflict against a deletion left, as after a pull that ended it.
+pub(super) fn drop_kept(kept: &mut Vec<TeamLibraryEnvelope>, still_kept: impl Fn(&str) -> bool) {
+    kept.retain(|envelope| connection_of(&envelope.id).is_some_and(|(parent, _)| still_kept(parent)));
+}
+
 // The connection a held envelope belongs to and the secret it holds, for a team connection's envelope only.
 fn parent_of(envelope: &TeamLibraryEnvelope) -> Option<(&str, SecretKind)> {
     connection_of(&envelope.id)
@@ -169,7 +176,7 @@ impl ServiceSync {
 
     // A removed connection's envelopes go with it. A connection whose secrets the publish names gets one sealed copy
     // per secret it uses and loses the rest, unless the team's or this device's password sync is off or this device
-    // cannot seal: then no envelope of any connection changes, and the publish says why.
+    // cannot seal: then no envelope of a connection it names changes, and the publish says why.
     pub(super) async fn envelope_writes(
         &self,
         scope: ScopeName,
@@ -550,6 +557,62 @@ impl ServiceSync {
         Ok(())
     }
 
+    // A pulled deletion of a connection's envelopes while this device keeps the connection against that deletion: the
+    // team's copies as the store held them, kept beside the store for Keep Mine (0085).
+    pub(in crate::service) async fn keep_against_deletion(
+        &self,
+        scope: ScopeName,
+        kept: Vec<TeamLibraryEnvelope>,
+    ) -> Result<(), SyncError> {
+        if kept.is_empty() {
+            return Ok(());
+        }
+        self.update_local(scope, move |local| {
+            for envelope in kept {
+                local.kept_envelopes.retain(|held| held.id != envelope.id);
+                local.kept_envelopes.push(envelope);
+            }
+        })
+        .await
+    }
+
+    // Keep Mine against a deletion sends back the team's copies the deletion took, each that opens for the kept copy;
+    // one the store holds already is this device's own, which the choice settles as any other.
+    async fn restore_kept(
+        &self,
+        scope: ScopeName,
+        team: TeamId,
+        connection: &str,
+        kept: &Value,
+    ) -> Result<(), SyncError> {
+        let local = self.team_local(scope).await?;
+        let held: HashSet<String> = self
+            .team_envelopes(scope)
+            .await?
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .collect();
+        let mut puts = Vec::new();
+        for envelope in local
+            .kept_envelopes
+            .into_iter()
+            .filter(|envelope| belongs_to(&envelope.id, connection) && !held.contains(&envelope.id))
+        {
+            if self.fits(team, &envelope.id, Some(&envelope.fields), Some(kept)).await {
+                puts.push(envelope);
+            }
+        }
+        self.write_envelopes(
+            scope,
+            &EnvelopeWrites {
+                puts,
+                removes: Vec::new(),
+                left_out: None,
+            },
+        )
+        .await
+    }
+
     // A choice over a connection keeps, of each of its secrets, the envelope that opens for the copy the team holds once
     // the choice is sent: the chosen side's first, the other side's when only it does, as when this device's own move of
     // the connection outlives Keep Theirs, else the chosen side's. This device's goes up once the conflict is gone; the
@@ -558,12 +621,16 @@ impl ServiceSync {
         &self,
         scope: ScopeName,
         connection: &str,
+        against_deletion: bool,
         kept: Option<&Value>,
         keep: ConflictChoice,
     ) -> Result<(), SyncError> {
         let ScopeName::Team(team) = scope else {
             return Ok(());
         };
+        if let (true, ConflictChoice::KeepMine, Some(kept)) = (against_deletion, keep, kept) {
+            self.restore_kept(scope, team, connection, kept).await?;
+        }
         let theirs: HashMap<String, Value> = self
             .bases_in(scope, Kind::SecretEnvelope)
             .await?

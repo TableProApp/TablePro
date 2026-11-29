@@ -74,9 +74,10 @@ nonisolated enum MacTunnelOpener {
             totpSecret: options.totpSecret,
             keyboardInteractivePromptProvider: nil
         )
+        let chain = await ResolvedSSHChain.current(config)
         let tunnel = try await SSHTunnelOpener.open(
             connectionId: UUID(),
-            config: config,
+            chain: chain,
             credentials: credentials,
             destination: destination,
             sessions: sessions,

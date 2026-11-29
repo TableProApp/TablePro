@@ -5,11 +5,15 @@
 
 import AppKit
 import SwiftUI
+import TableProFFI
 
 /// States how TablePro is paid for and offers the two ways to pay for it. Nothing else: no
 /// counter, no progress bar, no appeal. It is only ever reached because someone went looking for
-/// it in the Help menu.
+/// it: the Help menu, or the link in the sidebar or on the Welcome window.
 struct SupportView: View {
+    // The entry that opened the window, which its purchase link reports.
+    let referrer: SupportReferrerArg
+
     @ObservedObject private var featureAccess = FeatureAccess.shared
 
     var body: some View {
@@ -63,9 +67,9 @@ struct SupportView: View {
                 ),
                 String(
                     localized: """
-                    The app stays free, all of it, at work too. If TablePro is part of your work, \
-                    please buy a license. It is a request, not a condition, and it pays for the \
-                    next release.
+                    The app stays free, all of it, at work too. If TablePro saves you time, please \
+                    buy a license. It is a request, not a condition, and it pays for the next \
+                    release.
                     """
                 )
             ]
@@ -76,13 +80,13 @@ struct SupportView: View {
     private var actions: some View {
         HStack(spacing: 12) {
             if featureAccess.supportAudience == .prospect {
-                Link("Buy a License", destination: SupportLinks.pricing(.supportWindow))
+                Link("Buy a License", destination: SupportLinks.pricing(referrer))
                     .buttonStyle(.borderedProminent)
-                    .countsUpgradeClicks(from: .supportWindow)
+                    .countsUpgradeClicks(from: referrer)
                     .accessibilityIdentifier("support-buy-license")
             }
 
-            Link("Sponsor on GitHub", destination: SupportLinks.sponsors(.supportWindow))
+            Link("Sponsor on GitHub", destination: SupportLinks.sponsors(.support))
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("support-sponsor")
         }
@@ -91,5 +95,5 @@ struct SupportView: View {
 }
 
 #Preview {
-    SupportView()
+    SupportView(referrer: .support)
 }

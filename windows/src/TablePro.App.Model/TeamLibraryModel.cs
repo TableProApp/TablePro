@@ -24,7 +24,8 @@ public sealed record TeamFolder(
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt);
 
-// One team as this account reads it. Connections are counted only: this app reads no team connection yet.
+// One team as this account reads it. SyncsPasswords is false while the team's password sync is off, so a publish
+// carries no password.
 public sealed record TeamView(
     string TeamId,
     string? Name,
@@ -32,7 +33,8 @@ public sealed record TeamView(
     bool CanWrite,
     IReadOnlyList<TeamFolder> Folders,
     IReadOnlyList<TeamQuery> Queries,
-    int Connections);
+    IReadOnlyList<TeamConnectionRow> Connections,
+    bool SyncsPasswords = true);
 
 // A team as the person picked it, under the sign-in and Team Library owner shown then: a publish goes out only while
 // that sign-in holds, and the core refuses it on another owner's engine.
@@ -50,6 +52,9 @@ public abstract record TeamPublishOutcome
     }
 
     public sealed record Published(int Edits) : TeamPublishOutcome;
+
+    // The team took the connections, and their passwords stayed on this computer for Reason's code.
+    public sealed record PublishedWithoutPasswords(int Edits, string Reason) : TeamPublishOutcome;
 
     // Both sides changed these items, which wait for Keep mine or Keep theirs.
     public sealed record Conflicts(int Count) : TeamPublishOutcome;
@@ -127,7 +132,8 @@ public static class TeamItems
             [.. team.Items.Select(item => Query(team.TeamId, item)).OfType<TeamQuery>()
                 .OrderBy(query => query.SortOrder)
                 .ThenBy(query => query.Name, StringComparer.CurrentCultureIgnoreCase)],
-            team.Items.Count(item => item.Kind == TeamItemKind.Connection));
+            TeamConnections.Rows(team),
+            team.SyncsPasswords);
     }
 
     // The engine names a record's kind by its wire name.
@@ -252,6 +258,11 @@ public sealed class TeamLibraryModel
 
     public string? TeamName(string teamId) => Teams.FirstOrDefault(team => team.TeamId == teamId)?.Name;
 
+    // Every team's connections, which the Connections page lists.
+    public IReadOnlyList<TeamConnectionRow> Connections => [.. Teams.SelectMany(team => team.Connections)];
+
+    public TeamConnectionRow? Connection(SessionTeamRow row) => Connections.FirstOrDefault(each => each.Is(row));
+
     // Taken when the person picks the team, before any confirmation waits.
     public TeamDestination Destination(string teamId) => new(teamId, _shown, _owner);
 
@@ -262,6 +273,14 @@ public sealed class TeamLibraryModel
         var key = TeamItems.WriterKey(record.Scope, record.Kind, record.RecordId);
         foreach (var team in Teams)
         {
+            foreach (var connection in team.Connections)
+            {
+                if (TeamItems.WriterKey(team.TeamId, TeamItems.WireKind(TeamItemKind.Connection), connection.Id) == key)
+                {
+                    return connection.UpdatedBy;
+                }
+            }
+
             foreach (var query in team.Queries)
             {
                 if (TeamItems.WriterKey(team.TeamId, TeamItems.WireKind(TeamItemKind.Query), query.Id) == key)
@@ -338,6 +357,52 @@ public sealed class TeamLibraryModel
         IReadOnlyList<TeamQueryEdit> queries) =>
         PublishAsync(destination, (calls, owner) =>
             calls.PublishTeamSavedQueriesAsync(owner, destination.TeamId, folders, queries));
+
+    // The saved connections named: the core seals the passwords they sign in with for the team.
+    public Task<TeamPublishOutcome> PublishConnectionsAsync(TeamDestination destination, IReadOnlyList<Guid> connections) =>
+        PublishAsync(destination, (calls, owner) =>
+            calls.PublishTeamConnectionsAsync(owner, destination.TeamId, connections));
+
+    // An edit of the team's copy, which this computer never saves. Changes names only the secrets the person set or
+    // cleared; the team keeps every other.
+    public Task<TeamPublishOutcome> PublishConnectionEditAsync(
+        TeamDestination destination,
+        TeamConnectionRow row,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return PublishAsync(destination, (calls, owner) =>
+            calls.PublishTeamConnectionEditAsync(owner, row.Team, row.Copy, edited, changes));
+    }
+
+    // What the team keeps for the row, opened for where the team's copy points now. Null when Team Library could not be
+    // read, or when the team's copy no longer signs in where row does, so a password never goes to a server it was not
+    // sealed for.
+    public async Task<ConnectionSecrets?> SecretsAsync(TeamConnectionRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var shown = _shown;
+        if (shown is null || _owner is not { } owner)
+        {
+            return null;
+        }
+
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            var secrets = await calls.GetTeamConnectionSecretsAsync(owner, row.Team, row.Id).ConfigureAwait(true);
+            var teams = await calls.GetTeamLibraryAsync(owner).ConfigureAwait(true);
+            var held = teams.Where(team => team.TeamId == row.Team)
+                .SelectMany(TeamConnections.Rows)
+                .FirstOrDefault(each => string.Equals(each.Id, row.Id, StringComparison.OrdinalIgnoreCase));
+            return shown == _shown && held is not null && TeamConnections.SignsInAlike(held, row) ? secrets : null;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            return null;
+        }
+    }
 
     public Task<TeamPublishOutcome> RemoveAsync(TeamDestination destination, IReadOnlyList<TeamItemRef> items) =>
         PublishAsync(destination, (calls, owner) => calls.RemoveTeamItemsAsync(owner, destination.TeamId, items));
@@ -452,6 +517,12 @@ public sealed class TeamLibraryModel
             return publish.Problem is null || Retryable.Contains(publish.Problem)
                 ? new TeamPublishOutcome.Queued(publish.Problem)
                 : new TeamPublishOutcome.Failed(publish.Problem);
+        }
+
+        // Before the count: a password changed alone counts no library edit when it stayed here.
+        if (publish.SecretsLeftOut is { } reason)
+        {
+            return new TeamPublishOutcome.PublishedWithoutPasswords(publish.Edits, reason);
         }
 
         return publish.Edits == 0
