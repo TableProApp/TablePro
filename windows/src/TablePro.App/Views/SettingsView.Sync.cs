@@ -14,6 +14,9 @@ public sealed partial class SettingsView
 {
     private bool _syncChoosing;
     private bool _syncingNow;
+
+    // The dialogs close while a choice is saved, so a second Resolve would show the conflict being settled.
+    private bool _syncResolving;
     private bool _identityChoosing;
     private CoreError? _syncProblem;
     private CoreError? _identityProblem;
@@ -93,6 +96,7 @@ public sealed partial class SettingsView
         SyncNowButton.IsEnabled = !busy;
         SyncReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
         SyncResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
+        SyncResolveButton.IsEnabled = !_syncResolving;
     }
 
     private void ShowSyncWaiting(SyncPane pane)
@@ -102,14 +106,29 @@ public sealed partial class SettingsView
         SyncWaitingCard.Description = pane.ShowsWaitingCard ? SyncText.WaitingLines(pane, pane.WaitsUnderTitle) : string.Empty;
         SyncWaitingReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
         SyncWaitingResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
+        SyncWaitingResolveButton.IsEnabled = !_syncResolving;
     }
 
     private void OnSyncReview(object sender, RoutedEventArgs e) => _shell.ShowSyncApprovals();
 
     private async void OnSyncResolve(object sender, RoutedEventArgs e)
     {
-        await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
+        if (_syncResolving)
+        {
+            return;
+        }
+
+        _syncResolving = true;
         ShowSync();
+        try
+        {
+            await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
+        }
+        finally
+        {
+            _syncResolving = false;
+            ShowSync();
+        }
     }
 
     // A server's switch is stated where the choice of provider is, as the macOS pane states it.
