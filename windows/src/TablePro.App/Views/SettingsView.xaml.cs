@@ -523,11 +523,9 @@ public sealed partial class SettingsView : UserControl
         {
             AccountStage.Unavailable when _workbench.AccountFailure is { } failure => Strings.Error(failure),
             AccountStage.SigningIn => Strings.Get("AccountSigningIn"),
-            AccountStage.SignedIn when !server.ShowsPlan => panel.Email ?? string.Empty,
-            AccountStage.SignedIn => Strings.Format(
-                "AccountSignedInDescription",
-                panel.Email ?? string.Empty,
-                Strings.Get(panel.IsPro ? "AccountPlanPro" : "AccountPlanFree")),
+            AccountStage.SignedIn when PlanText(AccountPlan.Of(_workbench.AccountStatus, server.OnTablePro)) is { } plan =>
+                Strings.Format("AccountSignedInDescription", panel.Email ?? string.Empty, plan),
+            AccountStage.SignedIn => panel.Email ?? string.Empty,
             AccountStage.Offline => Strings.Get("AccountOffline"),
             _ when server is { IsCompany: true, IsManaged: true } => Strings.Get("AccountManagedSignedOut"),
             _ when server.IsCompany => Strings.Get("AccountCompanySignedOut"),
@@ -621,6 +619,19 @@ public sealed partial class SettingsView : UserControl
                 return null;
         }
     }
+
+    // Each license's plan in the macOS app's words, or Free; null names no plan.
+    private static string? PlanText(AccountPlan plan) => plan switch
+    {
+        { IsFree: true } => Strings.Get("AccountPlanFree"),
+        { Plans.Count: > 0 } => Strings.ListAnd([.. plan.Plans.Select(code => Strings.Get(code switch
+        {
+            "starter" => "AccountPlanPro",
+            "team" => "AccountPlanTeam",
+            _ => "AccountPlanPaid",
+        }))]),
+        _ => null,
+    };
 
     private static Button NoticeButton(string text, RoutedEventHandler click)
     {

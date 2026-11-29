@@ -39,7 +39,6 @@ public sealed class AccountPanelTests
         Assert.Equal(AccountStage.SignedOut, panel.Stage);
         Assert.Null(panel.Title);
         Assert.Null(panel.Notice);
-        Assert.False(panel.IsPro);
         Assert.Empty(panel.LimitDevices);
     }
 
@@ -63,10 +62,47 @@ public sealed class AccountPanelTests
     }
 
     [Fact]
-    public void ProIsTheSharedLinksFeature()
+    public void ThePlanIsEachLicensesAndFreeOnlyOnTableProWithNone()
     {
-        Assert.True(AccountPanel.For(SignedIn(features: ["shared_links"]), signingIn: false).IsPro);
-        Assert.False(AccountPanel.For(SignedIn(features: ["team_library"]), signingIn: false).IsPro);
+        var licensed = SignedIn(features: ["shared_links", "team_library"]) with
+        {
+            Licenses = [PlanLicense("starter"), PlanLicense("team"), PlanLicense("team")],
+        };
+        var none = SignedIn(features: ["shared_links"]);
+
+        var onTablePro = AccountPlan.Of(licensed, onTablePro: true);
+        var free = AccountPlan.Of(none, onTablePro: true);
+
+        Assert.Equal(["starter", "team"], onTablePro.Plans);
+        Assert.False(onTablePro.IsFree);
+        Assert.Empty(free.Plans);
+        Assert.True(free.IsFree);
+        Assert.Equal(["starter", "team"], AccountPlan.Of(licensed, onTablePro: false).Plans);
+    }
+
+    [Fact]
+    public void ADevelopmentStackOrCompanyServerWithNoLicenseNamesNoFreePlan()
+    {
+        // A self-hosted entitlement: the server's features with no license of tablepro.app's.
+        var selfHosted = SignedIn(features: ["service_sync", "team_library"]);
+
+        var plan = AccountPlan.Of(selfHosted, onTablePro: false);
+
+        Assert.Empty(plan.Plans);
+        Assert.False(plan.IsFree);
+    }
+
+    [Fact]
+    public void PastTheDeviceLimitOrWithNoEntitlementTheCardNamesNoPlan()
+    {
+        var limited = SignedIn(problem: new EntitlementProblem.DeviceLimitReached([])) with { Licenses = [PlanLicense("starter")] };
+        var unverified = SignedIn() with { EntitlementExpiresAt = null };
+
+        foreach (var plan in new[] { AccountPlan.Of(limited, onTablePro: true), AccountPlan.Of(unverified, onTablePro: true) })
+        {
+            Assert.Empty(plan.Plans);
+            Assert.False(plan.IsFree);
+        }
     }
 
     [Fact]
@@ -234,6 +270,8 @@ public sealed class AccountPanelTests
         Assert.False(panel.IsCompany);
         Assert.False(panel.ShowsServer);
         Assert.True(panel.ShowsPlan);
+        Assert.False(panel.OnTablePro);
+        Assert.True(AccountServerPanel.For(Production, AccountStage.SignedIn, developmentStack: false, license: null).OnTablePro);
         Assert.Null(panel.License);
         Assert.False(AccountServerPanel.For(stack, AccountStage.SignedOut, developmentStack: true, license: null).OffersCompanyServer);
     }
@@ -263,6 +301,9 @@ public sealed class AccountPanelTests
             Now.AddDays(14),
             problem,
             remembered);
+
+    private static AccountLicense PlanLicense(string plan) =>
+        new("lic_" + plan, plan, "yearly", "subscription", "active", null, null, null);
 
     private static AccountDevice Device(string id, DateTimeOffset seen, bool thisMachine = false) =>
         new(id, "windows", id, "1.0.0", "Windows 11", seen, null, null, thisMachine);

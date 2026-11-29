@@ -27,7 +27,7 @@ internal static partial class Mapping
             UpdateChecksAllowed: null,
             IcloudSyncAllowed: null)),
         LegacyEntitlementFile: null,
-        LicenseKeys: []);
+        LicenseKeys: [.. configuration.LicenseKeys]);
 
     public static SignOutCause Cause(Native.SignOutCauseTag cause) => cause switch
     {

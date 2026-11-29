@@ -2801,6 +2801,12 @@ New fingerprint: {2}</value>
   <data name="AccountPlanFree" xml:space="preserve">
     <value>Free</value>
   </data>
+  <data name="AccountPlanTeam" xml:space="preserve">
+    <value>Team</value>
+  </data>
+  <data name="AccountPlanPaid" xml:space="preserve">
+    <value>Paid plan</value>
+  </data>
   <data name="AccountOffline" xml:space="preserve">
     <value>Using an offline file. Sign in to share links.</value>
   </data>

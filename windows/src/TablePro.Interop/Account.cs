@@ -13,13 +13,16 @@ public sealed record AccountConfiguration(
     string CallbackFinished,
     string CallbackUnknown)
 {
-    // Both null for tablepro.app; a development build names its local stack's two.
+    // Both null for tablepro.app; a development build names its local stack's two. ApiUrl is the /v2 base.
     public string? AccountUrl { get; init; }
 
     public string? ApiUrl { get; init; }
 
     // The x of each Ed25519 key a development stack signs with; empty for the release keys.
     public IReadOnlyList<string> EntitlementKeys { get; init; } = [];
+
+    // The x of each key a development build trusts a company server's license from; empty for the release keys.
+    public IReadOnlyList<string> LicenseKeys { get; init; } = [];
 
     // Null reads MachineGuid from the registry, the only source on Windows; elsewhere a test gives one.
     public string? MachineGuid { get; init; }

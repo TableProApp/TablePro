@@ -37,11 +37,10 @@ public sealed record AccountPanel(
     AccountStage Stage,
     string? Title,
     string? Email,
-    bool IsPro,
     AccountNotice? Notice,
     IReadOnlyList<AccountDevice> LimitDevices)
 {
-    public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, false, null, []);
+    public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, null, []);
 
     public static AccountPanel For(AccountStatus status, bool signingIn)
     {
@@ -61,8 +60,6 @@ public sealed record AccountPanel(
             stage,
             title,
             status.Email,
-            // The server resolves Pro to this code, a seated team member's included (share links PLAN, Decisions).
-            status.Features.Contains(PlanFeatures.SharedLinks, StringComparer.Ordinal),
             NoticeOf(status, signingIn),
             devices);
     }
@@ -99,6 +96,9 @@ public sealed record AccountServerPanel(
     // A plan is tablepro.app's; a company server's features come from its own license.
     public bool ShowsPlan => !IsCompany;
 
+    // tablepro.app itself, the one server with a Free plan; a development stack is not.
+    public bool OnTablePro { get; init; }
+
     public static AccountServerPanel For(
         AccountServer? server,
         AccountStage stage,
@@ -119,7 +119,28 @@ public sealed record AccountServerPanel(
             server.IsManaged,
             choosing && !company,
             choosing && company,
-            company ? license : null);
+            company ? license : null)
+        {
+            OnTablePro = server.IsProduction,
+        };
+    }
+}
+
+// What the account card says of the plan, as the macOS app's AccountSettingsContent names it: each license's plan code,
+// or Free on tablepro.app for an entitlement that holds none. A development stack's or a company server's account gets
+// its features from that server, so it names no Free plan.
+public sealed record AccountPlan(IReadOnlyList<string> Plans, bool IsFree)
+{
+    public static AccountPlan Of(AccountStatus status, bool onTablePro)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (status.Problem is EntitlementProblem.DeviceLimitReached || status.EntitlementExpiresAt is null)
+        {
+            return new AccountPlan([], false);
+        }
+
+        List<string> plans = [.. status.Licenses.Select(license => license.Plan).Distinct(StringComparer.Ordinal)];
+        return new AccountPlan(plans, plans.Count == 0 && onTablePro);
     }
 }
 
