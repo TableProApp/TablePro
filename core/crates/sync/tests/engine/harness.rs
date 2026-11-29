@@ -639,10 +639,12 @@ impl KeyLog {
                 offered: u32::try_from(kv).unwrap_or(0),
             }));
         }
+        let opened_kv = Version::new(u32::try_from(kv).unwrap_or(1)).unwrap_or(Version::FIRST);
         Ok(OpenedEnvelope {
             secret: secrecy::SecretString::from(String::new()),
             dest: Value::Null,
-            kv: Version::new(u32::try_from(kv).unwrap_or(1)).unwrap_or(Version::FIRST),
+            kv: opened_kv,
+            since: opened_kv,
         })
     }
 }

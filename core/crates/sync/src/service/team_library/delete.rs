@@ -5,6 +5,8 @@
 
 use std::sync::atomic::Ordering;
 
+use tablepro_records::Kind;
+
 use super::super::{ServiceSync, begin};
 use super::{library_kind, team_of};
 use crate::api::error::SyncError;
@@ -34,6 +36,8 @@ fn failed(error: &SyncError) -> SyncError {
     .into()
 }
 
+// A team's envelopes are its library's secrets, kept in the same store: a base left behind with no copy in the store
+// would read as this device's deletion of every team password once the team is back (0101).
 fn library_row(row: &Row, only: &[ScopeName]) -> bool {
     let key = match row {
         Row::Base(row) | Row::PendingBase(row) => &row.key,
@@ -47,7 +51,10 @@ fn library_row(row: &Row, only: &[ScopeName]) -> bool {
     };
     team_of(key.scope).is_some()
         && (only.is_empty() || only.contains(&key.scope))
-        && key.kind.known().and_then(library_kind).is_some()
+        && key
+            .kind
+            .known()
+            .is_some_and(|kind| kind == Kind::SecretEnvelope || library_kind(kind).is_some())
 }
 
 impl ServiceSync {
