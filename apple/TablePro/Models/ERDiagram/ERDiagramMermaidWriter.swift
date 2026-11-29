@@ -26,7 +26,7 @@ enum ERDiagramMermaidWriter {
         }
 
         for edge in ERDiagramExportOrder.edges(of: graph) {
-            let role = edge.cardinality == .manyToMany ? edge.fkName : edge.fromColumn
+            let role = edge.cardinality == .manyToMany ? edge.fkName : edge.fromColumns.joined(separator: ", ")
             lines.append(
                 "    \(names[CatalogName(edge.fromTable)] ?? entityName(edge.fromTable)) \(relationship(edge.cardinality))"
                     + " \(names[CatalogName(edge.toTable)] ?? entityName(edge.toTable))"
@@ -149,8 +149,8 @@ enum ERDiagramExportOrder {
         return graph.edges
             .filter { tables.contains(CatalogName($0.fromTable)) && tables.contains(CatalogName($0.toTable)) }
             .sorted { lhs, rhs in
-                (lhs.fromTable, lhs.toTable, lhs.fromColumn, lhs.toColumn, lhs.fkName)
-                    < (rhs.fromTable, rhs.toTable, rhs.fromColumn, rhs.toColumn, rhs.fkName)
+                (lhs.fromTable, lhs.toTable, lhs.fromColumns.joined(separator: ","), lhs.toColumns.joined(separator: ","), lhs.fkName)
+                    < (rhs.fromTable, rhs.toTable, rhs.fromColumns.joined(separator: ","), rhs.toColumns.joined(separator: ","), rhs.fkName)
             }
     }
 }

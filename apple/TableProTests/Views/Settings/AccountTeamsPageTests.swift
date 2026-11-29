@@ -19,7 +19,7 @@ struct AccountTeamsPageTests {
             $0.memberships = [FakeAccountServer.membership(teamID: "team_e2e", name: "E2E Team", role: "owner", hasSeat: true)]
         }
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
         let window = try await HostedAccessibility.host(
             NavigationStack { AccountTeamsPage(model: model) },
             showing: SettingsPage.accountTeams.pageIdentifier

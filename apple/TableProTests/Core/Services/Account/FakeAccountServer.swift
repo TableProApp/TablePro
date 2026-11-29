@@ -49,6 +49,8 @@ actor FakeAccountServer {
     )]
     // Removing a device that holds a slot frees it, so the next entitlement answers.
     var removalFreesSlot = true
+    // The account has end-to-end keys, so a removal without a proof from a device holding them is refused.
+    var refusesRemovalWithoutKeys = false
     private(set) var requests: [Request] = []
     private var authorizations = 0
     private let now: @Sendable () -> Date
@@ -135,6 +137,9 @@ actor FakeAccountServer {
         }
         if let until = (device["offline_until"] as? String).flatMap({ try? Date($0, strategy: .iso8601) }), until > now() {
             return Self.problem(status: 409, code: "offline_file_active")
+        }
+        if refusesRemovalWithoutKeys {
+            return Self.problem(status: 403, code: "device_not_approved")
         }
         devices.removeAll { $0["id"] as? String == id }
         limitHolders.removeAll { $0["id"] as? String == id }

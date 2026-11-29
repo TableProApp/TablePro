@@ -17,7 +17,16 @@ impl DeviceFlows for FakeKeyFlows {
         Ok(self.lock().devices.clone())
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId) -> Result<(), SyncError> {
+    async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
+        Ok(self
+            .lock()
+            .devices
+            .iter()
+            .find(|held| held.device.as_ref() == Some(&device))
+            .map(|held| held.key_device))
+    }
+
+    async fn remove_device_row(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
         let mut model = self.lock();
         require_approved(&model, "remove a device")?;
         if !model.step_up_fresh {
@@ -26,13 +35,15 @@ impl DeviceFlows for FakeKeyFlows {
                 max_age_secs: 300,
             })));
         }
+        let mut removed = None;
         for held in &mut model.devices {
             if held.device.as_ref() == Some(&device) {
                 held.device = None;
+                removed = Some(held.key_device);
             }
         }
         notice(&mut model, KeyNoticeKind::DeviceRemoved { device });
-        Ok(())
+        Ok(removed)
     }
 
     async fn begin_removal(

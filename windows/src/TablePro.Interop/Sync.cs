@@ -124,6 +124,12 @@ public abstract record KeyState
         public static NoKeys Instance { get; } = new();
     }
 
+    // The plan gives the account no keys: neither TablePro Sync nor a Team Library seat.
+    public sealed record NotIncluded : KeyState
+    {
+        public static NotIncluded Instance { get; } = new();
+    }
+
     // Request is the approval this device asked for, null before it asked.
     public sealed record NeedsApproval(string? Request) : KeyState;
 

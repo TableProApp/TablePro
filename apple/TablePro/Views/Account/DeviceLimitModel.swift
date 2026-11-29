@@ -1,8 +1,3 @@
-//
-//  DeviceLimitModel.swift
-//  TablePro
-//
-
 import Combine
 import Foundation
 
@@ -23,13 +18,18 @@ internal final class DeviceLimitModel: ObservableObject {
     @Published private(set) var removing: String?
     @Published private(set) var failure: String?
     @Published private(set) var isResolved = false
+    @Published var pendingRemoval: Row?
 
     let services: AccountServices
+    // The key flows a slot holder of an account with end-to-end keys is removed through.
+    let keys: AccountKeysModel
     private let now: () -> Date
     private var stateObserver: AnyCancellable?
+    private var keyObservers: Set<AnyCancellable> = []
 
-    init(services: AccountServices, now: @escaping () -> Date = { Date() }) {
+    init(services: AccountServices, keys: AccountKeysModel, now: @escaping () -> Date = { Date() }) {
         self.services = services
+        self.keys = keys
         self.now = now
         rows = Self.rows(state: services.access.state, now: now())
         isResolved = !Self.isDeviceLimit(services.access.state.refresh)
@@ -43,9 +43,36 @@ internal final class DeviceLimitModel: ObservableObject {
                     rows = Self.rows(state: state, now: self.now())
                 }
             }
+        keys.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &keyObservers)
+        // The key flows removed the row without the account, so the slot it held is asked for here.
+        keys.rowRemoved
+            .sink { [weak self] _ in
+                Task { await self?.refreshAfterKeyRemoval() }
+            }
+            .store(in: &keyObservers)
+    }
+
+    // Once a slot is free, unless a key change started here is still open: closing the sheet would end it.
+    var closes: Bool {
+        isResolved && keys.sheet == nil
+    }
+
+    var isBusy: Bool {
+        removing != nil || keys.removingRow != nil || keys.sheet != nil
+    }
+
+    // Remove… on a row: the key flows take a slot holder of an account with end-to-end keys, else the account's own
+    // removal asks to confirm.
+    func requestRemoval(_ row: Row) async {
+        failure = nil
+        guard await !keys.offerRemoval(row: row.id, name: row.name) else { return }
+        pendingRemoval = row
     }
 
     func remove(_ row: Row) async {
+        pendingRemoval = nil
         failure = nil
         removing = row.id
         defer { removing = nil }
@@ -56,6 +83,12 @@ internal final class DeviceLimitModel: ObservableObject {
             return
         }
         if case .failed(let error) = services.access.state.refresh {
+            failure = error.friendlyDescription
+        }
+    }
+
+    private func refreshAfterKeyRemoval() async {
+        if case .failed(let error) = await services.refreshEntitlement() {
             failure = error.friendlyDescription
         }
     }

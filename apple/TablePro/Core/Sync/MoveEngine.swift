@@ -17,6 +17,7 @@ nonisolated protocol SyncMoveEngine: AnyObject, Sendable {
     func keyState() async throws -> KeyStateInfo
     func planMoveToService() async throws -> MovePlanInfo
     func moveToService() async throws
+    func moveToServiceWithoutIcloud() async throws
     func planMoveToIcloud() async throws -> MoveBackPlanInfo
     func moveToIcloud(confirmedDeletions: UInt64) async throws
     func planNewIdentity() async throws -> NewIdentityPlanInfo

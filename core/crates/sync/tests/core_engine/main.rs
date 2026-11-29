@@ -15,6 +15,7 @@
 mod harness;
 
 mod device;
+mod key_state;
 mod push_back;
 mod replay;
 mod team_secrets;

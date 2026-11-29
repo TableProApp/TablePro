@@ -325,6 +325,8 @@ impl ServiceSync {
 
     // A body that changed what the app shows of its scopes tells the app to read them again.
     fn saw_scopes(&self, body: &ScopesBody) {
+        self.keys
+            .saw_personal_scope(body.scopes.iter().any(|info| info.scope == ScopeName::Personal));
         let changed = {
             let mut seen = self.scopes_seen.lock().unwrap_or_else(PoisonError::into_inner);
             let changed = *seen != body.scopes;

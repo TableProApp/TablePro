@@ -48,7 +48,7 @@ internal struct SignInView: View {
         .padding(.bottom, 24)
         .frame(width: 440)
         .sheet(isPresented: $model.presentsDeviceLimit, onDismiss: { model.settle(presentsSheet: false) }) {
-            DeviceLimitSheet(model: DeviceLimitModel(services: model.services))
+            DeviceLimitSheet(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
         }
     }
 

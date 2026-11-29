@@ -11438,6 +11438,9 @@
         }
       }
     },
+    "%d relationships" : {
+
+    },
     "%d requests applied" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -11964,6 +11967,9 @@
           }
         }
       }
+    },
+    "%d tables" : {
+
     },
     "%d values in this column are not in a format the map can read. The grid still shows them as the database returned them." : {
       "localizations" : {
@@ -15396,6 +15402,9 @@
     "1 character" : {
 
     },
+    "1 column" : {
+
+    },
     "1 Conflict" : {
 
     },
@@ -15886,6 +15895,9 @@
     "1 property" : {
 
     },
+    "1 relationship" : {
+
+    },
     "1 row" : {
       "localizations" : {
         "fr" : {
@@ -16091,6 +16103,9 @@
           }
         }
       }
+    },
+    "1 table" : {
+
     },
     "1 table could not be searched." : {
 
@@ -24466,6 +24481,9 @@
       }
     },
     "Added one row to %@." : {
+
+    },
+    "Added, not saved yet" : {
 
     },
     "Adding check constraint %@ scans the table and fails if any existing row violates it." : {
@@ -42267,6 +42285,9 @@
     "Changed Team Library connection" : {
 
     },
+    "Changed, not saved yet" : {
+
+    },
     "Changes" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -54816,6 +54837,9 @@
     "Connect over Private IP" : {
 
     },
+    "Connect relationship lines to their columns instead of the table edges" : {
+
+    },
     "Connect Securely" : {
       "localizations" : {
         "fr" : {
@@ -54919,6 +54943,9 @@
           }
         }
       }
+    },
+    "Connect to Columns" : {
+
     },
     "Connect to load the database list." : {
       "localizations" : {
@@ -74162,6 +74189,9 @@
         }
       }
     },
+    "Deleted, not saved yet" : {
+
+    },
     "Deletes" : {
 
     },
@@ -83132,6 +83162,9 @@
 
     },
     "End-to-End Encryption" : {
+
+    },
+    "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys." : {
 
     },
     "End-to-end keys are not available in this build yet." : {
@@ -103792,6 +103825,9 @@
     "iCloud asked TablePro to wait. It tries again on its own shortly." : {
 
     },
+    "iCloud cannot be reached." : {
+
+    },
     "iCloud Connected" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -103849,6 +103885,9 @@
     "iCloud Is Restricted" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "iCloud is restricted on this Mac." : {
+
     },
     "iCloud Storage Is Full" : {
       "extractionState" : "manual",
@@ -123497,6 +123536,9 @@
         }
       }
     },
+    "Many-to-many through %@" : {
+
+    },
     "Map" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -128434,6 +128476,9 @@
 
     },
     "Move and Delete 1 Item" : {
+
+    },
+    "Move Anyway" : {
 
     },
     "Move Back" : {
@@ -140943,6 +140988,9 @@
         }
       }
     },
+    "Not included in your plan" : {
+
+    },
     "Not installed" : {
       "localizations" : {
         "fr" : {
@@ -145342,6 +145390,9 @@
           }
         }
       }
+    },
+    "Only a device that has your end-to-end keys can remove another. Approve this Mac in End-to-End Encryption, or remove it from one of your other devices." : {
+
     },
     "Only a SQL dump is read compressed. Expand it first, then import the %@." : {
       "localizations" : {
@@ -204632,6 +204683,9 @@
     "Syncing the team library…" : {
 
     },
+    "Syncing with iCloud did not finish." : {
+
+    },
     "Syncing with iCloud…" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -207771,6 +207825,9 @@
     "TablePro couldn't check which rows in other tables reference these rows." : {
 
     },
+    "TablePro couldn't check your keys. Try again in a moment." : {
+
+    },
     "TablePro couldn't confirm that the routine ended. It may still be running on the server." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -208561,6 +208618,9 @@
       "generatesSymbol" : false
     },
     "TablePro on that device signs out the next time it checks your account, and this Mac takes its place." : {
+
+    },
+    "TablePro on that device signs out the next time it checks your account. It holds none of your end-to-end keys, so only confirm it's you in your browser." : {
 
     },
     "TablePro on that device signs out the next time it checks your account. Its paid features keep working until its last check expires." : {
@@ -229520,6 +229580,12 @@
     "This Mac can't keep keys" : {
 
     },
+    "This Mac can't remove “%@”" : {
+
+    },
+    "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost." : {
+
+    },
     "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key." : {
 
     },
@@ -229542,6 +229608,9 @@
 
     },
     "This Mac is locked. Approve it again from another of your devices." : {
+
+    },
+    "This Mac is not signed in to iCloud." : {
 
     },
     "This Mac isn't approved for your keys yet." : {
@@ -251546,6 +251615,9 @@
     "Your Library" : {
 
     },
+    "Your license does not include iCloud Sync on this Mac." : {
+
+    },
     "Your license has expired" : {
       "localizations" : {
         "fr" : {
@@ -251672,6 +251744,9 @@
     "Your old recovery key no longer works. Devices you didn't keep ask for approval again." : {
 
     },
+    "Your organization does not allow iCloud on this Mac." : {
+
+    },
     "Your organization does not allow this on this Mac." : {
 
     },
@@ -251772,6 +251847,9 @@
           }
         }
       }
+    },
+    "Your plan doesn't include TablePro Sync." : {
+
     },
     "Your plan is canceling" : {
       "localizations" : {

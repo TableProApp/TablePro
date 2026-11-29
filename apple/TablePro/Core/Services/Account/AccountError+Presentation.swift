@@ -1,8 +1,3 @@
-//
-//  AccountError+Presentation.swift
-//  TablePro
-//
-
 import Foundation
 
 extension AccountError {
@@ -88,6 +83,9 @@ extension AccountError {
             return String(localized: "This device has a valid offline file, so it keeps its license slot until the file expires.")
         case .server(_, "not_found"):
             return String(localized: "This device was already removed.")
+        // The account has keys, so the server wants a proof from a device that holds them.
+        case .server(_, "device_not_approved"):
+            return AccountKeysText.removalNeedsKeys
         default:
             return friendlyDescription
         }

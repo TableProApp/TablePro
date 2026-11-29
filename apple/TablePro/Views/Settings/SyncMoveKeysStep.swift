@@ -7,7 +7,7 @@ enum SyncMoveKeysStep: Equatable, Identifiable {
     case setUpRecoveryKey
     case approveThisMac(request: String?)
     case openEncryptionSettings
-    // No secret store, or a key state not read yet: nothing to present, only Check Again.
+    // No secret store, a key state not read yet, or a plan with no keys: nothing to present, only Check Again.
     case checkAgain
 
     var id: String {
@@ -26,7 +26,7 @@ enum SyncMoveKeysStep: Equatable, Identifiable {
         case .noKeys: .setUpRecoveryKey
         case .needsApproval(let request): .approveThisMac(request: request)
         case .locked: .openEncryptionSettings
-        case .noDeviceStore, .unknown: .checkAgain
+        case .noDeviceStore, .unknown, .notIncluded: .checkAgain
         }
     }
 }

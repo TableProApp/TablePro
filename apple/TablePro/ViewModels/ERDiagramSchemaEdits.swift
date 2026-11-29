@@ -264,17 +264,39 @@ final class ERDiagramSchemaEdits {
         recordEdit(on: table)
     }
 
-    func dropForeignKey(named name: String, column: String, referencing referencedTable: String, on table: String) async throws {
+    // A key name is unique per table on every engine but DuckDB, which can give one name to keys into
+    // two tables, so the referenced table is matched too. The columns are matched against the baseline
+    // the first edit reads afresh, so a key replaced elsewhere since the diagram loaded is never dropped
+    // in its place. The working copy keeps the driver's spelling, which SQLite takes from the REFERENCES
+    // clause, and its columns' names from before a staged rename; the edge has the catalog's and the new.
+    func dropForeignKey(
+        named name: String,
+        columns: [String],
+        referencing referencedTable: String,
+        on table: String,
+        tables: [String]
+    ) async throws {
         guard let manager = try await stagingManager(for: table) else { return }
-        let previousName = manager.pendingChanges.values.lazy.compactMap { change -> String? in
-            guard case .modifyColumn(let old, let new) = change, new.name == column else { return nil }
-            return old.name
-        }.first
+        var renamed: [String: String] = [:]
+        for case .modifyColumn(let old, let new) in manager.pendingChanges.values where old.name != new.name {
+            renamed[old.name] = new.name
+        }
+        let tableSpellings = ForeignKeyCatalogNames.Lookup(tables)
+        let columnSpellings = ForeignKeyCatalogNames.Lookup(manager.workingColumns.map(\.name) + renamed.keys)
+        // A key staged here already names its columns as they will be.
+        func drawn(_ column: String, isAdded: Bool) -> String {
+            let spelled = columnSpellings.canonical(column) ?? column
+            return isAdded ? spelled : renamed[spelled] ?? spelled
+        }
         // A key already staged for dropping keeps its row, and its replacement may share its name.
         guard let foreignKey = manager.workingForeignKeys.first(where: { key in
-            if case .deleteForeignKey = manager.pendingChanges[.foreignKey(key.id)] { return false }
-            return key.name == name && key.referencedTable == referencedTable
-                && (key.columns.contains(column) || previousName.map { key.columns.contains($0) } == true)
+            let change = manager.pendingChanges[.foreignKey(key.id)]
+            if case .deleteForeignKey = change { return false }
+            let isAdded = if case .addForeignKey = change { true } else { false }
+            return key.name == name
+                && CatalogName.same(tableSpellings.canonical(key.referencedTable) ?? key.referencedTable, referencedTable)
+                && key.columns.count == columns.count
+                && zip(key.columns, columns).allSatisfy { CatalogName.same(drawn($0, isAdded: isAdded), $1) }
         }) else {
             throw ERDiagramEditError.foreignKeyNotFound(table: table, name: name)
         }

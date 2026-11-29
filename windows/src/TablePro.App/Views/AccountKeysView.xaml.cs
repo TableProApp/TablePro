@@ -64,12 +64,19 @@ public sealed partial class AccountKeysView : UserControl
     {
         Scroller.ChangeView(null, 0, null, disableAnimation: true);
         ForgetIfSignInChanged();
-        _ = ReloadAsync();
+        _ = RefreshAsync();
     }
 
     private async Task ReloadAsync()
     {
         await _page.ReloadAsync().ConfigureAwait(true);
+        await _resets.LoadAsync().ConfigureAwait(true);
+    }
+
+    // As the page comes back: the reads, then a pass for what other devices changed since.
+    private async Task RefreshAsync()
+    {
+        await _page.RefreshAsync().ConfigureAwait(true);
         await _resets.LoadAsync().ConfigureAwait(true);
     }
 
@@ -79,7 +86,7 @@ public sealed partial class AccountKeysView : UserControl
     {
         if (ForgetIfSignInChanged())
         {
-            _ = ReloadAsync();
+            _ = RefreshAsync();
         }
     }
 
@@ -111,8 +118,29 @@ public sealed partial class AccountKeysView : UserControl
                     Strings.Error(failure),
                     ActionButton("KeysTryAgain", "AccountTryAgain", () => ReloadAsync())));
                 break;
+            case KeyState.Unknown when _page.Pass is KeysPass.Failed failed:
+                StateHost.Children.Add(Card(
+                    "KeysStateCard",
+                    Strings.Get("KeysReadFailedTitle"),
+                    Strings.Error(failed.Error),
+                    ActionButton("KeysTryAgain", "AccountTryAgain", RefreshAsync)));
+                break;
+            case KeyState.Unknown when _page.Pass is KeysPass.Done:
+                StateHost.Children.Add(Card(
+                    "KeysStateCard",
+                    Strings.Get("KeysReadFailedTitle"),
+                    Strings.Get("KeysUncheckedMessage"),
+                    ActionButton("KeysTryAgain", "AccountTryAgain", RefreshAsync)));
+                break;
             case null or KeyState.Unknown:
                 StateHost.Children.Add(Card("KeysStateCard", Strings.Get("KeysChecking"), null, Ring()));
+                break;
+            case KeyState.NotIncluded:
+                StateHost.Children.Add(Card(
+                    "KeysStateCard",
+                    Strings.Get("KeysNotIncludedTitle"),
+                    Strings.Get("KeysNotIncludedMessage"),
+                    null));
                 break;
             case KeyState.NoDeviceStore:
                 StateHost.Children.Add(Card(
@@ -326,34 +354,13 @@ public sealed partial class AccountKeysView : UserControl
 
     private Task RecoverAsync() => KeyDialogs.RecoverAsync(this, _workbench);
 
-    // The row goes first behind a fresh step-up, then the recovery key and the review.
     private async Task RemoveAsync(KeyDevice device)
     {
-        var name = KeysText.DeviceName(device.Name);
-        if (!await KeyDialogs.ConfirmAsync(
-                this,
-                Strings.Format("KeysRemoveTitle", name),
-                Strings.Get("KeysRemoveMessage"),
-                Strings.Get("DeviceRemove"),
-                "KeysRemoveDialog").ConfigureAwait(true))
+        if (await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, _page, device).ConfigureAwait(true) is { } failure)
         {
-            return;
+            var title = Strings.Format("KeysRemoveFailedTitle", KeysText.DeviceName(device.Name));
+            _failure = (title, Strings.Error(failure));
         }
-
-        if (await _page.RemoveRowAsync(device).ConfigureAwait(true) is { } failure)
-        {
-            // The person closed the sign-in page: nothing to say.
-            if (failure.Code is "account.sign_in_canceled")
-            {
-                return;
-            }
-
-            CrashLog.Note("keys remove row", failure.Code);
-            _failure = (Strings.Format("KeysRemoveFailedTitle", name), Strings.Error(failure));
-            return;
-        }
-
-        await KeyDialogs.RemovalAsync(this, _workbench, device).ConfigureAwait(true);
     }
 
     private Task<KeyDialogResult> ResetAsync(ResetKind kind) => KeyDialogs.ResetAsync(this, _workbench, kind);

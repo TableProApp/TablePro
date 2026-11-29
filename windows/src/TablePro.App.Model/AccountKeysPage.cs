@@ -29,6 +29,9 @@ public sealed class AccountKeysPage
 
     public bool IsLoading { get; private set; }
 
+    // The page's own pass, which an Unknown key state waits for. It always ends, so the page never waits on it for good.
+    public KeysPass Pass { get; private set; } = KeysPass.NotRun.Instance;
+
     public IReadOnlyList<KeyDevice> Devices { get; private set; } = [];
 
     public CoreError? DevicesFailure { get; private set; }
@@ -37,6 +40,9 @@ public sealed class AccountKeysPage
 
     // The key device whose row is going.
     public string? Removing { get; private set; }
+
+    // The device row a removal is choosing its way for or removing, for the pages that list rows.
+    public string? RemovingRow { get; private set; }
 
     public bool IsApproved => State is KeyState.Approved;
 
@@ -72,7 +78,45 @@ public sealed class AccountKeysPage
         DevicesFailure = null;
         Requests = [];
         Removing = null;
+        RemovingRow = null;
+        Pass = KeysPass.NotRun.Instance;
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // As the page opens, and its Try again: what this PC holds, then once a pass has run, what other devices changed
+    // since. A pass that fails, as offline, keeps the first read. One at a time.
+    public async Task RefreshAsync()
+    {
+        if (Pass is KeysPass.Running)
+        {
+            return;
+        }
+
+        var generation = _generation;
+        Pass = KeysPass.Running.Instance;
+        Changed?.Invoke(this, EventArgs.Empty);
+        await ReloadAsync().ConfigureAwait(true);
+        try
+        {
+            await (await _flows().ConfigureAwait(true)).SyncKeysNowAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            if (generation == _generation)
+            {
+                Pass = new KeysPass.Failed(error);
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+
+            return;
+        }
+
+        await ReloadAsync().ConfigureAwait(true);
+        if (generation == _generation)
+        {
+            Pass = KeysPass.Done.Instance;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     // One read at a time; a change that lands during one reads again once it ends. A failed read keeps what was shown.
@@ -119,6 +163,69 @@ public sealed class AccountKeysPage
         }
     }
 
+    // Remove on a row in Settings > Account > Devices or the device-limit dialog. A row of an account with keys goes
+    // only from a device that holds them, behind a step-up (core ADR 0051, Removals), so it goes the way this page
+    // removes one. ByAccount leaves it to the account: no keys on the account, or no key state to read, where a
+    // refusal then says why.
+    public async Task<RowRemoval> RouteRemovalAsync(string row, string name)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var generation = _generation;
+        RemovingRow = row;
+        Changed?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            IKeyFlows flows;
+            KeyState state;
+            try
+            {
+                flows = await _flows().ConfigureAwait(true);
+                state = await flows.GetKeyStateAsync().ConfigureAwait(true);
+            }
+            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            {
+                return RowRemoval.ByAccount.Instance;
+            }
+
+            if (generation != _generation)
+            {
+                return new RowRemoval.Failed(KeyErrors.Changed);
+            }
+
+            switch (state)
+            {
+                case KeyState.NeedsApproval or KeyState.Locked:
+                    return RowRemoval.NeedsKeys.Instance;
+                case KeyState.Approved:
+                    try
+                    {
+                        var held = await flows.GetRowKeyDeviceAsync(row).ConfigureAwait(true);
+                        if (generation != _generation)
+                        {
+                            return new RowRemoval.Failed(KeyErrors.Changed);
+                        }
+
+                        // The row's name from the list the person picked it in, when the core's read named nothing.
+                        return held is null
+                            ? RowRemoval.NoKeysHeld.Instance
+                            : new RowRemoval.KeysHeld(held with { Name = held.Name ?? name });
+                    }
+                    catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+                    {
+                        return new RowRemoval.Failed(generation == _generation ? error : KeyErrors.Changed);
+                    }
+
+                default:
+                    return RowRemoval.ByAccount.Instance;
+            }
+        }
+        finally
+        {
+            RemovingRow = null;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     // The row goes first, behind a fresh step-up (core ADR 0051, Step-up); then the recovery key and the review. A
     // device whose row is already gone goes straight to the recovery key. Null when the removal goes on to the review;
     // else why the row did not go.
@@ -130,22 +237,38 @@ public sealed class AccountKeysPage
             return null;
         }
 
-        var generation = _generation;
         Removing = device.KeyDeviceId;
-        Changed?.Invoke(this, EventArgs.Empty);
         try
         {
-            var flows = await _flows().ConfigureAwait(true);
-            await _stepUp.RunAsync(() => flows.RemoveDeviceRowAsync(row)).ConfigureAwait(true);
-            return generation == _generation ? null : KeyErrors.Changed;
-        }
-        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
-        {
-            return generation == _generation ? error : KeyErrors.Changed;
+            return (await RemoveRowAsync(row).ConfigureAwait(true)).Failure;
         }
         finally
         {
             Removing = null;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // A row behind a fresh step-up: why it stayed, or the key device the server had it hold just before it went.
+    public async Task<RowRemoved> RemoveRowAsync(string row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var generation = _generation;
+        RemovingRow = row;
+        Changed?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            var flows = await _flows().ConfigureAwait(true);
+            var held = await _stepUp.RunAsync(() => flows.RemoveDeviceRowAsync(row)).ConfigureAwait(true);
+            return generation == _generation ? new RowRemoved(null, held) : new RowRemoved(KeyErrors.Changed, null);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            return new RowRemoved(generation == _generation ? error : KeyErrors.Changed, null);
+        }
+        finally
+        {
+            RemovingRow = null;
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -229,6 +352,65 @@ public sealed class AccountKeysPage
             }
         }
     }
+}
+
+// Where the page's own pass stands.
+public abstract record KeysPass
+{
+    private KeysPass()
+    {
+    }
+
+    public sealed record NotRun : KeysPass
+    {
+        public static NotRun Instance { get; } = new();
+    }
+
+    public sealed record Running : KeysPass
+    {
+        public static Running Instance { get; } = new();
+    }
+
+    public sealed record Failed(CoreError Error) : KeysPass;
+
+    public sealed record Done : KeysPass
+    {
+        public static Done Instance { get; } = new();
+    }
+}
+
+// A row's removal: Failure when it stayed, else Held, the key device it held as it went, which the key change takes.
+public sealed record RowRemoved(CoreError? Failure, KeyDevice? Held);
+
+// How Settings > Account > Devices and the device-limit dialog remove a row of the account (core ADR 0051, Removals).
+public abstract record RowRemoval
+{
+    private RowRemoval()
+    {
+    }
+
+    // The account removes the row, as for an account with no keys.
+    public sealed record ByAccount : RowRemoval
+    {
+        public static ByAccount Instance { get; } = new();
+    }
+
+    // A device holding the account's keys: its row behind a step-up, then the recovery key and the key change.
+    public sealed record KeysHeld(KeyDevice Device) : RowRemoval;
+
+    // A row holding none of them, such as a phone: the step-up and the row, with no key change.
+    public sealed record NoKeysHeld : RowRemoval
+    {
+        public static NoKeysHeld Instance { get; } = new();
+    }
+
+    // The account has keys this computer does not hold, so only a device that holds them removes another.
+    public sealed record NeedsKeys : RowRemoval
+    {
+        public static NeedsKeys Instance { get; } = new();
+    }
+
+    public sealed record Failed(CoreError Error) : RowRemoval;
 }
 
 public enum KeysSignOutAnswer

@@ -2099,6 +2099,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -6575,6 +6579,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_row_key_device(ulong @ptr,RustBuffer @device
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_sign_out_keys(ulong @ptr
     );
 
@@ -6653,6 +6668,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_move_to_service(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_move_to_service_without_icloud(ulong @ptr
     );
 
     #if NET8_0_OR_GREATER
@@ -12185,6 +12211,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_row_key_device(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_sign_out_keys(
     );
 
@@ -12263,6 +12300,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_move_to_service(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_move_to_service_without_icloud(
     );
 
     #if NET8_0_OR_GREATER
@@ -15407,8 +15455,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_remove_device_row();
-            if (checksum != 41031) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_remove_device_row` checksum `41031`, library returned `{checksum}`");
+            if (checksum != 45439) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_remove_device_row` checksum `45439`, library returned `{checksum}`");
             }
         }
         {
@@ -15433,6 +15481,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_rotate_team_key();
             if (checksum != 26133) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_rotate_team_key` checksum `26133`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_row_key_device();
+            if (checksum != 55689) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_row_key_device` checksum `55689`, library returned `{checksum}`");
             }
         }
         {
@@ -15481,6 +15535,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_move_to_service();
             if (checksum != 55343) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_move_to_service` checksum `55343`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_move_to_service_without_icloud();
+            if (checksum != 13507) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_move_to_service_without_icloud` checksum `13507`, library returned `{checksum}`");
             }
         }
         {
@@ -25183,7 +25243,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task RecoverWithRecoveryKey(SecretString @recoveryKey);
     /// <exception cref="CoreException"></exception>
-    Task RemoveDeviceRow(string @device);
+    Task<AccountDeviceInfo?> RemoveDeviceRow(string @device);
     /// <exception cref="CoreException"></exception>
     Task<string> RequestApproval();
     /// <exception cref="CoreException"></exception>
@@ -25192,6 +25252,8 @@ internal interface ISyncService {
     Task ResumeReset(string @reset);
     /// <exception cref="CoreException"></exception>
     Task RotateTeamKey(string @team, string[] @remove);
+    /// <exception cref="CoreException"></exception>
+    Task<AccountDeviceInfo?> RowKeyDevice(string @device);
     /// <exception cref="CoreException"></exception>
     Task<SignOutOutcomeTag> SignOutKeys();
     /// <exception cref="CoreException"></exception>
@@ -25208,6 +25270,8 @@ internal interface ISyncService {
     Task MoveToIcloud(ulong @confirmedDeletions);
     /// <exception cref="CoreException"></exception>
     Task MoveToService();
+    /// <exception cref="CoreException"></exception>
+    Task MoveToServiceWithoutIcloud();
     /// <exception cref="CoreException"></exception>
     Task<OpenMoveInfo?> OpenMove();
     /// <exception cref="CoreException"></exception>
@@ -26027,18 +26091,22 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task RemoveDeviceRow(string @device) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task<AccountDeviceInfo?> RemoveDeviceRow(string @device) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_remove_device_row(thisPtr, FfiConverterString.INSTANCE.Lower(@device));
         }),
         // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
         // Complete
-        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
         },
         // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalTypeAccountDeviceInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -26115,6 +26183,28 @@ internal class SyncService : ISyncService, IDisposable {
         },
         // Free
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<AccountDeviceInfo?> RowKeyDevice(string @device) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_row_key_device(thisPtr, FfiConverterString.INSTANCE.Lower(@device));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalTypeAccountDeviceInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -26259,6 +26349,24 @@ internal class SyncService : ISyncService, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_move_to_service(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task MoveToServiceWithoutIcloud() {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_move_to_service_without_icloud(thisPtr);
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -43160,6 +43268,9 @@ internal record KeyStateInfo {
         LockCauseTag Cause
     ) : KeyStateInfo {}
     
+    public record NotIncluded: KeyStateInfo {}
+    
+    
 
     
 }
@@ -43192,6 +43303,9 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
                 return new KeyStateInfo.Locked(
                     FfiConverterTypeLockCauseTag.INSTANCE.Read(stream)
                 );
+            case 7:
+                return new KeyStateInfo.NotIncluded(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.Read()", value));
         }
@@ -43215,6 +43329,8 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
             case KeyStateInfo.Locked variant_value:
                 return 4
                     + FfiConverterTypeLockCauseTag.INSTANCE.AllocationSize(variant_value.Cause);
+            case KeyStateInfo.NotIncluded variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.AllocationSize()", value));
         }
@@ -43243,6 +43359,9 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
             case KeyStateInfo.Locked variant_value:
                 stream.WriteInt(6);
                 FfiConverterTypeLockCauseTag.INSTANCE.Write(variant_value.Cause, stream);
+                break;
+            case KeyStateInfo.NotIncluded variant_value:
+                stream.WriteInt(7);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.Write()", value));
@@ -52375,6 +52494,37 @@ class FfiConverterOptionalTypeSqlImportProgress: FfiConverterRustBuffer<SqlImpor
         } else {
             stream.WriteByte(1);
             FfiConverterTypeSqlImportProgress.INSTANCE.Write((SqlImportProgress)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeAccountDeviceInfo: FfiConverterRustBuffer<AccountDeviceInfo?> {
+    public static FfiConverterOptionalTypeAccountDeviceInfo INSTANCE = new FfiConverterOptionalTypeAccountDeviceInfo();
+
+    public override AccountDeviceInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeAccountDeviceInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(AccountDeviceInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeAccountDeviceInfo.INSTANCE.AllocationSize((AccountDeviceInfo)value);
+        }
+    }
+
+    public override void Write(AccountDeviceInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeAccountDeviceInfo.INSTANCE.Write((AccountDeviceInfo)value, stream);
         }
     }
 }

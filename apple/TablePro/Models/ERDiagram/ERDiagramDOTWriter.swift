@@ -37,11 +37,15 @@ enum ERDiagramDOTWriter {
         if !edges.isEmpty {
             lines.append("")
         }
+        // An HTML port is one cell, so a composite key draws a line per column pair, all with its one cardinality.
         for edge in edges {
-            let tail = endpoint(edge.fromTable, column: edge.fromColumn, ports: ports)
-            let head = endpoint(edge.toTable, column: edge.toColumn, ports: ports)
             let (tailArrow, headArrow) = arrows(edge.cardinality)
-            lines.append("    \(tail) -> \(head) [arrowtail=\(tailArrow), arrowhead=\(headArrow)];")
+            let pairs = edge.columns.isEmpty ? [ERColumnPair(from: "", to: "")] : edge.columns
+            for pair in pairs {
+                let tail = endpoint(edge.fromTable, column: pair.from, ports: ports)
+                let head = endpoint(edge.toTable, column: pair.to, ports: ports)
+                lines.append("    \(tail) -> \(head) [arrowtail=\(tailArrow), arrowhead=\(headArrow)];")
+            }
         }
 
         lines.append("}")

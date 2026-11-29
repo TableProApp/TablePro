@@ -78,6 +78,7 @@ impl From<KeyState> for KeyStateInfo {
         match state {
             KeyState::NoDeviceStore => Self::NoDeviceStore,
             KeyState::Unknown => Self::Unknown,
+            KeyState::NotIncluded => Self::NotIncluded,
             KeyState::NoKeys => Self::NoKeys,
             KeyState::NeedsApproval { request } => Self::NeedsApproval {
                 request: request.map(RequestId::to_wire),

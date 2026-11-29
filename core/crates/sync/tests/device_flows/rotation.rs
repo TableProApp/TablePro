@@ -159,6 +159,49 @@ async fn removing_a_row_needs_a_fresh_step_up() {
     assert_eq!(error.code(), "sync.step_up_required");
 }
 
+// E2E F38: Account > Devices picks a row's removal by the key device the server says the row holds: an approved
+// device's goes with a key change, a row that holds none, as a device never approved, with its step-up only.
+#[tokio::test]
+async fn a_row_names_the_key_device_the_server_says_it_holds() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    c.pull().await;
+
+    let held = a.service.row_key_device(b.row.clone()).await.unwrap();
+    let none = a.service.row_key_device(c.row.clone()).await.unwrap();
+
+    assert_eq!(held, Some(key_device(&b).await));
+    assert_eq!(none, None);
+}
+
+// E2E F38: a row's removal returns the key device the server had it hold just before, so a row approved after the
+// person chose it as keyless still goes with the key change.
+#[tokio::test]
+async fn removing_a_row_returns_the_key_device_it_held() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    let c = Device::new(&server, account, "dev_c").await;
+    c.pull().await;
+    let chosen = a.service.row_key_device(b.row.clone()).await.unwrap();
+    approve(&b, &a).await;
+    server.set_step_up(&a.row, true);
+
+    let b_held = a.service.remove_device_row(b.row.clone()).await.unwrap();
+    let c_held = a.service.remove_device_row(c.row.clone()).await.unwrap();
+
+    assert_eq!(chosen, None);
+    assert_eq!(b_held, Some(key_device(&b).await));
+    assert_eq!(c_held, None);
+}
+
 #[tokio::test]
 async fn a_lost_device_cannot_be_kept() {
     let server = FakeServer::new();

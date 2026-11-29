@@ -243,8 +243,8 @@ public sealed partial class SettingsView
         SyncBar.IsOpen = true;
     }
 
-    // The stored provider changes only once the core side of the choice returned, so the box goes back to it after.
-    private async void OnSyncProviderChanged(object sender, SelectionChangedEventArgs e)
+    // Disabling the box inside its own SelectionChanged fails the UI Automation Select that chose it, so it runs after.
+    private void OnSyncProviderChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || SyncProviderBox.SelectedItem is not ComboBoxItem { Tag: string tag })
         {
@@ -257,7 +257,13 @@ public sealed partial class SettingsView
             return;
         }
 
-        _syncChoosing = true;
+        _syncChoosing = DispatcherQueue.TryEnqueue(
+            async () => await ChooseSyncProviderAsync(chosen).ConfigureAwait(true));
+    }
+
+    // The stored provider changes only once the core side of the choice returned, so the box goes back to it after.
+    private async Task ChooseSyncProviderAsync(SyncProvider chosen)
+    {
         ShowSync();
         try
         {

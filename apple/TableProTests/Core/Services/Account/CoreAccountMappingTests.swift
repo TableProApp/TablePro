@@ -104,6 +104,14 @@ struct CoreAccountMappingTests {
         #expect(Self.mapped("account.signed_out") == .signedOut)
     }
 
+    // E2E F38: the core passes the refusal on as device_not_approved, which read "Try again in a moment".
+    @Test("A removal refused because the account has end-to-end keys says where a device is removed")
+    func keyedRemovalRefusalIsWorded() {
+        let error = CoreAccountMapping.error(Self.failure("account.device_not_approved", server: "device_not_approved"), during: .other)
+        #expect(error.deviceRemovalDescription == AccountKeysText.removalNeedsKeys)
+        #expect(error.deviceRemovalDescription != AccountError.server(status: 0, code: nil).deviceRemovalDescription)
+    }
+
     @Test("An offline file the core refuses says why, by the reason the core gave")
     func offlineFileReasons() {
         let other = CoreAccountMapping.error(

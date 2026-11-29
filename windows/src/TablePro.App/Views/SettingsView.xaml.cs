@@ -709,9 +709,11 @@ public sealed partial class SettingsView : UserControl
 
     private async void OnRemoveDevice(object sender, RoutedEventArgs e)
     {
-        if (_workbench.AccountPanel is { LimitDevices.Count: > 0 } panel)
+        if (_workbench.AccountPanel is { LimitDevices.Count: > 0 } panel
+            && await DeviceLimitDialog.ShowAsync(this, _workbench, panel.LimitDevices) is { } failure)
         {
-            await DeviceLimitDialog.ShowAsync(this, _workbench, panel.LimitDevices);
+            _accountError = failure;
+            ShowAccount();
         }
     }
 
@@ -797,17 +799,75 @@ public sealed partial class SettingsView : UserControl
             remove.Click += async (_, _) =>
             {
                 remove.IsEnabled = false;
-                await RunAccountAsync(async current =>
-                {
-                    await current.RemoveDeviceAsync(device.Id);
-                    DevicesExpander.Items.Remove(card);
-                });
+                await RemoveDeviceAsync(device, card);
                 remove.IsEnabled = true;
             };
             card.Content = remove;
         }
 
         return card;
+    }
+
+    // A row of an account with end-to-end keys goes as End-to-end encryption removes one (core ADR 0051, Removals);
+    // any other through the account.
+    private async Task RemoveDeviceAsync(AccountDevice device, SettingsCard card)
+    {
+        if (_accountBusy)
+        {
+            return;
+        }
+
+        var keys = new AccountKeysPage(_workbench.Sync.GetKeyFlowsAsync, _workbench.StepUp);
+        _accountBusy = true;
+        _accountError = null;
+        ShowAccount();
+        RowRemoval route;
+        try
+        {
+            route = await keys.RouteRemovalAsync(device.Id, device.Name);
+        }
+        finally
+        {
+            _accountBusy = false;
+        }
+
+        if (route is RowRemoval.ByAccount)
+        {
+            await RunAccountAsync(async current =>
+            {
+                await current.RemoveDeviceAsync(device.Id);
+                DevicesExpander.Items.Remove(card);
+            });
+            if (_accountError is { } refused)
+            {
+                CrashLog.Note("device remove", refused.Code);
+            }
+
+            return;
+        }
+
+        _accountBusy = true;
+        ShowAccount();
+        try
+        {
+            _accountError = route switch
+            {
+                RowRemoval.NeedsKeys => KeyErrors.NeedsKeys,
+                RowRemoval.Failed failed => failed.Error,
+                RowRemoval.KeysHeld held => await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, keys, held.Device),
+                _ => await KeyDialogs.RemoveKeylessRowAsync(this, _workbench, keys, device.Id, device.Name),
+            };
+        }
+        finally
+        {
+            _accountBusy = false;
+        }
+
+        ShowAccount();
+        if (DevicesExpander.IsExpanded)
+        {
+            OnDevicesExpanded(DevicesExpander, EventArgs.Empty);
+        }
     }
 
     private async void OnDocumentation(object sender, RoutedEventArgs e) =>

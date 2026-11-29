@@ -29,6 +29,8 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
 
     var state: KeyStateInfo = .noKeys
     var devices: [AccountDeviceInfo] = []
+    // A row the server says holds a key device this Mac has not pulled, by row id.
+    var rowKeys: [String: AccountDeviceInfo] = [:]
     var requests: [ApprovalRequestInfo] = []
     // Each read of a session takes the next phase, and the last one stays.
     var sessionPhases: [SessionPhaseTag] = [.open]
@@ -41,6 +43,8 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     var removeRowGate: AsyncGate?
     // What a key pass pulled, as another device's approval or removal.
     var onSyncKeys: (() -> Void)?
+    // Holds syncKeysNow until opened.
+    var syncKeysGate: AsyncGate?
 
     var calls: [Call] {
         locked { recorded }
@@ -189,6 +193,9 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
 
     func syncKeysNow() async throws {
         try record("syncKeysNow")
+        if let gate = locked({ syncKeysGate }) {
+            await gate.wait()
+        }
         locked { onSyncKeys }?()
     }
 
@@ -197,11 +204,18 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         return locked { devices }
     }
 
-    func removeDeviceRow(device: String) async throws {
+    // The server's rows: a row holds the key device `devices` lists on it, unless `rowKeys` says otherwise.
+    func rowKeyDevice(device: String) async throws -> AccountDeviceInfo? {
+        try record("rowKeyDevice", [device])
+        return locked { rowKeys[device] ?? devices.first { $0.device == device } }
+    }
+
+    func removeDeviceRow(device: String) async throws -> AccountDeviceInfo? {
         try record("removeDeviceRow", [device])
         if let gate = locked({ removeRowGate }) {
             await gate.wait()
         }
+        return locked { rowKeys[device] ?? devices.first { $0.device == device } }
     }
 
     func beginDeviceRemoval(recoveryKey: String, lost: [String]) async throws -> RemovalReviewInfo {
@@ -238,6 +252,13 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return body()
+    }
+}
+
+extension AccountKeysModel {
+    // For an account test that removes no device of an account with keys.
+    static func idle() -> AccountKeysModel {
+        AccountKeysFixture().model()
     }
 }
 

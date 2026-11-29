@@ -104,6 +104,22 @@ struct ERDiagramThemeTests {
         }
     }
 
+    @Test("A relationship's rows are tinted with the selection color, the theme's focus border under a theme")
+    func relationshipRowsTakeTheSelectionColor() throws {
+        try Fixture.preservingEngine {
+            let appearance = try appearance(.aqua)
+            try Fixture.adopt([:], appearance: .light)
+            let system = ERDiagramPalette(appearance: appearance)
+            try Fixture.adopt(Self.themed, appearance: .light)
+            let themed = ERDiagramPalette(appearance: appearance)
+
+            #expect(system.selectedRelationshipRow.copy(alpha: 1) == system.selectionRule)
+            #expect(system.hoveredRelationshipRow.alpha < system.selectedRelationshipRow.alpha)
+            #expect(Fixture.hex(themed.selectedRelationshipRow.copy(alpha: 1)) == "#FF79C6")
+            #expect(Fixture.hex(themed.hoveredRelationshipRow.copy(alpha: 1)) == "#FF79C6")
+        }
+    }
+
     @Test("A theme that colors only the grid background keeps the header's accent wash over the body")
     func backgroundOnlyThemeKeepsHeaderWash() throws {
         try Fixture.preservingEngine {

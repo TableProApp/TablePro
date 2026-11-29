@@ -60,19 +60,29 @@ impl DeviceFlows for KeyService {
         self.devices_of_account(txn.as_mut()).await
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId) -> Result<(), SyncError> {
+    async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
+        let rows = self.transport().rows_with_key_devices().await?;
+        Ok(rows
+            .into_iter()
+            .find(|row| row.device == device)
+            .map(|row| row.key_device))
+    }
+
+    async fn remove_device_row(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
         {
             let mut txn = self.begin().await?;
             self.approved_device_account(txn.as_mut(), "remove a device").await?;
         }
+        // Read again right before the row goes, since it may have been approved while the person confirmed (E2E F38).
+        let held = self.row_key_device(device.clone()).await?;
         self.transport()
             .remove_device_row(device.clone(), self.dpop_key().await?)
             .await?;
         self.raise_notice(KeyNoticeKind::DeviceRemoved { device })?;
         self.hooks().pass_soon();
-        Ok(())
+        Ok(held)
     }
 
     async fn begin_removal(

@@ -76,7 +76,7 @@ private struct AccountPresentations: ViewModifier {
                 }
             }
             .sheet(isPresented: $model.presentsDeviceLimit) {
-                DeviceLimitSheet(model: DeviceLimitModel(services: model.services))
+                DeviceLimitSheet(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
             }
             .sheet(isPresented: $model.presentsLicenseKey) {
                 LicenseKeySheet(

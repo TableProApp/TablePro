@@ -4,7 +4,6 @@ internal struct DeviceLimitSheet: View {
     @StateObject private var model: DeviceLimitModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @State private var pendingRemoval: DeviceLimitModel.Row?
 
     init(model: @autoclosure @escaping () -> DeviceLimitModel) {
         _model = StateObject(wrappedValue: model())
@@ -21,10 +20,10 @@ internal struct DeviceLimitSheet: View {
                     ForEach(model.rows) { row in
                         DeviceLimitRow(
                             row: row,
-                            isRemoving: model.removing == row.id,
-                            isDisabled: model.removing != nil
+                            isRemoving: model.removing == row.id || model.keys.removingRow == row.id,
+                            isDisabled: model.isBusy
                         ) {
-                            pendingRemoval = row
+                            Task { await model.requestRemoval(row) }
                         }
                     }
 
@@ -54,13 +53,14 @@ internal struct DeviceLimitSheet: View {
             .padding(16)
         }
         .frame(width: 480)
-        .onChange(of: model.isResolved) { isResolved in
-            if isResolved { dismiss() }
+        .onChange(of: model.closes) { closes in
+            if closes { dismiss() }
         }
+        .modifier(AccountKeysPresentations(model: model.keys))
         .alert(
-            pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
-            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
-            presenting: pendingRemoval
+            model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
+            isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
+            presenting: model.pendingRemoval
         ) { row in
             Button(String(localized: "Remove"), role: .destructive) {
                 Task { await model.remove(row) }

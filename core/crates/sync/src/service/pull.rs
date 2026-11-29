@@ -876,12 +876,7 @@ impl ServiceSync {
         // for the person or was refused at the base's value, except the members an open conflict holds the device's
         // own values of.
         let contested: Vec<String> = open.map(conflict::contested).unwrap_or_default();
-        let under_contest = |field: &str| {
-            contested.iter().any(|name| {
-                let pointer = format!("/{}", name.replace('~', "~0").replace('/', "~1"));
-                field == pointer || field.starts_with(&format!("{pointer}/"))
-            })
-        };
+        let under_contest = |field: &str| conflict::contests(&contested, field);
         let held_members: BTreeSet<String> = rows
             .iter()
             .filter(|row| row.decision != ApprovalDecision::Approved && !under_contest(&row.field))
@@ -933,9 +928,10 @@ impl ServiceSync {
             unsettled::approval_view(kind, &stored.fields, base_fields, settled.kept.as_ref(), &undecided)
         });
         let stored_fields = stored_view.as_ref();
+        let left_open = conflict::left_open(settled.conflict.as_ref());
         match (&settled.kept, &settled.store) {
             (Some(fields), _) => {
-                let mut split = approval::split(kind, &key, stored_fields, fields, rows);
+                let mut split = approval::split_under(kind, &key, stored_fields, fields, rows, &left_open);
                 if let Some(server) = record.fields.as_ref() {
                     unsettled::settle(kind, &mut split.fields, server);
                 }
