@@ -10,8 +10,8 @@
 ## Decision
 
 - **Where.** Print... sits beside Copy where a new recovery key first shows, at set-up and on Replace, as on the Mac. It shows only where `PrintManager.IsSupported()` is true.
-- **How.** The button registers the window's `PrintTaskRequested`, opens the Windows print dialog with `ShowPrintUIForWindowAsync` and unregisters once it opened. The document is one page built for the printer's page size: the title, the date, the 14 groups numbered as the dialog shows them and the Mac's note on keeping the page safe, black on white whatever the app's theme.
-- **The key in memory.** The page holds the groups only until the print task completes; a new Print drops a job Windows never completed.
+- **How.** The button registers the window's `PrintTaskRequested` and opens the Windows print dialog with `ShowPrintUIForWindowAsync`. The document is one page built for the printer's page size: the title, the date, the 14 groups numbered as the dialog shows them and the Mac's note on keeping the page safe, black on white whatever the app's theme.
+- **One job at a time.** Windows may still send a job's pages after its dialog closed, so Print stays off until `PrintTask.Completed`. The job then unregisters and drops the page, so the groups stay in memory only that long; a dialog that never opened ends the job at once.
 - **A failure** to open the dialog says so beside the buttons, as a failed copy does.
 
 ## Consequences

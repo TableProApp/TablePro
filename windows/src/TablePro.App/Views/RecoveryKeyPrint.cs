@@ -13,13 +13,21 @@ using Windows.Graphics.Printing;
 
 namespace TablePro.App.Views;
 
-// The key on paper, the other place core ADR 0056 names for keeping it, through the Windows print dialog
-// (docs/decisions/0044-printing-the-recovery-key.md).
+public enum PrintStart
+{
+    Shown,
+
+    // A job still runs: Windows may be sending the last one's pages after its dialog closed.
+    Busy,
+    Failed,
+}
+
+// The recovery key on paper, as core ADR 0056 and docs/decisions/0044-printing-the-recovery-key.md have it.
 internal sealed class RecoveryKeyPrint
 {
     private const double PageMargin = 48;
 
-    // Windows' dialog is modal to its window, so one job runs at a time; it stays reachable until its task completes.
+    // One job at a time; it stays reachable until its task completes, and holds the key only until then.
     private static RecoveryKeyPrint? _job;
 
     private readonly IReadOnlyList<string> _groups;
@@ -27,6 +35,10 @@ internal sealed class RecoveryKeyPrint
     private readonly DispatcherQueue _queue;
     private readonly PrintDocument _document = new();
     private readonly IPrintDocumentSource _source;
+    private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Read here, since Windows asks for the task on a thread of its own.
+    private readonly string _title = Strings.Get("KeysPrintTitle");
+    private PrintManager? _manager;
     private UIElement? _page;
 
     private RecoveryKeyPrint(IReadOnlyList<string> groups, DateTimeOffset printed, DispatcherQueue queue)
@@ -42,48 +54,63 @@ internal sealed class RecoveryKeyPrint
 
     public static bool IsSupported => PrintManager.IsSupported();
 
-    // False when Windows could not show its print dialog for the window.
-    public static async Task<bool> ShowAsync(FrameworkElement owner, IReadOnlyList<string> groups)
+    public static Task Running => _job?._ended.Task ?? Task.CompletedTask;
+
+    public static async Task<PrintStart> ShowAsync(FrameworkElement owner, IReadOnlyList<string> groups)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(groups);
-        if (owner.XamlRoot is not { } root || !IsSupported)
+        if (_job is not null)
         {
-            return false;
+            return PrintStart.Busy;
         }
 
-        // A task Windows never completed would hold the key in memory past its dialog.
-        _job?.End();
+        if (owner.XamlRoot is not { } root || !IsSupported)
+        {
+            return PrintStart.Failed;
+        }
+
         var window = Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId);
-        var job = new RecoveryKeyPrint([.. groups], DateTimeOffset.Now, owner.DispatcherQueue);
-        var manager = PrintManagerInterop.GetForWindow(window);
-        manager.PrintTaskRequested += job.OnTaskRequested;
+        var job = new RecoveryKeyPrint([.. groups], DateTimeOffset.Now, owner.DispatcherQueue)
+        {
+            _manager = PrintManagerInterop.GetForWindow(window),
+        };
+        job._manager.PrintTaskRequested += job.OnTaskRequested;
         _job = job;
+        bool shown;
         try
         {
-            return await PrintManagerInterop.ShowPrintUIForWindowAsync(window);
+            shown = await PrintManagerInterop.ShowPrintUIForWindowAsync(window);
         }
         catch (COMException)
         {
-            job.End();
-            return false;
+            shown = false;
         }
-        finally
+
+        // A dialog that never opened leaves no task whose completion would end the job.
+        if (!shown)
         {
-            // Windows asks for the task while the dialog opens; the job lives on until the task completes.
-            manager.PrintTaskRequested -= job.OnTaskRequested;
+            job.End();
         }
+
+        return shown ? PrintStart.Shown : PrintStart.Failed;
     }
 
     private void OnTaskRequested(PrintManager sender, PrintTaskRequestedEventArgs args)
     {
-        var task = args.Request.CreatePrintTask(Strings.Get("KeysPrintTitle"), source => source.SetSource(_source));
+        var task = args.Request.CreatePrintTask(_title, source => source.SetSource(_source));
         // Completed comes on a thread of the print system's; the document is the UI thread's.
         task.Completed += (_, _) => _queue.TryEnqueue(End);
     }
 
     private void End()
     {
+        if (_manager is { } manager)
+        {
+            manager.PrintTaskRequested -= OnTaskRequested;
+            _manager = null;
+        }
+
         _document.Paginate -= OnPaginate;
         _document.GetPreviewPage -= OnPreviewPage;
         _document.AddPages -= OnAddPages;
@@ -92,6 +119,8 @@ internal sealed class RecoveryKeyPrint
         {
             _job = null;
         }
+
+        _ended.TrySetResult();
     }
 
     private void OnPaginate(object sender, PaginateEventArgs args)
@@ -134,7 +163,7 @@ internal sealed class RecoveryKeyPrint
         };
         body.Children.Add(new TextBlock
         {
-            Text = Strings.Get("KeysPrintTitle"),
+            Text = _title,
             FontSize = 24,
             FontWeight = FontWeights.SemiBold,
             Foreground = ink,
@@ -165,7 +194,7 @@ internal sealed class RecoveryKeyPrint
             Background = new SolidColorBrush(Colors.White),
             RequestedTheme = ElementTheme.Light,
         };
-        AutomationProperties.SetName(sheet, Strings.Get("KeysPrintTitle"));
+        AutomationProperties.SetName(sheet, _title);
         sheet.Children.Add(body);
         return sheet;
     }

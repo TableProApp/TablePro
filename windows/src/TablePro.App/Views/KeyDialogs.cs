@@ -915,8 +915,7 @@ internal static class KeyDialogs
         return grid;
     }
 
-    // Kept out of the clipboard's history and off other devices, since it unlocks the account's keys. Print, as on
-    // the Mac, only where the key is first shown.
+    // Kept out of the clipboard's history and off other devices, since it unlocks the account's keys.
     private static StackPanel CopyButton(string key, IReadOnlyList<string>? printed = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -946,19 +945,36 @@ internal static class KeyDialogs
             var print = new Button { Content = Strings.Get("KeysPrint") };
             AutomationProperties.SetName(print, Strings.Get("KeysPrintName"));
             AutomationProperties.SetAutomationId(print, "RecoveryKeyPrint");
+            // Off until the last job ended, since Windows may still be sending its pages after the dialog closed.
+            print.IsEnabled = RecoveryKeyPrint.Running.IsCompleted;
             print.Click += async (_, _) =>
             {
                 note.Text = string.Empty;
-                if (!await RecoveryKeyPrint.ShowAsync(print, printed).ConfigureAwait(true))
+                print.IsEnabled = false;
+                if (await RecoveryKeyPrint.ShowAsync(print, printed).ConfigureAwait(true) == PrintStart.Failed)
                 {
                     note.Text = Strings.Get("KeysPrintFailed");
                 }
+
+                await RecoveryKeyPrint.Running.ConfigureAwait(true);
+                print.IsEnabled = true;
             };
+            if (!print.IsEnabled)
+            {
+                _ = EnableAfterAsync(print);
+            }
+
             row.Children.Add(print);
         }
 
         row.Children.Add(note);
         return row;
+    }
+
+    private static async Task EnableAfterAsync(Button print)
+    {
+        await RecoveryKeyPrint.Running.ConfigureAwait(true);
+        print.IsEnabled = true;
     }
 
     internal static Border Words(IReadOnlyList<string> words)
