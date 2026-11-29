@@ -4,12 +4,13 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Interop;
 using Windows.System;
 
 namespace TablePro.App;
 
-// The license ask and the paid-feature gate (docs/decisions/0023-license-ask-and-paid-feature-gate.md). The primary
-// counts the days of use and keeps the window in use; the ask shows on that window.
+// The license ask, Support TablePro and the paid-feature gate (docs/decisions/0032-support-ask-from-the-core.md). The
+// primary counts the days of use and keeps the window in use; the ask shows on that window.
 public sealed partial class MainWindow
 {
     // The UI tests set it so the ask does not wait out its five minutes.
@@ -19,7 +20,7 @@ public sealed partial class MainWindow
     private static readonly TimeSpan AskLooksEvery = TimeSpan.FromHours(1);
 
     private long? _launchedAt;
-    private TimeSpan _askQuietPeriod = LicenseAsk.LaunchQuietPeriod;
+    private TimeSpan _askQuietPeriod;
     private MainWindow? _windowInUse;
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
@@ -55,20 +56,24 @@ public sealed partial class MainWindow
         timer.Start();
     }
 
-    // Whether a license is held is known only once the account has read its file; one found later ends the ask.
+    // Whether this person has paid is known only once the account has read its file; a license found later ends it.
     private void OnAccountKnown(object? sender, EventArgs e)
     {
-        if (_workbench.HasLicense is true)
+        if (_workbench.HasPaid is true)
         {
-            foreach (var window in AllWindows)
-            {
-                window.LicenseAskBar.IsOpen = false;
-            }
-
+            CloseLicenseAsk();
             return;
         }
 
         AskIfDue();
+    }
+
+    private void CloseLicenseAsk()
+    {
+        foreach (var window in AllWindows)
+        {
+            window.LicenseAskTip.IsOpen = false;
+        }
     }
 
     private void NoteActivation(MainWindow window, bool active)
@@ -109,8 +114,8 @@ public sealed partial class MainWindow
             || _checkingClose
             || _windowInUse is not { _isSpare: false } window
             || !window.AppWindow.IsVisible
-            || _workbench.HasLicense is not false
-            || !LicenseAsk.IsDue(_workbench.Settings, hasLicense: false, Today)
+            || _workbench.HasPaid is not false
+            || !LicenseAsk.IsDue(_workbench.Settings, hasPaid: false, Today)
             || !LicenseAsk.IsQuietMoment(
                 Stopwatch.GetElapsedTime(launched), _askQuietPeriod, AllWindows.Any(each => each.IsBusy))
             || AllWindows.Any(each => WindowDialogs.IsOpen(each.Content.XamlRoot)))
@@ -122,34 +127,67 @@ public sealed partial class MainWindow
         window.ShowLicenseAsk(_workbench.Settings.UsageDays);
     }
 
+    // Its close button is Not now, which keeps nothing: the day it showed already holds off the next ask.
     private void ShowLicenseAsk(int days)
     {
-        LicenseAskBar.Title = Strings.Plural("LicenseAskTitle", days, days);
-        LicenseAskBar.Message = Strings.Get("LicenseAskMessage");
-        LicenseAskBar.IsOpen = true;
+        LicenseAskTip.Title = Strings.Plural("LicenseAskTitle", days, days);
+        // Someone who bought a license on another computer only has to sign in here.
+        LicenseAskSignIn.Visibility =
+            _workbench.AccountStatus.State == AccountState.SignedIn ? Visibility.Collapsed : Visibility.Visible;
+        LicenseAskTip.IsOpen = true;
     }
 
-    private async void OnLicenseAskBuy(object sender, RoutedEventArgs e)
+    private async void OnLicenseAskBuy(TeachingTip sender, object args)
     {
-        AnswerLicenseAsk(LicenseAskAnswer.Buy);
-        await Launcher.LaunchUriAsync(AccountSetup.Pricing("app-ask"));
+        sender.IsOpen = false;
+        await Launcher.LaunchUriAsync(Support.Page(SupportPage.Pricing, SupportReferrer.Ask));
     }
 
-    private void OnLicenseAskPersonal(object sender, RoutedEventArgs e) => AnswerLicenseAsk(LicenseAskAnswer.Personal);
-
-    // The close button is Not now; the app's own close follows an answer already kept.
-    private void OnLicenseAskClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    private async void OnLicenseAskSignIn(object sender, RoutedEventArgs e)
     {
-        if (args.Reason == InfoBarCloseReason.CloseButton)
+        LicenseAskTip.IsOpen = false;
+        await PerformLicenseActionAsync(LicenseAction.SignIn, SupportReferrer.Ask);
+    }
+
+    // Help > Support TablePro answers the click with the macOS Support window's words; someone who has paid is thanked.
+    private async void OnSupportTablePro(object sender, RoutedEventArgs e)
+    {
+        // Only the primary knows every window, one of which may show the ask.
+        _primary.CloseLicenseAsk();
+        var paid = _workbench.HasPaid is true;
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(new TextBlock
         {
-            _workbench.UpdateSettings(settings => settings with { LicenseAskAnswer = LicenseAskAnswer.NotNow });
+            Text = paid ? Strings.Get("SupportPaidThanks") : Strings.Get("SupportBusinessModel"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = paid ? Strings.Get("SupportPaidSponsor") : Strings.Get("SupportRequest"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+            Title = Strings.Get("SupportTitle"),
+            Content = content,
+            PrimaryButtonText = paid ? string.Empty : Strings.Get("LicenseBuy"),
+            SecondaryButtonText = Strings.Get("SupportSponsor"),
+            CloseButtonText = Strings.Get("Close"),
+            DefaultButton = paid ? ContentDialogButton.None : ContentDialogButton.Primary,
+        };
+        AutomationProperties.SetAutomationId(dialog, "SupportDialog");
+        SupportPage? page = await WindowDialogs.ShowAsync(dialog, Root) switch
+        {
+            ContentDialogResult.Primary => SupportPage.Pricing,
+            ContentDialogResult.Secondary => SupportPage.Sponsors,
+            _ => null,
+        };
+        if (page is { } chosen)
+        {
+            await Launcher.LaunchUriAsync(Support.Page(chosen, SupportReferrer.Support));
         }
-    }
-
-    private void AnswerLicenseAsk(LicenseAskAnswer answer)
-    {
-        _workbench.UpdateSettings(settings => settings with { LicenseAskAnswer = answer });
-        LicenseAskBar.IsOpen = false;
     }
 
     // The gate a paid command asks before it runs: false once it showed what the feature needs, as the macOS app's
@@ -181,7 +219,7 @@ public sealed partial class MainWindow
         };
         if (chosen is { } action)
         {
-            await PerformLicenseActionAsync(action, PlanFeatures.GateReferrer(feature));
+            await PerformLicenseActionAsync(action, SupportReferrer.Gate(feature));
         }
 
         return false;
@@ -190,11 +228,11 @@ public sealed partial class MainWindow
     Task<bool> Views.IShell.RequirePlanAsync(string feature) => RequirePlanAsync(feature);
 
     // As the macOS app's notice actions: the account's own steps run in Settings, where their outcome shows.
-    private async Task PerformLicenseActionAsync(LicenseAction action, string referrer)
+    private async Task PerformLicenseActionAsync(LicenseAction action, SupportReferrer referrer)
     {
         if (action is LicenseAction.Purchase or LicenseAction.Upgrade)
         {
-            await Launcher.LaunchUriAsync(AccountSetup.Pricing(referrer));
+            await Launcher.LaunchUriAsync(Support.Page(SupportPage.Pricing, referrer));
             return;
         }
 

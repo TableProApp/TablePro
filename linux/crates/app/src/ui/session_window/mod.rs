@@ -350,6 +350,7 @@ impl SessionWindow {
             presenter.abort();
         }
         self.stop_state_file_watches();
+        self.forget_launch_notices();
         // Closing the window is quitting: the guide ends unseen (core ADR 0057).
         if let Some(guide) = self.state().and_then(|state| state.setup.take()) {
             guide.shutdown();
@@ -634,8 +635,9 @@ impl SessionWindow {
     fn add_toast(&self, toast: adw::Toast) {
         #[cfg(test)]
         self.imp().toasts.borrow_mut().push(toast.clone());
-        match self.imp().page_toasts.borrow().as_ref() {
-            Some(overlay) => overlay.add_toast(toast),
+        let overlay = self.imp().page_toasts.borrow().clone();
+        match overlay {
+            Some(overlay) => self.add_toast_to(&overlay, toast),
             None => tracing::debug!(title = ?toast.title(), "a toast with no page to show it on"),
         }
     }

@@ -4,8 +4,10 @@
 //
 
 import AppKit
+import Combine
 import Foundation
 @testable import TablePro
+import TableProFFI
 import TableProTestSupport
 import Testing
 
@@ -14,19 +16,33 @@ struct SupportAskCoordinatorTests {
     @MainActor
     final class RecordingPresenter: SupportAskPresenting {
         private(set) var shownDays: [Int] = []
-        private var reply: ((SupportAskAnswer) -> Void)?
+        private(set) var offeredSignIn: [Bool] = []
+        private var reply: ((SupportAskAnswerTag) -> Void)?
 
         var isPresenting: Bool {
             reply != nil
         }
 
-        func present(usageDays: Int, on parent: NSWindow, answer: @escaping (SupportAskAnswer) -> Void) -> Bool {
+        func present(
+            usageDays: Int,
+            offersSignIn: Bool,
+            on parent: NSWindow,
+            answer: @escaping (SupportAskAnswerTag) -> Void
+        ) -> Bool {
             shownDays.append(usageDays)
+            offeredSignIn.append(offersSignIn)
             reply = answer
             return true
         }
 
-        func choose(_ answer: SupportAskAnswer) {
+        private(set) var withdrawals = 0
+
+        func withdraw() {
+            reply = nil
+            withdrawals += 1
+        }
+
+        func choose(_ answer: SupportAskAnswerTag) {
             let pending = reply
             reply = nil
             pending?(answer)
@@ -40,14 +56,22 @@ struct SupportAskCoordinatorTests {
         let window: NSWindow
         let launchedAt = Date(timeIntervalSince1970: 1_793_000_000)
         var now: Date
-        var hasLicense = false
+        var hasPaid = false
+        var isRestored = true
+        var isSignedIn = false
         var isQueryRunning = false
         private(set) var openedURLs: [URL] = []
+        private(set) var signIns = 0
         private(set) var shownReports = 0
-        private(set) var reportedAnswers: [SupportAskAnswer] = []
+        private(set) var reportedAnswers: [SupportAskAnswerTag] = []
         private(set) var coordinator: SupportAskCoordinator!
+        let accountChanges = PassthroughSubject<Void, Never>()
 
-        init(daysBeforeLaunch: Int, windowIdentifier: String = WindowIdentifier.connection) throws {
+        init(
+            daysBeforeLaunch: Int,
+            windowIdentifier: String = WindowIdentifier.connection,
+            presenter: (any SupportAskPresenting)? = nil
+        ) throws {
             suite = try EphemeralDefaults()
             now = launchedAt
             var calendar = Calendar(identifier: .gregorian)
@@ -71,16 +95,20 @@ struct SupportAskCoordinatorTests {
             coordinator = SupportAskCoordinator(
                 counter: counter,
                 defaults: suite.defaults,
-                presenter: presenter,
+                presenter: presenter ?? self.presenter,
                 environment: .init(
-                    hasLicense: { [unowned self] in hasLicense },
+                    hasPaid: { [unowned self] in hasPaid },
+                    isRestored: { [unowned self] in isRestored },
+                    isSignedIn: { [unowned self] in isSignedIn },
                     isQueryRunning: { [unowned self] in isQueryRunning },
                     keyWindow: { [unowned self] in window },
                     isModalSessionRunning: { false },
                     openPricing: { [unowned self] in openedURLs.append($0) },
+                    signIn: { [unowned self] in signIns += 1 },
                     reportShown: { [unowned self] in shownReports += 1 },
                     reportAnswer: { [unowned self] in reportedAnswers.append($0) },
-                    now: { [unowned self] in now }
+                    now: { [unowned self] in now },
+                    accountChanges: accountChanges.eraseToAnyPublisher()
                 ),
                 calendar: calendar,
                 clock: ManualClock()
@@ -139,16 +167,34 @@ struct SupportAskCoordinatorTests {
         #expect(harness.presenter.shownDays == [30])
     }
 
-    @Test("A license holds the ask however many days of use")
-    func licenseHoldsIt() throws {
+    @Test("Someone the core says has paid is never asked, however many days of use")
+    func paidHoldsIt() throws {
         let harness = try Harness(daysBeforeLaunch: 200)
         defer { harness.tearDown() }
-        harness.hasLicense = true
+        harness.hasPaid = true
 
         harness.advance(days: 0, seconds: 600)
         harness.coordinator.askIfDue()
 
         #expect(harness.presenter.shownDays.isEmpty)
+    }
+
+    @Test("A license found while the ask shows takes it away with no answer")
+    func paidWhileShownWithdrawsIt() throws {
+        let harness = try Harness(daysBeforeLaunch: 29)
+        defer { harness.tearDown() }
+        harness.advance(days: 0, seconds: 600)
+        harness.coordinator.askIfDue()
+
+        harness.accountChanges.send(())
+        #expect(harness.presenter.withdrawals == 0)
+
+        harness.hasPaid = true
+        harness.accountChanges.send(())
+
+        #expect(harness.presenter.withdrawals == 1)
+        #expect(!harness.presenter.isPresenting)
+        #expect(harness.reportedAnswers.isEmpty)
     }
 
     @Test("A connection window opened after the first, whose identifier carries a suffix, carries the ask")
@@ -195,23 +241,85 @@ struct SupportAskCoordinatorTests {
         #expect(harness.presenter.shownDays == [30, 30])
     }
 
-    @Test("Personal use quiets the ask for a year")
-    func personalUseWaitsAYear() throws {
+    @Test("Before the account is restored nothing shows, since a customer reads as signed out until then")
+    func waitsForTheRestoredAccount() throws {
+        let harness = try Harness(daysBeforeLaunch: 29)
+        defer { harness.tearDown() }
+        harness.isRestored = false
+
+        harness.advance(days: 0, seconds: 600)
+        harness.coordinator.askIfDue()
+        #expect(harness.presenter.shownDays.isEmpty)
+        #expect(harness.suite.defaults.object(forKey: SupportAskCoordinator.Keys.lastAskedAt) == nil)
+
+        harness.isRestored = true
+        harness.coordinator.askIfDue()
+        #expect(harness.presenter.shownDays == [30])
+    }
+
+    @Test("Signed out, the ask offers Sign In, which opens the sign-in window and nothing else")
+    func signInAnswer() throws {
         let harness = try Harness(daysBeforeLaunch: 29)
         defer { harness.tearDown() }
         harness.advance(days: 0, seconds: 600)
         harness.coordinator.askIfDue()
 
-        harness.presenter.choose(.personal)
+        harness.presenter.choose(.signIn)
 
-        harness.advance(days: 364)
-        harness.coordinator.askIfDue()
-        #expect(harness.presenter.shownDays == [30])
+        #expect(harness.presenter.offeredSignIn == [true])
+        #expect(harness.signIns == 1)
         #expect(harness.openedURLs.isEmpty)
+        #expect(harness.reportedAnswers == [.signIn])
+    }
 
-        harness.advance(days: 1)
+    @Test("Signed in, the ask offers no Sign In")
+    func signedInOffersNoSignIn() throws {
+        let harness = try Harness(daysBeforeLaunch: 29)
+        defer { harness.tearDown() }
+        harness.isSignedIn = true
+        harness.advance(days: 0, seconds: 600)
+
         harness.coordinator.askIfDue()
-        #expect(harness.presenter.shownDays == [30, 30])
+
+        #expect(harness.presenter.offeredSignIn == [false])
+    }
+
+    @Test("Closing the window under the ask answers Not Now once, and the next ask waits 90 days")
+    func parentCloseIsNotNow() async throws {
+        let presenter = SupportAskSheetPresenter()
+        let harness = try Harness(daysBeforeLaunch: 29, presenter: presenter)
+        defer { harness.tearDown() }
+        harness.advance(days: 0, seconds: 600)
+        harness.coordinator.askIfDue()
+        #expect(presenter.isPresenting)
+
+        harness.window.close()
+        try await waitUntil { !harness.reportedAnswers.isEmpty }
+
+        #expect(harness.reportedAnswers == [.notNow])
+        #expect(!presenter.isPresenting)
+        #expect(harness.window.attachedSheet == nil)
+        #expect(harness.openedURLs.isEmpty)
+        #expect(harness.signIns == 0)
+        #expect(harness.suite.defaults.object(forKey: SupportAskCoordinator.Keys.lastAskedAt) as? Date == harness.now)
+    }
+
+    @Test("The alert sheet leaves its window with no answer when a license turns up")
+    func paidWhileShownEndsTheSheet() async throws {
+        let presenter = SupportAskSheetPresenter()
+        let harness = try Harness(daysBeforeLaunch: 29, presenter: presenter)
+        defer { harness.tearDown() }
+        harness.advance(days: 0, seconds: 600)
+        harness.coordinator.askIfDue()
+        #expect(presenter.isPresenting)
+
+        harness.hasPaid = true
+        harness.accountChanges.send(())
+        try await waitUntil { harness.window.attachedSheet == nil }
+
+        #expect(!presenter.isPresenting)
+        #expect(harness.reportedAnswers.isEmpty)
+        #expect(harness.openedURLs.isEmpty)
     }
 
     @Test("Each ask shown and each answer is reported once, and an ask not shown reports nothing")

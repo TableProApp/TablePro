@@ -2103,6 +2103,22 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7426,6 +7442,94 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_licensing_guide_url(ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_support_ask_answer_code(RustBuffer @answer,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_func_support_ask_is_due(uint @usageDays,RustBuffer @lastAsked,sbyte @hasPaid,RustBuffer @today,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_func_support_ask_is_quiet(double @secondsSinceLaunch,sbyte @busy,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_func_support_ask_quiet_period_seconds(ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_support_page_url(RustBuffer @page,RustBuffer @referrer,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_support_referrer_code(RustBuffer @referrer,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_usage_days_recorded(RustBuffer @usage,RustBuffer @today,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_ai_action_message(RustBuffer @action,RustBuffer @statement,RustBuffer @error,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -8296,6 +8400,94 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_share_token_from_link(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_licensing_guide_url(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_ask_answer_code(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_ask_is_due(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_ask_is_quiet(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_ask_quiet_period_seconds(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_page_url(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_support_referrer_code(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_usage_days_recorded(
     );
 
     #if NET8_0_OR_GREATER
@@ -13354,6 +13546,54 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_licensing_guide_url();
+            if (checksum != 3042) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_licensing_guide_url` checksum `3042`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_ask_answer_code();
+            if (checksum != 63182) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_ask_answer_code` checksum `63182`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_ask_is_due();
+            if (checksum != 36492) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_ask_is_due` checksum `36492`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_ask_is_quiet();
+            if (checksum != 7002) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_ask_is_quiet` checksum `7002`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_ask_quiet_period_seconds();
+            if (checksum != 33044) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_ask_quiet_period_seconds` checksum `33044`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_page_url();
+            if (checksum != 9335) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_page_url` checksum `9335`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_support_referrer_code();
+            if (checksum != 53079) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_support_referrer_code` checksum `53079`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_usage_days_recorded();
+            if (checksum != 40556) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_usage_days_recorded` checksum `40556`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_ai_action_message();
             if (checksum != 8116) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_ai_action_message` checksum `8116`, library returned `{checksum}`");
@@ -16140,6 +16380,32 @@ class FfiConverterUInt32: FfiConverter<uint, uint> {
 
     public override void Write(uint value, BigEndianStream stream) {
         stream.WriteUInt(value);
+    }
+}
+
+
+
+class FfiConverterInt32: FfiConverter<int, int> {
+    public static FfiConverterInt32 INSTANCE = new FfiConverterInt32();
+
+    public override int Lift(int value) {
+        return value;
+    }
+
+    public override int Read(BigEndianStream stream) {
+        return stream.ReadInt();
+    }
+
+    public override int Lower(int value) {
+        return value;
+    }
+
+    public override int AllocationSize(int value) {
+        return 4;
+    }
+
+    public override void Write(int value, BigEndianStream stream) {
+        stream.WriteInt(value);
     }
 }
 
@@ -28391,7 +28657,8 @@ internal record AccountStatusInfo (
     bool OfflineFile, 
     string? SessionId, 
     EntitlementProblemTag? Problem, 
-    bool Remembered
+    bool Remembered, 
+    bool HasPaid
 ) {
 }
 
@@ -28410,7 +28677,8 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             OfflineFile: FfiConverterBoolean.INSTANCE.Read(stream),
             SessionId: FfiConverterOptionalString.INSTANCE.Read(stream),
             Problem: FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.Read(stream),
-            Remembered: FfiConverterBoolean.INSTANCE.Read(stream)
+            Remembered: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasPaid: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -28426,7 +28694,8 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.OfflineFile)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SessionId)
             + FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.AllocationSize(value.Problem)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Remembered);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Remembered)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasPaid);
     }
 
     public override void Write(AccountStatusInfo value, BigEndianStream stream) {
@@ -28441,6 +28710,7 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             FfiConverterOptionalString.INSTANCE.Write(value.SessionId, stream);
             FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.Write(value.Problem, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Remembered, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasPaid, stream);
     }
 }
 
@@ -28847,6 +29117,40 @@ class FfiConverterTypeApprovalSessionInfo: FfiConverterRustBuffer<ApprovalSessio
             FfiConverterTypeSessionRoleTag.INSTANCE.Write(value.Role, stream);
             FfiConverterTypeSessionPhaseTag.INSTANCE.Write(value.Phase, stream);
             FfiConverterInt64.INSTANCE.Write(value.ExpiresAtUs, stream);
+    }
+}
+
+
+
+internal record CalendarDay (
+    int Year, 
+    uint Month, 
+    uint Day
+) {
+}
+
+class FfiConverterTypeCalendarDay: FfiConverterRustBuffer<CalendarDay> {
+    public static FfiConverterTypeCalendarDay INSTANCE = new FfiConverterTypeCalendarDay();
+
+    public override CalendarDay Read(BigEndianStream stream) {
+        return new CalendarDay(
+            Year: FfiConverterInt32.INSTANCE.Read(stream),
+            Month: FfiConverterUInt32.INSTANCE.Read(stream),
+            Day: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(CalendarDay value) {
+        return 0
+            + FfiConverterInt32.INSTANCE.AllocationSize(value.Year)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Month)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Day);
+    }
+
+    public override void Write(CalendarDay value, BigEndianStream stream) {
+            FfiConverterInt32.INSTANCE.Write(value.Year, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Month, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Day, stream);
     }
 }
 
@@ -38530,6 +38834,36 @@ class FfiConverterTypeUnsentTeamEditInfo: FfiConverterRustBuffer<UnsentTeamEditI
             FfiConverterOptionalString.INSTANCE.Write(value.Name, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Deletion, stream);
             FfiConverterTypeUnsentTeamEditTag.INSTANCE.Write(value.State, stream);
+    }
+}
+
+
+
+internal record UsageDaysInfo (
+    uint Count, 
+    CalendarDay? LastDay
+) {
+}
+
+class FfiConverterTypeUsageDaysInfo: FfiConverterRustBuffer<UsageDaysInfo> {
+    public static FfiConverterTypeUsageDaysInfo INSTANCE = new FfiConverterTypeUsageDaysInfo();
+
+    public override UsageDaysInfo Read(BigEndianStream stream) {
+        return new UsageDaysInfo(
+            Count: FfiConverterUInt32.INSTANCE.Read(stream),
+            LastDay: FfiConverterOptionalTypeCalendarDay.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(UsageDaysInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Count)
+            + FfiConverterOptionalTypeCalendarDay.INSTANCE.AllocationSize(value.LastDay);
+    }
+
+    public override void Write(UsageDaysInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Count, stream);
+            FfiConverterOptionalTypeCalendarDay.INSTANCE.Write(value.LastDay, stream);
     }
 }
 
@@ -48395,6 +48729,211 @@ class FfiConverterTypeStopCauseTag: FfiConverterRustBuffer<StopCauseTag> {
 
 
 
+internal enum SupportAskAnswerTag: int {
+    Buy,
+    NotNow,
+    SignIn
+}
+
+class FfiConverterTypeSupportAskAnswerTag: FfiConverterRustBuffer<SupportAskAnswerTag> {
+    public static FfiConverterTypeSupportAskAnswerTag INSTANCE = new FfiConverterTypeSupportAskAnswerTag();
+
+    public override SupportAskAnswerTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return SupportAskAnswerTag.Buy;
+            case 2: return SupportAskAnswerTag.NotNow;
+            case 3: return SupportAskAnswerTag.SignIn;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportAskAnswerTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SupportAskAnswerTag value) {
+        return 4;
+    }
+
+    public override void Write(SupportAskAnswerTag value, BigEndianStream stream) {
+        switch (value) {
+            case SupportAskAnswerTag.Buy: stream.WriteInt(1); break;
+            case SupportAskAnswerTag.NotNow: stream.WriteInt(2); break;
+            case SupportAskAnswerTag.SignIn: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportAskAnswerTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum SupportPageTag: int {
+    Pricing,
+    Sponsors
+}
+
+class FfiConverterTypeSupportPageTag: FfiConverterRustBuffer<SupportPageTag> {
+    public static FfiConverterTypeSupportPageTag INSTANCE = new FfiConverterTypeSupportPageTag();
+
+    public override SupportPageTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return SupportPageTag.Pricing;
+            case 2: return SupportPageTag.Sponsors;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportPageTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SupportPageTag value) {
+        return 4;
+    }
+
+    public override void Write(SupportPageTag value, BigEndianStream stream) {
+        switch (value) {
+            case SupportPageTag.Pricing: stream.WriteInt(1); break;
+            case SupportPageTag.Sponsors: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportPageTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record SupportReferrerArg {
+    
+    public record Ask: SupportReferrerArg {}
+    
+    
+    public record Support: SupportReferrerArg {}
+    
+    
+    public record Sidebar: SupportReferrerArg {}
+    
+    
+    public record Welcome: SupportReferrerArg {}
+    
+    
+    public record About: SupportReferrerArg {}
+    
+    
+    public record Settings: SupportReferrerArg {}
+    
+    
+    public record Share: SupportReferrerArg {}
+    
+    
+    public record Gate (
+        string Feature
+    ) : SupportReferrerArg {}
+    
+
+    
+}
+
+class FfiConverterTypeSupportReferrerArg : FfiConverterRustBuffer<SupportReferrerArg>{
+    public static FfiConverterRustBuffer<SupportReferrerArg> INSTANCE = new FfiConverterTypeSupportReferrerArg();
+
+    public override SupportReferrerArg Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new SupportReferrerArg.Ask(
+                );
+            case 2:
+                return new SupportReferrerArg.Support(
+                );
+            case 3:
+                return new SupportReferrerArg.Sidebar(
+                );
+            case 4:
+                return new SupportReferrerArg.Welcome(
+                );
+            case 5:
+                return new SupportReferrerArg.About(
+                );
+            case 6:
+                return new SupportReferrerArg.Settings(
+                );
+            case 7:
+                return new SupportReferrerArg.Share(
+                );
+            case 8:
+                return new SupportReferrerArg.Gate(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportReferrerArg.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SupportReferrerArg value) {
+        switch (value) {
+            case SupportReferrerArg.Ask variant_value:
+                return 4;
+            case SupportReferrerArg.Support variant_value:
+                return 4;
+            case SupportReferrerArg.Sidebar variant_value:
+                return 4;
+            case SupportReferrerArg.Welcome variant_value:
+                return 4;
+            case SupportReferrerArg.About variant_value:
+                return 4;
+            case SupportReferrerArg.Settings variant_value:
+                return 4;
+            case SupportReferrerArg.Share variant_value:
+                return 4;
+            case SupportReferrerArg.Gate variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Feature);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportReferrerArg.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(SupportReferrerArg value, BigEndianStream stream) {
+        switch (value) {
+            case SupportReferrerArg.Ask variant_value:
+                stream.WriteInt(1);
+                break;
+            case SupportReferrerArg.Support variant_value:
+                stream.WriteInt(2);
+                break;
+            case SupportReferrerArg.Sidebar variant_value:
+                stream.WriteInt(3);
+                break;
+            case SupportReferrerArg.Welcome variant_value:
+                stream.WriteInt(4);
+                break;
+            case SupportReferrerArg.About variant_value:
+                stream.WriteInt(5);
+                break;
+            case SupportReferrerArg.Settings variant_value:
+                stream.WriteInt(6);
+                break;
+            case SupportReferrerArg.Share variant_value:
+                stream.WriteInt(7);
+                break;
+            case SupportReferrerArg.Gate variant_value:
+                stream.WriteInt(8);
+                FfiConverterString.INSTANCE.Write(variant_value.Feature, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSupportReferrerArg.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal record SyncFailureInfo {
     
     public record StepUp (
@@ -52556,6 +53095,37 @@ class FfiConverterOptionalTypeAiFailureInfo: FfiConverterRustBuffer<AiFailureInf
         } else {
             stream.WriteByte(1);
             FfiConverterTypeAiFailureInfo.INSTANCE.Write((AiFailureInfo)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeCalendarDay: FfiConverterRustBuffer<CalendarDay?> {
+    public static FfiConverterOptionalTypeCalendarDay INSTANCE = new FfiConverterOptionalTypeCalendarDay();
+
+    public override CalendarDay? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeCalendarDay.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(CalendarDay? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeCalendarDay.INSTANCE.AllocationSize((CalendarDay)value);
+        }
+    }
+
+    public override void Write(CalendarDay? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeCalendarDay.INSTANCE.Write((CalendarDay)value, stream);
         }
     }
 }
@@ -61330,6 +61900,70 @@ internal static class CoreMethods {
         return FfiConverterOptionalString.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_share_token_from_link(FfiConverterString.INSTANCE.Lower(@link), ref _status)
+));
+    }
+
+
+    public static string LicensingGuideUrl() {
+        return FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_licensing_guide_url( ref _status)
+));
+    }
+
+
+    public static string SupportAskAnswerCode(SupportAskAnswerTag @answer) {
+        return FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_ask_answer_code(FfiConverterTypeSupportAskAnswerTag.INSTANCE.Lower(@answer), ref _status)
+));
+    }
+
+
+    public static bool SupportAskIsDue(uint @usageDays, CalendarDay? @lastAsked, bool @hasPaid, CalendarDay @today) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_ask_is_due(FfiConverterUInt32.INSTANCE.Lower(@usageDays), FfiConverterOptionalTypeCalendarDay.INSTANCE.Lower(@lastAsked), FfiConverterBoolean.INSTANCE.Lower(@hasPaid), FfiConverterTypeCalendarDay.INSTANCE.Lower(@today), ref _status)
+));
+    }
+
+
+    public static bool SupportAskIsQuiet(double @secondsSinceLaunch, bool @busy) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_ask_is_quiet(FfiConverterDouble.INSTANCE.Lower(@secondsSinceLaunch), FfiConverterBoolean.INSTANCE.Lower(@busy), ref _status)
+));
+    }
+
+
+    public static ulong SupportAskQuietPeriodSeconds() {
+        return FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_ask_quiet_period_seconds( ref _status)
+));
+    }
+
+
+    public static string SupportPageUrl(SupportPageTag @page, SupportReferrerArg @referrer) {
+        return FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_page_url(FfiConverterTypeSupportPageTag.INSTANCE.Lower(@page), FfiConverterTypeSupportReferrerArg.INSTANCE.Lower(@referrer), ref _status)
+));
+    }
+
+
+    public static string SupportReferrerCode(SupportReferrerArg @referrer) {
+        return FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_support_referrer_code(FfiConverterTypeSupportReferrerArg.INSTANCE.Lower(@referrer), ref _status)
+));
+    }
+
+
+    public static UsageDaysInfo UsageDaysRecorded(UsageDaysInfo @usage, CalendarDay @today) {
+        return FfiConverterTypeUsageDaysInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_usage_days_recorded(FfiConverterTypeUsageDaysInfo.INSTANCE.Lower(@usage), FfiConverterTypeCalendarDay.INSTANCE.Lower(@today), ref _status)
 ));
     }
 

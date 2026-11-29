@@ -102,6 +102,9 @@ pub struct SessionWindow {
     /// Every toast shown, which the overlay does not list.
     #[cfg(test)]
     pub(super) toasts: RefCell<Vec<adw::Toast>>,
+    /// Every answer to the license ask the window sent.
+    #[cfg(test)]
+    pub(super) ask_answers: RefCell<Vec<tablepro_account::support::AskAnswer>>,
     /// A file handed to the window is being resolved, so the window is
     /// not free for another one.
     pub(super) opening_file: Cell<bool>,

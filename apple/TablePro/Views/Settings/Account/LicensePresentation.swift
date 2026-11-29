@@ -4,7 +4,6 @@ internal enum LicenseNoticeAction: Equatable {
     case signIn
     case purchase
     case upgrade
-    case renew
     case retryValidation
     // nil opens the Account pane itself.
     case openAccountSettings(page: SettingsPage?)
@@ -14,7 +13,6 @@ internal enum LicenseNoticeAction: Equatable {
         case .signIn: String(localized: "Sign In")
         case .purchase: String(localized: "Purchase License")
         case .upgrade: String(localized: "Upgrade Plan")
-        case .renew: String(localized: "Renew License")
         case .retryValidation: String(localized: "Try Again")
         case .openAccountSettings: String(localized: "Open Account Settings…")
         }
@@ -22,7 +20,7 @@ internal enum LicenseNoticeAction: Equatable {
 
     var opensPricing: Bool {
         switch self {
-        case .purchase, .upgrade, .renew: true
+        case .purchase, .upgrade: true
         case .signIn, .retryValidation, .openAccountSettings: false
         }
     }

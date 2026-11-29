@@ -3,72 +3,40 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// How someone answered the license ask. Stored, so the names never change.
-public enum LicenseAskAnswer
-{
-    Buy,
-    Personal,
-    NotNow,
-}
-
-// When the app may ask someone without a license to buy one, as the macOS app's SupportAskSchedule: the 30th day of
-// use opens it, each ask closes it for 90 days, or a year once TablePro is for personal use, and a license for good.
+// When the app may ask someone who has not paid to buy a license: the core's rules (core 0083), over the counts that
+// settings.json keeps under the names and shapes the previous release still reads.
 public static class LicenseAsk
 {
-    public const int FirstAskDay = 30;
-    public const int DaysBetweenAsks = 90;
-    public const int DaysAfterPersonalUse = 365;
-
-    // Someone who just launched the app came to do something; the ask waits until they have.
-    public static readonly TimeSpan LaunchQuietPeriod = TimeSpan.FromMinutes(5);
-
     // The distinct local days the app was in use; the count never leaves the computer.
     public static AppSettings RecordUse(AppSettings settings, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return settings.LastUsageDay == today
+        var usage = Support.RecordUse(new UsageDays(settings.UsageDays, settings.LastUsageDay), today);
+        return usage.Count == settings.UsageDays && usage.LastDay == settings.LastUsageDay
             ? settings
-            : settings with { UsageDays = settings.UsageDays + 1, LastUsageDay = today };
+            : settings with { UsageDays = usage.Count, LastUsageDay = usage.LastDay };
     }
 
-    public static bool IsDue(AppSettings settings, bool hasLicense, DateOnly today)
+    public static bool IsDue(AppSettings settings, bool hasPaid, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (hasLicense || settings.UsageDays < FirstAskDay)
-        {
-            return false;
-        }
-
-        if (settings.LicenseAskDay is not { } asked)
-        {
-            return true;
-        }
-
-        var wait = settings.LicenseAskAnswer == LicenseAskAnswer.Personal ? DaysAfterPersonalUse : DaysBetweenAsks;
-        return today >= asked.AddDays(wait);
+        return Support.AskIsDue(settings.UsageDays, settings.LicenseAskDay, hasPaid, today);
     }
 
     // Recorded as it shows, so quitting while it shows still counts as an ask.
     public static AppSettings Asked(AppSettings settings, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return settings with { LicenseAskDay = today, LicenseAskAnswer = null };
+        return settings with { LicenseAskDay = today };
     }
 
-    // Never over a run someone is waiting for, and not in the first minutes after launch.
-    public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan quietPeriod, bool running) =>
-        !running && sinceLaunch >= quietPeriod;
+    // Never over a run someone is waiting for, and not before the wait QuietPeriod gives: the core's, or the UI tests'.
+    public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan quietPeriod, bool busy) =>
+        !busy && sinceLaunch >= quietPeriod;
 
-    // An entitlement that names a license, even one that has lapsed: someone offline past its end has still paid.
-    public static bool HasLicense(AccountStatus status)
-    {
-        ArgumentNullException.ThrowIfNull(status);
-        return status.Licenses.Count > 0;
-    }
-
-    // Whole seconds, for the UI tests; anything else keeps the five minutes.
+    // Whole seconds, for the UI tests; anything else keeps the core's wait.
     public static TimeSpan QuietPeriod(string? seconds) =>
         int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
             ? TimeSpan.FromSeconds(value)
-            : LaunchQuietPeriod;
+            : Support.QuietPeriod;
 }

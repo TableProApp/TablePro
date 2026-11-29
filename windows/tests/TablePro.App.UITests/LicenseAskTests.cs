@@ -27,26 +27,21 @@ public sealed partial class ShellTests
         using (var app = AppSession.LaunchWithEnvironment(folder, theme, environment))
         {
             app.Front();
-            // A closed InfoBar stays in the tree with its content folded away, so its buttons say whether it shows.
-            Assert.True(Retry.WhileFalse(
-                () => app.TryFind("LicenseAskBuy") is { IsOffscreen: false },
-                AppSession.Wait,
-                throwOnTimeout: false).Success);
-            var bar = app.Find("LicenseAskBar");
-            app.FindByName("You've used TablePro on 30 days", bar);
-            Assert.Equal("Buy a license", app.Find("LicenseAskBuy").Name);
-            Assert.Equal("I use it personally", app.Find("LicenseAskPersonal").Name);
+            var tip = Retry.WhileNull(() => OpenLicenseAsk(app), AppSession.Wait, throwOnTimeout: false).Result;
+            Assert.NotNull(tip);
+            app.FindByName("If TablePro saves you time, please buy a license. Licenses pay for every new release.", tip);
+            Assert.Equal("Buy a license", Part(tip, "ActionButton").Name);
+            Assert.Equal("Already bought one? Sign in", Part(tip, "LicenseAskSignIn").Name);
+            Assert.Null(app.TryFind("LicenseAskPersonal"));
             app.Screenshot("62-license-ask");
 
-            var close = bar.FindFirstDescendant(condition => condition.ByAutomationId("CloseButton"));
-            Assert.NotNull(close);
+            var close = Part(tip, "CloseButton");
+            Assert.Equal("Not now", close.Name);
             close.AsButton().Invoke();
             Assert.True(
-                Retry.WhileFalse(
-                    () => File.ReadAllText(settings).Contains("\"licenseAskAnswer\": \"NotNow\"", StringComparison.Ordinal),
-                    AppSession.Wait,
-                    throwOnTimeout: false).Success,
-                File.ReadAllText(settings));
+                Retry.WhileFalse(() => OpenLicenseAsk(app) is null, AppSession.Wait, throwOnTimeout: false).Success);
+            // Asked as it showed, so quitting with it open counts too.
+            Assert.Contains("\"licenseAskDay\": ", File.ReadAllText(settings), StringComparison.Ordinal);
         }
 
         using var again = AppSession.LaunchWithEnvironment(folder, theme, environment);
@@ -54,8 +49,40 @@ public sealed partial class ShellTests
         again.Find("SettingsButton");
         // Asked today, so the next ask is 90 days away; give the account time to open before looking.
         Assert.False(Retry.WhileFalse(
-            () => again.TryFind("LicenseAskBuy") is { IsOffscreen: false },
+            () => OpenLicenseAsk(again) is not null,
             TimeSpan.FromSeconds(5),
             throwOnTimeout: false).Success);
     }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void SupportTableProAsksSomeoneWhoHasNotPaidToBuyOrSponsor(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Click(app.Find("HelpMenu"), () => app.TryFind("MenuSupportTablePro") is { IsEnabled: true });
+        app.Click(app.Find("MenuSupportTablePro"), () => app.TryFind("SecondaryButton") is not null);
+
+        // Signed out, as every UI test is: nobody here has paid.
+        app.FindByNamePrefix("The app stays free, all of it, at work too.", app.Window);
+        app.FindByNamePrefix("TablePro takes no funding, sells no data", app.Window);
+        Assert.Equal("Buy a license", app.Find("PrimaryButton").Name);
+        Assert.Equal("Sponsor on GitHub", app.Find("SecondaryButton").Name);
+        app.Screenshot("64-support-tablepro");
+
+        app.CloseDialog();
+        Assert.True(
+            Retry.WhileFalse(() => app.TryFind("SecondaryButton") is null, AppSession.Wait, throwOnTimeout: false).Success);
+    }
+
+    // The tip's own element stays in the tree; its popup, which carries the same id, holds the title only while open.
+    private static AutomationElement? OpenLicenseAsk(AppSession app) =>
+        app.Window.FindAllDescendants(condition => condition.ByAutomationId("LicenseAskTip"))
+            .FirstOrDefault(tip => AppSession.Holds(() =>
+                tip.FindFirstDescendant(condition => condition.ByName("You've used TablePro on 30 different days")) is not null));
+
+    // The tip's buttons are its template's parts, which UI Automation names by their x:Name.
+    private static AutomationElement Part(AutomationElement tip, string name) =>
+        tip.FindFirstDescendant(condition => condition.ByAutomationId(name))
+            ?? throw new InvalidOperationException($"The license ask has no {name}.");
 }

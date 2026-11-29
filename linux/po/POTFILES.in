@@ -24,6 +24,7 @@ crates/app/src/application/session_signals.rs
 crates/app/src/application/shortcut_listing.rs
 crates/app/src/application/shortcut_owner.rs
 crates/app/src/application/shortcut_section.rs
+crates/app/src/application/support_dialog.rs
 crates/app/src/application/tests.rs
 crates/app/src/application/third_party_licenses.rs
 crates/app/src/application/window_host.rs

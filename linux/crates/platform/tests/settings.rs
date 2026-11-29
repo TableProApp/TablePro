@@ -92,12 +92,11 @@ async fn usage_data_turns_off_and_on_again() -> TestResult {
 }
 
 #[glib::async_test]
-async fn a_day_of_use_counts_once() -> TestResult {
+async fn the_days_of_use_and_the_ask_keep_what_was_written() -> TestResult {
     let fixture = Fixture::new()?;
 
-    fixture.settings.record_usage_day("2026-11-05")?;
-    fixture.settings.record_usage_day("2026-11-05")?;
-    fixture.settings.record_usage_day("2026-11-06")?;
+    fixture.settings.set_usage_days(1, "2026-11-05")?;
+    fixture.settings.set_usage_days(2, "2026-11-06")?;
     fixture.settings.set_license_asked("2026-11-06")?;
 
     assert_eq!(fixture.settings.usage_days(), 2);

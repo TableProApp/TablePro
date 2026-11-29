@@ -27,6 +27,7 @@ mod session_signals;
 mod shortcut_listing;
 mod shortcut_owner;
 mod shortcut_section;
+mod support_dialog;
 mod third_party_licenses;
 mod window_host;
 mod window_launch;

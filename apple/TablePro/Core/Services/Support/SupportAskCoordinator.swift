@@ -6,28 +6,36 @@
 import AppKit
 import Combine
 import os
+import TableProFFI
 
-/// Counts days of use and puts the license ask on the window in use when `SupportAskSchedule`
-/// says it is due and the moment is quiet.
+/// Counts days of use and puts the license ask on the window in use when the core says it is due
+/// and the moment is quiet. The core owns who is asked, when and what the answers are, so every
+/// app asks the same people on the same days; this decides only the window and the moment.
 ///
 /// It looks again whenever a window becomes key, the app becomes active, or the launch quiet
 /// period ends, rather than polling: one of those happens soon after any moment the ask could use.
 @MainActor
 internal final class SupportAskCoordinator {
     struct Environment {
-        var hasLicense: () -> Bool
+        var hasPaid: () -> Bool
+        // Until the core has read the last run's sign-in, a customer reads as signed out with no license.
+        var isRestored: () -> Bool
+        var isSignedIn: () -> Bool
         var isQueryRunning: () -> Bool
         var keyWindow: () -> NSWindow?
         var isModalSessionRunning: () -> Bool
         var openPricing: (URL) -> Void
+        var signIn: () -> Void
         var reportShown: () -> Void
-        var reportAnswer: (SupportAskAnswer) -> Void
+        var reportAnswer: (SupportAskAnswerTag) -> Void
         var now: () -> Date
+        // Each change of the account, after which someone asked may turn out to have paid.
+        var accountChanges: AnyPublisher<Void, Never>
     }
 
     enum Keys {
+        // A Date, as the previous stable reads it.
         static let lastAskedAt = "com.TablePro.support.lastAskedAt"
-        static let lastAnswer = "com.TablePro.support.lastAnswer"
     }
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "SupportAsk")
@@ -76,10 +84,13 @@ internal final class SupportAskCoordinator {
         center.publisher(for: NSWindow.didBecomeKeyNotification)
             .sink { [weak self] _ in self?.askIfDue() }
             .store(in: &subscriptions)
+        environment.accountChanges
+            .sink { [weak self] _ in self?.accountChanged() }
+            .store(in: &subscriptions)
 
         quietPeriodTask = Task { [weak self, clock] in
             do {
-                try await clock.sleep(for: .seconds(SupportAskSchedule.launchQuietPeriod))
+                try await clock.sleep(for: .seconds(supportAskQuietPeriodSeconds()))
             } catch {
                 return
             }
@@ -87,38 +98,41 @@ internal final class SupportAskCoordinator {
         }
     }
 
-    var schedule: SupportAskSchedule {
-        SupportAskSchedule(
-            usageDays: counter.days,
-            hasLicense: environment.hasLicense(),
-            lastAskedAt: defaults.object(forKey: Keys.lastAskedAt) as? Date,
-            lastAnswer: defaults.string(forKey: Keys.lastAnswer).flatMap(SupportAskAnswer.init(rawValue:))
+    func isDue(at now: Date) -> Bool {
+        let lastAsked = (defaults.object(forKey: Keys.lastAskedAt) as? Date).map { CalendarDay($0, in: calendar) }
+        return supportAskIsDue(
+            usageDays: UInt32(clamping: counter.days),
+            lastAsked: lastAsked,
+            hasPaid: environment.hasPaid(),
+            today: CalendarDay(now, in: calendar)
         )
     }
 
     /// Presents the ask when everything allows it. Each check is cheap, and the first that fails
     /// ends the look.
     func askIfDue() {
-        guard let launchedAt, !presenter.isPresenting else { return }
+        guard let launchedAt, !presenter.isPresenting, environment.isRestored() else { return }
         let now = environment.now()
-        guard schedule.isDue(at: now, calendar: calendar) else { return }
-        guard SupportAskSchedule.isQuietMoment(
-            launchedAt: launchedAt,
-            now: now,
-            isQueryRunning: environment.isQueryRunning()
+        guard isDue(at: now) else { return }
+        guard supportAskIsQuiet(
+            secondsSinceLaunch: now.timeIntervalSince(launchedAt),
+            busy: environment.isQueryRunning()
         ) else { return }
         guard !environment.isModalSessionRunning(),
               let window = environment.keyWindow(),
               Self.canHostAsk(window) else { return }
 
-        let presented = presenter.present(usageDays: counter.days, on: window) { [weak self] answer in
+        let presented = presenter.present(
+            usageDays: counter.days,
+            offersSignIn: !environment.isSignedIn(),
+            on: window
+        ) { [weak self] answer in
             self?.record(answer)
         }
         guard presented else { return }
         // Recorded on showing rather than on answering, so quitting with the sheet open still
         // counts as an ask and the next launch does not repeat it.
         defaults.set(now, forKey: Keys.lastAskedAt)
-        defaults.removeObject(forKey: Keys.lastAnswer)
         environment.reportShown()
         Self.logger.info("Showed the license ask after \(self.counter.days, privacy: .public) days of use")
     }
@@ -137,12 +151,22 @@ internal final class SupportAskCoordinator {
             && window.sheetParent == nil
     }
 
-    private func record(_ answer: SupportAskAnswer) {
-        defaults.set(answer.rawValue, forKey: Keys.lastAnswer)
+    private func record(_ answer: SupportAskAnswerTag) {
         environment.reportAnswer(answer)
-        if answer == .buy {
+        switch answer {
+        case .buy:
             environment.openPricing(SupportLinks.pricing(.ask))
+        case .signIn:
+            environment.signIn()
+        case .notNow:
+            break
         }
+    }
+
+    // A sign-in from Settings while the ask shows can name a license: nobody who paid is left looking at it.
+    private func accountChanged() {
+        guard presenter.isPresenting, environment.hasPaid() else { return }
+        presenter.withdraw()
     }
 
     private func appBecameActive() {
@@ -162,7 +186,9 @@ extension SupportAskCoordinator {
         defaults: AppStorageEnvironment.shared.defaults,
         presenter: SupportAskSheetPresenter(),
         environment: Environment(
-            hasLicense: { FeatureAccess.shared.supportAudience == .supporter },
+            hasPaid: { FeatureAccess.shared.state.hasPaid },
+            isRestored: { FeatureAccess.shared.state.isRestored },
+            isSignedIn: { FeatureAccess.shared.state.isSignedIn },
             isQueryRunning: { MainContentCoordinator.isAnyQueryRunning },
             keyWindow: { NSApp.keyWindow },
             isModalSessionRunning: { NSApp.modalWindow != nil },
@@ -170,9 +196,11 @@ extension SupportAskCoordinator {
                 Telemetry.shared.upgradeClicked(from: .ask)
                 NSWorkspace.shared.open(url)
             },
+            signIn: { SignInWindowController.present() },
             reportShown: { Telemetry.shared.supportAskShown() },
             reportAnswer: { Telemetry.shared.supportAskAnswered($0) },
-            now: { Date() }
+            now: { Date() },
+            accountChanges: AppEvents.shared.licenseStatusDidChange.eraseToAnyPublisher()
         )
     )
 }

@@ -67,6 +67,9 @@ public sealed record AccountStatus(
 
     // One sign-in of the account, new after each sign-in; TablePro Sync stays bound to the one it opened under.
     public string? SessionId { get; init; }
+
+    // The core's answer: a license held, even lapsed or past the device limit, or a company server's people.
+    public bool HasPaid { get; init; }
 }
 
 public abstract record EntitlementProblem

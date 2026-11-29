@@ -5,13 +5,11 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita::prelude::*;
+use tablepro_account::support::{self, LAUNCH_QUIET_PERIOD};
 
 use super::TableProApplication;
-use crate::services::license_ask::{LAUNCH_QUIET_PERIOD, LicenseAsk, day_stamp, is_quiet_moment};
+use crate::services::license_ask;
 use crate::ui::{LaunchNotice, SessionWindow};
-
-// The query goes before the fragment, where the site reads it; app-ask is the referrer macOS's ask sends.
-pub(super) const PRICING: &str = "https://tablepro.app/?ref=app-ask#pricing";
 
 impl TableProApplication {
     // From the primary instance's startup: the day counts, and the ask waits out the launch.
@@ -22,12 +20,30 @@ impl TableProApplication {
         }
         imp.launched_at.set(Some(Instant::now()));
         self.record_usage_day();
+        if let Some(services) = imp.services.get() {
+            let app = self.downgrade();
+            services.on_paid(move || {
+                if let Some(app) = app.upgrade() {
+                    app.withdraw_license_ask();
+                }
+            });
+        }
         let app = self.downgrade();
         glib::timeout_add_local_once(LAUNCH_QUIET_PERIOD, move || {
             if let Some(app) = app.upgrade() {
                 app.ask_for_license_if_due();
             }
         });
+    }
+
+    // Someone who signs in to a license, or whose refresh brings one, while the ask shows is not asked again on the
+    // next page.
+    fn withdraw_license_ask(&self) {
+        for window in self.windows() {
+            if let Ok(window) = window.downcast::<SessionWindow>() {
+                window.withdraw_license_ask();
+            }
+        }
     }
 
     // Each time one of the windows takes the focus, which happens soon after any moment the ask could use.
@@ -43,10 +59,7 @@ impl TableProApplication {
         let Some(services) = self.imp().services.get() else {
             return;
         };
-        if let Err(error) = services
-            .settings
-            .record_usage_day(&day_stamp(Local::now().date_naive()))
-        {
+        if let Err(error) = license_ask::record_usage_day(&services.settings, Local::now().date_naive()) {
             tracing::warn!(%error, "the day of use was not counted");
         }
     }
@@ -57,9 +70,14 @@ impl TableProApplication {
         let (Some(services), Some(launched)) = (imp.services.get(), imp.launched_at.get()) else {
             return;
         };
+        // Unknown until the account has restored its sign-in, and someone who may have paid is never asked.
+        let Some(has_paid) = services.account().has_paid() else {
+            return;
+        };
         let today = Local::now().date_naive();
-        let ask = LicenseAsk::read(&services.settings, services.account().has_license());
-        if !ask.is_due(today) {
+        let usage_days = license_ask::usage_days(&services.settings).count;
+        let last_asked = license_ask::last_asked(&services.settings);
+        if !support::ask_is_due(usage_days, last_asked, has_paid, today) {
             return;
         }
         // Only a window someone works in, with nothing presented over it.
@@ -69,17 +87,17 @@ impl TableProApplication {
         if !window.is_active() || window.visible_dialog().is_some() {
             return;
         }
-        if !is_quiet_moment(launched.elapsed(), any_tab_loading(window.upcast_ref())) {
+        if !support::is_quiet_moment(launched.elapsed(), any_tab_loading(window.upcast_ref())) {
             return;
         }
         // Recorded as it shows, so quitting while it shows still counts as an ask.
-        if let Err(error) = services.settings.set_license_asked(&day_stamp(today)) {
+        if let Err(error) = license_ask::record_asked(&services.settings, today) {
             tracing::warn!(%error, "the license ask was not recorded, so it is not shown");
             return;
         }
-        tracing::info!(days = ask.usage_days, "asking about a license");
+        tracing::info!(days = usage_days, "asking about a license");
         services.telemetry().support_ask_shown();
-        window.announce(LaunchNotice::LicenseAsk(ask.usage_days));
+        window.announce(LaunchNotice::LicenseAsk);
     }
 }
 

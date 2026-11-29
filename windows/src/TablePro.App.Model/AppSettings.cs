@@ -162,10 +162,8 @@ public sealed record AppSettings
 
     public DateOnly? LastUsageDay { get; set; }
 
-    // The day the license ask last showed, and how it was answered, null until it is.
+    // The day the license ask last showed, null until it does.
     public DateOnly? LicenseAskDay { get; set; }
-
-    public LicenseAskAnswer? LicenseAskAnswer { get; set; }
 
     // Off until the person uploads this PC's data to TablePro Sync.
     public SyncSettings Sync { get; set; } = new();
@@ -239,7 +237,6 @@ public sealed record AppSettings
         UpdateChannel = UpdateChannel is { } channel && Enum.IsDefined(channel) ? channel : null,
         LastLaunchedVersion = ReleaseVersions.TryParse(LastLaunchedVersion, out var launched) ? launched.ToString() : null,
         UsageDays = Math.Max(0, UsageDays),
-        LicenseAskAnswer = LicenseAskAnswer is { } answer && Enum.IsDefined(answer) ? answer : null,
         Sync = (Sync ?? new SyncSettings()).Normalized(),
     };
 }

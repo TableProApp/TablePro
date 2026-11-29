@@ -6,6 +6,7 @@ mod machine_guid;
 mod managed_policy;
 mod secret_scan;
 pub(crate) mod share;
+mod support;
 mod web_authenticator;
 
 pub use account_info::{
@@ -25,5 +26,10 @@ pub use secret_scan::{
 pub use share::{
     CreatedShareInfo, ShareExpiryTag, ShareInfo, ShareKindTag, ShareLimitsInfo, SharePageInfo, ShareRequestArg,
     ShareTeamInfo, SharedLinkInfo,
+};
+pub use support::{
+    CalendarDay, SupportAskAnswerTag, SupportPageTag, SupportReferrerArg, UsageDaysInfo, licensing_guide_url,
+    support_ask_answer_code, support_ask_is_due, support_ask_is_quiet, support_ask_quiet_period_seconds,
+    support_page_url, support_referrer_code, usage_days_recorded,
 };
 pub use web_authenticator::HostWebAuthenticator;

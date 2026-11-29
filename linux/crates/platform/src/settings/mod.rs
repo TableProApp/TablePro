@@ -338,13 +338,11 @@ impl AppSettings {
         self.settings.string(keys::LAST_USAGE_DAY).into()
     }
 
-    // Counts `day` once, however often it is recorded.
-    pub fn record_usage_day(&self, day: &str) -> Result<(), SettingsError> {
-        if self.last_usage_day() == day {
-            return Ok(());
-        }
-        self.set_string(keys::LAST_USAGE_DAY, day)?;
-        self.set_uint(keys::USAGE_DAYS, self.usage_days().saturating_add(1))
+    // The app counts the days by the core's rule (tablepro_account::support::UsageDays); this keeps the count and
+    // the day it last changed together.
+    pub fn set_usage_days(&self, count: u32, last_day: &str) -> Result<(), SettingsError> {
+        self.set_string(keys::LAST_USAGE_DAY, last_day)?;
+        self.set_uint(keys::USAGE_DAYS, count)
     }
 
     pub fn license_ask_day(&self) -> String {
