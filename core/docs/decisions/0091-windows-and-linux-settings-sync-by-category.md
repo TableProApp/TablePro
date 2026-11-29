@@ -29,7 +29,7 @@ Options by `settings.json`'s camelCase names, in `settings/windows.rs`.
 | `keyboard` | Whole | `shortcutPreset`, `shortcutOverrides` (entries by command) |
 | `ai` | ByOption | `aiProvider` and `compatibleAddress` (Approval, Always); `anthropicModel`, `openAIModel`, `compatibleModel` |
 
-On the device: `theme`, `editorFontSize`, `editorFontFamily`, `gridFontFamily`, `gridFontSize`, `mcpServerEnabled`, `mcpServerPort`, `activeProjectId`, `updateChannel`, `lastLaunchedVersion`, `usageDays`, `lastUsageDay`, `licenseAskDay`, `licenseAskAnswer`, `setupGuideSeen`, `sync`.
+On the device: `theme`, `editorFontSize`, `editorFontFamily`, `gridFontFamily`, `gridFontSize`, `mcpServerEnabled`, `mcpServerPort`, `activeProjectId`, `updateChannel`, `lastLaunchedVersion`, `usageDays`, `lastUsageDay`, `licenseAskDay`, `licenseAskDays`, `usageDaysAtLastAsk`, `completedQueries`, `setupGuideSeen`, `sync`. A Windows test fails when an option of `settings.json` is in neither list.
 
 ### Linux (`linux_settings`)
 
@@ -55,4 +55,4 @@ On the device: `window-width`, `window-height`, `is-maximized`, `sidebar-width`,
 
 - Windows sends its settings as soon as its app registers the host; Linux's registry stays empty until its adapter lands.
 - Column layouts and table filters stay on Windows and Linux devices; a category for them comes with its own ADR.
-- An option added later adds a row here and in the platform's registry, and a coverage test in the app keeps the two in step.
+- An option added later adds a row here and in the platform's registry; each app's coverage test fails until it is in a category or on the device.

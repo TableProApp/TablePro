@@ -40,6 +40,37 @@ public sealed class SettingsSyncTests : IDisposable
         Assert.Equal("http://gpu.example.com/v1", (string?)Doc(documents, "ai")["compatibleAddress"]);
     }
 
+    // Core ADR 0091's On the device list: an option added to settings.json goes in a category or here.
+    private static readonly string[] DeviceOptions =
+    [
+        "theme", "editorFontSize", "editorFontFamily", "gridFontFamily", "gridFontSize", "mcpServerEnabled",
+        "mcpServerPort", "activeProjectId", "updateChannel", "lastLaunchedVersion", "usageDays", "lastUsageDay",
+        "licenseAskDay", "licenseAskDays", "usageDaysAtLastAsk", "completedQueries", "setupGuideSeen", "sync",
+    ];
+
+    [Fact]
+    public void EveryOptionInSettingsJsonIsInOneCategoryOrStaysOnThisPc()
+    {
+        var full = new AppSettings
+        {
+            ShortcutPreset = "datagrip",
+            EditorLightScheme = "light",
+            EditorDarkScheme = "dark",
+            AiProvider = AiProvider.Anthropic,
+        };
+
+        var synced = SettingsCatalog.Categories
+            .SelectMany(category => SettingsCatalog.Document(full, category).Select(option => option.Key))
+            .ToList();
+        var store = new SettingsStore(Path.Combine(_directory, "settings.json"));
+        store.Save(full);
+        var written = JsonNode.Parse(File.ReadAllText(store.Path))!.AsObject().Select(option => option.Key);
+
+        Assert.Equal(synced.Count, synced.Distinct(StringComparer.Ordinal).Count());
+        Assert.Empty(synced.Intersect(DeviceOptions, StringComparer.Ordinal));
+        Assert.Equal(written.Order(StringComparer.Ordinal), synced.Concat(DeviceOptions).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task APullWritesItsOptionsAndAnOptionLeftOutTakesTheDefault()
     {
