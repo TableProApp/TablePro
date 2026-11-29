@@ -391,6 +391,21 @@ impl SyncService {
         }
     }
 
+    // From iCloud once its last pass cannot run and the person goes ahead with what this device holds: no iCloud call
+    // runs, and the copies meet the service against this device's CloudKit bases, so what other devices changed on
+    // iCloud since this device's last pass stays there.
+    pub async fn move_to_service_without_icloud(&self) -> Result<(), CoreError> {
+        if self.config.provider != SyncProviderTag::Icloud {
+            return Err(SyncError::NotAllowed {
+                what: "move from iCloud on a service opened for another provider",
+            }
+            .into());
+        }
+        self.allows_target(SyncProviderTag::TableproSync)?;
+        self.on_mover(move |mover| async move { mover.move_to_service_without_icloud().await })
+            .await
+    }
+
     // From Off: what this device holds goes up under the normal merge, the server's copy winning a conflict.
     pub async fn first_upload(&self) -> Result<(), CoreError> {
         self.allows_target(SyncProviderTag::TableproSync)?;

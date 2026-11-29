@@ -29,6 +29,8 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
         var keys: KeyStateInfo = .approved(av: 1, keyDevice: "DEVICE")
         var scopes: [ScopeStatusInfo] = []
         var moveFails = false
+        // What choosing TablePro Sync throws, as the core's move does when its last iCloud pass fails.
+        var moveError: CoreError?
         var moveGate: AsyncGate?
         var moveBackGate: AsyncGate?
         var keysGate: AsyncGate?
@@ -97,6 +99,9 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
             if read({ $0.moveFails }) {
                 throw ScriptedFailure()
             }
+            if let error = read({ $0.moveError }) {
+                throw error
+            }
         }
         update { $0.provider = provider }
     }
@@ -117,6 +122,11 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
 
     func moveToService() async throws {
         log.append("\(name) moveToService")
+    }
+
+    func moveToServiceWithoutIcloud() async throws {
+        log.append("\(name) moveToServiceWithoutIcloud")
+        update { $0.provider = .tableproSync }
     }
 
     func planMoveToIcloud() async throws -> MoveBackPlanInfo {
@@ -154,6 +164,7 @@ private final class Fixture {
     // The one service open at a time, as `SyncEngineHost` keeps it: opening another replaces it.
     private(set) var opened: FakeMoveEngine?
     var iCloudRuns = false
+    var iCloudStopReason: DisableReason?
     var cloudKitClosed = true
     var snapshot = ManagedPolicySnapshot()
     var passesGate: AsyncGate?
@@ -178,6 +189,7 @@ private final class Fixture {
             },
             engineChanges: engineChanges.eraseToAnyPublisher(),
             iCloudRuns: { [unowned self] in iCloudRuns },
+            iCloudStopReason: { [unowned self] in iCloudStopReason },
             passesFinished: { [unowned self] in
                 log.append("passesFinished")
                 await passesGate?.wait()
@@ -223,6 +235,20 @@ private final class Fixture {
 
 @MainActor
 struct ProviderMovesTests {
+    nonisolated private static func failure(_ code: String) -> CoreError {
+        .Failed(info: ErrorInfo(
+            code: code,
+            codes: [code],
+            message: code,
+            server: nil,
+            path: nil,
+            secret: nil,
+            hostKey: nil,
+            tlsFailure: nil,
+            ai: nil
+        ))
+    }
+
     // MARK: - To TablePro Sync
 
     @Test("From iCloud the move runs on iCloud's service, then the provider changes and TablePro Sync's takes the first pass")
@@ -331,6 +357,77 @@ struct ProviderMovesTests {
         #expect(try await fixture.moves.moveToService(confirmedUnder: nil) == .moved)
         #expect(fixture.log.all.filter { $0 == "icloud chooseProvider tableproSync" }.count == 2)
         #expect(fixture.provider == .tableproSync)
+    }
+
+    // E2E F40: a Mac whose last iCloud pass cannot run never moves without the person's word, and moves once given it.
+    @Test("A last iCloud pass that fails leaves the move to the person, who can go ahead with what this Mac holds", arguments: [
+        ("sync.icloud.no_account", ICloudUnavailable.noAccount),
+        ("sync.icloud.restricted", .restricted),
+        ("sync.icloud.network", .unreachable),
+        ("sync.icloud.account_temporarily_unavailable", .unreachable),
+        ("sync.icloud.other", .failed),
+        ("sync.icloud.quota_exceeded", .failed),
+    ])
+    func lastICloudPassFails(code: String, unavailable: ICloudUnavailable) async throws {
+        let fixture = Fixture(provider: .iCloud, open: .icloud)
+        fixture.opened?.update { $0.moveError = Self.failure(code) }
+
+        await #expect(throws: ProviderMoveError.lastICloudPassFailed(unavailable)) {
+            try await fixture.moves.moveToService(confirmedUnder: nil)
+        }
+        #expect(fixture.provider == .iCloud)
+
+        let outcome = try await fixture.moves.moveToService(confirmedUnder: nil, withoutICloud: true)
+
+        #expect(outcome == .moved)
+        #expect(fixture.log.all == [
+            "icloud keyState", "icloud chooseProvider tableproSync",
+            "icloud keyState", "icloud moveToServiceWithoutIcloud", "provider tablepro-sync", "passesFinished",
+            "tablepro-sync syncNow"
+        ])
+        #expect(fixture.provider == .tableproSync)
+    }
+
+    @Test("A failure that is not iCloud's stays the move's own error")
+    func serviceFailureIsNotAnICloudOne() async {
+        let fixture = Fixture(provider: .iCloud, open: .icloud)
+        fixture.opened?.update { $0.moveError = Self.failure("sync.network") }
+
+        let thrown = await #expect(throws: CoreError.self) {
+            try await fixture.moves.moveToService(confirmedUnder: nil)
+        }
+
+        guard case .Failed(let info)? = thrown else {
+            Issue.record("The move did not fail with the core's error")
+            return
+        }
+        #expect(info.code == "sync.network")
+        #expect(fixture.provider == .iCloud)
+    }
+
+    @Test("iCloud left out by a profile or the license never tries the last pass, and moves once the person goes ahead")
+    func iCloudLeftOut() async throws {
+        let byLicense = Fixture(provider: .iCloud, open: .icloud)
+        byLicense.iCloudStopReason = .licenseRequired
+        let byStopReason = Fixture(provider: .iCloud, open: .icloud)
+        byStopReason.iCloudStopReason = .managedPolicy
+        let byProfile = Fixture(provider: .iCloud, open: .icloud)
+        byProfile.snapshot = ManagedPolicySnapshot(iCloudSyncAllowed: false)
+        let cases: [(Fixture, ICloudUnavailable)] = [
+            (byLicense, .leftOutByLicense), (byStopReason, .leftOutByProfile), (byProfile, .leftOutByProfile)
+        ]
+
+        for (fixture, leftOut) in cases {
+            #expect(fixture.moves.iCloudLeftOut == leftOut)
+            await #expect(throws: ProviderMoveError.lastICloudPassFailed(leftOut)) {
+                try await fixture.moves.moveToService(confirmedUnder: nil)
+            }
+            #expect(try await fixture.moves.moveToService(confirmedUnder: nil, withoutICloud: true) == .moved)
+            #expect(!fixture.log.all.contains("icloud chooseProvider tableproSync"))
+            #expect(fixture.log.all.contains("icloud moveToServiceWithoutIcloud"))
+            #expect(fixture.provider == .tableproSync)
+        }
+        #expect(Fixture(provider: .iCloud).moves.iCloudLeftOut == nil)
     }
 
     @Test("A profile that leaves TablePro Sync out refuses the move before anything runs")
@@ -533,13 +630,45 @@ struct ProviderMovesTests {
         ])
     }
 
-    @Test("Off from iCloud is the coordinator's to tell the engine")
+    // E2E F40: a service keeps the provider it was opened for, so iCloud's would move from iCloud again.
+    @Test("Off from iCloud closes iCloud's service, so the core is Off too")
     func offFromICloud() async {
         let fixture = Fixture(provider: .iCloud, open: .icloud)
 
         await fixture.moves.turnOff()
 
-        #expect(fixture.log.all == ["provider off"])
+        #expect(fixture.log.all == ["provider off", "closeEngine"])
+        #expect(fixture.opened == nil)
+    }
+
+    @Test("After a failed move from iCloud, Off and then TablePro Sync is the first upload, on a service opened Off")
+    func uploadAfterOffFromAFailedMove() async throws {
+        let fixture = Fixture(provider: .iCloud, open: .icloud)
+        fixture.opened?.update { $0.moveError = Self.failure("sync.icloud.other") }
+        await #expect(throws: ProviderMoveError.lastICloudPassFailed(.failed)) {
+            try await fixture.moves.moveToService(confirmedUnder: nil)
+        }
+
+        await fixture.moves.turnOff()
+        let outcome = try await fixture.moves.moveToService(confirmedUnder: nil)
+
+        #expect(outcome == .moved)
+        #expect(fixture.log.all == [
+            "icloud keyState", "icloud chooseProvider tableproSync",
+            "provider off", "closeEngine",
+            "off keyState", "off chooseProvider tableproSync", "provider tablepro-sync", "tablepro-sync syncNow"
+        ])
+    }
+
+    @Test("An iCloud service still open with Off stored goes before the move, which then starts from Off")
+    func moveFromOffLeavesAStaleICloudService() async throws {
+        let fixture = Fixture(provider: .off, open: .icloud)
+
+        _ = try await fixture.moves.moveToService(confirmedUnder: nil)
+
+        #expect(fixture.log.all == [
+            "closeEngine", "off keyState", "off chooseProvider tableproSync", "provider tablepro-sync", "tablepro-sync syncNow"
+        ])
     }
 
     @Test("A reset to Off while TablePro Sync's service is open turns it off too")
@@ -716,6 +845,20 @@ struct ProviderMovesTests {
         #expect(!message.contains(code))
     }
 
+    @Test("An iCloud code names its reason, never the move's catch-all", arguments: [
+        "sync.icloud.no_account", "sync.icloud.restricted", "sync.icloud.network", "sync.icloud.other"
+    ])
+    func iCloudCodesNameTheReason(code: String) {
+        let message = ProviderMoves.message(forCode: code)
+
+        #expect(message == ICloudUnavailable(code: code)?.message)
+        #expect(message != ProviderMoves.message(forCode: ""))
+        #expect(
+            ProviderMoves.message(for: ProviderMoveError.lastICloudPassFailed(.leftOutByLicense))
+                == ICloudUnavailable.leftOutByLicense.message
+        )
+    }
+
     // E2E F33: approval can't help a removed Mac, so its words are its own.
     @Test("A removed Mac is told it was removed, not to ask for approval")
     func removedMacHasItsOwnWords() {
@@ -779,6 +922,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
     func keyState() async throws -> KeyStateInfo { .approved(av: 1, keyDevice: "DEVICE") }
     func planMoveToService() async throws -> MovePlanInfo { MovePlanInfo(records: 1, stayingBehind: 0, secretsToSeal: 0) }
     func moveToService() async throws { record("move to service") }
+    func moveToServiceWithoutIcloud() async throws { record("move to service without iCloud") }
     func planMoveToIcloud() async throws -> MoveBackPlanInfo { MoveBackPlanInfo(icloudDeletions: 0) }
     func moveToIcloud(confirmedDeletions: UInt64) async throws { record("move to iCloud") }
     func planNewIdentity() async throws -> NewIdentityPlanInfo { NewIdentityPlanInfo(unsent: 0, account: "") }
