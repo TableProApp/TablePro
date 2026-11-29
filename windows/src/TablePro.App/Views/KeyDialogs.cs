@@ -73,7 +73,7 @@ internal static class KeyDialogs
                     if (flow.HasKey)
                     {
                         body.Children.Add(KeyGroups(flow.Groups));
-                        body.Children.Add(CopyButton(string.Join('-', flow.Groups)));
+                        body.Children.Add(CopyButton(string.Join('-', flow.Groups), flow.Groups));
                     }
                     else if (!flow.IsWorking && flow.Failure is not null)
                     {
@@ -887,7 +887,7 @@ internal static class KeyDialogs
     }
 
     // The 14 groups numbered, two to a row, so the two asked for are easy to find.
-    private static Grid KeyGroups(IReadOnlyList<string> groups)
+    internal static Grid KeyGroups(IReadOnlyList<string> groups)
     {
         var grid = new Grid { ColumnSpacing = 24, RowSpacing = 4 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -916,7 +916,7 @@ internal static class KeyDialogs
     }
 
     // Kept out of the clipboard's history and off other devices, since it unlocks the account's keys.
-    private static StackPanel CopyButton(string key)
+    private static StackPanel CopyButton(string key, IReadOnlyList<string>? printed = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         var button = new Button { Content = Strings.Get("KeysCopy") };
@@ -940,8 +940,41 @@ internal static class KeyDialogs
             }
         };
         row.Children.Add(button);
+        if (printed is not null && RecoveryKeyPrint.IsSupported)
+        {
+            var print = new Button { Content = Strings.Get("KeysPrint") };
+            AutomationProperties.SetName(print, Strings.Get("KeysPrintName"));
+            AutomationProperties.SetAutomationId(print, "RecoveryKeyPrint");
+            // Off until the last job ended, since Windows may still be sending its pages after the dialog closed.
+            print.IsEnabled = RecoveryKeyPrint.Running.IsCompleted;
+            print.Click += async (_, _) =>
+            {
+                note.Text = string.Empty;
+                print.IsEnabled = false;
+                if (await RecoveryKeyPrint.ShowAsync(print, printed).ConfigureAwait(true) == PrintStart.Failed)
+                {
+                    note.Text = Strings.Get("KeysPrintFailed");
+                }
+
+                await RecoveryKeyPrint.Running.ConfigureAwait(true);
+                print.IsEnabled = true;
+            };
+            if (!print.IsEnabled)
+            {
+                _ = EnableAfterAsync(print);
+            }
+
+            row.Children.Add(print);
+        }
+
         row.Children.Add(note);
         return row;
+    }
+
+    private static async Task EnableAfterAsync(Button print)
+    {
+        await RecoveryKeyPrint.Running.ConfigureAwait(true);
+        print.IsEnabled = true;
     }
 
     internal static Border Words(IReadOnlyList<string> words)
