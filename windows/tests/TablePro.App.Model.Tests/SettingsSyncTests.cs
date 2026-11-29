@@ -127,6 +127,22 @@ public sealed class SettingsSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task AKeptValueThatCouldNotBeWrittenFailsEveryPassUntilItIs()
+    {
+        _app.Settings = new AppSettings();
+        var blocked = Path.Combine(_directory, "blocked");
+        Directory.CreateDirectory(blocked);
+        var host = new SyncSettingsHost(_app, new SettingsKeptFile(blocked), "0.1.0.1");
+        const string Document = """{"pageSize":5}""";
+
+        await Assert.ThrowsAnyAsync<SystemException>(() => host.ApplyAsync("dataGrid", Document));
+        await Assert.ThrowsAnyAsync<SystemException>(() => host.ApplyAsync("dataGrid", Document));
+        var reported = Doc(await host.CategoriesAsync(), "dataGrid");
+
+        Assert.Equal(10, (int?)reported["pageSize"]);
+    }
+
+    [Fact]
     public async Task ADocumentOverItsBudgetIsRefusedAndNothingIsWritten()
     {
         _app.Settings = new AppSettings();

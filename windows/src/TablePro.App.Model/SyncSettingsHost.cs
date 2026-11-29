@@ -38,8 +38,8 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
 
     private IReadOnlyList<SettingsDocument> Categories()
     {
-        var kept = Kept();
-        var before = kept.Copy();
+        var before = Kept();
+        var kept = before.Copy();
         TryKeptWithThisBuild(kept);
         var reported = new List<SettingsDocument>();
         foreach (var category in SettingsCatalog.Categories)
@@ -65,8 +65,8 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
     // The engine removes only a theme or a column layout, which this app has neither of, so only kept ones go.
     private void Apply(string category, string? document)
     {
-        var kept = Kept();
-        var before = kept.Copy();
+        var before = Kept();
+        var kept = before.Copy();
         if (document is null)
         {
             kept.Forget(category);
@@ -134,12 +134,14 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
 
     private SettingsKept Kept() => _kept ??= keptFile.Read();
 
+    // A copy replaces the held one only once on disk, so a failed write leaves nothing in memory the file lacks.
     private void Save(SettingsKept kept, SettingsKept before)
     {
-        _kept = kept;
         if (!kept.SameAs(before))
         {
             keptFile.Write(kept);
         }
+
+        _kept = kept;
     }
 }

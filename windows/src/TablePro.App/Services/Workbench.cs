@@ -167,23 +167,22 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    // A pull's settings: on disk when this returns, and nothing told back to the engine that wrote them.
+    // On disk before anything sees it, so a write that fails leaves the settings as they were; nothing is told back.
     public void ApplySyncedSettings(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var changed = Commit(settings);
-        if (_settingsUnsaved)
+        var next = settings.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        if (next == Settings)
         {
-            throw new IOException("settings.json could not be written");
+            return;
         }
 
-        if (changed)
-        {
-            SettingsSynced?.Invoke(this, EventArgs.Empty);
-        }
+        _settings.Save(next);
+        Commit(next, saved: true);
+        SettingsSynced?.Invoke(this, EventArgs.Empty);
     }
 
-    private bool Commit(AppSettings changed)
+    private bool Commit(AppSettings changed, bool saved = false)
     {
         var next = changed.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
         if (next == Settings)
@@ -197,7 +196,15 @@ internal sealed partial class Workbench : IDisposable
             || next.McpServerPort != Settings.McpServerPort;
         var before = Settings;
         Settings = next;
-        SaveSettings();
+        if (saved)
+        {
+            _settingsUnsaved = false;
+        }
+        else
+        {
+            SaveSettings();
+        }
+
         DisplaySettings.Update(next);
         SettingsChanged?.Invoke(this, EventArgs.Empty);
         if (serverMoved)
