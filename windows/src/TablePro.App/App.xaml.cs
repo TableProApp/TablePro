@@ -51,6 +51,7 @@ public partial class App : Application
         _window.ActivateRestored();
         _window.StartUpdates();
         _window.StartLicenseAsk();
+        _window.StartApprovalNotices();
         workbench.StartMcp(new McpBridge(DispatcherQueue.GetForCurrentThread(), () => _closed ? null : _window));
         // Off the first grid's path: the fallback fonts for non-Latin cells load in the background.
         DataGridView.WarmUpFonts();

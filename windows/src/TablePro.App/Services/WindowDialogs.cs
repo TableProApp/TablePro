@@ -47,6 +47,17 @@ internal static class WindowDialogs
         }
     }
 
+    public static bool IsFree => OpenRoots.Count == 0 && _closing == 0 && _waiting == 0;
+
+    // Once no dialog is open, closing or waiting, as a question nobody asked for just then waits.
+    public static async Task WhenFreeAsync()
+    {
+        while (!IsFree)
+        {
+            await ChangedAsync().ConfigureAwait(true);
+        }
+    }
+
     private static Task LoadedAsync(FrameworkElement owner)
     {
         var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

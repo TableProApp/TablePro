@@ -29241,7 +29241,8 @@ internal record ApprovalRequestInfo (
     string? Device, 
     string? DeviceName, 
     string? Platform, 
-    long RequestedAtUs
+    long RequestedAtUs, 
+    long ExpiresAtUs
 ) {
 }
 
@@ -29254,7 +29255,8 @@ class FfiConverterTypeApprovalRequestInfo: FfiConverterRustBuffer<ApprovalReques
             Device: FfiConverterOptionalString.INSTANCE.Read(stream),
             DeviceName: FfiConverterOptionalString.INSTANCE.Read(stream),
             Platform: FfiConverterOptionalString.INSTANCE.Read(stream),
-            RequestedAtUs: FfiConverterInt64.INSTANCE.Read(stream)
+            RequestedAtUs: FfiConverterInt64.INSTANCE.Read(stream),
+            ExpiresAtUs: FfiConverterInt64.INSTANCE.Read(stream)
         );
     }
 
@@ -29264,7 +29266,8 @@ class FfiConverterTypeApprovalRequestInfo: FfiConverterRustBuffer<ApprovalReques
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Device)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.DeviceName)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Platform)
-            + FfiConverterInt64.INSTANCE.AllocationSize(value.RequestedAtUs);
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.RequestedAtUs)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.ExpiresAtUs);
     }
 
     public override void Write(ApprovalRequestInfo value, BigEndianStream stream) {
@@ -29273,6 +29276,7 @@ class FfiConverterTypeApprovalRequestInfo: FfiConverterRustBuffer<ApprovalReques
             FfiConverterOptionalString.INSTANCE.Write(value.DeviceName, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Platform, stream);
             FfiConverterInt64.INSTANCE.Write(value.RequestedAtUs, stream);
+            FfiConverterInt64.INSTANCE.Write(value.ExpiresAtUs, stream);
     }
 }
 

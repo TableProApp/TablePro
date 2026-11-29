@@ -167,7 +167,8 @@ public sealed class KeyFlowTests
     public async Task ClosingARunningSessionCancelsItForTheOtherDeviceToo()
     {
         _keys.Sessions.Enqueue(Session(ApprovalPhase.Chosen.Instance));
-        var picked = new ApprovalRequest("REQ-9", "row-9", "Tablet", "ios", DateTimeOffset.UnixEpoch);
+        var picked = new ApprovalRequest(
+            "REQ-9", "row-9", "Tablet", "ios", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(10));
         using var flow = new ApprovalFlow(Flows, new ManualClock().DelayAsync, picked);
 
         var reviewing = flow.Step;
@@ -473,7 +474,8 @@ public sealed class KeyFlowTests
     public async Task TheKeysPageListsThisComputerFirstAndReadsRequestsOnlyWhenApproved()
     {
         _keys.Devices = [Phone, Laptop, ThisComputer];
-        _keys.Requests = [new ApprovalRequest("REQ-1", null, "Tablet", "ios", DateTimeOffset.UnixEpoch)];
+        var asked = DateTimeOffset.UnixEpoch;
+        _keys.Requests = [new ApprovalRequest("REQ-1", null, "Tablet", "ios", asked, asked.AddMinutes(10))];
         var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
 
         await page.ReloadAsync();

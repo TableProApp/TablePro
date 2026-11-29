@@ -24,6 +24,8 @@ internal static partial class FinishNotifications
     // Raised on the UI thread with the tab whose notification was clicked.
     public static event EventHandler<FrameworkElement>? TabRequested;
 
+    public static bool IsRegistered => _registered;
+
     // False where Windows has notifications off for the app, which only Windows Settings turns back on.
     public static bool AreAllowed
     {
@@ -54,6 +56,12 @@ internal static partial class FinishNotifications
             var manager = AppNotificationManager.Default;
             manager.NotificationInvoked += (_, args) =>
             {
+                if (args.Arguments.TryGetValue(ApprovalNotifications.RequestArgument, out var request))
+                {
+                    queue.TryEnqueue(() => ApprovalNotifications.Invoked(request));
+                    return;
+                }
+
                 var tab = args.Arguments.TryGetValue(TabArgument, out var value) ? value : null;
                 queue.TryEnqueue(() => Invoked(tab));
             };
@@ -160,7 +168,7 @@ internal static partial class FinishNotifications
         _ = FlashWindowEx(ref info);
     }
 
-    private static string Cut(string text) => text.Length <= MaximumKey ? text : text[..MaximumKey];
+    internal static string Cut(string text) => text.Length <= MaximumKey ? text : text[..MaximumKey];
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FlashInfo

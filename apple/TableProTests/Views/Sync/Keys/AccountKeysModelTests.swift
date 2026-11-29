@@ -57,6 +57,38 @@ struct AccountKeysModelTests {
         #expect(model.requests.map(\.request) == ["request-1"])
     }
 
+    @Test("A notice's Approve… opens that request's approval once the page lists it")
+    func reviewFromNoticeOpensApproval() async throws {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+
+        model.review(request: "request-1")
+
+        try await waitUntil { model.sheet != nil }
+        guard case .approval(let flow)? = model.sheet else {
+            Issue.record("Approve… must open the approval sheet")
+            return
+        }
+        #expect(flow.role == .approver(FakeAccountKeyFlows.request("request-1")))
+        #expect(model.pendingReview == nil)
+    }
+
+    @Test("A notice's Approve… for a request that ended opens nothing and leaves the list")
+    func reviewOfEndedRequestOpensNothing() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        await model.reload()
+
+        model.review(request: "request-gone")
+        await model.reload()
+
+        #expect(model.sheet == nil)
+        #expect(model.pendingReview == nil)
+        #expect(model.requests.map(\.request) == ["request-1"])
+    }
+
     @Test("A read that fails keeps what the page showed and says why")
     func failedReadKeepsState() async {
         let fixture = AccountKeysFixture()

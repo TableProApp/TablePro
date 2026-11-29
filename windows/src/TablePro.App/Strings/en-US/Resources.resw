@@ -5162,13 +5162,13 @@ New fingerprint: {2}</value>
     <value>Notifications</value>
   </data>
   <data name="NotifyCard.Header" xml:space="preserve">
-    <value>Notify when long-running work finishes</value>
+    <value>Show notifications</value>
   </data>
   <data name="NotifyCard.Description" xml:space="preserve">
-    <value>Only when the result is somewhere you are not: another app in front, the window minimized, or another tab selected</value>
+    <value>When long-running work finishes somewhere you are not, or another device asks for your account's keys while TablePro is in the background</value>
   </data>
   <data name="NotifySwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Notify when long-running work finishes</value>
+    <value>Show notifications</value>
   </data>
   <data name="NotifyAfterCard.Header" xml:space="preserve">
     <value>Only after</value>
@@ -8601,5 +8601,11 @@ New fingerprint: {2}</value>
   <data name="TeamSectionNotUploaded_other" xml:space="preserve">
     <value>{0:N0} not uploaded</value>
     <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="ApprovalBarApprove.Content" xml:space="preserve">
+    <value>Approve...</value>
+  </data>
+  <data name="ApprovalRequestMessage" xml:space="preserve">
+    <value>It asked for your keys at {0:t}. Approve it only if you're signing in to it right now.</value>
   </data>
 </root>

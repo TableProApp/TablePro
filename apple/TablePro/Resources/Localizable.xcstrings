@@ -111676,6 +111676,9 @@
         }
       }
     },
+    "It asked for your keys at %@. Approve it only if you're signing in to it right now." : {
+
+    },
     "It can finish on %@, unless one of your devices or your old recovery key cancels it first. Come back to this Mac then to finish it." : {
 
     },
@@ -247601,6 +247604,9 @@
           }
         }
       }
+    },
+    "When long-running work finishes out of sight, an agent needs your answer or its reply fails, an extension can't load or update, or another device asks for your account's keys." : {
+
     },
     "When long-running work finishes out of sight, an agent needs your answer or its reply fails, or an extension can't load or update." : {
       "localizations" : {

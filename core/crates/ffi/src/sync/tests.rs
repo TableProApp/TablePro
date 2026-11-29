@@ -654,6 +654,7 @@ fn an_approval_request_takes_the_name_and_platform_of_the_row_that_wrote_it() {
         device_name: None,
         platform: None,
         requested_at_us: 0,
+        expires_at_us: 600_000_000,
     };
 
     let named = rows.name_request(request(Some("dev_n")));

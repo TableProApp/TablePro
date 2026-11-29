@@ -233,6 +233,7 @@ impl From<ApprovalRequest> for ApprovalRequestInfo {
             device_name: request.device_name,
             platform: request.platform,
             requested_at_us: request.requested_at_us,
+            expires_at_us: request.expires_at_us,
         }
     }
 }

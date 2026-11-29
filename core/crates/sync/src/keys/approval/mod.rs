@@ -117,6 +117,7 @@ impl ApprovalFlows for KeyService {
                 device_name: None,
                 platform: None,
                 requested_at_us: record.requested_at_us,
+                expires_at_us: record.expires_at_us,
             })
             .collect();
         requests.sort_by_key(|request| std::cmp::Reverse(request.requested_at_us));

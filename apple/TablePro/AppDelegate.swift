@@ -95,6 +95,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         PluginNotificationService.shared.setUp()
         OperationCompletionReporter.shared.setUp()
         AgentAttentionNotifier.shared.setUp()
+        ApprovalRequestNotifier.shared.setUp()
         ChatToolBootstrap.register()
 
         // Not post-launch work: a crashed run's tunnel still holds its port when a restored connection reconnects.
@@ -163,6 +164,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ProviderMoves.shared.start()
         SyncApprovalsModel.shared.start()
         SyncPassFollower.shared.start(host: .shared)
+        ApprovalRequestNotifier.shared.start()
         // Its gate reads the sign-in the core restores after launch.
         Task {
             await AccountServices.shared.waitUntilRestored()
