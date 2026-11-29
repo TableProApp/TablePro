@@ -2,7 +2,7 @@
 // checks, After a restore; 0062). After a new epoch the device pushes back the key objects its own account signed
 // that the server lacks, exactly as it holds them, in 0051's order. A version another account signed that the server
 // lacks, or a holding its own next version needs, stops the team as `restore_wait` until the server holds it again.
-// Every refusal is final.
+// A refusal is final, except a lone wrap or `key.member`, and a set refused only for `key_dependency` (0064).
 
 mod plan;
 mod server;

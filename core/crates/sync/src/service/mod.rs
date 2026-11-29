@@ -315,8 +315,6 @@ impl ServiceSync {
         *self.history_window.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    // The app's history retention, in entries: a snapshot of the history scope takes that many, newest first, and the
-    // history view pages back for older ones (0051, Pull; F18).
     // Each scope as the last scopes body served it: its policies, whether it takes writes, its role (0051, Scopes;
     // Policies). Empty before the first poll.
     pub fn scopes_seen(&self) -> Vec<ScopeInfo> {
@@ -338,6 +336,8 @@ impl ServiceSync {
         }
     }
 
+    // The app's history retention, in entries: a snapshot of the history scope takes that many, newest first, and the
+    // history view pages back for older ones (0051, Pull; F18).
     pub fn set_history_window(&self, entries: Option<u32>) {
         *self.history_window.lock().unwrap_or_else(PoisonError::into_inner) = entries;
     }
@@ -979,10 +979,10 @@ impl ServiceSync {
             .collect()
     }
 
-    // Each store's identity against what the state saw (0054, Store identity; 0060). A new generation or a lower
-    // sequence, or a store the state never saw, as on the first pass or after a stale file, owes each of its kinds a
-    // refill in `stores_kinds`, in the commit that moves its row (0066, Per-kind refills). A kind takes it once its
-    // category is on, so a pass cut short, or a kind that is off, refills later.
+    // Each store's identity against what the state saw (0054, Store identity; 0060). A store whose adapter refills, on
+    // a new generation or a lower sequence, or when the state never saw it, as on the first pass or after a stale file,
+    // owes each of its kinds a refill in `stores_kinds`, in the commit that moves its row (0066, Per-kind refills). A
+    // kind takes it once its category is on, so a pass cut short, or a kind that is off, refills later.
     async fn read_stores(&self, ctx: &mut PassCtx, scopes: &[ScopeInfo]) -> Result<(), SyncError> {
         // The stores the file held rows of as this pass began, before it writes any.
         let known: HashSet<String> = begin(&self.state)
@@ -1170,8 +1170,9 @@ impl ServiceSync {
         Ok(now.generation == seen.start.generation && now.sequence >= seen.start.sequence)
     }
 
-    // A restored, replaced or uncertain state file trusts none of its sync tables: every store refills, so the pull
-    // wins and what the provider never saw goes up as creates (0054, A stale file).
+    // A restored, replaced or uncertain state file trusts none of its sync tables: every store that refills does, so
+    // the pull wins, and what the provider never saw goes up as creates once the person picks Move my data (0054, A
+    // stale file; 0073).
     async fn refill_stale_file(&self, session: &mut Session) -> Result<(), SyncError> {
         if session.stale_handled {
             return Ok(());

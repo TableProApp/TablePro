@@ -1,8 +1,9 @@
 // The connection library's kinds (0051, Kinds; 0054, Adapters): connections, groups, tags, projects, SSH and credential
-// profiles over the core's connection store, one file, and table folders and their items over the saved queries' database. Each
-// record's wire fields are its CloudKit fields in snake case with the Mac's values (0061, 4), so a Mac-written copy and
-// the store's agree member by member. Local only and sample connections never leave the device, and neither do the
-// column layouts and table folders of a connection that does not sync.
+// profiles over the core's connection store, one file, and table folders, their items and favourite tables and
+// databases over the saved queries' database. Each record's wire fields are its CloudKit fields in snake case with the
+// Mac's values (0061, 4), so a Mac-written copy and the store's agree member by member. Local only and sample
+// connections never leave the device, and neither do the column layouts, table folders and favourites of a connection
+// that does not sync.
 
 mod bundle;
 mod connection;
@@ -429,11 +430,14 @@ impl NamedProfile for SshProfile {
     }
 }
 
-// A picker tells two profiles of one name apart by nothing else, so a pull that brings a second profile of a name
-// settles it as 0052's Collisions do: the lowest id compared as bytes keeps the name, since a profile keeps no creation
-// date, and each other takes the first free `<name> (2)`, `<name> (3)` and on, compared without case. A renamed
-// profile this device held goes up as its own edit, as the Mac renamed the arriving one; one rule on every device
-// converges (0075).
+// A picker tells two profiles of one name apart by nothing else, so a pull that brings a name another profile holds
+// numbers the name's whole group by id (0052, Collisions; 0083). The group is every profile named `<name>` or
+// `<name> (N)`, compared without case: a device can't tell a number this rule gave from one a person typed, and a
+// number given on an earlier page or by another device has to count. The lowest id named `<name>` itself keeps it,
+// since a profile keeps no creation date, and the others take `(2)`, `(3)` and on in id order. Every device that holds
+// the whole group then gives profiles made under one name with no number the same names, whatever page brought each. A
+// number already in the names changes only on a collision, so it can take a rename or two more to settle. A renamed
+// profile this device held goes up as its own edit.
 fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec<LibraryChange>) -> Vec<LibraryChange> {
     let mut held: std::collections::BTreeMap<Uuid, P> = P::held(list)
         .iter()
@@ -449,20 +453,32 @@ fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec
         }
     }
     let fold = |name: &str| name.to_lowercase();
-    let mut by_name: std::collections::BTreeMap<String, Vec<Uuid>> = std::collections::BTreeMap::new();
+    let mut groups: std::collections::BTreeMap<String, Vec<(Uuid, String)>> = std::collections::BTreeMap::new();
     for profile in held.values() {
-        by_name.entry(fold(profile.name())).or_default().push(profile.id());
+        groups
+            .entry(fold(unnumbered(profile.name())))
+            .or_default()
+            .push((profile.id(), fold(profile.name())));
     }
-    let mut taken: std::collections::HashSet<String> = by_name.keys().cloned().collect();
-    for (_, mut ids) in by_name {
-        if ids.len() < 2 || !ids.iter().any(|id| arriving.contains(id)) {
+    for (group, mut members) in groups {
+        let mut names = std::collections::HashSet::new();
+        let collides = !members.iter().all(|(_, name)| names.insert(name.as_str()));
+        if !collides || !members.iter().any(|(id, _)| arriving.contains(id)) {
             continue;
         }
-        ids.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-        for id in ids.into_iter().skip(1) {
+        members.sort_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
+        let keeper = members.iter().find(|(_, name)| *name == group).map(|(id, _)| *id);
+        let mut number: usize = 2;
+        for (id, _) in members {
+            if Some(id) == keeper {
+                continue;
+            }
             let Some(profile) = held.get_mut(&id) else { continue };
-            let name = free_name(profile.name(), |candidate| taken.contains(&fold(candidate)));
-            taken.insert(fold(&name));
+            let name = format!("{} ({number})", unnumbered(profile.name()));
+            number += 1;
+            if profile.name() == name {
+                continue;
+            }
             profile.rename(name);
             let renamed = profile.clone().change();
             match changes
@@ -477,15 +493,15 @@ fn unique_profile_names<P: NamedProfile>(list: &ConnectionList, mut changes: Vec
     changes
 }
 
-fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    let mut number: u64 = 2;
-    loop {
-        let candidate = format!("{name} ({number})");
-        if !taken(&candidate) {
-            return candidate;
-        }
-        number += 1;
-    }
+// The name a numbered copy was made from: `Ops` for `Ops (2)`. Only a number this rule could write counts, one from 2
+// with no leading zero, so `Ops (1)` and `Ops (02)` are names of their own.
+fn unnumbered(name: &str) -> &str {
+    let Some((stem, number)) = name.strip_suffix(')').and_then(|rest| rest.rsplit_once(" (")) else {
+        return name;
+    };
+    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    let from_two = !number.starts_with('0') && number != "1";
+    if digits && from_two { stem } else { name }
 }
 
 fn gone(kind: Kind, id: Uuid) -> LibraryChange {

@@ -96,17 +96,17 @@ internal enum TeamLibraryPublishing {
         }
     }
 
+    // Returns once the message is read, so a quit that waits on a publish never goes before it.
     @MainActor
-    static func present(_ message: Message, in window: NSWindow? = nil) {
-        if message.isError {
-            AlertHelper.showErrorSheet(title: message.title, message: message.text, window: window)
-        } else {
-            AlertHelper.showInfoSheet(title: message.title, message: message.text, window: window)
-        }
+    static func present(_ message: Message, in window: NSWindow? = nil) async {
+        let alert = message.isError
+            ? AlertHelper.errorAlert(title: message.title, message: message.text)
+            : AlertHelper.infoAlert(title: message.title, message: message.text)
+        _ = await AlertHelper.response(to: alert, in: window)
     }
 
     @MainActor
-    static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) {
+    static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) async {
         switch outcome {
         case .declined:
             return
@@ -114,10 +114,10 @@ internal enum TeamLibraryPublishing {
             showConflicts()
         case .finished(let result):
             if let message = message(for: result) {
-                present(message)
+                await present(message)
             }
         case .failed(let error):
-            present(message(for: error))
+            await present(message(for: error))
         }
     }
 }
