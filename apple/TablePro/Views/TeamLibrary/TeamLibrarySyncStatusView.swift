@@ -75,6 +75,14 @@ internal enum TeamLibrarySyncDescription {
             : String(format: String(localized: "%d Conflicts"), count)
     }
 
+    // The Sync pane's status and the Welcome window, beside the changes that wait for approval. Two keys rather than
+    // inflection markup, which reads verbatim when a catalog lacks it.
+    static func waitingConflicts(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 Team Library conflict")
+            : String(format: String(localized: "%lld Team Library conflicts"), Int64(count))
+    }
+
     static func notUploaded(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 Not Uploaded")

@@ -312,7 +312,40 @@ struct AccountKeysModelTests {
         #expect(model.actionFailure == nil)
     }
 
-    @Test("A refused removal says why and opens no sheet")
+    // E2E F41: the confirmation timed out in the browser and the alert read "Could not reach the license server".
+    @Test("A removal whose confirmation timed out says so, and Try Again confirms again and removes the row")
+    func timedOutStepUpOffersTryAgain() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.fail("removeDeviceRow", with: Self.challenge)
+        fixture.stepUpFailure = AccountError.stepUpTimedOut
+        let model = fixture.model()
+        await model.reload()
+        let mini = fixture.flows.devices[0]
+
+        await model.remove(.keyDevice(mini))
+
+        #expect(model.sheet == nil)
+        #expect(model.actionFailure?.title.contains("Mac mini") == true)
+        #expect(model.actionFailure?.message == AccountKeysText.confirmationTimedOut)
+        #expect(model.actionFailure?.offersRetry == true)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").count == 1)
+
+        fixture.stepUpFailure = nil
+        fixture.flows.fail("removeDeviceRow", with: Self.challenge)
+        await model.retryRemoval()
+
+        #expect(fixture.stepUps.count == 2)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").count == 3)
+        #expect(model.actionFailure == nil)
+        guard case .removal(let flow)? = model.sheet else {
+            Issue.record("The row removed on Try Again must ask for the recovery key")
+            return
+        }
+        #expect(flow.lost.keyDevice == "key-mini")
+    }
+
+    @Test("A refused removal says why, opens no sheet and offers no Try Again")
     func refusedRemovalSaysWhy() async {
         let fixture = AccountKeysFixture()
         Self.approved(fixture)
@@ -324,6 +357,7 @@ struct AccountKeysModelTests {
 
         #expect(model.sheet == nil)
         #expect(model.actionFailure?.title.contains("Mac mini") == true)
+        #expect(model.actionFailure?.offersRetry == false)
         #expect(fixture.stepUps.isEmpty)
     }
 
@@ -479,6 +513,24 @@ struct AccountKeysModelTests {
         let model = fixture.model()
         #expect(await !model.offerRemoval(row: "row-mini", name: "Mac mini"))
         #expect(model.actionFailure == nil)
+    }
+
+    @Test("An account has keys while this Mac is approved for them, waits for approval or is locked, and not otherwise")
+    func accountHasKeysByState() async {
+        let keyed: [KeyStateInfo] = [.approved(av: 3, keyDevice: "key-this"), .needsApproval(request: nil), .locked(cause: .unanchored)]
+        for state in keyed {
+            let fixture = AccountKeysFixture()
+            fixture.flows.state = state
+            #expect(await fixture.model().accountHasKeys(), "\(state)")
+        }
+        for state in [KeyStateInfo.noKeys, .noDeviceStore, .notIncluded] {
+            let fixture = AccountKeysFixture()
+            fixture.flows.state = state
+            #expect(await !fixture.model().accountHasKeys(), "\(state)")
+        }
+        let unreadable = AccountKeysFixture()
+        unreadable.flows.fail("keyState", with: FakeAccountKeyFlows.failure("sync.unimplemented"))
+        #expect(await !unreadable.model().accountHasKeys())
     }
 
     @Test("A key state not read yet takes one pass before the removal picks its way")

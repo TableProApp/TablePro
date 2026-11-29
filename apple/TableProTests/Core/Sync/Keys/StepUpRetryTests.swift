@@ -120,6 +120,23 @@ struct StepUpRetryTests {
         #expect(otherAccount != nil && otherAccount != .canceled)
     }
 
+    @Test("A step-up left unfinished in the browser stops the call as timed out, which the caller offers to try again")
+    func timedOutStepUp() async {
+        let calls = Calls()
+        let retry = StepUpRetry { _ in throw AccountError.stepUpTimedOut }
+
+        await #expect(throws: AccountError.stepUpTimedOut) {
+            try await retry.run { () throws in
+                calls.made += 1
+                throw Self.failure("sync.step_up_required", sync: .stepUp(acrValues: Self.passkey, maxAgeSecs: 300))
+            }
+        }
+
+        #expect(calls.made == 1)
+        #expect(StepUpRetry.failure(AccountError.stepUpTimedOut) == .timedOut)
+        #expect(TeamKeysFailureText.message(AccountError.stepUpTimedOut) == StepUpRetry.timedOutMessage)
+    }
+
     @Test("The account steps up on the sign-in page with the challenge's methods and stays signed in")
     func accountStepsUp() async throws {
         let fixture = try AccountFixture()

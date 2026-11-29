@@ -357,6 +357,32 @@ async fn history_goes_up_sealed_a_prune_pushes_nothing_and_the_person_s_deletion
     assert!(mini_history.history.tombstones().await.unwrap().is_empty());
 }
 
+// Windows keeps 10,000 entries: the window is many pages, each asked for at no more than a page (Mac-Windows E2E W5).
+#[tokio::test]
+async fn a_window_larger_than_a_page_pulls_in_pages_the_server_takes() {
+    let server = FakeServer::new();
+    let (mac_dir, pc_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mac, mac_history) = device(&server, "dev_mac", mac_dir.path()).await;
+    history_key(&mac).await;
+    let runs: Vec<NewEntry> = (1..=3)
+        .map(|n| run(SHOP, &format!("SELECT {n}"), 1_767_225_600_000 + n * 1_000))
+        .collect();
+    for entry in &runs {
+        mac_history.history.record(entry.clone()).await.unwrap();
+    }
+    mac.sync().await;
+    let (pc, pc_history) = device(&server, "dev_pc", pc_dir.path()).await;
+    pc.sync.set_history_window(Some(10_000));
+
+    let pulled = pc.pass().await;
+
+    assert!(pulled.is_ok(), "{pulled:?}");
+    assert_eq!(
+        ids(&pc_history).await,
+        runs.iter().map(|entry| entry.record_id).collect::<HashSet<_>>()
+    );
+}
+
 #[tokio::test]
 async fn a_device_takes_its_window_of_history_newest_first_and_pages_back_into_the_store() {
     let server = FakeServer::new();

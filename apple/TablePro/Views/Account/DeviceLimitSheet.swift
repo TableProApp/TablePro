@@ -43,7 +43,7 @@ internal struct DeviceLimitSheet: View {
 
             DialogFooter {
                 Button(String(localized: "Manage Devices…")) {
-                    openURL(model.services.portal.portalDevices)
+                    Task { await manageDevices() }
                 }
             } actions: {
                 Button(String(localized: "Not Now")) { dismiss() }
@@ -71,6 +71,16 @@ internal struct DeviceLimitSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("device-limit-sheet")
+    }
+
+    private func manageDevices() async {
+        switch await model.devicesPlace() {
+        case .portal(let url):
+            openURL(url)
+        case .accountDevices:
+            dismiss()
+            WindowOpener.shared.openSettings(SettingsLocation(page: .accountDevices))
+        }
     }
 
     private var header: some View {

@@ -44,7 +44,11 @@ internal sealed partial class Workbench
     private TeamLibraryModel OpenTeamLibrary()
     {
         var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession);
-        library.Changed += (_, _) => TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
+        library.Changed += (_, _) =>
+        {
+            ForgetGoneTeamRows(library);
+            TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
+        };
         SyncChanged += (_, _) => RefreshTeamLibrary(open: false);
         SyncKeysChanged += (_, _) => RefreshTeamLibrary(open: false);
         AccountChanged += (_, _) => RefreshTeamLibrary(open: false);
@@ -156,7 +160,7 @@ internal sealed partial class Workbench
         {
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
             var sync = await workbench.Core.OpenSyncAsync(configuration, account).ConfigureAwait(true);
-            return new SyncEngineAdapter(sync);
+            return new SyncEngineAdapter(sync, workbench.Core.Library);
         }
 
         public void Note(string what, CoreError failure) => CrashLog.Note("sync " + what, failure.Code);
