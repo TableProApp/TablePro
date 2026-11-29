@@ -58,7 +58,7 @@ public sealed class ConnectionDraftTests
     }
 
     [Fact]
-    public void LocalOnlyGoesWithASaveOnlyOnceTheFormChangedIt()
+    public void LocalOnlyGoesWithASaveOnlyOnceTheFormChangedItSoAListExclusionStands()
     {
         var saved = new SavedConnection(
             Guid.NewGuid(), "shop", "postgres", "db", 5432, "app", "user", TlsSettings.Disabled) { LocalOnly = true };
@@ -67,7 +67,7 @@ public sealed class ConnectionDraftTests
         fresh.Host = "db";
 
         Assert.True(draft.LocalOnly);
-        Assert.True(draft.ToConnection().LocalOnly);
+        Assert.Null(draft.ToConnection().LocalOnly);
         Assert.Null(fresh.ToConnection().LocalOnly);
 
         draft.LocalOnly = false;

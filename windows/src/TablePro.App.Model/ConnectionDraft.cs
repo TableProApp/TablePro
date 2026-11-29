@@ -378,8 +378,8 @@ public sealed class ConnectionDraft
     private ExternalAccess? ChosenExternalAccess() =>
         ExternalAccess == (_savedExternalAccess ?? ExternalAccess.ReadOnly) ? _savedExternalAccess : ExternalAccess;
 
-    // Unchanged, the save keeps what is stored, so a list toggle made while the form was open stands.
-    private bool? ChosenLocalOnly() => LocalOnly == (_savedLocalOnly ?? false) ? _savedLocalOnly : LocalOnly;
+    // Unchanged, the save sends nothing, so an exclusion made from the list while the form was open stands.
+    private bool? ChosenLocalOnly() => LocalOnly == (_savedLocalOnly ?? false) ? null : LocalOnly;
 
     // The name, colour, group, AI policy and Local only are nothing a connect reads, so a connect under way goes on.
     public static bool ChangesConnect(SavedConnection before, SavedConnection after)

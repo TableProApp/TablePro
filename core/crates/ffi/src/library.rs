@@ -862,8 +862,10 @@ impl ConnectionLibrary {
         .await
     }
 
+    // Behind the writes' hold: a save whose secret is refused puts its connection back, flag and all.
     pub async fn set_local_only(&self, ids: Vec<String>, local_only: bool) -> Result<(), CoreError> {
         let ids = parse_ids(&ids)?;
+        let _held = self.hold_writes().await;
         self.blocking(move |store| {
             for id in ids {
                 if store.update_blocking(id, |saved| saved.device.local_only = local_only)?.is_none() {

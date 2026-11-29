@@ -337,6 +337,103 @@ async fn local_only_is_kept_by_a_save_that_leaves_it_and_set_from_the_list() {
     assert_eq!(unknown.code(), "storage.connection_not_found");
 }
 
+// Holds a store until released, then refuses it, as a keychain that times out does.
+#[derive(Clone)]
+struct HeldSecrets {
+    memory: MemorySecrets,
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<(Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl HostSecrets for HeldSecrets {
+    fn load(&self, connection_id: String, kind: SecretKindTag) -> Result<Option<SecretString>, HostSecretError> {
+        self.memory.load(connection_id, kind)
+    }
+
+    fn store(&self, _: String, _: SecretKindTag, _: SecretString, _: String) -> Result<(), HostSecretError> {
+        self.entered.notify_one();
+        let (released, wake) = &*self.release;
+        let mut released = released.lock().unwrap();
+        while !*released {
+            released = wake.wait(released).unwrap();
+        }
+        Err(HostSecretError::Locked)
+    }
+
+    fn relabel(&self, connection_id: String, kind: SecretKindTag, label: String) -> Result<(), HostSecretError> {
+        self.memory.relabel(connection_id, kind, label)
+    }
+
+    fn delete(&self, connection_id: String, kind: SecretKindTag) -> Result<(), HostSecretError> {
+        self.memory.delete(connection_id, kind)
+    }
+
+    fn delete_connection(&self, connection_id: String) -> Result<(), HostSecretError> {
+        self.memory.delete_connection(connection_id)
+    }
+
+    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
+        Ok(SecretDeletionTag::Deleted)
+    }
+
+    fn load_item(&self, item: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
+        self.memory.load_item(item)
+    }
+
+    fn store_item(&self, item: SecretItemTag, secret: SecretString) -> Result<(), HostSecretError> {
+        self.memory.store_item(item, secret)
+    }
+
+    fn delete_item(&self, item: SecretItemTag) -> Result<(), HostSecretError> {
+        self.memory.delete_item(item)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_only_set_while_a_refused_save_puts_its_connection_back_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = HeldSecrets {
+        memory: MemorySecrets::default(),
+        entered: Arc::new(tokio::sync::Notify::new()),
+        release: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
+    };
+    let core = core(dir.path(), secrets.clone());
+    let library = core.library().unwrap();
+    let saved = library
+        .save(record("shop", "mysql", "shop"), ConnectionSecrets::default())
+        .await
+        .unwrap();
+
+    let entered = secrets.entered.notified();
+    let saving = tokio::spawn({
+        let library = library.clone();
+        let edited = ConnectionRecord {
+            name: "shop (prod)".to_owned(),
+            ..saved.clone()
+        };
+        async move { library.save(edited, with_password("hunter2")).await }
+    });
+    entered.await;
+    let excluding = tokio::spawn({
+        let library = library.clone();
+        let ids = vec![saved.id.clone()];
+        async move { library.set_local_only(ids, true).await }
+    });
+    tokio::task::yield_now().await;
+    {
+        let (released, wake) = &*secrets.release;
+        *released.lock().unwrap() = true;
+        wake.notify_all();
+    }
+    let refused = saving.await.unwrap().unwrap_err();
+    excluding.await.unwrap().unwrap();
+    let listed = library.snapshot().await.unwrap();
+
+    assert_eq!(refused.code(), "secret.locked");
+    assert_eq!(listed.connections[0].name, "shop");
+    assert_eq!(listed.connections[0].local_only, Some(true));
+}
+
 #[test]
 fn jump_hosts_are_checked_as_a_connect_reads_them() {
     assert!(tablepro_ffi::check_jump_hosts(String::new()).is_ok());
