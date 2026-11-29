@@ -3,7 +3,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// The core's rules for the license ask (core 0098), over settings.json, whose older names the previous release reads.
+// The core's rules for the license ask (core 0099), over settings.json, whose older names the previous release reads.
 public static class LicenseAsk
 {
     // The distinct local days the app was in use; the count never leaves the computer.

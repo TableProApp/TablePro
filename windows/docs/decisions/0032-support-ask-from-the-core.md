@@ -5,7 +5,7 @@
 
 ## Context
 
-[0023](0023-license-ask-and-paid-feature-gate.md) copied the macOS ask by hand: its schedule in `LicenseAsk`, a license test that read only the entitlement's licenses, the pricing link in `AccountSetup` and the gate referrer in `PlanFeatures`. The copies drifted. A customer signed in on a fourth device keeps no entitlement, so the app asked someone who had paid to buy. [Core 0098](../../../core/docs/decisions/0098-the-license-ask-and-purchase-links-come-from-the-core.md) puts the rules and the links in the core once. On 2026-11-29 the maintainer decided the ask is a request for support to everyone, drops "I use it personally" with no compatibility path, and shows no price. He then set the schedule and the moment that core 0098 records: the first ask on the 7th day of use once 10 queries have finished without an error, the second 14 days later after 5 more days of use, then every 90 days and at most 4 a year, each only right after a query finished without an error.
+[0023](0023-license-ask-and-paid-feature-gate.md) copied the macOS ask by hand: its schedule in `LicenseAsk`, a license test that read only the entitlement's licenses, the pricing link in `AccountSetup` and the gate referrer in `PlanFeatures`. The copies drifted. A customer signed in on a fourth device keeps no entitlement, so the app asked someone who had paid to buy. [Core 0099](../../../core/docs/decisions/0099-the-license-ask-and-purchase-links-come-from-the-core.md) puts the rules and the links in the core once. On 2026-11-29 the maintainer decided the ask is a request for support to everyone, drops "I use it personally" with no compatibility path, and shows no price. He then set the schedule and the moment that core 0099 records: the first ask on the 7th day of use once 10 queries have finished without an error, the second 14 days later after 5 more days of use, then every 90 days and at most 4 a year, each only right after a query finished without an error.
 
 0023's Consequences say "No call site is gated yet". That was stale before this ADR: [0029](0029-tablepro-sync.md) gates `service_sync` through `RequirePlanAsync` and the Sync pane's notice.
 
@@ -21,7 +21,7 @@
 
 ## Rationale
 
-- **The core's rules**, as core 0098 gives: one copy has Rust tests, and every app asks the same people on the same days. The tests in `TablePro.App.Model.Tests` call the core, as `KeymapTests` already does.
+- **The core's rules**, as core 0099 gives: one copy has Rust tests, and every app asks the same people on the same days. The tests in `TablePro.App.Model.Tests` call the core, as `KeymapTests` already does.
 - **The InfoBar page excludes this ask.** [InfoBar](https://learn.microsoft.com/windows/apps/develop/ui/controls/infobar): "Do not use an InfoBar control ... for non-essential messages", and "For scenarios where a notification is a transient teaching moment, a TeachingTip is a better option." [Teaching tip](https://learn.microsoft.com/windows/apps/develop/ui/controls/dialogs-and-flyouts/teaching-tip): use it to "remind a user of nonessential options that would improve their experience". A tip has an action and a close button, which the ask now needs, and "Keep tips succinct" keeps its text to one sentence.
 - **Light dismiss off**, since "No close button will appear on light-dismiss enabled tips", and Not now must be there to press.
 - **A dialog for Support TablePro**, since it answers the user's own click, which 0023 already reasoned for a gated command.

@@ -38,7 +38,6 @@ use crate::unix_time::{from_unix_millis, to_unix_millis};
 pub use batch::{SavedQueryContents, SavedQuerySettlement, SavedQueryWrite};
 pub use folders::{SavedQueryFolder, SavedQueryFolders};
 pub use new_saved_query::NewSavedQuery;
-pub(crate) use put::free_name;
 pub use saved_query::SavedQuery;
 
 const MAX_KEYWORD_CHARS: usize = 64;

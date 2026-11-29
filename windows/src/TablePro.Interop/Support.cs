@@ -43,7 +43,7 @@ public sealed record SupportAskState(
 // How long the ask waits after launch, and after the last input once a query has finished.
 public sealed record SupportAskTiming(TimeSpan LaunchQuiet, TimeSpan InputIdle);
 
-// Who the support ask goes to, when, and where its links lead: the core's rules, the same in every app (core 0098).
+// Who the support ask goes to, when, and where its links lead: the core's rules, the same in every app (core 0099).
 public static class Support
 {
     public static SupportAskTiming Timing

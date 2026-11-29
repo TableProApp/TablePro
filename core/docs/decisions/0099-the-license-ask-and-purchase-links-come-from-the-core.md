@@ -1,4 +1,4 @@
-# 0098: The license ask and every purchase link come from the core
+# 0099: The license ask and every purchase link come from the core
 
 - **Status**: Accepted; amends 0016
 - **Date**: 2026-11-29

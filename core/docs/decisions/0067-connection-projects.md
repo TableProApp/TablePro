@@ -1,6 +1,6 @@
 # 0067: Connection projects scope the library, stored as optional keys of version 1
 
-- **Status**: Accepted; project order and what syncs amended by 0071
+- **Status**: Accepted; project order and what syncs amended by 0071; a Local only member of a group a pull deletes amended by 0085
 - **Date**: 2026-11-20
 
 ## Context

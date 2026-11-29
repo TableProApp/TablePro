@@ -7743,6 +7743,21 @@ New fingerprint: {2}</value>
   <data name="KeysCopied" xml:space="preserve">
     <value>Copied. It stays out of the clipboard history.</value>
   </data>
+  <data name="KeysPrint" xml:space="preserve">
+    <value>Print...</value>
+  </data>
+  <data name="KeysPrintName" xml:space="preserve">
+    <value>Print recovery key</value>
+  </data>
+  <data name="KeysPrintTitle" xml:space="preserve">
+    <value>TablePro Recovery Key</value>
+  </data>
+  <data name="KeysPrintNote" xml:space="preserve">
+    <value>Keep this page somewhere safe. With it, someone signed in to your TablePro account can read what TablePro Sync keeps for you.</value>
+  </data>
+  <data name="KeysPrintFailed" xml:space="preserve">
+    <value>Windows couldn't open the print dialog. Try again, or copy the key instead.</value>
+  </data>
   <data name="KeysLater" xml:space="preserve">
     <value>Later</value>
   </data>
