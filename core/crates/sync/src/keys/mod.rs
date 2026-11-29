@@ -175,7 +175,10 @@ impl KeyService {
     }
 
     // The key devices refused as released in `epoch`; none once the server is in another.
-    pub(crate) fn released_key_devices(&self, epoch: EpochId) -> MutexGuard<'_, (Option<EpochId>, HashSet<KeyDeviceId>)> {
+    pub(crate) fn released_key_devices(
+        &self,
+        epoch: EpochId,
+    ) -> MutexGuard<'_, (Option<EpochId>, HashSet<KeyDeviceId>)> {
         let mut released = lock(&self.released_key_devices);
         if released.0 != Some(epoch) {
             *released = (Some(epoch), HashSet::new());
