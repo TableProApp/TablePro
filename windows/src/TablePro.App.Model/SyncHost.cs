@@ -60,6 +60,9 @@ public interface ISyncHostApp
     // The signed-in account's id, null while signed out.
     string? SignIn { get; }
 
+    // Done once nothing that must come before a service opens is left, as the Team Library cleanup a sign-in started.
+    Task BeforeOpenAsync();
+
     // Opens the service over the sign-in the account holds now; throws TableProException.
     Task<ISyncEngine> OpenAsync(SyncConfiguration configuration);
 
@@ -542,6 +545,13 @@ public sealed class SyncHost : IDisposable
 
     private async Task<ISyncEngine?> OpenAsync(int generation)
     {
+        await _app.BeforeOpenAsync().ConfigureAwait(true);
+        // A sign-in change while it waited has an open of its own; this one never reaches the core.
+        if (generation != _generation || _disposed)
+        {
+            return null;
+        }
+
         var sync = _app.Sync;
         var configuration = new SyncConfiguration(sync.Provider, sync.Categories())
         {

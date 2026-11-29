@@ -135,6 +135,27 @@ public sealed class TeamLibraryOwnersTests
         Assert.Equal("Top users", Assert.Single(Assert.Single(_discarded)).Name);
     }
 
+    [Fact]
+    public async Task AWaitThatBeganBeforeAnotherCleanupWasQueuedWaitsForItToo()
+    {
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        _nextDelete = first.Task;
+        var owners = Owners();
+        _ = owners.FollowAsync(Ada);
+        var settled = owners.SettledAsync();
+        _nextDelete = second.Task;
+        _ = owners.FollowAsync(Bea);
+
+        first.SetResult();
+        var afterFirst = settled.IsCompleted;
+        second.SetResult();
+        await settled;
+
+        Assert.False(afterFirst);
+        Assert.Equal([Ada, Bea], _kept);
+    }
+
     private static UnsentTeamEdit Pending(string name) =>
         new(Team, new TeamItemRef(TeamItemKind.Query, "Q-1"), name, false, UnsentTeamEditState.Pending, null);
 

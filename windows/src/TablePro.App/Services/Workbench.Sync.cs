@@ -202,10 +202,11 @@ internal sealed partial class Workbench
         public void UpdateSync(Func<SyncSettings, SyncSettings> change) =>
             workbench.UpdateSettings(settings => settings with { Sync = change(settings.Sync) });
 
-        // After the Team Library cleanup a sign-in started, so it never deletes from under the service it opens.
+        // The Team Library cleanup a sign-in started never deletes from under the service an open starts.
+        public Task BeforeOpenAsync() => workbench.TeamLibraryOwners.SettledAsync();
+
         public async Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {
-            await workbench.TeamLibraryOwners.SettledAsync().ConfigureAwait(true);
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
             var sync = await workbench.Core.OpenSyncAsync(configuration, account).ConfigureAwait(true);
             return new SyncEngineAdapter(sync);

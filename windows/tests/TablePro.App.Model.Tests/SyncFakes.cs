@@ -158,6 +158,9 @@ internal sealed class FakeSyncApp : ISyncHostApp
 
     public CoreError? OpenFails { get; set; }
 
+    // What an open waits for before it reaches the core, as the Team Library cleanup a sign-in started.
+    public Task BeforeOpen { get; set; } = Task.CompletedTask;
+
     // Each open's engine, set up before it is handed over.
     public Action<FakeSyncEngine> Prepare { get; set; } = _ => { };
 
@@ -195,6 +198,8 @@ internal sealed class FakeSyncApp : ISyncHostApp
     }
 
     public void UpdateSync(Func<SyncSettings, SyncSettings> change) => Sync = change(Sync);
+
+    public Task BeforeOpenAsync() => BeforeOpen;
 
     public Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
     {

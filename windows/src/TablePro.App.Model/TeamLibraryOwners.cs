@@ -39,8 +39,17 @@ public sealed class TeamLibraryOwners(Func<TeamLibraryOwner, Task> deleteOthers)
         return cleanup;
     }
 
-    // Done once every cleanup started so far ended, which a sync service waits for before it opens.
-    public Task SettledAsync() => _cleanup;
+    // Done once no cleanup is left, one queued while this waited included, which a sync service waits for before it opens.
+    public async Task SettledAsync()
+    {
+        Task tail;
+        do
+        {
+            tail = _cleanup;
+            await tail.ConfigureAwait(true);
+        }
+        while (!ReferenceEquals(tail, _cleanup));
+    }
 
     // The edits the library read for the sign-in in front, so a later account's sign-in names what it deletes. The
     // library clears itself when the sign-in changes, so what it reads is always the adopted account's.
