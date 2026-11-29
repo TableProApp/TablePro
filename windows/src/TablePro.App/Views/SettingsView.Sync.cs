@@ -45,7 +45,8 @@ public sealed partial class SettingsView
             host.OpenFailure,
             host.AccountChoice is not null,
             _workbench.SyncChoices,
-            _workbench.ServerLicense));
+            _workbench.ServerLicense,
+            _workbench.TeamLibrary.Conflicts.Count));
         _loading = true;
         LoadSync();
         SyncPasswordsSwitch.IsOn = pane.PasswordsSwitch(sync);
@@ -59,7 +60,7 @@ public sealed partial class SettingsView
         ShowSyncGate(pane.ShowsGate);
         ShowSyncPolicies(pane.ServerPolicies);
         ShowSyncStatus(pane);
-        ShowSyncApprovals(pane);
+        ShowSyncWaiting(pane);
         SyncCategoriesExpander.Visibility = pane.ShowsCategories ? Visibility.Visible : Visibility.Collapsed;
         SyncKeysCard.Visibility = _workbench.SignInSession is null ? Visibility.Collapsed : Visibility.Visible;
         SyncKeysCard.Description = KeysSummary(host.Keys);
@@ -83,25 +84,33 @@ public sealed partial class SettingsView
 
         var busy = _syncingNow || kind is SyncStatusKind.Syncing or SyncStatusKind.Starting;
         SyncStatusCard.Visibility = Visibility.Visible;
-        SyncStatusCard.Header = SyncText.Status(kind);
+        SyncStatusCard.Header = pane.WaitsInStatus ? SyncText.Waiting(pane, pane.Waits[0]) : SyncText.Status(kind);
         SyncStatusCard.Description = _syncProblem is { } problem ? Strings.Error(problem) : SyncText.Detail(pane);
-        SyncStatusIcon.Glyph = SyncText.Glyph(kind);
+        SyncStatusIcon.Glyph = pane.WaitsInStatus ? SyncText.WaitingGlyph : SyncText.Glyph(kind);
         SyncProgress.IsActive = busy;
         SyncProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.Visibility = pane.OffersSyncNow ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.IsEnabled = !busy;
         SyncReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
+        SyncResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ShowSyncApprovals(SyncPane pane)
+    private void ShowSyncWaiting(SyncPane pane)
     {
-        SyncApprovalsCard.Visibility = pane.ShowsApprovalsCard ? Visibility.Visible : Visibility.Collapsed;
-        SyncApprovalsCard.Header = pane.ShowsApprovalsCard
-            ? Strings.Plural("SyncApprovalsWaiting", pane.WaitingApprovals, pane.WaitingApprovals)
-            : string.Empty;
+        SyncWaitingCard.Visibility = pane.ShowsWaitingCard ? Visibility.Visible : Visibility.Collapsed;
+        SyncWaitingCard.Header = pane.ShowsWaitingCard ? SyncText.Waiting(pane, pane.Waits[0]) : string.Empty;
+        SyncWaitingCard.Description = pane.ShowsWaitingCard ? SyncText.WaitingLines(pane, pane.WaitsUnderTitle) : string.Empty;
+        SyncWaitingReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
+        SyncWaitingResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnSyncReview(object sender, RoutedEventArgs e) => _shell.ShowSyncApprovals();
+
+    private async void OnSyncResolve(object sender, RoutedEventArgs e)
+    {
+        await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
+        ShowSync();
+    }
 
     // A server's switch is stated where the choice of provider is, as the macOS pane states it.
     private void ShowSyncPolicies(IReadOnlyList<SyncServerPolicy> policies)

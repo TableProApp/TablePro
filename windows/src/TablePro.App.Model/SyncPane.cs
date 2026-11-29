@@ -27,6 +27,15 @@ public enum SyncNotice
     Grace,
 }
 
+// What waits for the person beside the status, approvals first as the macOS pane lists them.
+public enum SyncWaiting
+{
+    Approvals,
+
+    // Team Library items this PC and a teammate both changed.
+    Conflicts,
+}
+
 public enum SyncStatusKind
 {
     Starting,
@@ -61,7 +70,9 @@ public sealed record SyncPaneInputs(
     // What the organization's policy leaves this PC; null leaves every provider.
     PersonalSyncChoices? Choices = null,
     // A company server's license, null on tablepro.app (docs/decisions/0036-signing-in-to-a-company-server.md).
-    ServerLicense? ServerLicense = null);
+    ServerLicense? ServerLicense = null,
+    // Team Library items this PC and the team both changed, which wait for the person to keep one side.
+    int WaitingConflicts = 0);
 
 // What Settings' Sync section shows, as the macOS app's SyncPaneLayout decides it for TablePro Sync, so the section's
 // rules are tested without a window.
@@ -93,11 +104,34 @@ public sealed record SyncPane(
     // Until when a company server in its grace takes changes; null when its license names no end.
     public DateTimeOffset? GraceEndsAt { get; init; }
 
-    // Review shows beside the status while anything waits, whatever the status says.
+    public int WaitingConflicts { get; init; }
+
+    // Review and Resolve show beside the status while anything waits, whatever the status says.
     public bool OffersReview => WaitingApprovals > 0;
 
-    // With no status, as with sync off and Team Library values waiting, the count gets a card of its own.
-    public bool ShowsApprovalsCard => WaitingApprovals > 0 && Status is null;
+    public bool OffersResolve => WaitingConflicts > 0;
+
+    public IReadOnlyList<SyncWaiting> Waits => (WaitingApprovals > 0, WaitingConflicts > 0) switch
+    {
+        (true, true) => [SyncWaiting.Approvals, SyncWaiting.Conflicts],
+        (true, false) => [SyncWaiting.Approvals],
+        (false, true) => [SyncWaiting.Conflicts],
+        _ => [],
+    };
+
+    // Up to date gives its place to the first of what waits.
+    public bool WaitsInStatus => Status == SyncStatusKind.UpToDate && Waits.Count > 0;
+
+    // With no status, as with sync off and Team Library values waiting, what waits gets a card of its own.
+    public bool ShowsWaitingCard => Status is null && Waits.Count > 0;
+
+    // What the status or the card lists under its title, so what waits stays in sight while a pass runs.
+    public IReadOnlyList<SyncWaiting> WaitsUnderTitle => Status switch
+    {
+        null or SyncStatusKind.UpToDate => [.. Waits.Skip(1)],
+        SyncStatusKind.ChangesNeedApproval => [.. Waits.Where(waiting => waiting != SyncWaiting.Approvals)],
+        _ => Waits,
+    };
 
     // Passwords on this server stay on this PC, so the switch has nothing to turn on.
     public bool PasswordsOffOnServer =>
@@ -144,6 +178,7 @@ public sealed record SyncPane(
             {
                 ProviderLocked = choices.Locked,
                 SelfHosted = selfHosted,
+                WaitingConflicts = Math.Max(inputs.WaitingConflicts, 0),
             };
         }
 
@@ -178,6 +213,7 @@ public sealed record SyncPane(
             ProviderLocked = choices.Locked,
             SelfHosted = selfHosted,
             GraceEndsAt = notice == SyncNotice.Grace ? inputs.ServerLicense?.GraceEndsAt : null,
+            WaitingConflicts = Math.Max(inputs.WaitingConflicts, 0),
         };
     }
 

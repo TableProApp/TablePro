@@ -18,7 +18,7 @@
 - **The server.** The core resolves it from the values, so the Server card and the company-server dialog of 0036 follow them with no change of their own.
 - **Updates.** `UpdateChecksAllowed=false` puts the updater in a managed state: no check at launch, daily or when asked, the channel box disabled, and Settings says the organization manages updates.
 - **Usage data.** The value goes to the core with the others; this app sends no usage data.
-- **Notices.** The Sync section adds a company server's grace with its end date, and words uploads paused by a company server's license apart from a lapsed plan, as the macOS pane does.
+- **Notices.** The Sync section adds a company server's grace with its end date, and words uploads paused by a company server's license apart from a lapsed plan, as the macOS pane does. It names the Team Library conflicts that wait after the approvals, in place of Up to date or under a pass, with Resolve... beside Review..., as the macOS pane does since #4722.
 
 ## Rationale
 

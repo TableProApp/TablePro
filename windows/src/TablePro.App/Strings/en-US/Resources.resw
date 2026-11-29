@@ -7028,6 +7028,20 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalsReviewButton.Content" xml:space="preserve">
     <value>Review...</value>
   </data>
+  <data name="SyncResolveButton.Content" xml:space="preserve">
+    <value>Resolve...</value>
+  </data>
+  <data name="SyncResolveButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
+    <value>Shows the Team Library items you and a teammate both changed</value>
+  </data>
+  <data name="SyncConflictsWaiting_one" xml:space="preserve">
+    <value>{0:N0} Team Library conflict</value>
+    <comment>{0} is the number of Team Library items this PC and a teammate both changed.</comment>
+  </data>
+  <data name="SyncConflictsWaiting_other" xml:space="preserve">
+    <value>{0:N0} Team Library conflicts</value>
+    <comment>{0} is the number of Team Library items this PC and a teammate both changed.</comment>
+  </data>
   <data name="SyncApprovalsTitle.Text" xml:space="preserve">
     <value>Changes waiting for your approval</value>
   </data>
