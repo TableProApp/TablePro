@@ -59,7 +59,7 @@ pub struct AppServices {
     pub(crate) file_revealer: Rc<dyn FileRevealer>,
     /// The AI provider the settings name, with its key in the keyring.
     pub(crate) ai: AiService,
-    /// The SQL editor's snippets, read from the snippets folder.
+    /// The SQL editor's snippets: the built-ins and the saved queries that have a keyword.
     pub snippets: Rc<SnippetLibrary>,
     /// Where each session's secrets come from.
     credentials: Rc<dyn CredentialSourceFactory>,
@@ -163,7 +163,7 @@ impl AppServices {
         let saved_connection_editor =
             SavedConnectionEditor::new(storage.connections().clone(), storage.secrets().clone(), tasks.clone());
         let ai = AiService::new(settings.clone(), tasks.clone(), None);
-        let snippets = SnippetLibrary::new(storage.paths().snippets_dir());
+        let snippets = SnippetLibrary::new();
         Self {
             drivers,
             connector,
@@ -250,7 +250,7 @@ impl AppServices {
     /// sweep ends masters a crashed instance left behind, which would
     /// otherwise keep their tunnels open until the next reboot.
     pub(crate) fn start(&self) {
-        drop(self.history());
+        self.start_snippets(self.history());
         self.start_telemetry();
         if let Some(tokens) = self.account_tokens.clone() {
             let account = AccountService::start(
@@ -274,6 +274,22 @@ impl AppServices {
                 tracing::info!(ended, "ended SSH masters a previous instance left running");
             }
         }));
+    }
+
+    // The keywords follow the saved queries' store once it opens, and the snippets folder moves into it once.
+    fn start_snippets(&self, history: HistoryService) {
+        let snippets = self.snippets.clone();
+        let settings = self.settings.clone();
+        let tasks = self.tasks.clone();
+        let folder = self.storage.paths().snippets_dir();
+        glib::spawn_future_local(async move {
+            let Some(saved) = history.ready_saved().await else {
+                return;
+            };
+            let store = saved.saved_queries();
+            snippets.follow(store.clone(), tasks.clone());
+            crate::services::snippet_move::move_once(&folder, store, &tasks, &settings).await;
+        });
     }
 
     // The paid feature gate, by the server's feature code. No feature on Linux asks it yet.

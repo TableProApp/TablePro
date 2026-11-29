@@ -66,7 +66,7 @@ impl StoragePaths {
         self.data.join("drafts")
     }
 
-    /// The user's own SQL editor snippets, in GtkSourceView's format.
+    // Earlier Linux builds' editor snippets, which its upgrade step copies into saved queries once.
     pub fn snippets_dir(&self) -> PathBuf {
         self.data.join("snippets")
     }

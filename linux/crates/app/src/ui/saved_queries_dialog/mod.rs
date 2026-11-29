@@ -1,4 +1,5 @@
 mod imp;
+mod keyword_prompt;
 mod saved_query_listing;
 mod saved_query_object;
 mod saved_query_object_imp;
@@ -24,6 +25,7 @@ use crate::i18n::{gettext, gettext_f};
 use crate::runtime::{spawn_and_deliver, spawn_held};
 use crate::services::saved_connection_list::SavedConnectionList;
 use crate::ui::history_dialog::QueryDestination;
+use keyword_prompt::{KeywordPrompt, keyword_failure_text};
 use saved_query_listing::{Listing, matches};
 use saved_query_object::SavedQueryObject;
 pub(super) use saved_query_row::SavedQueryRow;
@@ -63,6 +65,7 @@ struct DialogParts {
 #[derive(Debug, Clone, Copy)]
 enum StoreChange {
     Rename,
+    Keyword,
     Delete,
 }
 
@@ -71,6 +74,8 @@ impl StoreChange {
         match (self, error) {
             (Self::Rename, Some(error)) => rename_failure_text(error),
             (Self::Rename, None) => gettext("The saved query could not be renamed."),
+            (Self::Keyword, Some(error)) => keyword_failure_text(error),
+            (Self::Keyword, None) => gettext("The keyword could not be set."),
             (Self::Delete, _) => gettext("Could not delete that saved query."),
         }
     }
@@ -234,6 +239,7 @@ impl SavedQueriesDialog {
             }),
             self.row_action(row, "copy", Self::copy_query),
             self.row_action(row, "rename", Self::prompt_rename),
+            self.row_action(row, "keyword", Self::prompt_keyword),
             self.row_action(row, "delete", Self::confirm_delete),
         ]);
         actions
@@ -325,6 +331,30 @@ impl SavedQueriesDialog {
         alert.present(Some(self));
     }
 
+    fn prompt_keyword(&self, id: Uuid) {
+        if let Some(prompt) = self.keyword_prompt(id) {
+            prompt.alert.present(Some(self));
+        }
+    }
+
+    fn keyword_prompt(&self, id: Uuid) -> Option<KeywordPrompt> {
+        let parts = self.imp().parts.get()?;
+        let store = parts.store.clone()?;
+        let object = self.object_by_id(id)?;
+        let prompt = KeywordPrompt::new(object.keyword().unwrap_or_default());
+        prompt.follow(store, parts.tasks.clone(), object.connection_id(), id);
+        let (dialog, entry) = (self.downgrade(), prompt.entry.downgrade());
+        prompt.alert.connect_response(None, move |_, response| {
+            if response != keyword_prompt::SET {
+                return;
+            }
+            if let (Some(dialog), Some(entry)) = (dialog.upgrade(), entry.upgrade()) {
+                dialog.set_keyword(id, keyword_prompt::keyword_in(&entry));
+            }
+        });
+        Some(prompt)
+    }
+
     fn confirm_delete(&self, id: Uuid) {
         let Some(name) = self
             .object_by_id(id)
@@ -358,6 +388,13 @@ impl SavedQueriesDialog {
     fn rename(&self, id: Uuid, name: String) {
         self.change(StoreChange::Rename, move |store| async move {
             store.rename(id, &name).await
+        });
+    }
+
+    // A blank keyword takes the query's away.
+    fn set_keyword(&self, id: Uuid, keyword: String) {
+        self.change(StoreChange::Keyword, move |store| async move {
+            store.set_keyword(id, Some(&keyword)).await
         });
     }
 
@@ -617,14 +654,20 @@ fn connection_header_factory() -> gtk::SignalListItemFactory {
             return;
         };
         let saved = header.item().and_downcast::<SavedQueryObject>();
-        label.set_label(
-            saved
-                .as_ref()
-                .and_then(SavedQueryObject::connection_name)
-                .unwrap_or_default(),
-        );
+        label.set_label(&section_title(saved.as_ref()));
     });
     factory
+}
+
+// The queries with no connection show in every one, and keep no connection's name.
+fn section_title(saved: Option<&SavedQueryObject>) -> String {
+    match saved {
+        Some(saved) if saved.id().is_some() && saved.connection_id().is_none() => gettext("All Connections"),
+        saved => saved
+            .and_then(SavedQueryObject::connection_name)
+            .unwrap_or_default()
+            .to_owned(),
+    }
 }
 
 // What a failed rename tells the user. A taken name is the one the user
@@ -647,6 +690,7 @@ fn row_menu() -> gio::Menu {
     menu.append_section(None, &open_section);
     let edit_section = gio::Menu::new();
     edit_section.append(Some(&gettext("Re_name…")), Some("saved.rename"));
+    edit_section.append(Some(&gettext("Set _Keyword…")), Some("saved.keyword"));
     menu.append_section(None, &edit_section);
     let danger_section = gio::Menu::new();
     danger_section.append(Some(&gettext("_Delete")), Some("saved.delete"));

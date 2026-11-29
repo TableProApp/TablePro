@@ -258,6 +258,12 @@
       <description>Whether the setup guide has ended once, by its last step, Skip or leaving it. While false, the first window of a launch opens it over a library with no saved connection.</description>
     </key>
 
+    <key name="snippets-moved" type="b">
+      <default>false</default>
+      <summary>Snippets moved to saved queries</summary>
+      <description>Whether the files of the snippets folder have been copied into saved queries, which happens once. The files stay where they are.</description>
+    </key>
+
     <key name="share-usage-data" type="b">
       <default>true</default>
       <summary>Share usage data</summary>

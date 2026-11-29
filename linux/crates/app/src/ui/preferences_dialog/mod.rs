@@ -58,23 +58,10 @@ impl PreferencesDialog {
         let dialog: Self = glib::Object::new();
         let imp = dialog.imp();
         imp.settings.replace(Some(settings.clone()));
-        imp.general_page.bind(
-            settings,
-            storage,
-            history,
-            tasks,
-            revealer.clone(),
-            telemetry.has_project_key(),
-        );
+        imp.general_page
+            .bind(settings, storage, history, tasks, revealer, telemetry.has_project_key());
         imp.grid_page.bind(settings);
-        imp.editor_page.bind(
-            settings,
-            editor_page::SnippetsFolder {
-                folder: storage.paths().snippets_dir(),
-                tasks: tasks.clone(),
-                opener: revealer,
-            },
-        );
+        imp.editor_page.bind(settings);
         imp.mcp_page.bind(settings, mcp);
         imp.ai_page.bind(ai);
         imp.account_page.bind(account, tasks.clone(), telemetry.clone());
@@ -86,12 +73,6 @@ impl PreferencesDialog {
         });
         let shown_in = dialog.downgrade();
         imp.general_page.history_group().connect_toast(move |_, toast| {
-            if let Some(dialog) = shown_in.upgrade() {
-                dialog.add_toast(toast.clone());
-            }
-        });
-        let shown_in = dialog.downgrade();
-        imp.editor_page.connect_toast(move |_, toast| {
             if let Some(dialog) = shown_in.upgrade() {
                 dialog.add_toast(toast.clone());
             }

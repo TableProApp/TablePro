@@ -184,7 +184,7 @@ nothing reaches outside it.
 | `saved_query_database()` | `$XDG_STATE_HOME/<dir>/saved_queries.db`: saved queries, their folders, favourites and table folders |
 | `workspaces_dir()` | `$XDG_STATE_HOME/<dir>/workspaces`: one file per session, and `open-sessions.json`: the sessions open at the last quit as `windows`, one list of keys per window, windows in the order of their first recorded session and keys in the order each window adopted them |
 | `drafts_dir()` | `$XDG_DATA_HOME/<dir>/drafts` |
-| `snippets_dir()` | `$XDG_DATA_HOME/<dir>/snippets`: the user's SQL editor snippets, made when Preferences opens it ([README](../README.md#snippets)) |
+| `snippets_dir()` | `$XDG_DATA_HOME/<dir>/snippets`: the SQL editor snippets earlier builds read, which one launch copies into saved queries and nothing reads after ([ADR 0050](decisions/0050-snippets-move-into-keyword-saved-queries.md)) |
 | `crashes_dir()` | `$XDG_STATE_HOME/<dir>/crashes`: crash reports ([error-handling.md](error-handling.md#crashes)) |
 | `telemetry_file()` | `$XDG_STATE_HOME/<dir>/telemetry.json`: the usage data's random `anonymous_id`, the account PostHog knows the install as (`identified`), the day `app_opened` last went out (`opened_on`) and the events sent once per install (`sent_once`). Written only by a build with a PostHog key, once the user shares usage data |
 | `account_file()` | `$XDG_STATE_HOME/<dir>/account.json`, version 1: the `device_id` this machine has on the TablePro account, the last `entitlement` token, which is signed and verified again on read, and the `account_id` it names, kept once the token expires so an offline file of another account is still refused. `offline_only` marks an offline file imported with no sign-in: the launch then never opens the keyring, and a file that no longer verifies is removed. A file of another version reads as empty, and the device is registered again. Sign-out removes it. Without it, a launch never opens the keyring for the account |
@@ -201,9 +201,6 @@ Everything private goes through `tablepro_storage::fs`:
 - `ensure_private_dir` creates the directory tree and sets the leaf to
   exactly 0700. `DirBuilder::mode` only applies to directories the call
   creates, so an existing 0755 directory still needs the explicit chmod.
-- `ensure_user_dir` creates a folder the user fills, such as the snippets
-  folder, and what is missing above it as 0700, and leaves one that
-  exists as it is: it may be a link to a folder other tools share.
 - `write_private_blocking` writes a 0600 temporary file beside the target,
   syncs it, renames it over the target and syncs the directory: a reader
   sees the old file or the new one, never a mix, and the new one survives
@@ -266,6 +263,18 @@ the id it syncs under ([core ADR 0052](../../core/docs/decisions/0052-synced-rec
   one name or keyword, the one created first keeps it, then the lowest id; each
   other takes the first free `<name> (2)` or loses its keyword, as an edit of
   this device's own.
+- A keyword is what the SQL editor's completion offers to write its query
+  ([ADR 0050](decisions/0050-snippets-move-into-keyword-saved-queries.md)).
+  `with_keywords` lists every query that has one, and `expanding_in` picks the
+  one each keyword writes in a connection's editor: the connection's own before
+  one with no connection, then the one created first. `keyword_available` asks
+  what `set_keyword` would take, for a field that checks as it is typed.
+- `SavedQueries::import` saves queries another format brings, in order and in
+  one transaction, as edits of this device's own with the macOS import's rules:
+  a query the place holds under its name in any case with the same SQL is
+  skipped, a name the place holds takes the first free `<name> (2)`, and a
+  keyword that is not one word, is an SQL word (`shadows_sql_keyword`) or is in
+  use where the query shows is dropped while the query is kept.
 - A put stores a folder name in the form the list shows and a keyword as
   `set_keyword` keeps it, since the unique indexes compare the stored text; a
   keyword a local save refuses is cleared. Names keep their first 200
@@ -533,6 +542,7 @@ The schema id is the application id and the path follows it: `app.tablepro.Table
 | `restore-session` | `b` | `true` | |
 | `active-project` | `s` | empty | The id of the project the lists show; empty, or an id no project has, is All Connections ([core ADR 0067](../../core/docs/decisions/0067-connection-projects.md)). Per device, never in `connections.json` |
 | `last-seen-version` | `s` | empty | |
+| `snippets-moved` | `b` | `false` | Set once the snippets folder's files are saved queries ([ADR 0050](decisions/0050-snippets-move-into-keyword-saved-queries.md)) |
 | `share-usage-data` | `b` | `true` | |
 | `usage-days` | `u` | `0` | |
 | `last-usage-day` | `s` | empty | `YYYY-MM-DD` |
