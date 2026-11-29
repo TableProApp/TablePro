@@ -818,34 +818,49 @@ public sealed partial class SettingsView : UserControl
         }
 
         var keys = new AccountKeysPage(_workbench.Sync.GetKeyFlowsAsync, _workbench.StepUp);
+        _accountBusy = true;
         _accountError = null;
         ShowAccount();
-        switch (await keys.RouteRemovalAsync(device.Id))
+        RowRemoval route;
+        try
         {
-            case RowRemoval.ByAccount:
-                await RunAccountAsync(async current =>
-                {
-                    await current.RemoveDeviceAsync(device.Id);
-                    DevicesExpander.Items.Remove(card);
-                });
-                if (_accountError is { } refused)
-                {
-                    CrashLog.Note("device remove", refused.Code);
-                }
+            route = await keys.RouteRemovalAsync(device.Id);
+        }
+        finally
+        {
+            _accountBusy = false;
+        }
 
-                return;
-            case RowRemoval.NeedsKeys:
-                _accountError = KeyErrors.NeedsKeys;
-                break;
-            case RowRemoval.Failed failed:
-                _accountError = failed.Error;
-                break;
-            case RowRemoval.KeysHeld held:
-                _accountError = await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, keys, held.Device);
-                break;
-            case RowRemoval.NoKeysHeld:
-                _accountError = await KeyDialogs.RemoveKeylessRowAsync(this, keys, device.Id, device.Name);
-                break;
+        if (route is RowRemoval.ByAccount)
+        {
+            await RunAccountAsync(async current =>
+            {
+                await current.RemoveDeviceAsync(device.Id);
+                DevicesExpander.Items.Remove(card);
+            });
+            if (_accountError is { } refused)
+            {
+                CrashLog.Note("device remove", refused.Code);
+            }
+
+            return;
+        }
+
+        _accountBusy = true;
+        ShowAccount();
+        try
+        {
+            _accountError = route switch
+            {
+                RowRemoval.NeedsKeys => KeyErrors.NeedsKeys,
+                RowRemoval.Failed failed => failed.Error,
+                RowRemoval.KeysHeld held => await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, keys, held.Device),
+                _ => await KeyDialogs.RemoveKeylessRowAsync(this, keys, device.Id, device.Name),
+            };
+        }
+        finally
+        {
+            _accountBusy = false;
         }
 
         ShowAccount();
