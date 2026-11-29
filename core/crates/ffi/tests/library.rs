@@ -326,7 +326,7 @@ async fn local_only_is_kept_by_a_save_that_leaves_it_listed_and_set_from_the_lis
         .await
         .unwrap_err();
 
-    assert_eq!(kept.local_only, [added.id.clone()]);
+    assert_eq!(kept.local_only, vec![added.id.clone()]);
     assert_eq!(renamed.local_only, None);
     assert!(listed.local_only.is_empty());
     assert_eq!(unknown.code(), "storage.connection_not_found");
@@ -400,33 +400,31 @@ async fn local_only_set_while_a_refused_save_puts_its_connection_back_stays() {
         .unwrap();
 
     let entered = secrets.entered.notified();
-    let saving = tokio::spawn({
-        let library = library.clone();
-        let edited = ConnectionRecord {
-            name: "shop (prod)".to_owned(),
-            ..saved.clone()
+    let edited = ConnectionRecord {
+        name: "shop (prod)".to_owned(),
+        ..saved.clone()
+    };
+    let excluding = async {
+        entered.await;
+        // Queued behind the save's hold before the store answers, so its put back runs first.
+        let excluded = library.set_local_only(vec![saved.id.clone()], true);
+        let release = async {
+            tokio::task::yield_now().await;
+            let (released, wake) = &*secrets.release;
+            *released.lock().unwrap() = true;
+            wake.notify_all();
         };
-        async move { library.save(edited, with_password("hunter2")).await }
-    });
-    entered.await;
-    let excluding = tokio::spawn({
-        let library = library.clone();
-        let ids = vec![saved.id.clone()];
-        async move { library.set_local_only(ids, true).await }
-    });
-    tokio::task::yield_now().await;
-    {
-        let (released, wake) = &*secrets.release;
-        *released.lock().unwrap() = true;
-        wake.notify_all();
-    }
-    let refused = saving.await.unwrap().unwrap_err();
-    excluding.await.unwrap().unwrap();
+        let (excluded, ()) = tokio::join!(excluded, release);
+        excluded
+    };
+    let (refused, excluded) = tokio::join!(library.save(edited, with_password("hunter2")), excluding);
+    let refused = refused.unwrap_err();
+    excluded.unwrap();
     let listed = library.snapshot().await.unwrap();
 
     assert_eq!(refused.code(), "secret.locked");
     assert_eq!(listed.connections[0].name, "shop");
-    assert_eq!(listed.local_only, [saved.id.clone()]);
+    assert_eq!(listed.local_only, vec![saved.id.clone()]);
 }
 
 #[test]
