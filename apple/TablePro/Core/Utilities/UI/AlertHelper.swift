@@ -472,12 +472,16 @@ final class AlertHelper {
         recoverySuggestion: String? = nil,
         window: NSWindow?
     ) {
+        present(errorAlert(title: title, message: message, recoverySuggestion: recoverySuggestion), in: window)
+    }
+
+    static func errorAlert(title: String, message: String, recoverySuggestion: String? = nil) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = errorInformativeText(message: message, recoverySuggestion: recoverySuggestion)
         alert.alertStyle = .critical
         alert.addButton(withTitle: String(localized: "OK"))
-        present(alert, in: window)
+        return alert
     }
 
     static func showRecoverableErrorSheet(
@@ -513,11 +517,15 @@ final class AlertHelper {
         message: String,
         window: NSWindow?
     ) {
+        present(infoAlert(title: title, message: message), in: window)
+    }
+
+    static func infoAlert(title: String, message: String) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = .informational
         alert.addButton(withTitle: String(localized: "OK"))
-        present(alert, in: window)
+        return alert
     }
 }

@@ -93,6 +93,18 @@ struct WelcomeRowPresentationTests {
         #expect(!text.contains("·"))
     }
 
+    // The same row shows under iCloud, TablePro Sync and with sync off, so it names no service.
+    @Test("A local-only connection's tooltip says it stays on this Mac and names no sync service")
+    func localOnlyTooltipNamesNoService() {
+        var connection = DatabaseConnection(name: "Prod", host: "db.acme.io", database: "app", type: .postgresql)
+        connection.localOnly = true
+
+        let text = WelcomeRowPresentation.tooltip(for: connection, groupPath: [], tags: [])
+
+        #expect(text.hasSuffix("Local only, stays on this Mac"))
+        #expect(!text.contains("iCloud"))
+    }
+
     @Test("A team row's tooltip names who last changed it and when, as the core reports, and no middle dots")
     func teamRowNamesItsLastChange() {
         let connection = DatabaseConnection(name: "Prod", host: "db.acme.io", database: "app", type: .postgresql)
