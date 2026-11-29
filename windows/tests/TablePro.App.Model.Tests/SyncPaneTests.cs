@@ -266,6 +266,81 @@ public sealed class SyncPaneTests
     }
 
     [Fact]
+    public void AProfileThatRequiresTableProSyncLocksThePickerAndWaitsForTheUploadsReview()
+    {
+        var forced = new PersonalSyncChoices([SyncProvider.TableProSync], SyncProvider.TableProSync, true);
+
+        var waiting = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { Choices = forced });
+        var signedOut = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.SignedOut) with { Choices = forced });
+        var asked = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with
+        {
+            Choices = forced,
+            AwaitsAccountChoice = true,
+        });
+        var on = SyncPane.For(Inputs(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved) with
+        {
+            Choices = forced,
+        });
+
+        Assert.Equal(SyncNotice.AwaitsUpload, waiting.Notice);
+        Assert.True(waiting.ProviderLocked);
+        Assert.True(waiting.OffersTableProSync);
+        Assert.False(waiting.ShowsGate);
+        Assert.Null(signedOut.Notice);
+        Assert.True(signedOut.ShowsGate);
+        Assert.Equal(SyncNotice.NewIdentity, asked.Notice);
+        Assert.Null(on.Notice);
+        Assert.True(on.ProviderLocked);
+        Assert.Equal(SyncStatusKind.UpToDate, on.Status);
+    }
+
+    [Fact]
+    public void AProfileThatLeavesOnlyOffOffersNoTableProSyncAndNoSwitches()
+    {
+        var none = new PersonalSyncChoices([SyncProvider.Off], SyncProvider.Off, true);
+        var empty = new PersonalSyncChoices([], null, true);
+
+        var off = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { Choices = none });
+        var nothing = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { Choices = empty });
+        var free = Pane(SyncProvider.Off, FeatureAccess.Available);
+
+        Assert.False(off.OffersTableProSync);
+        Assert.True(off.ProviderLocked);
+        Assert.False(off.ShowsCategories);
+        Assert.Null(off.Notice);
+        Assert.False(nothing.OffersTableProSync);
+        Assert.True(nothing.ProviderLocked);
+        Assert.False(free.ProviderLocked);
+    }
+
+    [Fact]
+    public void ACompanyServerInItsGraceSaysUntilWhenAndOneThatLapsedPausesUploads()
+    {
+        var ends = Noon.AddDays(14);
+        var grace = new ServerLicense("l1", "paid", 10, ["service_sync"], Noon, ends, ServerLicenseState.Grace);
+        var inputs = Inputs(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved);
+
+        var inGrace = SyncPane.For(inputs with { ServerLicense = grace });
+        var lapsed = SyncPane.For(Inputs(SyncProvider.TableProSync, FeatureAccess.Expired, Idle with
+        {
+            Phase = SyncPhase.PullOnly,
+        }, Approved) with
+        {
+            ServerLicense = grace with { State = ServerLicenseState.Lapsed },
+        });
+        var ours = Pane(SyncProvider.TableProSync, FeatureAccess.Expired, Idle with { Phase = SyncPhase.PullOnly }, Approved);
+
+        Assert.Equal(SyncNotice.Grace, inGrace.Notice);
+        Assert.Equal(ends, inGrace.GraceEndsAt);
+        Assert.Equal(SyncStatusKind.UpToDate, inGrace.Status);
+        Assert.Equal(SyncNotice.UploadsPaused, lapsed.Notice);
+        Assert.True(lapsed.SelfHosted);
+        Assert.Null(lapsed.GraceEndsAt);
+        Assert.Equal(SyncNotice.UploadsPaused, ours.Notice);
+        Assert.False(ours.SelfHosted);
+    }
+
+    [Fact]
     public void ThePlanFeatureIsTheMacAppsCode()
     {
         Assert.Equal(PlanFeatures.ServiceSync, SyncPane.Feature);

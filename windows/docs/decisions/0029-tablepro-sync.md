@@ -1,6 +1,6 @@
 # 0029: TablePro Sync in Settings
 
-- **Status**: Accepted; the settings superseded by 0043; the review of changes waiting for approval amended by 0046
+- **Status**: Accepted; the settings superseded by 0043; the review of changes waiting for approval amended by 0046, the provider under a managed policy and the grace notice by 0035
 - **Date**: 2026-11-28
 
 ## Context

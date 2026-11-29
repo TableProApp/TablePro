@@ -18,16 +18,21 @@ internal static partial class Mapping
         configuration.MachineGuid,
         Native.AppClientTag.Windows,
         MachineId: null,
-        Policy: new Native.ManagedPolicyArg.Read(new Native.ManagedPolicyValues(
-            AccountServerUrl: null,
-            AllowOtherAccountServers: null,
-            PersonalSyncProvider: null,
-            UsageDataAllowed: null,
-            PluginCatalogAllowed: null,
-            UpdateChecksAllowed: null,
-            IcloudSyncAllowed: null)),
+        Policy: Policy(configuration.Policy),
         LegacyEntitlementFile: null,
         LicenseKeys: [.. configuration.LicenseKeys]);
+
+    // Windows has no plugin registry and no iCloud, so those two keys are never read here (core ADR 0055, Keys).
+    public static Native.ManagedPolicyArg Policy(ManagedPolicy policy) => policy.IsRefused
+        ? new Native.ManagedPolicyArg.Refused()
+        : new Native.ManagedPolicyArg.Read(new Native.ManagedPolicyValues(
+            AccountServerUrl: policy.AccountServerUrl,
+            AllowOtherAccountServers: policy.AllowOtherAccountServers,
+            PersonalSyncProvider: policy.PersonalSyncProvider is { } providers ? [.. providers] : null,
+            UsageDataAllowed: policy.UsageDataAllowed,
+            PluginCatalogAllowed: null,
+            UpdateChecksAllowed: policy.UpdateChecksAllowed,
+            IcloudSyncAllowed: null));
 
     public static SignOutCause Cause(Native.SignOutCauseTag cause) => cause switch
     {

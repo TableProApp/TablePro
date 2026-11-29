@@ -10,6 +10,9 @@ internal abstract record UpdateState
     // Only an installed package has a package version and an App Installer file to follow.
     public sealed record Unsupported : UpdateState;
 
+    // The organization's UpdateChecksAllowed turned this app's own checks off (core ADR 0055).
+    public sealed record Managed : UpdateState;
+
     public sealed record NotChecked : UpdateState;
 
     public sealed record Checking : UpdateState;
@@ -72,10 +75,30 @@ internal sealed class Updater
         return new Version(version.Major, version.Minor, version.Build, version.Revision);
     }
 
+    // Windows keeps checking an install from the App Installer file on its own; only this app's checks stop. A check
+    // under way is dropped, and an update already installing goes on.
+    public void Manage(bool checksAllowed)
+    {
+        switch (State)
+        {
+            case UpdateState.Unsupported or UpdateState.Installing or UpdateState.ReadyToRestart:
+                return;
+            case UpdateState.Managed when checksAllowed:
+                Set(new UpdateState.NotChecked());
+                return;
+            case not UpdateState.Managed when !checksAllowed:
+                ++_generation;
+                _offered = null;
+                Set(new UpdateState.Managed());
+                return;
+        }
+    }
+
     // A check started while another runs replaces it, so a channel changed mid-check reads the new channel's file.
     public async Task CheckAsync(UpdateChannel? channel)
     {
-        if (State is UpdateState.Unsupported or UpdateState.Installing or UpdateState.ReadyToRestart)
+        if (State is UpdateState.Unsupported or UpdateState.Managed
+            or UpdateState.Installing or UpdateState.ReadyToRestart)
         {
             return;
         }

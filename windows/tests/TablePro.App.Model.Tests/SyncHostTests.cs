@@ -234,6 +234,39 @@ public sealed class SyncHostTests
     }
 
     [Fact]
+    public async Task APolicyThatTakesTableProSyncAwayTurnsItOffAndRefusesTheUpload()
+    {
+        _app.Sync = new SyncSettings { Provider = SyncProvider.TableProSync };
+        using var host = new SyncHost(_app);
+        host.Start();
+        var first = (FakeSyncEngine)(await host.GetEngineAsync())!;
+
+        await host.FollowPolicyAsync();
+        var kept = _app.Sync.Provider;
+        _app.SyncChoices = new PersonalSyncChoices([SyncProvider.Off], SyncProvider.Off, true);
+        await host.FollowPolicyAsync();
+        var upload = await host.UploadAsync("account-1");
+
+        Assert.Equal(SyncProvider.TableProSync, kept);
+        Assert.Equal(SyncProvider.Off, _app.Sync.Provider);
+        Assert.Equal(["choose Off"], first.Calls);
+        Assert.Equal(new UploadOutcome.Refused(SyncRefusal.ManagedPolicy), upload);
+    }
+
+    [Fact]
+    public async Task APolicyThatRequiresTableProSyncLeavesAPcThatIsOffWaitingForTheUpload()
+    {
+        _app.SyncChoices = new PersonalSyncChoices([SyncProvider.TableProSync], SyncProvider.TableProSync, true);
+        using var host = new SyncHost(_app);
+        host.Start();
+
+        await host.FollowPolicyAsync();
+
+        Assert.Equal(SyncProvider.Off, _app.Sync.Provider);
+        Assert.Empty(_app.Configurations);
+    }
+
+    [Fact]
     public async Task AnotherAccountsChoiceIsReadAndTheSignInTheStateFileFollowsIsKept()
     {
         _app.Prepare = engine =>
@@ -394,6 +427,8 @@ public sealed class SyncHostTests
         public int? HistoryWindow => null;
 
         public string? SignIn => "session-1";
+
+        public PersonalSyncChoices SyncChoices => PersonalSyncChoices.Unrestricted;
 
         public IReadOnlyList<SyncConfiguration> Configurations => _configurations;
 

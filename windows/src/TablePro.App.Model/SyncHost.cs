@@ -66,6 +66,9 @@ public interface ISyncHostApp
     // Done once nothing that must come before a service opens is left, as the Team Library cleanup a sign-in started.
     Task BeforeOpenAsync();
 
+    // What the organization's policy leaves this PC, as the core works it out (core ADR 0055, PersonalSyncProvider).
+    PersonalSyncChoices SyncChoices { get; }
+
     // Opens the service over the sign-in the account holds now; throws TableProException.
     Task<ISyncEngine> OpenAsync(SyncConfiguration configuration);
 
@@ -86,6 +89,9 @@ public enum SyncRefusal
 
     // Another account's data waits for Move my data or Start empty, which comes first.
     AccountChoicePending,
+
+    // The organization's policy leaves this PC no TablePro Sync.
+    ManagedPolicy,
 }
 
 public abstract record UploadOutcome
@@ -237,6 +243,11 @@ public sealed class SyncHost : IDisposable
             return new UploadOutcome.Refused(SyncRefusal.SignInChanged);
         }
 
+        if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+        {
+            return new UploadOutcome.Refused(SyncRefusal.ManagedPolicy);
+        }
+
         StartMove();
         try
         {
@@ -288,6 +299,14 @@ public sealed class SyncHost : IDisposable
             EndMove();
         }
     }
+
+    // A provider the policy took away stops at once and keeps this PC's data; the core has already stopped it, so this
+    // keeps the stored choice in line. A forced TablePro Sync never starts here: the person reviews its upload first.
+    public Task FollowPolicyAsync() =>
+        _app.Sync.Provider == SyncProvider.TableProSync
+            && !_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync)
+            ? TurnOffAsync()
+            : Task.CompletedTask;
 
     // Off is the person's word, kept at once: the core stops personal sync and the team scopes go on.
     public async Task TurnOffAsync()

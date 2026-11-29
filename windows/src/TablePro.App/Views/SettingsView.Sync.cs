@@ -43,15 +43,19 @@ public sealed partial class SettingsView
             host.Scopes,
             host.Keys,
             host.OpenFailure,
-            host.AccountChoice is not null));
+            host.AccountChoice is not null,
+            _workbench.SyncChoices,
+            _workbench.ServerLicense));
         _loading = true;
         LoadSync();
         SyncPasswordsSwitch.IsOn = pane.PasswordsSwitch(sync);
         _loading = false;
         SyncProviderTableProSyncItem.IsEnabled = pane.OffersTableProSync;
-        SyncProviderBox.IsEnabled = !_syncChoosing && !host.IsMoving;
-        SyncProviderCard.Description = SyncText.ProviderSummary(sync.Provider);
-        ShowSyncNotice(pane.Notice);
+        SyncProviderBox.IsEnabled = !_syncChoosing && !host.IsMoving && !pane.ProviderLocked;
+        SyncProviderCard.Description = pane.ProviderLocked
+            ? Strings.Get(_workbench.Policy.IsRefused ? "SyncPolicyUnreadable" : "SyncProviderManaged")
+            : SyncText.ProviderSummary(sync.Provider);
+        ShowSyncNotice(pane);
         ShowSyncGate(pane.ShowsGate);
         ShowSyncPolicies(pane.ServerPolicies);
         ShowSyncStatus(pane);
@@ -121,14 +125,14 @@ public sealed partial class SettingsView
         SyncPoliciesHost.Visibility = policies.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ShowSyncNotice(SyncNotice? notice)
+    private void ShowSyncNotice(SyncPane pane)
     {
-        if (notice != SyncNotice.NewIdentity)
+        if (pane.Notice != SyncNotice.NewIdentity)
         {
             _identityProblem = null;
         }
 
-        switch (notice)
+        switch (pane.Notice)
         {
             case SyncNotice.NewIdentity:
                 ShowNewIdentity();
@@ -136,8 +140,27 @@ public sealed partial class SettingsView
             case SyncNotice.UploadsPaused:
                 ShowSyncBar(
                     Strings.Get("SyncUploadsPausedTitle"),
-                    Strings.Get("SyncUploadsPausedMessage"),
+                    Strings.Get(pane.SelfHosted ? "SyncUploadsPausedServerMessage" : "SyncUploadsPausedMessage"),
                     InfoBarSeverity.Warning,
+                    null);
+                break;
+            case SyncNotice.AwaitsUpload:
+                var review = new Button { Content = Strings.Get("SyncReviewUpload"), IsEnabled = !_syncChoosing };
+                AutomationProperties.SetAutomationId(review, "SyncReviewUpload");
+                review.Click += (_, _) => StartSyncChoice(SyncProvider.TableProSync);
+                ShowSyncBar(
+                    Strings.Get("SyncOrganizationUsesTitle"),
+                    Strings.Get("SyncOrganizationUsesMessage"),
+                    InfoBarSeverity.Informational,
+                    review);
+                break;
+            case SyncNotice.Grace:
+                ShowSyncBar(
+                    Strings.Get("SyncServerGraceTitle"),
+                    pane.GraceEndsAt is { } ends
+                        ? Strings.Format("SyncServerGraceUntil", ends.LocalDateTime)
+                        : Strings.Get("SyncServerGraceMessage"),
+                    InfoBarSeverity.Informational,
                     null);
                 break;
             default:
@@ -264,7 +287,12 @@ public sealed partial class SettingsView
             return;
         }
 
-        var chosen = Enum.Parse<SyncProvider>(tag);
+        StartSyncChoice(Enum.Parse<SyncProvider>(tag));
+    }
+
+    // From the box, or from the organization's notice when its policy chose TablePro Sync and the box is locked.
+    private void StartSyncChoice(SyncProvider chosen)
+    {
         if (chosen == _workbench.Settings.Sync.Provider || _syncChoosing)
         {
             return;

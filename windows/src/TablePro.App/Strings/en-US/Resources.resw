@@ -7467,6 +7467,40 @@ New fingerprint: {2}</value>
   <data name="SyncUploadKeys_NoDeviceStore" xml:space="preserve">
     <value>This computer has no place to keep its device keys, so it cannot use TablePro Sync.</value>
   </data>
+  <data name="SyncRefusal_ManagedPolicy" xml:space="preserve">
+    <value>Your organization doesn't allow TablePro Sync on this computer.</value>
+  </data>
+  <data name="SyncProviderManaged" xml:space="preserve">
+    <value>Managed by your organization</value>
+  </data>
+  <data name="SyncPolicyUnreadable" xml:space="preserve">
+    <value>Your organization's policy could not be read, so sync stays off. Ask your administrator to check it.</value>
+  </data>
+  <data name="SyncOrganizationUsesTitle" xml:space="preserve">
+    <value>Your organization uses TablePro Sync</value>
+  </data>
+  <data name="SyncOrganizationUsesMessage" xml:space="preserve">
+    <value>This computer starts syncing with TablePro Sync once you review what it uploads.</value>
+  </data>
+  <data name="SyncReviewUpload" xml:space="preserve">
+    <value>Review upload...</value>
+  </data>
+  <data name="SyncUploadsPausedServerMessage" xml:space="preserve">
+    <value>Your server's license has expired. This computer still downloads changes and keeps its own until your administrator renews it.</value>
+  </data>
+  <data name="SyncServerGraceTitle" xml:space="preserve">
+    <value>Your server's license has expired</value>
+  </data>
+  <data name="SyncServerGraceUntil" xml:space="preserve">
+    <value>TablePro Sync takes changes until {0:d}. Ask your administrator to renew it.</value>
+    <comment>{0} is the last day the server takes changes.</comment>
+  </data>
+  <data name="SyncServerGraceMessage" xml:space="preserve">
+    <value>Ask your administrator to renew it. TablePro Sync stops taking changes once the grace period ends.</value>
+  </data>
+  <data name="UpdateManaged" xml:space="preserve">
+    <value>Your organization manages updates for this app.</value>
+  </data>
   <data name="SyncUploadsPausedTitle" xml:space="preserve">
     <value>Uploads paused</value>
   </data>
