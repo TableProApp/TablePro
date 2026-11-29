@@ -522,8 +522,9 @@ fn read(id: Uuid, fields: &Value, stored: Option<&SavedConnection>, names: Drive
         last_opened_at: None,
         color: text(fields, "color").and_then(connection_color),
         group_id: uuid_at(fields, "group_id"),
-        // None names no project. A build before projects keeps the member as one it does not read and sends only what it
-        // changed, so it never takes the member out (`LibraryAdapter::put` keeps the stored one where iCloud lacks it).
+        // None names no project. A build before projects keeps the member as one it does not read and sends only what
+        // it changed, so it never takes the member out (the adapter's `put` keeps the stored one while the provider
+        // carries no projects).
         project_id: uuid_at(fields, "project_id"),
         order: integer(fields, "sort_order").map_or(0, clamped),
         tags: fields
