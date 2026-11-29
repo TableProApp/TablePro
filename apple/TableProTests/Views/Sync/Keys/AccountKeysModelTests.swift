@@ -295,6 +295,33 @@ struct AccountKeysModelTests {
         #expect(removed == ["row-phone"])
     }
 
+    @Test("A row whose key device can't be read removes nothing and says why, never taking it for keyless")
+    func unreadRowKeyDeviceRemovesNothing() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.fail("rowKeyDevice", with: FakeAccountKeyFlows.failure("sync.network"))
+        let model = fixture.model()
+
+        #expect(await model.offerRemoval(row: "row-mini", name: "Mac mini"))
+
+        #expect(model.pendingRemoval == nil)
+        #expect(model.actionFailure?.title.contains("Mac mini") == true)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").isEmpty)
+    }
+
+    @Test("A key device the server puts on a row before this Mac pulled it still goes with the key change")
+    func rowKeyDeviceFromTheServerWins() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let fresh = FakeAccountKeyFlows.device("key-new", row: "row-new", name: "New Mac")
+        fixture.flows.rowKeys = ["row-new": fresh]
+        let model = fixture.model()
+
+        #expect(await model.offerRemoval(row: "row-new", name: "New Mac"))
+
+        #expect(model.pendingRemoval == .keyDevice(fresh))
+    }
+
     @Test("A Mac not approved for an account with keys removes nothing and says where a device is removed")
     func offeredWithoutTheKeysSaysWhere() async {
         for state in [KeyStateInfo.needsApproval(request: nil), .locked(cause: .leftOutOfRotation)] {

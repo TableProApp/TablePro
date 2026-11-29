@@ -127,7 +127,7 @@ public sealed class AccountKeysPage
     // only from a device that holds them, behind a step-up (core ADR 0051, Removals), so it goes the way this page
     // removes one. ByAccount leaves it to the account: no keys on the account, or no key state to read, where a
     // refusal then says why.
-    public async Task<RowRemoval> RouteRemovalAsync(string row)
+    public async Task<RowRemoval> RouteRemovalAsync(string row, string name)
     {
         ArgumentNullException.ThrowIfNull(row);
         var generation = _generation;
@@ -159,15 +159,16 @@ public sealed class AccountKeysPage
                 case KeyState.Approved:
                     try
                     {
-                        var devices = await flows.GetAccountDevicesAsync().ConfigureAwait(true);
+                        var held = await flows.GetRowKeyDeviceAsync(row).ConfigureAwait(true);
                         if (generation != _generation)
                         {
                             return new RowRemoval.Failed(KeyErrors.Changed);
                         }
 
-                        return devices.FirstOrDefault(device => device.Device == row) is { } held
-                            ? new RowRemoval.KeysHeld(held)
-                            : RowRemoval.NoKeysHeld.Instance;
+                        // The row's name from the list the person picked it in, when the core's read named nothing.
+                        return held is null
+                            ? RowRemoval.NoKeysHeld.Instance
+                            : new RowRemoval.KeysHeld(held with { Name = held.Name ?? name });
                     }
                     catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
                     {

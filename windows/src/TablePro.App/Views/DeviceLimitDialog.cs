@@ -58,7 +58,7 @@ internal static class DeviceLimitDialog
                 button.IsEnabled = false;
                 error.Visibility = Visibility.Collapsed;
                 error.IsOpen = false;
-                var removal = await keys.RouteRemovalAsync(device.Id).ConfigureAwait(true);
+                var removal = await keys.RouteRemovalAsync(device.Id, device.Name).ConfigureAwait(true);
                 switch (removal)
                 {
                     case RowRemoval.NeedsKeys:

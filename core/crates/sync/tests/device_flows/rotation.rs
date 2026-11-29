@@ -159,6 +159,26 @@ async fn removing_a_row_needs_a_fresh_step_up() {
     assert_eq!(error.code(), "sync.step_up_required");
 }
 
+// E2E F38: Account > Devices picks a row's removal by the key device the server says the row holds: an approved
+// device's goes with a key change, a row that holds none, as a device never approved, with its step-up only.
+#[tokio::test]
+async fn a_row_names_the_key_device_the_server_says_it_holds() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    c.pull().await;
+
+    let held = a.service.row_key_device(b.row.clone()).await.unwrap();
+    let none = a.service.row_key_device(c.row.clone()).await.unwrap();
+
+    assert_eq!(held, Some(key_device(&b).await));
+    assert_eq!(none, None);
+}
+
 #[tokio::test]
 async fn a_lost_device_cannot_be_kept() {
     let server = FakeServer::new();

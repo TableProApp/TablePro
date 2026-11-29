@@ -297,6 +297,15 @@ public sealed partial class TableProSync
     public async Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() =>
         [.. (await CoreCall.RunAsync(() => _service.AccountDevices()).ConfigureAwait(false)).Select(Mapping.Device)];
 
+    // The key device the server says a device row holds, null when it holds none. A list that did not load throws,
+    // so a removal never takes a row for keyless on it.
+    public async Task<KeyDevice?> GetRowKeyDeviceAsync(string device)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(device);
+        var held = await CoreCall.RunAsync(() => _service.RowKeyDevice(device)).ConfigureAwait(false);
+        return held is null ? null : Mapping.Device(held);
+    }
+
     // A device's account row goes first, behind a fresh step-up: sync.step_up_required carries the challenge until then.
     public Task RemoveDeviceRowAsync(string device)
     {

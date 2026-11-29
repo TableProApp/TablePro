@@ -39,6 +39,9 @@ public interface IKeyFlows
 
     Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync();
 
+    // The key device the server says a row holds, null when it holds none; a list that did not load throws.
+    Task<KeyDevice?> GetRowKeyDeviceAsync(string device);
+
     Task RemoveDeviceRowAsync(string device);
 
     Task<RemovalReview> BeginDeviceRemovalAsync(string recoveryKey, IReadOnlyList<string> lost);

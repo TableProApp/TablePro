@@ -632,9 +632,10 @@ internal static class KeyDialogs
             return null;
         }
 
-        if (RowFailure(await page.RemoveRowAsync(device).ConfigureAwait(true)) is { } failure)
+        // A step-up the person closed removed nothing, so nothing goes on to the recovery key either.
+        if (await page.RemoveRowAsync(device).ConfigureAwait(true) is { } failure)
         {
-            return failure;
+            return RowFailure(failure);
         }
 
         await RemovalAsync(owner, workbench, device).ConfigureAwait(true);

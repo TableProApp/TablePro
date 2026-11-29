@@ -1,8 +1,3 @@
-//
-//  AccountKeyFlows.swift
-//  TablePro
-//
-
 import Combine
 import Foundation
 import TableProFFI
@@ -59,6 +54,8 @@ nonisolated internal protocol AccountKeyFlows: AnyObject, Sendable {
     // A pass of the engine holding the keys, so the page shows what another device changed since this one's last pass.
     func syncKeysNow() async throws
     func accountDevices() async throws -> [AccountDeviceInfo]
+    // The key device the server says a row holds, nil when it holds none; a list that did not load throws.
+    func rowKeyDevice(device: String) async throws -> AccountDeviceInfo?
     func removeDeviceRow(device: String) async throws
     func beginDeviceRemoval(recoveryKey: String, lost: [String]) async throws -> RemovalReviewInfo
     func finishDeviceRemoval(review: String, keep: [String], remove: [ReviewedMemberInfo]) async throws

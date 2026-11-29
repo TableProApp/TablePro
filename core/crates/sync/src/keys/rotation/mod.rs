@@ -60,6 +60,14 @@ impl DeviceFlows for KeyService {
         self.devices_of_account(txn.as_mut()).await
     }
 
+    async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
+        let rows = self.transport().rows_with_key_devices().await?;
+        Ok(rows
+            .into_iter()
+            .find(|row| row.device == device)
+            .map(|row| row.key_device))
+    }
+
     async fn remove_device_row(&self, device: DeviceRowId) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;

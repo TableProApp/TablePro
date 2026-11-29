@@ -255,8 +255,8 @@ public sealed class KeyFlowTests
         _keys.Devices = [ThisComputer, Laptop, Phone];
         var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
 
-        var held = await page.RouteRemovalAsync("row-laptop");
-        var keyless = await page.RouteRemovalAsync("row-tablet");
+        var held = await page.RouteRemovalAsync("row-laptop", "Device");
+        var keyless = await page.RouteRemovalAsync("row-tablet", "Device");
 
         Assert.Equal(new RowRemoval.KeysHeld(Laptop), held);
         Assert.Same(RowRemoval.NoKeysHeld.Instance, keyless);
@@ -269,14 +269,14 @@ public sealed class KeyFlowTests
     {
         var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
         _keys.State = new KeyState.NeedsApproval(null);
-        var waiting = await page.RouteRemovalAsync("row-laptop");
+        var waiting = await page.RouteRemovalAsync("row-laptop", "Device");
         _keys.State = new KeyState.Locked(SyncLockCause.LeftOutOfRotation);
-        var locked = await page.RouteRemovalAsync("row-laptop");
+        var locked = await page.RouteRemovalAsync("row-laptop", "Device");
 
         Assert.Same(RowRemoval.NeedsKeys.Instance, waiting);
         Assert.Same(RowRemoval.NeedsKeys.Instance, locked);
         Assert.Equal("account.device_not_approved", KeyErrors.NeedsKeys.Code);
-        Assert.DoesNotContain("devices", _keys.Calls);
+        Assert.DoesNotContain("row key row-laptop", _keys.Calls);
     }
 
     [Fact]
@@ -288,24 +288,37 @@ public sealed class KeyFlowTests
         foreach (var state in states)
         {
             _keys.State = state;
-            routes.Add(await page.RouteRemovalAsync("row-laptop"));
+            routes.Add(await page.RouteRemovalAsync("row-laptop", "Device"));
         }
 
         _keys.Fails["key state"] = SyncErrors.Of("sync.unimplemented");
-        routes.Add(await page.RouteRemovalAsync("row-laptop"));
+        routes.Add(await page.RouteRemovalAsync("row-laptop", "Device"));
 
         Assert.All(routes, route => Assert.Same(RowRemoval.ByAccount.Instance, route));
     }
 
     [Fact]
-    public async Task DevicesThatCannotBeReadSayWhyAndRemoveNothing()
+    public async Task ARowWhoseKeyDeviceCannotBeReadIsNeverTakenForKeyless()
     {
-        _keys.Fails["devices"] = SyncErrors.Of("sync.network");
+        _keys.Devices = [ThisComputer, Laptop];
+        _keys.Fails["row key"] = SyncErrors.Of("sync.network");
         var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
 
-        var route = await page.RouteRemovalAsync("row-laptop");
+        var route = await page.RouteRemovalAsync("row-laptop", "Device");
 
         Assert.Equal("sync.network", Assert.IsType<RowRemoval.Failed>(route).Error.Code);
+    }
+
+    [Fact]
+    public async Task AKeyDeviceTheServerPutsOnARowBeforeThisComputerPulledItStillGoesWithTheKeyChange()
+    {
+        var fresh = new KeyDevice("D-NEW", "row-new", "New laptop", "windows", null, false, false);
+        _keys.RowKeys["row-new"] = fresh;
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        var route = await page.RouteRemovalAsync("row-new", "Device");
+
+        Assert.Equal(new RowRemoval.KeysHeld(fresh), route);
     }
 
     [Fact]

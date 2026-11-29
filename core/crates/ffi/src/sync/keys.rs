@@ -16,8 +16,8 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, TeamFlows, TeamKeys,
+    Acceptance, AccountDevice, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview,
+    ResetFlows, ReviewedMember, TeamFlows, TeamKeys,
 };
 use tablepro_sync::keys::KeyService;
 use uuid::Uuid;
@@ -676,6 +676,38 @@ impl SyncService {
                 .into_iter()
                 .map(|device| AccountDeviceInfo::from(rows.name(device)))
                 .collect())
+        })
+        .await
+    }
+
+    // The key device the server says a device row holds, named as `account_devices` names it, or from the row alone
+    // before this device pulled its certificate. None when the row holds none, so its removal changes no keys.
+    pub async fn row_key_device(&self, device: String) -> Result<Option<AccountDeviceInfo>, CoreError> {
+        let row = tablepro_sync::api::DeviceRowId(device);
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let Some(key_device) = engine.keys.row_key_device(row.clone()).await? else {
+                return Ok(None);
+            };
+            let certified = engine.keys.account_devices().await?;
+            let mut held = certified
+                .into_iter()
+                .find(|held| held.key_device == key_device)
+                .unwrap_or(AccountDevice {
+                    key_device,
+                    device: None,
+                    requested_by: None,
+                    name: None,
+                    platform: None,
+                    added_at_us: None,
+                    this_device: false,
+                    compared: false,
+                });
+            held.device = Some(row);
+            let rows = engine
+                .seen_rows
+                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
+            Ok(Some(AccountDeviceInfo::from(rows.name(held))))
         })
         .await
     }

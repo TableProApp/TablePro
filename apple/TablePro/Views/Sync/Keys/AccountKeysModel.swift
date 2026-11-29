@@ -195,12 +195,16 @@ internal final class AccountKeysModel: ObservableObject {
             )
         case .approved:
             do {
-                let held = try await flows.service.accountDevices().first { $0.device == row }
+                var held = try await flows.service.rowKeyDevice(device: row)
                 guard started == generation else { return true }
+                // The row's name from the list the person picked it in, when the core's read named nothing.
+                if held?.name == nil {
+                    held?.name = name
+                }
                 pendingRemoval = held.map(PendingRemoval.keyDevice) ?? .row(id: row, name: name)
             } catch {
                 guard started == generation else { return true }
-                Self.logger.error("The devices with keys did not load: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+                Self.logger.error("A row's key device did not load: \(LogRedaction.publicDescription(of: error), privacy: .public)")
                 report(name, AccountKeysText.message(for: error))
             }
         }

@@ -29,6 +29,8 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
 
     var state: KeyStateInfo = .noKeys
     var devices: [AccountDeviceInfo] = []
+    // A row the server says holds a key device this Mac has not pulled, by row id.
+    var rowKeys: [String: AccountDeviceInfo] = [:]
     var requests: [ApprovalRequestInfo] = []
     // Each read of a session takes the next phase, and the last one stays.
     var sessionPhases: [SessionPhaseTag] = [.open]
@@ -195,6 +197,12 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     func accountDevices() async throws -> [AccountDeviceInfo] {
         try record("accountDevices")
         return locked { devices }
+    }
+
+    // The server's rows: a row holds the key device `devices` lists on it, unless `rowKeys` says otherwise.
+    func rowKeyDevice(device: String) async throws -> AccountDeviceInfo? {
+        try record("rowKeyDevice", [device])
+        return locked { rowKeys[device] ?? devices.first { $0.device == device } }
     }
 
     func removeDeviceRow(device: String) async throws {

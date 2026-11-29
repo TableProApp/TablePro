@@ -824,7 +824,7 @@ public sealed partial class SettingsView : UserControl
         RowRemoval route;
         try
         {
-            route = await keys.RouteRemovalAsync(device.Id);
+            route = await keys.RouteRemovalAsync(device.Id, device.Name);
         }
         finally
         {

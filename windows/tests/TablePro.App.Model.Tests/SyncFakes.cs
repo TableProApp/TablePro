@@ -235,6 +235,9 @@ internal sealed class FakeKeyFlows : IKeyFlows
 
     public IReadOnlyList<KeyDevice> Devices { get; set; } = [];
 
+    // A row the server says holds a key device this computer has not pulled, by row id.
+    public Dictionary<string, KeyDevice> RowKeys { get; } = new(StringComparer.Ordinal);
+
     public IReadOnlyList<ApprovalRequest> Requests { get; set; } = [];
 
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
@@ -309,6 +312,11 @@ internal sealed class FakeKeyFlows : IKeyFlows
     public Task CancelApprovalSessionAsync(string request) => Answer($"cancel {request}", true);
 
     public Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() => Answer("devices", Devices);
+
+    // The server's rows: a row holds the key device Devices lists on it, unless RowKeys says otherwise.
+    public Task<KeyDevice?> GetRowKeyDeviceAsync(string device) => Answer(
+        $"row key {device}",
+        RowKeys.TryGetValue(device, out var held) ? held : Devices.FirstOrDefault(listed => listed.Device == device));
 
     public Task RemoveDeviceRowAsync(string device) => Answer($"remove row {device}", true);
 
