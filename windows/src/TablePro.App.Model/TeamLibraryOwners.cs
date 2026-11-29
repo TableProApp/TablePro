@@ -14,36 +14,33 @@ public sealed class TeamLibraryOwners(Func<TeamLibraryOwner, Task> deleteOthers)
     private TeamLibraryOwner? _owner;
     private IReadOnlyList<UnsentTeamEdit> _unsent = [];
 
+    // One cleanup at a time: a late one keeping an earlier account would delete the account signed in now.
+    private Task _cleanup = Task.CompletedTask;
+
+    // Edits of a cleanup that a later sign-in overtook, named by the one that runs.
+    private List<UnsentTeamEdit> _carried = [];
+
     // The edits a sign-in by another account deleted before they were uploaded.
     public event EventHandler<IReadOnlyList<UnsentTeamEdit>>? Discarded;
 
     // Each status's owner, null while no sign-in holds. Null when nothing was to delete or the delete ran; else why not.
-    public async Task<CoreError?> FollowAsync(TeamLibraryOwner? signedIn)
+    public Task<CoreError?> FollowAsync(TeamLibraryOwner? signedIn)
     {
         if (signedIn is null || signedIn == _owner)
         {
-            return null;
+            return Task.FromResult<CoreError?>(null);
         }
 
         var discarded = _owner is null ? [] : _unsent;
         _owner = signedIn;
         _unsent = [];
-        try
-        {
-            await _deleteOthers(signedIn).ConfigureAwait(true);
-        }
-        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
-        {
-            return error;
-        }
-
-        if (discarded.Count > 0)
-        {
-            Discarded?.Invoke(this, discarded);
-        }
-
-        return null;
+        var cleanup = CleanUpAfterAsync(_cleanup, signedIn, discarded);
+        _cleanup = cleanup;
+        return cleanup;
     }
+
+    // Done once every cleanup started so far ended, which a sync service waits for before it opens.
+    public Task SettledAsync() => _cleanup;
 
     // The edits the library read for the sign-in in front, so a later account's sign-in names what it deletes. The
     // library clears itself when the sign-in changes, so what it reads is always the adopted account's.
@@ -64,6 +61,38 @@ public sealed class TeamLibraryOwners(Func<TeamLibraryOwner, Task> deleteOthers)
         {
             _owner = null;
             _unsent = [];
+            _carried = [];
         }
+    }
+
+    private async Task<CoreError?> CleanUpAfterAsync(
+        Task before,
+        TeamLibraryOwner keep,
+        IReadOnlyList<UnsentTeamEdit> discarded)
+    {
+        await before.ConfigureAwait(true);
+        if (keep != _owner)
+        {
+            _carried.AddRange(discarded);
+            return null;
+        }
+
+        List<UnsentTeamEdit> named = [.. _carried, .. discarded];
+        _carried = [];
+        try
+        {
+            await _deleteOthers(keep).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            return error;
+        }
+
+        if (named.Count > 0)
+        {
+            Discarded?.Invoke(this, named);
+        }
+
+        return null;
     }
 }

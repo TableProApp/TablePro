@@ -657,6 +657,7 @@ public sealed partial class SettingsView : UserControl
         }
 
         var session = _workbench.SignInSession;
+        var leaving = _workbench.SignedInTeamLibraryOwner;
         _accountBusy = true;
         ShowAccount();
         // A lapsed or unverified plan may still hold edits this computer cannot list without the service.
@@ -700,9 +701,9 @@ public sealed partial class SettingsView : UserControl
                 _accountError ??= failure;
             }
 
-            if (flow.Deleted is { } deleted)
+            if (flow.Deleted is not null && leaving is not null)
             {
-                _workbench.TeamLibraryOwners.Deleted(deleted);
+                _workbench.TeamLibraryOwners.Deleted(leaving);
             }
         }
         finally

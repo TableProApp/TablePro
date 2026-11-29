@@ -158,8 +158,11 @@ internal sealed partial class Workbench
         }
     }
 
-    // The owner the core binds a sign-in's Team Library to: the server's API origin and the account, as the macOS app
-    // builds it from the account state; the core reads both forms of the id.
+    // The signed-in account's owner as TeamLibraryOwners compares it, built from the account state as the macOS app's is.
+    public TeamLibraryOwner? SignedInTeamLibraryOwner => TeamLibraryOwnerOf(AccountStatus);
+
+    // The server's API origin and the account; the core reads both forms of the id, but owners built here are compared
+    // only with each other, never with the engine's upper-case UUID.
     private TeamLibraryOwner? TeamLibraryOwnerOf(AccountStatus status) =>
         status is { State: AccountState.SignedIn, AccountId: { } account } && _readAccount is { } read
             ? new TeamLibraryOwner(read.Server.ApiOrigin.GetLeftPart(UriPartial.Authority), account)
@@ -199,8 +202,10 @@ internal sealed partial class Workbench
         public void UpdateSync(Func<SyncSettings, SyncSettings> change) =>
             workbench.UpdateSettings(settings => settings with { Sync = change(settings.Sync) });
 
+        // After the Team Library cleanup a sign-in started, so it never deletes from under the service it opens.
         public async Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {
+            await workbench.TeamLibraryOwners.SettledAsync().ConfigureAwait(true);
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
             var sync = await workbench.Core.OpenSyncAsync(configuration, account).ConfigureAwait(true);
             return new SyncEngineAdapter(sync);

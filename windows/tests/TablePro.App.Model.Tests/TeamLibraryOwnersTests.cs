@@ -8,10 +8,12 @@ public sealed class TeamLibraryOwnersTests
 
     private static readonly TeamLibraryOwner Ada = new("https://api.tablepro.app", "acct-1");
     private static readonly TeamLibraryOwner Bea = new("https://api.tablepro.app", "acct-2");
+    private static readonly TeamLibraryOwner Cyd = new("https://api.tablepro.app", "acct-3");
 
     private readonly List<TeamLibraryOwner> _kept = [];
     private readonly List<IReadOnlyList<UnsentTeamEdit>> _discarded = [];
     private CoreError? _deleteFails;
+    private Task? _nextDelete;
 
     [Fact]
     public async Task TheFirstSignInDeletesWhatEveryOtherAccountLeftAndNamesNothing()
@@ -93,15 +95,64 @@ public sealed class TeamLibraryOwnersTests
         Assert.Empty(_discarded);
     }
 
+    [Fact]
+    public async Task ACleanupWaitsForTheOneBeforeItToEnd()
+    {
+        var slow = new TaskCompletionSource();
+        _nextDelete = slow.Task;
+        var owners = Owners();
+        var first = owners.FollowAsync(Ada);
+
+        var second = owners.FollowAsync(Bea);
+        var startedMeanwhile = _kept.Count;
+        slow.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Equal(1, startedMeanwhile);
+        Assert.Equal([Ada, Bea], _kept);
+        Assert.True(owners.SettledAsync().IsCompleted);
+    }
+
+    [Fact]
+    public async Task AQueuedCleanupForAnAccountReplacedBeforeItRanIsSkippedAndTheNextNamesItsEdits()
+    {
+        var slow = new TaskCompletionSource();
+        _nextDelete = slow.Task;
+        var owners = Owners();
+        var toAda = owners.FollowAsync(Ada);
+        owners.Read([Pending("Top users")]);
+        await owners.FollowAsync(null);
+
+        var toBea = owners.FollowAsync(Bea);
+        var toCyd = owners.FollowAsync(Cyd);
+        var settled = owners.SettledAsync();
+        var waited = !settled.IsCompleted;
+        slow.SetResult();
+        await Task.WhenAll(toAda, toBea, toCyd, settled);
+
+        Assert.True(waited);
+        Assert.Equal([Ada, Cyd], _kept);
+        Assert.Equal("Top users", Assert.Single(Assert.Single(_discarded)).Name);
+    }
+
     private static UnsentTeamEdit Pending(string name) =>
         new(Team, new TeamItemRef(TeamItemKind.Query, "Q-1"), name, false, UnsentTeamEditState.Pending, null);
 
     private TeamLibraryOwners Owners()
     {
-        var owners = new TeamLibraryOwners(keep =>
+        var owners = new TeamLibraryOwners(async keep =>
         {
             _kept.Add(keep);
-            return _deleteFails is { } error ? Task.FromException(new TableProException(error)) : Task.CompletedTask;
+            if (_nextDelete is { } held)
+            {
+                _nextDelete = null;
+                await held;
+            }
+
+            if (_deleteFails is { } error)
+            {
+                throw new TableProException(error);
+            }
         });
         owners.Discarded += (_, edits) => _discarded.Add(edits);
         return owners;
