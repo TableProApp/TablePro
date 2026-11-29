@@ -145343,6 +145343,9 @@
         }
       }
     },
+    "Only a device that has your end-to-end keys can remove another. Approve this Mac in End-to-End Encryption, or remove it from one of your other devices." : {
+
+    },
     "Only a SQL dump is read compressed. Expand it first, then import the %@." : {
       "localizations" : {
         "fr" : {
@@ -208563,6 +208566,9 @@
     "TablePro on that device signs out the next time it checks your account, and this Mac takes its place." : {
 
     },
+    "TablePro on that device signs out the next time it checks your account. It holds none of your end-to-end keys, so only confirm it's you in your browser." : {
+
+    },
     "TablePro on that device signs out the next time it checks your account. Its paid features keep working until its last check expires." : {
       "localizations" : {
         "fr" : {
@@ -229518,6 +229524,9 @@
 
     },
     "This Mac can't keep keys" : {
+
+    },
+    "This Mac can't remove “%@”" : {
 
     },
     "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key." : {
