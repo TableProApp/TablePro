@@ -54,7 +54,10 @@ const DATA_GRID: &[Field] = &[
     option("resultSetsKeptPerRun", INTEGER),
 ];
 
-const HISTORY: &[Field] = &[option("historyRetentionDays", INTEGER), option("historyMaxEntries", INTEGER)];
+const HISTORY: &[Field] = &[
+    option("historyRetentionDays", INTEGER),
+    option("historyMaxEntries", INTEGER),
+];
 
 const NOTIFICATIONS: &[Field] = &[option("notifyLongWork", BOOL), option("notifyAfterSeconds", INTEGER)];
 

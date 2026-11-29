@@ -120,7 +120,11 @@ fn the_windows_keyboard_goes_whole_and_its_ai_destination_waits_for_approval() {
 
     assert_eq!(whole, [CategoryId::Named("keyboard")]);
     for key in ["aiProvider", "compatibleAddress"] {
-        assert_eq!(class(key), crate::schema::Class::Approval(crate::schema::Approval::Always), "{key}");
+        assert_eq!(
+            class(key),
+            crate::schema::Class::Approval(crate::schema::Approval::Always),
+            "{key}"
+        );
     }
     for key in ["anthropicModel", "openAIModel", "compatibleModel"] {
         assert_eq!(class(key), crate::schema::Class::Inert, "{key}");
