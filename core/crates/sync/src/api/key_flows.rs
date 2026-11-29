@@ -237,8 +237,17 @@ pub trait DeviceFlows: Send + Sync {
         unimplemented("keys.account_devices")
     }
 
+    // The key device the server says a device row holds now, None when it holds none. Read where a failure shows, so a
+    // removal never takes a row for keyless on a list that did not load (E2E F38).
+    async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
+        let _ = device;
+        unimplemented("keys.row_key_device")
+    }
+
     // Step 1 of a removal: the row goes first, behind a fresh step-up (`sync.step_up_required` carries the challenge).
-    async fn remove_device_row(&self, device: DeviceRowId) -> Result<(), SyncError> {
+    // Returns the key device the server had the row hold just before, which the key change then takes, whatever the
+    // app read when the person chose the row.
+    async fn remove_device_row(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
         let _ = device;
         unimplemented("keys.remove_device_row")
     }

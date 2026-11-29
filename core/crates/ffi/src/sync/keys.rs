@@ -8,7 +8,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use secrecy::SecretString;
-use tablepro_keys::encoding::{AccountId, TeamId};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
 use tablepro_keys::envelope::{EnvelopeId, ParentKind};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::ConnectionStore;
@@ -16,8 +16,8 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, TeamFlows, TeamKeys,
+    Acceptance, AccountDevice, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview,
+    ResetFlows, ReviewedMember, TeamFlows, TeamKeys,
 };
 use tablepro_sync::keys::KeyService;
 use uuid::Uuid;
@@ -356,6 +356,39 @@ impl SyncService {
     }
 }
 
+// A row's key device as `account_devices` names it, or from the row alone before this device pulled its certificate.
+// Naming is best-effort: once the row is gone, a failed read must not lose the key device the key change takes.
+async fn named_key_device(
+    engine: &ServiceEngine,
+    account: Option<&tablepro_account::Account>,
+    row: tablepro_sync::api::DeviceRowId,
+    held: Option<KeyDeviceId>,
+) -> Option<AccountDeviceInfo> {
+    let key_device = held?;
+    let certified = match engine.keys.account_devices().await {
+        Ok(devices) => devices.into_iter().find(|certified| certified.key_device == key_device),
+        Err(error) => {
+            tracing::warn!(code = error.code(), "a removed row's key device was not named");
+            None
+        }
+    };
+    let mut device = certified.unwrap_or(AccountDevice {
+        key_device,
+        device: None,
+        requested_by: None,
+        name: None,
+        platform: None,
+        added_at_us: None,
+        this_device: false,
+        compared: false,
+    });
+    device.device = Some(row);
+    let rows = engine
+        .seen_rows
+        .with(DeviceRows::read(account, engine.binding.as_ref()).await);
+    Some(AccountDeviceInfo::from(rows.name(device)))
+}
+
 pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> TeamKeysInfo {
     let team = keys.team;
     TeamKeysInfo {
@@ -680,11 +713,27 @@ impl SyncService {
         .await
     }
 
-    // `sync.step_up_required` until the account's step-up is fresh.
-    pub async fn remove_device_row(&self, device: String) -> Result<(), CoreError> {
-        let device = tablepro_sync::api::DeviceRowId(device);
-        self.on_keys(move |keys| async move { keys.remove_device_row(device).await })
-            .await
+    // The key device the server says a device row holds, None when it holds none, so its removal changes no keys.
+    pub async fn row_key_device(&self, device: String) -> Result<Option<AccountDeviceInfo>, CoreError> {
+        let row = tablepro_sync::api::DeviceRowId(device);
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let held = engine.keys.row_key_device(row.clone()).await?;
+            Ok(named_key_device(&engine, account.as_ref(), row, held).await)
+        })
+        .await
+    }
+
+    // `sync.step_up_required` until the account's step-up is fresh. The key device the row held just before it went,
+    // which the key change then takes; None when it held none.
+    pub async fn remove_device_row(&self, device: String) -> Result<Option<AccountDeviceInfo>, CoreError> {
+        let row = tablepro_sync::api::DeviceRowId(device);
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let held = engine.keys.remove_device_row(row.clone()).await?;
+            Ok(named_key_device(&engine, account.as_ref(), row, held).await)
+        })
+        .await
     }
 
     pub async fn begin_device_removal(

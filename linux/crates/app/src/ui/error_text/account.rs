@@ -162,6 +162,11 @@ fn refused_message(status: u16, code: &str) -> String {
         "temporarily_unavailable" => gettext("The account service is busy. Try again in a few minutes."),
         "account_locked" => gettext("Your account is locked. Contact TablePro support."),
         "not_found" => gettext("The account service no longer has it. Refresh and try again."),
+        // A device of an account with end-to-end keys goes only with a proof from a device that holds them, which
+        // this app never does.
+        "device_not_approved" => gettext(
+            "Your account has end-to-end keys, so a device is removed from TablePro on a Mac or Windows computer that holds them.",
+        ),
         "revoke" => gettext("TablePro signed out here, but could not tell the account service."),
         _ if status >= 500 => gettext_f(
             "The account service had a problem (error {status}). Try again later.",
@@ -244,6 +249,7 @@ mod tests {
             AccountError::RateLimited { retry_after: None },
             refused(403, "account_locked"),
             refused(404, "not_found"),
+            refused(403, "device_not_approved"),
             refused(400, "revoke"),
             refused(503, "unavailable"),
             refused(422, "validation_failed"),

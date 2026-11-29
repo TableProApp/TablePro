@@ -39,7 +39,11 @@ public interface IKeyFlows
 
     Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync();
 
-    Task RemoveDeviceRowAsync(string device);
+    // The key device the server says a row holds, null when it holds none; a list that did not load throws.
+    Task<KeyDevice?> GetRowKeyDeviceAsync(string device);
+
+    // The key device the row held just before it went, null when it held none.
+    Task<KeyDevice?> RemoveDeviceRowAsync(string device);
 
     Task<RemovalReview> BeginDeviceRemovalAsync(string recoveryKey, IReadOnlyList<string> lost);
 
@@ -65,6 +69,14 @@ public static class KeyErrors
     // A call on a service a sign-in change closed meanwhile reads as the change it was.
     public static CoreError Changed { get; } =
         new("sync.changed", ["sync.changed"], "the sign-in changed during the call", null, null);
+
+    // A row of an account with keys asked of a computer that holds none: the code the server refuses that with.
+    public static CoreError NeedsKeys { get; } = new(
+        "account.device_not_approved",
+        ["account.device_not_approved"],
+        "this computer does not hold the account's keys",
+        null,
+        null);
 
     // A step-up whose sign-in page the person closed ends the call as cancelled.
     public static CoreError Cancelled { get; } =

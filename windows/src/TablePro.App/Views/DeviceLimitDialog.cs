@@ -7,14 +7,22 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// The license is in use on as many devices as it allows: one is removed here, which asks the account again.
+// The license is in use on as many devices as it allows: one is removed here, which asks the account again. A row of
+// an account with end-to-end keys goes as End-to-end encryption removes one, in dialogs of its own once this one
+// closed, since WinUI shows one ContentDialog at a time.
 internal static class DeviceLimitDialog
 {
-    public static async Task ShowAsync(FrameworkElement owner, Workbench workbench, IReadOnlyList<AccountDevice> devices)
+    // Null once done; else why a removal through the keys stopped, for the page to show.
+    public static async Task<CoreError?> ShowAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        IReadOnlyList<AccountDevice> devices)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(devices);
+        var keys = new AccountKeysPage(workbench.Sync.GetKeyFlowsAsync, workbench.StepUp);
+        (RowRemoval Route, AccountDevice Device)? keyed = null;
         var error = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, Visibility = Visibility.Collapsed };
         var list = new StackPanel { Spacing = 8 };
         var content = new StackPanel { Spacing = 12 };
@@ -50,6 +58,23 @@ internal static class DeviceLimitDialog
                 button.IsEnabled = false;
                 error.Visibility = Visibility.Collapsed;
                 error.IsOpen = false;
+                var removal = await keys.RouteRemovalAsync(device.Id, device.Name).ConfigureAwait(true);
+                switch (removal)
+                {
+                    case RowRemoval.NeedsKeys:
+                        button.IsEnabled = true;
+                        Show(InfoBarSeverity.Error, Strings.Error(KeyErrors.NeedsKeys));
+                        return;
+                    case RowRemoval.Failed failed:
+                        button.IsEnabled = true;
+                        Show(InfoBarSeverity.Error, Strings.Error(failed.Error));
+                        return;
+                    case RowRemoval.KeysHeld or RowRemoval.NoKeysHeld:
+                        keyed = (removal, device);
+                        dialog.Hide();
+                        return;
+                }
+
                 TableProException? failure = null;
                 IReadOnlyList<AccountDevice>? listed = null;
                 try
@@ -76,7 +101,8 @@ internal static class DeviceLimitDialog
                 {
                     case DeviceRemoval.NotRemoved:
                         button.IsEnabled = true;
-                        Show(InfoBarSeverity.Error, Strings.Error(failure!.Error));
+                        CrashLog.Note("device remove", failure!.Error.Code);
+                        Show(InfoBarSeverity.Error, Strings.Error(failure.Error));
                         break;
                     case DeviceRemoval.RemovedNotRefreshed:
                         list.Children.Remove(row);
@@ -96,6 +122,42 @@ internal static class DeviceLimitDialog
         }
 
         await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        if (keyed is not { } chosen)
+        {
+            return null;
+        }
+
+        return await RemoveWithKeysAsync(owner, workbench, keys, chosen.Route, chosen.Device).ConfigureAwait(true);
+    }
+
+    // The key flows remove the row with no account call, so the account is asked again for the slot it freed.
+    private static async Task<CoreError?> RemoveWithKeysAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        AccountKeysPage keys,
+        RowRemoval route,
+        AccountDevice device)
+    {
+        var removing = route is RowRemoval.KeysHeld held
+            ? KeyDialogs.RemoveKeyDeviceAsync(owner, workbench, keys, held.Device)
+            : KeyDialogs.RemoveKeylessRowAsync(owner, workbench, keys, device.Id, device.Name);
+        var failure = await removing.ConfigureAwait(true);
+        if (failure is not null || await workbench.GetAccountAsync().ConfigureAwait(true) is not { } account)
+        {
+            return failure;
+        }
+
+        try
+        {
+            await account.RefreshAsync().ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            failure = exception.Error;
+        }
+
+        workbench.ShowAccount(account.Status);
+        return failure;
     }
 
     private static Grid Row(AccountDevice device, Func<Grid, Button, Task> remove)

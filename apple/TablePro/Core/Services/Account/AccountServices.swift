@@ -303,7 +303,12 @@ internal final class AccountServices: AccountBackendListener {
     }
 
     func removeDevice(_ deviceID: String) async throws(AccountError) {
-        try await backend.removeDevice(deviceID)
+        do throws(AccountError) {
+            try await backend.removeDevice(deviceID)
+        } catch {
+            Self.logger.warning("Removing a device failed: \(error.publicLogShape, privacy: .public)")
+            throw error
+        }
         _ = await refreshEntitlement()
     }
 

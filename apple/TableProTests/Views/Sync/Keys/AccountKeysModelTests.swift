@@ -258,6 +258,158 @@ struct AccountKeysModelTests {
         #expect(flow.lost.keyDevice == "key-old")
     }
 
+    // E2E F38: Account > Devices removed a row of an account with keys through the account, and the server refused it.
+    @Test("A row of an account with keys whose device holds them asks to remove it as this page does")
+    func offeredKeyDeviceRowGoesToTheKeyRemoval() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+
+        let taken = await model.offerRemoval(row: "row-mini", name: "Mac mini")
+
+        #expect(taken)
+        #expect(model.pendingRemoval == .keyDevice(fixture.flows.devices[0]))
+        #expect(model.removingRow == nil)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").isEmpty)
+    }
+
+    @Test("A row of an account with keys that holds none goes behind a step-up, with no recovery key or key change")
+    func offeredKeylessRowSkipsTheKeyChange() async throws {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.fail("removeDeviceRow", with: Self.challenge)
+        let model = fixture.model()
+        var removed: [String] = []
+        let watch = model.rowRemoved.sink { removed.append($0) }
+        defer { watch.cancel() }
+
+        #expect(await model.offerRemoval(row: "row-phone", name: "iPhone"))
+        let pending = try #require(model.pendingRemoval)
+        #expect(pending == .row(id: "row-phone", name: "iPhone"))
+        await model.remove(pending)
+
+        #expect(fixture.stepUps.count == 1)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").map { $0.arguments } == [["row-phone"], ["row-phone"]])
+        #expect(model.sheet == nil)
+        #expect(model.actionFailure == nil)
+        #expect(removed == ["row-phone"])
+    }
+
+    @Test("A row whose key device can't be read removes nothing and says why, never taking it for keyless")
+    func unreadRowKeyDeviceRemovesNothing() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.fail("rowKeyDevice", with: FakeAccountKeyFlows.failure("sync.network"))
+        let model = fixture.model()
+
+        #expect(await model.offerRemoval(row: "row-mini", name: "Mac mini"))
+
+        #expect(model.pendingRemoval == nil)
+        #expect(model.actionFailure?.title.contains("Mac mini") == true)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").isEmpty)
+    }
+
+    @Test("A key device the server puts on a row before this Mac pulled it still goes with the key change")
+    func rowKeyDeviceFromTheServerWins() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let fresh = FakeAccountKeyFlows.device("key-new", row: "row-new", name: "New Mac")
+        fixture.flows.rowKeys = ["row-new": fresh]
+        let model = fixture.model()
+
+        #expect(await model.offerRemoval(row: "row-new", name: "New Mac"))
+
+        #expect(model.pendingRemoval == .keyDevice(fresh))
+    }
+
+    @Test("A row approved while the person confirmed it as keyless still goes with the key change")
+    func rowApprovedBeforeItWentAsksForTheKeyChange() async throws {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        #expect(await model.offerRemoval(row: "row-phone", name: "iPhone"))
+        let pending = try #require(model.pendingRemoval)
+        fixture.flows.rowKeys["row-phone"] = FakeAccountKeyFlows.device("key-phone", row: "row-phone", name: "iPhone")
+
+        await model.remove(pending)
+
+        #expect(pending == .row(id: "row-phone", name: "iPhone"))
+        guard case .removal(let flow)? = model.sheet else {
+            Issue.record("A row that held keys as it went must ask for the recovery key")
+            return
+        }
+        #expect(flow.lost.keyDevice == "key-phone")
+    }
+
+    @Test("A Mac not approved for an account with keys removes nothing and says where a device is removed")
+    func offeredWithoutTheKeysSaysWhere() async {
+        for state in [KeyStateInfo.needsApproval(request: nil), .locked(cause: .leftOutOfRotation)] {
+            let fixture = AccountKeysFixture()
+            fixture.flows.state = state
+            let model = fixture.model()
+
+            #expect(await model.offerRemoval(row: "row-mini", name: "Mac mini"))
+
+            #expect(model.pendingRemoval == nil)
+            #expect(model.actionFailure?.message == AccountKeysText.removalNeedsKeys)
+            #expect(model.actionFailure?.title.contains("Mac mini") == true)
+            #expect(fixture.flows.calls(named: "removeDeviceRow").isEmpty)
+        }
+    }
+
+    @Test("An account without keys, a Mac that can't keep them or no key engine leaves the row to the account")
+    func offeredWithoutKeysIsTheAccounts() async {
+        for state in [KeyStateInfo.noKeys, .noDeviceStore] {
+            let fixture = AccountKeysFixture()
+            fixture.flows.state = state
+            let model = fixture.model()
+
+            #expect(await !model.offerRemoval(row: "row-mini", name: "Mac mini"))
+            #expect(model.pendingRemoval == nil)
+            #expect(model.actionFailure == nil)
+        }
+        let fixture = AccountKeysFixture()
+        fixture.flows.fail("keyState", with: FakeAccountKeyFlows.failure("sync.unimplemented"))
+        let model = fixture.model()
+        #expect(await !model.offerRemoval(row: "row-mini", name: "Mac mini"))
+        #expect(model.actionFailure == nil)
+    }
+
+    @Test("A key state not read yet takes one pass before the removal picks its way")
+    func offeredBeforeTheFirstReadRunsAPass() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .unknown
+        fixture.flows.onSyncKeys = { [flows = fixture.flows] in
+            flows.state = .approved(av: 3, keyDevice: "key-this")
+            flows.devices = [FakeAccountKeyFlows.device("key-mini", row: "row-mini", name: "Mac mini")]
+        }
+        let model = fixture.model()
+
+        #expect(await model.offerRemoval(row: "row-mini", name: "Mac mini"))
+
+        #expect(fixture.flows.calls(named: "syncKeysNow").count == 1)
+        #expect(model.pendingRemoval == .keyDevice(fixture.flows.devices[0]))
+    }
+
+    @Test("A key device's removal from another page tells it the row went, then asks for the recovery key")
+    func keyDeviceRemovalReportsTheRow() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        var removed: [String] = []
+        let watch = model.rowRemoved.sink { removed.append($0) }
+        defer { watch.cancel() }
+
+        await model.remove(.keyDevice(fixture.flows.devices[0]))
+
+        #expect(removed == ["row-mini"])
+        guard case .removal(let flow)? = model.sheet else {
+            Issue.record("A removed key device must ask for the recovery key")
+            return
+        }
+        #expect(flow.lost.keyDevice == "key-mini")
+    }
+
     @Test("Asking for approval picks up the request this Mac already has open")
     func askPicksUpTheOpenRequest() async {
         let fixture = AccountKeysFixture()

@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProFFI
 import TableProTestSupport
 import Testing
 
@@ -37,7 +38,7 @@ struct DeviceLimitModelTests {
     @Test("The sheet lists the 3 devices holding the slots with the offline_until the 409 body gives, and lists no devices")
     func rowsCarryOfflineUntil() async throws {
         let fixture = try await Self.fixtureAtTheLimit()
-        let model = DeviceLimitModel(services: fixture.services, now: { Self.now })
+        let model = DeviceLimitModel(services: fixture.services, keys: .idle(), now: { Self.now })
 
         let until = try Date(Self.offlineUntil, strategy: .iso8601)
         #expect(model.rows.map { $0.name } == ["Workstation", "Air-gapped Mac", "Mac mini"])
@@ -51,7 +52,7 @@ struct DeviceLimitModelTests {
     @Test("Removing a device frees the slot, and the refresh that follows unlocks the plan on this Mac")
     func removeResolves() async throws {
         let fixture = try await Self.fixtureAtTheLimit()
-        let model = DeviceLimitModel(services: fixture.services, now: { Self.now })
+        let model = DeviceLimitModel(services: fixture.services, keys: .idle(), now: { Self.now })
         let row = try #require(model.rows.first { $0.id == "dev_mini" })
 
         await model.remove(row)
@@ -62,10 +63,50 @@ struct DeviceLimitModelTests {
         #expect(model.rows.count == 3, "The rows stay while the sheet closes")
     }
 
+    @Test("A slot holder of an account with keys goes through the key removal, and the sheet stays until the key change ends")
+    func keyedRemovalKeepsTheSheetForTheKeyChange() async throws {
+        let fixture = try await Self.fixtureAtTheLimit()
+        let keys = AccountKeysFixture()
+        keys.flows.state = .approved(av: 3, keyDevice: "key-this")
+        keys.flows.devices = [FakeAccountKeyFlows.device("key-mini", row: "dev_mini", name: "Mac mini")]
+        let model = DeviceLimitModel(services: fixture.services, keys: keys.model(), now: { Self.now })
+        let row = try #require(model.rows.first { $0.id == "dev_mini" })
+
+        await model.requestRemoval(row)
+
+        #expect(model.pendingRemoval == nil)
+        let pending = try #require(model.keys.pendingRemoval)
+        // The server frees the slot as the key flows remove the row.
+        await fixture.server.set { $0.deviceLimitReached = false }
+        await model.keys.remove(pending)
+
+        try await waitUntil { model.isResolved }
+        #expect(!model.closes, "The recovery key step is still open")
+        #expect(await !fixture.server.requests.contains { $0.method == "DELETE" })
+        model.keys.closeSheet()
+        #expect(model.closes)
+    }
+
+    @Test("Without this Mac holding the keys of an account with them, the sheet removes nothing and says where to")
+    func keyedRemovalWithoutTheKeysSaysWhere() async throws {
+        let fixture = try await Self.fixtureAtTheLimit()
+        let keys = AccountKeysFixture()
+        keys.flows.state = .needsApproval(request: nil)
+        let model = DeviceLimitModel(services: fixture.services, keys: keys.model(), now: { Self.now })
+        let row = try #require(model.rows.first { $0.id == "dev_mini" })
+
+        await model.requestRemoval(row)
+
+        #expect(model.pendingRemoval == nil)
+        #expect(model.keys.actionFailure?.message == AccountKeysText.removalNeedsKeys)
+        #expect(await !fixture.server.requests.contains { $0.method == "DELETE" })
+        #expect(!model.isResolved)
+    }
+
     @Test("A device whose offline file is valid is refused with the reason, and the app stays on Free")
     func offlineDeviceIsRefused() async throws {
         let fixture = try await Self.fixtureAtTheLimit()
-        let model = DeviceLimitModel(services: fixture.services, now: { Self.now })
+        let model = DeviceLimitModel(services: fixture.services, keys: .idle(), now: { Self.now })
         let row = try #require(model.rows.first { $0.id == "dev_air" })
 
         await model.remove(row)

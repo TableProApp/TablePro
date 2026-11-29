@@ -13,7 +13,7 @@ struct AccountSettingsModelTests {
             $0.memberships = [FakeAccountServer.membership(teamID: "team_acme", name: "Acme", role: "member", hasSeat: false)]
         }
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
 
         await model.reload()
 
@@ -29,7 +29,7 @@ struct AccountSettingsModelTests {
     func failedReloadKeepsData() async throws {
         let fixture = try AccountFixture()
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
         await model.reload()
         await fixture.server.set { $0.isOffline = true }
 
@@ -46,7 +46,7 @@ struct AccountSettingsModelTests {
         let fixture = try AccountFixture()
         try await fixture.signIn()
         let model = AccountSettingsModel(
-            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: .untouched, askSignOut: { _ in .discard }
+            services: fixture.services, deviceKeys: .idle(), teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: .untouched, askSignOut: { _ in .discard }
         )
         await model.reload()
 
@@ -71,7 +71,7 @@ struct AccountSettingsModelTests {
             return await live.signOut(isCurrent)
         }
         let model = AccountSettingsModel(
-            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: keys, askSignOut: prompt.ask
+            services: fixture.services, deviceKeys: .idle(), teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: keys, askSignOut: prompt.ask
         )
 
         await model.signOut()
@@ -98,7 +98,7 @@ struct AccountSettingsModelTests {
             return answers.removeFirst()
         }
         let model = AccountSettingsModel(
-            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            services: fixture.services, deviceKeys: .idle(), teamLibrary: { Self.idleTeamLibrary(fixture) },
             keys: keys, askSignOut: ScriptedSignOutPrompt([.discard]).ask
         )
 
@@ -117,7 +117,7 @@ struct AccountSettingsModelTests {
         flows.state = .locked(cause: .unanchored)
         flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.network"))
         let model = AccountSettingsModel(
-            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            services: fixture.services, deviceKeys: .idle(), teamLibrary: { Self.idleTeamLibrary(fixture) },
             keys: .over({ flows }, askAfterFailure: { _ in .signOutAnyway }), askSignOut: ScriptedSignOutPrompt([.discard]).ask
         )
 
@@ -129,7 +129,7 @@ struct AccountSettingsModelTests {
         let empty = FakeAccountKeyFlows()
         let prompt = ScriptedSignOutPrompt([.discard])
         let second = AccountSettingsModel(
-            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            services: fixture.services, deviceKeys: .idle(), teamLibrary: { Self.idleTeamLibrary(fixture) },
             keys: .over({ empty }, askAfterFailure: { _ in .cancel }), askSignOut: prompt.ask
         )
 
@@ -148,7 +148,7 @@ struct AccountSettingsModelTests {
         flows.fail("signOutKeys", with: FakeAccountKeyFlows.failure("sync.unimplemented"))
         var asked = 0
         let model = AccountSettingsModel(
-            services: fixture.services, teamLibrary: { Self.idleTeamLibrary(fixture) },
+            services: fixture.services, deviceKeys: .idle(), teamLibrary: { Self.idleTeamLibrary(fixture) },
             keys: .over({ flows }) { _ in
                 asked += 1
                 return .cancel
@@ -169,7 +169,7 @@ struct AccountSettingsModelTests {
             $0.devices.append(FakeAccountServer.device(id: "dev_old", name: "Old Mac", machineID: String(repeating: "1", count: 64)))
         }
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
         await model.reload()
         let row = try #require(model.content.devices?.first { $0.id == "dev_old" })
 
@@ -178,6 +178,83 @@ struct AccountSettingsModelTests {
         #expect(await fixture.server.requests.contains { $0.method == "DELETE" && $0.path == "/devices/dev_old" })
         #expect(model.devices.value?.map { $0.id } == [FakeAccountServer.deviceID])
         #expect(model.actionFailure == nil)
+    }
+
+    // E2E F38: Remove on a keyed account sent the account's DELETE, which the server refused, and the pane said to try again.
+    @Test("Remove on a device of an account with keys goes to the key removal, and the list is read again once its row goes")
+    func keyedRemovalGoesThroughTheKeys() async throws {
+        let fixture = try AccountFixture()
+        await fixture.server.set {
+            $0.devices.append(FakeAccountServer.device(id: "dev_old", name: "Old Mac", machineID: String(repeating: "1", count: 64)))
+        }
+        try await fixture.signIn()
+        let keys = AccountKeysFixture()
+        keys.flows.state = .approved(av: 3, keyDevice: "key-this")
+        keys.flows.devices = [FakeAccountKeyFlows.device("key-old", row: "dev_old", name: "Old Mac")]
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: keys.model())
+        await model.reload()
+        let row = try #require(model.content.devices?.first { $0.id == "dev_old" })
+
+        await model.requestRemoval(row)
+
+        #expect(model.pendingRemoval == nil)
+        let pending = try #require(model.deviceKeys.pendingRemoval)
+        #expect(pending == .keyDevice(keys.flows.devices[0]))
+        let lists = await fixture.server.requests.filter { $0.method == "GET" && $0.path.hasPrefix("/devices") }.count
+        await model.deviceKeys.remove(pending)
+
+        #expect(keys.flows.calls(named: "removeDeviceRow") == [FakeAccountKeyFlows.Call("removeDeviceRow", ["dev_old"])])
+        guard case .removal? = model.deviceKeys.sheet else {
+            Issue.record("A removed key device must ask for the recovery key")
+            return
+        }
+        try await waitUntil {
+            await fixture.server.requests.filter { $0.method == "GET" && $0.path.hasPrefix("/devices") }.count > lists
+        }
+        #expect(await !fixture.server.requests.contains { $0.method == "DELETE" })
+    }
+
+    @Test("Remove on a device of an account without keys asks to confirm the account's own removal")
+    func unkeyedRemovalStaysTheAccounts() async throws {
+        let fixture = try AccountFixture()
+        await fixture.server.set {
+            $0.devices.append(FakeAccountServer.device(id: "dev_old", name: "Old Mac", machineID: String(repeating: "1", count: 64)))
+        }
+        try await fixture.signIn()
+        let keys = AccountKeysFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: keys.model())
+        await model.reload()
+        let row = try #require(model.content.devices?.first { $0.id == "dev_old" })
+
+        await model.requestRemoval(row)
+
+        #expect(model.pendingRemoval == row)
+        #expect(model.deviceKeys.pendingRemoval == nil)
+        await model.removeDevice(row)
+        #expect(await fixture.server.requests.contains { $0.method == "DELETE" && $0.path == "/devices/dev_old" })
+        #expect(keys.flows.calls(named: "removeDeviceRow").isEmpty)
+        #expect(model.devices.value?.contains { $0.id == "dev_old" } == false)
+    }
+
+    @Test("A removal the server refuses because the account has keys says what to do, not to try again")
+    func keyedRefusalSaysWhatToDo() async throws {
+        let fixture = try AccountFixture()
+        await fixture.server.set {
+            $0.devices.append(FakeAccountServer.device(id: "dev_old", name: "Old Mac", machineID: String(repeating: "1", count: 64)))
+            $0.refusesRemovalWithoutKeys = true
+        }
+        try await fixture.signIn()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        await model.reload()
+        let row = try #require(model.content.devices?.first { $0.id == "dev_old" })
+
+        await model.removeDevice(row)
+
+        let failure = try #require(model.actionFailure)
+        #expect(failure.title.contains("Old Mac"))
+        #expect(failure.message == AccountKeysText.removalNeedsKeys)
+        #expect(!failure.message.contains("Try again"))
+        #expect(model.devices.value?.contains { $0.id == "dev_old" } == true)
     }
 
     @Test("A device whose offline file is still valid cannot be removed, and the pane says why")
@@ -190,7 +267,7 @@ struct AccountSettingsModelTests {
             ))
         }
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
         await model.reload()
         let row = try #require(model.devices.value?.first { $0.id == "dev_air" })
         #expect(model.content.devices?.first { $0.id == "dev_air" }?.canRemove == false)
@@ -208,7 +285,7 @@ struct AccountSettingsModelTests {
         let fixture = try AccountFixture()
         try await fixture.signIn()
         fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
         #expect(fixture.services.storedLicenseKey == FakeAccountServer.validKey)
 
         let refused = await model.useLicenseKey(" \(FakeAccountServer.validKey) ")
@@ -227,7 +304,7 @@ struct AccountSettingsModelTests {
     func refusedLicenseKey() async throws {
         let fixture = try AccountFixture()
         fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
 
         let failure = await model.useLicenseKey("ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ")
 
@@ -240,7 +317,7 @@ struct AccountSettingsModelTests {
     func signInPastTheDeviceLimit() async throws {
         let fixture = try AccountFixture()
         await fixture.server.set { $0.deviceLimitReached = true }
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
 
         await model.signIn(using: FakeAuthenticator(server: fixture.server))
 
@@ -254,7 +331,7 @@ struct AccountSettingsModelTests {
         let file = try FakeAccountBackend.offlineFile(
             in: Self.directory(), machineID: String(repeating: "0", count: 64), expiresAt: Date().addingTimeInterval(86_400)
         )
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
 
         await model.importOfflineFile(at: file)
 
@@ -268,7 +345,7 @@ struct AccountSettingsModelTests {
         let file = try FakeAccountBackend.offlineFile(
             in: Self.directory(), machineID: FakeAccountServer.machine.machineID, expiresAt: Date().addingTimeInterval(86_400)
         )
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
 
         await model.importOfflineFile(at: file)
 
@@ -286,7 +363,7 @@ struct AccountSettingsModelTests {
         let file = try FakeAccountBackend.offlineFile(
             in: Self.directory(), machineID: FakeAccountServer.machine.machineID, expiresAt: Date().addingTimeInterval(86_400)
         )
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
 
         await model.importOfflineFile(at: file)
 
@@ -301,7 +378,7 @@ struct AccountSettingsModelTests {
         try await fixture.signIn()
         let clock = TestNow()
         let loads = CountingLoads()
-        let model = AccountSettingsModel(services: fixture.services, loader: loads.loader, now: { clock.date })
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle(), loader: loads.loader, now: { clock.date })
 
         await model.reloadIfStale()
         #expect(loads.profile == 1)
@@ -325,7 +402,7 @@ struct AccountSettingsModelTests {
         let loads = CountingLoads()
         loads.profileGate = gate
         loads.profileFailure = .canceled
-        let model = AccountSettingsModel(services: fixture.services, loader: loads.loader)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle(), loader: loads.loader)
 
         let load = Task { await model.reload() }
         await gate.arrived(1)
@@ -351,7 +428,7 @@ struct AccountSettingsModelTests {
         let loads = CountingLoads()
         loads.profileGate = gate
         let model = AccountSettingsModel(
-            services: fixture.services, loader: loads.loader,
+            services: fixture.services, deviceKeys: .idle(), loader: loads.loader,
             teamLibrary: { Self.idleTeamLibrary(fixture) }, keys: .untouched, askSignOut: { _ in .discard }
         )
 
@@ -374,7 +451,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let prompt = ScriptedSignOutPrompt([.cancel])
-        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
 
         await model.signOut()
 
@@ -397,7 +474,7 @@ struct AccountSettingsModelTests {
             asks += 1
             if asks == 2 { engine.answerPasses(with: nil) }
         }
-        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
 
         await model.signOut()
 
@@ -417,7 +494,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let model = AccountSettingsModel(
-            services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: ScriptedSignOutPrompt([.discard]).ask
+            services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: ScriptedSignOutPrompt([.discard]).ask
         )
 
         await model.signOut()
@@ -435,7 +512,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let prompt = ScriptedSignOutPrompt([.cancel])
-        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
 
         await model.signOut()
 
@@ -453,7 +530,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let prompt = ScriptedSignOutPrompt([.discard])
-        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
 
         await model.signOut()
 
@@ -477,7 +554,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let model = AccountSettingsModel(
-            services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: ScriptedSignOutPrompt([.discard]).ask
+            services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: ScriptedSignOutPrompt([.discard]).ask
         )
 
         await model.signOut()
@@ -492,7 +569,7 @@ struct AccountSettingsModelTests {
         try await fixture.start()
         let prompt = ScriptedSignOutPrompt([], waitsUntilClosed: true)
         let model = AccountSettingsModel(
-            services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask,
+            services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask,
             closeSignOutQuestion: prompt.close
         )
         let signingOut = Task { await model.signOut() }
@@ -516,7 +593,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let prompt = ScriptedSignOutPrompt([.upload, .upload])
-        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
         let signingOut = Task { await model.signOut() }
         await gate.arrived(1)
 
@@ -543,7 +620,7 @@ struct AccountSettingsModelTests {
             return .retry
         }
         let model = AccountSettingsModel(
-            services: fixture.account.services, teamLibrary: { fixture.library }, keys: keys,
+            services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: keys,
             askSignOut: ScriptedSignOutPrompt([.discard]).ask
         )
 
@@ -564,7 +641,7 @@ struct AccountSettingsModelTests {
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         let prompt = ScriptedSignOutPrompt([.upload, .upload])
-        let model = AccountSettingsModel(services: fixture.account.services, teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
         let signingOut = Task { await model.signOut() }
         await gate.arrived(1)
 
@@ -604,7 +681,7 @@ struct AccountSettingsModelTests {
             $0.devices.append(FakeAccountServer.device(id: "dev_old", name: "Old Mac", machineID: String(repeating: "1", count: 64)))
         }
         try await fixture.signIn()
-        let model = AccountSettingsModel(services: fixture.services)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
         await model.reload()
         let row = try #require(model.content.devices?.first { $0.id == "dev_old" })
 
@@ -621,7 +698,7 @@ struct AccountSettingsModelTests {
         try await fixture.signIn()
         let opened = OpenedURLs()
         let loads = CountingLoads()
-        let model = AccountSettingsModel(services: fixture.services, loader: loads.loader, openURL: { opened.urls.append($0) })
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle(), loader: loads.loader, openURL: { opened.urls.append($0) })
         await model.refreshOnVisit()
         let checks = fixture.backend.refreshCount
 

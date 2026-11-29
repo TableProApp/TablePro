@@ -53,7 +53,7 @@ pub enum AccountError {
 
 // Problem codes an app words on its own (PLAN, tablepro-cloud api.md). They stay `Refused`, so a match on the
 // variants keeps compiling; any other refused code is account.refused.
-const WORDED_REFUSALS: [(&str, &str); 13] = [
+const WORDED_REFUSALS: [(&str, &str); 14] = [
     ("email_unverified", "account.email_unverified"),
     ("pro_required", "account.pro_required"),
     ("sharing_disabled", "account.sharing_disabled"),
@@ -67,6 +67,8 @@ const WORDED_REFUSALS: [(&str, &str); 13] = [
     ("snapshot_too_large", "account.snapshot_too_large"),
     ("share_password_required", "account.share_password_required"),
     ("share_password_wrong", "account.share_password_wrong"),
+    // A device row of an account with end-to-end keys goes only with a proof from a device that holds them.
+    ("device_not_approved", "account.device_not_approved"),
 ];
 
 // The codes a log line names where a file, the entitlement or a managed policy value failed with no `AccountError`.
@@ -165,6 +167,7 @@ mod tests {
         assert_eq!(refused("pro_required").code(), "account.pro_required");
         assert_eq!(refused("share_limit_reached").code(), "account.share_limit_reached");
         assert_eq!(refused("share_password_wrong").code(), "account.share_password_wrong");
+        assert_eq!(refused("device_not_approved").code(), "account.device_not_approved");
         assert_eq!(refused("account_locked").code(), "account.refused");
     }
 

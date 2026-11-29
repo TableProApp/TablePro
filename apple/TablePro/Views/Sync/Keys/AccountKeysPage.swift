@@ -1,13 +1,7 @@
-//
-//  AccountKeysPage.swift
-//  TablePro
-//
-
 import SwiftUI
 import TableProFFI
 
-// Settings > Account > End-to-End Encryption. Its sheets hang off the page: only this page starts them, and a
-// sign-out that pops the page ends them with it.
+// Settings > Account > End-to-End Encryption.
 internal struct AccountKeysPage: View {
     @ObservedObject var model: AccountKeysModel
 
@@ -27,46 +21,7 @@ internal struct AccountKeysPage: View {
         .task {
             await model.watchRequests()
         }
-        .sheet(item: sheetBinding) { sheet in
-            AccountKeysSheetContent(sheet: sheet, model: model)
-        }
-        .alert(
-            model.pendingRemoval.map {
-                String(format: String(localized: "Remove “%@”?"), AccountKeysText.deviceName($0.name))
-            } ?? "",
-            isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
-            presenting: model.pendingRemoval
-        ) { device in
-            Button(String(localized: "Remove"), role: .destructive) {
-                Task { await model.remove(device) }
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text("It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys.")
-        }
-        .alert(
-            model.actionFailure?.title ?? "",
-            isPresented: Binding(get: { model.actionFailure != nil }, set: { if !$0 { model.actionFailure = nil } }),
-            presenting: model.actionFailure
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { failure in
-            Text(failure.message)
-        }
-    }
-
-    // A sheet the system closes reaches the model the same way as one its own buttons close.
-    private var sheetBinding: Binding<AccountKeysModel.Sheet?> {
-        Binding(
-            get: { model.sheet },
-            set: { sheet in
-                if sheet == nil {
-                    model.closeSheet()
-                } else {
-                    model.sheet = sheet
-                }
-            }
-        )
+        .modifier(AccountKeysPresentations(model: model))
     }
 
     // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or locked,
@@ -283,7 +238,7 @@ private struct AccountKeysDevicesSection: View {
                     if device.device == nil {
                         Task { await model.remove(device) }
                     } else {
-                        model.pendingRemoval = device
+                        model.pendingRemoval = .keyDevice(device)
                     }
                 }
             }

@@ -145,7 +145,12 @@ final class AccountModel: AccountBackendListener {
 
     func removeDevice(_ id: String) async throws(AccountError) {
         let backend = try await restoredBackend()
-        try await backend.removeDevice(id)
+        do throws(AccountError) {
+            try await backend.removeDevice(id)
+        } catch {
+            Self.logger.warning("Removing a device failed: \(error.logShape, privacy: .public)")
+            throw error
+        }
         do throws(AccountError) {
             try await backend.refresh()
         } catch {

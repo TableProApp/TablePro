@@ -326,34 +326,13 @@ public sealed partial class AccountKeysView : UserControl
 
     private Task RecoverAsync() => KeyDialogs.RecoverAsync(this, _workbench);
 
-    // The row goes first behind a fresh step-up, then the recovery key and the review.
     private async Task RemoveAsync(KeyDevice device)
     {
-        var name = KeysText.DeviceName(device.Name);
-        if (!await KeyDialogs.ConfirmAsync(
-                this,
-                Strings.Format("KeysRemoveTitle", name),
-                Strings.Get("KeysRemoveMessage"),
-                Strings.Get("DeviceRemove"),
-                "KeysRemoveDialog").ConfigureAwait(true))
+        if (await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, _page, device).ConfigureAwait(true) is { } failure)
         {
-            return;
+            var title = Strings.Format("KeysRemoveFailedTitle", KeysText.DeviceName(device.Name));
+            _failure = (title, Strings.Error(failure));
         }
-
-        if (await _page.RemoveRowAsync(device).ConfigureAwait(true) is { } failure)
-        {
-            // The person closed the sign-in page: nothing to say.
-            if (failure.Code is "account.sign_in_canceled")
-            {
-                return;
-            }
-
-            CrashLog.Note("keys remove row", failure.Code);
-            _failure = (Strings.Format("KeysRemoveFailedTitle", name), Strings.Error(failure));
-            return;
-        }
-
-        await KeyDialogs.RemovalAsync(this, _workbench, device).ConfigureAwait(true);
     }
 
     private Task<KeyDialogResult> ResetAsync(ResetKind kind) => KeyDialogs.ResetAsync(this, _workbench, kind);
