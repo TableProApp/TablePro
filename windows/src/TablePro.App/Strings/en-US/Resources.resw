@@ -7181,6 +7181,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_state_integrity" xml:space="preserve">
     <value>This computer's sync file did not pass its check, so TablePro Sync reads everything again.</value>
   </data>
+  <data name="Error_sync_state_newer_format" xml:space="preserve">
+    <value>A newer version of TablePro last used this computer's sync file. Update TablePro to sync again.</value>
+  </data>
   <data name="Error_sync_state_anchor_unsettled" xml:space="preserve">
     <value>TablePro Sync could not settle this computer's keys. Try again.</value>
   </data>
