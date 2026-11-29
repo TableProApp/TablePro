@@ -206,6 +206,18 @@ public sealed partial class TableProSync : IDisposable
         return CoreCall.RunAsync(() => _service.SyncNow(reason));
     }
 
+    // A store the app keeps itself wrote these records of `kind`, after its write landed (core ADR 0060), so the next
+    // pass reads them.
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written, IReadOnlyList<string> deleted)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentNullException.ThrowIfNull(written);
+        ArgumentNullException.ThrowIfNull(deleted);
+        string[] wrote = [.. written];
+        string[] gone = [.. deleted];
+        return CoreCall.RunAsync(() => _service.RecordHostChanges(kind, wrote, gone));
+    }
+
     public Task SetCategoriesAsync(SyncCategories categories)
     {
         ArgumentNullException.ThrowIfNull(categories);

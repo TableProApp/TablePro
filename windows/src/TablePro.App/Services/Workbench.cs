@@ -36,6 +36,10 @@ internal sealed partial class Workbench : IDisposable
 
     public event EventHandler? SettingsChanged;
 
+    // Raised after a pull wrote settings, so a page that shows them reads them again; a local edit raises only
+    // SettingsChanged, which leaves the control being edited alone.
+    public event EventHandler? SettingsSynced;
+
     // Raised after this app changed the saved connections, so every list rebuilds from a new snapshot.
     public event EventHandler? LibraryChanged;
 
@@ -156,10 +160,36 @@ internal sealed partial class Workbench : IDisposable
     public void UpdateSettings(Func<AppSettings, AppSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        var next = change(Settings).WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        var before = Settings;
+        if (Commit(change(Settings)))
+        {
+            // After the write landed, so the next pass reads the categories it changed (core ADR 0060).
+            _ = _sync?.RecordSettingsChangesAsync(SettingsCatalog.Changed(before, Settings));
+        }
+    }
+
+    // A pull's settings: on disk when this returns, and nothing told back to the engine that wrote them.
+    public void ApplySyncedSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var changed = Commit(settings);
+        if (_settingsUnsaved)
+        {
+            throw new IOException("settings.json could not be written");
+        }
+
+        if (changed)
+        {
+            SettingsSynced?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private bool Commit(AppSettings changed)
+    {
+        var next = changed.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
         if (next == Settings)
         {
-            return;
+            return false;
         }
 
         var pruneAgain = next.HistoryRetentionDays != Settings.HistoryRetentionDays
@@ -182,6 +212,7 @@ internal sealed partial class Workbench : IDisposable
         }
 
         ApplySyncSettings(before, next);
+        return true;
     }
 
     public void SaveUnsavedSettings()

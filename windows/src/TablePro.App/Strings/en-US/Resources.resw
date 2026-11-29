@@ -6870,6 +6870,15 @@ New fingerprint: {2}</value>
   <data name="SyncDatabaseFavoritesSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Sync database favorites</value>
   </data>
+  <data name="SyncSettingsCard.Header" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="SyncSettingsCard.Description" xml:space="preserve">
+    <value>Editor, data grid, history, notification, shortcut and AI choices. The theme, fonts and MCP server stay on this computer.</value>
+  </data>
+  <data name="SyncSettingsSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sync settings</value>
+  </data>
   <data name="SyncProviderOffSummary" xml:space="preserve">
     <value>Your connections and saved queries stay on this computer.</value>
   </data>

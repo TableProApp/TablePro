@@ -45,6 +45,8 @@ public sealed partial class SettingsView : UserControl
             _workbench.Updates.Changed += OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
             _workbench.SyncChanged += OnSyncChanged;
+            _workbench.SettingsSynced -= OnSettingsSynced;
+            _workbench.SettingsSynced += OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
             _workbench.TeamLibraryChanged += OnSyncChanged;
             // The Team keys card shows once the teams are read.
@@ -61,6 +63,7 @@ public sealed partial class SettingsView : UserControl
             _workbench.McpChanged -= OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
+            _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
     }
@@ -70,6 +73,8 @@ public sealed partial class SettingsView : UserControl
         AboutExpander.IsExpanded = true;
         AboutExpander.StartBringIntoView();
     }
+
+    private void OnSettingsSynced(object? sender, EventArgs e) => Load();
 
     private void Load()
     {
