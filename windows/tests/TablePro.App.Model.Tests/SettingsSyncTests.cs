@@ -152,6 +152,25 @@ public sealed class SettingsSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task APullUnderWayLeavesEndedAKeptValueAnEditSetBack()
+    {
+        _app.Settings = new AppSettings();
+        var host = Host();
+
+        await host.ApplyAsync("dataGrid", """{"pageSize":5}""");
+        await host.CategoriesAsync();
+        var pulled = _app.Settings;
+        var edited = pulled with { PageSize = 500 };
+        host.Edited(pulled, edited);
+        host.Edited(edited, pulled);
+        await host.ApplyAsync("dataGrid", """{"pageSize":5}""");
+        var reported = Doc(await host.CategoriesAsync(), "dataGrid");
+
+        Assert.Equal(10, _app.Settings.PageSize);
+        Assert.Equal(10, (int?)reported["pageSize"]);
+    }
+
+    [Fact]
     public async Task ACategoryOfANewerBuildIsKeptWholeAndGoesWithItsDeletion()
     {
         _app.Settings = new AppSettings();

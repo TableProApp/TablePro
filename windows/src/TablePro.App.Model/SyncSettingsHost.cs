@@ -31,6 +31,9 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
     // pull's write, and the journal sends it up next pass.
     private readonly Dictionary<string, JsonObject> _read = new(StringComparer.Ordinal);
 
+    // Options edited here since that read, one set back to its value included, which a comparison would miss.
+    private readonly Dictionary<string, HashSet<string>> _editedSinceRead = new(StringComparer.Ordinal);
+
     public Task<IReadOnlyList<SettingsDocument>> CategoriesAsync() => app.OnAppThreadAsync(Categories);
 
     public Task ApplyAsync(string category, string? document)
@@ -53,6 +56,7 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
         {
             var local = SettingsCatalog.Document(app.Settings, category);
             _read[category] = (JsonObject)local.DeepClone();
+            _editedSinceRead.Remove(category);
             if (kept.Report(category, local) is { } document)
             {
                 reported.Add(new SettingsDocument(category, document.ToJsonString()));
@@ -118,11 +122,15 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
         }
 
         var local = SettingsCatalog.Document(app.Settings, category);
-        var edited = _read.TryGetValue(category, out var read) ? SettingsCatalog.ChangedOptions(read, local) : [];
+        var edited = (_read.TryGetValue(category, out var read) ? SettingsCatalog.ChangedOptions(read, local) : [])
+            .Union(_editedSinceRead.GetValueOrDefault(category) ?? [], StringComparer.Ordinal)
+            .ToList();
         if (edited.Count > 0)
         {
             if (SettingsCatalog.MergesWhole(category))
             {
+                // Written as this PC holds it, so settings a failed save left in memory still fail the pull.
+                app.ApplySynced(app.Settings);
                 return;
             }
 
@@ -156,9 +164,20 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
         var kept = current.Copy();
         foreach (var category in SettingsCatalog.Categories)
         {
-            kept.Edited(category, SettingsCatalog.ChangedOptions(
+            var changed = SettingsCatalog.ChangedOptions(
                 SettingsCatalog.Document(before, category),
-                SettingsCatalog.Document(after, category)));
+                SettingsCatalog.Document(after, category));
+            kept.Edited(category, changed);
+            if (changed.Count > 0)
+            {
+                if (!_editedSinceRead.TryGetValue(category, out var options))
+                {
+                    options = new HashSet<string>(StringComparer.Ordinal);
+                    _editedSinceRead[category] = options;
+                }
+
+                options.UnionWith(changed);
+            }
         }
 
         try
