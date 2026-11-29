@@ -217,6 +217,7 @@ internal enum TeamKeysFailureText {
         if let stepUp = StepUpRetry.failure(error) {
             switch stepUp {
             case .canceled: return nil
+            case .timedOut: return StepUpRetry.timedOutMessage
             case .failed(let message): return message
             }
         }

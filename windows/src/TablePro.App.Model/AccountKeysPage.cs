@@ -229,7 +229,7 @@ public sealed class AccountKeysPage
     // The row goes first, behind a fresh step-up (core ADR 0051, Step-up); then the recovery key and the review. A
     // device whose row is already gone goes straight to the recovery key. Null when the removal goes on to the review;
     // else why the row did not go.
-    public async Task<CoreError?> RemoveRowAsync(KeyDevice device)
+    public async Task<CoreError?> RemoveRowAsync(KeyDevice device, Func<Task<bool>> confirmAgain)
     {
         ArgumentNullException.ThrowIfNull(device);
         if (device.Device is not { } row)
@@ -240,7 +240,7 @@ public sealed class AccountKeysPage
         Removing = device.KeyDeviceId;
         try
         {
-            return (await RemoveRowAsync(row).ConfigureAwait(true)).Failure;
+            return (await RemoveRowAsync(row, confirmAgain).ConfigureAwait(true)).Failure;
         }
         finally
         {
@@ -250,9 +250,33 @@ public sealed class AccountKeysPage
     }
 
     // A row behind a fresh step-up: why it stayed, or the key device the server had it hold just before it went.
-    public async Task<RowRemoved> RemoveRowAsync(string row)
+    // Only the person reopens the browser after a confirmation that timed out, so confirmAgain asks them.
+    public async Task<RowRemoved> RemoveRowAsync(string row, Func<Task<bool>> confirmAgain)
     {
         ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(confirmAgain);
+        var generation = _generation;
+        var removed = await RemoveRowOnceAsync(row).ConfigureAwait(true);
+        while (removed.Failure is { } failure && KeyErrors.TimedOut(failure))
+        {
+            if (!await confirmAgain().ConfigureAwait(true))
+            {
+                return new RowRemoved(KeyErrors.Cancelled, null);
+            }
+
+            if (generation != _generation)
+            {
+                return new RowRemoved(KeyErrors.Changed, null);
+            }
+
+            removed = await RemoveRowOnceAsync(row).ConfigureAwait(true);
+        }
+
+        return removed;
+    }
+
+    private async Task<RowRemoved> RemoveRowOnceAsync(string row)
+    {
         var generation = _generation;
         RemovingRow = row;
         Changed?.Invoke(this, EventArgs.Empty);

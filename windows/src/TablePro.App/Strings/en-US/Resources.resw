@@ -7239,6 +7239,9 @@ New fingerprint: {2}</value>
   <data name="Error_account_step_up_other_account" xml:space="preserve">
     <value>You confirmed with another account. Confirm with the account signed in here.</value>
   </data>
+  <data name="Error_account_step_up_timed_out" xml:space="preserve">
+    <value>The confirmation in the web browser timed out before it was finished. Try again.</value>
+  </data>
   <data name="Error_account_server_invalid" xml:space="preserve">
     <value>That isn't a valid server address.</value>
   </data>
@@ -7397,6 +7400,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysRemoveFailedTitle" xml:space="preserve">
     <value>Could not remove “{0}”</value>
+  </data>
+  <data name="KeysConfirmationTimedOutMessage" xml:space="preserve">
+    <value>The confirmation in the web browser timed out before it was finished.</value>
   </data>
   <data name="KeysResetPendingTitle" xml:space="preserve">
     <value>A key reset is waiting</value>

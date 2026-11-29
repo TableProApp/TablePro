@@ -132,7 +132,11 @@ nonisolated internal enum CoreAccountMapping {
         // The browser stepped up another account's sign-in, whose tokens the core revoked.
         case "account.step_up_other_account":
             return .server(status: 403, code: "step_up_other_account")
-        case "account.unreachable", "account.sign_in_timed_out", "account.browser":
+        case "account.sign_in_timed_out":
+            return .signInTimedOut
+        case "account.step_up_timed_out":
+            return .stepUpTimedOut
+        case "account.unreachable", "account.browser":
             return .network(info.message)
         case "account.rate_limited":
             return .server(status: 429, code: "rate_limited")

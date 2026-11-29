@@ -14135,6 +14135,9 @@
         }
       }
     },
+    "%lld Team Library conflicts" : {
+
+    },
     "%lld-%lld of ^[%lld row](inflect: true)" : {
       "localizations" : {
         "fr" : {
@@ -16111,6 +16114,9 @@
 
     },
     "1 table holds “%@”." : {
+
+    },
+    "1 Team Library conflict" : {
 
     },
     "1 visible row" : {
@@ -172328,6 +172334,9 @@
     "Resolve the conflict in a Git client before committing this file." : {
 
     },
+    "Resolve…" : {
+
+    },
     "Resolved" : {
 
     },
@@ -192565,6 +192574,9 @@
 
     },
     "Shows the setting to fix" : {
+
+    },
+    "Shows the Team Library items you and a teammate both changed" : {
 
     },
     "Shows the version and Check for Updates under the app icon. An available update is shown either way." : {
@@ -214287,6 +214299,12 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The confirmation in your browser timed out before it was finished." : {
+
+    },
+    "The confirmation in your browser timed out before it was finished. Try again." : {
+
+    },
     "The connection “%@” has an open transaction. Changes you don’t commit are rolled back." : {
 
     },
@@ -221928,6 +221946,9 @@
       }
     },
     "The shortcut you changed is replaced." : {
+
+    },
+    "The sign-in wasn't finished in your browser in time. Try again." : {
 
     },
     "The slow query" : {
@@ -250748,6 +250769,9 @@
           }
         }
       }
+    },
+    "You and a teammate changed the same Team Library items. Choose which version the team library keeps." : {
+
     },
     "You and someone in %@ changed the same fields of this item. Choose the version the team library keeps." : {
 
