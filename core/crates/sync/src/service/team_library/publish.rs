@@ -13,7 +13,8 @@ use super::super::{ServiceSync, Session, begin};
 use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
 use super::unsent::{Unsent, settled};
 use super::writes;
-use crate::adapters::conflict::{contested, overlay};
+use crate::adapters::approval::split_under;
+use crate::adapters::conflict::{contested, left_open, overlay};
 use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
@@ -285,11 +286,20 @@ fn conflict_rows(scope: ScopeName, planned: &[Planned], open: &HashMap<RecordKey
             theirs: held.theirs.clone(),
         };
         if let Some(fields) = &row.mine {
-            // Against a deletion the store holds nothing until the person answers, as an ask leaves it.
-            let projected = row
-                .theirs
-                .as_ref()
-                .map(|theirs| overlay(fields, Some(theirs), &contested(&row)));
+            // Against a deletion the store holds nothing until the person answers, as an ask leaves it. A contested
+            // member a pull applies only with approval keeps this device's value, as the pull leaves it.
+            let projected = row.theirs.as_ref().map(|theirs| {
+                let merged = overlay(fields, Some(theirs), &contested(&row));
+                split_under(
+                    kind_of(item.kind),
+                    &row.key,
+                    Some(fields),
+                    &merged,
+                    &[],
+                    &left_open(Some(&row)),
+                )
+                .fields
+            });
             stored.insert(item.id, projected);
         }
         rows.push(Ok(Row::Conflict(row)));

@@ -1,8 +1,15 @@
-use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::team_library::{TeamLibraryControl, UnsentState};
+use std::sync::Arc;
 
-use crate::support::{Mac, item, lower, owner, query, query_fields, server_fields, team, team_server};
+use serde_json::{Value, json};
+use tablepro_records::Kind;
+use tablepro_storage::TeamLibraryKind;
+use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::ids::RecordKey;
+use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecrets, UnsentState};
+use tablepro_sync_testing::FakeServer;
+
+use crate::support::{Mac, item, lower, owner, query, query_fields, scope, server_fields, team, team_server, uuid};
 
 #[tokio::test]
 async fn an_edit_that_could_not_go_up_survives_a_quit_and_goes_up_after_it() {
@@ -121,4 +128,149 @@ async fn status_names_the_last_pull_a_lapsed_team_s_pull_only_and_a_member_s_rea
     assert_eq!(queued.unsent, 1);
     assert_eq!(queued.problem.as_deref(), Some("sync.team_library.pull_only"));
     assert!(member[0].write_forbidden);
+}
+
+fn shop(host: &str, port: u16) -> TeamConnection {
+    TeamConnection {
+        id: uuid(7),
+        settings: json!({"name": "Shop", "type": "PostgreSQL", "host": host, "port": port}),
+        secrets: TeamSecrets::Keep,
+    }
+}
+
+// This Mac moved the port while offline and quit; another Mac moved it elsewhere and the host too before this one came
+// back (E2E F37).
+async fn moved_while_closed(server: &Arc<FakeServer>, dir: &std::path::Path) -> Mac {
+    let mac = Mac::new(server, "dev_mac", dir).await;
+    let mini = Mac::new(server, "dev_mini", dir).await;
+    mac.device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 5432)])
+        .await
+        .unwrap();
+    mini.device.sync().await;
+    for approval in mini.device.sync.approvals().await.unwrap() {
+        mini.device
+            .sync
+            .decide_record_approval(approval.key, approval.digest, true)
+            .await
+            .unwrap();
+    }
+    mac.device.wire.drop_next_push();
+    let queued = mac
+        .device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 6000)])
+        .await
+        .unwrap();
+    assert_eq!(queued.unsent, 1, "{queued:?}");
+    let mac = mac.reopen(server, "dev_mac", dir).await;
+    mini.device
+        .sync
+        .publish_team_connections(team(), vec![shop("db2", 56432)])
+        .await
+        .unwrap();
+    mac.device.sync().await;
+    mac
+}
+
+fn port(fields: Option<Value>) -> Option<Value> {
+    fields.and_then(|fields| fields.get("port").cloned())
+}
+
+// The port both moved is Keep Mine or Keep Theirs only, never a review item as well, whose Reject would keep this Mac's
+// port to itself; the host only the other Mac moved still waits in the review.
+#[tokio::test]
+async fn an_edit_kept_over_a_quit_meets_a_newer_value_as_a_conflict_and_keep_mine_sends_it() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = moved_while_closed(&server, dir.path()).await;
+    let open = mac.device.sync.conflicts().await.unwrap();
+    let waiting: Vec<String> = mac
+        .device
+        .sync
+        .approvals()
+        .await
+        .unwrap()
+        .into_iter()
+        .flat_map(|approval| approval.fields)
+        .map(|field| field.field)
+        .collect();
+    let held = port(mac.items(TeamLibraryKind::Connection).pop().map(|(_, fields)| fields));
+
+    let key = RecordKey::new(scope(), Kind::LibraryConnection, lower(7));
+    crate::support::resolve(&mac, key, ConflictChoice::KeepMine).await;
+    mac.device.sync().await;
+
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].fields, ["port"]);
+    assert_eq!(waiting, ["/host"]);
+    assert_eq!(held, Some(json!(6000)));
+    assert_eq!(
+        server_fields(&server, "library_connection", &lower(7)),
+        Some(json!({"name": "Shop", "type": "PostgreSQL", "host": "db2", "port": 6000}))
+    );
+    assert!(mac.device.sync.unsent_team_edits().await.unwrap().is_empty());
+}
+
+// Keep Theirs answers for the port the sheet showed, so nothing about it is left to review.
+#[tokio::test]
+async fn keep_theirs_on_an_edit_kept_over_a_quit_takes_the_newer_value_with_nothing_left_to_review() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = moved_while_closed(&server, dir.path()).await;
+
+    let key = RecordKey::new(scope(), Kind::LibraryConnection, lower(7));
+    crate::support::resolve(&mac, key, ConflictChoice::KeepTheirs).await;
+    let report = mac.device.sync().await;
+    let waiting: Vec<String> = mac
+        .device
+        .sync
+        .approvals()
+        .await
+        .unwrap()
+        .into_iter()
+        .flat_map(|approval| approval.fields)
+        .map(|field| field.field)
+        .collect();
+
+    assert_eq!(report.pushed, 0);
+    assert_eq!(waiting, ["/host"]);
+    assert_eq!(
+        port(mac.items(TeamLibraryKind::Connection).pop().map(|(_, fields)| fields)),
+        Some(json!(56432))
+    );
+    assert_eq!(
+        server_fields(&server, "library_connection", &lower(7)),
+        Some(json!({"name": "Shop", "type": "PostgreSQL", "host": "db2", "port": 56432}))
+    );
+    assert!(mac.device.sync.conflicts().await.unwrap().is_empty());
+    assert!(mac.device.sync.unsent_team_edits().await.unwrap().is_empty());
+}
+
+// A publish while the conflict waits becomes its side, and the store keeps this Mac's port rather than the team's,
+// which no one approved here.
+#[tokio::test]
+async fn a_publish_while_the_port_conflict_waits_keeps_this_mac_s_port_in_the_store() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = moved_while_closed(&server, dir.path()).await;
+
+    let newer = mac
+        .device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 6100)])
+        .await
+        .unwrap();
+    let held = port(mac.items(TeamLibraryKind::Connection).pop().map(|(_, fields)| fields));
+    let key = RecordKey::new(scope(), Kind::LibraryConnection, lower(7));
+    crate::support::resolve(&mac, key, ConflictChoice::KeepMine).await;
+    mac.device.sync().await;
+
+    assert_eq!(newer.conflicts, 1, "{newer:?}");
+    assert_eq!(held, Some(json!(6100)));
+    assert_eq!(
+        port(server_fields(&server, "library_connection", &lower(7))),
+        Some(json!(6100))
+    );
 }

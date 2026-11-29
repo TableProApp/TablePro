@@ -1,8 +1,9 @@
 // Team conflicts (0044, Conflict rules; 0051, Conflict rules): a team record whose member both sides changed to
 // different values, or a content edit against a deletion, waits for Keep Mine, Keep Theirs or Decide Later. Until then
 // the store holds the agreed members with the server's value in each contested one, the device's own values wait in
-// the `conflicts` row, and the diff leaves the record out. A later pull of the record is merged against the row, so
-// Decide Later loses neither side.
+// the `conflicts` row, and the diff leaves the record out. A contested member a pull applies only with approval keeps
+// the device's value in the store instead, and the choice, not the review, decides it. A later pull of the record is
+// merged against the row, so Decide Later loses neither side.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tablepro_records::Kind;
 
-use super::approval::{self, Split, split};
+use super::approval::{self, Contest, Split, split_under};
 use crate::api::adapter::{LocalChange, LocalRecord, RecordAdapter};
 use crate::api::control::{ConflictChoice, TeamConflict, conflict_digest};
 use crate::api::error::SyncError;
@@ -81,6 +82,27 @@ pub fn settled(row: &ConflictRow, keep: ConflictChoice) -> Option<Value> {
         })
         .collect();
     Some(overlay(theirs, Some(mine), &mine_wins))
+}
+
+// How a conflict a pull leaves open stands on each member's pointer. One against a deletion leaves the store's copy as
+// it is, so only a conflict over members holds any back.
+pub fn left_open(row: Option<&ConflictRow>) -> impl Fn(&str) -> Contest + use<> {
+    let names = row.filter(|row| over_members(row)).map(contested).unwrap_or_default();
+    move |field| {
+        if contests(&names, field) {
+            Contest::Open
+        } else {
+            Contest::None
+        }
+    }
+}
+
+// Whether the JSON Pointer `field` is one of the members `names` or inside one.
+pub fn contests(names: &[String], field: &str) -> bool {
+    names.iter().any(|name| {
+        let pointer = format!("/{}", name.replace('~', "~0").replace('/', "~1"));
+        field == pointer || field.starts_with(&format!("{pointer}/"))
+    })
 }
 
 pub fn overlay(onto: &Value, from: Option<&Value>, names: &[String]) -> Value {
@@ -166,7 +188,7 @@ impl Conflicts<'_> {
     }
 
     // The store takes the side the person kept; the diff then sends Keep Mine on the stored tag, and Keep Theirs
-    // leaves nothing to send. What the server holds still goes through the approval queue.
+    // leaves nothing to send. Of what the server holds, only the members the sheet showed skip the approval queue.
     // `seen` names the conflict the person was shown. A pull that replaced it since resolves nothing, and the person
     // sees it as it is now.
     pub async fn resolve(&self, key: &RecordKey, seen: [u8; 32], keep: ConflictChoice) -> Result<(), SyncError> {
@@ -258,23 +280,17 @@ fn outcome(
         ConflictChoice::KeepMine => row.mine.as_ref(),
         ConflictChoice::KeepTheirs => row.theirs.as_ref(),
     };
+    let names = contested(row);
     let wanted = match (over_members(row), stored, kept) {
-        (true, Some(stored), Some(_)) => Some(overlay(stored, kept, &contested(row))),
+        (true, Some(stored), Some(_)) => Some(overlay(stored, kept, &names)),
         (_, _, kept) => kept.cloned(),
     };
+    let decided = |field: &str| !over_members(row) || contests(&names, field);
     match (wanted, keep) {
         (None, _) => Outcome::Delete,
         // The person chose the device's values, so what waited for approval in the contested members, or in a
         // record kept against a deletion, goes; their own values go up.
         (Some(fields), ConflictChoice::KeepMine) => {
-            let names = contested(row);
-            let decided = |field: &str| {
-                !over_members(row)
-                    || names.iter().any(|name| {
-                        let pointer = format!("/{}", name.replace('~', "~0").replace('/', "~1"));
-                        field == pointer || field.starts_with(&format!("{pointer}/"))
-                    })
-            };
             let cleared = Split {
                 clear: rows
                     .iter()
@@ -285,8 +301,18 @@ fn outcome(
             };
             Outcome::Put(fields, Some(cleared))
         }
-        (Some(fields), ConflictChoice::KeepTheirs) => {
-            let split = split(kind, key, stored, &fields, rows);
+        // The sheet showed the team's values, so the choice answers for them as the review would. The members it did not
+        // show keep waiting, never sent back as the store's old value.
+        (Some(mut fields), ConflictChoice::KeepTheirs) => {
+            approval::as_pulled(&mut fields, rows, decided);
+            let contest = |field: &str| {
+                if decided(field) {
+                    Contest::KeptTheirs
+                } else {
+                    Contest::None
+                }
+            };
+            let split = split_under(kind, key, stored, &fields, rows, &contest);
             if split.hold {
                 Outcome::Hold(split, fields)
             } else {
@@ -391,5 +417,76 @@ mod tests {
             stored.unwrap().fields,
             json!({"name": "mine", "query": "q", "keyword": "k"})
         );
+    }
+
+    fn waiting(field: &str, pulled: Value) -> ApprovalRow {
+        ApprovalRow {
+            key: connection(),
+            field: field.to_owned(),
+            pulled,
+            decision: crate::api::state::ApprovalDecision::Waiting,
+        }
+    }
+
+    fn connection() -> RecordKey {
+        RecordKey::new(key().scope, Kind::LibraryConnection, "c1")
+    }
+
+    // E2E F37: the port both sides moved is the choice's alone, and the host only the team moved keeps waiting at the
+    // value it waits for instead of going back up as the store's old one.
+    #[test]
+    fn keep_theirs_takes_the_shown_member_and_leaves_the_rest_waiting() {
+        let conflict = ConflictRow {
+            key: connection(),
+            base: Some(json!({"host": "db", "port": 5432})),
+            mine: Some(json!({"host": "db", "port": 6000})),
+            theirs: Some(json!({"host": "db2", "port": 56432})),
+        };
+        let stored = json!({"host": "db", "port": 6000});
+        let rows = [waiting("/host", json!("db2"))];
+
+        let Outcome::Put(fields, Some(split)) = outcome(
+            &conflict,
+            &rows,
+            Kind::LibraryConnection,
+            &connection(),
+            Some(&stored),
+            ConflictChoice::KeepTheirs,
+        ) else {
+            panic!("Keep Theirs put no copy");
+        };
+
+        assert_eq!(fields, json!({"host": "db", "port": 56432}));
+        assert!(split.put.is_empty());
+        assert!(split.clear.is_empty());
+    }
+
+    #[test]
+    fn a_member_an_open_conflict_contests_keeps_the_device_s_value_and_asks_nothing() {
+        let conflict = ConflictRow {
+            key: connection(),
+            base: Some(json!({"host": "db", "port": 5432})),
+            mine: Some(json!({"host": "db", "port": 6000})),
+            theirs: Some(json!({"host": "db2", "port": 56432})),
+        };
+        let stored = json!({"host": "db", "port": 6000});
+        let merged = json!({"host": "db2", "port": 56432});
+        let rows = [waiting("/port", json!(7000))];
+
+        let split = approval::split_under(
+            Kind::LibraryConnection,
+            &connection(),
+            Some(&stored),
+            &merged,
+            &rows,
+            &left_open(Some(&conflict)),
+        );
+
+        assert_eq!(split.fields, json!({"host": "db", "port": 6000}));
+        assert_eq!(
+            split.put.iter().map(|row| row.field.as_str()).collect::<Vec<_>>(),
+            ["/host"]
+        );
+        assert_eq!(split.clear, ["/port"]);
     }
 }
