@@ -302,8 +302,8 @@ pub struct ConnectionRecord {
     // The place among its group's connections. A save keeps the stored place; a library write stores this one.
     #[uniffi(default = 0)]
     pub order: u32,
-    // Kept on this device and off every sync. Always set on a record read back; None on a save keeps the stored flag,
-    // off for a new connection. A library write takes it from the device settings instead.
+    // Kept on this device and off every sync. Set on a snapshot's record; None on a save keeps the stored flag, off for
+    // a new connection. A library's contents carry it in their device settings instead, so it is None there.
     #[uniffi(default = None)]
     pub local_only: Option<bool>,
 }

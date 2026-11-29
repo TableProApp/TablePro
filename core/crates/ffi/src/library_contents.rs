@@ -211,7 +211,11 @@ pub fn library_icon_symbol(icon: LibraryIconRecord) -> Result<Option<String>, Co
 impl From<&SavedConnection> for LibraryConnectionRecord {
     fn from(saved: &SavedConnection) -> Self {
         Self {
-            connection: ConnectionRecord::from(saved),
+            // The device settings carry the flag here, so a host that writes what it read sees no change.
+            connection: ConnectionRecord {
+                local_only: None,
+                ..ConnectionRecord::from(saved)
+            },
             details: ConnectionDetailsRecord::from(&saved.details),
             device: DeviceSettingsRecord::from(&saved.device),
         }
