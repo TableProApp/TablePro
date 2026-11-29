@@ -357,36 +357,36 @@ impl SyncService {
 }
 
 // A row's key device as `account_devices` names it, or from the row alone before this device pulled its certificate.
+// Naming is best-effort: once the row is gone, a failed read must not lose the key device the key change takes.
 async fn named_key_device(
     engine: &ServiceEngine,
     account: Option<&tablepro_account::Account>,
     row: tablepro_sync::api::DeviceRowId,
     held: Option<KeyDeviceId>,
-) -> Result<Option<AccountDeviceInfo>, SyncError> {
-    let Some(key_device) = held else {
-        return Ok(None);
+) -> Option<AccountDeviceInfo> {
+    let key_device = held?;
+    let certified = match engine.keys.account_devices().await {
+        Ok(devices) => devices.into_iter().find(|certified| certified.key_device == key_device),
+        Err(error) => {
+            tracing::warn!(code = error.code(), "a removed row's key device was not named");
+            None
+        }
     };
-    let mut device = engine
-        .keys
-        .account_devices()
-        .await?
-        .into_iter()
-        .find(|certified| certified.key_device == key_device)
-        .unwrap_or(AccountDevice {
-            key_device,
-            device: None,
-            requested_by: None,
-            name: None,
-            platform: None,
-            added_at_us: None,
-            this_device: false,
-            compared: false,
-        });
+    let mut device = certified.unwrap_or(AccountDevice {
+        key_device,
+        device: None,
+        requested_by: None,
+        name: None,
+        platform: None,
+        added_at_us: None,
+        this_device: false,
+        compared: false,
+    });
     device.device = Some(row);
     let rows = engine
         .seen_rows
         .with(DeviceRows::read(account, engine.binding.as_ref()).await);
-    Ok(Some(AccountDeviceInfo::from(rows.name(device))))
+    Some(AccountDeviceInfo::from(rows.name(device)))
 }
 
 pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> TeamKeysInfo {
@@ -719,7 +719,7 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let held = engine.keys.row_key_device(row.clone()).await?;
-            named_key_device(&engine, account.as_ref(), row, held).await
+            Ok(named_key_device(&engine, account.as_ref(), row, held).await)
         })
         .await
     }
@@ -731,7 +731,7 @@ impl SyncService {
         let account = self.names_account();
         self.on_engine(move |engine| async move {
             let held = engine.keys.remove_device_row(row.clone()).await?;
-            named_key_device(&engine, account.as_ref(), row, held).await
+            Ok(named_key_device(&engine, account.as_ref(), row, held).await)
         })
         .await
     }
