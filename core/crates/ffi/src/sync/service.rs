@@ -146,6 +146,9 @@ pub struct SyncService {
     pub(crate) _forward: AbortOnDropHandle<()>,
     // Leaves a provider as soon as the values the host passes again no longer allow it (core ADR 0055).
     pub(crate) _policy: std::sync::Mutex<Option<AbortOnDropHandle<()>>>,
+    // True once the moves sync opened with are settled, which waits for the service before this one to let go of the
+    // state files they are in.
+    pub(crate) settled: tokio::sync::watch::Receiver<bool>,
 }
 
 impl std::fmt::Debug for SyncService {

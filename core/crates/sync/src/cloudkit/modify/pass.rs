@@ -371,19 +371,23 @@ impl CloudKitSync {
 
     // The move to TablePro Sync this file holds ends without a move back, since the person chose another provider
     // (`Mover::end_moves`).
-    pub(crate) async fn end_move(&self, held: &std::collections::HashSet<RecordKey>) -> Result<(), SyncError> {
+    pub(crate) async fn end_move(
+        &self,
+        held: &std::collections::HashSet<RecordKey>,
+        ending: crate::moves::Ending,
+    ) -> Result<(), SyncError> {
         let session = self.session.lock().await;
         let Some(state) = self.move_file(&session).await? else {
             return Ok(());
         };
         let mut txn = state.begin().await?;
-        if matches!(
-            txn.get(&RowKey::Move).await?,
-            Some(Row::Move(MoveRow {
-                target: Provider::Service,
-                ..
-            }))
-        ) {
+        if let Some(Row::Move(MoveRow {
+            target: Provider::Service,
+            phase,
+            ..
+        })) = txn.get(&RowKey::Move).await?
+            && ending.ends(phase)
+        {
             crate::moves::reopen_for_icloud(txn.as_mut(), held).await?;
             txn.commit().await?;
         }

@@ -1655,9 +1655,8 @@ async fn a_move_that_stops_short(mac: &OneMac, tasks: &Tasks, server: &Arc<FakeS
     opened
 }
 
-// Off chosen over a move from iCloud that stopped short ends it as sync opens Off, the provider the person keeps, even
-// when the build that stopped it ended nothing: iCloud chosen again syncs, and no move starts by itself. iCloud's own
-// service told Off ends nothing, since the Mac also tells it Off when a license or policy stops iCloud.
+// Off chosen over a move from iCloud that stopped short ends it: iCloud chosen again later syncs, and no move starts by
+// itself as sync opens.
 #[tokio::test]
 async fn a_move_the_person_turned_sync_off_over_never_starts_again_by_itself() {
     let tasks = runtime::tasks().unwrap();
@@ -1670,30 +1669,42 @@ async fn a_move_the_person_turned_sync_off_over_never_starts_again_by_itself() {
     let after_off = first.service.open_move().await.unwrap();
     first.service.close().await.unwrap();
     drop(first);
-    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
-    let under_off = off.service.open_move().await.unwrap();
-    off.service.close().await.unwrap();
-    drop(off);
     let again = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
     let opened_with = again.service.open_move().await.unwrap();
     let passed = again.service.sync_now(PassReasonTag::Person).await;
 
-    assert_eq!(
-        after_off,
-        Some(super::moves::OpenMoveInfo {
-            target: SyncProviderTag::TableproSync,
-            done: false,
-        })
-    );
-    assert_eq!(under_off, None);
+    assert_eq!(after_off, None);
+    assert_eq!(opened_with, None);
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
+// A build that did not end such a move at Off left it open. Sync opened Off ends it rather than going on with it as a
+// first upload, which would send this device's data up and delete its iCloud file.
+#[tokio::test]
+async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
+    first.service.close().await.unwrap();
+    drop(first);
+
+    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
+    let opened_with = off.service.open_move().await.unwrap();
+    off.service.close().await.unwrap();
+    drop(off);
+    let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let passed = icloud.service.sync_now(PassReasonTag::Person).await;
+
     assert_eq!(opened_with, None);
     assert!(mac.icloud_file_exists());
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 
 // The Mac tells iCloud's service Off as TablePro Sync's replaces it after a move that went through, and the move stays
-// done for the app to keep. Had the app never kept TablePro Sync, the person's Off ends it as sync opens Off, and
-// iCloud chosen again syncs the file it marked.
+// done for the app to keep. Had the app never kept TablePro Sync, the person's Off ends it as sync opens Off, once the
+// service before lets go of the files, and iCloud chosen again syncs the file it marked.
 #[tokio::test]
 async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() {
     let tasks = runtime::tasks().unwrap();
@@ -1711,8 +1722,9 @@ async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() 
     first.service.choose_provider(SyncProviderTag::Off).await.unwrap();
     let after_off = first.service.open_move().await.unwrap();
     first.service.close().await.unwrap();
-    drop(first);
     let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
+    let waited = off.service.service.waits_for_file();
+    drop(first);
     let under_off = off.service.open_move().await.unwrap();
     off.service.close().await.unwrap();
     drop(off);
@@ -1727,6 +1739,7 @@ async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() 
             done: true,
         })
     );
+    assert!(waited, "the service before let go of the files before Off opened");
     assert_eq!(under_off, None);
     assert_eq!(opened_with, None);
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
@@ -1839,13 +1852,15 @@ async fn a_closed_service_ends_tablepro_sync_s_pass_in_flight_and_runs_none_afte
 
     let closed = tokio::time::timeout(Duration::from_secs(30), opened.service.close()).await;
     let let_go = wire.let_go.load(Ordering::SeqCst);
-    let queued = queued.await.unwrap().unwrap_err();
+    let queued = tokio::time::timeout(Duration::from_secs(30), queued)
+        .await
+        .map(|joined| joined.unwrap().err().map(|error| code(&error).to_owned()));
     let after = opened.service.sync_now(PassReasonTag::Person).await.unwrap_err();
 
     assert!(held.is_ok(), "the scheduler ran no pass");
     assert!(matches!(closed, Ok(Ok(()))), "close did not return once the pass ended");
     assert!(let_go, "close returned before the pass in flight ended");
-    assert_eq!(code(&queued), "cancelled");
+    assert_eq!(queued, Ok(Some("cancelled".to_owned())));
     assert_eq!(code(&after), "cancelled");
     assert_eq!(
         wire.pulls.load(Ordering::SeqCst),

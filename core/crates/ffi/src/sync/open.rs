@@ -394,6 +394,7 @@ impl SyncService {
         };
         let (first, waiting) = first_start(parts.link, &hosts, categories, mode, last).await;
         let slot = ServiceSlot::new(first, restart, waiting, kept);
+        let (settle_done, settled) = tokio::sync::watch::channel(false);
         if matches!(mode, ServiceMode::TeamsOnly) {
             slot.forbid_personal();
         }
@@ -411,21 +412,43 @@ impl SyncService {
             files,
             _forward: forwarding,
             _policy: std::sync::Mutex::new(None),
+            settled,
         });
         let watching = service.tasks.spawn_owned(hold_to_policy(&Arc::downgrade(&service)));
         *service
             ._policy
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(watching);
-        service.acknowledge_moves().await;
-        settle_open_move(&service).await;
         if service.service.waits_for_file() {
             drop(
                 service
                     .tasks
-                    .spawn_task(ServiceSlot::start_when_free(Arc::downgrade(&service.service))),
+                    .spawn_task(settle_when_free(Arc::downgrade(&service), settle_done)),
             );
+        } else {
+            service.acknowledge_moves().await;
+            settle_open_move(&service).await;
+            settle_done.send_replace(true);
         }
         service
+    }
+}
+
+// The service before this one still holds the state files the move rows are in: they are read once it lets go and
+// this one starts.
+fn settle_when_free(
+    service: std::sync::Weak<SyncService>,
+    settle_done: tokio::sync::watch::Sender<bool>,
+) -> impl std::future::Future<Output = ()> + Send + 'static {
+    async move {
+        let Some(slot) = service.upgrade().map(|held| Arc::downgrade(&held.service)) else {
+            return;
+        };
+        ServiceSlot::start_when_free(slot).await;
+        if let Some(held) = service.upgrade() {
+            held.acknowledge_moves().await;
+            settle_open_move(&held).await;
+        }
+        settle_done.send_replace(true);
     }
 }
