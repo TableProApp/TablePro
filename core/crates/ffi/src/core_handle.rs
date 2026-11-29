@@ -947,6 +947,7 @@ mod tests {
                 items: Arc::new(NoItems),
                 refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
                 folder_token: None,
+                synced: None,
             },
             runtime::tasks().unwrap(),
         );
