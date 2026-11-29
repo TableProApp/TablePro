@@ -192,6 +192,31 @@ public sealed class SyncApprovalsTests
     }
 
     [Fact]
+    public async Task ApproveAllOfAFirstPullLandsEveryConnectionAndProfileAndReloadsTheLibrary()
+    {
+        // What a Mac's library brings a new computer: connections and the profiles they sign in through.
+        RecordApproval[] listed =
+        [
+            Approval("c1"), Approval("c2"), Approval("c3"), Approval("c4"),
+            Approval("s1") with { Record = new SyncRecord("personal", "ssh_profile", "s1") },
+            Approval("p1") with { Record = new SyncRecord("personal", "credential_profile", "p1") },
+        ];
+        _engine.Waiting(listed);
+        var model = Model();
+        await model.RefreshAsync();
+        var waitingBefore = model.Waiting;
+
+        await model.ApproveAllAsync(listed);
+
+        Assert.Equal(6, waitingBefore);
+        Assert.Equal(["c1", "c2", "c3", "c4", "s1", "p1"], _engine.Decisions.Select(decision => decision.Split(' ')[0]));
+        Assert.Equal(1, _decided);
+        Assert.Empty(model.Records);
+        Assert.Equal(0, model.Waiting);
+        Assert.Null(model.Failure);
+    }
+
+    [Fact]
     public async Task ApproveAllStopsAtAChoiceThatWasNotSaved()
     {
         var listed = new[] { Approval("a"), Approval("b"), Approval("c") };
