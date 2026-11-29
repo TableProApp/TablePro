@@ -22,8 +22,6 @@ use crate::i18n::{gettext, gettext_f};
 use crate::services::share_subject::{ShareForm, ShareSubject, SharedRows};
 use crate::ui::icons;
 
-pub(super) const PRICING: &str = "https://tablepro.app/?ref=app-share#pricing";
-
 pub(super) struct FormFields {
     pub(super) page: adw::PreferencesPage,
     // Each choice of Share As and its button; empty without a team.
@@ -622,7 +620,7 @@ fn pro_tag(dialog: &ShareDialog, option: &str) -> gtk::Button {
     let dialog = dialog.downgrade();
     tag.connect_clicked(move |_| {
         if let Some(dialog) = dialog.upgrade() {
-            dialog.open_uri(PRICING);
+            dialog.show_pro_plan();
         }
     });
     tag

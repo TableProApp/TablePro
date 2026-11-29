@@ -10,6 +10,7 @@ extension MainContentCoordinator {
             }
             if request.wasSuccessful {
                 services.telemetry.queryExecuted(databaseType: request.databaseType.rawValue)
+                SupportAskCoordinator.shared.queryFinished(in: contentWindow)
             }
         }
         let recorder = services.queryHistoryManager

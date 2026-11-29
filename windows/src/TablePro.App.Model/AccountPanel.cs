@@ -42,6 +42,9 @@ public sealed record AccountPanel(
 {
     public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, null, []);
 
+    // Signed in with a plan read and nothing paid, as the macOS app's "You're on Free": Settings offers Upgrade...
+    public bool IsFree { get; init; }
+
     public static AccountPanel For(AccountStatus status, bool signingIn)
     {
         ArgumentNullException.ThrowIfNull(status);
@@ -61,7 +64,10 @@ public sealed record AccountPanel(
             title,
             status.Email,
             NoticeOf(status, signingIn),
-            devices);
+            devices)
+        {
+            IsFree = stage == AccountStage.SignedIn && status.EntitlementExpiresAt is not null && !status.HasPaid,
+        };
     }
 
     private static AccountNotice? NoticeOf(AccountStatus status, bool signingIn) => status switch
@@ -127,7 +133,7 @@ public sealed record AccountServerPanel(
 }
 
 // What the account card says of the plan, as the macOS app's AccountSettingsContent names it: each license's plan code,
-// or Free on tablepro.app for an entitlement that holds none. A development stack's or a company server's account gets
+// or Free on tablepro.app for an entitlement that holds none and someone who never paid. A development stack's or a company server's account gets
 // its features from that server, so it names no Free plan.
 public sealed record AccountPlan(IReadOnlyList<string> Plans, bool IsFree)
 {
@@ -140,7 +146,7 @@ public sealed record AccountPlan(IReadOnlyList<string> Plans, bool IsFree)
         }
 
         List<string> plans = [.. status.Licenses.Select(license => license.Plan).Distinct(StringComparer.Ordinal)];
-        return new AccountPlan(plans, plans.Count == 0 && onTablePro);
+        return new AccountPlan(plans, plans.Count == 0 && onTablePro && !status.HasPaid);
     }
 }
 

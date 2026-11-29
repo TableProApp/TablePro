@@ -107,7 +107,8 @@ internal struct WelcomeSidebarPane: View {
             onImportFromApp: { viewModel.importConnectionsFromApp() },
             onImportFromAWS: { viewModel.importConnectionsFromAWS() },
             onImportConnectionsFile: { viewModel.importConnectionsFromFile() },
-            onOpenProjectFolder: { viewModel.openProjectFolder() }
+            onOpenProjectFolder: { viewModel.openProjectFolder() },
+            onResolveConflicts: { viewModel.presentTeamLibraryConflicts() }
         )
     }
 }

@@ -231,6 +231,12 @@
   <data name="MenuSample.AccessKey" xml:space="preserve">
     <value>S</value>
   </data>
+  <data name="MenuSupportTablePro.Text" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="MenuSupportTablePro.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
   <data name="MenuAbout.Text" xml:space="preserve">
     <value>About TablePro</value>
   </data>
@@ -3055,21 +3061,45 @@ New fingerprint: {2}</value>
     <value>Open account settings</value>
   </data>
   <data name="LicenseAskTitle_one" xml:space="preserve">
-    <value>You've used TablePro on {0:N0} day</value>
-    <comment>{0} is the number of days TablePro was in use.</comment>
+    <value>You've used TablePro on {0:N0} different day</value>
+    <comment>{0} is the number of distinct days TablePro was in use.</comment>
   </data>
   <data name="LicenseAskTitle_other" xml:space="preserve">
-    <value>You've used TablePro on {0:N0} days</value>
-    <comment>{0} is the number of days TablePro was in use.</comment>
+    <value>You've used TablePro on {0:N0} different days</value>
+    <comment>{0} is the number of distinct days TablePro was in use.</comment>
   </data>
-  <data name="LicenseAskMessage" xml:space="preserve">
-    <value>TablePro is free for everyone, at work too, and none of it will become paid. If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release.</value>
+  <data name="LicenseAskTip.Subtitle" xml:space="preserve">
+    <value>If TablePro saves you time, please buy a license. Licenses pay for every new release.</value>
   </data>
-  <data name="LicenseAskBuy.Content" xml:space="preserve">
+  <data name="LicenseAskTip.ActionButtonContent" xml:space="preserve">
     <value>Buy a license</value>
   </data>
-  <data name="LicenseAskPersonal.Content" xml:space="preserve">
-    <value>I use it personally</value>
+  <data name="LicenseAskTip.CloseButtonContent" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="LicenseAskSignIn.Content" xml:space="preserve">
+    <value>Already bought one? Sign in</value>
+  </data>
+  <data name="UpgradePlanLink.Content" xml:space="preserve">
+    <value>Upgrade...</value>
+  </data>
+  <data name="SupportTitle" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="SupportBusinessModel" xml:space="preserve">
+    <value>TablePro takes no funding, sells no data, and has no investors to answer to. Licenses are the whole business model.</value>
+  </data>
+  <data name="SupportRequest" xml:space="preserve">
+    <value>The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release.</value>
+  </data>
+  <data name="SupportPaidThanks" xml:space="preserve">
+    <value>Thanks. Your license is what pays for the next release.</value>
+  </data>
+  <data name="SupportPaidSponsor" xml:space="preserve">
+    <value>TablePro takes no funding and sells no data. If you want to do more, sponsorship goes to the same place.</value>
+  </data>
+  <data name="SupportSponsor" xml:space="preserve">
+    <value>Sponsor on GitHub</value>
   </data>
   <data name="MenuShareResult.Text" xml:space="preserve">
     <value>Share result...</value>
@@ -7696,6 +7726,9 @@ New fingerprint: {2}</value>
   <data name="Error_account_step_up_other_account" xml:space="preserve">
     <value>You confirmed with another account. Confirm with the account signed in here.</value>
   </data>
+  <data name="Error_account_step_up_timed_out" xml:space="preserve">
+    <value>The confirmation in the web browser timed out before it was finished. Try again.</value>
+  </data>
   <data name="Error_account_server_invalid" xml:space="preserve">
     <value>Enter the server's https address, such as https://tablepro.example.com.</value>
   </data>
@@ -7854,6 +7887,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysRemoveFailedTitle" xml:space="preserve">
     <value>Could not remove “{0}”</value>
+  </data>
+  <data name="KeysConfirmationTimedOutMessage" xml:space="preserve">
+    <value>The confirmation in the web browser timed out before it was finished.</value>
   </data>
   <data name="KeysResetPendingTitle" xml:space="preserve">
     <value>A key reset is waiting</value>
@@ -8163,6 +8199,21 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysCopied" xml:space="preserve">
     <value>Copied. It stays out of the clipboard history.</value>
+  </data>
+  <data name="KeysPrint" xml:space="preserve">
+    <value>Print...</value>
+  </data>
+  <data name="KeysPrintName" xml:space="preserve">
+    <value>Print recovery key</value>
+  </data>
+  <data name="KeysPrintTitle" xml:space="preserve">
+    <value>TablePro Recovery Key</value>
+  </data>
+  <data name="KeysPrintNote" xml:space="preserve">
+    <value>Keep this page somewhere safe. With it, someone signed in to your TablePro account can read what TablePro Sync keeps for you.</value>
+  </data>
+  <data name="KeysPrintFailed" xml:space="preserve">
+    <value>Windows couldn't open the print dialog. Try again, or copy the key instead.</value>
   </data>
   <data name="KeysLater" xml:space="preserve">
     <value>Later</value>
@@ -8485,7 +8536,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the number of saved queries, {1} the team's name.</comment>
   </data>
   <data name="TeamPublishExplain" xml:space="preserve">
-    <value>Queries you published before and deleted since are removed from the team library. Team connections are not sent from this computer yet.</value>
+    <value>Queries you published before and deleted since are removed from the team library.</value>
   </data>
   <data name="TeamSignOutTitle" xml:space="preserve">
     <value>Sign out of TablePro on this computer?</value>
@@ -8766,5 +8817,209 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamNotice_Conflict" xml:space="preserve">
     <value>The server offered a team key that differs from one this computer already checked. This computer stopped using this team's keys.</value>
+  </data>
+  <data name="SectionTeamLibrary" xml:space="preserve">
+    <value>Team Library</value>
+  </data>
+  <data name="MenuPublishToTeamLibrary_one" xml:space="preserve">
+    <value>Publish to Team Library</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="MenuPublishToTeamLibrary_other" xml:space="preserve">
+    <value>Publish {0:N0} connections to Team Library</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="MenuTeamName" xml:space="preserve">
+    <value>{0}...</value>
+    <comment>{0} is a team's name; the item opens a dialog.</comment>
+  </data>
+  <data name="TeamPublishConnectionTitle" xml:space="preserve">
+    <value>Publish “{0}” to {1}?</value>
+    <comment>{0} is the connection's name, {1} the team's name.</comment>
+  </data>
+  <data name="TeamPublishConnectionsTitle_one" xml:space="preserve">
+    <value>Publish {0:N0} connection to {1}?</value>
+    <comment>{0} is the number of connections, {1} the team's name.</comment>
+  </data>
+  <data name="TeamPublishConnectionsTitle_other" xml:space="preserve">
+    <value>Publish {0:N0} connections to {1}?</value>
+    <comment>{0} is the number of connections, {1} the team's name.</comment>
+  </data>
+  <data name="TeamPublishConnectionsExplain" xml:space="preserve">
+    <value>Everyone on your team will see the host, port, user, database and SSH settings, and can use the passwords, which are encrypted so only the team's members can read them. Publishing again updates the team's copy.</value>
+  </data>
+  <data name="TeamPublishConnectionsExplainNoPasswords" xml:space="preserve">
+    <value>Everyone on your team will see the host, port, user, database and SSH settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they are not included.</value>
+  </data>
+  <data name="LocalUseTitle" xml:space="preserve">
+    <value>Sign in with credentials from this computer?</value>
+  </data>
+  <data name="LocalUseFileTitle" xml:space="preserve">
+    <value>Open a database file on this computer?</value>
+  </data>
+  <data name="LocalUseConnect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="LocalUseOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="LocalUseSummary" xml:space="preserve">
+    <value>“{0}” signs in to {1} with these from this computer:</value>
+    <comment>{0} is the connection's name, {1} the server it signs in to.</comment>
+  </data>
+  <data name="LocalUseFileSummary" xml:space="preserve">
+    <value>“{0}” opens the database file {1} on this computer, and uses these from this computer:</value>
+    <comment>{0} is the connection's name, {1} the file's path.</comment>
+  </data>
+  <data name="LocalUseFromTeam" xml:space="preserve">
+    <value>This connection comes from your Team Library, so a teammate chose the server and how it signs in.</value>
+  </data>
+  <data name="LocalUseFileFromTeam" xml:space="preserve">
+    <value>This connection comes from your Team Library, so a teammate chose the database file it opens.</value>
+  </data>
+  <data name="LocalUseWarning" xml:space="preserve">
+    <value>Allow this only if you trust where the connection signs in.</value>
+  </data>
+  <data name="LocalUseFileWarning" xml:space="preserve">
+    <value>Allow this only if you trust the file the connection opens.</value>
+  </data>
+  <data name="LocalUseSshAgent" xml:space="preserve">
+    <value>SSH agent: {0}</value>
+    <comment>{0} is the SSH server, host:port.</comment>
+  </data>
+  <data name="LocalUseSshKeyFile" xml:space="preserve">
+    <value>SSH key file: {0}, {1}</value>
+    <comment>{0} is the key file's path, {1} the SSH server, host:port.</comment>
+  </data>
+  <data name="LocalUseSshDefaultKeys" xml:space="preserve">
+    <value>Your SSH keys: {0}</value>
+    <comment>{0} is the SSH server, host:port. The keys SSH finds itself, as the connection names none.</comment>
+  </data>
+  <data name="LocalUseSshProfile" xml:space="preserve">
+    <value>SSH profile: {0}</value>
+    <comment>{0} is the SSH profile's id.</comment>
+  </data>
+  <data name="LocalUseFile" xml:space="preserve">
+    <value>Database file: {0}</value>
+    <comment>{0} is the file's path.</comment>
+  </data>
+  <data name="LocalUseServer" xml:space="preserve">
+    <value>{0}:{1}</value>
+    <comment>{0} is a host name, {1} its port.</comment>
+  </data>
+  <data name="Error_app_local_use_needs_person" xml:space="preserve">
+    <value>TablePro doesn't sign in to a new server with credentials from this computer on its own. Connect again to review the sign-in.</value>
+  </data>
+  <data name="Error_app_local_use_declined" xml:space="preserve">
+    <value>Signing in with credentials from this computer was not approved.</value>
+  </data>
+  <data name="Error_app_team_row_gone" xml:space="preserve">
+    <value>Your team no longer has this connection, or Team Library isn't available. Open it again from Team Library.</value>
+  </data>
+  <data name="TeamToRotateTitle" xml:space="preserve">
+    <value>Credentials to rotate</value>
+  </data>
+  <data name="TeamToRotateExplain" xml:space="preserve">
+    <value>Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro.</value>
+  </data>
+  <data name="TeamToRotateUnnamed" xml:space="preserve">
+    <value>A team connection</value>
+  </data>
+  <data name="TeamSecret_password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="TeamSecret_ssh_password" xml:space="preserve">
+    <value>SSH password</value>
+  </data>
+  <data name="TeamSecret_ssh_key_passphrase" xml:space="preserve">
+    <value>SSH key passphrase</value>
+  </data>
+  <data name="TeamSecret_ssh_totp_secret" xml:space="preserve">
+    <value>SSH one-time code secret</value>
+  </data>
+  <data name="TeamSecret_ssl_key_passphrase" xml:space="preserve">
+    <value>TLS key passphrase</value>
+  </data>
+  <data name="TeamSecret_other" xml:space="preserve">
+    <value>Secret</value>
+  </data>
+  <data name="EditTeamConnectionTitle" xml:space="preserve">
+    <value>Edit team connection</value>
+  </data>
+  <data name="TeamField_type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="TeamField_host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="TeamField_port" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="TeamField_database" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="TeamField_username" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="TeamField_sshConfig" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="TeamField_sshProfileId" xml:space="preserve">
+    <value>SSH profile</value>
+  </data>
+  <data name="TeamField_sslConfig" xml:space="preserve">
+    <value>SSL/TLS</value>
+  </data>
+  <data name="TeamField_safeModeLevel" xml:space="preserve">
+    <value>Safe mode</value>
+  </data>
+  <data name="TeamField_aiPolicy" xml:space="preserve">
+    <value>AI policy</value>
+  </data>
+  <data name="TeamField_connectTimeoutSeconds" xml:space="preserve">
+    <value>Connect timeout</value>
+  </data>
+  <data name="TeamField_queryTimeoutSeconds" xml:space="preserve">
+    <value>Query timeout</value>
+  </data>
+  <data name="TeamField_redisDatabase" xml:space="preserve">
+    <value>Database index</value>
+  </data>
+  <data name="TeamField_additionalFields" xml:space="preserve">
+    <value>Driver options</value>
+  </data>
+  <data name="TeamField_color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="TeamField_iconName" xml:space="preserve">
+    <value>Icon</value>
+  </data>
+  <data name="TeamField_localOnly" xml:space="preserve">
+    <value>Local only</value>
+  </data>
+  <data name="TeamField_startupCommands" xml:space="preserve">
+    <value>Startup commands</value>
+  </data>
+  <data name="TeamField_tunnelCommand" xml:space="preserve">
+    <value>Tunnel command</value>
+  </data>
+  <data name="MenuResolveTeamConflicts" xml:space="preserve">
+    <value>Resolve Team Library conflicts...</value>
+  </data>
+  <data name="TeamSectionConflicts_one" xml:space="preserve">
+    <value>{0:N0} conflict</value>
+    <comment>{0} is the number of conflicts.</comment>
+  </data>
+  <data name="TeamSectionConflicts_other" xml:space="preserve">
+    <value>{0:N0} conflicts</value>
+    <comment>{0} is the number of conflicts.</comment>
+  </data>
+  <data name="TeamSectionNotUploaded_one" xml:space="preserve">
+    <value>{0:N0} not uploaded</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="TeamSectionNotUploaded_other" xml:space="preserve">
+    <value>{0:N0} not uploaded</value>
+    <comment>{0} is the number of changes.</comment>
   </data>
 </root>

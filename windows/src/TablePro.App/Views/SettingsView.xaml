@@ -62,6 +62,7 @@
             </toolkit:SettingsExpander>
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" />
+                <HyperlinkButton x:Uid="UpgradePlanLink" x:Name="UpgradePlanLink" AutomationProperties.AutomationId="UpgradePlanLink" Visibility="Collapsed" />
                 <HyperlinkButton x:Uid="LicensingGuideLink" x:Name="LicensingGuideLink" AutomationProperties.AutomationId="LicensingGuideLink" />
             </StackPanel>
 

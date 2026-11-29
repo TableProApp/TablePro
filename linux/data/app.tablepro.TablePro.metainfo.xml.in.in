@@ -24,9 +24,9 @@
     </ul>
     <p>
       TablePro works fully without an account or a license. A license covers 3
-      devices at a time, Mac or Linux. From the 30th day you use TablePro
-      without one, a message in the window asks you to buy one, at most once
-      every 90 days.
+      devices at a time, Mac or Linux. After a week of using TablePro without
+      one, a message in the window asks you to buy one, at most four times a
+      year.
     </p>
   </description>
   <launchable type="desktop-id">@app-id@.desktop</launchable>
@@ -37,6 +37,7 @@
   <url type="bugtracker">https://github.com/TableProApp/TablePro/issues</url>
   <url type="vcs-browser">https://github.com/TableProApp/TablePro</url>
   <url type="help">https://docs.tablepro.app/linux/install</url>
+  <url type="donation">https://tablepro.app/#pricing</url>
   <url type="translate">https://github.com/TableProApp/TablePro/blob/linux-v@version@/linux/po/README.md</url>
   <url type="contribute">https://github.com/TableProApp/TablePro/blob/linux-v@version@/linux/CONTRIBUTING.md</url>
   <translation type="gettext">@gettext-package@</translation>

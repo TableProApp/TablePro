@@ -149,8 +149,8 @@ internal sealed partial class Workbench : IDisposable
             ? AccountServerPanel.For(account.Server, AccountPanel.Stage, _developmentStack, account.License)
             : AccountServerPanel.None;
 
-    // Null until the account has read what this computer holds, and when it could not start.
-    public bool? HasLicense => _readAccount is null ? null : LicenseAsk.HasLicense(AccountStatus);
+    // The core's answer; null until the account has read what this computer holds, and when it could not start.
+    public bool? HasPaid => _readAccount is null ? null : AccountStatus.HasPaid;
 
     // The one gate every paid feature asks: the core's answer for its code (core ADR 0016), and what to show instead,
     // null when the feature is available. AccountChanged says when to ask again.

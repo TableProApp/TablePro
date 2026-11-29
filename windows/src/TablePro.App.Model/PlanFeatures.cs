@@ -39,11 +39,4 @@ public static class PlanFeatures
 
     // Settings lists only these, so the page never names a feature this app lacks.
     public static IReadOnlyList<PlanFeature> OnWindows { get; } = [.. All.Where(feature => feature.OnWindows)];
-
-    // As the macOS app names the pricing page's referrer for a gate, so the site counts both apps alike.
-    public static string GateReferrer(string code)
-    {
-        ArgumentNullException.ThrowIfNull(code);
-        return "app-gate-" + code.Replace('_', '-');
-    }
 }

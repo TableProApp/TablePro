@@ -214,6 +214,44 @@ public sealed class TableProCore : IDisposable
         }
     }
 
+    // A Team Library copy, which this computer never saves: it logs in with secrets and the prompter's answers only,
+    // never with a password Credential Manager holds, and nothing of it is kept. The app asks first when the copy would
+    // use this computer's own credentials (SharedRowLocalUses).
+    public async Task<DatabaseSession> ConnectSharedRowAsync(
+        TeamConnectionCopy row,
+        ConnectionSecrets? secrets = null,
+        ICredentialPrompter? prompter = null,
+        string? database = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var record = row.Record;
+        var typed = Mapping.Secrets(secrets ?? ConnectionSecrets.None);
+        var adapter = prompter is null ? null : new CredentialPrompterAdapter(prompter);
+        using var registration = cancellationToken.Register(() => adapter?.Cancel());
+        try
+        {
+            var session = await CoreCall.RunAsync(
+                    token => _core.ConnectSharedRow(record, database, typed, adapter, token),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return new DatabaseSession(session, adapter);
+        }
+        catch
+        {
+            adapter?.Dispose();
+            throw;
+        }
+    }
+
+    // What the copy would use of this computer when it connects, each SSH use with the server it signs in to: the
+    // agent, a key file, the default keys, an SSH profile, or a database file or socket here.
+    public IReadOnlyList<LocalUse> SharedRowLocalUses(TeamConnectionCopy row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return [.. CoreCall.Run(() => _core.SharedRowLocalUses(row.Record, null)).Select(Mapping.LocalUse)];
+    }
+
     // Logs in with what a form holds, then closes the connection again.
     public async Task TestConnectionAsync(
         SavedConnection connection,

@@ -32,7 +32,7 @@ internal sealed partial class Workbench
     public TeamLibraryOwners TeamLibraryOwners =>
         _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
 
-    // The changes waiting for approval (docs/decisions/0032-reviewing-changes-that-wait-for-approval.md), read from the
+    // The changes waiting for approval (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md), read from the
     // service already open, since the team scopes run whatever the provider.
     public SyncApprovals Approvals => _approvals ??= OpenApprovals();
 
@@ -61,6 +61,7 @@ internal sealed partial class Workbench
                 TeamLibraryOwners.Read(library.Unsent);
             }
 
+            ForgetGoneTeamRows(library);
             TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
         };
         SyncChanged += (_, _) => RefreshTeamLibrary(open: false);
@@ -209,7 +210,7 @@ internal sealed partial class Workbench
         {
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
             var sync = await workbench.Core.OpenSyncAsync(configuration, account).ConfigureAwait(true);
-            return new SyncEngineAdapter(sync);
+            return new SyncEngineAdapter(sync, workbench.Core.Library);
         }
 
         public void Note(string what, CoreError failure) => CrashLog.Note("sync " + what, failure.Code);

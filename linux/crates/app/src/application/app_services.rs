@@ -78,17 +78,33 @@ pub struct AppServices {
     // None in a test, which then stays signed out.
     account_tokens: Option<Arc<dyn RefreshTokenVault>>,
     account: RefCell<AccountService>,
+    paid: Rc<PaidHook>,
     telemetry: Telemetry,
     app_opened: RefCell<Option<AppOpenedChecks>>,
     // A second picker window in one launch never opens the setup guide (core ADR 0057, G11).
     first_picker_claimed: Cell<bool>,
 }
 
+// What the application does once the person has paid, which is to take the license ask down from every window.
+#[derive(Default)]
+struct PaidHook(RefCell<Option<Box<dyn Fn()>>>);
+
+impl PaidHook {
+    fn call(&self) {
+        if let Ok(hook) = self.0.try_borrow()
+            && let Some(hook) = hook.as_ref()
+        {
+            hook();
+        }
+    }
+}
+
 // The usage data follows the account, which a sign-out, a removed device or a refused sign-in leaves
 // with none. Signed in without an entitlement, only /v2/me names it, which the account page reads.
 // The value before the account restores is not one of these.
-fn follow_account(handle: AccountHandle, telemetry: Telemetry) {
-    let mut status = handle.status;
+// A sign-in or a refresh that brings a license while the ask shows takes it down, from the same listener.
+fn follow_account(handle: AccountHandle, telemetry: Telemetry, paid: Rc<PaidHook>) {
+    let mut status = handle.status.clone();
     glib::spawn_future_local(async move {
         while status.changed().await.is_ok() {
             let account_id = match &*status.borrow_and_update() {
@@ -97,6 +113,9 @@ fn follow_account(handle: AccountHandle, telemetry: Telemetry) {
             };
             if let Some(account_id) = account_id {
                 telemetry.account_changed(account_id.as_deref());
+            }
+            if handle.has_paid() == Some(true) {
+                paid.call();
             }
         }
     });
@@ -171,6 +190,7 @@ impl AppServices {
             mcp: OnceCell::new(),
             account_tokens: None,
             account: RefCell::new(AccountService::signed_out()),
+            paid: Rc::default(),
             telemetry: Telemetry::default(),
             app_opened: RefCell::default(),
             first_picker_claimed: Cell::new(false),
@@ -239,7 +259,7 @@ impl AppServices {
                 tokens,
                 Arc::new(DesktopBrowser),
             );
-            follow_account(account.handle(), self.telemetry.clone());
+            follow_account(account.handle(), self.telemetry.clone(), self.paid.clone());
             drop(self.account.replace(account));
         }
         let Some(ssh) = self.ssh.clone() else {
@@ -263,6 +283,16 @@ impl AppServices {
 
     pub(crate) fn account(&self) -> AccountHandle {
         self.account.borrow().handle()
+    }
+
+    pub(crate) fn on_paid(&self, hook: impl Fn() + 'static) {
+        self.paid.0.replace(Some(Box::new(hook)));
+    }
+
+    // The account a test drives, followed as the started one is.
+    #[cfg(test)]
+    pub(crate) fn follow_test_account(&self, handle: AccountHandle) {
+        follow_account(handle, self.telemetry.clone(), self.paid.clone());
     }
 
     // Back from the portal or another device, where a license slot may have been freed.
@@ -636,6 +666,7 @@ mod tests {
         let handle = AccountHandle {
             status: receiver,
             start: watch::channel(AccountStart::Starting).1,
+            restored: watch::channel(false).1,
             portal: String::new(),
         };
         (account, handle)
@@ -685,7 +716,7 @@ mod tests {
         let ended = Arc::new(AtomicBool::new(false));
         let stub = cloud(&machine, ending, ended.clone());
         let (account, handle) = account(&stub, machine, dir.path());
-        follow_account(handle, telemetry.clone());
+        follow_account(handle, telemetry.clone(), Rc::default());
         wait_until(WAIT, || telemetry.is_sending()).expect("the usage data started");
         run(&runtime, {
             let account = account.clone();

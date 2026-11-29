@@ -186,7 +186,7 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 |---|---|
 | Sign-in | Preferences > Account signs in to a TablePro account through the browser, as on macOS; the sign-in is kept in the keyring ([ADR 0038](decisions/0038-account-page-and-license-ask.md)) |
 | Plan, devices and teams | The plan and its status, each paid feature this platform has, included or not by the plan ([ADR 0042](decisions/0042-account-page-lists-this-platforms-features.md)), the account's devices with Remove, the device limit dialog, teams, and offline files for a computer with no internet |
-| License ask | From the 30th day of use without a license, a toast asks whether you would buy one, then at most every 90 days |
+| License ask | After a week of use and 10 queries that worked, by someone who has not paid, a toast that stays until closed asks for a license in the pause after a query, then 2 weeks later, then at most every 90 days and 4 times a year; Support TablePro in the main menu asks the same, with GitHub Sponsors beside it ([ADR 0049](decisions/0049-the-license-ask-stays-until-dismissed.md)) |
 | Usage data | On by default, as on macOS: the clients.md events go to PostHog until Preferences > General > Privacy turns it off ([ADR 0039](decisions/0039-usage-data.md)) |
 
 ## Share links

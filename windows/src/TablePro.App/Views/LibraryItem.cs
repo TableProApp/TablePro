@@ -45,7 +45,7 @@ public sealed partial class LibraryItem : INotifyPropertyChanged
     public ObservableCollection<LibraryItem> Children { get; } = [];
 
     // A recycled container binds again and needs an icon of its own.
-    public IconElement Glyph => Node.Connection is { } connection
+    public IconElement Glyph => (Node.Connection ?? Node.TeamConnection?.Connection) is { } connection
         ? EngineIcons.Mark(connection.EngineId, connection.Color)
         : GroupGlyph();
 
@@ -54,13 +54,15 @@ public sealed partial class LibraryItem : INotifyPropertyChanged
 
     public Style TitleStyle => (Style)Application.Current.Resources[
         Node.Kind is LibraryNodeKind.Favorites or LibraryNodeKind.Recent or LibraryNodeKind.AllConnections
+            or LibraryNodeKind.TeamLibrary
             ? "BodyStrongTextBlockStyle"
             : "BodyTextBlockStyle"];
 
     public bool CanDrag => Node.Kind is LibraryNodeKind.Connection or LibraryNodeKind.Group;
 
-    // Recent ranks itself, so nothing drops there.
-    public bool AllowDrop => Node.Kind != LibraryNodeKind.Recent && Node.Section != LibraryTree.RecentSection;
+    // Recent ranks itself, and the team's copies are the team's, so nothing drops there.
+    public bool AllowDrop => Node.Kind != LibraryNodeKind.Recent
+        && Node.Section is not (LibraryTree.RecentSection or LibraryTree.TeamSection);
 
     public bool CanRename => Node.Kind is LibraryNodeKind.Connection or LibraryNodeKind.Group;
 

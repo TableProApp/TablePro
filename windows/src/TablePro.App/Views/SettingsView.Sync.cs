@@ -235,8 +235,8 @@ public sealed partial class SettingsView
                 await RefreshAccountAsync().ConfigureAwait(true);
                 break;
             case LicenseAction.Purchase or LicenseAction.Upgrade:
-                var referrer = PlanFeatures.GateReferrer(PlanFeatures.ServiceSync);
-                await Launcher.LaunchUriAsync(AccountSetup.Pricing(referrer));
+                var pricing = Support.Page(SupportPage.Pricing, SupportReferrer.Gate(PlanFeatures.ServiceSync));
+                await Launcher.LaunchUriAsync(pricing);
                 break;
             default:
                 ShowAccountSection();

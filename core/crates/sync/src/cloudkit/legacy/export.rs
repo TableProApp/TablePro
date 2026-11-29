@@ -171,7 +171,7 @@ struct Rows {
     held: BTreeMap<RecordKey, (HeldReason, bool)>,
     deferred: Vec<RecordKey>,
     standing: Vec<LegacyStanding>,
-    waiting: BTreeMap<(KindName, String), BTreeSet<String>>,
+    waiting: approval::Held,
     // The copy from before the pull that started a wait, by record.
     prior: HashMap<RecordKey, (Vec<u8>, Value)>,
 }
@@ -226,7 +226,7 @@ async fn rows(state: &dyn StateStore) -> Result<Rows, SyncError> {
         let (Ok(kind), Some(prior)) = (KindName::parse(kind), prior_of(&row.value)) else {
             continue;
         };
-        if rows.waiting.contains_key(&(kind.clone(), id.to_owned())) {
+        if rows.waiting.contains(&kind, id) {
             rows.prior.insert(RecordKey::new(SCOPE, kind, id.to_owned()), prior);
         }
     }
@@ -409,7 +409,7 @@ impl Builder<'_> {
                 (HeldReason::AwaitingDeviceApproval | HeldReason::Collides | HeldReason::AwaitingStore, _) => {}
             }
         }
-        for (kind, id) in rows.waiting.keys() {
+        for (kind, id) in rows.waiting.records() {
             if let Some(name) = kind
                 .known()
                 .filter(|kind| adapters.contains_key(kind))

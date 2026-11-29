@@ -17,7 +17,7 @@ public enum ApprovalFailureKind
 public sealed record ApprovalFailure(SyncRecord? Record, ApprovalFailureKind Kind);
 
 // What pulled changes wait for the person on this PC, whichever scope pulled them, as the macOS app's
-// SyncApprovalsModel reads them (docs/decisions/0032-reviewing-changes-that-wait-for-approval.md). The count is the
+// SyncApprovalsModel reads them (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md). The count is the
 // status's own, so the Sync section and the page say the same; the list is read only while something waits.
 // Everything runs on the UI thread, and Changed is raised there.
 public sealed class SyncApprovals

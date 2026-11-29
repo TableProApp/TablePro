@@ -97,12 +97,24 @@ public sealed class AccountPanelTests
     {
         var limited = SignedIn(problem: new EntitlementProblem.DeviceLimitReached([])) with { Licenses = [PlanLicense("starter")] };
         var unverified = SignedIn() with { EntitlementExpiresAt = null };
+        var paid = SignedIn() with { HasPaid = true };
+        Assert.False(AccountPlan.Of(paid, onTablePro: true).IsFree);
 
         foreach (var plan in new[] { AccountPlan.Of(limited, onTablePro: true), AccountPlan.Of(unverified, onTablePro: true) })
         {
             Assert.Empty(plan.Plans);
             Assert.False(plan.IsFree);
         }
+    }
+
+    // Upgrade... is for an account the core says has not paid, once its plan is read.
+    [Fact]
+    public void OnlyASignedInAccountThatHasNotPaidIsFree()
+    {
+        Assert.True(AccountPanel.For(SignedIn(), signingIn: false).IsFree);
+        Assert.False(AccountPanel.For(SignedIn() with { HasPaid = true }, signingIn: false).IsFree);
+        Assert.False(AccountPanel.For(SignedIn() with { EntitlementExpiresAt = null }, signingIn: false).IsFree);
+        Assert.False(AccountPanel.For(AccountStatus.SignedOut, signingIn: false).IsFree);
     }
 
     [Fact]

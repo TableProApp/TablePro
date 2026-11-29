@@ -137,15 +137,19 @@ async fn records_created_in_one_second_are_ordered_by_their_milliseconds_then_by
         .put(&[pulled(tie, "Report", connection, at(1_000_100))])
         .await
         .expect("put");
-    assert_eq!(settled, [high], "the lower id holds first at the same millisecond");
+    assert_eq!(
+        settled,
+        [low, high],
+        "the lower id holds first at the same millisecond, and the group numbers again in that order"
+    );
 
     let named = |id| {
         let store = store.clone();
         async move { store.get(id).await.expect("get").expect("query").name }
     };
     assert_eq!(named(tie).await, "Report");
-    assert_eq!(named(high).await, "Report (3)");
-    assert_eq!(named(low).await, "Report (2)");
+    assert_eq!(named(high).await, "Report (2)");
+    assert_eq!(named(low).await, "Report (3)");
 }
 
 #[tokio::test]
@@ -318,6 +322,149 @@ async fn pulled_folders_settle_names_in_their_place_in_any_case() {
     assert_eq!(name(earlier.id), "REPORTS");
     assert_eq!(name(local.id), "Reports (2)");
     assert_eq!(name(nested.id), "reports", "another parent is another place");
+}
+
+// 0098: two devices that get one name's records on different pages give them the same names.
+#[tokio::test]
+async fn a_name_is_numbered_the_same_whatever_pages_bring_its_records() {
+    let connection = Some(Uuid::new_v4());
+    let records: Vec<SavedQuery> = [1_000, 2_000, 3_000]
+        .map(|created| pulled(Uuid::new_v4(), "Daily", connection, at(created)))
+        .into();
+    let expected = {
+        let mut expected: Vec<(Uuid, String)> = records
+            .iter()
+            .map(|query| query.id)
+            .zip(["Daily", "Daily (2)", "Daily (3)"].map(str::to_owned))
+            .collect();
+        expected.sort();
+        expected
+    };
+    for pages in [
+        vec![vec![0, 1, 2]],
+        vec![vec![0, 2], vec![1]],
+        vec![vec![1, 2], vec![0]],
+        vec![vec![2], vec![1], vec![0]],
+    ] {
+        let root = tempfile::tempdir().expect("tempdir");
+        let store = history(&root).await.saved_queries();
+        for page in &pages {
+            let page: Vec<SavedQuery> = page.iter().map(|at| records[*at].clone()).collect();
+            store.put(&page).await.expect("put");
+        }
+        assert_eq!(names(&store).await, expected, "pages {pages:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_copy_another_device_numbered_takes_the_next_number_not_a_second_one() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = history(&root).await.saved_queries();
+    let connection = Some(Uuid::new_v4());
+    let first = pulled(Uuid::new_v4(), "Daily", connection, at(1_000));
+    let local = pulled(Uuid::new_v4(), "Daily (2)", connection, at(3_000));
+    store.put(&[first.clone(), local.clone()]).await.expect("local rows");
+
+    let numbered_elsewhere = pulled(Uuid::new_v4(), "Daily (2)", connection, at(2_000));
+    assert_eq!(
+        store.put(std::slice::from_ref(&numbered_elsewhere)).await.expect("put"),
+        [local.id]
+    );
+
+    let mut expected = vec![
+        (first.id, "Daily".to_owned()),
+        (numbered_elsewhere.id, "Daily (2)".to_owned()),
+        (local.id, "Daily (3)".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(names(&store).await, expected);
+}
+
+#[tokio::test]
+async fn held_queries_can_trade_numbers_in_one_write() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = history(&root).await.saved_queries();
+    let connection = Some(Uuid::new_v4());
+    let older = pulled(Uuid::new_v4(), "Daily (3)", connection, at(100));
+    let newer = pulled(Uuid::new_v4(), "Daily (2)", connection, at(200));
+    store.put(&[older.clone(), newer.clone()]).await.expect("local rows");
+
+    let plain = pulled(Uuid::new_v4(), "Daily", connection, at(300));
+    let again = pulled(Uuid::new_v4(), "Daily", connection, at(400));
+    let mut settled = store.put(&[plain.clone(), again.clone()]).await.expect("put");
+    settled.sort();
+
+    let mut renamed = vec![older.id, newer.id, again.id];
+    renamed.sort();
+    assert_eq!(settled, renamed);
+    let mut expected = vec![
+        (older.id, "Daily (2)".to_owned()),
+        (newer.id, "Daily (3)".to_owned()),
+        (plain.id, "Daily".to_owned()),
+        (again.id, "Daily (4)".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(names(&store).await, expected);
+    let kept = store.get(older.id).await.expect("get").expect("the older query");
+    assert_eq!(kept.query, older.query, "a renamed row keeps the rest of what it holds");
+    assert!(kept.updated_at > at(100), "the rename is this device's own edit");
+}
+
+#[tokio::test]
+async fn a_number_with_no_collision_is_left_as_it_is() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = history(&root).await.saved_queries();
+    let connection = Some(Uuid::new_v4());
+    let held = [
+        pulled(Uuid::new_v4(), "Postgres", connection, at(1)),
+        pulled(Uuid::new_v4(), "Daily (1)", connection, at(2)),
+    ];
+    store.put(&held).await.expect("local rows");
+
+    let pulled_now = [
+        pulled(Uuid::new_v4(), "Postgres (5432)", connection, at(3)),
+        pulled(Uuid::new_v4(), "Daily", connection, at(4)),
+    ];
+    assert!(store.put(&pulled_now).await.expect("put").is_empty());
+
+    let mut expected: Vec<(Uuid, String)> = held
+        .iter()
+        .chain(&pulled_now)
+        .map(|query| (query.id, query.name.clone()))
+        .collect();
+    expected.sort();
+    assert_eq!(names(&store).await, expected);
+}
+
+#[tokio::test]
+async fn folders_of_one_name_in_any_case_number_the_same_whatever_pages_bring_them() {
+    let parent = Some(Uuid::new_v4());
+    let records: Vec<SavedQueryFolder> = [("Reports", 1_000), ("reports", 2_000), ("REPORTS", 3_000)]
+        .map(|(name, created)| pulled_folder(Uuid::new_v4(), name, parent, at(created)))
+        .into();
+    let mut expected: Vec<(Uuid, String)> = records
+        .iter()
+        .map(|folder| folder.id)
+        .zip(["Reports", "reports (2)", "REPORTS (3)"].map(str::to_owned))
+        .collect();
+    expected.sort();
+    for pages in [vec![vec![0, 1, 2]], vec![vec![2], vec![1], vec![0]]] {
+        let root = tempfile::tempdir().expect("tempdir");
+        let folders = history(&root).await.saved_query_folders();
+        for page in &pages {
+            let page: Vec<SavedQueryFolder> = page.iter().map(|at| records[*at].clone()).collect();
+            folders.put(&page).await.expect("put");
+        }
+        let mut shown: Vec<(Uuid, String)> = folders
+            .list(Uuid::new_v4())
+            .await
+            .expect("list")
+            .into_iter()
+            .map(|folder| (folder.id, folder.name))
+            .collect();
+        shown.sort();
+        assert_eq!(shown, expected, "pages {pages:?}");
+    }
 }
 
 // Two devices moving two folders into each other close a cycle no single write made.

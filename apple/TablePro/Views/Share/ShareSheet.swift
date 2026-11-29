@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProFFI
 
 internal struct ShareSheet: View {
     @StateObject private var model: ShareSheetModel
@@ -476,12 +477,8 @@ private struct TeamChoice: View {
 
 // Opens the plan details in the browser rather than a sheet over a sheet.
 private struct ProTag: View {
-    @Environment(\.openURL) private var openURL
-
     var body: some View {
-        Button {
-            openURL(SupportLinks.pricing(.shareSheet))
-        } label: {
+        Link(destination: SupportLinks.pricing(.share)) {
             Text("Pro")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -491,6 +488,7 @@ private struct ProTag: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
+        .countsUpgradeClicks(from: .share)
         .accessibilityHint(Text("Opens the Pro plan details in your browser."))
     }
 }
