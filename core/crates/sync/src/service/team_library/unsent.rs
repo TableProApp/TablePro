@@ -13,7 +13,7 @@ use super::{library_kind, team_of};
 use crate::adapters::approval;
 use crate::adapters::fields::with_members_of;
 use crate::api::adapter::LocalChange;
-use crate::api::control::{ConflictChoice, conflict_digest};
+use crate::api::control::conflict_digest;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
@@ -207,7 +207,7 @@ impl ServiceSync {
             let mut reverted = Vec::new();
             for row in self.team_conflicts(scope).await? {
                 self.conflict_table()
-                    .resolve(&row.key, row.digest.unwrap_or_default(), ConflictChoice::KeepTheirs)
+                    .discard(&row.key, row.digest.unwrap_or_default())
                     .await?;
                 reverted.push((row.kind, row.key.record_id));
             }

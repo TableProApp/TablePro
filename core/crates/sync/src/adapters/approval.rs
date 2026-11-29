@@ -45,9 +45,42 @@ fn as_member(value: &Value) -> Option<Value> {
     (!value.is_null()).then(|| value.clone())
 }
 
+// The copy with each member a row holds back at the value the row asks about, as the pull merged it, so a split of it
+// keeps those rows instead of taking the store's old value for an edit. `skip` names members another answer decides.
+pub fn as_pulled(fields: &mut Value, rows: &[ApprovalRow], skip: impl Fn(&str) -> bool) {
+    for row in rows
+        .iter()
+        .filter(|row| row.decision != ApprovalDecision::Approved && !skip(&row.field))
+    {
+        set(fields, &row.field, as_member(&row.pulled));
+    }
+}
+
+// How a team conflict stands on a member. Keep Mine or Keep Theirs decides a member the conflict contests, so it never
+// waits in the review as well: while the conflict is open the store keeps the device's value, and Keep Theirs takes the
+// value the conflict showed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Contest {
+    None,
+    Open,
+    KeptTheirs,
+}
+
 // `stored` is the store's copy, None when it holds none; `merged` what the merge would write; `rows` the queue's rows
 // of this record.
 pub fn split(kind: Kind, key: &RecordKey, stored: Option<&Value>, merged: &Value, rows: &[ApprovalRow]) -> Split {
+    split_under(kind, key, stored, merged, rows, &|_| Contest::None)
+}
+
+// As `split`, with `contest` saying how a team conflict stands on each member's pointer.
+pub fn split_under(
+    kind: Kind,
+    key: &RecordKey,
+    stored: Option<&Value>,
+    merged: &Value,
+    rows: &[ApprovalRow],
+    contest: &dyn Fn(&str) -> Contest,
+) -> Split {
     let mut out = Split {
         fields: merged.clone(),
         ..Split::default()
@@ -75,6 +108,32 @@ pub fn split(kind: Kind, key: &RecordKey, stored: Option<&Value>, merged: &Value
             }
             continue;
         }
+        match contest(&pointer) {
+            Contest::None => {}
+            // Only a waiting row would show in the review; a refusal stays for the choice to settle.
+            Contest::Open => {
+                if row.is_some_and(|row| row.decision == ApprovalDecision::Waiting) {
+                    out.clear.push(pointer.clone());
+                }
+                set(&mut out.fields, &pointer, old.cloned());
+                continue;
+            }
+            Contest::KeptTheirs => {
+                if row.is_some() {
+                    out.clear.push(pointer.clone());
+                }
+                // A record the store lacks keeps the answer for when the rest of it is decided.
+                if stored.is_none() {
+                    out.put.push(ApprovalRow {
+                        key: key.clone(),
+                        field: pointer,
+                        pulled: pulled_value(new),
+                        decision: ApprovalDecision::Approved,
+                    });
+                }
+                continue;
+            }
+        }
         let asked_for = |row: &ApprovalRow| row.pulled == pulled_value(new);
         match row {
             // The person already said yes to this value of a record not yet in the store.
@@ -98,7 +157,7 @@ pub fn split(kind: Kind, key: &RecordKey, stored: Option<&Value>, merged: &Value
     }
     // A record new to the device lands only whole: once a pull brings a value the person has not seen, the values
     // refused with it wait again, so the person decides the record as it is now.
-    if stored.is_none() && !out.put.is_empty() {
+    if stored.is_none() && out.put.iter().any(|put| put.decision == ApprovalDecision::Waiting) {
         let again: Vec<ApprovalRow> = rows
             .iter()
             .filter(|row| matches!(row.decision, ApprovalDecision::Rejected { .. }) && seen.contains(&row.field))
@@ -116,6 +175,9 @@ pub fn split(kind: Kind, key: &RecordKey, stored: Option<&Value>, merged: &Value
             .map(|row| row.field.clone()),
     );
     out.hold = stored.is_none() && waiting;
+    if !out.hold {
+        out.put.retain(|put| put.decision != ApprovalDecision::Approved);
+    }
     out
 }
 
