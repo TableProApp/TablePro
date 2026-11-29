@@ -548,13 +548,13 @@ async fn a_step_up_challenge_and_the_whole_request_refusals_read_as_their_errors
     let (transport, account) = transport(&api).await;
     let device = DeviceRowId(DEVICE.to_owned());
 
-    let step_up = transport.remove_device_row(device.clone(), key()).await;
+    let step_up = transport.remove_device_row(device.clone(), None, key()).await;
     let removed = transport
         .report_stopped(TeamId(Uuid::from_u128(1)), Version::new(2).unwrap(), key())
         .await;
     let too_old = transport.scopes(None, Proof::None).await;
     let refused_path = transport
-        .remove_device_row(DeviceRowId("../admin".to_owned()), key())
+        .remove_device_row(DeviceRowId("../admin".to_owned()), None, key())
         .await;
 
     assert_eq!(
@@ -662,4 +662,37 @@ async fn the_rows_with_key_devices_come_from_every_page_of_the_device_list() {
             },
         ]
     );
+}
+
+// E2E F38: a removal names the key device it read the row holding, and takes the one the server says it cleared. A
+// server from before the header says nothing, and its 412 reads as the row holding another.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removal_sends_the_key_device_it_expects_and_reads_the_one_the_server_cleared() {
+    const HELD: &str = "48B87E89-A724-41E8-9DD1-42A0F295B1BA";
+    let changed = r#"{"type":"about:blank","title":"Changed","status":412,"code":"key_device_changed"}"#;
+    let (api, log) = server(move |index, _| match index {
+        0 => (204, format!("key-device: {HELD}\r\n"), String::new()),
+        1 => (204, "key-device: none\r\n".to_owned(), String::new()),
+        2 => (204, String::new(), String::new()),
+        _ => (412, String::new(), changed.to_owned()),
+    });
+    let (transport, _) = transport(&api).await;
+    let held = KeyDeviceId::from_wire(HELD).unwrap();
+    let row = || DeviceRowId(DEVICE.to_owned());
+
+    let cleared = transport.remove_device_row(row(), Some(held), key()).await;
+    let none = transport.remove_device_row(row(), None, key()).await;
+    let unsaid = transport.remove_device_row(row(), None, key()).await;
+    let refused = transport.remove_device_row(row(), None, key()).await;
+
+    let sent = log.lock().unwrap().clone();
+    assert_eq!(sent[0].method, "DELETE");
+    assert_eq!(sent[0].target, format!("/v2/devices/{DEVICE}"));
+    assert_eq!(sent[0].header("if-key-device"), Some(HELD));
+    assert_eq!(sent[1].header("if-key-device"), Some("none"));
+    assert!(sent[0].header("dpop").is_some());
+    assert_eq!(cleared, Ok(ClearedKeyDevice::Said(Some(held))));
+    assert_eq!(none, Ok(ClearedKeyDevice::Said(None)));
+    assert_eq!(unsaid, Ok(ClearedKeyDevice::NotSaid));
+    assert_eq!(refused, Err(TransportError::KeyDeviceChanged));
 }

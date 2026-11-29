@@ -16,13 +16,13 @@ use secrecy::{ExposeSecret as _, SecretString};
 use tablepro_cloud_api::v2::types;
 use tablepro_cloud_api::{ApiError, StepUpChallenge, dpop_nonce, dpop_nonce_challenge, read_capped};
 use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
-use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
 use crate::api::scopes::ScopesAnswer;
 use crate::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
-    TransportError,
+    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
+    Transport, TransportError,
 };
 
 // A page stops at 4 MiB of records but never inside a change set, which can itself take a 4 MiB push and its 10,000
@@ -35,6 +35,8 @@ const DEVICE_PAGE: u32 = 200;
 const DEVICE_PAGES: usize = 10;
 const DPOP: &str = "DPoP";
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
+const IF_KEY_DEVICE: &str = "If-Key-Device";
+const KEY_DEVICE: &str = "Key-Device";
 
 // The sign-in a bearer is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -451,7 +453,12 @@ impl ServiceTransport for HttpTransport {
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
         if !wire::device_row_ok(&device) {
             return Err(TransportError::ValidationFailed);
         }
@@ -459,11 +466,26 @@ impl ServiceTransport for HttpTransport {
             method: Method::DELETE,
             path: format!("/devices/{}", device.0),
             query: Vec::new(),
-            headers: Vec::new(),
+            headers: vec![(IF_KEY_DEVICE, wire::key_device_header(expected))],
             body: None,
             proof: Some(&proof),
         };
-        self.answered(&call, ANSWER_BYTES).await.map(|_| ())
+        let (answer, token) = self.send(&call).await?;
+        let (status, headers, body) = Self::body(answer, ANSWER_BYTES).await?;
+        if !status.is_success() {
+            return Err(self.refused(&token, status, &headers, &body).await);
+        }
+        match headers.get(KEY_DEVICE) {
+            None => Ok(ClearedKeyDevice::NotSaid),
+            Some(value) => {
+                let cleared = value
+                    .to_str()
+                    .ok()
+                    .and_then(wire::cleared_key_device)
+                    .ok_or_else(|| errors::malformed(status))?;
+                Ok(ClearedKeyDevice::Said(cleared))
+            }
+        }
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {

@@ -866,6 +866,10 @@ static class _UniFFILib {
         ulong @uniffiHandle,IntPtr /*sbyte*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceHostDeviceStoreMethod4(
+        ulong @uniffiHandle,RustBuffer @origin,RustBuffer @account,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void UniffiCallbackInterfaceHostLegacyMirrorMethod0(
         ulong @uniffiHandle,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
@@ -1037,6 +1041,7 @@ static class _UniFFILib {
         public IntPtr @store;
         public IntPtr @delete;
         public IntPtr @present;
+        public IntPtr @accountItems;
     }
     [StructLayout(LayoutKind.Sequential)]
     public struct UniffiVTableCallbackInterfaceHostLegacyMirror
@@ -1086,6 +1091,7 @@ static class _UniFFILib {
         public IntPtr @categories;
         public IntPtr @apply;
     }
+    
     
     
     
@@ -13489,6 +13495,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_hostdevicestore_account_items(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_hostlegacymirror_read(
     );
 
@@ -16381,6 +16398,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostdevicestore_present();
             if (checksum != 47106) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostdevicestore_present` checksum `47106`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostdevicestore_account_items();
+            if (checksum != 53301) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostdevicestore_account_items` checksum `53301`, library returned `{checksum}`");
             }
         }
         {
@@ -50959,6 +50982,8 @@ internal interface HostDeviceStore {
     /// <exception cref="HostSecretException"></exception>
     void Delete(DeviceItemTag @item);
     bool Present();
+    /// <exception cref="HostSecretException"></exception>
+    DeviceItemTag[] AccountItems(string @origin, string @account);
 }
 
 class UniffiCallbackInterfaceHostDeviceStore {
@@ -51074,6 +51099,39 @@ class UniffiCallbackInterfaceHostDeviceStore {
             }
         }
     }
+    static void AccountItems(ulong @uniffiHandle,RustBuffer @origin,RustBuffer @account,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeHostDeviceStore.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            var result =
+            uniffiObject.AccountItems(
+                FfiConverterString.INSTANCE.Lift(@origin), 
+                FfiConverterString.INSTANCE.Lift(@account));
+            unsafe {
+                *(RustBuffer*)uniffiOutReturn = FfiConverterSequenceTypeDeviceItemTag.INSTANCE.Lower(result);
+            }
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (HostSecretException e) {
+            try {
+                _uniffi_out_err.code = UniffiCallbackResponseStatus.ERROR;
+                _uniffi_out_err.error_buf = FfiConverterTypeHostSecretError.INSTANCE.Lower(e);
+            } catch {
+                _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            }
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
 
     static void UniffiFree(ulong @handle) {
         FfiConverterTypeHostDeviceStore.INSTANCE.handleMap.Remove(@handle);
@@ -51093,6 +51151,7 @@ class UniffiCallbackInterfaceHostDeviceStore {
     static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod1 _m1 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod1(Store);
     static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod2 _m2 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod2(Delete);
     static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod3 _m3 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod3(Present);
+    static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod4 _m4 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod4(AccountItems);
     static _UniFFILib.UniffiCallbackInterfaceFree _callback_interface_free = new _UniFFILib.UniffiCallbackInterfaceFree(UniffiFree);
     static _UniFFILib.UniffiCallbackInterfaceClone _callback_interface_clone = new _UniFFILib.UniffiCallbackInterfaceClone(UniffiClone);
 
@@ -51105,6 +51164,7 @@ class UniffiCallbackInterfaceHostDeviceStore {
             @store = Marshal.GetFunctionPointerForDelegate(_m1),
             @delete = Marshal.GetFunctionPointerForDelegate(_m2),
             @present = Marshal.GetFunctionPointerForDelegate(_m3),
+            @accountItems = Marshal.GetFunctionPointerForDelegate(_m4),
             @uniffiFree = Marshal.GetFunctionPointerForDelegate(_callback_interface_free),
             @uniffiClone = Marshal.GetFunctionPointerForDelegate(_callback_interface_clone),
         };
@@ -61155,6 +61215,52 @@ class FfiConverterSequenceTypeDestructiveChangeTag: FfiConverterRustBuffer<Destr
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeDestructiveChangeTag.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeDeviceItemTag: FfiConverterRustBuffer<DeviceItemTag[]> {
+    public static FfiConverterSequenceTypeDeviceItemTag INSTANCE = new FfiConverterSequenceTypeDeviceItemTag();
+
+    public override DeviceItemTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DeviceItemTag[length];
+        var readFn = FfiConverterTypeDeviceItemTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DeviceItemTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDeviceItemTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DeviceItemTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDeviceItemTag.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

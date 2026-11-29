@@ -60,6 +60,7 @@ pub(super) fn refusal(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> T
         Some("validation_failed") => TransportError::ValidationFailed,
         Some("cursor_expired") => TransportError::CursorExpired,
         Some("epoch_changed") => TransportError::EpochChanged,
+        Some("key_device_changed") => TransportError::KeyDeviceChanged,
         Some("idempotency_mismatch") => TransportError::IdempotencyMismatch,
         Some("restore_check_unavailable") => TransportError::RestoreCheckUnavailable { retry_after_ms },
         Some(code) => TransportError::Server {
@@ -101,6 +102,7 @@ mod tests {
             (422, "cursor_expired", TransportError::CursorExpired),
             (422, "epoch_changed", TransportError::EpochChanged),
             (422, "idempotency_mismatch", TransportError::IdempotencyMismatch),
+            (412, "key_device_changed", TransportError::KeyDeviceChanged),
         ];
         for (status, code, expected) in cases {
             let status = StatusCode::from_u16(status).unwrap();

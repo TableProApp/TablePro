@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_records::Kind;
 use tablepro_sync::api::control::SyncControl;
-use tablepro_sync::api::ids::{KindName, ScopeName};
+use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{ArrivalOrder, KeyChangeSet, PushBackVerdict};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldReason, KeyVersionRow, KeyVersionState, Row, RowKey};
@@ -236,6 +236,7 @@ async fn a_new_epoch_pushes_key_objects_back_first_and_a_final_refusal_holds_the
     keys.queue_push_back(
         KeyChangeSet {
             scope: ScopeName::Personal,
+            epoch: EpochId(uuid::Uuid::nil()),
             changes: vec![write("key.version", &version_id(2), None, json!({"suite": "tp1"}))],
             proof: DpopKey(Arc::clone(&mac.seed)),
         },
@@ -279,6 +280,7 @@ async fn a_push_back_cut_short_runs_again_before_anything_else_goes_up() {
     keys.queue_push_back(
         KeyChangeSet {
             scope: ScopeName::Personal,
+            epoch: EpochId(uuid::Uuid::nil()),
             changes: vec![write("key.version", &version_id(1), None, json!({"suite": "tp1"}))],
             proof: DpopKey(Arc::clone(&mac.seed)),
         },
