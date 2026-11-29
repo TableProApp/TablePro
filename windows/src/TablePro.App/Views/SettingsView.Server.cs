@@ -14,9 +14,12 @@ public sealed partial class SettingsView
         CompanyServerCard.Visibility = server.OffersCompanyServer ? Visibility.Visible : Visibility.Collapsed;
         UseCompanyServerButton.IsEnabled = !_accountBusy;
         AccountServerCard.Visibility = server.ShowsServer ? Visibility.Visible : Visibility.Collapsed;
-        AccountServerCard.Description = server.IsManaged && server.Host is { } host
-            ? Strings.Format("AccountServerManaged", host)
-            : server.Host;
+        AccountServerCard.Description = server switch
+        {
+            { IsManaged: true, Host: { } host } => Strings.Format("AccountServerManaged", host),
+            { Host: { } host } => host,
+            _ => string.Empty,
+        };
         UseTableProServerButton.Visibility = server.OffersTableProServer ? Visibility.Visible : Visibility.Collapsed;
         UseTableProServerButton.IsEnabled = !_accountBusy;
         ShowServerLicense(server.License);
