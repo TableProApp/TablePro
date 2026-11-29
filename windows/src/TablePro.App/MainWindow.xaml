@@ -215,6 +215,13 @@
                     </StackPanel>
                 </InfoBar.Content>
             </InfoBar>
+
+            <!-- Team Library edits a sign-in by another account deleted before they went up. -->
+            <InfoBar
+                x:Name="TeamDiscardedBar"
+                AutomationProperties.AutomationId="TeamDiscardedBar"
+                IsOpen="False"
+                Severity="Warning" />
         </StackPanel>
 
         <NavigationView

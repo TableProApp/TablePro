@@ -601,6 +601,12 @@ public sealed partial class SettingsView : UserControl
                     Strings.Get("AccountNotRememberedMessage"),
                     InfoBarSeverity.Informational,
                     null);
+            case { Kind: AccountNoticeKind.RemovedFromAccount }:
+                return (
+                    Strings.Get("AccountRemovedTitle"),
+                    Strings.Get("AccountRemovedMessage"),
+                    InfoBarSeverity.Warning,
+                    null);
             default:
                 return null;
         }
@@ -682,6 +688,11 @@ public sealed partial class SettingsView : UserControl
             {
                 CrashLog.Note("team library delete", failure.Code);
                 _accountError ??= failure;
+            }
+
+            if (flow.Deleted is { } deleted)
+            {
+                _workbench.TeamLibraryOwners.Deleted(deleted);
             }
         }
         finally

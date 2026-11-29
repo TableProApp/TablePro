@@ -24,6 +24,9 @@ public enum AccountNoticeKind
 
     // No secret store took the sign-in, so the next launch starts signed out.
     NotRemembered,
+
+    // Another device removed this one from the account, which ended its sign-in.
+    RemovedFromAccount,
 }
 
 // Code is the error the last refresh met, for RefreshFailed.
@@ -60,12 +63,14 @@ public sealed record AccountPanel(
             status.Email,
             // The server resolves Pro to this code, a seated team member's included (share links PLAN, Decisions).
             status.Features.Contains(PlanFeatures.SharedLinks, StringComparer.Ordinal),
-            NoticeOf(status),
+            NoticeOf(status, signingIn),
             devices);
     }
 
-    private static AccountNotice? NoticeOf(AccountStatus status) => status switch
+    private static AccountNotice? NoticeOf(AccountStatus status, bool signingIn) => status switch
     {
+        { State: AccountState.SignedOut, SignedOutBy: SignOutCause.DeviceRevoked } when !signingIn =>
+            new AccountNotice(AccountNoticeKind.RemovedFromAccount),
         { State: not AccountState.SignedIn } => null,
         { Problem: EntitlementProblem.Expired } => new AccountNotice(AccountNoticeKind.Expired),
         { Problem: EntitlementProblem.RefreshFailed failed } => new AccountNotice(AccountNoticeKind.RefreshFailed, failed.Code),

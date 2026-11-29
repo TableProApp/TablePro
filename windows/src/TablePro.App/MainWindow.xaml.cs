@@ -853,6 +853,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
+        _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
         Closed += (_, _) => _primary.NoteActivation(this, active: false);
@@ -1765,6 +1766,21 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    // In the primary window alone, as the macOS app shows its alert once.
+    private void OnTeamLibraryDiscarded(object? sender, IReadOnlyList<UnsentTeamEdit> edits)
+    {
+        if (!IsPrimary)
+        {
+            return;
+        }
+
+        TeamDiscardedBar.Title = Strings.Get("TeamDiscardedTitle");
+        TeamDiscardedBar.Message = Strings.Format("TeamDiscardedMessage", Strings.ListAnd([.. edits.Select(TeamText.Unsent)]));
+        // Narrator reads an InfoBar when it opens, not when its text changes.
+        TeamDiscardedBar.IsOpen = false;
+        TeamDiscardedBar.IsOpen = true;
+    }
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _workbench.SettingsChanged -= OnSettingsChanged;
@@ -1773,6 +1789,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeChanged -= OnProjectChanged;
         _workbench.ScopeReadFailed -= OnScopeReadFailed;
         _workbench.RecentFilesChanged -= OnRecentFilesChanged;
+        _workbench.TeamLibraryOwners.Discarded -= OnTeamLibraryDiscarded;
         if (IsPrimary)
         {
             return;

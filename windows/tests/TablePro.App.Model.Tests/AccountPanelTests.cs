@@ -59,6 +59,20 @@ public sealed class AccountPanelTests
     }
 
     [Fact]
+    public void AComputerTheAccountRemovedSaysSoUntilTheNextSignIn()
+    {
+        var removed = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.DeviceRevoked }, false);
+        var refused = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.Refused }, false);
+        var asked = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.Requested }, false);
+        var signingIn = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.DeviceRevoked }, true);
+
+        Assert.Equal(new AccountNotice(AccountNoticeKind.RemovedFromAccount), removed.Notice);
+        Assert.Null(refused.Notice);
+        Assert.Null(asked.Notice);
+        Assert.Null(signingIn.Notice);
+    }
+
+    [Fact]
     public void TheDeviceLimitListsThisMachineFirstThenTheMostRecentlySeen()
     {
         var old = Device("old", Now.AddDays(-9));

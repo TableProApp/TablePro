@@ -709,6 +709,9 @@ public sealed class TeamSignOutFlow : IDisposable
         return _isCurrent();
     }
 
+    // The owner whose Team Library data the delete after the sign-out took.
+    public TeamLibraryOwner? Deleted { get; private set; }
+
     // After the sign-out: null when the account's Team Library data is gone or stays on purpose, since edits nobody was
     // asked about still wait; else why the delete failed, which keeps Team Library off for the account.
     public async Task<CoreError?> AfterSignOutAsync()
@@ -733,7 +736,13 @@ public sealed class TeamSignOutFlow : IDisposable
             }
         }
 
-        return await TeamSignOut.DeleteDataAsync(held.Team, owner).ConfigureAwait(true);
+        var failure = await TeamSignOut.DeleteDataAsync(held.Team, owner).ConfigureAwait(true);
+        if (failure is null)
+        {
+            Deleted = owner;
+        }
+
+        return failure;
     }
 
     public void Dispose()

@@ -49,6 +49,7 @@ public sealed class TeamSignOutTests
         Assert.True(signsOut);
         Assert.Empty(_asked);
         Assert.Null(deleted);
+        Assert.Null(flow.Deleted);
         Assert.DoesNotContain("delete data", _app.Opened[0].TeamCalls.Calls);
     }
 
@@ -73,6 +74,7 @@ public sealed class TeamSignOutTests
         Assert.Null(_asked[0].Names);
         Assert.Equal(["Top users"], _asked[1].Names!);
         Assert.Null(deleted);
+        Assert.Equal(Account, flow.Deleted);
         Assert.Equal(["sync now", "unsent", "delete data"], _app.Opened[0].TeamCalls.Calls);
     }
 

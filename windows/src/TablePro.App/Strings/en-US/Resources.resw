@@ -2840,6 +2840,12 @@ New fingerprint: {2}</value>
   <data name="AccountNotRememberedMessage" xml:space="preserve">
     <value>Credential Manager did not take the sign-in, so TablePro asks for it again the next time it starts.</value>
   </data>
+  <data name="AccountRemovedTitle" xml:space="preserve">
+    <value>Removed from your account</value>
+  </data>
+  <data name="AccountRemovedMessage" xml:space="preserve">
+    <value>This computer was removed from your account. Sign in again to use it here.</value>
+  </data>
   <data name="AccountDetails.Header" xml:space="preserve">
     <value>Plan</value>
   </data>
@@ -8053,6 +8059,13 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamSignOutUnlisted" xml:space="preserve">
     <value>TablePro couldn't list the Team Library changes not uploaded yet. Discarding loses any there are.</value>
+  </data>
+  <data name="TeamDiscardedTitle" xml:space="preserve">
+    <value>Team Library changes were discarded</value>
+  </data>
+  <data name="TeamDiscardedMessage" xml:space="preserve">
+    <value>Team Library ended for this sign-in before these changes were uploaded: {0}.</value>
+    <comment>{0} is the list of changes.</comment>
   </data>
   <data name="TeamSignOutUnreadable" xml:space="preserve">
     <value>TablePro couldn't read this computer's sync data for the account, so no Team Library change can be uploaded. Signing out discards any there are.</value>

@@ -158,6 +158,14 @@ public sealed class TableProCore : IDisposable
         return new TableProSync(service, wake);
     }
 
+    // Every account's Team Library data on this computer but keep's, as a sign-in by another account after an
+    // involuntary sign-out needs; null deletes every account's. Needs no sync service.
+    public Task DeleteOtherTeamLibraryDataAsync(TeamLibraryOwner? keep)
+    {
+        var kept = keep is null ? null : new Native.TeamLibraryOwnerArg(keep.ApiOrigin, keep.AccountId);
+        return CoreCall.RunAsync(() => _core.DeleteOtherTeamLibraryData(kept));
+    }
+
     // One per app: its tools reach the saved connections connected through this core, and the app through host.
     public McpServer OpenMcpServer(IMcpAppHost host)
     {

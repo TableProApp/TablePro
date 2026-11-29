@@ -29,6 +29,14 @@ internal static partial class Mapping
         LegacyEntitlementFile: null,
         LicenseKeys: []);
 
+    public static SignOutCause Cause(Native.SignOutCauseTag cause) => cause switch
+    {
+        Native.SignOutCauseTag.Refused => SignOutCause.Refused,
+        Native.SignOutCauseTag.DeviceRevoked => SignOutCause.DeviceRevoked,
+        Native.SignOutCauseTag.ServerChanged => SignOutCause.ServerChanged,
+        _ => SignOutCause.Requested,
+    };
+
     public static AccountStatus Status(Native.AccountStatusInfo status) => new(
         status.State switch
         {

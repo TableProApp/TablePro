@@ -67,6 +67,19 @@ public sealed record AccountStatus(
 
     // One sign-in of the account, new after each sign-in; TablePro Sync stays bound to the one it opened under.
     public string? SessionId { get; init; }
+
+    // Why the last sign-in of this run ended, while none holds; null signed in or before any sign-out.
+    public SignOutCause? SignedOutBy { get; init; }
+}
+
+public enum SignOutCause
+{
+    Requested,
+
+    // The server refused the sign-in: its tokens were revoked, or one was replayed.
+    Refused,
+    DeviceRevoked,
+    ServerChanged,
 }
 
 public abstract record EntitlementProblem
@@ -134,7 +147,14 @@ public sealed class TableProAccount : IDisposable
     }
 
     // A snapshot; cheap enough to read on the UI thread.
-    public AccountStatus Status => Mapping.Status(_service.Status());
+    public AccountStatus Status
+    {
+        get
+        {
+            var status = Mapping.Status(_service.Status());
+            return status.State == AccountState.SignedIn ? status : status with { SignedOutBy = _wake.SignedOutBy };
+        }
+    }
 
     // Sync opens over the sign-in this holds.
     internal Native.AccountService Handle => _service;
@@ -269,11 +289,18 @@ internal sealed class AccountWake : Native.AccountListener
             SingleReader = true,
         });
 
+    // -1 before any sign-out; else the last one's SignOutCause.
+    private int _cause = -1;
+
+    public SignOutCause? SignedOutBy => Volatile.Read(ref _cause) is var cause and >= 0 ? (SignOutCause)cause : null;
+
     public void StatusChanged() => _signal.Writer.TryWrite(true);
 
-    // Nothing on Windows tells one way of signing out from another yet; the status change says it happened.
+    // The status change may come first, so the cause wakes the reader again.
     public void SignedOut(Native.SignOutCauseTag cause)
     {
+        Volatile.Write(ref _cause, (int)Mapping.Cause(cause));
+        _signal.Writer.TryWrite(true);
     }
 
     // False once the account is disposed and no change is left.
