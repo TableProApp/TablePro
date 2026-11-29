@@ -808,8 +808,7 @@ public sealed partial class SettingsView : UserControl
         return card;
     }
 
-    // A row of an account with end-to-end keys goes as End-to-end encryption removes one (core ADR 0051, Removals);
-    // any other through the account.
+    // A keyed account's row goes as End-to-end encryption removes one (core ADR 0051, Removals); any other asks first.
     private async Task RemoveDeviceAsync(AccountDevice device, SettingsCard card)
     {
         if (_accountBusy)
@@ -833,6 +832,16 @@ public sealed partial class SettingsView : UserControl
 
         if (route is RowRemoval.ByAccount)
         {
+            if (!await KeyDialogs.ConfirmAsync(
+                    this,
+                    Strings.Format("DeviceRemoveTitle", device.Name),
+                    Strings.Get("DeviceRemoveMessage"),
+                    Strings.Get("DeviceRemove"),
+                    "DeviceRemoveDialog"))
+            {
+                return;
+            }
+
             await RunAccountAsync(async current =>
             {
                 await current.RemoveDeviceAsync(device.Id);
