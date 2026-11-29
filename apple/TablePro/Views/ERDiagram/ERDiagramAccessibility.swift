@@ -29,10 +29,17 @@ final class ERDiagramNodeElement: NSAccessibilityElement, @unchecked Sendable {
     fileprivate private(set) var rect: CGRect = .zero
     fileprivate private(set) var tableName = ""
     private var columns: [ERColumnDisplay] = []
-    private var columnIdentities: [String] = []
+    private var columnReferences: [CatalogName: [String]] = [:]
     private var builtColumns: [ERDiagramColumnElement]?
 
-    func configure(owner: NSView, node: ERTableNode, rect: CGRect, relationships: String?, isSelected: Bool) {
+    func configure(
+        owner: NSView,
+        node: ERTableNode,
+        rect: CGRect,
+        relationships: String?,
+        references: [CatalogName: [String]] = [:],
+        isSelected: Bool
+    ) {
         self.owner = owner
         self.rect = rect
         tableName = node.tableName
@@ -40,16 +47,15 @@ final class ERDiagramNodeElement: NSAccessibilityElement, @unchecked Sendable {
         setAccessibilityRole(.layoutItem)
         setAccessibilityRoleDescription(String(localized: "table"))
         setAccessibilityLabel(node.tableName)
-        setAccessibilityValue(String(format: String(localized: "%d columns"), node.displayColumns.count))
+        setAccessibilityValue(ERDiagramAccessibilityTree.columnCount(node.displayColumns.count))
         setAccessibilityHelp(relationships)
         setAccessibilityParent(owner)
         setAccessibilitySelected(isSelected)
 
         // A drag rewrites the rect on every pointer event, and the column elements read their row
-        // from this one, so they only have to be rebuilt when the columns themselves change.
-        let identities = node.displayColumns.map(\.id)
-        guard identities != columnIdentities else { return }
-        columnIdentities = identities
+        // from this one, so they only have to be rebuilt when the columns or their keys change.
+        guard node.displayColumns != columns || references != columnReferences else { return }
+        columnReferences = references
         columns = node.displayColumns
         builtColumns = nil
     }
@@ -59,12 +65,7 @@ final class ERDiagramNodeElement: NSAccessibilityElement, @unchecked Sendable {
     }
 
     fileprivate func rowRect(at index: Int) -> CGRect {
-        CGRect(
-            x: rect.minX,
-            y: rect.minY + ERDiagramLayout.headerHeight + CGFloat(index) * ERDiagramLayout.columnRowHeight,
-            width: rect.width,
-            height: ERDiagramLayout.columnRowHeight
-        )
+        ERDiagramLayout.rowRect(at: index, in: rect)
     }
 
     override func accessibilityFrame() -> NSRect {
@@ -88,7 +89,9 @@ final class ERDiagramNodeElement: NSAccessibilityElement, @unchecked Sendable {
         if let builtColumns { return builtColumns }
         let built = columns.enumerated().map { index, column -> ERDiagramColumnElement in
             let element = ERDiagramColumnElement()
-            element.configure(node: self, column: column, index: index)
+            element.configure(
+                node: self, column: column, index: index, references: columnReferences[CatalogName(column.name)] ?? []
+            )
             return element
         }
         builtColumns = built
@@ -103,7 +106,7 @@ final class ERDiagramColumnElement: NSAccessibilityElement, @unchecked Sendable 
     private var index = 0
     private var columnName = ""
 
-    func configure(node: ERDiagramNodeElement, column: ERColumnDisplay, index: Int) {
+    func configure(node: ERDiagramNodeElement, column: ERColumnDisplay, index: Int, references: [String] = []) {
         self.node = node
         self.index = index
         columnName = column.name
@@ -111,6 +114,10 @@ final class ERDiagramColumnElement: NSAccessibilityElement, @unchecked Sendable 
         var traits: [String] = [column.dataType]
         if column.isPrimaryKey { traits.append(String(localized: "primary key")) }
         if column.isForeignKey { traits.append(String(localized: "foreign key")) }
+        // What the line drawn from this row says to a sighted reader.
+        if !references.isEmpty {
+            traits.append(String(format: String(localized: "references %@"), references.joined(separator: ", ")))
+        }
         traits.append(column.isNullable ? String(localized: "optional") : String(localized: "required"))
 
         setAccessibilityRole(.staticText)
@@ -186,6 +193,7 @@ final class ERDiagramAccessibilityTree {
                 node: node,
                 rect: rect,
                 relationships: joins.description(of: node.tableName),
+                references: joins.columnReferences[CatalogName(node.tableName)] ?? [:],
                 isSelected: scene.selectedNodeIds.contains(node.id)
             )
             kept[node.id] = element
@@ -201,11 +209,20 @@ final class ERDiagramAccessibilityTree {
     }
 
     static func summary(of scene: ERDiagramScene) -> String {
-        String(
-            format: String(localized: "%1$d tables, %2$d relationships"),
-            scene.nodes.count,
-            scene.edges.count
-        )
+        ListFormatter.localizedString(byJoining: [tableCount(scene.nodes.count), relationshipCount(scene.edges.count)])
+    }
+
+    // `String(localized:)` does not inflect, so one and many are separate strings.
+    static func tableCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 table") : String(format: String(localized: "%d tables"), count)
+    }
+
+    static func relationshipCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 relationship") : String(format: String(localized: "%d relationships"), count)
+    }
+
+    static func columnCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 column") : String(format: String(localized: "%d columns"), count)
     }
 
     /// What each table is joined to, so the shape of the schema is reachable without an element per
@@ -219,11 +236,17 @@ final class ERDiagramAccessibilityTree {
         private var referencedBy: [CatalogName: Set<CatalogName>] = [:]
         private var related: [CatalogName: Set<CatalogName>] = [:]
         private var selfReferencing: Set<CatalogName> = []
+        private(set) var columnReferences: [CatalogName: [CatalogName: [String]]] = [:]
 
         init(scene: ERDiagramScene) {
             for edge in scene.edges {
                 let from = CatalogName(edge.fromTable)
                 let to = CatalogName(edge.toTable)
+                // A key staged for dropping no longer holds its column.
+                for pair in edge.columns where edge.stagedEdit != .dropped {
+                    columnReferences[from, default: [:]][CatalogName(pair.from), default: []]
+                        .append("\(edge.toTable).\(pair.to)")
+                }
                 guard from != to else {
                     selfReferencing.insert(from)
                     continue

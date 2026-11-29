@@ -105,6 +105,8 @@ private final class DiagramEditDriver: PluginDriverStub, @unchecked Sendable {
 @Suite("ER diagram schema edits", .serialized)
 @MainActor
 struct ERDiagramSchemaEditsTests {
+    private static let catalog = ["customers", "orders", "shippers"]
+
     private struct Fixture {
         let connection: DatabaseConnection
         let scope: DatabaseScope
@@ -227,7 +229,8 @@ struct ERDiagramSchemaEditsTests {
         defer { fixture.tearDown() }
 
         try await fixture.edits.dropForeignKey(
-            named: "orders_shipper_fk", column: "shipper_id", referencing: "shippers", on: "orders"
+            named: "orders_shipper_fk", columns: ["shipper_id"], referencing: "shippers", on: "orders",
+            tables: Self.catalog
         )
         let tab = try await Self.structureTabSession(fixture, table: "orders")
         let drawn = try #require(tab.changeManager.workingForeignKeys.first { $0.name == "orders_shipper_fk" })
@@ -237,6 +240,69 @@ struct ERDiagramSchemaEditsTests {
         #expect(diagram == ["ALTER TABLE \"public\".\"orders\" DROP CONSTRAINT \"orders_shipper_fk\";"])
         let structureTab = try await Self.statements(of: tab)
         #expect(diagram == structureTab)
+    }
+
+    @Test("Dropping a key drawn with the catalog's spelling finds the key its driver spells another way, as SQLite does")
+    func droppedForeignKeyIgnoresTheDriversSpelling() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+
+        try await fixture.edits.dropForeignKey(
+            named: "orders_shipper_fk", columns: ["shipper_id"], referencing: "Shippers", on: "orders",
+            tables: ["customers", "orders", "Shippers"]
+        )
+
+        let diagram = await fixture.edits.previewStatements()
+        #expect(diagram == ["ALTER TABLE \"public\".\"orders\" DROP CONSTRAINT \"orders_shipper_fk\";"])
+    }
+
+    @Test("A key replaced elsewhere since the diagram loaded is not dropped in place of the one drawn")
+    func dropRefusesAKeyWhoseColumnsChanged() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+
+        await #expect(throws: ERDiagramEditError.foreignKeyNotFound(table: "orders", name: "orders_shipper_fk")) {
+            try await fixture.edits.dropForeignKey(
+                named: "orders_shipper_fk", columns: ["customer_id"], referencing: "shippers", on: "orders",
+                tables: Self.catalog
+            )
+        }
+        #expect(await fixture.edits.previewStatements().isEmpty)
+    }
+
+    @Test("A key drawn into one of two tables whose names differ only in case is not taken for a key into the other")
+    func dropKeepsTwoTablesOfOneFoldedName() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+
+        await #expect(throws: ERDiagramEditError.foreignKeyNotFound(table: "orders", name: "orders_shipper_fk")) {
+            try await fixture.edits.dropForeignKey(
+                named: "orders_shipper_fk", columns: ["shipper_id"], referencing: "Shippers", on: "orders",
+                tables: ["customers", "orders", "shippers", "Shippers"]
+            )
+        }
+    }
+
+    @Test("A key staged after renames is found by the names it was staged with")
+    func dropFindsAKeyStagedAfterRenames() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+        var added = EditableForeignKeyDefinition.placeholder()
+        added.name = "fk_orders_customer"
+        added.columns = ["shipper_id"]
+        added.referencedTable = "customers"
+        added.referencedColumns = ["id"]
+
+        try await fixture.edits.renameColumn("shipper_id", to: "carrier_id", on: "orders")
+        try await fixture.edits.renameColumn("customer_id", to: "shipper_id", on: "orders")
+        try await fixture.edits.addForeignKey(added, to: "orders")
+        try await fixture.edits.dropForeignKey(
+            named: "fk_orders_customer", columns: ["shipper_id"], referencing: "customers", on: "orders",
+            tables: Self.catalog
+        )
+
+        let orders = try #require(fixture.edits.tableEdits()["orders"])
+        #expect(!orders.foreignKeys.contains { $0.name == "fk_orders_customer" })
     }
 
     @Test("Adding a column from the diagram composes what the Structure tab composes")
@@ -355,7 +421,8 @@ struct ERDiagramSchemaEditsTests {
 
         try await fixture.edits.renameColumn("shipper_id", to: "carrier_id", on: "orders")
         try await fixture.edits.dropForeignKey(
-            named: "orders_shipper_fk", column: "carrier_id", referencing: "shippers", on: "orders"
+            named: "orders_shipper_fk", columns: ["carrier_id"], referencing: "shippers", on: "orders",
+            tables: Self.catalog
         )
 
         let orders = try #require(fixture.edits.tableEdits()["orders"])
@@ -487,11 +554,13 @@ struct ERDiagramSchemaEditsTests {
         replacement.onDelete = .cascade
 
         try await fixture.edits.dropForeignKey(
-            named: "orders_shipper_fk", column: "shipper_id", referencing: "shippers", on: "orders"
+            named: "orders_shipper_fk", columns: ["shipper_id"], referencing: "shippers", on: "orders",
+            tables: Self.catalog
         )
         try await fixture.edits.addForeignKey(replacement, to: "orders")
         try await fixture.edits.dropForeignKey(
-            named: "orders_shipper_fk", column: "shipper_id", referencing: "shippers", on: "orders"
+            named: "orders_shipper_fk", columns: ["shipper_id"], referencing: "shippers", on: "orders",
+            tables: Self.catalog
         )
 
         let orders = try #require(fixture.edits.tableEdits()["orders"])

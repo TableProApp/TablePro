@@ -35,9 +35,8 @@ struct ERDiagramAccessibilityTests {
             id: UUID(),
             fkName: "fk_company",
             fromTable: "employees",
-            fromColumn: "company_id",
             toTable: "organization",
-            toColumn: "id",
+            columns: [ERColumnPair(from: "company_id", to: "id")],
             cardinality: .zeroOrManyToOne
         )
         return ERDiagramScene(
@@ -83,7 +82,7 @@ struct ERDiagramAccessibilityTests {
 
         #expect(view.isAccessibilityElement())
         #expect(view.accessibilityRole() == .layoutArea)
-        #expect(view.accessibilityLabel() == "2 tables, 1 relationships")
+        #expect(view.accessibilityLabel() == "2 tables and 1 relationship")
 
         let children = view.accessibilityChildren() as? [ERDiagramNodeElement] ?? []
         #expect(children.count == 2)
@@ -118,7 +117,55 @@ struct ERDiagramAccessibilityTests {
         #expect(columns.count == 2)
         #expect(columns.first?.accessibilityLabel() == "id")
         #expect(columns.first?.accessibilityValue() as? String == "integer, primary key, required")
-        #expect(columns.last?.accessibilityValue() as? String == "integer, foreign key, optional")
+        #expect(columns.last?.accessibilityValue() as? String == "integer, foreign key, references organization.id, optional")
+    }
+
+    @Test("Counts of one read in the singular")
+    func singleCountsReadSingular() {
+        let only = node("organization", columns: [column("id", primaryKey: true)])
+        let scene = ERDiagramScene(
+            nodes: [only],
+            edges: [],
+            nodeRects: [only.id: CGRect(x: 40, y: 40, width: ERDiagramLayout.nodeWidth, height: 60)],
+            nodeIndex: ["organization": only.id]
+        )
+        let (view, _) = makeView(scene)
+        let children = view.accessibilityChildren() as? [ERDiagramNodeElement] ?? []
+
+        #expect(view.accessibilityLabel() == "1 table and 0 relationships")
+        #expect(children.first?.accessibilityValue() as? String == "1 column")
+    }
+
+    @Test("A composite key counts as one relationship, and each of its columns names its target")
+    func compositeKeyIsOneRelationship() {
+        let lines = node("order_lines", columns: [column("order_id", primaryKey: true), column("line_no", primaryKey: true)])
+        let shipments = node("shipments", columns: [column("order_id", foreignKey: true), column("line_no", foreignKey: true)])
+        let edge = EREdge(
+            id: UUID(),
+            fkName: "fk_shipments_line",
+            fromTable: "shipments",
+            toTable: "order_lines",
+            columns: [ERColumnPair(from: "order_id", to: "order_id"), ERColumnPair(from: "line_no", to: "line_no")],
+            cardinality: .manyToOne
+        )
+        let scene = ERDiagramScene(
+            nodes: [lines, shipments],
+            edges: [edge],
+            nodeRects: [
+                lines.id: CGRect(x: 40, y: 40, width: ERDiagramLayout.nodeWidth, height: 80),
+                shipments.id: CGRect(x: 400, y: 40, width: ERDiagramLayout.nodeWidth, height: 80)
+            ],
+            nodeIndex: ["order_lines": lines.id, "shipments": shipments.id]
+        )
+        let (view, _) = makeView(scene)
+        let children = view.accessibilityChildren() as? [ERDiagramNodeElement] ?? []
+        let columns = children.first { $0.accessibilityLabel() == "shipments" }?.accessibilityChildren() as? [ERDiagramColumnElement] ?? []
+
+        #expect(view.accessibilityLabel() == "2 tables and 1 relationship")
+        #expect(columns.map { $0.accessibilityValue() as? String } == [
+            "integer, foreign key, references order_lines.order_id, optional",
+            "integer, foreign key, references order_lines.line_no, optional"
+        ])
     }
 
     /// The frame is the part that fails silently. `accessibilityFrameInParentSpace` honours neither
@@ -179,9 +226,8 @@ struct ERDiagramAccessibilityTests {
                     id: UUID(),
                     fkName: "user_roles",
                     fromTable: "users",
-                    fromColumn: "user_id",
                     toTable: "roles",
-                    toColumn: "role_id",
+                    columns: [ERColumnPair(from: "user_id", to: "role_id")],
                     cardinality: .manyToMany
                 )
             ],
@@ -262,6 +308,26 @@ struct ERDiagramAccessibilityTests {
         #expect((held?.accessibilityChildren() ?? []).count == 3)
     }
 
+    @Test("A key staged for dropping takes its reference off the column, though the column ids stay the same")
+    func stagedDropReachesTheColumn() {
+        var scene = makeScene()
+        let (view, _) = makeView(scene)
+        let employees = (view.accessibilityChildren() as? [ERDiagramNodeElement] ?? [])
+            .first { $0.accessibilityLabel() == "employees" }
+        let before = (employees?.accessibilityChildren() as? [ERDiagramColumnElement] ?? []).last
+        #expect(before?.accessibilityValue() as? String == "integer, foreign key, references organization.id, optional")
+
+        scene.edges[0].stagedEdit = .dropped
+        if let index = scene.nodes.firstIndex(where: { $0.tableName == "employees" }) {
+            scene.nodes[index].displayColumns[1] = column("company_id")
+        }
+        view.scene = scene
+        _ = view.accessibilityChildren()
+
+        let after = (employees?.accessibilityChildren() as? [ERDiagramColumnElement] ?? []).last
+        #expect(after?.accessibilityValue() as? String == "integer, optional")
+    }
+
     @Test("A table added without moving the others gets an element")
     func addedTableGetsAnElement() {
         var scene = makeScene()
@@ -332,9 +398,8 @@ struct ERDiagramAccessibilityTests {
                     id: UUID(),
                     fkName: "fk_manager",
                     fromTable: "employees",
-                    fromColumn: "manager_id",
                     toTable: "employees",
-                    toColumn: "id",
+                    columns: [ERColumnPair(from: "manager_id", to: "id")],
                     cardinality: .zeroOrManyToOne
                 )
             ],

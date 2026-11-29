@@ -66,6 +66,15 @@ enum ERDiagramLayout {
         headerHeight + CGFloat(max(columnCount, 1)) * columnRowHeight
     }
 
+    static func rowRect(at index: Int, in nodeRect: CGRect) -> CGRect {
+        CGRect(
+            x: nodeRect.minX,
+            y: nodeRect.minY + headerHeight + CGFloat(index) * columnRowHeight,
+            width: nodeRect.width,
+            height: columnRowHeight
+        )
+    }
+
     // MARK: - Graph Derivations
 
     private static func nodeSizes(graph: ERDiagramGraph) -> [UUID: CGSize] {
