@@ -26,9 +26,9 @@ fn scope_json(scope: Scope) -> JsonValue {
 
 // A plaintext of exactly `size` bytes: the secret grows to fill it.
 fn envelope_of_size(size: usize, dest: &JsonValue) -> String {
-    let base = envelope_plaintext("", dest).unwrap();
+    let base = envelope_plaintext("", dest, None).unwrap();
     let secret = "s".repeat(size - base.len());
-    envelope_plaintext(&secret, dest).unwrap().to_string()
+    envelope_plaintext(&secret, dest, None).unwrap().to_string()
 }
 
 struct EnvelopeCase<'a> {
@@ -205,7 +205,7 @@ pub(super) fn envelopes() -> JsonValue {
     for (parent, parent_id, secret_kind, dest, scope, key, kv) in kinds {
         let id = EnvelopeId::new(parent, parent_id, secret_kind).unwrap();
         let name = format!("{} of a {}", id.secret_kind.name(), id.parent_kind.name());
-        let plaintext = envelope_plaintext("correct horse battery staple", dest)
+        let plaintext = envelope_plaintext("correct horse battery staple", dest, None)
             .unwrap()
             .to_string();
         cases.push(envelope_case(&EnvelopeCase {
@@ -272,7 +272,10 @@ pub(super) fn envelopes() -> JsonValue {
             server,
         )
     };
-    let good = sealed_with(envelope_plaintext("hunter2", &small_dest).unwrap().as_bytes(), None);
+    let good = sealed_with(
+        envelope_plaintext("hunter2", &small_dest, None).unwrap().as_bytes(),
+        None,
+    );
     let aad_row = "A wrong label, or each AAD or `info` field changed";
     let mut opens = vec![
         open(
