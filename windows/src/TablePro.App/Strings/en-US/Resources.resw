@@ -6942,6 +6942,361 @@ New fingerprint: {2}</value>
     <value>{0:N0} changes need approval before they sync.</value>
     <comment>{0} is the number of changes waiting for approval.</comment>
   </data>
+  <data name="SyncReviewButton.Content" xml:space="preserve">
+    <value>Review...</value>
+  </data>
+  <data name="SyncApprovalsReviewButton.Content" xml:space="preserve">
+    <value>Review...</value>
+  </data>
+  <data name="SyncApprovalsTitle.Text" xml:space="preserve">
+    <value>Changes waiting for your approval</value>
+  </data>
+  <data name="SyncApprovalsApproveAll.Content" xml:space="preserve">
+    <value>Approve all</value>
+  </data>
+  <data name="SyncApprovalsApproveAll.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
+    <value>Applies every change listed on this computer</value>
+  </data>
+  <data name="SyncApprovalsIntro_Personal" xml:space="preserve">
+    <value>Your other devices changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this computer until you approve it.</value>
+  </data>
+  <data name="SyncApprovalsIntro_Team" xml:space="preserve">
+    <value>Your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this computer until you approve it.</value>
+  </data>
+  <data name="SyncApprovalsIntro_Both" xml:space="preserve">
+    <value>Your other devices or your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this computer until you approve it.</value>
+  </data>
+  <data name="SyncApprovalsYourLibrary" xml:space="preserve">
+    <value>Your library</value>
+  </data>
+  <data name="SyncApprovalsTeamLibrary" xml:space="preserve">
+    <value>Team Library</value>
+  </data>
+  <data name="SyncApprovalsWaiting_one" xml:space="preserve">
+    <value>{0:N0} change needs your approval</value>
+    <comment>{0} is the number of records waiting for approval.</comment>
+  </data>
+  <data name="SyncApprovalsWaiting_other" xml:space="preserve">
+    <value>{0:N0} changes need your approval</value>
+    <comment>{0} is the number of records waiting for approval.</comment>
+  </data>
+  <data name="SyncApprovalsApproving_one" xml:space="preserve">
+    <value>Approving {0:N0} change...</value>
+    <comment>{0} is the number of records being approved.</comment>
+  </data>
+  <data name="SyncApprovalsApproving_other" xml:space="preserve">
+    <value>Approving {0:N0} changes...</value>
+    <comment>{0} is the number of records being approved.</comment>
+  </data>
+  <data name="SyncApprovalsReadFailed" xml:space="preserve">
+    <value>The changes could not be read.</value>
+  </data>
+  <data name="SyncApprovalsLoading" xml:space="preserve">
+    <value>Loading...</value>
+  </data>
+  <data name="SyncApprovalsEmpty" xml:space="preserve">
+    <value>No changes are waiting.</value>
+  </data>
+  <data name="SyncApprovalFailure_ChangedAgain" xml:space="preserve">
+    <value>This item changed again. Review the new version, then choose.</value>
+  </data>
+  <data name="SyncApprovalFailure_SomeChangedAgain" xml:space="preserve">
+    <value>Some items changed again. Review the new versions, then choose.</value>
+  </data>
+  <data name="SyncApprovalFailure_SaveFailed" xml:space="preserve">
+    <value>TablePro couldn't save your choice. Try again.</value>
+  </data>
+  <data name="SyncApprovalUnnamed" xml:space="preserve">
+    <value>Unnamed</value>
+  </data>
+  <data name="SyncApprovalNew_Connection" xml:space="preserve">
+    <value>New connection</value>
+  </data>
+  <data name="SyncApprovalChanged_Connection" xml:space="preserve">
+    <value>Changed connection</value>
+  </data>
+  <data name="SyncApprovalNew_TeamConnection" xml:space="preserve">
+    <value>New Team Library connection</value>
+  </data>
+  <data name="SyncApprovalChanged_TeamConnection" xml:space="preserve">
+    <value>Changed Team Library connection</value>
+  </data>
+  <data name="SyncApprovalNew_SshProfile" xml:space="preserve">
+    <value>New SSH profile</value>
+  </data>
+  <data name="SyncApprovalChanged_SshProfile" xml:space="preserve">
+    <value>Changed SSH profile</value>
+  </data>
+  <data name="SyncApprovalNew_CredentialProfile" xml:space="preserve">
+    <value>New credential profile</value>
+  </data>
+  <data name="SyncApprovalChanged_CredentialProfile" xml:space="preserve">
+    <value>Changed credential profile</value>
+  </data>
+  <data name="SyncApprovalNew_Settings" xml:space="preserve">
+    <value>New settings</value>
+  </data>
+  <data name="SyncApprovalChanged_Settings" xml:space="preserve">
+    <value>Changed settings</value>
+  </data>
+  <data name="SyncApprovalNew_Other" xml:space="preserve">
+    <value>New item</value>
+  </data>
+  <data name="SyncApprovalChanged_Other" xml:space="preserve">
+    <value>Changed item</value>
+  </data>
+  <data name="SyncApprovalName" xml:space="preserve">
+    <value>{0}, {1}</value>
+    <comment>{0} is the item's name, {1} what kind of change it is.</comment>
+  </data>
+  <data name="SyncApprovalSaving" xml:space="preserve">
+    <value>Saving your choice</value>
+  </data>
+  <data name="SyncApprovalDontApply" xml:space="preserve">
+    <value>Don't apply</value>
+  </data>
+  <data name="SyncApprovalApprove" xml:space="preserve">
+    <value>Approve</value>
+  </data>
+  <data name="SyncApprovalDontApplyName" xml:space="preserve">
+    <value>Don't apply {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="SyncApprovalApproveName" xml:space="preserve">
+    <value>Approve {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="SyncApprovalDontApplyHint" xml:space="preserve">
+    <value>Keeps this computer's values</value>
+  </data>
+  <data name="SyncApprovalDontApplyNewHint" xml:space="preserve">
+    <value>Keeps this item off this computer</value>
+  </data>
+  <data name="SyncApprovalApproveHint" xml:space="preserve">
+    <value>Applies these values on this computer</value>
+  </data>
+  <data name="SyncApprovalLabelMember" xml:space="preserve">
+    <value>{0} ({1})</value>
+    <comment>{0} is a value's name, {1} the name the record gives it.</comment>
+  </data>
+  <data name="SyncApprovalMember" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is a value's name, {1} the value.</comment>
+  </data>
+  <data name="SyncApprovalSpokenChange" xml:space="preserve">
+    <value>{0}, from {1} to {2}</value>
+    <comment>{0} is a value's name, {1} this computer's value, {2} the value another device sent.</comment>
+  </data>
+  <data name="SyncApprovalLabel_Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="SyncApprovalLabel_Host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="SyncApprovalLabel_Port" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="SyncApprovalLabel_Database" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="SyncApprovalLabel_File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="SyncApprovalLabel_UserName" xml:space="preserve">
+    <value>User name</value>
+  </data>
+  <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
+    <value>Authentication</value>
+  </data>
+  <data name="SyncApprovalLabel_CredentialProfile" xml:space="preserve">
+    <value>Credential profile</value>
+  </data>
+  <data name="SyncApprovalLabel_PasswordSource" xml:space="preserve">
+    <value>Password source</value>
+  </data>
+  <data name="SyncApprovalLabel_DatabaseIndex" xml:space="preserve">
+    <value>Database index</value>
+  </data>
+  <data name="SyncApprovalLabel_ConnectionOptions" xml:space="preserve">
+    <value>Connection options</value>
+  </data>
+  <data name="SyncApprovalLabel_DnsSeedList" xml:space="preserve">
+    <value>DNS seed list</value>
+  </data>
+  <data name="SyncApprovalLabel_AuthenticationDatabase" xml:space="preserve">
+    <value>Authentication database</value>
+  </data>
+  <data name="SyncApprovalLabel_ReplicaSet" xml:space="preserve">
+    <value>Replica set</value>
+  </data>
+  <data name="SyncApprovalLabel_MoreHosts" xml:space="preserve">
+    <value>Hosts</value>
+  </data>
+  <data name="SyncApprovalLabel_ChannelBinding" xml:space="preserve">
+    <value>Channel binding</value>
+  </data>
+  <data name="SyncApprovalLabel_SshProfile" xml:space="preserve">
+    <value>SSH profile</value>
+  </data>
+  <data name="SyncApprovalLabel_SshRoute" xml:space="preserve">
+    <value>SSH route</value>
+  </data>
+  <data name="SyncApprovalLabel_SshTunnel" xml:space="preserve">
+    <value>SSH tunnel</value>
+  </data>
+  <data name="SyncApprovalLabel_SshHost" xml:space="preserve">
+    <value>SSH host</value>
+  </data>
+  <data name="SyncApprovalLabel_SshPort" xml:space="preserve">
+    <value>SSH port</value>
+  </data>
+  <data name="SyncApprovalLabel_SshUserName" xml:space="preserve">
+    <value>SSH user name</value>
+  </data>
+  <data name="SyncApprovalLabel_SshAuthentication" xml:space="preserve">
+    <value>SSH authentication</value>
+  </data>
+  <data name="SyncApprovalLabel_PrivateKey" xml:space="preserve">
+    <value>Private key file</value>
+  </data>
+  <data name="SyncApprovalLabel_AgentSocket" xml:space="preserve">
+    <value>Agent socket</value>
+  </data>
+  <data name="SyncApprovalLabel_JumpHosts" xml:space="preserve">
+    <value>Jump hosts</value>
+  </data>
+  <data name="SyncApprovalLabel_RemoteFileAccess" xml:space="preserve">
+    <value>Remote file access</value>
+  </data>
+  <data name="SyncApprovalLabel_RemoteFile" xml:space="preserve">
+    <value>Remote file</value>
+  </data>
+  <data name="SyncApprovalLabel_Encryption" xml:space="preserve">
+    <value>Encryption</value>
+  </data>
+  <data name="SyncApprovalLabel_CaCertificate" xml:space="preserve">
+    <value>CA certificate</value>
+  </data>
+  <data name="SyncApprovalLabel_ClientCertificate" xml:space="preserve">
+    <value>Client certificate</value>
+  </data>
+  <data name="SyncApprovalLabel_ClientKey" xml:space="preserve">
+    <value>Client key</value>
+  </data>
+  <data name="SyncApprovalLabel_CertificateHostName" xml:space="preserve">
+    <value>Certificate host name</value>
+  </data>
+  <data name="SyncApprovalLabel_Tls" xml:space="preserve">
+    <value>SSL/TLS</value>
+  </data>
+  <data name="SyncApprovalLabel_SafeMode" xml:space="preserve">
+    <value>Safe Mode</value>
+  </data>
+  <data name="SyncApprovalLabel_StartupCommands" xml:space="preserve">
+    <value>Startup commands</value>
+  </data>
+  <data name="SyncApprovalLabel_ExternalClients" xml:space="preserve">
+    <value>External clients</value>
+  </data>
+  <data name="SyncApprovalLabel_AiAssistant" xml:space="preserve">
+    <value>AI assistant</value>
+  </data>
+  <data name="SyncApprovalLabel_AiRules" xml:space="preserve">
+    <value>AI rules</value>
+  </data>
+  <data name="SyncApprovalLabel_AiToolsAlwaysAllowed" xml:space="preserve">
+    <value>AI tools always allowed</value>
+  </data>
+  <data name="SyncApprovalLabel_Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="SyncApprovalWord_On" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="SyncApprovalWord_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SyncApprovalWord_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="SyncApprovalWord_NotSet" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="SyncApprovalWord_Empty" xml:space="preserve">
+    <value>Empty</value>
+  </data>
+  <data name="SyncApprovalWord_ProfileFromAnotherDevice" xml:space="preserve">
+    <value>A profile from another device</value>
+  </data>
+  <data name="SyncApprovalWord_SafeModeOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SyncApprovalWord_SafeModeConfirmWrites" xml:space="preserve">
+    <value>Confirm writes</value>
+  </data>
+  <data name="SyncApprovalWord_SafeModeReadOnly" xml:space="preserve">
+    <value>Read only</value>
+  </data>
+  <data name="SyncApprovalWord_AiAsk" xml:space="preserve">
+    <value>Ask each time</value>
+  </data>
+  <data name="SyncApprovalWord_AiAllow" xml:space="preserve">
+    <value>Always allow</value>
+  </data>
+  <data name="SyncApprovalWord_AiNever" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="SyncApprovalWord_ExternalBlocked" xml:space="preserve">
+    <value>Blocked</value>
+  </data>
+  <data name="SyncApprovalWord_ExternalReadOnly" xml:space="preserve">
+    <value>Read only</value>
+  </data>
+  <data name="SyncApprovalWord_ExternalReadWrite" xml:space="preserve">
+    <value>Read and write</value>
+  </data>
+  <data name="SyncApprovalWord_SshAgent" xml:space="preserve">
+    <value>SSH agent</value>
+  </data>
+  <data name="SyncApprovalWord_SshPrivateKey" xml:space="preserve">
+    <value>Private key</value>
+  </data>
+  <data name="SyncApprovalWord_SshPassword" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="SyncApprovalWord_SshKeyboardInteractive" xml:space="preserve">
+    <value>Keyboard interactive</value>
+  </data>
+  <data name="SyncApprovalWord_TlsDisable" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SyncApprovalWord_TlsPrefer" xml:space="preserve">
+    <value>Preferred, any certificate</value>
+  </data>
+  <data name="SyncApprovalWord_TlsRequire" xml:space="preserve">
+    <value>Required, any certificate</value>
+  </data>
+  <data name="SyncApprovalWord_TlsVerifyCa" xml:space="preserve">
+    <value>Required, verify the certificate but not the host</value>
+  </data>
+  <data name="SyncApprovalWord_TlsVerifyFull" xml:space="preserve">
+    <value>Required, verify the certificate and host</value>
+  </data>
+  <data name="SyncApprovalWord_AuthPassword" xml:space="preserve">
+    <value>User name and password</value>
+  </data>
+  <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
+    <value>Windows authentication</value>
+  </data>
+  <data name="SyncApprovalWord_PasswordPrompt" xml:space="preserve">
+    <value>Ask when connecting</value>
+  </data>
+  <data name="SyncApprovalWord_PasswordStored" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="SyncApprovalWord_PasswordPgpass" xml:space="preserve">
+    <value>From the pgpass file</value>
+  </data>
   <data name="SyncStatusNeedsRecoveryKey" xml:space="preserve">
     <value>Recovery key needed</value>
   </data>

@@ -81,8 +81,14 @@
                 <toolkit:SettingsCard.HeaderIcon><FontIcon x:Name="SyncStatusIcon" Glyph="&#xE895;" /></toolkit:SettingsCard.HeaderIcon>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <ProgressRing x:Name="SyncProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                    <Button x:Uid="SyncReviewButton" x:Name="SyncReviewButton" AutomationProperties.AutomationId="SyncReviewButton" Click="OnSyncReview" Visibility="Collapsed" />
                     <Button x:Uid="SyncNowButton" x:Name="SyncNowButton" AutomationProperties.AutomationId="SyncNowButton" Click="OnSyncNow" />
                 </StackPanel>
+            </toolkit:SettingsCard>
+            <!-- With no status, as with sync off, Team Library values that wait get a card of their own. -->
+            <toolkit:SettingsCard x:Name="SyncApprovalsCard" AutomationProperties.AutomationId="SyncApprovalsCard" Visibility="Collapsed">
+                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
+                <Button x:Uid="SyncApprovalsReviewButton" AutomationProperties.AutomationId="SyncApprovalsReviewButton" Click="OnSyncReview" />
             </toolkit:SettingsCard>
             <toolkit:SettingsCard x:Uid="SyncKeysCard" x:Name="SyncKeysCard" AutomationProperties.AutomationId="SyncKeysCard" IsClickEnabled="True" Click="OnSyncKeysCard" Visibility="Collapsed">
                 <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE72E;" /></toolkit:SettingsCard.HeaderIcon>

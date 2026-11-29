@@ -88,6 +88,9 @@ public enum SyncChanges
 
     // The key state, a session, a reset, a team's keys or the key notices.
     Keys = 2,
+
+    // The changes waiting for approval, after a pass or a decision.
+    Approvals = 4,
 }
 
 public enum SyncLockCause
@@ -290,8 +293,8 @@ internal sealed class SyncWake : Native.SyncListener
 
     public void KeysChanged() => Raise(SyncChanges.Keys);
 
-    // The changes waiting for approval are counted in the status.
-    public void ApprovalsChanged() => Raise(SyncChanges.Status);
+    // The status counts them, so it is read again too.
+    public void ApprovalsChanged() => Raise(SyncChanges.Status | SyncChanges.Approvals);
 
     // False once the service is disposed and no change is left.
     public ValueTask<bool> WaitAsync(CancellationToken cancellationToken) =>

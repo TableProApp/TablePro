@@ -339,6 +339,31 @@ public sealed class SyncHostTests
         Assert.Equal(new KeyState.Locked(SyncLockCause.DeviceRemoved), host.Keys);
     }
 
+    [Fact]
+    public async Task TheApprovalsAreReadAgainAfterTheirSignalAnOpenAndAClose()
+    {
+        using var host = new SyncHost(_app);
+        var signals = 0;
+        host.ApprovalsChanged += (_, _) => signals++;
+        host.Start();
+        var engine = (FakeSyncEngine)(await host.GetEngineAsync())!;
+        var opened = signals;
+        var signalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.ApprovalsChanged += (_, _) => signalled.TrySetResult();
+
+        engine.Raise(SyncChanges.Status | SyncChanges.Approvals);
+        await signalled.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var afterSignal = signals;
+        var shown = host.Approvals;
+        _app.SignIn = "account-2";
+        host.SignInChanged();
+
+        Assert.Same(engine, shown);
+        Assert.Equal(1, opened);
+        Assert.Equal(2, afterSignal);
+        Assert.True(signals >= 3);
+    }
+
     // The first open waits on the test; any later one opens at once.
     private sealed class SlowOpenApp(Task<ISyncEngine> first) : ISyncHostApp
     {

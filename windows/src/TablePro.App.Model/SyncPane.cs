@@ -35,7 +35,7 @@ public enum SyncStatusKind
     // The account has no keys yet, so its recovery key is set up first.
     NeedsRecoveryKey,
 
-    // Changes wait for the person's approval before they sync, which this app cannot review yet.
+    // Changes wait for the person's approval before they sync.
     ChangesNeedApproval,
     Locked,
     Off,
@@ -68,9 +68,17 @@ public sealed record SyncPane(
     bool OffersSyncNow,
     bool ShowsCategories,
     IReadOnlyList<SyncServerPolicy> ServerPolicies,
-    int ChangesAwaitingApproval = 0)
+    int ChangesAwaitingApproval = 0,
+    // Records whose pulled values wait for the person, on any provider, Team Library's included.
+    int WaitingApprovals = 0)
 {
     public const string Feature = "service_sync";
+
+    // Review shows beside the status while anything waits, whatever the status says.
+    public bool OffersReview => WaitingApprovals > 0;
+
+    // With no status, as with sync off and Team Library values waiting, the count gets a card of its own.
+    public bool ShowsApprovalsCard => WaitingApprovals > 0 && Status is null;
 
     // Passwords on this server stay on this PC, so the switch has nothing to turn on.
     public bool PasswordsOffOnServer =>
@@ -97,7 +105,18 @@ public sealed record SyncPane(
             // switches apply before the first upload, so they show while sync is off too. The team scopes run while
             // personal sync is off, so another account's choice is asked here too.
             SyncNotice? waiting = inputs.AwaitsAccountChoice ? SyncNotice.NewIdentity : null;
-            return new SyncPane(!refused, false, waiting, null, null, null, null, false, licensed, []);
+            return new SyncPane(
+                !refused,
+                false,
+                waiting,
+                null,
+                null,
+                null,
+                null,
+                false,
+                licensed,
+                [],
+                WaitingApprovals: Waiting(inputs));
         }
 
         var newIdentity = inputs.Status?.Phase == SyncPhase.NewIdentity || inputs.AwaitsAccountChoice;
@@ -121,8 +140,11 @@ public sealed record SyncPane(
             live && status is not (SyncStatusKind.Syncing or SyncStatusKind.Starting),
             licensed,
             policies,
-            status == SyncStatusKind.ChangesNeedApproval ? inputs.Status?.WaitingApprovals ?? 0 : 0);
+            status == SyncStatusKind.ChangesNeedApproval ? inputs.Status?.WaitingApprovals ?? 0 : 0,
+            Waiting(inputs));
     }
+
+    private static int Waiting(SyncPaneInputs inputs) => Math.Max(inputs.Status?.WaitingApprovals ?? 0, 0);
 
     // personal_sync off holds the history too, so it is the one notice then.
     public static IReadOnlyList<SyncServerPolicy> PoliciesOf(IReadOnlyList<SyncScopeStatus> scopes)
