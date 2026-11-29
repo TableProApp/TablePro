@@ -170,6 +170,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Viewbox Width="16" Height="16" VerticalAlignment="Center">
@@ -190,13 +191,22 @@
                                 LostFocus="OnRenameLostFocus"
                                 Text="{x:Bind Title}"
                                 Visibility="{x:Bind RenameVisibility, Mode=OneWay}" />
-                            <TextBlock
+                            <!-- Not a cloud glyph: Local only means the same whichever service syncs. -->
+                            <FontIcon
+                                x:Uid="LocalOnlyMark"
                                 Grid.Column="2"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE7F8;"
+                                VerticalAlignment="Center"
+                                Visibility="{x:Bind LocalOnlyVisibility}" />
+                            <TextBlock
+                                Grid.Column="3"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{x:Bind Detail}"
                                 TextTrimming="CharacterEllipsis"
                                 VerticalAlignment="Center" />
-                            <ItemsRepeater Grid.Column="3" VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
+                            <ItemsRepeater Grid.Column="4" VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
                                 <ItemsRepeater.Layout>
                                     <StackLayout Orientation="Horizontal" Spacing="12" />
                                 </ItemsRepeater.Layout>

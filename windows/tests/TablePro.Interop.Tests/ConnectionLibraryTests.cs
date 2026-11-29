@@ -79,6 +79,25 @@ public sealed class ConnectionLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task LocalOnlyIsKeptByASaveThatLeavesItAndChangedFromTheList()
+    {
+        var library = _core.Library;
+
+        var added = await library.SaveAsync(Network("shop") with { LocalOnly = true }, ConnectionSecrets.None);
+        var id = added.Id!.Value;
+        var renamed = await library.SaveAsync(added with { Name = "shop (prod)", LocalOnly = null }, ConnectionSecrets.None);
+        var plain = await library.SaveAsync(Network("crm"), ConnectionSecrets.None);
+        await library.SetLocalOnlyAsync([id, plain.Id!.Value], false);
+        var snapshot = await library.GetSnapshotAsync();
+
+        Assert.True(added.LocalOnly);
+        Assert.True(renamed.LocalOnly);
+        Assert.False(plain.LocalOnly);
+        Assert.All(snapshot.Connections, connection => Assert.False(connection.LocalOnly));
+        await Assert.ThrowsAsync<TableProException>(() => library.SetLocalOnlyAsync([Guid.NewGuid()], true));
+    }
+
+    [Fact]
     public async Task ASavedSqliteFileConnectsAndBecomesRecent()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

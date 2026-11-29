@@ -302,6 +302,10 @@ pub struct ConnectionRecord {
     // The place among its group's connections. A save keeps the stored place; a library write stores this one.
     #[uniffi(default = 0)]
     pub order: u32,
+    // Kept on this device and off every sync. Always set on a record read back; None on a save keeps the stored flag,
+    // off for a new connection. A library write takes it from the device settings instead.
+    #[uniffi(default = None)]
+    pub local_only: Option<bool>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.
@@ -858,6 +862,19 @@ impl ConnectionLibrary {
         .await
     }
 
+    pub async fn set_local_only(&self, ids: Vec<String>, local_only: bool) -> Result<(), CoreError> {
+        let ids = parse_ids(&ids)?;
+        self.blocking(move |store| {
+            for id in ids {
+                if store.update_blocking(id, |saved| saved.device.local_only = local_only)?.is_none() {
+                    return Err(StorageError::ConnectionNotFound { id }.into());
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
     // A top-level group is made in `project_id`; a subgroup follows its top-level group, whatever is passed.
     pub async fn create_group(
         &self,
@@ -1290,6 +1307,9 @@ pub(crate) fn apply(
     if icon.is_some() {
         saved.icon = icon;
     }
+    if let Some(local_only) = record.local_only {
+        saved.device.local_only = local_only;
+    }
 }
 
 fn path(text: Option<&String>) -> Option<PathBuf> {
@@ -1617,6 +1637,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             project_id: saved.project_id.map(|id| id.to_string()),
             icon: saved.icon.as_ref().map(LibraryIconRecord::from),
             order: saved.order,
+            local_only: Some(saved.device.local_only),
         }
     }
 }

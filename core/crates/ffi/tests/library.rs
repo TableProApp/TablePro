@@ -202,6 +202,7 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 
@@ -281,6 +282,59 @@ async fn a_groups_colour_is_set_taken_off_and_an_unknown_one_refused() {
     assert_eq!(red.as_deref(), Some("red"));
     assert_eq!(refused.code(), "library.unknown_color");
     assert_eq!(none, None);
+}
+
+#[tokio::test]
+async fn local_only_is_kept_by_a_save_that_leaves_it_and_set_from_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(dir.path(), MemorySecrets::default());
+    let library = core.library().unwrap();
+
+    let added = library
+        .save(
+            ConnectionRecord {
+                local_only: Some(true),
+                ..record("one", "sqlite", "C:/data/one.db")
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let renamed = library
+        .save(
+            ConnectionRecord {
+                name: "renamed".to_owned(),
+                local_only: None,
+                ..added.clone()
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let plain = library
+        .save(record("two", "sqlite", "C:/data/two.db"), ConnectionSecrets::default())
+        .await
+        .unwrap();
+    library
+        .set_local_only(vec![added.id.clone(), plain.id.clone()], false)
+        .await
+        .unwrap();
+    let listed = library.snapshot().await.unwrap();
+    let unknown = library
+        .set_local_only(vec![uuid::Uuid::new_v4().to_string()], true)
+        .await
+        .unwrap_err();
+
+    assert_eq!(added.local_only, Some(true));
+    assert_eq!(renamed.local_only, Some(true));
+    assert_eq!(plain.local_only, Some(false));
+    assert!(
+        listed
+            .connections
+            .iter()
+            .all(|connection| connection.local_only == Some(false))
+    );
+    assert_eq!(unknown.code(), "storage.connection_not_found");
 }
 
 #[test]

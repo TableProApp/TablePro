@@ -37,6 +37,7 @@ public sealed class ConnectionDraft
     // The record's own, which a save leaves as it was unless the form changed it.
     private AiPolicy? _savedAiPolicy;
     private ExternalAccess? _savedExternalAccess;
+    private bool? _savedLocalOnly;
 
     public Guid? Id { get; set; }
 
@@ -100,6 +101,9 @@ public sealed class ConnectionDraft
 
     // What MCP clients and the tablepro command may do with it; a new one starts at ReadOnly, as the core saves it.
     public ExternalAccess ExternalAccess { get; set; } = ExternalAccess.ReadOnly;
+
+    // Kept on this computer and off TablePro Sync, as the Mac's Local Only.
+    public bool LocalOnly { get; set; }
     public string Timeout { get; set; } = string.Empty;
 
     public string? Color { get; set; }
@@ -184,6 +188,8 @@ public sealed class ConnectionDraft
             _savedAiPolicy = connection.AiPolicy,
             ExternalAccess = connection.ExternalAccess ?? ExternalAccess.ReadOnly,
             _savedExternalAccess = connection.ExternalAccess,
+            LocalOnly = connection.LocalOnly ?? false,
+            _savedLocalOnly = connection.LocalOnly,
             Timeout = connection.QueryTimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             Color = connection.Color,
             GroupId = connection.GroupId,
@@ -322,6 +328,7 @@ public sealed class ConnectionDraft
                 AiPolicy = ChosenAiPolicy(),
                 ExternalAccess = ChosenExternalAccess(),
                 ProjectId = ProjectId,
+                LocalOnly = ChosenLocalOnly(),
             };
         }
 
@@ -362,6 +369,7 @@ public sealed class ConnectionDraft
             AiPolicy = ChosenAiPolicy(),
             ExternalAccess = ChosenExternalAccess(),
             ProjectId = ProjectId,
+            LocalOnly = ChosenLocalOnly(),
         };
     }
 
@@ -370,7 +378,10 @@ public sealed class ConnectionDraft
     private ExternalAccess? ChosenExternalAccess() =>
         ExternalAccess == (_savedExternalAccess ?? ExternalAccess.ReadOnly) ? _savedExternalAccess : ExternalAccess;
 
-    // A rename, a colour, a group or the AI policy is nothing a connect reads, so a connect under way goes on.
+    // Unchanged, the save keeps what is stored, so a list toggle made while the form was open stands.
+    private bool? ChosenLocalOnly() => LocalOnly == (_savedLocalOnly ?? false) ? _savedLocalOnly : LocalOnly;
+
+    // The name, colour, group, AI policy and Local only are nothing a connect reads, so a connect under way goes on.
     public static bool ChangesConnect(SavedConnection before, SavedConnection after)
     {
         ArgumentNullException.ThrowIfNull(before);
@@ -388,6 +399,7 @@ public sealed class ConnectionDraft
             Tags = before.Tags,
             AiPolicy = before.AiPolicy,
             ExternalAccess = before.ExternalAccess,
+            LocalOnly = before.LocalOnly,
             Ssh = ssh,
         } != before;
     }

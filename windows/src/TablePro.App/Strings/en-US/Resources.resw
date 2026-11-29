@@ -650,6 +650,15 @@
   <data name="ConnectionTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Query timeout in seconds</value>
   </data>
+  <data name="LocalOnlyCard.Header" xml:space="preserve">
+    <value>Local only</value>
+  </data>
+  <data name="LocalOnlyCard.Description" xml:space="preserve">
+    <value>This connection won't sync to other devices via TablePro Sync.</value>
+  </data>
+  <data name="LocalOnlySwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Local only</value>
+  </data>
   <data name="MaskStyle_Full" xml:space="preserve">
     <value>Full</value>
   </data>
@@ -876,6 +885,32 @@
   </data>
   <data name="MenuRename" xml:space="preserve">
     <value>Rename...</value>
+  </data>
+  <data name="LibraryLocalOnly" xml:space="preserve">
+    <value>Local only</value>
+  </data>
+  <data name="LocalOnlyMark.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Local only, stays on this computer</value>
+  </data>
+  <data name="MenuExcludeFromSync" xml:space="preserve">
+    <value>Exclude from TablePro Sync</value>
+  </data>
+  <data name="MenuIncludeInSync" xml:space="preserve">
+    <value>Include in TablePro Sync</value>
+  </data>
+  <data name="ExcludeFromSyncTitle" xml:space="preserve">
+    <value>Exclude from TablePro Sync?</value>
+  </data>
+  <data name="ExcludeFromSyncMessage_one" xml:space="preserve">
+    <value>It stays on this computer and stops syncing to your other devices.</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="ExcludeFromSyncMessage_other" xml:space="preserve">
+    <value>The {0:N0} connections stay on this computer and stop syncing to your other devices.</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="ExcludeFromSyncButton" xml:space="preserve">
+    <value>Exclude</value>
   </data>
   <data name="DeleteConnectionTitle" xml:space="preserve">
     <value>Delete {0}?</value>

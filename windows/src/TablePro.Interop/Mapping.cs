@@ -478,7 +478,8 @@ internal static partial class Mapping
         [.. connection.Tags.Select(tag => tag.ToString())],
         connection.AiPolicy is { } policy ? Policy(policy) : null,
         connection.ExternalAccess is { } access ? Access(access) : null,
-        connection.ProjectId?.ToString());
+        connection.ProjectId?.ToString(),
+        LocalOnly: connection.LocalOnly);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -522,6 +523,7 @@ internal static partial class Mapping
         AiPolicy = Policy(record.AiPolicy ?? Native.AiPolicyTag.Ask),
         ExternalAccess = Access(record.ExternalAccess ?? Native.ExternalAccessTag.ReadOnly),
         ProjectId = record.ProjectId is { } project ? Guid.Parse(project) : null,
+        LocalOnly = record.LocalOnly ?? false,
     };
 
     public static ConnectionGroup Group(Native.GroupRecord group) => new(
