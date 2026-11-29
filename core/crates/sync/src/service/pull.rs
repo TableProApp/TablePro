@@ -8,12 +8,13 @@ use std::sync::Arc;
 use tablepro_keys::encoding::Version;
 use tablepro_records::Kind;
 use tablepro_records::move_marker::{self, MoveMarker};
+use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
 use tablepro_records::schema::readable;
 
 use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
 use super::refill::Cut;
 use super::scopes::refresh;
-use super::team_library::{colliding_ids, library_kind};
+use super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::{PassCtx, ServiceSync, begin};
 use crate::adapters::approval::{self, Split};
 use crate::adapters::categories::DeviceCategories;
@@ -30,7 +31,7 @@ use crate::api::state::{
 use crate::api::transport::{DeletedReason, Proof, PullRequest, PulledPage, PulledRecord, TransportError};
 use crate::engine::{Judgement, base_of, settle, settle_moved};
 use crate::moves::Arrival;
-use tablepro_storage::TeamLibraryKind;
+use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 
 struct Pull {
     scope: ScopeName,
@@ -802,6 +803,8 @@ impl ServiceSync {
                 pull, &inputs, key, kind, index, judgement, base, stored, record, marker, writes,
             );
         }
+        self.keep_envelopes_against_deletion(pull.scope, adapters, &locals, writes)
+            .await?;
         // A conflict is kept before the store takes the server's side of it, so a crash between the two never loses
         // the device's side (0044, Conflict rules).
         if !writes.conflicts.is_empty() {
@@ -815,6 +818,68 @@ impl ServiceSync {
         }
         self.write_store(pull, adapters, writes).await?;
         tell_writers(pull.scope, adapters, writers).await
+    }
+
+    // A pulled deletion of the envelopes of a team connection this device keeps against a teammate's deletion: the store
+    // lets them go as the team did, and their copies wait in the Team Library's own record for Keep Mine to send back.
+    // Only the store's copies go up, so a teammate's later copy is never overwritten by one this device kept (0085).
+    async fn keep_envelopes_against_deletion(
+        &self,
+        scope: ScopeName,
+        adapters: &[Arc<dyn RecordAdapter>],
+        locals: &HashMap<usize, LocalIndex>,
+        writes: &PageWrites,
+    ) -> Result<(), SyncError> {
+        let deleted: Vec<(&LocalIndex, &str)> = writes
+            .store
+            .iter()
+            .filter(|(index, _, _)| {
+                adapters
+                    .get(*index)
+                    .is_some_and(|adapter| adapter.kind() == Kind::SecretEnvelope)
+            })
+            .filter_map(|(index, _, change)| match change {
+                LocalChange::Delete { record_id } => Some((locals.get(index)?, record_id.as_str())),
+                LocalChange::Put { .. } => None,
+            })
+            .collect();
+        if !matches!(scope, ScopeName::Team(_)) || deleted.is_empty() {
+            return Ok(());
+        }
+        let connections = RowRange::ScopeKind(Table::Conflicts, scope, KindName::of(Kind::LibraryConnection));
+        let mut open: HashMap<RecordKey, ConflictRow> = HashMap::new();
+        for row in begin(&self.state).await?.scan(&connections).await? {
+            if let Row::Conflict(row) = row {
+                open.insert(row.key.clone(), row);
+            }
+        }
+        for key in &writes.resolved {
+            open.remove(key);
+        }
+        for row in &writes.conflicts {
+            open.insert(row.key.clone(), row.clone());
+        }
+        let contested: Vec<&str> = open
+            .values()
+            .filter(|row| row.key.kind == KindName::of(Kind::LibraryConnection) && against_deletion(row))
+            .map(|row| row.key.record_id.as_str())
+            .collect();
+        let kept: Vec<TeamLibraryEnvelope> = deleted
+            .into_iter()
+            .filter(|(_, id)| {
+                parse_envelope_id(id).is_some_and(|(parent, connection, _)| {
+                    parent == Kind::LibraryConnection
+                        && contested.iter().any(|held| library_ids_match(held, connection))
+                })
+            })
+            .filter_map(|(local, id)| {
+                local.records.get(id).map(|record| TeamLibraryEnvelope {
+                    id: id.to_owned(),
+                    fields: record.fields.clone(),
+                })
+            })
+            .collect();
+        self.keep_against_deletion(scope, kept).await
     }
 
     // What a kind turned off takes from a refill without touching its store: a base the restore lost, which the
@@ -875,13 +940,13 @@ impl ServiceSync {
             None => (base.cloned(), stored.cloned()),
         };
         // The merge reads the device's side as it would go up: with what the store cannot hold, and with what waits
-        // for the person or was refused at the base's value, except the members an open conflict holds the device's
-        // own values of.
+        // for the person or was refused at the base's value while the store keeps the value the row held back, except
+        // the members an open conflict holds the device's own values of.
         let contested: Vec<String> = open.map(conflict::contested).unwrap_or_default();
         let under_contest = |field: &str| conflict::contests(&contested, field);
         let held_members: BTreeSet<String> = rows
             .iter()
-            .filter(|row| row.decision != ApprovalDecision::Approved && !under_contest(&row.field))
+            .filter(|row| approval::holds_back(row, stored.map(|stored| &stored.fields)) && !under_contest(&row.field))
             .map(|row| row.field.clone())
             .collect();
         let mine_side = mine.as_ref().map(|mine| mine.fields.clone());
@@ -934,6 +999,7 @@ impl ServiceSync {
         match (&settled.kept, &settled.store) {
             (Some(fields), _) => {
                 let mut split = approval::split_under(kind, &key, stored_fields, fields, rows, &left_open);
+                approval::taken(&mut split, rows, stored_fields, record.fields.as_ref());
                 if let Some(server) = record.fields.as_ref() {
                     unsettled::settle(kind, &mut split.fields, server);
                 }
@@ -962,7 +1028,10 @@ impl ServiceSync {
             (None, _) if record.deleted.is_some() && stored.is_none() => {
                 writes.approvals.push((key.clone(), cleared(rows)));
             }
-            (None, _) => {}
+            (None, _) => writes.approvals.push((
+                key.clone(),
+                approval::taken_alone(rows, stored_fields, record.fields.as_ref()),
+            )),
         }
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());

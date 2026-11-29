@@ -50,6 +50,11 @@ pub(in crate::service) fn colliding_ids<'a>(
     plan::collisions(ids)
 }
 
+// A content edit here against a teammate's deletion, which Keep Mine or Keep Theirs decides whole.
+pub(in crate::service) fn against_deletion(row: &crate::api::state::ConflictRow) -> bool {
+    row.mine.is_some() && row.theirs.is_none()
+}
+
 pub(crate) fn library_kind(kind: Kind) -> Option<TeamLibraryKind> {
     match kind {
         Kind::LibraryConnection => Some(TeamLibraryKind::Connection),
