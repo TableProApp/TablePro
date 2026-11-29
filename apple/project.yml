@@ -1028,6 +1028,8 @@ targets:
     dependencies:
       - package: TableProCore
         product: TableProSQLGrammar
+      - package: TableProCore
+        product: TableProHTTP
 
   CloudflareR2SQLDriverPlugin:
     templates: [DriverPlugin]
@@ -1192,6 +1194,8 @@ targets:
         product: TableProSQLiteCore
       - package: TableProCore
         product: TableProWireIO
+      - package: TableProCore
+        product: TableProHTTP
     settings:
       base:
         OTHER_LDFLAGS:
@@ -1399,6 +1403,8 @@ targets:
         product: TableProQdrantClient
       - package: TableProCore
         product: TableProTLSClientIdentity
+      - package: TableProCore
+        product: TableProHTTP
 
   WeaviateDriverPlugin:
     templates: [DriverPlugin]
