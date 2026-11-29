@@ -26,6 +26,8 @@ public sealed class SyncApprovals
     private readonly Action _decided;
     private readonly Action<string, CoreError>? _note;
     private readonly HashSet<SyncRecord> _deciding = [];
+    // The service the list on the page came from: a decision goes there or nowhere, since a digest names no account.
+    private ISyncApprovals? _shownFrom;
     // Each read and each decision takes the next one, so a read that began before a decision changes nothing after it.
     private int _generation;
 
@@ -64,14 +66,14 @@ public sealed class SyncApprovals
         var started = ++_generation;
         if (_engine() is not { } engine)
         {
-            Show(0, []);
+            Show(null, 0, []);
             return;
         }
 
         var count = engine.Status.WaitingApprovals;
         if (count <= 0)
         {
-            Show(0, []);
+            Show(engine, 0, []);
             return;
         }
 
@@ -105,7 +107,7 @@ public sealed class SyncApprovals
 
         if (started == _generation)
         {
-            Show(count, read);
+            Show(engine, count, read);
         }
     }
 
@@ -113,7 +115,7 @@ public sealed class SyncApprovals
     public async Task DecideAsync(RecordApproval record, bool approve)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (IsDeciding)
+        if (IsDeciding || _shownFrom is not { } engine)
         {
             return;
         }
@@ -123,7 +125,7 @@ public sealed class SyncApprovals
         Changed?.Invoke(this, EventArgs.Empty);
         try
         {
-            Failure = await SendAsync(record, approve).ConfigureAwait(true) switch
+            Failure = await SendAsync(engine, record, approve).ConfigureAwait(true) switch
             {
                 Outcome.Changed => new ApprovalFailure(record.Record, ApprovalFailureKind.ChangedAgain),
                 Outcome.Failed => new ApprovalFailure(record.Record, ApprovalFailureKind.SaveFailed),
@@ -141,7 +143,7 @@ public sealed class SyncApprovals
     public async Task ApproveAllAsync(IReadOnlyList<RecordApproval> listed)
     {
         ArgumentNullException.ThrowIfNull(listed);
-        if (IsDeciding || listed.Count == 0)
+        if (IsDeciding || listed.Count == 0 || _shownFrom is not { } engine)
         {
             return;
         }
@@ -158,7 +160,12 @@ public sealed class SyncApprovals
         {
             foreach (var record in listed)
             {
-                var outcome = await SendAsync(record, approve: true).ConfigureAwait(true);
+                var outcome = await SendAsync(engine, record, approve: true).ConfigureAwait(true);
+                if (outcome == Outcome.Stopped)
+                {
+                    break;
+                }
+
                 if (outcome == Outcome.Failed)
                 {
                     Failure = new ApprovalFailure(null, ApprovalFailureKind.SaveFailed);
@@ -198,13 +205,16 @@ public sealed class SyncApprovals
         Done,
         Changed,
         Failed,
+
+        // Another service holds sync now, so the list is read again from it.
+        Stopped,
     }
 
-    private async Task<Outcome> SendAsync(RecordApproval record, bool approve)
+    private async Task<Outcome> SendAsync(ISyncApprovals engine, RecordApproval record, bool approve)
     {
-        if (_engine() is not { } engine)
+        if (!ReferenceEquals(_engine(), engine))
         {
-            return Outcome.Failed;
+            return Outcome.Stopped;
         }
 
         try
@@ -238,8 +248,9 @@ public sealed class SyncApprovals
         await RefreshAsync().ConfigureAwait(true);
     }
 
-    private void Show(int count, IReadOnlyList<RecordApproval> read)
+    private void Show(ISyncApprovals? engine, int count, IReadOnlyList<RecordApproval> read)
     {
+        _shownFrom = engine;
         Waiting = count;
         Records = read;
         HasRead = true;

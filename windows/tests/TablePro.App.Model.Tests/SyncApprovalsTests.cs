@@ -84,6 +84,7 @@ public sealed class SyncApprovalsTests
         var first = Approval("a");
         _engine.Waiting(first, Approval("b"));
         var model = Model();
+        await model.RefreshAsync();
         var slow = new TaskCompletionSource<IReadOnlyList<RecordApproval>>();
         _engine.NextRead = slow.Task;
         var reading = model.RefreshAsync();
@@ -226,6 +227,49 @@ public sealed class SyncApprovalsTests
 
         Assert.True(busy);
         Assert.Equal(["a d True"], _engine.Decisions);
+    }
+
+    [Fact]
+    public async Task ApproveAllStopsOnceAnotherServiceTakesOverAndSendsItNothing()
+    {
+        var listed = new[] { Approval("a"), Approval("b") };
+        _engine.Waiting(listed);
+        var next = new FakeApprovals();
+        next.Waiting(Approval("a"), Approval("b"));
+        ISyncApprovals current = _engine;
+        var model = Model(() => current);
+        await model.RefreshAsync();
+        var held = new TaskCompletionSource();
+        _engine.NextDecision = held.Task;
+
+        var approving = model.ApproveAllAsync(listed);
+        // Another sign-in opens its own service while the first decision is out.
+        current = next;
+        held.SetResult();
+        await approving;
+
+        Assert.Equal(["a d True"], _engine.Decisions);
+        Assert.Empty(next.Decisions);
+        Assert.False(model.IsDeciding);
+    }
+
+    [Fact]
+    public async Task ADecisionGoesOnlyToTheServiceTheListWasReadFrom()
+    {
+        var shown = Approval("a");
+        _engine.Waiting(shown);
+        var next = new FakeApprovals();
+        next.Waiting(Approval("a"));
+        ISyncApprovals current = _engine;
+        var model = Model(() => current);
+        await model.RefreshAsync();
+
+        current = next;
+        await model.DecideAsync(shown, approve: true);
+
+        Assert.Empty(_engine.Decisions);
+        Assert.Empty(next.Decisions);
+        Assert.Equal("a", Assert.Single(model.Records).Record.RecordId);
     }
 
     [Fact]
