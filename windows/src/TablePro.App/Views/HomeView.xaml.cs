@@ -918,7 +918,7 @@ public sealed partial class HomeView : UserControl
     }
 
     // Leaving asks first, as on the Mac; each device keeps its own passwords, so the others lose none.
-    private async Task SetLocalOnlyAsync(IReadOnlyList<SavedConnection> connections, bool localOnly)
+    private async Task SetLocalOnlyAsync(List<SavedConnection> connections, bool localOnly)
     {
         if (localOnly)
         {
