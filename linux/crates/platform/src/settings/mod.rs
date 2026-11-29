@@ -8,7 +8,7 @@ use std::cell::OnceCell;
 use std::path::Path;
 use std::time::Duration;
 
-use gio::prelude::SettingsExt;
+use gio::prelude::{SettingsExt, SettingsExtManual};
 use tablepro_core::AiProvider;
 use tablepro_core::export::{CsvDecimal, CsvDelimiter, CsvLineBreak, CsvOptions, CsvQuote};
 use uuid::Uuid;

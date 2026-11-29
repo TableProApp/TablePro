@@ -72,9 +72,38 @@ public static class LicenseAsk
             UsageDays = state.UsageDays,
             LastUsageDay = state.LastUsageDay,
             CompletedQueries = state.CompletedQueries,
-            LicenseAskDays = state.AskedDays,
+            LicenseAskDays = new LicenseAskDayList(state.AskedDays),
             LicenseAskDay = state.AskedDays.Count > 0 ? state.AskedDays[^1] : null,
             UsageDaysAtLastAsk = state.UsageDaysAtLastAsk,
         };
+    }
+}
+
+// The days the ask showed, as settings.json keeps them: a list with value equality, so two AppSettings with the same
+// asks compare equal, as a record expects, and System.Text.Json reads it as an array.
+public sealed class LicenseAskDayList : List<DateOnly>, IEquatable<LicenseAskDayList>
+{
+    public LicenseAskDayList()
+    {
+    }
+
+    public LicenseAskDayList(IEnumerable<DateOnly> days)
+        : base(days)
+    {
+    }
+
+    public bool Equals(LicenseAskDayList? other) => other is not null && this.SequenceEqual(other);
+
+    public override bool Equals(object? obj) => Equals(obj as LicenseAskDayList);
+
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        foreach (var day in this)
+        {
+            hash.Add(day);
+        }
+
+        return hash.ToHashCode();
     }
 }

@@ -57,7 +57,7 @@ public sealed class LicenseAskTests
         var asked = LicenseAsk.Asked(Used(7, queries: 10), Today);
 
         Assert.Equal(Today, asked.LicenseAskDay);
-        Assert.Equal([Today], asked.LicenseAskDays);
+        Assert.Equal<DateOnly>([Today], asked.LicenseAskDays);
         Assert.Equal(7, asked.UsageDaysAtLastAsk);
         Assert.False(LicenseAsk.IsDue(asked, hasPaid: false, Today));
     }
@@ -95,7 +95,7 @@ public sealed class LicenseAskTests
         Assert.Equal([Today], LicenseAsk.State(earlier).AskedDays);
         Assert.False(LicenseAsk.IsDue(earlier, hasPaid: false, Today.AddDays(13)));
         Assert.True(LicenseAsk.IsDue(earlier, hasPaid: false, Today.AddDays(14)));
-        Assert.Equal([Today, Today.AddDays(14)], LicenseAsk.Asked(earlier, Today.AddDays(14)).LicenseAskDays);
+        Assert.Equal<DateOnly>([Today, Today.AddDays(14)], LicenseAsk.Asked(earlier, Today.AddDays(14)).LicenseAskDays);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class LicenseAskTests
         Assert.Equal(Today, read.LastUsageDay);
         Assert.Equal(12, read.CompletedQueries);
         Assert.Equal(Today, read.LicenseAskDay);
-        Assert.Equal([Today.AddDays(-14), Today], read.LicenseAskDays);
+        Assert.Equal<DateOnly>([Today.AddDays(-14), Today], read.LicenseAskDays);
         Assert.Equal(8, read.UsageDaysAtLastAsk);
     }
 
