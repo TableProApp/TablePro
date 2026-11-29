@@ -8,6 +8,10 @@ extension AccountError {
             return nil
         case .network:
             return String(localized: "Could not reach the license server. Check your internet connection and try again.")
+        case .signInTimedOut:
+            return String(localized: "The sign-in wasn't finished in your browser in time. Try again.")
+        case .stepUpTimedOut:
+            return StepUpRetry.timedOutMessage
         case .oauth("temporarily_unavailable", _):
             return String(localized: "The server is busy. Try again in a few minutes.")
         case .signedOut:

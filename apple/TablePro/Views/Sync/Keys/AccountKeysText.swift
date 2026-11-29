@@ -42,6 +42,11 @@ internal enum AccountKeysText {
         }
     }
 
+    // No "Try again." in the words: the alert's own Try Again button says it.
+    static var confirmationTimedOut: String {
+        String(localized: "The confirmation in your browser timed out before it was finished.")
+    }
+
     // A row of an account with keys is removed only from a device approved for them (core ADR 0051, Removals).
     static var removalNeedsKeys: String {
         String(

@@ -56,16 +56,21 @@ impl Account {
         };
         let oauth = &server.connection()?.oauth;
         let issuer = server.expected_issuer()?;
-        let tokens = match self.inner.settings.client.redirect {
+        let answered = match self.inner.settings.client.redirect {
             Redirect::Loopback => {
                 self.browser_sign_in(oauth, &issuer, Some(challenge), &mut cancelled)
-                    .await?
+                    .await
             }
             Redirect::Scheme(scheme) => {
                 self.web_sign_in(oauth, &issuer, scheme, Some(challenge), &mut cancelled)
-                    .await?
+                    .await
             }
         };
+        // The page asked the person to confirm it's them, not to sign in, so an app words the wait that ran out apart.
+        let tokens = answered.map_err(|error| match error {
+            AccountError::SignInTimedOut => AccountError::StepUpTimedOut,
+            other => other,
+        })?;
         self.commit_step_up(&stepping, &server, tokens).await
     }
 

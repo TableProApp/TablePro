@@ -47,6 +47,9 @@ pub fn account_error_message(error: &AccountError) -> String {
         AccountError::StepUpOtherAccount => gettext(
             "The browser confirmed another account. Sign in there with the account signed in here, then try again.",
         ),
+        AccountError::StepUpTimedOut => {
+            gettext("The confirmation in the browser timed out before it was finished. Try again.")
+        }
         AccountError::Refused { status, code, .. } => {
             share_refusal(error.code()).unwrap_or_else(|| refused_message(*status, code))
         }
@@ -242,6 +245,7 @@ mod tests {
                 max_age_secs: Some(300),
             }),
             AccountError::StepUpOtherAccount,
+            AccountError::StepUpTimedOut,
             refused(409, "offline_file_active"),
             AccountError::RateLimited {
                 retry_after: Some(std::time::Duration::from_secs(30)),
