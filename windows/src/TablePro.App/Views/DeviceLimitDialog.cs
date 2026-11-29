@@ -138,9 +138,10 @@ internal static class DeviceLimitDialog
         RowRemoval route,
         AccountDevice device)
     {
-        var failure = route is RowRemoval.KeysHeld held
-            ? await KeyDialogs.RemoveKeyDeviceAsync(owner, workbench, keys, held.Device).ConfigureAwait(true)
-            : await KeyDialogs.RemoveKeylessRowAsync(owner, keys, device.Id, device.Name).ConfigureAwait(true);
+        var removing = route is RowRemoval.KeysHeld held
+            ? KeyDialogs.RemoveKeyDeviceAsync(owner, workbench, keys, held.Device)
+            : KeyDialogs.RemoveKeylessRowAsync(owner, workbench, keys, device.Id, device.Name);
+        var failure = await removing.ConfigureAwait(true);
         if (failure is not null || await workbench.GetAccountAsync().ConfigureAwait(true) is not { } account)
         {
             return failure;

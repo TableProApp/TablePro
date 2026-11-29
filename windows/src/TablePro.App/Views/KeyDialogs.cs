@@ -643,9 +643,11 @@ internal static class KeyDialogs
     }
 
     // A row of an account with keys that holds none of them, such as a phone: the step-up and the row, with no key
-    // change. Null once it went or the person stopped; else why it stayed.
+    // change, unless it was approved while the person confirmed. Null once it went or the person stopped; else why it
+    // stayed.
     public static async Task<CoreError?> RemoveKeylessRowAsync(
         FrameworkElement owner,
+        Workbench workbench,
         AccountKeysPage page,
         string row,
         string name)
@@ -661,13 +663,24 @@ internal static class KeyDialogs
             return null;
         }
 
-        return RowFailure(await page.RemoveRowAsync(row).ConfigureAwait(true));
+        var removed = await page.RemoveRowAsync(row).ConfigureAwait(true);
+        if (removed.Failure is { } failure)
+        {
+            return RowFailure(failure);
+        }
+
+        if (removed.Held is { } held)
+        {
+            await RemovalAsync(owner, workbench, held with { Name = held.Name ?? name }).ConfigureAwait(true);
+        }
+
+        return null;
     }
 
     // The person closing the sign-in page is not a failure to show.
-    private static CoreError? RowFailure(CoreError? failure)
+    private static CoreError? RowFailure(CoreError failure)
     {
-        if (failure is null || failure.Code is "account.sign_in_canceled")
+        if (failure.Code is "account.sign_in_canceled")
         {
             return null;
         }

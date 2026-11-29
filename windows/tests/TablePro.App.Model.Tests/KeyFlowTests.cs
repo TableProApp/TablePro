@@ -333,12 +333,26 @@ public sealed class KeyFlowTests
             return Task.CompletedTask;
         }));
 
-        var failure = await page.RemoveRowAsync("row-tablet");
+        var removed = await page.RemoveRowAsync("row-tablet");
 
-        Assert.Null(failure);
+        Assert.Equal(new RowRemoved(null, null), removed);
         Assert.Equal([challenge], asked);
         Assert.Equal(["remove row row-tablet", "remove row row-tablet"], _keys.Calls);
         Assert.Null(page.RemovingRow);
+    }
+
+    [Fact]
+    public async Task ARowApprovedWhileThePersonConfirmedItAsKeylessReturnsItsKeyDeviceAsItGoes()
+    {
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        var route = await page.RouteRemovalAsync("row-tablet", "Tablet");
+        var approved = new KeyDevice("D-TABLET", "row-tablet", "Tablet", "windows", null, false, false);
+        _keys.RowKeys["row-tablet"] = approved;
+
+        var removed = await page.RemoveRowAsync("row-tablet");
+
+        Assert.Same(RowRemoval.NoKeysHeld.Instance, route);
+        Assert.Equal(new RowRemoved(null, approved), removed);
     }
 
     [Fact]

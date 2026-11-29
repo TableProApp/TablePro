@@ -322,6 +322,25 @@ struct AccountKeysModelTests {
         #expect(model.pendingRemoval == .keyDevice(fresh))
     }
 
+    @Test("A row approved while the person confirmed it as keyless still goes with the key change")
+    func rowApprovedBeforeItWentAsksForTheKeyChange() async throws {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        #expect(await model.offerRemoval(row: "row-phone", name: "iPhone"))
+        let pending = try #require(model.pendingRemoval)
+        fixture.flows.rowKeys["row-phone"] = FakeAccountKeyFlows.device("key-phone", row: "row-phone", name: "iPhone")
+
+        await model.remove(pending)
+
+        #expect(pending == .row(id: "row-phone", name: "iPhone"))
+        guard case .removal(let flow)? = model.sheet else {
+            Issue.record("A row that held keys as it went must ask for the recovery key")
+            return
+        }
+        #expect(flow.lost.keyDevice == "key-phone")
+    }
+
     @Test("A Mac not approved for an account with keys removes nothing and says where a device is removed")
     func offeredWithoutTheKeysSaysWhere() async {
         for state in [KeyStateInfo.needsApproval(request: nil), .locked(cause: .leftOutOfRotation)] {

@@ -42,7 +42,8 @@ public interface IKeyFlows
     // The key device the server says a row holds, null when it holds none; a list that did not load throws.
     Task<KeyDevice?> GetRowKeyDeviceAsync(string device);
 
-    Task RemoveDeviceRowAsync(string device);
+    // The key device the row held just before it went, null when it held none.
+    Task<KeyDevice?> RemoveDeviceRowAsync(string device);
 
     Task<RemovalReview> BeginDeviceRemovalAsync(string recoveryKey, IReadOnlyList<string> lost);
 

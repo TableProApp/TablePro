@@ -56,7 +56,8 @@ nonisolated internal protocol AccountKeyFlows: AnyObject, Sendable {
     func accountDevices() async throws -> [AccountDeviceInfo]
     // The key device the server says a row holds, nil when it holds none; a list that did not load throws.
     func rowKeyDevice(device: String) async throws -> AccountDeviceInfo?
-    func removeDeviceRow(device: String) async throws
+    // The key device the row held just before it went, which the key change takes, whatever was read before.
+    func removeDeviceRow(device: String) async throws -> AccountDeviceInfo?
     func beginDeviceRemoval(recoveryKey: String, lost: [String]) async throws -> RemovalReviewInfo
     func finishDeviceRemoval(review: String, keep: [String], remove: [ReviewedMemberInfo]) async throws
 }

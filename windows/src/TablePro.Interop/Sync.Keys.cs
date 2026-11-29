@@ -307,10 +307,12 @@ public sealed partial class TableProSync
     }
 
     // A device's account row goes first, behind a fresh step-up: sync.step_up_required carries the challenge until then.
-    public Task RemoveDeviceRowAsync(string device)
+    // The key device the row held just before it went, which the key change takes; null when it held none.
+    public async Task<KeyDevice?> RemoveDeviceRowAsync(string device)
     {
         ArgumentException.ThrowIfNullOrEmpty(device);
-        return CoreCall.RunAsync(() => _service.RemoveDeviceRow(device));
+        var held = await CoreCall.RunAsync(() => _service.RemoveDeviceRow(device)).ConfigureAwait(false);
+        return held is null ? null : Mapping.Device(held);
     }
 
     // The recovery key, then the devices to keep and the teammates to leave out of the next keys.

@@ -217,7 +217,13 @@ internal final class AccountKeysModel: ObservableObject {
             await remove(device)
         case .row(let row, let name):
             pendingRemoval = nil
-            _ = await removeRow(row, name: name, started: generation)
+            let started = generation
+            // A row approved while the person confirmed held keys after all, so they change as for any other.
+            guard case .removed(var held?) = await removeRow(row, name: name, started: started) else { return }
+            if held.name == nil {
+                held.name = name
+            }
+            await askForKeyChange(lost: held, started: started)
         }
     }
 
@@ -229,11 +235,17 @@ internal final class AccountKeysModel: ObservableObject {
         if let row = device.device {
             removing = device.keyDevice
             defer { removing = nil }
-            guard await removeRow(row, name: AccountKeysText.deviceName(device.name), started: started) else { return }
+            guard case .removed = await removeRow(row, name: AccountKeysText.deviceName(device.name), started: started) else {
+                return
+            }
         }
+        await askForKeyChange(lost: device, started: started)
+    }
+
+    private func askForKeyChange(lost: AccountDeviceInfo, started: Int) async {
         guard started == generation else { return }
         sheet = .removal(AccountRemovalFlow(
-            lost: device,
+            lost: lost,
             flows: environment.flows,
             portal: environment.portal,
             openURL: environment.openURL
@@ -241,22 +253,29 @@ internal final class AccountKeysModel: ObservableObject {
         await readDevices()
     }
 
-    // Behind a fresh step-up (core ADR 0051, Step-up). False when the row stays, after saying why.
-    private func removeRow(_ row: String, name: String, started: Int) async -> Bool {
+    private enum RowRemoval {
+        case stayed
+        // With the key device the server had the row hold just before it went.
+        case removed(AccountDeviceInfo?)
+    }
+
+    // Behind a fresh step-up (core ADR 0051, Step-up). The row stays after saying why.
+    private func removeRow(_ row: String, name: String, started: Int) async -> RowRemoval {
         removingRow = row
         defer { removingRow = nil }
+        let held: AccountDeviceInfo?
         do {
-            try await environment.stepUp.run {
+            held = try await environment.stepUp.run {
                 guard started == self.generation else { throw CancellationError() }
-                try await self.environment.flows().removeDeviceRow(device: row)
+                return try await self.environment.flows().removeDeviceRow(device: row)
             }
         } catch {
             // The account changed while the row was going: nothing of the old one is shown.
-            guard started == generation else { return false }
+            guard started == generation else { return .stayed }
             let message: String
             switch StepUpRetry.failure(error) {
             case .canceled?:
-                return false
+                return .stayed
             case .failed(let text)?:
                 message = text
             case nil:
@@ -264,11 +283,11 @@ internal final class AccountKeysModel: ObservableObject {
             }
             Self.logger.error("A device row was not removed: \(LogRedaction.publicDescription(of: error), privacy: .public)")
             report(name, message)
-            return false
+            return .stayed
         }
-        guard started == generation else { return false }
+        guard started == generation else { return .stayed }
         rowRemoved.send(row)
-        return true
+        return .removed(held)
     }
 
     // The key state as a removal reads it. `unknown` means the engine has not read the key kinds yet, so one pass reads

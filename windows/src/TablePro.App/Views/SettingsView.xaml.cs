@@ -855,7 +855,7 @@ public sealed partial class SettingsView : UserControl
                 RowRemoval.NeedsKeys => KeyErrors.NeedsKeys,
                 RowRemoval.Failed failed => failed.Error,
                 RowRemoval.KeysHeld held => await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, keys, held.Device),
-                _ => await KeyDialogs.RemoveKeylessRowAsync(this, keys, device.Id, device.Name),
+                _ => await KeyDialogs.RemoveKeylessRowAsync(this, _workbench, keys, device.Id, device.Name),
             };
         }
         finally

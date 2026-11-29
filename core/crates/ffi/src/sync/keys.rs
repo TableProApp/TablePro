@@ -8,7 +8,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use secrecy::SecretString;
-use tablepro_keys::encoding::{AccountId, TeamId};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
 use tablepro_keys::envelope::{EnvelopeId, ParentKind};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::ConnectionStore;
@@ -356,6 +356,39 @@ impl SyncService {
     }
 }
 
+// A row's key device as `account_devices` names it, or from the row alone before this device pulled its certificate.
+async fn named_key_device(
+    engine: &ServiceEngine,
+    account: Option<&tablepro_account::Account>,
+    row: tablepro_sync::api::DeviceRowId,
+    held: Option<KeyDeviceId>,
+) -> Result<Option<AccountDeviceInfo>, SyncError> {
+    let Some(key_device) = held else {
+        return Ok(None);
+    };
+    let mut device = engine
+        .keys
+        .account_devices()
+        .await?
+        .into_iter()
+        .find(|certified| certified.key_device == key_device)
+        .unwrap_or(AccountDevice {
+            key_device,
+            device: None,
+            requested_by: None,
+            name: None,
+            platform: None,
+            added_at_us: None,
+            this_device: false,
+            compared: false,
+        });
+    device.device = Some(row);
+    let rows = engine
+        .seen_rows
+        .with(DeviceRows::read(account, engine.binding.as_ref()).await);
+    Ok(Some(AccountDeviceInfo::from(rows.name(device))))
+}
+
 pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> TeamKeysInfo {
     let team = keys.team;
     TeamKeysInfo {
@@ -680,43 +713,27 @@ impl SyncService {
         .await
     }
 
-    // The key device the server says a device row holds, named as `account_devices` names it, or from the row alone
-    // before this device pulled its certificate. None when the row holds none, so its removal changes no keys.
+    // The key device the server says a device row holds, None when it holds none, so its removal changes no keys.
     pub async fn row_key_device(&self, device: String) -> Result<Option<AccountDeviceInfo>, CoreError> {
         let row = tablepro_sync::api::DeviceRowId(device);
         let account = self.names_account();
         self.on_engine(move |engine| async move {
-            let Some(key_device) = engine.keys.row_key_device(row.clone()).await? else {
-                return Ok(None);
-            };
-            let certified = engine.keys.account_devices().await?;
-            let mut held = certified
-                .into_iter()
-                .find(|held| held.key_device == key_device)
-                .unwrap_or(AccountDevice {
-                    key_device,
-                    device: None,
-                    requested_by: None,
-                    name: None,
-                    platform: None,
-                    added_at_us: None,
-                    this_device: false,
-                    compared: false,
-                });
-            held.device = Some(row);
-            let rows = engine
-                .seen_rows
-                .with(DeviceRows::read(account.as_ref(), engine.binding.as_ref()).await);
-            Ok(Some(AccountDeviceInfo::from(rows.name(held))))
+            let held = engine.keys.row_key_device(row.clone()).await?;
+            named_key_device(&engine, account.as_ref(), row, held).await
         })
         .await
     }
 
-    // `sync.step_up_required` until the account's step-up is fresh.
-    pub async fn remove_device_row(&self, device: String) -> Result<(), CoreError> {
-        let device = tablepro_sync::api::DeviceRowId(device);
-        self.on_keys(move |keys| async move { keys.remove_device_row(device).await })
-            .await
+    // `sync.step_up_required` until the account's step-up is fresh. The key device the row held just before it went,
+    // which the key change then takes; None when it held none.
+    pub async fn remove_device_row(&self, device: String) -> Result<Option<AccountDeviceInfo>, CoreError> {
+        let row = tablepro_sync::api::DeviceRowId(device);
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let held = engine.keys.remove_device_row(row.clone()).await?;
+            named_key_device(&engine, account.as_ref(), row, held).await
+        })
+        .await
     }
 
     pub async fn begin_device_removal(

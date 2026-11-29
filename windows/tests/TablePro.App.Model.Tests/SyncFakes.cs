@@ -318,7 +318,9 @@ internal sealed class FakeKeyFlows : IKeyFlows
         $"row key {device}",
         RowKeys.TryGetValue(device, out var held) ? held : Devices.FirstOrDefault(listed => listed.Device == device));
 
-    public Task RemoveDeviceRowAsync(string device) => Answer($"remove row {device}", true);
+    public Task<KeyDevice?> RemoveDeviceRowAsync(string device) => Answer(
+        $"remove row {device}",
+        RowKeys.TryGetValue(device, out var held) ? held : Devices.FirstOrDefault(listed => listed.Device == device));
 
     public Task<RemovalReview> BeginDeviceRemovalAsync(string recoveryKey, IReadOnlyList<string> lost) =>
         Answer($"begin removal {recoveryKey} {string.Join(',', lost)}", new RemovalReview("REVIEW", Reviewed, Members));

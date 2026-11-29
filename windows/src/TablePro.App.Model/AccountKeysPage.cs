@@ -200,7 +200,7 @@ public sealed class AccountKeysPage
         Removing = device.KeyDeviceId;
         try
         {
-            return await RemoveRowAsync(row).ConfigureAwait(true);
+            return (await RemoveRowAsync(row).ConfigureAwait(true)).Failure;
         }
         finally
         {
@@ -209,8 +209,8 @@ public sealed class AccountKeysPage
         }
     }
 
-    // A row behind a fresh step-up. Null once it went; else why it did not.
-    public async Task<CoreError?> RemoveRowAsync(string row)
+    // A row behind a fresh step-up: why it stayed, or the key device the server had it hold just before it went.
+    public async Task<RowRemoved> RemoveRowAsync(string row)
     {
         ArgumentNullException.ThrowIfNull(row);
         var generation = _generation;
@@ -219,12 +219,12 @@ public sealed class AccountKeysPage
         try
         {
             var flows = await _flows().ConfigureAwait(true);
-            await _stepUp.RunAsync(() => flows.RemoveDeviceRowAsync(row)).ConfigureAwait(true);
-            return generation == _generation ? null : KeyErrors.Changed;
+            var held = await _stepUp.RunAsync(() => flows.RemoveDeviceRowAsync(row)).ConfigureAwait(true);
+            return generation == _generation ? new RowRemoved(null, held) : new RowRemoved(KeyErrors.Changed, null);
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
-            return generation == _generation ? error : KeyErrors.Changed;
+            return new RowRemoved(generation == _generation ? error : KeyErrors.Changed, null);
         }
         finally
         {
@@ -313,6 +313,9 @@ public sealed class AccountKeysPage
         }
     }
 }
+
+// A row's removal: Failure when it stayed, else Held, the key device it held as it went, which the key change takes.
+public sealed record RowRemoved(CoreError? Failure, KeyDevice? Held);
 
 // How Settings > Account > Devices and the device-limit dialog remove a row of the account (core ADR 0051, Removals).
 public abstract record RowRemoval

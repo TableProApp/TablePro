@@ -205,11 +205,12 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         return locked { rowKeys[device] ?? devices.first { $0.device == device } }
     }
 
-    func removeDeviceRow(device: String) async throws {
+    func removeDeviceRow(device: String) async throws -> AccountDeviceInfo? {
         try record("removeDeviceRow", [device])
         if let gate = locked({ removeRowGate }) {
             await gate.wait()
         }
+        return locked { rowKeys[device] ?? devices.first { $0.device == device } }
     }
 
     func beginDeviceRemoval(recoveryKey: String, lost: [String]) async throws -> RemovalReviewInfo {

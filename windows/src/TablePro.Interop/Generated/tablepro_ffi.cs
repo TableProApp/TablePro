@@ -15431,8 +15431,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_remove_device_row();
-            if (checksum != 41031) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_remove_device_row` checksum `41031`, library returned `{checksum}`");
+            if (checksum != 45439) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_remove_device_row` checksum `45439`, library returned `{checksum}`");
             }
         }
         {
@@ -25213,7 +25213,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task RecoverWithRecoveryKey(SecretString @recoveryKey);
     /// <exception cref="CoreException"></exception>
-    Task RemoveDeviceRow(string @device);
+    Task<AccountDeviceInfo?> RemoveDeviceRow(string @device);
     /// <exception cref="CoreException"></exception>
     Task<string> RequestApproval();
     /// <exception cref="CoreException"></exception>
@@ -26059,18 +26059,22 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task RemoveDeviceRow(string @device) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task<AccountDeviceInfo?> RemoveDeviceRow(string @device) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_remove_device_row(thisPtr, FfiConverterString.INSTANCE.Lower(@device));
         }),
         // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
         // Complete
-        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
         },
         // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalTypeAccountDeviceInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
