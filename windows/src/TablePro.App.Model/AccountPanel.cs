@@ -80,7 +80,7 @@ public sealed record AccountPanel(
     };
 }
 
-// Which server Settings names and what it offers there (docs/decisions/0033-signing-in-to-a-company-server.md). The
+// Which server Settings names and what it offers there (docs/decisions/0036-signing-in-to-a-company-server.md). The
 // core's AccountServer decides, from the managed values and the person's choice, so a policy that reaches the core
 // reaches the page with it. A development stack reads as TablePro's own server, as on the Mac.
 public sealed record AccountServerPanel(
