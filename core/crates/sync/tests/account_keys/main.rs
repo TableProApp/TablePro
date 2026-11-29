@@ -17,5 +17,6 @@ mod hostile;
 mod personal;
 mod pins;
 mod replace;
+mod replaced_row;
 mod sign_out;
 mod vectors;

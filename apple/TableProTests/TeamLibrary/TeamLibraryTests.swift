@@ -384,7 +384,7 @@ struct TeamLibraryTests {
         let answer = await fixture.library.upload()
 
         #expect(engine.passes == 1)
-        #expect(answer.unsent == [TeamLibraryUnsentChanges.refused("Huge", because: .refused)])
+        #expect((try? answer.unsent.get()) == [TeamLibraryUnsentChanges.refused("Huge", because: .refused)])
         #expect(answer.failure != nil)
     }
 
@@ -398,10 +398,10 @@ struct TeamLibraryTests {
         _ = await fixture.account.services.refreshEntitlement()
         try await waitUntil { fixture.library.writableTeams.isEmpty }
 
-        #expect(await fixture.library.unsentChanges() == ["Orders"])
+        #expect((try? await fixture.library.unsentChanges().get()) == ["Orders"])
 
         engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.io"))
-        #expect(await fixture.library.unsentChanges() == nil)
+        #expect((try? await fixture.library.unsentChanges().get()) == nil)
     }
 
     @Test("Sign Out deletes the account's Team Library data once signed out, through the service of that sign-in")

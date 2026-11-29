@@ -165,6 +165,17 @@ impl Device {
         };
         files.set_opened(identity.clone(), opened);
         let state = files.open(identity).await.unwrap();
+        Self::over(server, account, row, store, state)
+    }
+
+    // A device over a state file the test opened, as one on disk.
+    pub fn over(
+        server: &Arc<FakeServer>,
+        account: AccountId,
+        row: DeviceRowId,
+        store: Arc<FakeDeviceStore>,
+        state: Arc<dyn StateStore>,
+    ) -> Self {
         let transport = Arc::new(Recorded {
             client: server.client(account, row.clone()),
             revokes: Mutex::new(Vec::new()),

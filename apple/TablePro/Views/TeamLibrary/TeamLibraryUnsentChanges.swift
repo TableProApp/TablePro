@@ -34,6 +34,8 @@ internal enum TeamLibraryUnsentChanges {
             why = String(localized: "no seat in the team")
         case .offline, .rateLimited, .server:
             why = String(localized: "the upload did not go through")
+        case .stateUnreadable:
+            why = String(localized: "this Mac's sync data couldn't be read")
         default:
             why = String(localized: "the team library refused it")
         }

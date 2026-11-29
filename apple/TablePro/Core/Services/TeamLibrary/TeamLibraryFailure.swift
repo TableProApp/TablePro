@@ -20,6 +20,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     case refused
     // The last account's Team Library data is not deleted yet, so nothing of it is read or sent.
     case deletePending
+    // This Mac's sync state for the account can't be opened, so nothing of it can be read or sent.
+    case stateUnreadable
     case unavailable
 
     // The engine's code for a pass, a publish or a refused edit (core ADR 0051, Whole-request refusals).
@@ -44,6 +46,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .deletePending
         case "sync.unimplemented", "sync.not_allowed":
             self = .unavailable
+        case "sync.state.wrong_identity", "sync.state.integrity":
+            self = .stateUnreadable
         default:
             self = .refused
         }
@@ -68,6 +72,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .licenseExpired: "licenseExpired"
         case .refused: "refused"
         case .deletePending: "deletePending"
+        case .stateUnreadable: "stateUnreadable"
         case .unavailable: "unavailable"
         }
     }
@@ -77,7 +82,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         switch self {
         case .offline, .rateLimited, .server:
             true
-        case .signedOut, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending, .unavailable:
+        case .signedOut, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending, .stateUnreadable,
+             .unavailable:
             false
         }
     }
