@@ -10,13 +10,13 @@ import Foundation
 // between holds it back instead. Stop and admission share one lock: a Stop finds the generation open or holds the
 // statement back.
 nonisolated final class PluginStatementTickets: @unchecked Sendable {
-    struct Ticket: Sendable {
+    nonisolated struct Ticket: Sendable {
         fileprivate let number: UInt64
     }
 
     // Not a `CancellationError` yet, so a driver can first take back what it noted about the statement. `ticketed`
     // turns it into one on the way out.
-    struct HeldBack: Error {}
+    nonisolated struct HeldBack: Error {}
 
     private let lock = NSLock()
     private var issued: UInt64 = 0

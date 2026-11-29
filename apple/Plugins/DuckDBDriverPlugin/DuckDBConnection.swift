@@ -322,26 +322,34 @@ actor DuckDBConnectionActor {
         throw DuckDBPluginError.queryFailed(Self.errorMessage(from: &result))
     }
 
+    // Host cleanup after a Stop comes here, and runs in the cancelled task.
     func executeQuery(_ query: String) throws -> DuckDBRawResult {
-        try executePrepared(query, parameters: [])
+        try executePrepared(query, parameters: [], isUserStatement: false)
     }
 
-    func executePrepared(_ query: String, parameters: [PluginCellValue]) throws -> DuckDBRawResult {
-        try run(query, parameters: parameters, limit: PluginRowLimits.emergencyMax, unread: .drain)
+    func executePrepared(
+        _ query: String, parameters: [PluginCellValue], isUserStatement: Bool
+    ) throws -> DuckDBRawResult {
+        try run(
+            query, parameters: parameters, limit: PluginRowLimits.emergencyMax, unread: .drain,
+            isUserStatement: isUserStatement
+        )
     }
 
     func executeBounded(_ query: String, parameters: [PluginCellValue], rowCap: Int) throws -> DuckDBRawResult {
-        try run(query, parameters: parameters, limit: rowCap, unread: .abandonWhenIdle)
+        try run(query, parameters: parameters, limit: rowCap, unread: .abandonWhenIdle, isUserStatement: true)
     }
 
     private func run(
-        _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows
+        _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows, isUserStatement: Bool
     ) throws -> DuckDBRawResult {
         try ensureOpen()
         guard let conn = connection else {
             throw DuckDBPluginError.notConnected
         }
         closePulledRead()
+        // A Stop that came while this waited for the executor interrupted nothing, and DuckDB clears it at the start.
+        if isUserStatement { try Task.checkCancellation() }
 
         let startTime = Date()
         noteActivity(query)
@@ -378,11 +386,13 @@ actor DuckDBConnectionActor {
         parameters: [PluginCellValue],
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
-        reason: DuckDBReadOnlyStatement.Reason
+        reason: DuckDBReadOnlyStatement.Reason,
+        isUserStatement: Bool
     ) throws -> DuckDBRawResult {
         let conn = try readOnlyConnection()
         let startTime = Date()
         return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
+            if isUserStatement { try Task.checkCancellation() }
             var opened = try openResult(
                 query: query, parameters: parameters, connection: conn, unread: .abandon, session: .inTransaction
             )
