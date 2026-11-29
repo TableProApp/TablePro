@@ -6,7 +6,7 @@
 // Apple app records through the store with no driver to read its statements, and an older build's history may hold
 // one that carries a password.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -25,9 +25,9 @@ use super::blocking;
 use super::saved_queries::{from_millis, integer, millis, optional, record_uuid, reference, text, unreadable};
 use super::settings::ConnectionStanding;
 use crate::api::adapter::{LocalChange, LocalRecord, LocalRecords, RecordAdapter, StoreStamp};
-use crate::api::error::AdapterError;
-use crate::api::ids::ScopeName;
-use crate::api::state::Standing;
+use crate::api::error::{AdapterError, StateError};
+use crate::api::ids::{KindName, ScopeName};
+use crate::api::state::{Row, RowRange, Standing, StateStore, Table};
 
 // A store of its own, so a restore of it refills the history alone (0060 as amended).
 pub const HISTORY_STORE: &str = "history.db";
@@ -39,9 +39,19 @@ fn store_error(error: StorageError) -> AdapterError {
     }
 }
 
+fn state_error(error: StateError) -> AdapterError {
+    AdapterError::Store {
+        store: HISTORY_STORE.to_owned(),
+        detail: error.to_string(),
+    }
+}
+
 pub struct HistoryAdapter {
     history: QueryHistory,
     connections: Arc<dyn ConnectionStanding>,
+    // The state file whose standing rows name the connections this device kept off sync (0054, Rules for both
+    // providers).
+    state: Option<Arc<dyn StateStore>>,
     // Each entry's verdict with the digest of the engine and statement it was given for: reading every statement on
     // every pass would lex the whole history each time, and a host can put another run back under a removed id.
     may_leave: Mutex<HashMap<Uuid, ([u8; 32], bool)>>,
@@ -60,8 +70,15 @@ impl HistoryAdapter {
         Self {
             history,
             connections,
+            state: None,
             may_leave: Mutex::default(),
         }
+    }
+
+    #[must_use]
+    pub fn recording(mut self, state: Arc<dyn StateStore>) -> Self {
+        self.state = Some(state);
+        self
     }
 
     // The verdicts of these entries, read for the ones not judged before as they are now.
@@ -95,22 +112,66 @@ impl HistoryAdapter {
 
     // The person's deletions that go up, and those that wait while their connection's standing is not known: listed as
     // held, so the engine neither sends them nor lets their base go. A deletion of a connection that does not sync
-    // stays on the device, as the Mac's sync boundary holds one, so its tombstone goes now.
+    // stays on the device, as the Mac's sync boundary holds one, so its tombstone goes now. So does one of a deleted
+    // connection the state file recorded as kept off sync; a deleted connection's other deletions go up (0054, Rules
+    // for both providers).
     async fn deletions_going_up(&self) -> Result<(Vec<String>, Vec<String>), AdapterError> {
         let mut going = Vec::new();
         let mut waiting = Vec::new();
         let mut staying = Vec::new();
+        let mut kept_off: Option<HashSet<Uuid>> = None;
         for tombstone in self.history.tombstones().await.map_err(store_error)? {
-            match self.connections.standing(tombstone.connection_id) {
-                Standing::Syncs => going.push(uuid_id(tombstone.record_id)),
-                Standing::Unknown => waiting.push(uuid_id(tombstone.record_id)),
-                Standing::LocalOnly => staying.push(tombstone.record_id),
+            let connection = tombstone.connection_id;
+            let stays = match self.connections.standing(connection) {
+                Standing::Syncs => false,
+                Standing::LocalOnly => true,
+                Standing::Unknown if self.connections.gone(connection) => {
+                    if kept_off.is_none() {
+                        kept_off = Some(self.kept_off().await?);
+                    }
+                    kept_off.as_ref().is_some_and(|kept| kept.contains(&connection))
+                }
+                Standing::Unknown => {
+                    waiting.push(uuid_id(tombstone.record_id));
+                    continue;
+                }
+            };
+            if stays {
+                staying.push(tombstone.record_id);
+            } else {
+                going.push(uuid_id(tombstone.record_id));
             }
         }
         if !staying.is_empty() {
             self.history.drop_tombstones(&staying).await.map_err(store_error)?;
         }
         Ok((going, waiting))
+    }
+
+    // The connections the state file recorded as kept off sync, which the engine writes as it reads the connections;
+    // none with no state file.
+    async fn kept_off(&self) -> Result<HashSet<Uuid>, AdapterError> {
+        let Some(state) = &self.state else {
+            return Ok(HashSet::new());
+        };
+        let rows = state
+            .begin()
+            .await
+            .map_err(state_error)?
+            .scan(&RowRange::ScopeKind(
+                Table::Standing,
+                ScopeName::Personal,
+                KindName::of(Kind::Connection),
+            ))
+            .await
+            .map_err(state_error)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Standing(row) if row.standing != Standing::Syncs => Uuid::parse_str(&row.key.record_id).ok(),
+                _ => None,
+            })
+            .collect())
     }
 }
 

@@ -60,8 +60,8 @@ async fn the_query_stores_kinds_sync_their_writes_reach_the_engine_and_history_w
     let journal = Journal::new(Wake::new());
     let id = Uuid::new_v4();
 
-    let unknown = kinds(&hosts(None).adapters(Provider::TableproSync));
-    let known = kinds(&hosts(Some(Arc::new(Syncs))).adapters(Provider::TableproSync));
+    let unknown = kinds(&hosts(None).adapters(Provider::TableproSync, None));
+    let known = kinds(&hosts(Some(Arc::new(Syncs))).adapters(Provider::TableproSync, None));
     let _listening = hosts(None).listen(Arc::new(journal.clone()));
     saved
         .saved_queries()
@@ -119,7 +119,7 @@ async fn the_library_s_kinds_sync_with_its_standing_and_its_writes_reach_the_eng
     };
     let journal = Journal::new(Wake::new());
 
-    let found = kinds(&hosts.adapters(Provider::ICloud));
+    let found = kinds(&hosts.adapters(Provider::ICloud, None));
     let _listening = hosts.listen(Arc::new(journal.clone()));
     let tag = store
         .create_tag_blocking(
@@ -174,7 +174,7 @@ async fn saved_queries_sync_without_the_history() {
         secrets: None,
     };
 
-    let found = kinds(&hosts.adapters(Provider::ICloud));
+    let found = kinds(&hosts.adapters(Provider::ICloud, None));
 
     assert_eq!(found, [Kind::SavedQuery, Kind::SavedQueryFolder]);
     assert!(
