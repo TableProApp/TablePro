@@ -40,6 +40,9 @@ public sealed record AccountPanel(
 {
     public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, false, null, []);
 
+    // Signed in with a plan read and nothing paid, as the macOS app's "You're on Free": Settings offers Upgrade...
+    public bool IsFree { get; init; }
+
     public static AccountPanel For(AccountStatus status, bool signingIn)
     {
         ArgumentNullException.ThrowIfNull(status);
@@ -61,7 +64,10 @@ public sealed record AccountPanel(
             // The server resolves Pro to this code, a seated team member's included (share links PLAN, Decisions).
             status.Features.Contains(PlanFeatures.SharedLinks, StringComparer.Ordinal),
             NoticeOf(status),
-            devices);
+            devices)
+        {
+            IsFree = stage == AccountStage.SignedIn && status.EntitlementExpiresAt is not null && !status.HasPaid,
+        };
     }
 
     private static AccountNotice? NoticeOf(AccountStatus status) => status switch

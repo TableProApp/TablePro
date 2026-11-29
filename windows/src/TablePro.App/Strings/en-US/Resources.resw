@@ -231,6 +231,12 @@
   <data name="MenuSample.AccessKey" xml:space="preserve">
     <value>S</value>
   </data>
+  <data name="MenuSupportTablePro.Text" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="MenuSupportTablePro.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
   <data name="MenuAbout.Text" xml:space="preserve">
     <value>About TablePro</value>
   </data>
@@ -2953,21 +2959,45 @@ New fingerprint: {2}</value>
     <value>Open account settings</value>
   </data>
   <data name="LicenseAskTitle_one" xml:space="preserve">
-    <value>You've used TablePro on {0:N0} day</value>
-    <comment>{0} is the number of days TablePro was in use.</comment>
+    <value>You've used TablePro on {0:N0} different day</value>
+    <comment>{0} is the number of distinct days TablePro was in use.</comment>
   </data>
   <data name="LicenseAskTitle_other" xml:space="preserve">
-    <value>You've used TablePro on {0:N0} days</value>
-    <comment>{0} is the number of days TablePro was in use.</comment>
+    <value>You've used TablePro on {0:N0} different days</value>
+    <comment>{0} is the number of distinct days TablePro was in use.</comment>
   </data>
-  <data name="LicenseAskMessage" xml:space="preserve">
-    <value>TablePro is free for everyone, at work too, and none of it will become paid. If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release.</value>
+  <data name="LicenseAskTip.Subtitle" xml:space="preserve">
+    <value>If TablePro saves you time, please buy a license. Licenses pay for every new release.</value>
   </data>
-  <data name="LicenseAskBuy.Content" xml:space="preserve">
+  <data name="LicenseAskTip.ActionButtonContent" xml:space="preserve">
     <value>Buy a license</value>
   </data>
-  <data name="LicenseAskPersonal.Content" xml:space="preserve">
-    <value>I use it personally</value>
+  <data name="LicenseAskTip.CloseButtonContent" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="LicenseAskSignIn.Content" xml:space="preserve">
+    <value>Already bought one? Sign in</value>
+  </data>
+  <data name="UpgradePlanLink.Content" xml:space="preserve">
+    <value>Upgrade...</value>
+  </data>
+  <data name="SupportTitle" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="SupportBusinessModel" xml:space="preserve">
+    <value>TablePro takes no funding, sells no data, and has no investors to answer to. Licenses are the whole business model.</value>
+  </data>
+  <data name="SupportRequest" xml:space="preserve">
+    <value>The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release.</value>
+  </data>
+  <data name="SupportPaidThanks" xml:space="preserve">
+    <value>Thanks. Your license is what pays for the next release.</value>
+  </data>
+  <data name="SupportPaidSponsor" xml:space="preserve">
+    <value>TablePro takes no funding and sells no data. If you want to do more, sponsorship goes to the same place.</value>
+  </data>
+  <data name="SupportSponsor" xml:space="preserve">
+    <value>Sponsor on GitHub</value>
   </data>
   <data name="MenuShareResult.Text" xml:space="preserve">
     <value>Share result...</value>

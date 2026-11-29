@@ -28,7 +28,8 @@ nonisolated internal enum CoreAccountMapping {
             isOfflineFile: status.offlineFile,
             sessionID: status.sessionId,
             problem: status.problem.map(problem),
-            remembered: status.remembered
+            remembered: status.remembered,
+            hasPaid: status.hasPaid
         )
     }
 

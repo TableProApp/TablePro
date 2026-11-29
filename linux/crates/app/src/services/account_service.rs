@@ -6,7 +6,7 @@ use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountError, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription,
-    Endpoints, EntitlementKeys, FeatureAccess, FixedServer, MachineId, RefreshTokenVault, ServerSettings, Url,
+    Endpoints, EntitlementKeys, FeatureAccess, FixedServer, MachineId, RefreshTokenVault, ServerSettings, Url, support,
 };
 use tablepro_core::credentials::SecretError;
 use tablepro_linux_platform::{MACHINE_ID_FILES, SecretStore, read_machine_id};
@@ -39,19 +39,22 @@ pub enum AccountStart {
 pub struct AccountHandle {
     pub status: watch::Receiver<AccountStatus>,
     pub start: watch::Receiver<AccountStart>,
+    // True once the account has restored the sign-in it keeps; until then a person who paid reads as signed out.
+    pub restored: watch::Receiver<bool>,
     // account.tablepro.app, or the development build's account service.
     pub portal: String,
 }
 
 impl AccountHandle {
-    // Whether the person has paid, which losing the network cannot undo: a lapsed entitlement still names its
-    // licenses, and only an account with a license meets the device limit (api.md, Devices).
-    pub fn has_license(&self) -> bool {
-        let status = self.status.borrow();
-        status.past_device_limit()
-            || status
-                .entitlement()
-                .is_some_and(|entitlement| !entitlement.claims().licenses.is_empty())
+    // The core's rule, which the other apps share. None while that cannot be told yet: before the account has
+    // restored its sign-in, or when it could not start at all, so nothing asks a person who may have paid.
+    pub fn has_paid(&self) -> Option<bool> {
+        let account = self.account()?;
+        if !*self.restored.borrow() {
+            return None;
+        }
+        let server = account.server();
+        Some(support::has_paid(&self.status.borrow(), &server))
     }
 
     pub fn account(&self) -> Option<Account> {
@@ -81,6 +84,7 @@ impl AccountService {
             handle: AccountHandle {
                 status: watch::channel(AccountStatus::SignedOut).1,
                 start: watch::channel(AccountStart::Starting).1,
+                restored: watch::channel(false).1,
                 portal: PRODUCTION_PORTAL.to_owned(),
             },
             _running: None,
@@ -95,6 +99,7 @@ impl AccountService {
     ) -> Self {
         let (sender, status) = watch::channel(AccountStatus::SignedOut);
         let (started, start) = watch::channel(AccountStart::Starting);
+        let (restoring, restored) = watch::channel(false);
         let callback_page = CallbackPage {
             finished: gettext("You can close this tab and go back to TablePro."),
             unknown: gettext("TablePro is not waiting for this sign-in. Start it again from TablePro."),
@@ -139,7 +144,15 @@ impl AccountService {
             match Account::new(settings, vault, browser, sender) {
                 Ok(account) => {
                     started.send_replace(AccountStart::Ready(account.clone()));
-                    account.run().await;
+                    // Account::run starts with the restore, and every way a restore ends publishes the status, so its
+                    // first change means the status is known. Subscribed before run, so that change cannot be missed.
+                    let mut status = account.status();
+                    let restore = async move {
+                        if status.changed().await.is_ok() {
+                            restoring.send_replace(true);
+                        }
+                    };
+                    futures::future::join(account.run(), restore).await;
                 }
                 Err(error) => {
                     tracing::warn!(%error, "the TablePro account did not start");
@@ -148,7 +161,12 @@ impl AccountService {
             }
         });
         Self {
-            handle: AccountHandle { status, start, portal },
+            handle: AccountHandle {
+                status,
+                start,
+                restored,
+                portal,
+            },
             _running: Some(running),
         }
     }
@@ -297,20 +315,29 @@ mod tests {
     use tablepro_account::{EntitlementProblem, SignedIn};
 
     use super::*;
+    use crate::test_support::development_account;
 
     const FEDORA: &str =
         "NAME=\"Fedora Linux\"\nVERSION_ID=43\nPRETTY_NAME=\"Fedora Linux 43 (Workstation Edition)\"\n";
 
     #[test]
-    fn an_account_over_the_device_limit_has_a_license() {
+    fn whether_the_person_paid_waits_for_the_account_to_restore() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
         let (status, receiver) = watch::channel(AccountStatus::SignedOut);
+        let (start, start_receiver) = watch::channel(AccountStart::Starting);
+        let (restoring, restored) = watch::channel(false);
         let handle = AccountHandle {
             status: receiver,
-            start: watch::channel(AccountStart::Starting).1,
+            start: start_receiver,
+            restored,
             portal: PRODUCTION_PORTAL.to_owned(),
         };
-        let signed_out = handle.has_license();
+        let starting = handle.has_paid();
+        start.send_replace(AccountStart::Ready(development_account(dir.path(), status.clone())));
+        let restoring_now = handle.has_paid();
 
+        restoring.send_replace(true);
+        let signed_out = handle.has_paid();
         status.send_replace(AccountStatus::SignedIn(Box::new(SignedIn {
             entitlement: None,
             problem: Some(EntitlementProblem::DeviceLimitReached(Vec::new())),
@@ -318,8 +345,19 @@ mod tests {
             session_id: None,
         })));
 
-        assert!(!signed_out);
-        assert!(handle.has_license());
+        assert_eq!(starting, None);
+        assert_eq!(restoring_now, None);
+        assert_eq!(signed_out, Some(false));
+        assert_eq!(
+            handle.has_paid(),
+            Some(true),
+            "only an account with a license meets the device limit"
+        );
+    }
+
+    #[test]
+    fn an_account_that_never_started_is_never_asked() {
+        assert_eq!(AccountService::signed_out().handle().has_paid(), None);
     }
 
     #[test]

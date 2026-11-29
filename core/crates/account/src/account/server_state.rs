@@ -177,6 +177,7 @@ impl Server {
                 .map(|connection| connection.endpoints.account_origin()),
             host,
             is_production: self.target.kind == ServerKind::Production,
+            is_company: self.target.kind == ServerKind::Company,
             is_managed: self.target.managed,
             others_allowed: self.target.others_allowed,
         }

@@ -27613,6 +27613,9 @@
     "Alphabetical" : {
 
     },
+    "Already bought one? Sign in to stop these requests." : {
+
+    },
     "Already in the target." : {
       "localizations" : {
         "fr" : {
@@ -104342,6 +104345,9 @@
           }
         }
       }
+    },
+    "If TablePro saves you time, please buy a license." : {
+
     },
     "If the connection is already there" : {
       "localizations" : {
@@ -208491,6 +208497,9 @@
         }
       }
     },
+    "TablePro is free for everyone, at work too, and nothing free today will become paid. It has no investors and sells no data, so licenses pay for every new release." : {
+
+    },
     "TablePro is reading or writing rows on this connection with settings of its own." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -212748,6 +212757,9 @@
           }
         }
       }
+    },
+    "The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release." : {
+
     },
     "The app stays free, all of it. If TablePro is useful to you, a license is what pays for the next release." : {
       "extractionState" : "stale",
@@ -251196,6 +251208,9 @@
           }
         }
       }
+    },
+    "You've used TablePro on %lld different days" : {
+
     },
     "Your account already has keys. Approve this Mac from another device where you use TablePro." : {
 

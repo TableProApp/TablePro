@@ -30,7 +30,7 @@ mod widget_lookup;
 
 pub(crate) use access_keys::{access_key_problems, assert_access_keys, menu_pages};
 pub(crate) use accessible_label::{assert_labelled, test_backend_records_properties};
-pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver};
+pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver, development_account};
 pub(crate) use alert_response::{click_response, respond};
 pub(crate) use application_end::end_application;
 pub(crate) use cloud_stub::CloudStub;

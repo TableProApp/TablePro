@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
@@ -14,8 +15,9 @@ public sealed partial class SettingsView
 
     private void ShowLicenseLinks()
     {
-        BuyLicenseLink.NavigateUri = AccountSetup.Pricing("app-settings");
-        LicensingGuideLink.NavigateUri = AccountSetup.LicensingGuide;
+        BuyLicenseLink.NavigateUri = Support.Page(SupportPage.Pricing, SupportReferrer.Settings);
+        UpgradePlanLink.NavigateUri = AccountSetup.BillingPage(_workbench.Portal);
+        LicensingGuideLink.NavigateUri = Support.LicensingGuide;
     }
 
     // Each row asks the gate, so Included means what a gated feature would find: a lapsed plan is not included.
@@ -29,6 +31,7 @@ public sealed partial class SettingsView
 
         PlanFeaturesExpander.Visibility = PlanFeatures.OnWindows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         BuyLicenseLink.Visibility = panel.Stage == AccountStage.SignedOut ? Visibility.Visible : Visibility.Collapsed;
+        UpgradePlanLink.Visibility = panel.IsFree ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static SettingsCard FeatureCard(string code, bool included)

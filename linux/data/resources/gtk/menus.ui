@@ -69,6 +69,10 @@
         <attribute name="action">app.shortcuts</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">Support _TablePro</attribute>
+        <attribute name="action">app.support</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">_About TablePro</attribute>
         <attribute name="action">app.about</attribute>
       </item>
