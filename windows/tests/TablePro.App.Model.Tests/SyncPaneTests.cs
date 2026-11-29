@@ -57,6 +57,34 @@ public sealed class SyncPaneTests
         Assert.Equal(0, device.ChangesAwaitingApproval);
     }
 
+    [Fact]
+    public void ReviewShowsBesideTheStatusWhateverItSays()
+    {
+        var syncing = Idle with { Phase = SyncPhase.Syncing, WaitingApprovals = 2 };
+
+        var pane = Pane(SyncProvider.TableProSync, FeatureAccess.Available, syncing, Approved);
+
+        Assert.Equal(SyncStatusKind.Syncing, pane.Status);
+        Assert.Equal(2, pane.WaitingApprovals);
+        Assert.True(pane.OffersReview);
+        Assert.False(pane.ShowsApprovalsCard);
+    }
+
+    [Fact]
+    public void TeamValuesWaitingWhileSyncIsOffGetACardOfTheirOwn()
+    {
+        var waiting = SyncStatus.Off with { Phase = SyncPhase.NeedsApproval, WaitingApprovals = 1 };
+
+        var pane = Pane(SyncProvider.Off, FeatureAccess.SignedOut, waiting);
+        var nothing = Pane(SyncProvider.Off, FeatureAccess.SignedOut, SyncStatus.Off);
+
+        Assert.Null(pane.Status);
+        Assert.True(pane.ShowsApprovalsCard);
+        Assert.True(pane.OffersReview);
+        Assert.False(nothing.ShowsApprovalsCard);
+        Assert.False(nothing.OffersReview);
+    }
+
     [Theory]
     [InlineData(SyncPhase.Syncing, SyncStatusKind.Syncing, false)]
     [InlineData(SyncPhase.Waiting, SyncStatusKind.Waiting, true)]

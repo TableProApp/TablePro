@@ -9,6 +9,7 @@ internal sealed partial class Workbench
 {
     private SyncHost? _sync;
     private TeamLibraryModel? _teamLibrary;
+    private SyncApprovals? _approvals;
     private (AccountState State, string? Id)? _syncSignIn;
     private SynchronizationContext? _syncContext;
 
@@ -25,6 +26,10 @@ internal sealed partial class Workbench
 
     // The team library of the sign-in in front (docs/decisions/0031-team-library-and-team-keys.md).
     public TeamLibraryModel TeamLibrary => _teamLibrary ??= OpenTeamLibrary();
+
+    // The changes waiting for approval (docs/decisions/0032-reviewing-changes-that-wait-for-approval.md), read from the
+    // service already open, since the team scopes run whatever the provider.
+    public SyncApprovals Approvals => _approvals ??= OpenApprovals();
 
     // The plan's team_library and a sign-in, which every team view asks first.
     public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;
@@ -49,6 +54,17 @@ internal sealed partial class Workbench
         SyncKeysChanged += (_, _) => RefreshTeamLibrary(open: false);
         AccountChanged += (_, _) => RefreshTeamLibrary(open: false);
         return library;
+    }
+
+    // An approval writes the stores the Connections page reads, so it reads them again.
+    private SyncApprovals OpenApprovals()
+    {
+        var approvals = new SyncApprovals(
+            () => Sync.Approvals,
+            NotifyLibraryChanged,
+            (what, failure) => CrashLog.Note("sync " + what, failure.Code));
+        Sync.ApprovalsChanged += (_, _) => _ = approvals.RefreshAsync();
+        return approvals;
     }
 
     // The sign-in the account holds now, which the service and a confirmed upload are bound to; null while signed out.

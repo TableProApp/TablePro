@@ -62,6 +62,22 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void EveryValueTheApprovalsPageShowsHasItsWords()
+    {
+        var names = Enum.GetValues<ApprovalLabel>().Select(label => "SyncApprovalLabel_" + label)
+            .Concat(Enum.GetValues<ApprovalWord>().Select(word => "SyncApprovalWord_" + word))
+            .Concat(Enum.GetValues<ApprovalRecordKind>().SelectMany(kind =>
+                new[] { "SyncApprovalNew_" + kind, "SyncApprovalChanged_" + kind }))
+            .Concat(Enum.GetValues<ApprovalIntro>().Select(intro => "SyncApprovalsIntro_" + intro))
+            .Concat(Enum.GetValues<ApprovalFailureKind>().Select(kind => "SyncApprovalFailure_" + kind))
+            .Concat(["SyncApprovalDontApplyHint", "SyncApprovalDontApplyNewHint"]);
+
+        var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
     public void EveryCodeTheCoresSyncKeysAndAccountReturnIsWorded()
     {
         var crates = Path.Combine(Sources, "..", "..", "core", "crates");

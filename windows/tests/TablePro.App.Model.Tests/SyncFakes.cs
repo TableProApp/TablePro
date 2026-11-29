@@ -100,6 +100,16 @@ internal sealed class FakeSyncEngine : ISyncEngine
         return Task.FromResult(KeysState);
     }
 
+    public IReadOnlyList<RecordApproval> Approvals { get; set; } = [];
+
+    public Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync() => Task.FromResult(Approvals);
+
+    public Task DecideRecordApprovalAsync(RecordApproval approval, bool approve)
+    {
+        Note($"decide {approval.Record.RecordId} {approve}");
+        return Task.CompletedTask;
+    }
+
     public Task<NewIdentityPlan> PlanNewIdentityAsync() => Choice is { } plan
         ? Task.FromResult(plan)
         : Task.FromException<NewIdentityPlan>(new TableProException(SyncErrors.Of("sync.not_allowed")));

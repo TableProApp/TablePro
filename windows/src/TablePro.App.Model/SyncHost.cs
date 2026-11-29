@@ -2,11 +2,19 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// The core's sync service as SyncHost drives it, so the rules are tested without the core.
-public interface ISyncEngine : IDisposable
+// The core's approval calls (core ADR 0044, Fields a pull applies only with approval), which SyncApprovals reads.
+public interface ISyncApprovals
 {
     SyncStatus Status { get; }
 
+    Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync();
+
+    Task DecideRecordApprovalAsync(RecordApproval approval, bool approve);
+}
+
+// The core's sync service as SyncHost drives it, so the rules are tested without the core.
+public interface ISyncEngine : ISyncApprovals, IDisposable
+{
     IReadOnlyList<SyncScopeStatus> Scopes { get; }
 
     string? ServiceAccount { get; }
@@ -124,10 +132,16 @@ public sealed class SyncHost : IDisposable
     // The key state, a session, a reset or the key notices changed, or the service opened again over another sign-in.
     public event EventHandler? KeysChanged;
 
+    // The changes waiting for approval changed, or the service that holds them opened or closed.
+    public event EventHandler? ApprovalsChanged;
+
     // Null until the service opens, and after it closed for a sign-in change.
     public SyncStatus? Status => _engine?.Status;
 
     public bool IsOpen => _engine is not null;
+
+    // The open service's approvals whatever the provider, since the team scopes run while personal sync is off.
+    public ISyncApprovals? Approvals => _engine;
 
     public IReadOnlyList<SyncScopeStatus> Scopes => _engine?.Scopes ?? [];
 
@@ -571,6 +585,7 @@ public sealed class SyncHost : IDisposable
         _watch = new CancellationTokenSource();
         _ = WatchAsync(engine, generation, _watch.Token);
         Changed?.Invoke(this, EventArgs.Empty);
+        ApprovalsChanged?.Invoke(this, EventArgs.Empty);
         _ = SettleAsync(engine, generation, sync.Provider);
         return engine;
     }
@@ -621,15 +636,20 @@ public sealed class SyncHost : IDisposable
         _watch?.Cancel();
         _watch?.Dispose();
         _watch = null;
-        if (_engine is { } engine)
+        var closed = _engine;
+        if (closed is not null)
         {
-            Retire(engine);
+            Retire(closed);
         }
 
         _engine = null;
         Keys = null;
         AccountChoice = null;
         OpenFailure = null;
+        if (closed is not null)
+        {
+            ApprovalsChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private async Task WatchAsync(ISyncEngine engine, int generation, CancellationToken cancellationToken)
@@ -647,6 +667,11 @@ public sealed class SyncHost : IDisposable
                 {
                     KeepServiceAccount(engine);
                     await ReadAccountChoiceAsync(engine, generation).ConfigureAwait(true);
+                }
+
+                if (changes.HasFlag(SyncChanges.Approvals) && generation == _generation)
+                {
+                    ApprovalsChanged?.Invoke(this, EventArgs.Empty);
                 }
 
                 if (changes.HasFlag(SyncChanges.Keys))
