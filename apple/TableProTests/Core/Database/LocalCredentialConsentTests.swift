@@ -513,6 +513,86 @@ struct LocalCredentialConsentTests {
         #expect(spy.questions.map(\.uses) == [["SSH Agent: a.example:1"], ["SSH Agent: b.example:1"]])
     }
 
+    @Test("The check hands back the SSH chain it approved, ProxyJump hops included, for the tunnel to dial")
+    func checkReturnsTheApprovedChain() async throws {
+        spy.answer = .approved
+        let connection = teamRow(.sshAgent)
+        let config = "Host 127.0.0.1\n  ProxyJump gate\nHost gate\n  HostName 127.0.0.1\n  Port 2\n  User ops\n"
+        // A second question declines, so a chain that never reads as unchanged fails here instead of asking forever.
+        let consent = LocalCredentialConsent(
+            approvals: store,
+            ask: { [spy] question in
+                let answer = await spy.ask(question)
+                spy.answer = .declined
+                return answer
+            },
+            sshDocument: { SSHConfigParser.parseDocumentContent(config) }
+        )
+
+        let chain = try #require(try await consent.check(connection, trigger: .request))
+        var own = connection
+        own.origin = .thisMac
+
+        #expect(chain.config == connection.resolvedSSHConfig)
+        #expect(try chain.resolution.get().jumps.map { "\($0.target.host):\($0.target.port)" } == ["127.0.0.1:2"])
+        #expect(spy.questions.map(\.uses) == [["SSH Agent: 127.0.0.1:1", "SSH Agent: 127.0.0.1:2"]])
+        #expect(try await makeConsent(sshConfig: config).check(own, trigger: .request) == nil)
+    }
+
+    @Test("A chain that changes while the question is open asks again though its uses read the same")
+    func chainChangeWithTheSameUsesAsksAgain() async throws {
+        spy.answer = .approved
+        let reads = ReadCounter()
+        let consent = LocalCredentialConsent(
+            approvals: store,
+            ask: { [spy] question in await spy.ask(question) },
+            sshDocument: {
+                let user = await reads.next() == 0 ? "first" : "second"
+                return SSHConfigParser.parseDocumentContent("Host 127.0.0.1\n  User \(user)\n")
+            }
+        )
+        var connection = teamRow(.sshAgent)
+        var ssh = connection.resolvedSSHConfig
+        ssh.username = ""
+        connection.sshTunnelMode = .inline(ssh)
+
+        let chain = try #require(try await consent.check(connection, trigger: .request))
+
+        #expect(spy.questions.map(\.uses) == [["SSH Agent: 127.0.0.1:1"], ["SSH Agent: 127.0.0.1:1"]])
+        #expect(try chain.resolution.get().primary.username == "second")
+    }
+
+    @Test("A chain that changes after a connect's first check asks again before the tunnel dials")
+    func changeBeforeTheDialAsksAgain() async throws {
+        spy.answer = .approved
+        let reads = ReadCounter()
+        // The first check reads twice, before and after its question; every later read sees the moved server.
+        let consent = LocalCredentialConsent(
+            approvals: store,
+            ask: { [spy] question in await spy.ask(question) },
+            sshDocument: {
+                let port = await reads.next() < 2 ? 1 : 2
+                return SSHConfigParser.parseDocumentContent("Host gate\n  HostName 127.0.0.1\n  Port \(port)\n")
+            }
+        )
+        var connection = teamRow(.sshAgent)
+        var ssh = connection.resolvedSSHConfig
+        ssh.host = "gate"
+        ssh.port = nil
+        connection.sshTunnelMode = .inline(ssh)
+        let manager = DatabaseManager(localCredentialConsent: consent)
+
+        do {
+            try await manager.connectToSession(connection, trigger: .request)
+            Issue.record("Nothing listens on the SSH server's port")
+        } catch let error as LocalCredentialConsentError {
+            Issue.record("The connect stopped at the sign-in question: \(error)")
+        } catch {}
+        manager.removeSession(for: connection.id)
+
+        #expect(spy.questions.map(\.uses) == [["SSH Agent: 127.0.0.1:1"], ["SSH Agent: 127.0.0.1:2"]])
+    }
+
     @Test("An agent hop's fallback key is approved with it, and a changed one asks again")
     func agentHopFallbackKeyAsksAgain() async throws {
         spy.answer = .approved

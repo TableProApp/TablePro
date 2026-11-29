@@ -31,10 +31,11 @@ actor RemoteSQLiteTransportManager: TunnelManaging {
 
     func createTunnel(
         connectionId: UUID,
-        config: SSHConfiguration,
+        chain resolvedChain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         deadline: ConnectionDeadline = ConnectionDeadline(configuredSeconds: nil)
     ) async throws -> RemoteSQLiteEndpoint {
+        let config = resolvedChain.config
         let generation = creations.begin(connectionId)
         defer { creations.finish(generation, for: connectionId) }
         if tunnels[connectionId] != nil {
@@ -59,7 +60,7 @@ actor RemoteSQLiteTransportManager: TunnelManaging {
 
             return try await withTaskCancellationHandler {
                 let chain = try await LibSSH2TunnelFactory.buildAuthenticatedChain(
-                    config: config,
+                    chain: resolvedChain,
                     credentials: credentials,
                     queueLabel: "com.TablePro.rsqlite.hop.\(connectionId.uuidString)",
                     deadline: deadline,
