@@ -120,7 +120,16 @@ pub fn split_under(
             }
             Contest::KeptTheirs => {
                 if row.is_some() {
-                    out.clear.push(pointer);
+                    out.clear.push(pointer.clone());
+                }
+                // A record the store lacks keeps the answer for when the rest of it is decided.
+                if stored.is_none() {
+                    out.put.push(ApprovalRow {
+                        key: key.clone(),
+                        field: pointer,
+                        pulled: pulled_value(new),
+                        decision: ApprovalDecision::Approved,
+                    });
                 }
                 continue;
             }
@@ -148,7 +157,7 @@ pub fn split_under(
     }
     // A record new to the device lands only whole: once a pull brings a value the person has not seen, the values
     // refused with it wait again, so the person decides the record as it is now.
-    if stored.is_none() && !out.put.is_empty() {
+    if stored.is_none() && out.put.iter().any(|put| put.decision == ApprovalDecision::Waiting) {
         let again: Vec<ApprovalRow> = rows
             .iter()
             .filter(|row| matches!(row.decision, ApprovalDecision::Rejected { .. }) && seen.contains(&row.field))
@@ -166,6 +175,9 @@ pub fn split_under(
             .map(|row| row.field.clone()),
     );
     out.hold = stored.is_none() && waiting;
+    if !out.hold {
+        out.put.retain(|put| put.decision != ApprovalDecision::Approved);
+    }
     out
 }
 

@@ -192,6 +192,22 @@ impl Conflicts<'_> {
     // `seen` names the conflict the person was shown. A pull that replaced it since resolves nothing, and the person
     // sees it as it is now.
     pub async fn resolve(&self, key: &RecordKey, seen: [u8; 32], keep: ConflictChoice) -> Result<(), SyncError> {
+        self.settle(key, seen, keep, true).await
+    }
+
+    // A discard gives the record back to the team's copy without the person seeing it, so everything the server holds
+    // goes through the approval queue.
+    pub async fn discard(&self, key: &RecordKey, seen: [u8; 32]) -> Result<(), SyncError> {
+        self.settle(key, seen, ConflictChoice::KeepTheirs, false).await
+    }
+
+    async fn settle(
+        &self,
+        key: &RecordKey,
+        seen: [u8; 32],
+        keep: ConflictChoice,
+        shown: bool,
+    ) -> Result<(), SyncError> {
         let mut txn = self.state.begin().await?;
         let Some(Row::Conflict(row)) = txn.get(&RowKey::Conflict(key.clone())).await? else {
             return Err(SyncError::Unknown { what: "conflict" });
@@ -211,7 +227,7 @@ impl Conflicts<'_> {
             .into_iter()
             .find(|record| record.record_id == key.record_id)
             .map(|record| record.fields);
-        let outcome = outcome(&row, &rows, kind, key, stored.as_ref(), keep);
+        let outcome = outcome(&row, &rows, kind, key, stored.as_ref(), (keep, shown));
         match &outcome {
             Outcome::Delete if stored.is_some() => {
                 self.fence.check()?;
@@ -274,7 +290,7 @@ fn outcome(
     kind: Kind,
     key: &RecordKey,
     stored: Option<&Value>,
-    keep: ConflictChoice,
+    (keep, shown): (ConflictChoice, bool),
 ) -> Outcome {
     let kept = match keep {
         ConflictChoice::KeepMine => row.mine.as_ref(),
@@ -306,7 +322,7 @@ fn outcome(
         (Some(mut fields), ConflictChoice::KeepTheirs) => {
             approval::as_pulled(&mut fields, rows, decided);
             let contest = |field: &str| {
-                if decided(field) {
+                if shown && decided(field) {
                     Contest::KeptTheirs
                 } else {
                     Contest::None
@@ -451,7 +467,7 @@ mod tests {
             Kind::LibraryConnection,
             &connection(),
             Some(&stored),
-            ConflictChoice::KeepTheirs,
+            (ConflictChoice::KeepTheirs, true),
         ) else {
             panic!("Keep Theirs put no copy");
         };
@@ -488,5 +504,37 @@ mod tests {
             ["/host"]
         );
         assert_eq!(split.clear, ["/port"]);
+    }
+
+    // Keep Theirs on a record the store lacks: the chosen member is kept as approved for when the rest is decided, and
+    // the record waits whole only while another member does.
+    #[test]
+    fn keep_theirs_on_a_record_held_whole_remembers_the_chosen_member() {
+        let merged = json!({"host": "db2", "port": 56432});
+        let port_only = |field: &str| {
+            if field == "/port" {
+                approval::Contest::KeptTheirs
+            } else {
+                approval::Contest::None
+            }
+        };
+        let both = |_: &str| approval::Contest::KeptTheirs;
+
+        let held = approval::split_under(Kind::LibraryConnection, &connection(), None, &merged, &[], &port_only);
+        let taken = approval::split_under(Kind::LibraryConnection, &connection(), None, &merged, &[], &both);
+
+        let decisions: Vec<(&str, &crate::api::state::ApprovalDecision)> =
+            held.put.iter().map(|row| (row.field.as_str(), &row.decision)).collect();
+        assert!(held.hold);
+        assert_eq!(
+            decisions,
+            [
+                ("/host", &crate::api::state::ApprovalDecision::Waiting),
+                ("/port", &crate::api::state::ApprovalDecision::Approved)
+            ]
+        );
+        assert!(!taken.hold);
+        assert!(taken.put.is_empty());
+        assert_eq!(taken.fields, merged);
     }
 }

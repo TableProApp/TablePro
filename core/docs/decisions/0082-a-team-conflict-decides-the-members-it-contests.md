@@ -12,7 +12,9 @@ Keep Theirs had a second fault. The choice's copy took every member it did not c
 ## Decision
 
 - A member an open conflict contests waits only for Keep Mine or Keep Theirs. No approval row asks about it, and a waiting row it had goes. The store keeps this device's value in it, never the pulled one unasked. A refusal kept as this device's value stays for the choice to settle.
-- Keep Theirs answers for the values the conflict showed in the members it contests, so the store takes them with no review. Against a deletion it answers for the whole copy, as Keep Mine does.
+- Keep Theirs answers for the values the conflict showed in the members it contests, so the store takes them with no review. Against a deletion it answers for the whole copy, as Keep Mine does. On a record the store lacks, the answer is kept as an approval until the rest of the record is decided.
+- A discard gives the record back to the team's copy without showing it, so it answers for nothing: the contested values wait in the review as any pulled value does.
+- A publish while a conflict is open makes its copy this device's side. A member that copy now contests keeps this device's value in the store and loses its waiting row, as a pull leaves it.
 - The members a choice does not decide keep their approval rows. Keep Theirs reads each at the value its row waits for, so the row keeps waiting and the store's old value never goes up as an edit.
 - The Mac no longer approves the shown values itself after Keep Theirs: the choice does it in the core, for every platform.
 

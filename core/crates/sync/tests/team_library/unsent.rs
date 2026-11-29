@@ -263,14 +263,47 @@ async fn a_publish_while_the_port_conflict_waits_keeps_this_mac_s_port_in_the_st
         .await
         .unwrap();
     let held = port(mac.items(TeamLibraryKind::Connection).pop().map(|(_, fields)| fields));
+    let waiting = waiting_fields(&mac).await;
     let key = RecordKey::new(scope(), Kind::LibraryConnection, lower(7));
     crate::support::resolve(&mac, key, ConflictChoice::KeepMine).await;
     mac.device.sync().await;
 
     assert_eq!(newer.conflicts, 1, "{newer:?}");
     assert_eq!(held, Some(json!(6100)));
+    assert!(waiting.is_empty(), "{waiting:?}");
     assert_eq!(
         port(server_fields(&server, "library_connection", &lower(7))),
         Some(json!(6100))
+    );
+}
+
+async fn waiting_fields(mac: &Mac) -> Vec<String> {
+    mac.device
+        .sync
+        .approvals()
+        .await
+        .unwrap()
+        .into_iter()
+        .flat_map(|approval| approval.fields)
+        .map(|field| field.field)
+        .collect()
+}
+
+// A discard was never shown the team's values, so the moved port and host wait in the review and nothing goes up.
+#[tokio::test]
+async fn a_discard_of_the_conflicted_edit_leaves_the_team_s_destination_to_the_review() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = moved_while_closed(&server, dir.path()).await;
+
+    mac.device.sync.discard_team_edits(Some(team())).await.unwrap();
+    let report = mac.device.sync().await;
+
+    assert_eq!(report.pushed, 0);
+    assert_eq!(waiting_fields(&mac).await, ["/host", "/port"]);
+    assert!(mac.device.sync.conflicts().await.unwrap().is_empty());
+    assert_eq!(
+        server_fields(&server, "library_connection", &lower(7)),
+        Some(json!({"name": "Shop", "type": "PostgreSQL", "host": "db2", "port": 56432}))
     );
 }

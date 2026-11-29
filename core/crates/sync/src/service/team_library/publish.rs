@@ -13,14 +13,14 @@ use super::super::{ServiceSync, Session, begin};
 use super::plan::{Planned, TeamView, kind_of, same_item, secret_targets};
 use super::unsent::{Unsent, settled};
 use super::writes;
-use crate::adapters::approval::split_under;
+use crate::adapters::approval::{self, Contest, split_under};
 use crate::adapters::conflict::{contested, left_open, overlay};
 use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopeInfo;
-use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
+use crate::api::state::{ApprovalDecision, ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 
 impl ServiceSync {
@@ -129,6 +129,16 @@ impl ServiceSync {
             let mut txn = begin(&self.state).await?;
             for row in rows {
                 match row {
+                    Ok(Row::Conflict(row)) => {
+                        // A member the conflict now contests waits for the choice, not in the review as well.
+                        let open = left_open(Some(&row));
+                        for waiting in approval::rows_of(txn.as_mut(), &row.key).await? {
+                            if waiting.decision == ApprovalDecision::Waiting && open(&waiting.field) == Contest::Open {
+                                txn.delete(&RowKey::Approval(waiting.key, waiting.field)).await?;
+                            }
+                        }
+                        txn.put(Row::Conflict(row)).await?;
+                    }
                     Ok(row) => txn.put(row).await?,
                     Err(key) => txn.delete(&key).await?,
                 }
