@@ -20,8 +20,7 @@ internal sealed partial class Workbench
 
     public SyncHost Sync => _sync ??= OpenSyncHost();
 
-    // The settings TablePro Sync reads and writes (docs/decisions/0043-settings-sync.md), made on the UI thread with the
-    // service's host.
+    // Made on the UI thread with the service's host (docs/decisions/0043-settings-sync.md).
     private SyncSettingsHost? _settingsHost;
 
     // Raised on the UI thread after the team library's teams, edits or conflicts changed.

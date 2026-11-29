@@ -10,17 +10,14 @@ public interface ISettingsAccess
 
     Task<T> OnAppThreadAsync<T>(Func<T> work);
 
-    // A pull's settings, normalized and on disk when this returns; it throws when the file could not be written. It tells
-    // the engine nothing, since the engine wrote them.
+    // On disk when this returns, else it throws; the engine is told nothing, since it wrote them.
     void ApplySynced(AppSettings settings);
 }
 
-// The core's settings host on Windows (docs/decisions/0043-settings-sync.md), as the macOS app's HostSettingsCatalog:
-// every category as one document, a pull's documents written, and what settings.json cannot keep as sent kept beside it.
+// The core's settings host, as the macOS app's HostSettingsCatalog (docs/decisions/0043-settings-sync.md).
 public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptFile, string build) : ISyncSettings
 {
-    // A record is at most 1 MiB (core ADR 0051, Limits). What a server can make this PC keep is bounded too: past it a
-    // pull fails rather than this PC dropping a category, which would read as deleted.
+    // Past these a pull fails rather than drop a category, which would read as deleted (core ADR 0051, Limits).
     public const int MaximumDocumentBytes = 1 << 20;
     public const int MaximumKeptCategories = 512;
     public const long MaximumKeptBytes = 4 << 20;
@@ -65,8 +62,7 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
         return reported;
     }
 
-    // Null removes the category, which the engine asks only for a theme or a column layout; this app has neither, so
-    // only a kept category of a newer build goes.
+    // The engine removes only a theme or a column layout, which this app has neither of, so only kept ones go.
     private void Apply(string category, string? document)
     {
         var kept = Kept();
@@ -116,8 +112,7 @@ public sealed class SyncSettingsHost(ISettingsAccess app, SettingsKeptFile keptF
         kept.RecordOptions(category, options, SettingsCatalog.Document(app.Settings, category));
     }
 
-    // A newer build may read what an older one kept, so each build offers the kept values to settings.json once. Only
-    // what settings.json still holds as it was gets the kept value, so no edit made here is written over.
+    // Once per build, since a newer one may read what an older one kept; an edit made here is never written over.
     private void TryKeptWithThisBuild(SettingsKept kept)
     {
         if (kept.Entries.Count == 0 || kept.TriedBuild == build)

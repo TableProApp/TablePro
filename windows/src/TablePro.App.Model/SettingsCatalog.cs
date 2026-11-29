@@ -4,9 +4,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// This app's side of windows_settings (core ADR 0091, docs/decisions/0043-settings-sync.md): each category's options by
-// their settings.json names. What stays on this PC is in no category: the theme, the fonts, the MCP server, the update
-// channel, the active project, the license ask's counters, the setup guide's flag and the sync settings.
+// The categories of core ADR 0091 by settings.json's names; what stays on this PC is in none of them.
 public static class SettingsCatalog
 {
     public const string Kind = "windows_settings";
@@ -59,8 +57,7 @@ public static class SettingsCatalog
         };
     }
 
-    // An option the document leaves out was removed on the device that sent it, so it takes the app's default; one of
-    // another type keeps what this PC holds, and the host keeps the sent value for the engine (SettingsKept).
+    // An option left out was removed where it was sent from, so it takes the default; one of another type is kept here.
     public static AppSettings Apply(AppSettings settings, string category, JsonObject document)
     {
         ArgumentNullException.ThrowIfNull(settings);

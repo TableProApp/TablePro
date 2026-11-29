@@ -5,8 +5,7 @@ namespace TablePro.Interop;
 // One category of the app's settings as one JSON document (core ADR 0091).
 public sealed record SettingsDocument(string Category, string Document);
 
-// The app's settings as TablePro Sync's windows_settings records. The core calls it on a thread of its own, and a
-// failure fails the pass, so a category the app could not read is never taken for deleted.
+// Called on a thread of the core's; a failure fails the pass, so a category never reads as deleted (core ADR 0091).
 public interface ISyncSettings
 {
     // Every category that holds a value. One the app does not name, as a newer build wrote it, comes back as applied.
@@ -24,7 +23,7 @@ internal sealed class SettingsBridge(ISyncSettings host) : Native.HostSettings
         try
         {
             var documents = await host.CategoriesAsync().ConfigureAwait(false);
-            return [.. documents.Select(document => new Native.SettingsCategoryArg(document.Category, document.Document))];
+            return [.. documents.Select(each => new Native.SettingsCategoryArg(each.Category, each.Document))];
         }
         catch (Exception exception)
         {
@@ -40,7 +39,7 @@ internal sealed class SettingsBridge(ISyncSettings host) : Native.HostSettings
         }
         catch (Exception exception)
         {
-            throw new Native.HostSecretException.Failed("the settings could not be written: " + exception.GetType().Name);
+            throw new Native.HostSecretException.Failed("the settings were not written: " + exception.GetType().Name);
         }
     }
 }

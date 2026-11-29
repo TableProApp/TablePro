@@ -12,15 +12,11 @@ public sealed record KeptEntry
     // A category this build does not name, kept whole.
     public KeptValue? Document { get; init; }
 
-    // Options of a named category this build does not hold as sent: one a newer build added, or a value read another
-    // way, as one Normalized clamps.
+    // Options this build does not hold as sent: one a newer build added, or a value Normalized clamps.
     public Dictionary<string, KeptValue>? Options { get; init; }
 }
 
-// What a pull sent that settings.json could not keep as sent. Each goes back to the engine as sent while this PC still
-// holds what it held right after the pull, so the diff never reads it as this PC's edit or deletion (core ADR 0054,
-// Rules for both providers; 0066, Settings); an edit here ends it. The macOS app's HostSettingsKept, without its
-// lists, which no Windows category has.
+// Sent back as pulled until an edit here, so the diff never reads it as an edit (core 0066, macOS HostSettingsKept).
 public sealed class SettingsKept
 {
     public Dictionary<string, KeptEntry> Entries { get; init; } = new(StringComparer.Ordinal);

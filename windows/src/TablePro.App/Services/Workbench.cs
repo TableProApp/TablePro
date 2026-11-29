@@ -36,8 +36,7 @@ internal sealed partial class Workbench : IDisposable
 
     public event EventHandler? SettingsChanged;
 
-    // Raised after a pull wrote settings, so a page that shows them reads them again; a local edit raises only
-    // SettingsChanged, which leaves the control being edited alone.
+    // Only after a pull wrote them, so a page reads them again without disturbing the control being edited.
     public event EventHandler? SettingsSynced;
 
     // Raised after this app changed the saved connections, so every list rebuilds from a new snapshot.
