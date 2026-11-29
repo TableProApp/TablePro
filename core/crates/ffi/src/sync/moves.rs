@@ -20,9 +20,24 @@ use crate::error::CoreError;
 use crate::runtime::on_runtime;
 
 impl SyncService {
+    // A move waits for sync to settle the moves it opened with, so the end of one of those never lands on a move
+    // started since.
+    async fn on_mover<T, F>(&self, work: impl FnOnce(Mover) -> F + Send + 'static) -> Result<T, CoreError>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, SyncError>> + Send + 'static,
+    {
+        self.moves_settled().await;
+        self.on_mover_now(work).await
+    }
+
+    async fn moves_settled(&self) {
+        drop(self.settled.clone().wait_for(|settled| *settled).await);
+    }
+
     // A move runs over TablePro Sync's engine, the iCloud engine while iCloud is the provider, and CloudKit and the
     // state files for the move back and the zone.
-    async fn on_mover<T, F>(&self, work: impl FnOnce(Mover) -> F + Send + 'static) -> Result<T, CoreError>
+    async fn on_mover_now<T, F>(&self, work: impl FnOnce(Mover) -> F + Send + 'static) -> Result<T, CoreError>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, SyncError>> + Send + 'static,
@@ -264,10 +279,11 @@ impl SyncService {
 
     // A provider the person chose over a move this device made ends that move (0086). The choice stands whatever this
     // finds, so a move it could not end is only logged. A move needs a sign-in, so a device with none has none to end.
+    // It waits for no settle, since the settle itself ends moves through it.
     pub(crate) async fn end_moves(&self, ending: Ending) {
         let signed_out = SyncError::from(tablepro_sync::api::TransportError::SignedOut);
         if let Err(error) = self
-            .on_mover(move |mover| async move { mover.end_moves(ending).await })
+            .on_mover_now(move |mover| async move { mover.end_moves(ending).await })
             .await
             && error.code() != signed_out.code()
         {
@@ -444,7 +460,7 @@ impl SyncService {
     // A move this device started that the app has not finished: the app keeps `target` as its provider once `done`.
     // Answered once sync settled the moves it opened with, since a move sync ends is not one to take up.
     pub async fn open_move(&self) -> Result<Option<OpenMoveInfo>, CoreError> {
-        drop(self.settled.clone().wait_for(|settled| *settled).await);
+        self.moves_settled().await;
         Ok(self.open_move_now().await?.map(|open| open.info))
     }
 

@@ -1745,6 +1745,41 @@ async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() 
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 
+// Sync opened Off while the service before still holds the state files ends the move from iCloud that service left
+// once it lets go. A first upload asked for meanwhile waits for that, so the end never lands on the upload.
+#[tokio::test]
+async fn a_first_upload_asked_for_before_sync_settled_waits_for_the_old_move_to_end() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
+    first.service.close().await.unwrap();
+    let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
+    let waited = off.service.service.waits_for_file();
+    let service = Arc::clone(&off.service);
+    let upload = tasks.spawn_task(async move { service.choose_provider(SyncProviderTag::TableproSync).await });
+
+    drop(first);
+    let uploaded = tokio::time::timeout(Duration::from_secs(30), upload).await;
+    let open_after = off.service.open_move().await.unwrap();
+
+    assert!(waited, "the service before let go of the files before Off opened");
+    assert!(
+        matches!(uploaded, Ok(Ok(Ok(())))),
+        "{:?}",
+        uploaded.map(|joined| joined.map(|chosen| chosen.map_err(|error| code(&error).to_owned())))
+    );
+    assert_eq!(
+        open_after,
+        Some(super::moves::OpenMoveInfo {
+            target: SyncProviderTag::TableproSync,
+            done: true,
+        })
+    );
+    assert!(!mac.icloud_file_exists());
+}
+
 // A pull that never answers, the pass in flight a close has to end. `let_go` says its future went unanswered.
 struct HeldPull {
     client: tablepro_sync_testing::FakeClient,
