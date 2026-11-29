@@ -294,6 +294,9 @@ public sealed partial class TableProSync
         return CoreCall.RunAsync(() => _service.CancelApprovalSession(request));
     }
 
+    // A pass of the engine holding the account's keys, with no iCloud pass: the keys page runs one as it opens.
+    public Task SyncKeysNowAsync() => CoreCall.RunAsync(() => _service.SyncKeysNow());
+
     public async Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() =>
         [.. (await CoreCall.RunAsync(() => _service.AccountDevices()).ConfigureAwait(false)).Select(Mapping.Device)];
 

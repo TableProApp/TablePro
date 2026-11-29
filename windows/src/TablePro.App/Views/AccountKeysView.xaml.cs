@@ -64,12 +64,19 @@ public sealed partial class AccountKeysView : UserControl
     {
         Scroller.ChangeView(null, 0, null, disableAnimation: true);
         ForgetIfSignInChanged();
-        _ = ReloadAsync();
+        _ = RefreshAsync();
     }
 
     private async Task ReloadAsync()
     {
         await _page.ReloadAsync().ConfigureAwait(true);
+        await _resets.LoadAsync().ConfigureAwait(true);
+    }
+
+    // As the page comes back: the reads, then a pass for what other devices changed since.
+    private async Task RefreshAsync()
+    {
+        await _page.RefreshAsync().ConfigureAwait(true);
         await _resets.LoadAsync().ConfigureAwait(true);
     }
 
@@ -79,7 +86,7 @@ public sealed partial class AccountKeysView : UserControl
     {
         if (ForgetIfSignInChanged())
         {
-            _ = ReloadAsync();
+            _ = RefreshAsync();
         }
     }
 
@@ -111,8 +118,29 @@ public sealed partial class AccountKeysView : UserControl
                     Strings.Error(failure),
                     ActionButton("KeysTryAgain", "AccountTryAgain", () => ReloadAsync())));
                 break;
+            case KeyState.Unknown when _page.Pass is KeysPass.Failed failed:
+                StateHost.Children.Add(Card(
+                    "KeysStateCard",
+                    Strings.Get("KeysReadFailedTitle"),
+                    Strings.Error(failed.Error),
+                    ActionButton("KeysTryAgain", "AccountTryAgain", RefreshAsync)));
+                break;
+            case KeyState.Unknown when _page.Pass is KeysPass.Done:
+                StateHost.Children.Add(Card(
+                    "KeysStateCard",
+                    Strings.Get("KeysReadFailedTitle"),
+                    Strings.Get("KeysUncheckedMessage"),
+                    ActionButton("KeysTryAgain", "AccountTryAgain", RefreshAsync)));
+                break;
             case null or KeyState.Unknown:
                 StateHost.Children.Add(Card("KeysStateCard", Strings.Get("KeysChecking"), null, Ring()));
+                break;
+            case KeyState.NotIncluded:
+                StateHost.Children.Add(Card(
+                    "KeysStateCard",
+                    Strings.Get("KeysNotIncludedTitle"),
+                    Strings.Get("KeysNotIncludedMessage"),
+                    null));
                 break;
             case KeyState.NoDeviceStore:
                 StateHost.Children.Add(Card(

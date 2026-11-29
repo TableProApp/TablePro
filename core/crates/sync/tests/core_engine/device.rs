@@ -23,7 +23,7 @@ use tablepro_sync::api::transport::{
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
-use tablepro_sync::service::{PassReport, ServiceParts, ServiceSync};
+use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
 
 use super::harness::{origin, typed_back};
@@ -125,7 +125,12 @@ impl SignInGuard for Held {
 
 impl Device {
     pub async fn new(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
-        Self::build(server, account, row, None).await
+        Self::build(server, account, row, None, ServiceMode::Personal).await
+    }
+
+    // A device whose personal provider is iCloud or Off, as a Mac on iCloud runs TablePro Sync for teams and keys.
+    pub async fn teams_only(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
+        Self::build(server, account, row, None, ServiceMode::TeamsOnly).await
     }
 
     // A device with Team Library attached over its store under `dir`, as the apps open it.
@@ -143,7 +148,7 @@ impl Device {
                 account_id: account.to_wire(),
             },
         );
-        let device = Self::build(server, account, row, Some(store.clone())).await;
+        let device = Self::build(server, account, row, Some(store.clone()), ServiceMode::Personal).await;
         device
             .sync
             .attach_team_library(store, Arc::new(Held), TeamLibraryPolicy::none())
@@ -152,7 +157,13 @@ impl Device {
         device
     }
 
-    async fn build(server: &Arc<FakeServer>, account: AccountId, row: &str, store: Option<TeamLibraryStore>) -> Self {
+    async fn build(
+        server: &Arc<FakeServer>,
+        account: AccountId,
+        row: &str,
+        store: Option<TeamLibraryStore>,
+        mode: ServiceMode,
+    ) -> Self {
         let row = DeviceRowId(row.to_owned());
         let state = MemoryStateFiles::new()
             .open(StateIdentity::Service {
@@ -195,7 +206,7 @@ impl Device {
                 off: Vec::new(),
                 passwords: true,
             },
-            mode: tablepro_sync::service::ServiceMode::Personal,
+            mode,
             follows: None,
         });
         Self {

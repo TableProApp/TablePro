@@ -7323,6 +7323,15 @@ New fingerprint: {2}</value>
   <data name="KeysChecking" xml:space="preserve">
     <value>Checking your keys...</value>
   </data>
+  <data name="KeysUncheckedMessage" xml:space="preserve">
+    <value>TablePro couldn't check your keys. Try again in a moment.</value>
+  </data>
+  <data name="KeysNotIncludedTitle" xml:space="preserve">
+    <value>Not included in your plan</value>
+  </data>
+  <data name="KeysNotIncludedMessage" xml:space="preserve">
+    <value>End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this computer needs no keys.</value>
+  </data>
   <data name="KeysNoDeviceStoreTitle" xml:space="preserve">
     <value>This computer can't keep keys</value>
   </data>

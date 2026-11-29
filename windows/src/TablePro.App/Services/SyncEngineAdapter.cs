@@ -77,6 +77,8 @@ internal sealed class KeyFlowsAdapter(TableProSync sync) : IKeyFlows
 
     public Task CancelApprovalSessionAsync(string request) => sync.CancelApprovalSessionAsync(request);
 
+    public Task SyncKeysNowAsync() => sync.SyncKeysNowAsync();
+
     public Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() => sync.GetAccountDevicesAsync();
 
     public Task<KeyDevice?> GetRowKeyDeviceAsync(string device) => sync.GetRowKeyDeviceAsync(device);

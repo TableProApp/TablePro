@@ -118,6 +118,8 @@ pub struct KeyService {
     comparisons: Mutex<HashMap<RequestId, Comparison>>,
     // Where each team's last rotation from this device applied, which met the team's `rotation_due` mark.
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
+    // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
+    personal_unlisted: AtomicBool,
 }
 
 impl KeyService {
@@ -143,6 +145,7 @@ impl KeyService {
             refused_rotations: Mutex::new(HashMap::new()),
             comparisons: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
+            personal_unlisted: AtomicBool::new(false),
         }
     }
 
@@ -234,6 +237,10 @@ impl KeyService {
         if withdrawn {
             self.hooks.resume_scope(ScopeName::Personal);
         }
+    }
+
+    pub(crate) fn personal_unlisted(&self) -> bool {
+        self.personal_unlisted.load(Ordering::SeqCst)
     }
 
     pub fn is_rebuilding(&self) -> bool {

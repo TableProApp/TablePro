@@ -311,6 +311,15 @@ internal sealed class FakeKeyFlows : IKeyFlows
 
     public Task CancelApprovalSessionAsync(string request) => Answer($"cancel {request}", true);
 
+    // What a key pass pulled, as another device's approval or the plan's keys.
+    public Action? OnSyncKeys { get; set; }
+
+    public async Task SyncKeysNowAsync()
+    {
+        await Answer("sync keys", true).ConfigureAwait(false);
+        OnSyncKeys?.Invoke();
+    }
+
     public Task<IReadOnlyList<KeyDevice>> GetAccountDevicesAsync() => Answer("devices", Devices);
 
     // The server's rows: a row holds the key device Devices lists on it, unless RowKeys says otherwise.

@@ -40,6 +40,11 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.key_state")
     }
 
+    // Whether the scopes body a pass just read lists the personal scope.
+    fn saw_personal_scope(&self, listed: bool) {
+        let _ = listed;
+    }
+
     // Genesis step 1: R is made and shown, with the two groups the person types back before anything is pushed.
     async fn begin_genesis(&self) -> Result<RecoveryKeyDraft, SyncError> {
         unimplemented("keys.begin_genesis")
@@ -516,6 +521,9 @@ pub enum KeyState {
     NoDeviceStore,
     // The key kinds have not been read yet.
     Unknown,
+    // The server lists no personal scope: the plan includes neither TablePro Sync nor a Team Library seat, and the
+    // account has never written one, so it has no keys and can make none (0051, Gates).
+    NotIncluded,
     // The account has no `key.account`: genesis is offered.
     NoKeys,
     // The account has keys and this device holds none it can use: approval, recovery or reset is offered.

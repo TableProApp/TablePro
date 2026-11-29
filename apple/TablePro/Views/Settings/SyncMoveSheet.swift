@@ -273,6 +273,8 @@ struct SyncMoveSheet: View {
         // Until TablePro Sync first reads the account, this Mac does not know whether it has keys.
         case .unknown:
             String(localized: "TablePro Sync is still reading your account's keys. Check again in a moment.")
+        case .notIncluded:
+            String(localized: "Your plan doesn't include TablePro Sync.")
         case .noKeys, .approved:
             String(localized: "Set up a recovery key for your account before this Mac uploads, then check again.")
         }
