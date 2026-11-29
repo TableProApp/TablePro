@@ -121776,6 +121776,9 @@
         }
       }
     },
+    "Local only, stays on this Mac" : {
+
+    },
     "Local port" : {
       "localizations" : {
         "fr" : {
@@ -250967,6 +250970,9 @@
       }
     },
     "You have %lld windows with unsaved changes. Do you want to review these changes before closing?" : {
+
+    },
+    "You have %lld windows with unsaved changes. Do you want to review these changes before quitting?" : {
 
     },
     "You have no saved queries to publish." : {

@@ -607,7 +607,8 @@ impl KeyService {
         Ok(())
     }
 
-    // The approval of this key device at the highest `av` whose four objects the device holds.
+    // The approval at the highest `av` with an `account` wrap to this key device; None until the device holds all four
+    // of that `av`'s objects.
     async fn find_approval(&self, txn: &mut dyn StateTxn, n: &DeviceKeys) -> Result<Option<Found>, SyncError> {
         let account = self.account();
         let mut avs: Vec<Version> = self

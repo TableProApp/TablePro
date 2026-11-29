@@ -1,6 +1,6 @@
-// What a push-back answer does on the device: every refusal is final (0051, After a restore). An account set ends
-// the account and locks it, a team version or `key.member` ends the team and withdraws its report, and a wrap alone
-// ends nothing.
+// What a push-back answer does on the device (0051, After a restore). An account set ends the account and locks it,
+// a team version ends the team and withdraws its report, a wrap or `key.member` alone ends nothing, and a set refused
+// only for `key_dependency` waits (0064).
 
 use tablepro_keys::encoding::{KeyPurpose, TeamId};
 use tablepro_keys::scope_key::Start;

@@ -1,5 +1,5 @@
 import Foundation
-import TableProSSHConfig
+@testable import TableProSSHConfig
 import TableProSSHTransport
 import Testing
 
@@ -88,11 +88,16 @@ struct SSHTunnelLocalPortTests {
         await #expect(throws: SSHTunnelError.noAvailablePort) {
             try await manager.createTunnel(
                 connectionId: UUID(),
-                sshHost: "127.0.0.1",
-                sshPort: sshPort,
-                sshUsername: "tester",
-                authMethod: .password,
-                sshPassword: "secret",
+                chain: ResolvedSSHChain(
+                    config: SSHConfiguration(enabled: true, host: "127.0.0.1", port: sshPort, username: "tester"),
+                    document: .empty
+                ),
+                credentials: SSHTunnelCredentials(
+                    sshPassword: "secret",
+                    keyPassphrase: nil,
+                    totpSecret: nil,
+                    keyboardInteractivePromptProvider: nil
+                ),
                 destination: .tcp(host: "127.0.0.1", port: 5_432),
                 deadline: ConnectionDeadline(configuredSeconds: 2)
             )

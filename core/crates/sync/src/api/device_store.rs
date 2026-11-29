@@ -86,7 +86,7 @@ pub enum DeviceItemClass {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeviceStoreError {
-    // No store, as a Linux session without Secret Service.
+    // No store to reach: none at all, as a Linux session without Secret Service, or one away for now (`present`).
     #[error("the device store is unavailable: {detail}")]
     Unavailable { detail: String },
     // The device is locked, so an anchor item cannot be read; a pass that starts locked waits.

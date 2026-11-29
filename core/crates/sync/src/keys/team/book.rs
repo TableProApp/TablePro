@@ -43,7 +43,8 @@ pub(crate) enum TeamEvent {
     Stopped { at: Version },
     // An owner or admin that held the stopped version confirmed this device again (0056, Teams, A stopped device).
     Cleared { version: Version },
-    // Another record at the version the device holds: a fork, which nothing clears.
+    // A catch-up stop no owner or admin on the roster can clear: the team ends on this device (0056, Teams, A stopped
+    // device).
     Ended,
 }
 
