@@ -180,26 +180,29 @@ fn unwritable(kind: Kind, record: &LocalRecord) -> &'static str {
     }
 }
 
-// The diff's copy and the save's both take the base's value in each member the approval queue holds.
+// The diff's copy and the save's both take the base's value in each member the approval queue still holds back.
 pub(in crate::cloudkit) fn at_base(
     kind: &KindName,
-    waiting: &BTreeMap<(KindName, String), BTreeSet<String>>,
+    waiting: &approval::Held,
     bases: &[BaseRow],
     local: &mut LocalRecords,
     kept: &mut BTreeMap<String, LocalRecord>,
 ) {
     for base in bases {
         let id = &base.key.record_id;
-        let Some(members) = waiting.get(&(kind.clone(), id.clone())) else {
+        if !waiting.contains(kind, id) {
             continue;
-        };
+        }
+        // Judged on the store's own copy, the one a fetch took the held-back value from, never on what iCloud carries
+        // of it.
+        let members = waiting.members(kind, id, kept.get(id).map(|record| &record.fields));
         let copies = local
             .records
             .iter_mut()
             .filter(|record| record.record_id == *id)
             .chain(kept.get_mut(id));
         for copy in copies {
-            for pointer in members {
+            for pointer in &members {
                 set(&mut copy.fields, pointer, get(base.fields.as_ref(), pointer).cloned());
             }
         }

@@ -472,11 +472,27 @@ pub struct RefusedRow {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApprovalDecision {
-    // Waiting for the person, or not yet asked.
-    Waiting,
+    // Waiting for the person, or not yet asked. `kept` is the store's value the row holds back, the device's when the
+    // pull held it; None in a row a build before 0085 wrote, which holds its member whatever the store holds.
+    Waiting { kept: Option<Value> },
     Approved,
     // Kept as a device-local override.
     Rejected { local: Value },
+}
+
+impl ApprovalDecision {
+    pub fn is_waiting(&self) -> bool {
+        matches!(self, Self::Waiting { .. })
+    }
+
+    // The store's value a waiting or refused row holds back, when the row knows it.
+    pub fn held_back(&self) -> Option<&Value> {
+        match self {
+            Self::Waiting { kept } => kept.as_ref(),
+            Self::Approved => None,
+            Self::Rejected { local } => Some(local),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

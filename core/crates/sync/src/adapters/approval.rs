@@ -1,10 +1,12 @@
 // The approval queue (0044, Fields a pull applies only with approval; 0054, Rules for both providers; 0061, 2). A pulled
 // change to an approval-required member never lands in the store: the store keeps the device's value and the pulled one
 // waits for the person on this device. A rejection keeps the device's value as a local override, which never goes up.
-// The diff leaves both out, so the device never pushes its old value back over the pulled one. A record new to the
-// device that has a member waiting is held whole until each one is decided, since a connection with no host is no
-// connection. The check is against what the store holds, so a value the device applied before it ran the engine counts
-// as approved and the upgrade asks nothing new.
+// The diff leaves both out, so the device never pushes its old value back over the pulled one. A row holds its member
+// back only while the store keeps the value the row held back: the person's own later edit goes up as any edit does,
+// and the write the server takes ends the row (0085). A record new to the device that has a member waiting is held
+// whole until each one is decided, since a connection with no host is no connection. The check is against what the
+// store holds, so a value the device applied before it ran the engine counts as approved and the upgrade asks nothing
+// new.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -45,13 +47,35 @@ fn as_member(value: &Value) -> Option<Value> {
     (!value.is_null()).then(|| value.clone())
 }
 
-// The copy with each member a row holds back at the value the row asks about, as the pull merged it, so a split of it
-// keeps those rows instead of taking the store's old value for an edit. `skip` names members another answer decides.
-pub fn as_pulled(fields: &mut Value, rows: &[ApprovalRow], skip: impl Fn(&str) -> bool) {
-    for row in rows
-        .iter()
-        .filter(|row| row.decision != ApprovalDecision::Approved && !skip(&row.field))
-    {
+// Whether the row still holds its member back in `copy`, the store's copy of the record: a waiting or refused row whose
+// member the store keeps at the value the row held back. One a build before 0085 wrote holds whatever the store holds.
+pub fn holds_back(row: &ApprovalRow, copy: Option<&Value>) -> bool {
+    match &row.decision {
+        ApprovalDecision::Approved => false,
+        decision => decision
+            .held_back()
+            .is_none_or(|kept| *kept == pulled_value(get(copy, &row.field))),
+    }
+}
+
+// The row with `held` as the value it holds back, keeping its decision.
+fn holding(row: &ApprovalRow, held: Value) -> ApprovalRow {
+    let decision = match &row.decision {
+        ApprovalDecision::Rejected { .. } => ApprovalDecision::Rejected { local: held },
+        ApprovalDecision::Waiting { .. } => ApprovalDecision::Waiting { kept: Some(held) },
+        ApprovalDecision::Approved => ApprovalDecision::Approved,
+    };
+    ApprovalRow {
+        decision,
+        ..row.clone()
+    }
+}
+
+// The copy with each member a row holds back in `stored` at the value the row asks about, as the pull merged it, so a
+// split of it keeps those rows instead of taking the store's old value for an edit. A member the person set since stays
+// theirs. `skip` names members another answer decides.
+pub fn as_pulled(fields: &mut Value, rows: &[ApprovalRow], stored: Option<&Value>, skip: impl Fn(&str) -> bool) {
+    for row in rows.iter().filter(|row| holds_back(row, stored) && !skip(&row.field)) {
         set(fields, &row.field, as_member(&row.pulled));
     }
 }
@@ -103,7 +127,9 @@ pub fn split_under(
         seen.insert(pointer.clone());
         let row = rows.iter().find(|row| row.field == pointer);
         if old == new {
-            if row.is_some() {
+            // A merge that kept the person's own later edit says nothing of what the server holds: that row still asks
+            // until the server takes the edit, unless the edit is the value it asks about.
+            if row.is_some_and(|row| holds_back(row, stored) || row.pulled == pulled_value(old)) {
                 out.clear.push(pointer);
             }
             continue;
@@ -112,7 +138,7 @@ pub fn split_under(
             Contest::None => {}
             // Only a waiting row would show in the review; a refusal stays for the choice to settle.
             Contest::Open => {
-                if row.is_some_and(|row| row.decision == ApprovalDecision::Waiting) {
+                if row.is_some_and(|row| row.decision.is_waiting()) {
                     out.clear.push(pointer.clone());
                 }
                 set(&mut out.fields, &pointer, old.cloned());
@@ -138,7 +164,13 @@ pub fn split_under(
         match row {
             // The person already said yes to this value of a record not yet in the store.
             Some(row) if row.decision == ApprovalDecision::Approved && asked_for(row) => continue,
-            Some(row) if asked_for(row) => {}
+            // Still asked about the store's value as it is now, which the row then holds back, as a row a build before
+            // 0085 wrote learns it.
+            Some(row) if asked_for(row) => {
+                if row.decision.held_back() != Some(&pulled_value(old)) {
+                    out.put.push(holding(row, pulled_value(old)));
+                }
+            }
             _ if !approval.waits(old, new) => {
                 if row.is_some() {
                     out.clear.push(pointer);
@@ -149,7 +181,9 @@ pub fn split_under(
                 key: key.clone(),
                 field: pointer.clone(),
                 pulled: pulled_value(new),
-                decision: ApprovalDecision::Waiting,
+                decision: ApprovalDecision::Waiting {
+                    kept: Some(pulled_value(old)),
+                },
             }),
         }
         waiting = true;
@@ -157,13 +191,15 @@ pub fn split_under(
     }
     // A record new to the device lands only whole: once a pull brings a value the person has not seen, the values
     // refused with it wait again, so the person decides the record as it is now.
-    if stored.is_none() && out.put.iter().any(|put| put.decision == ApprovalDecision::Waiting) {
+    if stored.is_none() && out.put.iter().any(|put| put.decision.is_waiting()) {
         let again: Vec<ApprovalRow> = rows
             .iter()
             .filter(|row| matches!(row.decision, ApprovalDecision::Rejected { .. }) && seen.contains(&row.field))
             .filter(|row| !out.clear.contains(&row.field) && !out.put.iter().any(|put| put.field == row.field))
             .map(|row| ApprovalRow {
-                decision: ApprovalDecision::Waiting,
+                decision: ApprovalDecision::Waiting {
+                    kept: Some(Value::Null),
+                },
                 ..row.clone()
             })
             .collect();
@@ -179,6 +215,27 @@ pub fn split_under(
         out.put.retain(|put| put.decision != ApprovalDecision::Approved);
     }
     out
+}
+
+// A row the person's own later edit released ends once the server holds that edit, as a pull shows it when the answer
+// to the push that sent it was lost. `server` is the copy the pull brought.
+pub fn taken(split: &mut Split, rows: &[ApprovalRow], stored: Option<&Value>, server: Option<&Value>) {
+    let Some(server) = server else {
+        return;
+    };
+    for row in rows.iter().filter(|row| !holds_back(row, stored)) {
+        if get(Some(server), &row.field) == get(stored, &row.field) && !split.clear.contains(&row.field) {
+            split.put.retain(|put| put.field != row.field);
+            split.clear.push(row.field.clone());
+        }
+    }
+}
+
+// The same for a pull that changes nothing else of the record, as a snapshot serving the copy the base holds.
+pub fn taken_alone(rows: &[ApprovalRow], stored: Option<&Value>, server: Option<&Value>) -> Split {
+    let mut split = Split::default();
+    taken(&mut split, rows, stored, server);
+    split
 }
 
 // What a pull may write once the queue has seen it.
@@ -220,7 +277,7 @@ pub async fn merge_sides(
     let held: BTreeSet<String> = rows_of(txn, key)
         .await?
         .into_iter()
-        .filter(|row| row.decision != ApprovalDecision::Approved)
+        .filter(|row| holds_back(row, stored))
         .map(|row| row.field)
         .collect();
     let local = stored.map(|stored| super::local_view(kind, key.scope, stored, base, &held));
@@ -236,14 +293,16 @@ pub async fn awaits(txn: &mut dyn StateTxn, key: &RecordKey) -> Result<bool, Syn
 }
 
 // For a pull that settles inside one state transaction, as the CloudKit fetch does: called with the result of merging
-// `merge_sides` before the store's copy is planned. A deletion clears the record's rows; a copy the device keeps as it is, as a
-// contested deletion or an envelope sealed again, passes as it came.
+// `merge_sides` before the store's copy is planned, and the copy the pull brought, if any. A deletion clears the
+// record's rows; a copy the device keeps as it is, as a contested deletion or an envelope sealed again, passes as it
+// came.
 pub async fn gate(
     txn: &mut dyn StateTxn,
     key: &RecordKey,
     kind: Kind,
     stored: Option<&Value>,
     merged: Merged,
+    server: Option<&Value>,
 ) -> Result<Gated, SyncError> {
     let rows = rows_of(txn, key).await?;
     let fields = match &merged {
@@ -257,7 +316,8 @@ pub async fn gate(
         }
         Merged::DeletionContested { .. } | Merged::Reseal => return Ok(Gated::Apply(merged)),
     };
-    let split = split(kind, key, stored, fields, &rows);
+    let mut split = split(kind, key, stored, fields, &rows);
+    taken(&mut split, &rows, stored, server);
     write(txn, key, &split).await?;
     if split.hold {
         return Ok(Gated::Hold);
@@ -285,22 +345,78 @@ pub async fn write(txn: &mut dyn StateTxn, key: &RecordKey, split: &Split) -> Re
     Ok(())
 }
 
-// The members of each record the diff leaves at the base's value: waiting, or kept here after a rejection.
-pub async fn held_members(
-    txn: &mut dyn StateTxn,
-    scope: ScopeName,
-) -> Result<BTreeMap<(KindName, String), BTreeSet<String>>, SyncError> {
-    let mut held: BTreeMap<(KindName, String), BTreeSet<String>> = BTreeMap::new();
+// The waiting and refused rows of each record of a scope, whose members the diff leaves at the base's value while the
+// store keeps the value each row held back.
+#[derive(Debug, Clone, Default)]
+pub struct Held(BTreeMap<(KindName, String), Vec<ApprovalRow>>);
+
+impl Held {
+    // The members the rows still hold back in `copy`, the store's copy of the record.
+    pub fn members(&self, kind: &KindName, record_id: &str, copy: Option<&Value>) -> BTreeSet<String> {
+        self.rows(kind, record_id)
+            .filter(|row| holds_back(row, copy))
+            .map(|row| row.field.clone())
+            .collect()
+    }
+
+    // Every member a row waits on or was refused for, whatever the store holds now.
+    pub fn asked(&self, kind: &KindName, record_id: &str) -> BTreeSet<String> {
+        self.rows(kind, record_id).map(|row| row.field.clone()).collect()
+    }
+
+    // `copy` with each member a row asks about at the value the row held back, as the store held it before the person's
+    // own later edit; a row that does not know it keeps the copy's.
+    pub fn as_held_back(&self, kind: &KindName, record_id: &str, copy: &Value) -> Value {
+        let mut out = copy.clone();
+        for row in self.rows(kind, record_id) {
+            if let Some(kept) = row.decision.held_back() {
+                set(&mut out, &row.field, as_member(kept));
+            }
+        }
+        out
+    }
+
+    pub fn contains(&self, kind: &KindName, record_id: &str) -> bool {
+        self.0.contains_key(&(kind.clone(), record_id.to_owned()))
+    }
+
+    pub fn records(&self) -> impl Iterator<Item = &(KindName, String)> {
+        self.0.keys()
+    }
+
+    fn rows(&self, kind: &KindName, record_id: &str) -> impl Iterator<Item = &ApprovalRow> {
+        self.0.get(&(kind.clone(), record_id.to_owned())).into_iter().flatten()
+    }
+}
+
+pub async fn held_members(txn: &mut dyn StateTxn, scope: ScopeName) -> Result<Held, SyncError> {
+    let mut held: BTreeMap<(KindName, String), Vec<ApprovalRow>> = BTreeMap::new();
     for row in txn.scan(&RowRange::Scope(Table::Approvals, scope)).await? {
         let Row::Approval(row) = row else { continue };
         if row.decision == ApprovalDecision::Approved {
             continue;
         }
-        held.entry((row.key.kind, row.key.record_id))
+        held.entry((row.key.kind.clone(), row.key.record_id.clone()))
             .or_default()
-            .insert(row.field);
+            .push(row);
     }
-    Ok(held)
+    Ok(Held(held))
+}
+
+// The rows of a record a write the server took answered: each member the write moved off the base it was diffed
+// against. A member a row still held went up at the base's value, so only the person's own later edit moves one.
+pub async fn answered(
+    txn: &mut dyn StateTxn,
+    key: &RecordKey,
+    sent: &Value,
+    base: Option<&Value>,
+) -> Result<(), SyncError> {
+    for row in rows_of(txn, key).await? {
+        if row.decision != ApprovalDecision::Approved && get(Some(sent), &row.field) != get(base, &row.field) {
+            txn.delete(&RowKey::Approval(row.key, row.field)).await?;
+        }
+    }
+    Ok(())
 }
 
 // What the person calls a record: its name, else its settings category.
@@ -324,7 +440,7 @@ pub struct Tally {
 pub fn tally<'a>(rows: impl Iterator<Item = &'a ApprovalRow>) -> Tally {
     let mut records = BTreeSet::new();
     let mut hasher = Sha256::new();
-    for row in rows.filter(|row| row.decision == ApprovalDecision::Waiting) {
+    for row in rows.filter(|row| row.decision.is_waiting()) {
         for part in [
             row.key.scope.to_string().as_str(),
             row.key.kind.as_str(),
@@ -418,7 +534,7 @@ impl Queue<'_> {
         let mut grouped: BTreeMap<RecordKey, Vec<ApprovalRow>> = BTreeMap::new();
         for row in rows {
             let Row::Approval(row) = row else { continue };
-            if row.decision == ApprovalDecision::Waiting {
+            if row.decision.is_waiting() {
                 grouped.entry(row.key.clone()).or_default().push(row);
             }
         }
@@ -479,7 +595,7 @@ impl Queue<'_> {
         let rows: Vec<ApprovalRow> = rows_of(txn.as_mut(), key)
             .await?
             .into_iter()
-            .filter(|row| row.decision == ApprovalDecision::Waiting)
+            .filter(|row| row.decision.is_waiting())
             .collect();
         drop(txn);
         if rows.is_empty() {
@@ -533,11 +649,16 @@ impl Queue<'_> {
                     txn.delete(&RowKey::Approval(row.key, row.field)).await?;
                 }
             }
+            // A refusal keeps the value the row held back, so one the person set since still goes up as their edit,
+            // and a discard of that edit puts the kept value back rather than the pulled one.
             (Some(fields), Some(_)) => {
                 for mut row in rows {
-                    row.decision = ApprovalDecision::Rejected {
-                        local: pulled_value(get(Some(&fields), &row.field)),
-                    };
+                    let local = row
+                        .decision
+                        .held_back()
+                        .cloned()
+                        .unwrap_or_else(|| pulled_value(get(Some(&fields), &row.field)));
+                    row.decision = ApprovalDecision::Rejected { local };
                     txn.put(Row::Approval(row)).await?;
                 }
             }
@@ -667,12 +788,20 @@ mod tests {
         RecordKey::new(ScopeName::Personal, Kind::Connection, "C1")
     }
 
+    // As a build before 0085 wrote it: the value it holds back unknown.
     fn waiting(field: &str, pulled: Value) -> ApprovalRow {
         ApprovalRow {
             key: key(),
             field: field.to_owned(),
             pulled,
-            decision: ApprovalDecision::Waiting,
+            decision: ApprovalDecision::Waiting { kept: None },
+        }
+    }
+
+    fn asking(field: &str, pulled: Value, kept: Value) -> ApprovalRow {
+        ApprovalRow {
+            decision: ApprovalDecision::Waiting { kept: Some(kept) },
+            ..waiting(field, pulled)
         }
     }
 
@@ -684,7 +813,10 @@ mod tests {
         let split = split(Kind::Connection, &key(), Some(&stored), &merged, &[]);
 
         assert_eq!(split.fields, json!({"name": "Prod 2", "host": "db.internal"}));
-        assert_eq!(split.put, vec![waiting("/host", json!("evil.example.com"))]);
+        assert_eq!(
+            split.put,
+            vec![asking("/host", json!("evil.example.com"), json!("db.internal"))]
+        );
         assert!(!split.hold);
     }
 
@@ -699,7 +831,10 @@ mod tests {
             split.fields,
             json!({"safe_mode_level": "readOnly", "ai_policy": "askEachTime"})
         );
-        assert_eq!(split.put, vec![waiting("/ai_policy", json!("alwaysAllow"))]);
+        assert_eq!(
+            split.put,
+            vec![asking("/ai_policy", json!("alwaysAllow"), json!("askEachTime"))]
+        );
     }
 
     #[test]
@@ -738,7 +873,40 @@ mod tests {
         assert_eq!(same.fields, stored);
         assert!(same.put.is_empty() && same.clear.is_empty());
         assert_eq!(newer.fields, stored);
-        assert_eq!(newer.put, vec![waiting("/host", json!("newer"))]);
+        assert_eq!(newer.put, vec![asking("/host", json!("newer"), json!("mine"))]);
+    }
+
+    #[test]
+    fn a_row_holds_its_member_back_only_while_the_store_keeps_the_value_it_held() {
+        let row = asking("/host", json!("theirs"), json!("mine"));
+        let refused = ApprovalRow {
+            decision: ApprovalDecision::Rejected { local: json!("mine") },
+            ..row.clone()
+        };
+        let unknown = waiting("/host", json!("theirs"));
+
+        for row in [&row, &refused] {
+            assert!(holds_back(row, Some(&json!({"host": "mine"}))));
+            assert!(!holds_back(row, Some(&json!({"host": "edited"}))));
+        }
+        assert!(holds_back(&unknown, Some(&json!({"host": "edited"}))));
+    }
+
+    // A build before 0085 left the row without the value it holds back; the next pull that asks the same learns it.
+    #[test]
+    fn a_row_pulled_again_learns_the_value_the_store_holds() {
+        let stored = json!({"host": "mine"});
+
+        let split = split(
+            Kind::Connection,
+            &key(),
+            Some(&stored),
+            &json!({"host": "theirs"}),
+            &[waiting("/host", json!("theirs"))],
+        );
+
+        assert_eq!(split.fields, stored);
+        assert_eq!(split.put, vec![asking("/host", json!("theirs"), json!("mine"))]);
     }
 
     #[test]
@@ -763,7 +931,7 @@ mod tests {
         let split = split(Kind::Connection, &key(), None, &merged, &[]);
 
         assert!(split.hold);
-        assert_eq!(split.put, vec![waiting("/host", json!("db"))]);
+        assert_eq!(split.put, vec![asking("/host", json!("db"), Value::Null)]);
     }
 
     #[test]
@@ -807,7 +975,10 @@ mod tests {
         assert!(moved.hold);
         assert_eq!(
             moved.put,
-            vec![waiting("/host", json!("db2")), waiting("/port", json!(5432))]
+            vec![
+                asking("/host", json!("db2"), Value::Null),
+                asking("/port", json!(5432), Value::Null)
+            ]
         );
     }
 

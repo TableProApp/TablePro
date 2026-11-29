@@ -2,8 +2,9 @@
 // each batch's key kept in the outbox before it is sent so a retry after a lost answer is the same request, and each
 // answer written to the bases in one commit with the outbox cleared.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::HistoryId;
 use tablepro_records::Kind;
@@ -40,6 +41,8 @@ struct Answer {
     drops: Vec<RecordKey>,
     deleted_history: Vec<String>,
     gone: Vec<RecordKey>,
+    // Each write taken, with the base it was diffed against.
+    written: Vec<(RecordKey, Value, Option<Value>)>,
     refusals: Refusals,
 }
 
@@ -168,26 +171,46 @@ fn request_digest(epoch: EpochId, changes: &[Change]) -> [u8; 32] {
 }
 
 // What a store's copy sends: with the members the store cannot hold from the base, and at the base's value each
-// member the device keeps to itself or that waits for the person (0054, Dirty state is a diff).
+// member the device keeps to itself or that waits for the person while the store keeps the value its row held back
+// (0054, Dirty state is a diff; 0085).
 pub(super) fn going_up(
     kind: Kind,
     scope: ScopeName,
     mut local: LocalRecords,
     bases: &[BaseRow],
-    held: &std::collections::BTreeMap<(KindName, String), BTreeSet<String>>,
+    held: &approval::Held,
 ) -> LocalRecords {
     let by_id: HashMap<&str, &BaseRow> = bases.iter().map(|base| (base.key.record_id.as_str(), base)).collect();
-    let none = BTreeSet::new();
     let name = KindName::of(kind);
     for record in &mut local.records {
         let base = by_id
             .get(record.record_id.as_str())
             .filter(|base| base.deleted.is_none())
             .and_then(|base| base.fields.as_ref());
-        let members = held.get(&(name.clone(), record.record_id.clone())).unwrap_or(&none);
-        record.fields = local_view(kind, scope, &record.fields, base, members);
+        let members = held.members(&name, &record.record_id, Some(&record.fields));
+        record.fields = local_view(kind, scope, &record.fields, base, &members);
     }
     local
+}
+
+// Each write the server took, with the base it was diffed against.
+fn taken_writes(batch: &[Pending], applied: &[bool]) -> Vec<(RecordKey, Value, Option<Value>)> {
+    batch
+        .iter()
+        .zip(applied)
+        .filter(|(_, applied)| **applied)
+        .filter_map(|(pending, _)| match &pending.op {
+            PendingOp::Write { fields, .. } => {
+                let base = pending
+                    .base
+                    .as_ref()
+                    .filter(|base| base.deleted.is_none())
+                    .and_then(|base| base.fields.clone());
+                Some((pending.key.clone(), fields.clone(), base))
+            }
+            PendingOp::Delete => None,
+        })
+        .collect()
 }
 
 // The move marker is left out, so a refused create stands for the same create sent later without it, and goes again
@@ -906,6 +929,7 @@ impl ServiceSync {
                 drops,
                 deleted_history,
                 gone,
+                written: taken_writes(batch, &applied),
                 refusals,
             },
         )
@@ -920,6 +944,7 @@ impl ServiceSync {
             drops,
             deleted_history,
             gone,
+            written,
             refusals,
         } = answer;
         self.check_stop()?;
@@ -929,6 +954,10 @@ impl ServiceSync {
             for row in approval::rows_of(txn.as_mut(), key).await? {
                 txn.delete(&RowKey::Approval(row.key, row.field)).await?;
             }
+        }
+        // The server now holds the value the person set over one a row held back, so the row has nothing left to ask.
+        for (key, sent, base) in &written {
+            approval::answered(txn.as_mut(), key, sent, base.as_ref()).await?;
         }
         for base in puts {
             txn.put(Row::Base(base)).await?;

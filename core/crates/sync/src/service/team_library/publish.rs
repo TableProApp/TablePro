@@ -20,7 +20,7 @@ use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopeInfo;
-use crate::api::state::{ApprovalDecision, ConflictRow, Row, RowKey, RowRange, Table};
+use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 
 impl ServiceSync {
@@ -133,7 +133,7 @@ impl ServiceSync {
                         // A member the conflict now contests waits for the choice, not in the review as well.
                         let open = left_open(Some(&row));
                         for waiting in approval::rows_of(txn.as_mut(), &row.key).await? {
-                            if waiting.decision == ApprovalDecision::Waiting && open(&waiting.field) == Contest::Open {
+                            if waiting.decision.is_waiting() && open(&waiting.field) == Contest::Open {
                                 txn.delete(&RowKey::Approval(waiting.key, waiting.field)).await?;
                             }
                         }

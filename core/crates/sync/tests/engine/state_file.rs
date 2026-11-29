@@ -147,6 +147,26 @@ fn sync_rows() -> Vec<Row> {
     ]
 }
 
+// Both forms of a waiting row: with the value it holds back, and as 0.89.0-beta.2 writes one, without it.
+fn waiting_rows() -> Vec<Row> {
+    vec![
+        Row::Approval(ApprovalRow {
+            key: key(Kind::Connection, &id(7)),
+            field: "/port".to_owned(),
+            pulled: json!(6000),
+            decision: ApprovalDecision::Waiting {
+                kept: Some(json!(5432)),
+            },
+        }),
+        Row::Approval(ApprovalRow {
+            key: key(Kind::Connection, &id(8)),
+            field: "/host".to_owned(),
+            pulled: json!("db2"),
+            decision: ApprovalDecision::Waiting { kept: None },
+        }),
+    ]
+}
+
 fn key_rows() -> Vec<Row> {
     let ik = Ed25519Public([3; 32]);
     vec![
@@ -234,7 +254,11 @@ async fn every_row_reads_back_as_it_was_written() {
     let dir = tempfile::tempdir().unwrap();
     let files = files_at(dir.path(), &Arc::new(FakeDeviceStore::new()));
     let state = files.open(identity("dev_mac")).await.unwrap();
-    let rows: Vec<Row> = sync_rows().into_iter().chain(key_rows()).collect();
+    let rows: Vec<Row> = sync_rows()
+        .into_iter()
+        .chain(waiting_rows())
+        .chain(key_rows())
+        .collect();
 
     let mut txn = state.begin().await.unwrap();
     for row in &rows {
