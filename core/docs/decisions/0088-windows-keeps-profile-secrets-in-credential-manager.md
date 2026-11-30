@@ -1,6 +1,6 @@
 # 0088: Windows keeps its SSH and credential profiles' secrets in Credential Manager
 
-- **Status**: Accepted; amends 0076 and 0077
+- **Status**: Accepted; amends 0076 and 0077; a pulled profile deletion's secrets amended by 0111
 - **Date**: 2026-11-29
 
 ## Context
