@@ -73,6 +73,7 @@ async fn opens_what_the_admin_sealed(history: &History, device: &Device) {
             envelope(),
             SecretString::from("s3cret"),
             serde_json::from_str("{}").unwrap(),
+            None,
         )
         .await
         .unwrap();
