@@ -42,7 +42,8 @@ struct SyncSettingsView: View {
             scopes: moves.scopes,
             waitingApprovals: approvals.waiting,
             waitingConflicts: conflicts.conflicts.count,
-            iCloudLastSynced: coordinator.lastSyncDate
+            iCloudLastSynced: coordinator.lastSyncDate,
+            unfinishedMoveBack: moves.unfinishedMoveBack
         ))
     }
 
@@ -54,6 +55,14 @@ struct SyncSettingsView: View {
             if layout.asksNewIdentity {
                 Section {
                     SyncNewIdentityNotice(moves: moves)
+                }
+            }
+
+            if layout.showsUnfinishedMoveBack {
+                Section {
+                    SyncUnfinishedMoveBackNotice(moves: moves) {
+                        sheet = moveToICloud
+                    }
                 }
             }
 

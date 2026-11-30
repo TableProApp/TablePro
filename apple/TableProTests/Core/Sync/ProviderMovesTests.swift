@@ -35,6 +35,11 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
         var moveBackGate: AsyncGate?
         var keysGate: AsyncGate?
         var logsClose = false
+        // What the core's `open_move` answers, or throws.
+        var openMove: OpenMoveInfo?
+        var openMoveError: CoreError?
+        var openMoveGate: AsyncGate?
+        var openMoveReads = 0
     }
 
     let opened: SyncProviderTag
@@ -65,7 +70,7 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
         state.withLockUnchecked { change(&$0) }
     }
 
-    private func read<Value>(_ value: (State) -> Value) -> Value {
+    func read<Value>(_ value: (State) -> Value) -> Value {
         state.withLockUnchecked { value($0) }
     }
 
@@ -103,7 +108,13 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
                 throw error
             }
         }
-        update { $0.provider = provider }
+        update {
+            $0.provider = provider
+            // TablePro Sync's service kept over a move back ends it, as the core does.
+            if opened == .tableproSync, provider == .tableproSync, $0.openMove?.target == .icloud {
+                $0.openMove = nil
+            }
+        }
     }
 
     func setCategories(categories: SyncCategoriesArg) async throws {
@@ -153,6 +164,15 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
 
     func deleteIcloudZone() async throws {
         log.append("\(name) deleteIcloudZone")
+    }
+
+    func openMove() async throws -> OpenMoveInfo? {
+        await read { $0.openMoveGate }?.wait()
+        defer { update { $0.openMoveReads += 1 } }
+        if let error = read({ $0.openMoveError }) {
+            throw error
+        }
+        return read { $0.openMove }
     }
 }
 
@@ -719,6 +739,149 @@ struct ProviderMovesTests {
         #expect(!fixture.moves.awaitsMove)
     }
 
+    @Test("A profile that requires TablePro Sync on a Mac on iCloud moves from iCloud without its last pass, never uploading first")
+    func forcedTableProSyncMovesFromICloud() async throws {
+        let forced = ManagedPolicySnapshot(personalSyncProvider: ["tablepro-sync"])
+        let settled = SyncProviderPolicy.settledProvider(.iCloud, under: forced, movesFromICloud: true)
+        let fixture = Fixture(provider: settled, open: SyncProviderTag(settled))
+        fixture.snapshot = forced
+        fixture.iCloudStopReason = .managedPolicy
+
+        #expect(fixture.moves.awaitsMove)
+        #expect(fixture.moves.iCloudLeftOut == .leftOutByProfile)
+        _ = try await fixture.moves.moveToService(confirmedUnder: nil, withoutICloud: true)
+
+        #expect(fixture.log.all.contains("icloud moveToServiceWithoutIcloud"))
+        #expect(!fixture.log.all.contains { $0.hasSuffix("chooseProvider tableproSync") })
+        #expect(fixture.provider == .tableproSync)
+    }
+
+    // MARK: - A move the core holds
+
+    @Test("A move back that stops short is told as unfinished, and cancelling it keeps TablePro Sync and syncs there")
+    func unfinishedMoveBackCancelled() async throws {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.opened?.update {
+            $0.moveFails = true
+            $0.openMove = OpenMoveInfo(target: .icloud, done: false)
+        }
+
+        await #expect(throws: ScriptedFailure.self) {
+            try await fixture.moves.moveToICloud(confirmedDeletions: 3, confirmedUnder: nil)
+        }
+        try await waitUntil { fixture.moves.unfinishedMoveBack }
+        fixture.opened?.update { $0.moveFails = false }
+        try await fixture.moves.cancelMoveBack()
+
+        #expect(!fixture.moves.unfinishedMoveBack)
+        #expect(fixture.provider == .tableproSync)
+        #expect(fixture.opened?.status().provider == .tableproSync)
+        #expect(Array(fixture.log.all.suffix(2)) == ["tablepro-sync chooseProvider tableproSync", "tablepro-sync syncNow"])
+    }
+
+    @Test("A read that fails, as while TablePro Sync's engine waits to start, is tried again at the next status")
+    func failedOpenMoveReadIsTriedAgain() async throws {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.opened?.update {
+            $0.openMoveError = Self.failure("sync.state.busy")
+            $0.openMove = OpenMoveInfo(target: .icloud, done: false)
+        }
+        fixture.moves.start()
+
+        fixture.engineChanges.send()
+        try await waitUntil { fixture.opened?.read { $0.openMoveReads } ?? 0 >= 1 }
+        fixture.opened?.update { $0.openMoveError = nil }
+
+        // Each status change once the failed read is settled reads again.
+        try await waitUntil {
+            fixture.engineChanges.send()
+            return fixture.moves.unfinishedMoveBack
+        }
+    }
+
+    @Test("A finished move read before the person chose Off is not taken up over Off")
+    func finishedMoveReadBeforeOff() async throws {
+        let fixture = Fixture(provider: .iCloud, open: .icloud)
+        let engine = try #require(fixture.opened)
+        let gate = AsyncGate()
+        engine.update {
+            $0.openMove = OpenMoveInfo(target: .tableproSync, done: true)
+            $0.openMoveGate = gate
+        }
+        fixture.moves.start()
+
+        fixture.engineChanges.send()
+        await gate.arrived(1)
+        fixture.slice.update { $0.provider = .off }
+        await gate.open()
+        try await waitUntil { engine.read { $0.openMoveReads } >= 1 }
+        await fixture.moves.turnOff()
+
+        #expect(fixture.provider == .off)
+        #expect(!fixture.log.all.contains("provider tablepro-sync"))
+    }
+
+    @Test("After the person chose Off, a finished move the next service reads is not taken up")
+    func finishedMoveAfterOffStaysOff() async throws {
+        let fixture = Fixture(provider: .iCloud, open: .icloud)
+        fixture.moves.start()
+        await fixture.moves.turnOff()
+        fixture.prepare = { $0.update { $0.openMove = OpenMoveInfo(target: .tableproSync, done: true) } }
+        let reopened = fixture.service(for: .off)
+
+        fixture.engineChanges.send()
+        try await waitUntil { reopened.read { $0.openMoveReads } >= 1 }
+        fixture.engineChanges.send()
+
+        #expect(fixture.provider == .off)
+        #expect(!fixture.log.all.contains("provider tablepro-sync"))
+    }
+
+    @Test("A move back read as unfinished when its service opens, after a restart, waits for the person")
+    func unfinishedMoveBackAfterARestart() async throws {
+        let fixture = Fixture(provider: .tableproSync)
+        fixture.prepare = { $0.update { $0.openMove = OpenMoveInfo(target: .icloud, done: false) } }
+        fixture.moves.start()
+
+        try await waitUntil { fixture.moves.unfinishedMoveBack }
+
+        #expect(fixture.provider == .tableproSync)
+    }
+
+    @Test("A move the core finished while the stored provider stayed is taken up, with TablePro Sync's first pass")
+    func finishedMoveTakenUp() async throws {
+        let fixture = Fixture(provider: .iCloud, open: .icloud)
+        fixture.opened?.update { $0.openMove = OpenMoveInfo(target: .tableproSync, done: true) }
+        fixture.moves.start()
+
+        fixture.engineChanges.send()
+        try await waitUntil { fixture.log.all.contains("tablepro-sync syncNow") }
+
+        #expect(fixture.provider == .tableproSync)
+        #expect(fixture.moves.openMove == nil)
+    }
+
+    @Test("A move the core still runs is taken up once it went through, and a finished move back turns iCloud on")
+    func runningMoveTakenUpOnceDone() async throws {
+        let forward = Fixture(provider: .iCloud, open: .icloud)
+        forward.opened?.update { $0.openMove = OpenMoveInfo(target: .tableproSync, done: false) }
+        forward.moves.start()
+        let back = Fixture(provider: .tableproSync, open: .tableproSync)
+        back.opened?.update { $0.openMove = OpenMoveInfo(target: .icloud, done: true) }
+        back.moves.start()
+
+        forward.engineChanges.send()
+        try await waitUntil { forward.moves.openMove != nil }
+        let whileRunning = forward.provider
+        forward.opened?.update { $0.openMove = OpenMoveInfo(target: .tableproSync, done: true) }
+        forward.engineChanges.send()
+        back.engineChanges.send()
+        try await waitUntil { forward.provider == .tableproSync && back.provider == .iCloud }
+
+        #expect(whileRunning == .iCloud)
+        #expect(!back.log.all.contains { $0.hasSuffix("syncNow") })
+    }
+
     // MARK: - Categories
 
     @Test("A category turned off reaches TablePro Sync's service")
@@ -939,6 +1102,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
     func planNewIdentity() async throws -> NewIdentityPlanInfo { NewIdentityPlanInfo(unsent: 0, account: "") }
     func chooseForNewIdentity(choice: NewIdentityChoiceTag, account: String) async throws {}
     func deleteIcloudZone() async throws {}
+    func openMove() async throws -> OpenMoveInfo? { nil }
 }
 
 @MainActor

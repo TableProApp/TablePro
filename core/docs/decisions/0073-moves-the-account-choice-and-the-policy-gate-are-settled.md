@@ -1,6 +1,6 @@
 # 0073: Moves between providers, the account choice and the policy gate are settled
 
-- **Status**: Accepted; amends 0054, 0055 and 0066; the move row's end and the deletions a forced move reads amended by [0086](0086-a-move-reads-the-zone-s-deletions-another-provider-ends-a-move-and-the-app-closes-sync.md)
+- **Status**: Accepted; amends 0054, 0055 and 0066; the move row's end and the deletions a forced move reads amended by [0086](0086-a-move-reads-the-zone-s-deletions-another-provider-ends-a-move-and-the-app-closes-sync.md); the move row of a stopped move back and a second arrival amended by 0104
 - **Date**: 2026-11-28
 
 ## Context

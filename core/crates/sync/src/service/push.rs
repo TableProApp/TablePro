@@ -740,6 +740,7 @@ impl ServiceSync {
     pub(super) async fn skipped(&self, scope: ScopeName) -> Result<HashMap<KindName, HashSet<String>>, SyncError> {
         let mut skip: HashMap<KindName, HashSet<String>> = HashMap::new();
         let mut contested = Vec::new();
+        let mut owners: Vec<(Kind, String)> = Vec::new();
         {
             let mut txn = begin(&self.state).await?;
             for table in [Table::Held, Table::Conflicts] {
@@ -751,6 +752,9 @@ impl ServiceSync {
                     };
                     if table == Table::Conflicts && key.kind == KindName::of(Kind::LibraryConnection) {
                         contested.push(key.record_id.clone());
+                    } else if let (Table::Conflicts, ScopeName::Personal, Some(kind)) = (table, scope, key.kind.known())
+                    {
+                        owners.push((kind, key.record_id.clone()));
                     }
                     skip.entry(key.kind).or_default().insert(key.record_id);
                 }
@@ -762,7 +766,39 @@ impl ServiceSync {
                 .or_default()
                 .extend(envelopes);
         }
+        if !owners.is_empty() {
+            let envelopes = self.envelopes_of(scope, &owners).await?;
+            skip.entry(KindName::of(Kind::SecretEnvelope))
+                .or_default()
+                .extend(envelopes);
+        }
         Ok(skip)
+    }
+
+    // A personal record a return after Off left contested keeps its secrets' envelopes back too, the ones it held and
+    // any made since, so none sealed for a side the person may not keep goes up before they decide (0104).
+    async fn envelopes_of(&self, scope: ScopeName, owners: &[(Kind, String)]) -> Result<Vec<String>, SyncError> {
+        let mut ids: Vec<String> = self
+            .bases_in(scope, Kind::SecretEnvelope)
+            .await?
+            .into_iter()
+            .map(|base| base.key.record_id)
+            .collect();
+        for adapter in self.adapters.in_scope(scope) {
+            if adapter.kind() == Kind::SecretEnvelope {
+                let local = adapter.records(scope).await?;
+                ids.extend(local.records.into_iter().map(|record| record.record_id));
+                ids.extend(local.unreadable);
+            }
+        }
+        let owned = |id: &String| {
+            parse_envelope_id(id).is_some_and(|(kind, parent, _)| {
+                owners
+                    .iter()
+                    .any(|(owner, owner_id)| *owner == kind && parent.eq_ignore_ascii_case(owner_id))
+            })
+        };
+        Ok(ids.into_iter().filter(owned).collect())
     }
 
     pub(super) async fn bases_in(&self, scope: ScopeName, kind: Kind) -> Result<Vec<BaseRow>, SyncError> {

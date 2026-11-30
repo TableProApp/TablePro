@@ -14,7 +14,7 @@ use tablepro_records::record_id::shortened;
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::cloudkit::{
     CloudKitAccount, CloudKitChanges, CloudKitFailure, CloudKitFetched, CloudKitOutcome, CloudKitRecord,
-    CloudKitTransport,
+    CloudKitTransport, CloudKitValue,
 };
 use tablepro_sync::api::control::{MovePlan, PassReason, SyncControl};
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
@@ -1347,4 +1347,475 @@ async fn the_move_back_deletes_on_icloud_nothing_the_person_did_not_confirm() {
     assert_eq!(plan.icloud_deletions, 0);
     assert!(in_zone(&cloud, 1));
     assert_eq!(mac.get(1), Some(carried(1, "Prod", 1)));
+}
+
+// Phone B last synced with iCloud before Mac A edited and moved, then moved with no last pass. B never edited the
+// record, so the copy A moved stands on the service and comes to B: B's older CloudKit copy is no edit of B's.
+#[tokio::test]
+async fn a_move_without_the_last_icloud_pass_takes_what_another_device_moved_over_an_older_copy() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    mac.put(1, carried(1, "Prod (mac)", 1));
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+
+    phone.mover(true).move_to_service_without_icloud().await.unwrap();
+
+    let moved = carried(1, "Prod (mac)", 1);
+    assert_eq!(phone.get(1), Some(moved.clone()));
+    assert_eq!(
+        live(&server, 1).map(|fields| with(fields, MEMBER, Value::Null)),
+        Some(with(moved, MEMBER, Value::Null))
+    );
+}
+
+// The same move with an edit B never sent: only what B changed since its own CloudKit copy goes up, beside the value
+// A moved.
+#[tokio::test]
+async fn a_move_without_the_last_icloud_pass_sends_only_what_the_device_changed_since_its_own_copy() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    mac.put(1, carried(1, "Prod (mac)", 1));
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    phone.put(1, with(carried(1, "Prod", 1), "icon_name", json!("server")));
+
+    phone.mover(true).move_to_service_without_icloud().await.unwrap();
+
+    let merged = with(carried(1, "Prod (mac)", 1), "icon_name", json!("server"));
+    assert_eq!(phone.get(1), Some(merged.clone()));
+    assert_eq!(
+        live(&server, 1).map(|fields| with(fields, MEMBER, Value::Null)),
+        Some(with(merged, MEMBER, Value::Null))
+    );
+}
+
+// B deleted the record from its older copy while A edited it on iCloud and moved: as on iCloud itself, a content edit
+// B never saw wins over B's deletion, and the record comes back to B.
+#[tokio::test]
+async fn a_move_without_the_last_icloud_pass_keeps_an_edit_another_device_moved_over_a_deletion_from_an_older_copy() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    mac.put(1, carried(1, "Prod (mac)", 1));
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    phone.device.connections.remove(&id(1));
+
+    phone.mover(true).move_to_service_without_icloud().await.unwrap();
+
+    assert_eq!(phone.get(1), Some(carried(1, "Prod (mac)", 1)));
+    assert_eq!(
+        live(&server, 1).and_then(|fields| fields.get("name").cloned()),
+        Some(json!("Prod (mac)"))
+    );
+}
+
+// A second first upload that waited behind one that went through brings nothing: the bases the first one agreed stay,
+// so an edit made between the two is not taken for a new arrival's and goes up.
+#[tokio::test]
+async fn a_first_upload_after_one_that_went_through_keeps_what_the_device_edited_since() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let web = on_the_service(&server).await;
+    web.connections.put(&id(1), carried(1, "Server's", 1));
+    web.sync().await;
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.icloud.stop_signal().stop();
+    mac.mover(false).first_upload().await.unwrap();
+    mac.put(1, carried(1, "Edited after the upload", 1));
+
+    mac.mover(false).first_upload().await.unwrap();
+    mac.device.sync().await;
+
+    assert_eq!(mac.get(1), Some(carried(1, "Edited after the upload", 1)));
+    assert_eq!(live(&server, 1), Some(carried(1, "Edited after the upload", 1)));
+}
+
+// A move back cut short leaves personal data resting until the person decides. Staying on TablePro Sync ends it: the
+// row goes and personal sync goes on.
+#[tokio::test]
+async fn staying_on_tablepro_sync_over_a_move_back_cut_short_ends_it_and_personal_sync_goes_on() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    let web = on_the_service(&server).await;
+    web.connections.remove(&id(1));
+    web.sync().await;
+    mac.device.sync().await;
+    let plan = mac.mover(false).plan_move_to_icloud().await.unwrap();
+    cloud.fail_record(&record_name(Kind::Connection, &id(1)).unwrap(), 4);
+    let back = mac.mover(false).move_to_icloud(plan.icloud_deletions).await;
+
+    let while_on_icloud = mac.mover(true).stay_on_service().await;
+    mac.mover(false).stay_on_service().await.unwrap();
+    mac.put(2, carried(2, "Edited once the person stayed", 2));
+    mac.device.sync().await;
+
+    assert!(back.is_err());
+    assert_eq!(while_on_icloud.unwrap_err().code(), "sync.not_allowed");
+    assert_eq!(mac.device.sync.move_row().await.unwrap(), None);
+    assert_eq!(mac.device.sync.mode(), ServiceMode::Personal);
+    assert_eq!(live(&server, 2), Some(carried(2, "Edited once the person stayed", 2)));
+}
+
+// More deletions than CloudKit takes in one operation: the plan's fetch and the move back's deletions go in calls it
+// takes, and every record the person confirmed leaves the zone.
+#[tokio::test]
+async fn a_move_back_with_more_deletions_than_one_cloudkit_call_takes_deletes_them_all() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    for n in 1..=7 {
+        mac.put(n, carried(n, "Prod", i64::from(n)));
+    }
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    let web = on_the_service(&server).await;
+    for n in 1..=7 {
+        web.connections.remove(&id(n));
+    }
+    web.sync().await;
+    mac.device.sync().await;
+    cloud.set_limits(200, 3, 2 << 20);
+
+    let plan = mac.mover(false).plan_move_to_icloud().await.unwrap();
+    mac.mover(false).move_to_icloud(plan.icloud_deletions).await.unwrap();
+
+    assert_eq!(plan.icloud_deletions, 7);
+    assert!(cloud.record_names(USER).is_empty());
+}
+
+// CloudKit as this device meets it while another device on iCloud sets the `name` field of `name`'s record to `value`
+// right after this device's first fetch by name, before anything that follows it.
+struct EditedAfterFirstFetch {
+    inner: Arc<FakeCloudKit>,
+    name: String,
+    value: CloudKitValue,
+    edited: std::sync::atomic::AtomicBool,
+}
+
+impl EditedAfterFirstFetch {
+    fn edit(&self) {
+        let Some(record) = self.inner.record(USER, &self.name) else {
+            return;
+        };
+        let fields = record
+            .fields
+            .into_iter()
+            .map(|mut field| {
+                if field.name == "name" {
+                    field.value = Some(self.value.clone());
+                }
+                field
+            })
+            .collect();
+        self.inner.save_elsewhere(USER, &record.record_type, &self.name, fields);
+    }
+}
+
+#[async_trait::async_trait]
+impl CloudKitTransport for EditedAfterFirstFetch {
+    async fn account_status(&self) -> Result<CloudKitAccount, CloudKitFailure> {
+        self.inner.account_status().await
+    }
+
+    async fn ensure_zone(&self, account: String) -> Result<(), CloudKitFailure> {
+        self.inner.ensure_zone(account).await
+    }
+
+    async fn delete_zone(&self, account: String) -> Result<(), CloudKitFailure> {
+        self.inner.delete_zone(account).await
+    }
+
+    async fn fetch_changes(&self, account: String, token: Option<Vec<u8>>) -> Result<CloudKitChanges, CloudKitFailure> {
+        self.inner.fetch_changes(account, token).await
+    }
+
+    async fn fetch_records(
+        &self,
+        account: String,
+        names: Vec<String>,
+    ) -> Result<Vec<CloudKitFetched>, CloudKitFailure> {
+        let answers = self.inner.fetch_records(account, names).await?;
+        if !self.edited.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            self.edit();
+        }
+        Ok(answers)
+    }
+
+    async fn modify(
+        &self,
+        account: String,
+        saves: Vec<CloudKitRecord>,
+        deletes: Vec<String>,
+    ) -> Result<Vec<CloudKitOutcome>, CloudKitFailure> {
+        self.inner.modify(account, saves, deletes).await
+    }
+}
+
+// A device still on iCloud edits a record the move back is about to delete, after the move read the zone: each call
+// reads its records again right before deleting them, so the edited copy stays on iCloud and the rest go. So does one
+// edited into a copy this build cannot read.
+#[tokio::test]
+async fn a_record_edited_on_icloud_while_the_move_back_runs_stays_there() {
+    for value in [
+        CloudKitValue::Text("Edited on the phone".to_owned()),
+        CloudKitValue::Int64(7),
+    ] {
+        let server = FakeServer::new();
+        let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+        let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+        for n in 1..=2 {
+            mac.put(n, carried(n, "Prod", i64::from(n)));
+        }
+        mac.icloud_pass().await;
+        mac.mover(true).move_to_service().await.unwrap();
+        let web = on_the_service(&server).await;
+        for n in 1..=2 {
+            web.connections.remove(&id(n));
+        }
+        web.sync().await;
+        mac.device.sync().await;
+        let plan = mac.mover(false).plan_move_to_icloud().await.unwrap();
+        let phone = Arc::new(EditedAfterFirstFetch {
+            inner: Arc::clone(&cloud),
+            name: record_name(Kind::Connection, &id(1)).unwrap(),
+            value: value.clone(),
+            edited: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mover = Mover::new(MoveParts {
+            service: Arc::clone(&mac.device.sync),
+            icloud: None,
+            cloudkit: Some(phone as Arc<dyn CloudKitTransport>),
+            files: Arc::clone(&mac.files) as Arc<dyn StateFiles>,
+            icloud_account: Some(USER.to_owned()),
+            allowed: Arc::new(|_| true),
+            gate: Arc::default(),
+        });
+
+        mover.move_to_icloud(plan.icloud_deletions).await.unwrap();
+
+        assert_eq!(plan.icloud_deletions, 2);
+        assert!(
+            in_zone(&cloud, 1),
+            "the record edited on iCloud to {value:?} was deleted"
+        );
+        assert!(!in_zone(&cloud, 2));
+    }
+}
+
+// CloudKit as this device calls it, each fetch by name and each deletion it answered, in order.
+struct Recorded {
+    inner: Arc<FakeCloudKit>,
+    calls: std::sync::Mutex<Vec<(&'static str, Vec<String>)>>,
+}
+
+impl Recorded {
+    fn note(&self, call: &'static str, names: Vec<String>) {
+        self.calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((call, names));
+    }
+}
+
+#[async_trait::async_trait]
+impl CloudKitTransport for Recorded {
+    async fn account_status(&self) -> Result<CloudKitAccount, CloudKitFailure> {
+        self.inner.account_status().await
+    }
+
+    async fn ensure_zone(&self, account: String) -> Result<(), CloudKitFailure> {
+        self.inner.ensure_zone(account).await
+    }
+
+    async fn delete_zone(&self, account: String) -> Result<(), CloudKitFailure> {
+        self.inner.delete_zone(account).await
+    }
+
+    async fn fetch_changes(&self, account: String, token: Option<Vec<u8>>) -> Result<CloudKitChanges, CloudKitFailure> {
+        self.inner.fetch_changes(account, token).await
+    }
+
+    async fn fetch_records(
+        &self,
+        account: String,
+        names: Vec<String>,
+    ) -> Result<Vec<CloudKitFetched>, CloudKitFailure> {
+        let answers = self.inner.fetch_records(account, names.clone()).await?;
+        self.note("fetch", names);
+        Ok(answers)
+    }
+
+    async fn modify(
+        &self,
+        account: String,
+        saves: Vec<CloudKitRecord>,
+        deletes: Vec<String>,
+    ) -> Result<Vec<CloudKitOutcome>, CloudKitFailure> {
+        let outcomes = self.inner.modify(account, saves, deletes.clone()).await?;
+        self.note("delete", deletes);
+        Ok(outcomes)
+    }
+}
+
+// CloudKit takes fewer names in a fetch than in a deletion: each deletion still follows a fetch of the same names right
+// before it, so no record is deleted on a copy read before another call.
+#[tokio::test]
+async fn each_move_back_deletion_follows_a_fetch_of_its_own_names() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    for n in 1..=4 {
+        mac.put(n, carried(n, "Prod", i64::from(n)));
+    }
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    let web = on_the_service(&server).await;
+    for n in 1..=4 {
+        web.connections.remove(&id(n));
+    }
+    web.sync().await;
+    mac.device.sync().await;
+    let plan = mac.mover(false).plan_move_to_icloud().await.unwrap();
+    cloud.set_fetch_limit(2);
+    let recorded = Arc::new(Recorded {
+        inner: Arc::clone(&cloud),
+        calls: std::sync::Mutex::default(),
+    });
+    let mover = Mover::new(MoveParts {
+        service: Arc::clone(&mac.device.sync),
+        icloud: None,
+        cloudkit: Some(Arc::clone(&recorded) as Arc<dyn CloudKitTransport>),
+        files: Arc::clone(&mac.files) as Arc<dyn StateFiles>,
+        icloud_account: Some(USER.to_owned()),
+        allowed: Arc::new(|_| true),
+        gate: Arc::default(),
+    });
+
+    mover.move_to_icloud(plan.icloud_deletions).await.unwrap();
+
+    let calls = recorded
+        .calls
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let deletions: Vec<usize> = (0..calls.len()).filter(|&at| calls[at].0 == "delete").collect();
+    assert_eq!(plan.icloud_deletions, 4);
+    assert!(!deletions.is_empty());
+    for at in deletions {
+        let (before, fetched) = &calls[at - 1];
+        assert_eq!(*before, "fetch", "{calls:?}");
+        assert!(calls[at].1.iter().all(|name| fetched.contains(name)), "{calls:?}");
+    }
+    assert!(cloud.record_names(USER).is_empty());
+}
+
+// TablePro Sync, then Off, then TablePro Sync again: the file kept this sign-in's bases, so the return goes on from
+// them. A field only the Mac changed while off goes up, one only the server changed comes down, and a field both
+// changed waits for the person with each side's value, the server's in the store until then. Keep Mine sends the Mac's.
+#[tokio::test]
+async fn tablepro_sync_chosen_again_after_off_keeps_the_edits_made_while_off() {
+    use tablepro_sync::api::control::ConflictChoice;
+
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.icloud.stop_signal().stop();
+    for n in 1..=3 {
+        mac.put(n, carried(n, "Prod", i64::from(n)));
+    }
+    mac.mover(false).first_upload().await.unwrap();
+    // The app keeps TablePro Sync, which takes the finished upload's row, and later picks Off.
+    mac.device.sync.clear_done_move().await.unwrap();
+    let web = on_the_service(&server).await;
+    mac.device.sync.set_mode(ServiceMode::TeamsOnly).await;
+    let named = |n: u8, name: &str| with(carried(n, "Prod", i64::from(n)), "name", json!(name));
+    mac.put(1, named(1, "Mac's while off"));
+    mac.put(2, named(2, "Mac's while off"));
+    mac.put(3, with(carried(3, "Prod", 3), "icon_name", json!("server")));
+    web.connections.put(&id(2), named(2, "Web's"));
+    web.connections.put(&id(3), named(3, "Web's"));
+    web.sync().await;
+
+    mac.mover(false).first_upload().await.unwrap();
+    let conflicts = mac.device.sync.conflicts().await.unwrap();
+    let name_of = |fields: Option<Value>| fields.and_then(|fields| fields.get("name").cloned());
+
+    assert_eq!(name_of(live(&server, 1)), Some(json!("Mac's while off")));
+    let both = with(named(3, "Web's"), "icon_name", json!("server"));
+    assert_eq!(mac.get(3), Some(both.clone()));
+    assert_eq!(
+        live(&server, 3).map(|fields| with(fields, MEMBER, Value::Null)),
+        Some(with(both, MEMBER, Value::Null))
+    );
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert_eq!(conflicts[0].key.record_id, id(2));
+    assert_eq!(conflicts[0].fields, ["name"]);
+    assert_eq!(name_of(conflicts[0].mine.clone()), Some(json!("Mac's while off")));
+    assert_eq!(name_of(conflicts[0].theirs.clone()), Some(json!("Web's")));
+    assert_eq!(name_of(mac.get(2)), Some(json!("Web's")));
+    assert_eq!(name_of(live(&server, 2)), Some(json!("Web's")));
+
+    // Decide Later: a later pass that brings another field of the record keeps the question open.
+    web.connections
+        .put(&id(2), with(named(2, "Web's"), "icon_name", json!("server")));
+    web.sync().await;
+    mac.device.sync().await;
+    let still = mac.device.sync.conflicts().await.unwrap();
+    assert_eq!(still.len(), 1, "{still:?}");
+    assert_eq!(name_of(still[0].mine.clone()), Some(json!("Mac's while off")));
+    assert_eq!(name_of(live(&server, 2)), Some(json!("Web's")));
+
+    mac.device
+        .sync
+        .resolve_conflict(still[0].key.clone(), still[0].digest, ConflictChoice::KeepMine)
+        .await
+        .unwrap();
+    mac.device.sync().await;
+
+    assert_eq!(name_of(mac.get(2)), Some(json!("Mac's while off")));
+    assert_eq!(name_of(live(&server, 2)), Some(json!("Mac's while off")));
+    assert_eq!(mac.device.sync.mode(), ServiceMode::Personal);
+}
+
+// After a move back to iCloud, what the service file agreed says nothing of the stores iCloud filled: TablePro Sync
+// chosen later from Off is a first upload, so a record deleted on iCloud since comes back from the server rather than
+// going as a deletion.
+#[tokio::test]
+async fn tablepro_sync_chosen_after_a_move_back_and_off_starts_over() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    mac.device.sync.clear_done_move().await.unwrap();
+    let plan = mac.mover(false).plan_move_to_icloud().await.unwrap();
+    mac.mover(false).move_to_icloud(plan.icloud_deletions).await.unwrap();
+    mac.device.sync.clear_done_move().await.unwrap();
+    mac.device.connections.remove(&id(1));
+
+    mac.mover(false).first_upload().await.unwrap();
+
+    assert_eq!(mac.get(1), Some(carried(1, "Prod", 1)));
+    assert!(live(&server, 1).is_some());
 }

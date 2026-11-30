@@ -14,9 +14,7 @@ use crate::api::cloudkit::{CloudKitFailure, CloudKitFetched};
 use crate::api::error::SyncError;
 use crate::api::ids::{ChangeTag, RecordKey};
 use crate::api::state::{HeldReason, HeldRow, Row, RowRange, Standing, Table};
-
-// Under the 400 items per operation that CloudKit's `limitExceeded` documentation gives as its guideline.
-const NAMES_PER_CALL: usize = 200;
+use crate::cloudkit::NamedCalls;
 
 #[derive(Debug, Default)]
 struct Recovery {
@@ -47,16 +45,11 @@ fn unprojectable(held: &HeldRow) -> bool {
 impl Fetcher<'_> {
     async fn fetch_names(&self, names: Vec<String>) -> Result<Vec<CloudKitFetched>, SyncError> {
         let mut fetched = Vec::with_capacity(names.len());
-        let mut calls: Vec<Vec<String>> = names.chunks(NAMES_PER_CALL).rev().map(<[String]>::to_vec).collect();
-        while let Some(call) = calls.pop() {
+        let mut calls = NamedCalls::new(&names);
+        while let Some(call) = calls.next() {
             match self.transport.fetch_records(self.account.clone(), call.clone()).await {
                 Ok(answers) => fetched.extend(answers),
-                // CloudKit asks a request it finds too large to be split and sent again.
-                Err(CloudKitFailure::LimitExceeded) if call.len() > 1 => {
-                    let (first, second) = call.split_at(call.len() / 2);
-                    calls.push(second.to_vec());
-                    calls.push(first.to_vec());
-                }
+                Err(CloudKitFailure::LimitExceeded) if call.len() > 1 => calls.halve(call),
                 Err(failure) => return Err(failure.into()),
             }
         }

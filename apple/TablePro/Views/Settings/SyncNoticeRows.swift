@@ -59,6 +59,16 @@ struct SyncServiceNoticeRow: View {
                 Button(String(localized: "Review Upload…"), action: review)
                     .accessibilityIdentifier("settings-sync-review-upload")
             }
+        case .awaitsMove:
+            SyncNoticeRow(
+                symbolName: "arrow.up.circle",
+                title: String(localized: "Your Organization Uses TablePro Sync"),
+                message: String(localized: "This Mac moves its data from iCloud to TablePro Sync once you review the move."),
+                tint: .accentColor
+            ) {
+                Button(String(localized: "Review Move…"), action: review)
+                    .accessibilityIdentifier("settings-sync-review-move")
+            }
         case .awaitsMoveBack:
             SyncNoticeRow(
                 symbolName: "arrow.uturn.backward.circle",
@@ -99,6 +109,50 @@ struct SyncServiceNoticeRow: View {
             format: String(localized: "TablePro Sync takes changes until %@. Ask your administrator to renew it."),
             until.formatted(date: .abbreviated, time: .omitted)
         )
+    }
+}
+
+// A move back to iCloud that stopped short: personal data rests on TablePro Sync until the person resumes the move or
+// cancels it (core ADR 0054, Back to iCloud).
+struct SyncUnfinishedMoveBackNotice: View {
+    @ObservedObject var moves: ProviderMoves
+    let resume: () -> Void
+
+    @State private var isCanceling = false
+    @State private var problem: String?
+
+    private static let logger = Logger(subsystem: "com.TablePro", category: "SyncUnfinishedMoveBackNotice")
+
+    var body: some View {
+        SyncNoticeRow(
+            symbolName: "arrow.uturn.backward.circle",
+            title: String(localized: "Moving Back to iCloud Didn't Finish"),
+            message: problem ?? String(
+                localized: "This Mac's data stays on TablePro Sync but doesn't sync until you resume the move or cancel it."
+            )
+        ) {
+            Button(String(localized: "Cancel Move")) {
+                Task { await cancel() }
+            }
+            .disabled(isCanceling)
+            .accessibilityIdentifier("settings-sync-cancel-move-back")
+
+            Button(String(localized: "Resume Move…"), action: resume)
+                .disabled(isCanceling)
+                .accessibilityIdentifier("settings-sync-resume-move-back")
+        }
+    }
+
+    private func cancel() async {
+        isCanceling = true
+        problem = nil
+        defer { isCanceling = false }
+        do {
+            try await moves.cancelMoveBack()
+        } catch {
+            Self.logger.error("The move back was not canceled: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+            problem = ProviderMoves.message(for: error)
+        }
     }
 }
 

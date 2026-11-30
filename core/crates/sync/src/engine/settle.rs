@@ -17,6 +17,10 @@ pub enum Judgement {
     // A base the server lost in a restore and a copy not written since: the device pushes its own on the copy's tag
     // (0051, Refill).
     LocalWins,
+    // TablePro Sync chosen again after Off, against the bases the file kept: what only one side changed merges, and a
+    // field both sides changed waits for the person, as in a team scope (0104). A deletion on either side merges as a
+    // personal one does.
+    Contest,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -114,7 +118,7 @@ pub fn settle(
     local: Option<&LocalRecord>,
     pulled: &PulledRecord,
 ) -> Settled {
-    if judgement == Judgement::Merge && base.is_some_and(|base| base.tag == pulled.tag) {
+    if matches!(judgement, Judgement::Merge | Judgement::Contest) && base.is_some_and(|base| base.tag == pulled.tag) {
         return Settled::NOTHING;
     }
     let next = Some(base_of(key, kind.is_create_once(), pulled));
@@ -145,7 +149,12 @@ pub fn settle(
             conflict: None,
             kept: server.cloned(),
         },
-        Judgement::Merge => merged(key, kind, base, local, pulled, server),
+        Judgement::Merge => merged(key, kind, mode(key.scope), base, local, pulled, server),
+        // Only a field both sides changed asks: a deletion on one side meets an edit as any personal one does.
+        Judgement::Contest if local.is_some() && server.is_some() => {
+            merged(key, kind, Mode::Team, base, local, pulled, server)
+        }
+        Judgement::Contest => merged(key, kind, mode(key.scope), base, local, pulled, server),
     }
 }
 
@@ -178,6 +187,7 @@ pub fn settle_moved(
 fn merged(
     key: &RecordKey,
     kind: Kind,
+    mode: Mode,
     base: Option<&BaseRow>,
     local: Option<&LocalRecord>,
     pulled: &PulledRecord,
@@ -199,7 +209,7 @@ fn merged(
         local: mine,
         server,
     };
-    let merge = merge::merge(kind, mode(key.scope), sides);
+    let merge = merge::merge(kind, mode, sides);
     outcome(key, kind, held, local, pulled, server, merge)
 }
 

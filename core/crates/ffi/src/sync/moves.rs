@@ -408,7 +408,8 @@ impl SyncService {
 #[uniffi::export]
 impl SyncService {
     // The core side of moving personal data to `provider`, among what the managed policy allows: the forward move from
-    // iCloud, the first upload from Off, or personal sync stopping. The move back to iCloud needs the count the person
+    // iCloud, the first upload from Off (or the return to the bases kept since Off, 0104), personal sync stopping, or
+    // TablePro Sync kept over a move back that stopped short. The move back to iCloud needs the count the person
     // confirmed, so it goes through `move_to_icloud`. The app then keeps the provider and opens sync again with it.
     pub async fn choose_provider(&self, provider: SyncProviderTag) -> Result<(), CoreError> {
         if !self.allows(provider) {
@@ -451,17 +452,31 @@ impl SyncService {
                 self.end_moves(Ending::Every).await;
                 Ok(())
             }
-            (SyncProviderTag::Off, SyncProviderTag::Off)
-            | (SyncProviderTag::Icloud, SyncProviderTag::Icloud)
-            | (SyncProviderTag::TableproSync, SyncProviderTag::TableproSync) => Ok(()),
+            // Over a move back this device started and left open, personal data stays here and syncs again.
+            (SyncProviderTag::TableproSync, SyncProviderTag::TableproSync) => {
+                self.on_mover(move |mover| async move { mover.stay_on_service().await })
+                    .await
+            }
+            (SyncProviderTag::Off, SyncProviderTag::Off) | (SyncProviderTag::Icloud, SyncProviderTag::Icloud) => Ok(()),
         }
     }
 
     // A move this device started that the app has not finished: the app keeps `target` as its provider once `done`.
-    // Answered once sync settled the moves it opened with, since a move sync ends is not one to take up.
-    pub async fn open_move(&self) -> Result<Option<OpenMoveInfo>, CoreError> {
-        self.moves_settled().await;
-        Ok(self.open_move_now().await?.map(|open| open.info))
+    // Answered once sync settled the moves it opened with, since a move sync ends is not one to take up. On the
+    // runtime, since the state files and the engine start need it whatever thread the app calls from. TablePro Sync's
+    // engine starts first, as a call that needs it does, so a move its file holds is never read as none while the
+    // engine waits to start; a move needs a sign-in, so a device with none holds none.
+    pub async fn open_move(self: Arc<Self>) -> Result<Option<OpenMoveInfo>, CoreError> {
+        let service = Arc::clone(&self);
+        on_runtime(&self.tasks, async move {
+            service.moves_settled().await;
+            match service.service.engine().await {
+                Ok(_) | Err(SyncError::Transport(tablepro_sync::api::TransportError::SignedOut)) => {}
+                Err(error) => return Err(error.into()),
+            }
+            Ok(service.open_move_now().await?.map(|open| open.info))
+        })
+        .await
     }
 
     pub async fn plan_move_to_service(&self) -> Result<MovePlanInfo, CoreError> {

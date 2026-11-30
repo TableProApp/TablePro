@@ -1,6 +1,7 @@
 // How personal data arriving on the service meets the device's records in its first snapshot (0054, Moving between
 // providers): from iCloud, against the copy both providers last shared, with the move marker written by the first
-// mover; from no provider, as a refill of the kinds only the personal scope holds, where the server's copy wins.
+// mover; from no provider, as a refill of the kinds only the personal scope holds, where the server's copy wins; and
+// back after Off, against the bases the file kept (0104).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
@@ -17,6 +18,8 @@ use crate::engine::{Pending, PendingOp};
 pub(crate) enum Arrival {
     FromIcloud(Box<FromIcloud>),
     FirstUpload,
+    // TablePro Sync chosen again after Off, over the personal bases the service file kept (0104).
+    Resume,
 }
 
 pub(crate) struct FromIcloud {
@@ -62,14 +65,19 @@ impl Arrival {
     pub(crate) const fn from(&self) -> Option<Provider> {
         match self {
             Self::FromIcloud(_) => Some(Provider::ICloud),
-            Self::FirstUpload => None,
+            Self::FirstUpload | Self::Resume => None,
         }
+    }
+
+    // A field both the device and the server changed since the base waits for the person.
+    pub(crate) const fn contests(&self) -> bool {
+        matches!(self, Self::Resume)
     }
 
     fn icloud(&self) -> Option<&FromIcloud> {
         match self {
             Self::FromIcloud(icloud) => Some(icloud.as_ref()),
-            Self::FirstUpload => None,
+            Self::FirstUpload | Self::Resume => None,
         }
     }
 
@@ -108,6 +116,18 @@ impl Arrival {
             .cloned()
     }
 
+    // A move with no zone listing, as one without the last iCloud pass, cannot tell whether this device's CloudKit copy
+    // is older or newer than the one the first mover marked. Its own changes are only what differs from that copy, so
+    // a record whose base is another copy than the marker's meets the service against the base.
+    pub(crate) fn meets_own_base(&self, key: &RecordKey, marker: &MoveMarker) -> bool {
+        let Some(icloud) = self.icloud().filter(|icloud| icloud.listed.is_none()) else {
+            return false;
+        };
+        in_zone(key)
+            .and_then(|named| icloud.bases.get(&named))
+            .is_some_and(|base| matches!(&base.tag, ChangeTag::CloudKit(system_fields) if !marker.names(system_fields)))
+    }
+
     // The zone no longer lists a record another device moved: a device still on iCloud deleted it since. With no
     // listing, the zone sent this device its deletion, and nothing of the record since.
     pub(crate) fn gone(&self, key: &RecordKey) -> bool {
@@ -118,6 +138,13 @@ impl Arrival {
             Some(listed) => !listed.contains(&named),
             None => icloud.deleted.contains(&named) && !icloud.bases.contains_key(&named),
         }
+    }
+
+    // A record the store no longer holds was deleted on iCloud: gone from the zone since another device moved it, as a
+    // listing or the deletions the zone sent this device show (0086), or this device's own deletion by its CloudKit
+    // base, unless it stays on the device.
+    pub(crate) fn deleted_on_icloud(&self, key: &RecordKey) -> bool {
+        !self.kept_here(key) && (self.gone(key) || self.deleted_here(key))
     }
 
     // This device's CloudKit base names the record: its store held it, so its absence there is this device's deletion,
