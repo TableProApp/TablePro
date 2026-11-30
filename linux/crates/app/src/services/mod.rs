@@ -48,6 +48,7 @@ pub mod share_link;
 pub(crate) mod share_subject;
 pub(crate) mod share_table;
 pub mod snippet_library;
+pub mod snippet_move;
 pub mod ssh_environment;
 pub mod structure_tracker;
 pub mod structure_tracker_handle;

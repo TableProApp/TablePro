@@ -327,12 +327,185 @@ fn a_row_shows_its_name_and_summary_as_written() {
 
     row.bind(&SavedQueryObject::new(saved, 0));
 
-    let (name, summary) = row.labels();
+    let (name, summary, keyword) = row.labels();
     assert_eq!(name.label(), "R&D <prod>");
     assert!(!name.uses_markup(), "the name was read as markup");
     assert_eq!(summary.label(), "SELECT 1 & 2");
     assert!(!summary.uses_markup(), "the summary was read as markup");
+    assert!(!keyword.is_visible(), "a query with no keyword shows one");
     assert_eq!(row.id(), Some(Uuid::from_u128(7)));
+}
+
+fn with_keyword(keyword: Option<&str>, connection_id: Option<Uuid>) -> SavedQuery {
+    SavedQuery {
+        id: Uuid::from_u128(8),
+        name: "count".to_owned(),
+        query: "SELECT COUNT(*) FROM t".to_owned(),
+        connection_id,
+        connection_name: String::new(),
+        keyword: keyword.map(str::to_owned),
+        folder_id: None,
+        order: 0,
+        created_at: SystemTime::UNIX_EPOCH,
+        updated_at: SystemTime::UNIX_EPOCH,
+    }
+}
+
+#[gtk4::test]
+fn a_row_shows_its_keyword() {
+    init();
+    let row = SavedQueryRow::default();
+
+    row.bind(&SavedQueryObject::new(with_keyword(Some("cnt"), None), 0));
+
+    let (_, _, keyword) = row.labels();
+    assert!(keyword.is_visible());
+    assert_eq!(keyword.label(), "cnt");
+}
+
+#[gtk4::test]
+fn the_queries_with_no_connection_are_the_all_connections_section() {
+    let global = SavedQueryObject::new(with_keyword(None, None), 0);
+    let mut own = with_keyword(None, Some(Uuid::new_v4()));
+    own.connection_name = "local".to_owned();
+    let own = SavedQueryObject::new(own, 1);
+
+    assert_eq!(section_title(Some(&global)), "All Connections");
+    assert_eq!(section_title(Some(&own)), "local");
+    assert_eq!(section_title(None), "");
+}
+
+#[gtk4::test]
+fn a_keyword_set_from_the_dialog_is_listed_with_its_query() {
+    let (harness, local, _staging) = seeded();
+    let dialog = harness.dialog(Some(local));
+    wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("the saved queries never listed");
+    let id = named(&dialog, "daily orders").id().expect("an id");
+
+    dialog.set_keyword(id, "daily".to_owned());
+    assert_eq!(harness.hold.live(), 1, "the keyword holds the process");
+
+    wait_until(WAIT, || named(&dialog, "daily orders").keyword() == Some("daily")).expect("the keyword listed");
+    dialog.set_keyword(id, String::new());
+    wait_until(WAIT, || named(&dialog, "daily orders").keyword().is_none()).expect("the keyword cleared");
+}
+
+fn message(prompt: &KeywordPrompt) -> Option<String> {
+    prompt.message.is_visible().then(|| prompt.message.label().to_string())
+}
+
+#[gtk4::test]
+fn the_keyword_prompt_checks_the_keyword_as_it_is_typed() {
+    let (harness, local, _staging) = seeded();
+    let window = window();
+    let dialog = harness.dialog(Some(local));
+    dialog.present(Some(&*window));
+    wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("the saved queries never listed");
+    let orders = named(&dialog, "daily orders").id().expect("an id");
+    let prompt = dialog.keyword_prompt(orders).expect("the prompt");
+    prompt.alert.present(Some(&dialog));
+    let allowed = || prompt.alert.is_response_enabled(keyword_prompt::SET);
+
+    prompt.entry.set_text("two words");
+    assert_eq!(message(&prompt).as_deref(), Some("Keyword cannot contain spaces"));
+    assert!(!allowed());
+    assert!(prompt.entry.has_css_class("error"));
+
+    prompt.entry.set_text("select");
+    wait_until(WAIT, || {
+        message(&prompt).as_deref() == Some("Shadows the SQL keyword “SELECT”")
+    })
+    .expect("the SQL word warning");
+    assert!(allowed(), "a warning blocks the keyword");
+
+    prompt.entry.set_text("daily");
+    wait_until(WAIT, || message(&prompt).is_none()).expect("a free keyword");
+    assert!(allowed());
+
+    prompt.entry.set_text("");
+    assert_eq!(message(&prompt), None);
+    assert!(allowed(), "a blank keyword cannot be cleared");
+
+    prompt.entry.set_text("daily");
+    wait_until(WAIT, || message(&prompt).is_none()).expect("a free keyword");
+    crate::test_support::respond(&prompt.alert, keyword_prompt::SET);
+    wait_until(WAIT, || named(&dialog, "daily orders").keyword() == Some("daily")).expect("the keyword set");
+}
+
+#[gtk4::test]
+fn a_keyword_another_query_shows_with_is_in_use() {
+    let (harness, local, _staging) = seeded();
+    let dialog = harness.dialog(Some(local));
+    wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("the saved queries never listed");
+    let store = harness.store.clone();
+    let saving = harness.runtime.tasks().spawn_task(async move {
+        let id = store
+            .save(NewSavedQuery {
+                name: "everywhere".to_owned(),
+                query: "SELECT 0".to_owned(),
+                connection_id: None,
+                connection_name: String::new(),
+            })
+            .await?
+            .id;
+        store.set_keyword(id, Some("Cnt")).await
+    });
+    crate::test_support::finish_on_main(WAIT, saving)
+        .expect("the save finished")
+        .expect("the save ran")
+        .expect("the save");
+    let orders = named(&dialog, "daily orders").id().expect("an id");
+    let prompt = dialog.keyword_prompt(orders).expect("the prompt");
+
+    prompt.entry.set_text("cnt");
+
+    wait_until(WAIT, || {
+        message(&prompt).as_deref() == Some("This keyword is already in use")
+    })
+    .expect("the keyword in use");
+    assert!(!prompt.alert.is_response_enabled(keyword_prompt::SET));
+}
+
+#[test]
+fn a_keyword_check_says_what_the_macos_field_says() {
+    assert_eq!(
+        keyword_prompt::keyword_check("", false),
+        keyword_prompt::KeywordCheck::Valid
+    );
+    assert_eq!(
+        keyword_prompt::keyword_check("a b", true),
+        keyword_prompt::KeywordCheck::Error("Keyword cannot contain spaces".to_owned())
+    );
+    assert_eq!(
+        keyword_prompt::keyword_check("cnt", false),
+        keyword_prompt::KeywordCheck::Error("This keyword is already in use".to_owned())
+    );
+    assert_eq!(
+        keyword_prompt::keyword_check("From", true),
+        keyword_prompt::KeywordCheck::Warning("Shadows the SQL keyword “FROM”".to_owned())
+    );
+    assert_eq!(
+        keyword_prompt::keyword_check(&"k".repeat(65), true),
+        keyword_prompt::KeywordCheck::Error("A keyword is one word of at most 64 visible characters".to_owned())
+    );
+    assert!(!keyword_prompt::asks_availability("a b"));
+    assert!(keyword_prompt::asks_availability("cnt"));
+}
+
+#[test]
+fn a_keyword_the_store_refuses_says_why() {
+    assert_eq!(
+        keyword_prompt::keyword_failure_text(&StorageError::KeywordTaken),
+        "This keyword is already in use"
+    );
+    assert_eq!(
+        keyword_prompt::keyword_failure_text(&StorageError::NotFound),
+        "That saved query was deleted elsewhere."
+    );
+    assert_eq!(
+        keyword_prompt::keyword_failure_text(&StorageError::NotInitialised),
+        "The keyword could not be set."
+    );
 }
 
 // No scenario opens the dialog, so its one field is checked here.

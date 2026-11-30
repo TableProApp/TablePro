@@ -6020,6 +6020,7 @@ msgid "Values"
 msgstr "Các giá trị"
 
 #: crates/app/src/ui/history_dialog/connection_filter.rs
+#: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "All Connections"
 msgstr "Tất cả kết nối"
 
@@ -7695,14 +7696,6 @@ msgstr ""
 "TablePro trên thiết bị đó sẽ đăng xuất vào lần kiểm tra tiếp theo và máy "
 "tính này sẽ dùng suất giấy phép của thiết bị đó."
 
-#: crates/app/src/ui/preferences_dialog/editor_page.rs
-msgid "Could not create the snippets folder"
-msgstr "Không tạo được thư mục đoạn mã"
-
-#: crates/app/src/ui/preferences_dialog/editor_page.rs
-msgid "Could not open the folder in Files"
-msgstr "Không mở được thư mục trong Tệp"
-
 #: crates/app/src/ui/preferences_dialog/history_group.rs
 #, rust-format
 msgid "Query history and saved queries cannot be used. {reason}"
@@ -8343,6 +8336,54 @@ msgstr ""
 "TablePro từ chối mọi lệnh ghi trước khi gửi; máy chủ không có chế độ chỉ "
 "đọc. Hãy dùng người dùng ACL chỉ có quyền đọc để bảo đảm."
 
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "Keyword cannot contain spaces"
+msgstr "Từ khóa không được chứa khoảng trắng"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "This keyword is already in use"
+msgstr "Từ khóa này đã được sử dụng"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#, rust-format
+msgid "Shadows the SQL keyword “{keyword}”"
+msgstr "Trùng với từ khóa SQL “{keyword}”"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_queries_dialog/mod.rs
+msgid "The keyword could not be set."
+msgstr "Không đặt được từ khóa."
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#, rust-format
+msgid "A keyword is one word of at most {count} visible character"
+msgid_plural "A keyword is one word of at most {count} visible characters"
+msgstr[0] "Từ khóa là một từ gồm tối đa {count} ký tự hiển thị"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "Set Keyword"
+msgstr "Đặt từ khóa"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#, rust-format
+msgid ""
+"Type the keyword in the SQL editor to write this query. After keyword "
+"expansion, Tab moves through fields such as {field}, and {marker} marks "
+"where the cursor ends up."
+msgstr ""
+"Gõ từ khóa trong trình soạn thảo SQL để viết truy vấn này. Sau khi từ khóa "
+"được mở rộng, Tab di chuyển qua các trường như {field}, và {marker} đánh dấu "
+"nơi con trỏ dừng lại."
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: data/resources/ui/saved-query-row.ui
+msgid "Keyword"
+msgstr "Từ khóa"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "Set"
+msgstr "Đặt"
+
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "The saved query could not be renamed."
 msgstr "Không đổi tên được truy vấn đã lưu."
@@ -8389,6 +8430,7 @@ msgstr "Tên đó đã được một truy vấn đã lưu khác dùng."
 msgid "That name is too long."
 msgstr "Tên đó quá dài."
 
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 #: crates/app/src/ui/workspace/workspace_shell.rs
 msgid "That saved query was deleted elsewhere."
@@ -8397,6 +8439,10 @@ msgstr "Truy vấn đã lưu đó đã bị xóa ở nơi khác."
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "Re_name…"
 msgstr "Đổ_i tên…"
+
+#: crates/app/src/ui/saved_queries_dialog/mod.rs
+msgid "Set _Keyword…"
+msgstr "Đặt từ _khóa…"
 
 #: crates/app/src/ui/session_window/connect_failure_details.rs
 msgid "Locate File…"
@@ -13563,26 +13609,6 @@ msgid "Normal, insert and visual modes, and commands such as :w and :q"
 msgstr "Các chế độ normal, insert, visual và các lệnh như :w, :q"
 
 #: data/resources/ui/preferences-editor-page.ui
-msgid "Snippets"
-msgstr "Đoạn mã"
-
-#: data/resources/ui/preferences-editor-page.ui
-msgid ""
-"Statements you write often, offered in completion beside the built-in ones. "
-"A file added to the folder or changed is read right away."
-msgstr ""
-"Các câu lệnh bạn thường viết, được gợi ý hoàn thành cùng các câu lệnh có "
-"sẵn. Tệp được thêm vào thư mục hoặc thay đổi sẽ được đọc ngay."
-
-#: data/resources/ui/preferences-editor-page.ui
-msgid "Snippets folder"
-msgstr "Thư mục đoạn mã"
-
-#: data/resources/ui/preferences-editor-page.ui
-msgid "Open Folder"
-msgstr "Mở thư mục"
-
-#: data/resources/ui/preferences-editor-page.ui
 msgid "Running Queries"
 msgstr "Chạy truy vấn"
 
@@ -14156,6 +14182,12 @@ msgstr "Đã xem hướng dẫn thiết lập"
 
 msgid "Whether the setup guide has ended once, by its last step, Skip or leaving it. While false, the first window of a launch opens it over a library with no saved connection."
 msgstr "Hướng dẫn thiết lập đã kết thúc ít nhất một lần chưa, qua bước cuối, Bỏ qua hoặc rời khỏi nó. Khi còn false, cửa sổ đầu tiên của mỗi lần mở ứng dụng sẽ mở hướng dẫn nếu chưa có kết nối nào được lưu."
+
+msgid "Snippets moved to saved queries"
+msgstr "Đã chuyển đoạn mã sang truy vấn đã lưu"
+
+msgid "Whether the files of the snippets folder have been copied into saved queries, which happens once. The files stay where they are."
+msgstr "Các tệp trong thư mục đoạn mã đã được sao chép vào truy vấn đã lưu chưa, việc này chỉ diễn ra một lần. Các tệp vẫn ở nguyên chỗ cũ."
 
 msgid "_Setup Guide"
 msgstr "_Hướng dẫn thiết lập"

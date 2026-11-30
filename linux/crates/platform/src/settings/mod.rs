@@ -322,6 +322,14 @@ impl AppSettings {
         self.set_boolean(keys::SETUP_GUIDE_SEEN, seen)
     }
 
+    pub fn snippets_moved(&self) -> bool {
+        self.settings.boolean(keys::SNIPPETS_MOVED)
+    }
+
+    pub fn set_snippets_moved(&self, moved: bool) -> Result<(), SettingsError> {
+        self.set_boolean(keys::SNIPPETS_MOVED, moved)
+    }
+
     pub fn share_usage_data(&self) -> bool {
         self.settings.boolean(keys::SHARE_USAGE_DATA)
     }

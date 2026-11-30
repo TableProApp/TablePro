@@ -10,8 +10,10 @@ use sourceview5::{CompletionCell, CompletionColumn, CompletionContext, Completio
 
 use super::fuzzy;
 use super::proposal_kind::ProposalKind;
+use super::saved_query_insertion::insert_saved_query;
 use super::sql_completion_provider::{ProviderDeps, column_text, replace_word, replace_word_with_snippet};
 use super::sql_proposal::SqlProposal;
+use crate::services::snippet_library::SnippetOrigin;
 
 /// Ahead of the document's own words.
 const PRIORITY: i32 = 100;
@@ -110,8 +112,13 @@ impl CompletionProviderImpl for SqlCompletionProvider {
             let (Some(view), Some(deps)) = (context.view(), self.deps.get()) else {
                 return;
             };
-            if let Some(snippet) = deps.snippets.snippet(offered) {
-                replace_word_with_snippet(&view, &snippet, begin, end);
+            match &offered.origin {
+                SnippetOrigin::SavedQuery(query) => insert_saved_query(&view, query, begin, end),
+                SnippetOrigin::BuiltIn(_) => {
+                    if let Some(snippet) = deps.snippets.snippet(offered) {
+                        replace_word_with_snippet(&view, &snippet, begin, end);
+                    }
+                }
             }
             return;
         }

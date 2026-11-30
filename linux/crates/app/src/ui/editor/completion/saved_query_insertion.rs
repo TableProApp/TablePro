@@ -1,0 +1,84 @@
+use std::collections::HashSet;
+use std::ops::Range;
+
+use gtk4::prelude::*;
+use tablepro_core::sql_syntax::keyword_snippet::{self, KeywordSnippet};
+
+use super::sql_completion_provider::{replace_word_placing_caret, replace_word_with_snippet};
+
+pub fn insert_saved_query(view: &sourceview5::View, query: &str, begin: gtk4::TextIter, end: gtk4::TextIter) {
+    match keyword_snippet::parse(query) {
+        Some(parsed) => replace_word_with_snippet(view, &gtk_snippet(&parsed), begin, end),
+        None => {
+            let (text, caret) = keyword_snippet::plain_insertion(query);
+            replace_word_placing_caret(&view.buffer(), begin, end, &text, caret);
+        }
+    }
+}
+
+// GtkSourceView's chunks are flat, so a nested field is part of the outer one's text, and it has no choice list.
+pub(super) fn gtk_snippet(parsed: &KeywordSnippet) -> sourceview5::Snippet {
+    let snippet = sourceview5::Snippet::new(None, None);
+    let stops = outermost_stops(parsed);
+    // Tab goes from stop N to stop N + 1, so the fields are numbered again from 1 without gaps.
+    let mut numbers: Vec<u32> = stops.iter().filter_map(|(_, number)| *number).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let mut focused = HashSet::new();
+    let mut written = 0;
+    for (range, number) in stops {
+        if range.start > written {
+            snippet.add_chunk(&text_chunk(&parsed.text[written..range.start], -1));
+        }
+        let text = &parsed.text[range.clone()];
+        match number.and_then(|number| numbers.binary_search(&number).ok()) {
+            None => snippet.add_chunk(&text_chunk(text, 0)),
+            Some(at) => {
+                let focus = i32::try_from(at + 1).unwrap_or(i32::MAX);
+                if focused.insert(focus) {
+                    snippet.add_chunk(&text_chunk(text, focus));
+                } else {
+                    snippet.add_chunk(&sourceview5::SnippetChunk::builder().spec(format!("${focus}")).build());
+                }
+            }
+        }
+        written = range.end;
+    }
+    if written < parsed.text.len() {
+        snippet.add_chunk(&text_chunk(&parsed.text[written..], -1));
+    }
+    snippet
+}
+
+// `None` is the final stop.
+fn outermost_stops(parsed: &KeywordSnippet) -> Vec<(Range<usize>, Option<u32>)> {
+    let mut stops: Vec<(Range<usize>, Option<u32>)> = parsed
+        .fields
+        .iter()
+        .flat_map(|field| field.ranges.iter().map(|range| (range.clone(), Some(field.number))))
+        .chain(parsed.final_range.clone().map(|range| (range, None)))
+        .collect();
+    // An empty stop at a range's start comes before it in the text, and a longer range holds a shorter one.
+    stops.sort_by(|(left, _), (right, _)| {
+        (left.start, !left.is_empty(), right.end).cmp(&(right.start, !right.is_empty(), left.end))
+    });
+    let mut kept: Vec<(Range<usize>, Option<u32>)> = Vec::with_capacity(stops.len());
+    for stop in stops {
+        if kept.last().is_none_or(|(last, _)| stop.0.start >= last.end) {
+            kept.push(stop);
+        }
+    }
+    kept
+}
+
+fn text_chunk(text: &str, focus: i32) -> sourceview5::SnippetChunk {
+    sourceview5::SnippetChunk::builder()
+        .text(text)
+        .text_set(true)
+        .focus_position(focus)
+        .build()
+}
+
+#[cfg(test)]
+#[path = "saved_query_insertion_tests.rs"]
+mod tests;
