@@ -14,8 +14,8 @@ use chrono::Utc;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_account::{
     Account, AccountError, AccountSettings, AccountStatus, BrowserLauncher, CallbackPage, CreatedShare,
-    DeviceDescription, EntitlementKeys, EntitlementProblem, FeatureAccess, FixedServer, MachineId, RefreshTokenVault,
-    ServerSettings, Share, ShareExpiry, ShareKind, ShareRequest, SignedIn,
+    DeviceDescription, EntitlementKeys, EntitlementProblem, FeatureAccess, FixedServer, InstallId, MachineId,
+    RefreshTokenVault, ServerSettings, Share, ShareExpiry, ShareKind, ShareRequest, SignedIn,
 };
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::credentials::SecretError;
@@ -50,6 +50,7 @@ impl Stack {
 struct Machine {
     name: String,
     machine_id: MachineId,
+    install_id: InstallId,
     dir: tempfile::TempDir,
 }
 
@@ -58,6 +59,7 @@ impl Machine {
         let machine_id = MachineId::derive(&format!("{}\n", random_hex(16))).expect("a machine ID");
         Self {
             name: format!("M17 {label} {}", random_hex(2)),
+            install_id: InstallId::derive(&machine_id, b"501"),
             machine_id,
             dir: tempfile::tempdir().expect("a temporary directory"),
         }
@@ -82,6 +84,7 @@ impl Machine {
                 os_version: "Ubuntu 26.04".to_owned(),
             },
             machine_id: self.machine_id.clone(),
+            install_id: self.install_id.clone(),
             account_file: self.account_file(),
             callback_page: CallbackPage {
                 finished: "You can close this tab.".to_owned(),

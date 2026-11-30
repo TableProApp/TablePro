@@ -528,7 +528,7 @@ mod tests {
         });
         test.window.announce(LaunchNotice::LicenseAsk);
         wait_until(WAIT, || toast_on_screen(&test.window, ASK).is_some()).expect("the ask on screen");
-        let mut claims = fakes::claims(Utc::now() - TimeDelta::days(1), TimeDelta::days(60), &[]);
+        let mut claims = fakes::claims(Utc::now() - TimeDelta::days(1), TimeDelta::days(14), &[]);
         claims.licenses.push(LicenseClaim {
             id: "lic_1".to_owned(),
             plan: "starter".to_owned(),

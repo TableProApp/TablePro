@@ -320,8 +320,9 @@ public sealed class SyncHostTests
 
         await host.FollowPolicyAsync();
 
+        // The service opens at launch for Team Library (#4735), never with TablePro Sync as the provider.
         Assert.Equal(SyncProvider.Off, _app.Sync.Provider);
-        Assert.Empty(_app.Configurations);
+        Assert.DoesNotContain(_app.Configurations, configuration => configuration.Provider == SyncProvider.TableProSync);
     }
 
     [Fact]

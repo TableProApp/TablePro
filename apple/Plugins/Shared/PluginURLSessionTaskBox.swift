@@ -1,12 +1,12 @@
 import Foundation
 
-protocol PluginURLSessionCancellable: AnyObject {
+nonisolated protocol PluginURLSessionCancellable: AnyObject {
     func cancel()
 }
 
-extension URLSessionTask: PluginURLSessionCancellable {}
+nonisolated extension URLSessionTask: PluginURLSessionCancellable {}
 
-final class PluginURLSessionTaskBox: @unchecked Sendable {
+nonisolated final class PluginURLSessionTaskBox: @unchecked Sendable {
     private let lock = NSLock()
     private var task: (any PluginURLSessionCancellable)?
     private var isCancelled = false

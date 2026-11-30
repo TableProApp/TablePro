@@ -1200,8 +1200,8 @@ mod tests {
     use chrono::TimeDelta;
     use tablepro_account::{
         Account, AccountHosts, AccountSettings, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-        EntitlementClaims, EntitlementProblem, FixedServer, LicenseClaim, LicenseKeys, MachineId, Membership,
-        PolicyValues, ServerPolicy, ServerSettings, SignedIn, SingleVault, TeamClaim, Url, fakes,
+        EntitlementClaims, EntitlementProblem, FixedServer, InstallId, LicenseClaim, LicenseKeys, MachineId,
+        Membership, PolicyValues, ServerPolicy, ServerSettings, SignedIn, SingleVault, TeamClaim, Url, fakes,
     };
 
     // A stand-in for tablepro.app that signs with the test key, as `fakes::claims` names it.
@@ -1301,6 +1301,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     os_version: "Ubuntu 26.04".to_owned(),
                 },
+                install_id: InstallId::derive(&machine_id, b"1000"),
                 machine_id,
                 account_file: self.dir.path().join("account.json"),
                 callback_page: CallbackPage {
@@ -1335,6 +1336,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     os_version: "Ubuntu 26.04".to_owned(),
                 },
+                install_id: InstallId::derive(&machine, b"1000"),
                 machine_id: machine,
                 account_file: self.dir.path().join("account.json"),
                 callback_page: CallbackPage {
