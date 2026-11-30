@@ -226,7 +226,7 @@ mod tests {
     }
 
     fn entitlement(licensed: bool, lasts: TimeDelta) -> Entitlement {
-        let mut claims = fakes::claims(Utc::now() - TimeDelta::days(30), lasts, &[]);
+        let mut claims = fakes::claims(Utc::now() - TimeDelta::days(7), lasts, &[]);
         if licensed {
             claims.licenses.push(LicenseClaim {
                 id: "lic_1".to_owned(),
@@ -257,7 +257,7 @@ mod tests {
 
         assert!(!has_paid(&AccountStatus::SignedOut, &production));
         assert!(!has_paid(
-            &signed_in(Some(entitlement(false, TimeDelta::days(60))), None),
+            &signed_in(Some(entitlement(false, TimeDelta::days(14))), None),
             &production
         ));
         assert!(!has_paid(&signed_in(None, None), &production));
@@ -269,7 +269,7 @@ mod tests {
         let lapsed = entitlement(true, TimeDelta::days(1));
 
         assert!(has_paid(
-            &signed_in(Some(entitlement(true, TimeDelta::days(60))), None),
+            &signed_in(Some(entitlement(true, TimeDelta::days(14))), None),
             &production
         ));
         assert!(has_paid(
@@ -297,7 +297,7 @@ mod tests {
             ))),
         );
         let free_and_offline = signed_in(
-            Some(entitlement(false, TimeDelta::days(60))),
+            Some(entitlement(false, TimeDelta::days(14))),
             Some(EntitlementProblem::RefreshFailed(AccountError::Unreachable(
                 "offline".to_owned(),
             ))),
