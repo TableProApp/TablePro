@@ -586,8 +586,8 @@ impl ServiceSync {
     }
 
     // The personal scope's connections that keep their records on the device; a store that cannot be read keeps all.
-    // The state file records each one a base names, so once the store no longer holds it, its deletion and its
-    // records' stay here too (0054, Rules for both providers). One that syncs again loses its row.
+    // The state file records each one, so once the store no longer holds it, its deletion and its records' stay here
+    // too (0054, Rules for both providers). One that syncs again loses its row.
     async fn kept_off(&self, scope: ScopeName) -> Result<KeptOff, SyncError> {
         if scope != ScopeName::Personal {
             return Ok(KeptOff::default());
@@ -613,8 +613,7 @@ impl ServiceSync {
             }
         }
         if let Some(local) = &connections {
-            let bases = self.bases_in(scope, Kind::Connection).await?;
-            let kept: HashSet<String> = kept_off_connections(local, &bases)
+            let kept: HashSet<String> = kept_off_connections(local)
                 .into_iter()
                 .map(tablepro_records::record_id::uuid_id)
                 .collect();

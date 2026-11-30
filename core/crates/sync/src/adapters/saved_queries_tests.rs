@@ -448,3 +448,41 @@ async fn a_page_of_queries_and_folders_lands_on_one_read_of_the_store() {
     let contents = history.saved_queries().contents().await.unwrap();
     assert_eq!((contents.queries.len(), contents.folders.len()), (1, 1));
 }
+
+#[tokio::test]
+async fn an_edit_between_the_reads_of_one_page_keeps_the_kind_read_first_off_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = history(dir.path()).await;
+    let adapters = SavedQueryAdapter::all(&history, None);
+    let (queries, folders) = (&adapters[0], &adapters[1]);
+    queries
+        .apply(
+            ScopeName::Personal,
+            vec![put(&id(1), pulled("Daily", None, Some(SHOP), 1_000))],
+        )
+        .await
+        .unwrap();
+    queries.records(ScopeName::Personal).await.unwrap();
+    let mut edited = history.saved_queries().contents().await.unwrap().queries[0].clone();
+    edited.name = "Renamed here".to_owned();
+    history
+        .saved_queries()
+        .write(&SavedQueryWrite {
+            queries: vec![edited],
+            ..SavedQueryWrite::default()
+        })
+        .await
+        .unwrap();
+    folders.records(ScopeName::Personal).await.unwrap();
+
+    let refusal = queries
+        .apply(
+            ScopeName::Personal,
+            vec![put(&id(1), pulled("Daily from the Mac", None, Some(SHOP), 1_000))],
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(refusal.code(), "sync.adapter.store", "{refusal}");
+    assert_eq!(fields_of(queries, &id(1)).await.unwrap()["name"], json!("Renamed here"));
+}

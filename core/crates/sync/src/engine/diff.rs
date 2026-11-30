@@ -180,14 +180,14 @@ impl KeptOff {
     }
 }
 
-// The ids of the connections a store holds kept off sync that a base names, which the state file records so their
-// deletions stay on the device once the store no longer holds them.
-pub fn kept_off_connections(connections: &LocalRecords, bases: &[BaseRow]) -> Vec<Uuid> {
-    let based: HashSet<&str> = bases.iter().map(|base| base.key.record_id.as_str()).collect();
+// The ids of the connections a store holds kept off sync, which the state file records so their deletions stay on the
+// device once the store no longer holds them, and so do their runs', which go up as tombstones whether or not they
+// ever synced.
+pub fn kept_off_connections(connections: &LocalRecords) -> Vec<Uuid> {
     connections
         .records
         .iter()
-        .filter(|record| record.standing != Standing::Syncs && based.contains(record.record_id.as_str()))
+        .filter(|record| record.standing != Standing::Syncs)
         .filter_map(|record| Uuid::parse_str(&record.record_id).ok())
         .collect()
 }

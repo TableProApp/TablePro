@@ -535,3 +535,31 @@ async fn a_connection_kept_here_and_then_deleted_keeps_its_runs_deletions_here()
     );
     assert!(mac_history.history.tombstones().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_local_only_connection_deleted_before_it_ever_synced_sends_nothing_of_its_runs() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let standing = LocalOnly::of(&[SCRATCH]);
+    let (mac, mac_history) = device_keeping(&server, "dev_mac", dir.path(), Arc::clone(&standing)).await;
+    history_key(&mac).await;
+    mac.connections
+        .put_local_only(SCRATCH, json!({"name": "scratch", "sort_order": 1}));
+    let scratch_run = run(SCRATCH, "SELECT 1", 1_767_225_600_000);
+    mac_history.history.record(scratch_run.clone()).await.unwrap();
+    mac.sync().await;
+    let before = mac.wire.pushed().len();
+
+    mac.connections.remove(SCRATCH);
+    standing.delete(SCRATCH);
+    mac_history.history.delete_for_connection(uuid(SCRATCH)).await.unwrap();
+    mac.sync().await;
+
+    let later: Vec<String> = mac.wire.pushed().into_iter().skip(before).flatten().collect();
+    assert!(
+        !later.iter().any(|kind| kind == "history_entry"),
+        "the runs of a connection that never synced leave nothing on the server: {later:?}"
+    );
+    assert_eq!(on_history(&server, scratch_run.record_id), None);
+    assert!(mac_history.history.tombstones().await.unwrap().is_empty());
+}

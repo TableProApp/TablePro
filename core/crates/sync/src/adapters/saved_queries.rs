@@ -192,7 +192,7 @@ pub fn folder_from(record_id: &str, fields: &Value, now: SystemTime) -> Result<S
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Held {
     Queries,
     Folders,
@@ -203,9 +203,9 @@ pub struct SavedQueryAdapter {
     held: Held,
     // None while the connections' standing is not known: a record of a connection then waits.
     connections: Option<Arc<dyn ConnectionStanding>>,
-    // The store's digest as the last read of either kind found it or their last write left it, which a pull's write
-    // names, so an edit made after the read is never written over.
-    read: Arc<Mutex<Option<String>>>,
+    // The store's digest as each kind's last read found it, which that kind's pull write names, so an edit made after
+    // the read is never written over. A write of one kind moves on every read that saw the store it wrote over.
+    reads: Arc<Mutex<HashMap<Held, String>>>,
 }
 
 impl SavedQueryAdapter {
@@ -214,7 +214,7 @@ impl SavedQueryAdapter {
         database: &SavedQueryDatabase,
         connections: Option<Arc<dyn ConnectionStanding>>,
     ) -> Vec<Arc<dyn RecordAdapter>> {
-        let read = Arc::new(Mutex::new(None));
+        let reads = Arc::new(Mutex::new(HashMap::new()));
         [Held::Queries, Held::Folders]
             .into_iter()
             .map(|held| {
@@ -222,14 +222,25 @@ impl SavedQueryAdapter {
                     database: database.clone(),
                     held,
                     connections: connections.clone(),
-                    read: Arc::clone(&read),
+                    reads: Arc::clone(&reads),
                 }) as Arc<dyn RecordAdapter>
             })
             .collect()
     }
 
-    fn read(&self) -> MutexGuard<'_, Option<String>> {
-        self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    fn reads(&self) -> MutexGuard<'_, HashMap<Held, String>> {
+        self.reads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // The store this kind's write landed on: each read that saw the store it was written over now sees this one.
+    fn wrote(&self, over: Option<&str>, settled: String) {
+        let mut reads = self.reads();
+        for read in reads.values_mut() {
+            if over == Some(read.as_str()) {
+                read.clone_from(&settled);
+            }
+        }
+        reads.insert(self.held, settled);
     }
 
     fn standing(&self, connection: Option<Uuid>) -> Standing {
@@ -288,7 +299,7 @@ impl RecordAdapter for SavedQueryAdapter {
             return Ok(LocalRecords::default());
         }
         let contents = self.database.saved_queries().contents().await.map_err(store_error)?;
-        *self.read() = Some(contents.digest.clone());
+        self.reads().insert(self.held, contents.digest.clone());
         let records = match self.held {
             Held::Queries => contents
                 .queries
@@ -328,7 +339,7 @@ impl RecordAdapter for SavedQueryAdapter {
             Held::Folders => Vec::new(),
         };
         let write = self.write(changes, &held)?;
-        let expected = self.read().clone();
+        let expected = self.reads().get(&self.held).cloned();
         let written = match &expected {
             Some(expected) => store.write_over(expected, &write).await,
             None => store.write(&write).await,
@@ -338,7 +349,7 @@ impl RecordAdapter for SavedQueryAdapter {
             StorageError::ImportOutdated => stale(SAVED_QUERY_STORE),
             other => store_error(other),
         })?;
-        *self.read() = Some(settled.digest);
+        self.wrote(expected.as_deref(), settled.digest);
         self.identity().await
     }
 

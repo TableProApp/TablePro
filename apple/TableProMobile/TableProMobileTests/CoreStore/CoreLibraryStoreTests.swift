@@ -566,6 +566,31 @@ struct CoreLibraryStoreTests {
         #expect(reread.clearsSSHProfileLink)
     }
 
+    @Test("The flags of a connection the core holds unread stay in UserDefaults for a build that reads it")
+    func earlierFlagsOfAHeldConnectionStay() throws {
+        let store = makeStore()
+        var library = try store.load()
+        let held = DatabaseConnection(name: "Held", type: .postgresql)
+        let orders = DatabaseConnection(name: "Orders", type: .postgresql)
+        library.connections = [held, orders]
+        try store.write(library, keepingPastedSSHKeys: [:])
+        var document = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: coreFile)) as? [String: Any])
+        var entries = try #require(document["connections"] as? [[String: Any]])
+        let index = try #require(entries.firstIndex { ($0["id"] as? String)?.lowercased() == held.id.uuidString.lowercased() })
+        entries[index]["auth_mode"] = "from_the_future"
+        document["connections"] = entries
+        try JSONSerialization.data(withJSONObject: document).write(to: coreFile)
+        defaults.set([held.id.uuidString, orders.id.uuidString], forKey: ConnectionDeviceFlags.profileLinksToClearKey)
+
+        let moved = try makeStore().load()
+        let written = try Data(contentsOf: coreFile)
+        _ = try makeStore().load()
+
+        #expect(moved.connections.map(\.clearsSSHProfileLink) == [true])
+        #expect(defaults.stringArray(forKey: ConnectionDeviceFlags.profileLinksToClearKey) == [held.id.uuidString])
+        #expect(try Data(contentsOf: coreFile) == written, "a held record's flag waits without a write each launch")
+    }
+
     @Test("An edit the previous stable made after the device flags moved is still taken in at the next launch")
     func previousStableEditAfterTheFlagsMoved() throws {
         let store = makeStore()

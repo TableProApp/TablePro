@@ -151,17 +151,26 @@ final class CoreLibraryStore {
         return image
     }
 
-    // One write puts the flags an earlier build kept in UserDefaults into the core's records, then their keys go. A write
-    // that does not land keeps the keys, and the next load tries again.
+    // One write puts the flags an earlier build kept in UserDefaults into the core's records this build reads, then their
+    // ids leave the keys. A write that does not land keeps the keys, and the next load tries again.
     private func moveEarlierFlags(_ image: Library, in library: ConnectionLibrary) {
-        guard !earlierFlags.isEmpty else { return }
-        do {
-            _ = try replace(with: image, favoritesOrder: favoritesOrder, in: library)
-            earlierFlags = ConnectionDeviceFlags()
-            ConnectionDeviceFlags.forget(in: defaults)
-        } catch {
-            Self.logger.error("The device flags an earlier build kept did not move into the library: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+        if earlierFlags.names(anyOf: Set(image.connections.map(\.id))) {
+            do {
+                _ = try replace(with: image, favoritesOrder: favoritesOrder, in: library)
+            } catch {
+                Self.logger.error("The device flags an earlier build kept did not move into the library: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+                return
+            }
         }
+        keepEarlierFlagsOfHeld()
+    }
+
+    // A record this build cannot read keeps its flags in the keys, for a build that reads it to move them.
+    private func keepEarlierFlagsOfHeld() {
+        let kept = earlierFlags.keeping(heldByCore)
+        guard kept != earlierFlags else { return }
+        earlierFlags = kept
+        kept.save(to: defaults)
     }
 
     private func importLegacy(_ legacy: LegacyLibraryMirror.Contents, into library: ConnectionLibrary) throws -> Library {
@@ -176,8 +185,7 @@ final class CoreLibraryStore {
         }
         let digest = try replace(with: imported, favoritesOrder: favoritesOrder, in: library)
         // The previous stable's files carry both flags on each connection, so the imported records hold them now.
-        earlierFlags = ConnectionDeviceFlags()
-        ConnectionDeviceFlags.forget(in: defaults)
+        keepEarlierFlagsOfHeld()
         loaded = true
         if cleaned != readable {
             do {
