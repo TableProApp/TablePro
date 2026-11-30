@@ -52,12 +52,25 @@ public sealed class ResetKeys
     // What the last action met, for the page to say.
     public CoreError? Failure { get; private set; }
 
-    // A reset needs keys on the account: kind 2 from an approved PC, kind 3 from one waiting for approval or locked.
+    // A finished reset's teams that have not taken the new certificate yet, until the page says so once.
+    public IReadOnlyList<TeamWaiting> TeamsWaiting { get; private set; } = [];
+
+    // Kind 2 from an approved PC, kind 3 from one waiting for approval or one a key change left out. Any other lock
+    // refuses both (core ADR 0106).
     public ResetKind? OfferedKind => KeyState switch
     {
         Interop.KeyState.Approved => ResetKind.KeepScopeKeys,
-        Interop.KeyState.NeedsApproval or Interop.KeyState.Locked => ResetKind.StartEmpty,
+        Interop.KeyState.NeedsApproval => ResetKind.StartEmpty,
+        Interop.KeyState.Locked { Cause: SyncLockCause.LeftOutOfRotation } => ResetKind.StartEmpty,
         _ => null,
+    };
+
+    // A lock this sign-in cannot reset from, which a new sign-in clears. A reset made on another device is approved
+    // from that device instead.
+    public bool ResetsAfterSigningOut => KeyState is Interop.KeyState.Locked
+    {
+        Cause: SyncLockCause.DeviceRemoved or SyncLockCause.AccountEnded or SyncLockCause.Unanchored
+            or SyncLockCause.PersonalStopped,
     };
 
     // Only a device certified at the current keys cancels without the recovery key.
@@ -80,6 +93,7 @@ public sealed class ResetKeys
         LoadFailure = null;
         Work = null;
         Failure = null;
+        TeamsWaiting = [];
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -124,10 +138,29 @@ public sealed class ResetKeys
         return PerformAsync(ResetWork.Cancelling, flows => flows.CancelResetAsync(reset.Reset, key));
     }
 
-    public Task<bool> ActivateAsync(PendingReset reset)
+    public async Task<bool> ActivateAsync(PendingReset reset)
     {
         ArgumentNullException.ThrowIfNull(reset);
-        return PerformAsync(ResetWork.Activating, flows => flows.ActivateResetAsync(reset.Reset));
+        var account = _account;
+        IReadOnlyList<TeamWaiting> waiting = [];
+        var done = await PerformAsync(ResetWork.Activating, async flows =>
+        {
+            waiting = (await flows.ActivateResetAsync(reset.Reset).ConfigureAwait(true)).TeamsWaiting;
+        }).ConfigureAwait(true);
+        // The account may have changed while the page read again after the call.
+        if (done && account == _account && waiting.Count > 0)
+        {
+            TeamsWaiting = waiting;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return done;
+    }
+
+    public void DismissTeamsWaiting()
+    {
+        TeamsWaiting = [];
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public Task<bool> ProposeAgainAsync(string reset) =>
@@ -213,6 +246,9 @@ public sealed class ResetProposal(ResetKind kind, Func<Task<IKeyFlows>> flows, S
 
     public PendingReset? Proposed { get; private set; }
 
+    // The teams a reset would leave with no one to confirm this account again (core ADR 0106).
+    public IReadOnlyList<ResetTeam> TeamsOnlyYouConfirm { get; private set; } = [];
+
     public IReadOnlyList<string> Groups => _draft is { } draft ? RecoveryKeyText.Groups(draft.Text) : [];
 
     // The groups to type back, counted from 0.
@@ -224,6 +260,22 @@ public sealed class ResetProposal(ResetKind kind, Func<Task<IKeyFlows>> flows, S
         Step == ResetProposalStep.TypeBack && _typed.All(group => !string.IsNullOrWhiteSpace(group));
 
     public void SetTyped(int index, string text) => _typed[index] = text ?? string.Empty;
+
+    // A warning only: the reset goes ahead whatever this reads, so a failed read shows nothing.
+    public async Task ReadTeamsAsync()
+    {
+        try
+        {
+            var keys = await flows().ConfigureAwait(true);
+            TeamsOnlyYouConfirm = await keys.GetTeamsOnlyYouConfirmAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            TeamsOnlyYouConfirm = [];
+        }
+
+        Raise();
+    }
 
     public async Task BeginAsync()
     {

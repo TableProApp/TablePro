@@ -2137,6 +2137,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -6669,6 +6671,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_team_keys(ulong @ptr,RustBuffer @team
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_teams_only_this_account_confirms(ulong @ptr
     );
 
     #if NET8_0_OR_GREATER
@@ -12597,6 +12610,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_choose_provider(
     );
 
@@ -15724,8 +15748,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_activate_reset();
-            if (checksum != 14281) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_activate_reset` checksum `14281`, library returned `{checksum}`");
+            if (checksum != 52324) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_activate_reset` checksum `52324`, library returned `{checksum}`");
             }
         }
         {
@@ -15942,6 +15966,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_team_keys();
             if (checksum != 42703) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_team_keys` checksum `42703`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms();
+            if (checksum != 12515) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms` checksum `12515`, library returned `{checksum}`");
             }
         }
         {
@@ -25700,7 +25730,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<KeyChangeInfo?> AccountKeyChange(string @account);
     /// <exception cref="CoreException"></exception>
-    Task ActivateReset(string @reset);
+    Task<ResetActivatedInfo> ActivateReset(string @reset);
     /// <exception cref="CoreException"></exception>
     Task<ApprovalRequestInfo[]> ApprovalRequests();
     /// <exception cref="CoreException"></exception>
@@ -25773,6 +25803,8 @@ internal interface ISyncService {
     Task SyncKeysNow();
     /// <exception cref="CoreException"></exception>
     Task<TeamKeysInfo> TeamKeys(string @team);
+    /// <exception cref="CoreException"></exception>
+    Task<TeamNameInfo[]> TeamsOnlyThisAccountConfirms();
     /// <exception cref="CoreException"></exception>
     Task ChooseProvider(SyncProviderTag @provider);
     /// <exception cref="CoreException"></exception>
@@ -26040,18 +26072,22 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task ActivateReset(string @reset) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task<ResetActivatedInfo> ActivateReset(string @reset) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_activate_reset(thisPtr, FfiConverterString.INSTANCE.Lower(@reset));
         }),
         // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
         // Complete
-        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
         },
         // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeResetActivatedInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -26780,6 +26816,28 @@ internal class SyncService : ISyncService, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterTypeTeamKeysInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<TeamNameInfo[]> TeamsOnlyThisAccountConfirms() {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_teams_only_this_account_confirms(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterSequenceTypeTeamNameInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -35231,6 +35289,32 @@ class FfiConverterTypeRemovalReviewInfo: FfiConverterRustBuffer<RemovalReviewInf
 
 
 
+internal record ResetActivatedInfo (
+    TeamWaitingInfo[] TeamsWaiting
+) {
+}
+
+class FfiConverterTypeResetActivatedInfo: FfiConverterRustBuffer<ResetActivatedInfo> {
+    public static FfiConverterTypeResetActivatedInfo INSTANCE = new FfiConverterTypeResetActivatedInfo();
+
+    public override ResetActivatedInfo Read(BigEndianStream stream) {
+        return new ResetActivatedInfo(
+            TeamsWaiting: FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ResetActivatedInfo value) {
+        return 0
+            + FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.AllocationSize(value.TeamsWaiting);
+    }
+
+    public override void Write(ResetActivatedInfo value, BigEndianStream stream) {
+            FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Write(value.TeamsWaiting, stream);
+    }
+}
+
+
+
 internal record ResultColumnInfo (
     string Name, 
     string TypeName, 
@@ -38624,6 +38708,7 @@ internal record TeamKeysInfo (
     StopCauseTag? StoppedCause, 
     bool RotationDue, 
     bool Holder, 
+    bool SoleConfirmer, 
     MemberKeysInfo[] Members, 
     StoppedDeviceInfo[] Stopped
 ) {
@@ -38641,6 +38726,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             StoppedCause: FfiConverterOptionalTypeStopCauseTag.INSTANCE.Read(stream),
             RotationDue: FfiConverterBoolean.INSTANCE.Read(stream),
             Holder: FfiConverterBoolean.INSTANCE.Read(stream),
+            SoleConfirmer: FfiConverterBoolean.INSTANCE.Read(stream),
             Members: FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Read(stream),
             Stopped: FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Read(stream)
         );
@@ -38655,6 +38741,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             + FfiConverterOptionalTypeStopCauseTag.INSTANCE.AllocationSize(value.StoppedCause)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.RotationDue)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Holder)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SoleConfirmer)
             + FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.AllocationSize(value.Members)
             + FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.AllocationSize(value.Stopped);
     }
@@ -38667,6 +38754,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             FfiConverterOptionalTypeStopCauseTag.INSTANCE.Write(value.StoppedCause, stream);
             FfiConverterBoolean.INSTANCE.Write(value.RotationDue, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Holder, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.SoleConfirmer, stream);
             FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Write(value.Members, stream);
             FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Write(value.Stopped, stream);
     }
@@ -38864,6 +38952,36 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
 
 
 
+internal record TeamNameInfo (
+    string Team, 
+    string? TeamName
+) {
+}
+
+class FfiConverterTypeTeamNameInfo: FfiConverterRustBuffer<TeamNameInfo> {
+    public static FfiConverterTypeTeamNameInfo INSTANCE = new FfiConverterTypeTeamNameInfo();
+
+    public override TeamNameInfo Read(BigEndianStream stream) {
+        return new TeamNameInfo(
+            Team: FfiConverterString.INSTANCE.Read(stream),
+            TeamName: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TeamNameInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Team)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.TeamName);
+    }
+
+    public override void Write(TeamNameInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Team, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.TeamName, stream);
+    }
+}
+
+
+
 internal record TeamPublishInfo (
     uint Edits, 
     uint Conflicts, 
@@ -39053,6 +39171,40 @@ class FfiConverterTypeTeamSecretChangeArg: FfiConverterRustBuffer<TeamSecretChan
     public override void Write(TeamSecretChangeArg value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Kind, stream);
             FfiConverterOptionalTypeSecretString.INSTANCE.Write(value.Value, stream);
+    }
+}
+
+
+
+internal record TeamWaitingInfo (
+    string Team, 
+    string? TeamName, 
+    string Code
+) {
+}
+
+class FfiConverterTypeTeamWaitingInfo: FfiConverterRustBuffer<TeamWaitingInfo> {
+    public static FfiConverterTypeTeamWaitingInfo INSTANCE = new FfiConverterTypeTeamWaitingInfo();
+
+    public override TeamWaitingInfo Read(BigEndianStream stream) {
+        return new TeamWaitingInfo(
+            Team: FfiConverterString.INSTANCE.Read(stream),
+            TeamName: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Code: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TeamWaitingInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Team)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.TeamName)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Code);
+    }
+
+    public override void Write(TeamWaitingInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Team, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.TeamName, stream);
+            FfiConverterString.INSTANCE.Write(value.Code, stream);
     }
 }
 
@@ -60941,6 +61093,52 @@ class FfiConverterSequenceTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLi
 
 
 
+class FfiConverterSequenceTypeTeamNameInfo: FfiConverterRustBuffer<TeamNameInfo[]> {
+    public static FfiConverterSequenceTypeTeamNameInfo INSTANCE = new FfiConverterSequenceTypeTeamNameInfo();
+
+    public override TeamNameInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new TeamNameInfo[length];
+        var readFn = FfiConverterTypeTeamNameInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(TeamNameInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeTeamNameInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(TeamNameInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeTeamNameInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeTeamQueryArg: FfiConverterRustBuffer<TeamQueryArg[]> {
     public static FfiConverterSequenceTypeTeamQueryArg INSTANCE = new FfiConverterSequenceTypeTeamQueryArg();
 
@@ -61118,6 +61316,52 @@ class FfiConverterSequenceTypeTeamSecretChangeArg: FfiConverterRustBuffer<TeamSe
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeTeamSecretChangeArg.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeTeamWaitingInfo: FfiConverterRustBuffer<TeamWaitingInfo[]> {
+    public static FfiConverterSequenceTypeTeamWaitingInfo INSTANCE = new FfiConverterSequenceTypeTeamWaitingInfo();
+
+    public override TeamWaitingInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new TeamWaitingInfo[length];
+        var readFn = FfiConverterTypeTeamWaitingInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(TeamWaitingInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeTeamWaitingInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(TeamWaitingInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeTeamWaitingInfo.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

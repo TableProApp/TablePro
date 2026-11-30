@@ -29,6 +29,10 @@ private struct ResetKeysRows: View {
                 pendingRow(reset)
             } else if let kind = model.offeredKind {
                 startRow(kind)
+            } else if model.resetsAfterSigningOut {
+                Text("To reset your keys from this Mac, sign out, then sign in again.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if model.isLoading {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -114,6 +118,15 @@ private struct ResetKeysRows: View {
             Button(String(localized: "OK")) {}
         } message: { failure in
             Text(failure.message)
+        }
+        .alert(
+            model.teamsWaiting?.title ?? "",
+            isPresented: Binding(get: { model.teamsWaiting != nil }, set: { if !$0 { model.teamsWaiting = nil } }),
+            presenting: model.teamsWaiting
+        ) { _ in
+            Button(String(localized: "OK")) {}
+        } message: { note in
+            Text(note.message)
         }
     }
 

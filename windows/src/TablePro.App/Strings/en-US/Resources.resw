@@ -8004,6 +8004,18 @@ New fingerprint: {2}</value>
   <data name="KeysResetCard_StartEmpty" xml:space="preserve">
     <value>Use this when no approved device and no recovery key is left. After a 7-day wait your account starts again with new keys, and what was sealed before can't be read.</value>
   </data>
+  <data name="KeysResetSignOutFirst" xml:space="preserve">
+    <value>To reset your keys from this computer, sign out, then sign in again.</value>
+  </data>
+  <data name="KeysResetOnlyYouConfirm" xml:space="preserve">
+    <value>You're the only owner or admin of {0}, and others there hold the team key. Make another holder an admin first, so they can confirm you after the reset.</value>
+  </data>
+  <data name="KeysResetTeamsNeedSeat" xml:space="preserve">
+    <value>{0} didn't get your new keys because you don't have a seat there. Ask an owner for one, and TablePro sends them once you do.</value>
+  </data>
+  <data name="KeysResetTeamsLater" xml:space="preserve">
+    <value>{0} didn't get your new keys yet. TablePro sends them the next time it syncs.</value>
+  </data>
   <data name="KeysResetButton" xml:space="preserve">
     <value>Reset...</value>
   </data>
@@ -8875,6 +8887,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamKeyStatus_AwaitingConfirmation" xml:space="preserve">
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
+  </data>
+  <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>

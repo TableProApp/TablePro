@@ -184,6 +184,14 @@ private struct TeamKeyStatusSection: View {
                     .fixedSize(horizontal: false, vertical: true),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
+        case .awaitingAnotherAdmin:
+            actionRow(
+                NoticeLabel(String(localized: """
+                    You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a \
+                    member who holds the team key an admin, then show them your words.
+                    """)),
+                title: String(localized: "Show My Words…")
+            ) { model.sheet = .ownWords }
         case .rotationDue:
             actionRow(
                 NoticeLabel(String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),

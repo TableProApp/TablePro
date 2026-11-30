@@ -27,6 +27,9 @@ public enum TeamKeyStatus
     NoKeys,
     NoHolderLeft,
     AwaitingConfirmation,
+
+    // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
+    AwaitingAnotherAdmin,
     RotationDue,
     Holder,
 }
@@ -133,7 +136,7 @@ public sealed class TeamKeysModel
 
         if (!snapshot.Holder)
         {
-            return TeamKeyStatus.AwaitingConfirmation;
+            return snapshot.SoleConfirmer ? TeamKeyStatus.AwaitingAnotherAdmin : TeamKeyStatus.AwaitingConfirmation;
         }
 
         return snapshot.RotationDue ? TeamKeyStatus.RotationDue : TeamKeyStatus.Holder;

@@ -9,7 +9,7 @@ use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::{KeyRef, Start};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::{
-    AccountFlows, CancelWith, KeyNoticeKind, ResetFlows, ResetKind, ResetState, TypedBack,
+    AccountFlows, CancelWith, KeyNoticeKind, LockCause, ResetFlows, ResetKind, ResetState, TypedBack,
 };
 use tablepro_sync::api::transport::{PulledRecord, RejectedCode, StepUpChallenge, TransportError};
 use tablepro_sync_testing::FakeServer;
@@ -65,8 +65,9 @@ async fn a_reset_from_an_approved_device_is_held_seven_days_in_view_of_every_dev
     );
 }
 
+// The device refuses these itself, so none reads as the server's refusal (0106).
 #[tokio::test]
-async fn a_reset_of_the_wrong_kind_for_its_caller_or_a_second_one_is_bad_statement() {
+async fn a_reset_of_the_wrong_kind_for_its_caller_or_a_second_one_is_not_allowed_on_the_device() {
     let server = FakeServer::new();
     let account = new_account();
     let a = Device::new(&server, account, "dev_a").await;
@@ -77,11 +78,13 @@ async fn a_reset_of_the_wrong_kind_for_its_caller_or_a_second_one_is_bad_stateme
     let kind_3_approved = a.service.begin_reset(ResetKind::StartEmpty).await.unwrap_err();
     let kind_2_signed_in = d.service.begin_reset(ResetKind::KeepScopeKeys).await.unwrap_err();
     propose_reset(&a, ResetKind::KeepScopeKeys).await;
+    let pushes = a.wire.pushed.lock().unwrap().len();
     let second = a.service.begin_reset(ResetKind::KeepScopeKeys).await.unwrap_err();
 
-    assert_eq!(kind_3_approved, rejected(RejectedCode::BadStatement));
-    assert_eq!(kind_2_signed_in, rejected(RejectedCode::BadStatement));
-    assert_eq!(second, rejected(RejectedCode::BadStatement));
+    for refused in [kind_3_approved, kind_2_signed_in, second] {
+        assert!(matches!(refused, SyncError::NotAllowed { .. }), "{refused:?}");
+    }
+    assert_eq!(a.wire.pushed.lock().unwrap().len(), pushes);
 }
 
 #[tokio::test]
@@ -809,7 +812,13 @@ async fn a_device_with_no_anchor_proposes_no_reset() {
 
     for kind in [ResetKind::KeepScopeKeys, ResetKind::StartEmpty] {
         let refused = a.service.begin_reset(kind).await.unwrap_err();
-        assert!(matches!(refused, SyncError::NotAllowed { .. }), "{kind:?}: {refused:?}");
+        assert_eq!(
+            refused,
+            SyncError::Locked {
+                cause: LockCause::Unanchored
+            },
+            "{kind:?}"
+        );
     }
 }
 
@@ -875,7 +884,9 @@ async fn a_pending_reset_the_server_lost_in_a_restore_is_proposed_again() {
     assert_eq!(a.pending_reset_state().await, Some(ResetState::Pending));
 }
 
-// A kind 3 reset a restore lost goes up again only after a fresh step-up, and the person is told it waits (0065).
+// A kind 3 reset a restore lost goes up again only after a fresh step-up, and the person is told it waits (0065). The
+// challenge goes back to the caller, so the app's Confirm It's You steps up and asks again; once the proposal is up,
+// nothing asks any more (0106).
 #[tokio::test]
 async fn a_kind_3_reset_a_restore_lost_waits_for_a_fresh_step_up_and_says_so() {
     let server = FakeServer::new();
@@ -896,25 +907,30 @@ async fn a_kind_3_reset_a_restore_lost_waits_for_a_fresh_step_up_and_says_so() {
         })
     };
 
+    let asking = |device: &Device| {
+        device
+            .service
+            .held_notices()
+            .iter()
+            .filter(|notice| notice.kind == KeyNoticeKind::ResetWaitsForStepUp { reset: proposed.reset })
+            .count()
+    };
+
     d.wire.fail_next_push(challenge());
     let waiting = d.service.resume_reset(proposed.reset).await;
     let lost = stored(&server, account, "key.reset", &id).is_none();
     d.wire.fail_next_push(challenge());
-    d.service.resume_reset(proposed.reset).await.unwrap();
-    let told = d
-        .service
-        .notices()
-        .await
-        .unwrap()
-        .iter()
-        .filter(|notice| notice.kind == KeyNoticeKind::ResetWaitsForStepUp { reset: proposed.reset })
-        .count();
+    let asked_again = d.service.resume_reset(proposed.reset).await;
+    let told = asking(&d);
     d.service.resume_reset(proposed.reset).await.unwrap();
 
-    assert!(waiting.is_ok());
+    for answer in [waiting, asked_again] {
+        assert_eq!(answer.unwrap_err().code(), "sync.step_up_required");
+    }
     assert!(lost);
     assert_eq!(told, 1);
     assert!(stored(&server, account, "key.reset", &id).is_some());
+    assert_eq!(asking(&d), 0);
 }
 
 // 0066, `key_objects.served`: another device's reset keeps the server's times in its row, so a restart reads them
