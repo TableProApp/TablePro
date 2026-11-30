@@ -1,5 +1,7 @@
 // A refused call as 0051's whole-request refusals name it, from the answer's status, headers and problem.
 
+use std::time::SystemTime;
+
 use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
@@ -17,12 +19,18 @@ pub(super) fn step_up(challenge: tablepro_cloud_api::StepUpChallenge) -> Transpo
     })
 }
 
-pub(super) fn retry_after_ms(headers: &HeaderMap) -> Option<u64> {
-    headers
-        .get(RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .map(|seconds| seconds.saturating_mul(1_000).min(LONGEST_RETRY_AFTER_MS))
+// Seconds or an HTTP date (RFC 9110, 10.2.3); a date already past asks for no wait.
+pub(super) fn retry_after_ms(headers: &HeaderMap, now: SystemTime) -> Option<u64> {
+    let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
+    let ms = match value.parse::<u64>() {
+        Ok(seconds) => seconds.saturating_mul(1_000),
+        Err(_) => {
+            let at = httpdate::parse_http_date(value).ok()?;
+            let wait = at.duration_since(now).unwrap_or_default();
+            u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
+        }
+    };
+    Some(ms.min(LONGEST_RETRY_AFTER_MS))
 }
 
 pub(super) fn malformed(status: StatusCode) -> TransportError {
@@ -41,7 +49,7 @@ struct ProblemCode {
 
 // Every status but a 401, which the call's own retries settle first.
 pub(super) fn refusal(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> TransportError {
-    let retry_after_ms = retry_after_ms(headers);
+    let retry_after_ms = retry_after_ms(headers, SystemTime::now());
     let code = serde_json::from_slice::<ProblemCode>(body)
         .ok()
         .map(|problem| problem.code);
@@ -132,6 +140,45 @@ mod tests {
                 status: 502,
                 code: "http_502".to_owned(),
                 retry_after_ms: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_retry_after_date_waits_until_then_and_one_already_past_waits_for_nothing() {
+        let now = httpdate::parse_http_date("Sun, 29 Nov 2026 10:00:00 GMT").unwrap();
+        let after = |value: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(RETRY_AFTER, HeaderValue::from_static(value));
+            retry_after_ms(&headers, now)
+        };
+
+        assert_eq!(after("Sun, 29 Nov 2026 10:01:30 GMT"), Some(90_000));
+        assert_eq!(after("Sunday, 29-Nov-26 10:00:05 GMT"), Some(5_000));
+        assert_eq!(after("Sun, 29 Nov 2026 09:00:00 GMT"), Some(0));
+        assert_eq!(after("Mon, 30 Nov 2026 12:00:00 GMT"), Some(LONGEST_RETRY_AFTER_MS));
+        assert_eq!(after("120"), Some(120_000));
+        assert_eq!(after("soon"), None);
+    }
+
+    // A proxy's 413 carries no problem of the server's, and the push splits its batch on the status.
+    #[test]
+    fn a_proxy_s_413_keeps_its_status_and_its_retry_after() {
+        let mut headers = HeaderMap::new();
+        headers.insert(RETRY_AFTER, HeaderValue::from_static("Sun, 06 Nov 1994 08:49:37 GMT"));
+
+        let refused = refusal(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &headers,
+            b"<html>Request Entity Too Large</html>",
+        );
+
+        assert_eq!(
+            refused,
+            TransportError::Server {
+                status: 413,
+                code: "http_413".to_owned(),
+                retry_after_ms: Some(0)
             }
         );
     }

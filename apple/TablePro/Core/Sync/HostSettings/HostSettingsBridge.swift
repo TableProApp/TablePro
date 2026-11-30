@@ -23,12 +23,12 @@ nonisolated final class HostSettingsBridge: HostSettings, @unchecked Sendable {
         HostSettingsBridge(catalog: HostSettingsCatalog(stores: AppHostSettingsStores()))
     }
 
+    // A category the stores hold and cannot read goes with no document, so the core syncs the others.
     func categories() async throws -> [SettingsCategoryArg] {
         let documents = try await onMainActor("read") { [catalog] in try catalog.categories() }
-        return try documents.keys.sorted().map { category in
-            guard let data = documents[category], let document = String(bytes: data, encoding: .utf8) else {
-                throw HostSecretError.Failed(detail: "the settings stores could not read a category")
-            }
+        let categories = Set(documents.readable.keys).union(documents.unreadable)
+        return categories.sorted().map { category in
+            let document = documents.readable[category].flatMap { String(bytes: $0, encoding: .utf8) }
             return SettingsCategoryArg(category: category, document: document)
         }
     }
@@ -38,13 +38,16 @@ nonisolated final class HostSettingsBridge: HostSettings, @unchecked Sendable {
         try await onMainActor("write") { [catalog] in try catalog.apply(category, document: data) }
     }
 
-    // The detail names no category: a column layout's names a table.
+    // The detail names a store, never a category: a column layout's names a table.
     private func onMainActor<T: Sendable>(
         _ action: String,
         _ body: @escaping @MainActor @Sendable () throws -> T
     ) async throws -> T {
         do {
             return try await MainActor.run(body: body)
+        } catch HostSettingsStoreError.unreadableStore(let store) {
+            Self.logger.error("Could not \(action, privacy: .public) the synced \(store.rawValue, privacy: .public)")
+            throw HostSecretError.Failed(detail: "the settings stores could not \(action) the \(store.rawValue)")
         } catch {
             Self.logger.error("Could not \(action, privacy: .public) the synced settings: \(error.publicLogShape, privacy: .public)")
             throw HostSecretError.Failed(detail: "the settings stores could not \(action) a category")
