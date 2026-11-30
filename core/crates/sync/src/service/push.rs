@@ -2,7 +2,7 @@
 // each batch's key kept in the outbox before it is sent so a retry after a lost answer is the same request, and each
 // answer written to the bases in one commit with the outbox cleared.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -257,6 +257,21 @@ fn hold_colliding(diffed: &mut Diffed, kind: Kind, local: &LocalRecords, bases: 
     }
 }
 
+fn pending_bytes(pending: &Pending) -> usize {
+    change_bytes(&pending.change())
+}
+
+fn batch_bytes(batch: &[Pending]) -> u64 {
+    batch
+        .iter()
+        .map(|pending| u64::try_from(pending_bytes(pending)).unwrap_or(u64::MAX))
+        .fold(0, u64::saturating_add)
+}
+
+fn refused_as_too_large(error: &SyncError) -> bool {
+    matches!(error, SyncError::Transport(TransportError::Server { status: 413, .. }))
+}
+
 // A team scope's deletions go after its writes, the parts before the whole: a query moved out of a folder lands
 // before the folder goes, so the server never deletes it with the folder, a folder before the connection its queries
 // named (0052, Team scope), and a connection's envelopes before the connection.
@@ -345,9 +360,35 @@ impl ServiceSync {
         // The pull after this push shows whether the team took each connection, and holds a conflicted one's envelopes
         // with it; the next round sends the rest.
         let mut after = if waiting { AfterPush::Pull } else { AfterPush::Done };
-        let limits = ctx.body.limits;
-        for batch in split(pending, &limits, |pending: &Pending| change_bytes(&pending.change())) {
-            match self.send(ctx, scope, epoch, &batch).await? {
+        let mut batches: VecDeque<Vec<Pending>> =
+            split(pending, &self.transfers.push_limits(&ctx.body.limits), pending_bytes).into();
+        while let Some(batch) = batches.pop_front() {
+            let sent = match self.send(ctx, scope, epoch, &batch).await {
+                Ok(sent) => sent,
+                // A proxy in front of the server takes less than the server's limit: the batch goes again in halves,
+                // and a change too large alone is refused as the server refuses a record over its limit (0105).
+                Err(error) if refused_as_too_large(&error) && batch.len() > 1 => {
+                    self.transfers.push_refused(batch_bytes(&batch));
+                    let halves = split(batch, &self.transfers.push_limits(&ctx.body.limits), pending_bytes);
+                    for half in halves.into_iter().rev() {
+                        batches.push_front(half);
+                    }
+                    continue;
+                }
+                Err(error) if refused_as_too_large(&error) => {
+                    let refused = vec![ChangeOutcome::Rejected {
+                        code: RejectedCode::TooLarge,
+                    }];
+                    self.answered(ctx, scope, epoch, &batch, refused).await?
+                }
+                Err(error) => {
+                    if super::transfers::cut_off(&error) {
+                        self.transfers.push_cut(batch_bytes(&batch));
+                    }
+                    return Err(error);
+                }
+            };
+            match sent {
                 Sent::Answered { conflicts: true } => after = AfterPush::Pull,
                 Sent::Answered { conflicts: false } => {}
                 Sent::EpochChanged => return Ok(AfterPush::NewEpoch),
@@ -386,8 +427,16 @@ impl ServiceSync {
                 },
                 None => None,
             };
-            let bases = self.bases_in(scope, kind).await?;
-            let local = going_up(kind, scope, adapter.records(scope).await?, &bases, &held);
+            // A journal pass reads only what it named, as the history is too large to read whole on every run; a team
+            // library kind still reads every id, which a collision is judged against (0105).
+            let (records, bases) = match named.as_ref().filter(|_| library_kind(kind).is_none()) {
+                Some(ids) => (
+                    adapter.records_named(scope, ids).await?,
+                    self.bases_named(scope, kind, ids).await?,
+                ),
+                None => (adapter.records(scope).await?, self.bases_in(scope, kind).await?),
+            };
+            let local = going_up(kind, scope, records, &bases, &held);
             let mut diffed = diff(
                 scope,
                 kind,
@@ -643,6 +692,8 @@ impl ServiceSync {
                 .collect();
             let mut puts = Vec::new();
             let mut drops = Vec::new();
+            // A connection kept on the device that syncs again, which the pull this pass ran before missed (0105).
+            let mut rejoined = false;
             for record in &local.records {
                 let held = recorded.get(&record.record_id);
                 if kept.contains(&record.record_id) {
@@ -653,6 +704,7 @@ impl ServiceSync {
                         });
                     }
                 } else if held.is_some() {
+                    rejoined |= held == Some(&Standing::LocalOnly) && record.standing == Standing::Syncs;
                     drops.push(RecordKey::new(scope, name.clone(), record.record_id.clone()));
                 }
             }
@@ -664,6 +716,9 @@ impl ServiceSync {
                 }
                 for key in &drops {
                     txn.delete(&RowKey::Standing(key.clone())).await?;
+                }
+                if rejoined {
+                    super::reread::read_personal_again(txn.as_mut()).await?;
                 }
                 self.check_stop()?;
                 txn.commit().await?;
@@ -722,6 +777,24 @@ impl ServiceSync {
                 _ => None,
             })
             .collect())
+    }
+
+    // In the bases' key order, as `bases_in` reads them.
+    async fn bases_named(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        ids: &HashSet<String>,
+    ) -> Result<Vec<BaseRow>, SyncError> {
+        let mut txn = begin(&self.state).await?;
+        let mut bases = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(Row::Base(base)) = txn.get(&RowKey::Base(RecordKey::new(scope, kind, id.clone()))).await? {
+                bases.push(base);
+            }
+        }
+        bases.sort_by_cached_key(|base| RowKey::Base(base.key.clone()).encoded());
+        Ok(bases)
     }
 
     // Team plaintext carries no proof; personal and history calls, and team envelope or key writes, do (0051, DPoP).
@@ -894,8 +967,12 @@ impl ServiceSync {
                 ChangeOutcome::Conflict { stored } => {
                     ctx.report.conflicts += 1;
                     conflicts = true;
-                    if stored.is_none() && pending.base.is_some() {
-                        drops.push(pending.key.clone());
+                    if stored.is_none() {
+                        if pending.base.is_some() {
+                            drops.push(pending.key.clone());
+                        }
+                    } else {
+                        ctx.awaiting_copies.insert(pending.key.clone());
                     }
                 }
                 ChangeOutcome::Rejected { code } => {

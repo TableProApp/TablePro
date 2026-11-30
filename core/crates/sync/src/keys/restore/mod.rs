@@ -9,10 +9,13 @@ mod server;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use serde_json::Value;
-use tablepro_keys::encoding::{KeyPurpose, TeamId};
-use tablepro_keys::record_id::KeyRecordId;
+use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, TeamId, WrapPurpose};
+use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_keys::wrap::Recipient;
 
 use self::plan::{Inputs, Plan, TeamInputs, TeamVerdict};
 use self::server::BaseView;
@@ -23,7 +26,7 @@ use crate::api::ids::{EpochId, KindName, ScopeName};
 use crate::api::key_flows::{KeyChangeSet, KeyNoticeKind, LockCause, PushBackVerdict, RestoreFlows};
 use crate::api::scopes::{ScopeInfo, ScopesAnswer, ScopesBody};
 use crate::api::state::{KeyVersionRow, KeyVersionState, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
-use crate::api::transport::{Change, ChangeOp, ChangeOutcome, Proof, RejectedCode};
+use crate::api::transport::{Change, ChangeOp, ChangeOutcome, Proof, RejectedCode, RowKeyDevice};
 use crate::keys::stop;
 
 #[async_trait]
@@ -37,6 +40,8 @@ impl RestoreFlows for KeyService {
                 crate::api::transport::TransportError::EpochChanged,
             ));
         }
+        let rows = self.transport().rows_with_key_devices().await?;
+        let on_rows = self.on_rows(epoch, &rows);
         let mut txn = self.begin().await?;
         let Some(own) = self.own_account(&mut *txn).await? else {
             return Ok(Vec::new());
@@ -60,6 +65,7 @@ impl RestoreFlows for KeyService {
             newest_av: own.av,
             approved: scope_info(&body, ScopeName::Personal).and_then(|info| info.approved) == Some(true),
             personal: &gathered.personal,
+            on_rows: &on_rows,
             teams: gathered
                 .teams
                 .iter()
@@ -85,6 +91,7 @@ impl RestoreFlows for KeyService {
             .map(|set| {
                 Ok(KeyChangeSet {
                     scope: set.scope,
+                    epoch,
                     changes: set.objects.iter().map(push_back_change).collect::<Result<_, _>>()?,
                     proof: proof.clone(),
                 })
@@ -111,6 +118,9 @@ impl RestoreFlows for KeyService {
         let refusal = refusal(&set, &outcomes);
         if refusal == Refusal::Nothing {
             return Ok(PushBackVerdict::Continue);
+        }
+        if refusal == Refusal::AccountEnds && self.released_since_planned(&set, &outcomes).await? {
+            return Ok(PushBackVerdict::Replan);
         }
         let _serial = self.serialized().await;
         // The server's current epoch, which a push in another epoch would have met as `epoch_changed`. None when the
@@ -229,6 +239,41 @@ fn refusal(set: &KeyChangeSet, outcomes: &[ChangeOutcome]) -> Refusal {
     }
 }
 
+// The kept key devices a refused account set names, when its only refusals are their certificates and `account` wraps
+// with `bad_statement`: what a key device a row released after the plan read the rows draws (0087).
+// Empty when anything else was refused, or the device's own key device was.
+fn refused_kept_devices(set: &KeyChangeSet, outcomes: &[ChangeOutcome], own: Option<KeyDeviceId>) -> Vec<KeyDeviceId> {
+    if set.scope != ScopeName::Personal {
+        return Vec::new();
+    }
+    let mut refused = Vec::new();
+    for (change, outcome) in set.changes.iter().zip(outcomes) {
+        let code = match outcome {
+            ChangeOutcome::Rejected { code } => code,
+            _ => return Vec::new(),
+        };
+        if *code == RejectedCode::ChangeSet {
+            continue;
+        }
+        let id = KeyKind::parse(change.kind.as_str()).and_then(|kind| KeyRecordId::parse(kind, &change.record_id));
+        let key_device = match id {
+            Ok(KeyRecordId::Device { key_device, .. }) => key_device,
+            Ok(KeyRecordId::Wrap(target)) if target.purpose == WrapPurpose::Account => match target.recipient {
+                Recipient::Device(key_device) => key_device,
+                Recipient::Account(_) => return Vec::new(),
+            },
+            _ => return Vec::new(),
+        };
+        if *code != RejectedCode::BadStatement || Some(key_device) == own {
+            return Vec::new();
+        }
+        if !refused.contains(&key_device) {
+            refused.push(key_device);
+        }
+    }
+    refused
+}
+
 // A wrap or a `key.member` alone: its refusal ends nothing, so it never holds a wait open either (0051).
 fn goes_alone(set: &plan::PlannedSet) -> bool {
     matches!(
@@ -280,6 +325,32 @@ fn push_back_change(held: &HeldObject) -> Result<Change, SyncError> {
 }
 
 impl KeyService {
+    // The key devices a row holds now, less those a push-back in this epoch saw refused as released.
+    fn on_rows(&self, epoch: EpochId, rows: &[RowKeyDevice]) -> HashSet<KeyDeviceId> {
+        let released = self.released_key_devices(epoch);
+        rows.iter()
+            .map(|row| row.key_device)
+            .filter(|key_device| !released.1.contains(key_device))
+            .collect()
+    }
+
+    // An account set refused only for kept devices whose key devices no row holds now was refused for a release after
+    // the plan read the rows, not for a fork: the server applied none of it, and the next plan leaves them out. Any of
+    // them still on a row makes the refusal final.
+    async fn released_since_planned(&self, set: &KeyChangeSet, outcomes: &[ChangeOutcome]) -> Result<bool, SyncError> {
+        let own = self.device_keys().await?.current.map(|keys| keys.key_device);
+        let refused = refused_kept_devices(set, outcomes, own);
+        if refused.is_empty() {
+            return Ok(false);
+        }
+        let rows = self.transport().rows_with_key_devices().await?;
+        if rows.iter().any(|row| refused.contains(&row.key_device)) {
+            return Ok(false);
+        }
+        self.released_key_devices(set.epoch).1.extend(refused);
+        Ok(true)
+    }
+
     // A team version the server holds as another record ends the team only when this device checked that record: a
     // version record of the id its signer's certificate in the team verifies, beside the device's own (0051, What
     // cannot go back).

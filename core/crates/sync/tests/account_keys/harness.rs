@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_keys::body::{DeviceBody, KeyBody, KeyObject, WrapBody};
 use tablepro_keys::cert::DeviceCertificate;
-use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version, WrapPurpose};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version, WrapPurpose};
 use tablepro_keys::keys::Ed25519Public;
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::wrap::{Wrap, Wrapper, device_target};
@@ -22,8 +22,8 @@ use tablepro_sync::api::state::{
     KeyDevicePinRow, KeyPinRow, Opened, Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore, StateTxn,
 };
 use tablepro_sync::api::transport::{
-    ChangeOutcome, DpopKey, Proof, PullRequest, PulledPage, PulledRecord, PushAnswer, PushBatch, RejectedCode,
-    RowKeyDevice, ServiceTransport, Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PulledRecord, PushAnswer, PushBatch,
+    RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts, create_change};
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles, RecordingHooks};
@@ -113,8 +113,13 @@ impl ServiceTransport for Recorded {
         self.client.withdraw_stopped(team, proof).await
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
-        self.client.remove_device_row(device, proof).await
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
+        self.client.remove_device_row(device, expected, proof).await
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
@@ -618,6 +623,10 @@ impl HostDeviceStore for CutOff {
         self.store.delete(item).await
     }
 
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        self.store.account_items(origin, account).await
+    }
+
     fn present(&self) -> bool {
         self.store.present()
     }
@@ -668,6 +677,11 @@ impl HostDeviceStore for Watched {
         self.reach()?;
         *self.deletes.lock().unwrap() += 1;
         self.store.delete(item).await
+    }
+
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        self.reach()?;
+        self.store.account_items(origin, account).await
     }
 
     fn present(&self) -> bool {

@@ -5264,13 +5264,13 @@ New fingerprint: {2}</value>
     <value>Notifications</value>
   </data>
   <data name="NotifyCard.Header" xml:space="preserve">
-    <value>Notify when long-running work finishes</value>
+    <value>Show notifications</value>
   </data>
   <data name="NotifyCard.Description" xml:space="preserve">
-    <value>Only when the result is somewhere you are not: another app in front, the window minimized, or another tab selected</value>
+    <value>When long-running work finishes somewhere you are not, or another device asks for your account's keys while TablePro is in the background</value>
   </data>
   <data name="NotifySwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Notify when long-running work finishes</value>
+    <value>Show notifications</value>
   </data>
   <data name="NotifyAfterCard.Header" xml:space="preserve">
     <value>Only after</value>
@@ -7614,6 +7614,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_server_too_old" xml:space="preserve">
     <value>Your server is too old for TablePro Sync. Ask your administrator to update it.</value>
   </data>
+  <data name="Error_sync_key_device_changed" xml:space="preserve">
+    <value>The device changed while it was being removed, so it stays. Try again.</value>
+  </data>
   <data name="Error_sync_signed_out" xml:space="preserve">
     <value>Sign in to your TablePro account, then try again.</value>
   </data>
@@ -7637,6 +7640,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_state_integrity" xml:space="preserve">
     <value>This computer's sync file did not pass its check, so TablePro Sync reads everything again.</value>
+  </data>
+  <data name="Error_sync_state_newer_format" xml:space="preserve">
+    <value>A newer version of TablePro last used this computer's sync file. Update TablePro to sync again.</value>
   </data>
   <data name="Error_sync_state_anchor_unsettled" xml:space="preserve">
     <value>TablePro Sync could not settle this computer's keys. Try again.</value>
@@ -7979,6 +7985,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysResetOther" xml:space="preserve">
     <value>“{0}” asked to reset your keys. Cancel it if you didn't ask for it; otherwise it can finish from {1:g}.</value>
+  </data>
+  <data name="KeysNotice_RecoveryKeyReplaced" xml:space="preserve">
+    <value>Your recovery key was replaced. Only the new one works from now on.</value>
+  </data>
+  <data name="KeysNotice_Conflict" xml:space="preserve">
+    <value>The server offered keys for your account that differ from ones this computer already checked. This computer kept the ones it checked.</value>
+  </data>
+  <data name="KeysDismissFailedTitle" xml:space="preserve">
+    <value>Couldn't dismiss the notice</value>
   </data>
   <data name="KeysResetWaitsForStepUp" xml:space="preserve">
     <value>A server restore lost your key reset. Confirm it's you to ask for it again.</value>
@@ -9065,5 +9080,11 @@ New fingerprint: {2}</value>
   <data name="TeamSectionNotUploaded_other" xml:space="preserve">
     <value>{0:N0} not uploaded</value>
     <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="ApprovalBarApprove.Content" xml:space="preserve">
+    <value>Approve...</value>
+  </data>
+  <data name="ApprovalRequestMessage" xml:space="preserve">
+    <value>It asked for your keys at {0:t}. Approve it only if you're signing in to it right now.</value>
   </data>
 </root>

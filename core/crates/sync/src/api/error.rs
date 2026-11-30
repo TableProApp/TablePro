@@ -92,6 +92,9 @@ pub enum StateError {
     // The state MAC does not verify: the file is refused.
     #[error("the state file's MAC does not verify")]
     Integrity,
+    // A newer build wrote the file in a format this build cannot read; the file is kept as it is (0105).
+    #[error("a newer build's state file")]
+    NewerFormat,
     // A pending anchor entry could not be settled, so no commit may start (0054, A commit writes its anchor).
     #[error("the anchor has a pending entry that cannot be settled")]
     AnchorUnsettled,
@@ -107,6 +110,7 @@ impl StateError {
         match self {
             Self::WrongIdentity => "sync.state.wrong_identity",
             Self::Integrity => "sync.state.integrity",
+            Self::NewerFormat => "sync.state.newer_format",
             Self::AnchorUnsettled => "sync.state.anchor_unsettled",
             Self::Busy => "sync.state.busy",
             Self::Io { .. } => "sync.state.io",

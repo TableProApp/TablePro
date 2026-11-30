@@ -12,11 +12,11 @@ internal enum SavedQueryMirrorKey: Hashable, Sendable, Encodable {
 }
 
 // Times in whole milliseconds, the precision the core and a CloudKit date keep.
-internal enum SavedQueryMirrorValue: Equatable, Sendable, Encodable {
+internal enum SavedQueryMirrorValue: Equatable, Sendable, Codable {
     case query(Query)
     case folder(Folder)
 
-    internal struct Query: Equatable, Sendable, Encodable {
+    internal struct Query: Equatable, Sendable, Codable {
         let id: UUID
         let name: String
         let sql: String
@@ -28,7 +28,7 @@ internal enum SavedQueryMirrorValue: Equatable, Sendable, Encodable {
         let updatedAtMs: Int64
     }
 
-    internal struct Folder: Equatable, Sendable, Encodable {
+    internal struct Folder: Equatable, Sendable, Codable {
         let id: UUID
         let name: String
         let parentId: UUID?

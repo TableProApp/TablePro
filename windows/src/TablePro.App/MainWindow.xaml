@@ -195,6 +195,21 @@
                 Severity="Informational"
                 Closed="OnUpdateBarClosed" />
 
+            <!-- Another device asking for the account's keys (core ADR 0109); the close button is Not now. -->
+            <InfoBar
+                x:Name="ApprovalBar"
+                AutomationProperties.AutomationId="ApprovalBar"
+                IsOpen="False"
+                Severity="Informational"
+                Closed="OnApprovalBarClosed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Uid="ApprovalBarApprove"
+                        AutomationProperties.AutomationId="ApprovalBarApprove"
+                        Click="OnApprovalBarApprove" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <!-- Team Library edits a sign-in by another account deleted before they went up. -->
             <InfoBar
                 x:Name="TeamDiscardedBar"

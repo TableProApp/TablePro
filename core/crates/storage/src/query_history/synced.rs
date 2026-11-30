@@ -2,6 +2,8 @@
 // the person deleted, kept until sync has pushed its deletion. A prune by the retention, a host's removal and a
 // deletion a pull brings write none, so only the person's own deletions leave this device.
 
+use std::collections::HashSet;
+
 use sqlx::{AssertSqlSafe, SqliteConnection};
 use uuid::Uuid;
 
@@ -25,6 +27,35 @@ impl QueryHistory {
             .into_iter()
             .map(Self::row_to_entry)
             .collect()
+    }
+
+    // What `entries` lists of these ids, oldest row first, so a pass that names a few entries reads only them.
+    pub async fn entries_of(&self, record_ids: &[Uuid]) -> Result<Vec<Entry>, StorageError> {
+        let wanted: Vec<String> = record_ids
+            .iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .map(Uuid::to_string)
+            .collect();
+        // One read transaction, so every chunk reads the same state.
+        let mut transaction = self.pool.begin().await?;
+        let mut found = Vec::with_capacity(wanted.len());
+        for chunk in wanted.chunks(IDS_PER_STATEMENT) {
+            let sql = format!(
+                "SELECT {ENTRY_COLUMNS} FROM history h WHERE h.record_id IN ({})",
+                vec!["?"; chunk.len()].join(",")
+            );
+            let mut statement = sqlx::query(AssertSqlSafe(sql));
+            for id in chunk {
+                statement = statement.bind(id.clone());
+            }
+            for row in statement.fetch_all(&mut *transaction).await? {
+                found.push(Self::row_to_entry(row)?);
+            }
+        }
+        transaction.commit().await?;
+        found.sort_by_key(|entry| entry.id);
+        Ok(found)
     }
 
     // Oldest first.
