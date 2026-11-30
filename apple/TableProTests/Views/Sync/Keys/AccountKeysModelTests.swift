@@ -632,5 +632,6 @@ struct AccountKeysModelTests {
         let taken = FakeAccountKeyFlows.failure("sync.rejected", sync: .rejected(code: "create_only"))
         #expect(AccountKeysText.message(for: taken) != AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.rejected")))
         #expect(AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.surprise")).contains("sync.surprise"))
+        #expect(!AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.key_device_changed")).contains("sync.key_device_changed"))
     }
 }
