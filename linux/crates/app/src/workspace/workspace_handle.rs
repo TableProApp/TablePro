@@ -652,6 +652,7 @@ impl WorkspaceHandle {
         HistoryEntry {
             history: self.0.deps.history.clone(),
             connection: Some(session.metadata().clone()),
+            database: session.database().map(str::to_owned),
             dialect: session.current_dialect(),
         }
     }
@@ -708,6 +709,7 @@ fn same_statements(left: &[Statement], right: &[Statement]) -> bool {
 pub(crate) struct HistoryEntry {
     history: Option<HistoryService>,
     connection: Option<tablepro_session::ConnectionMetadata>,
+    database: Option<String>,
     dialect: Option<std::sync::Arc<dyn tablepro_core::dialect::SqlDialect>>,
 }
 
@@ -720,7 +722,13 @@ pub(super) async fn record(
     written: &Result<WriteReport, OperationError>,
     resolution: Option<&Result<CommitResolution, OperationError>>,
 ) {
-    let ran = RanStatements::starting(entry.history, entry.connection, entry.dialect, statements);
+    let ran = RanStatements::starting(
+        entry.history,
+        entry.connection,
+        entry.database,
+        entry.dialect,
+        statements,
+    );
     let (rows, outcome) = match (written, resolution) {
         (Ok(report), _) => (
             report.total_rows().and_then(|rows| i64::try_from(rows).ok()),
