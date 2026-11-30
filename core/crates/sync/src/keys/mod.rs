@@ -50,7 +50,7 @@ use crate::state::integrity::{Reading, rebuild_shown};
 pub use account::{AccountObjectsPlan, HeldDeviceKeys, KeptDevice, OwnAccount, ResetKeys};
 pub use personal::{CurrentPersonal, ScopeKeyPlan};
 pub use pins::{IkStanding, PinChange};
-pub use replaced_row::open_service_state;
+pub use replaced_row::{erase_left_sign_in, open_service_state};
 // The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 #[cfg(test)]
 pub(crate) use restore::tests::{fakes as test_fakes, world as test_world};

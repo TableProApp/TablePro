@@ -389,6 +389,18 @@ struct SyncSettingsView: View {
                 )
             }
             .accessibilityIdentifier("settings-sync-category-settings")
+
+            if layout.showsHistory {
+                LabeledContent {
+                    EmptyView()
+                } label: {
+                    Text("Query History")
+                    Text(
+                        "End-to-end encrypted. A run stays on this Mac when its connection is Local only, it may hold a password, or its database is one TablePro can't check."
+                    )
+                }
+                .accessibilityIdentifier("settings-sync-category-history")
+            }
         }
     }
 

@@ -1530,6 +1530,59 @@ async fn another_account_on_tablepro_sync_waits_for_move_my_data_or_start_empty(
     assert_ne!(kept_after, Some(kept));
 }
 
+// Keys a Sign Out could not erase stay on the device until another account signs in, and that sign-in erases them as
+// Sign Out would, with no revoke, since it proves nothing for that row (core ADR 0056, Erasing). The last account's
+// file stays for the person's choice of what it held.
+#[tokio::test]
+async fn a_sign_in_to_another_account_erases_the_keys_the_last_one_left() {
+    use tablepro_sync::api::device_store::DeviceItem;
+
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let (first_account, other_account) = (AccountId(Uuid::new_v4()), AccountId(Uuid::new_v4()));
+    let dir = tempfile::tempdir().unwrap();
+    let device_store = Arc::new(FakeDeviceStore::new());
+    let files: Arc<dyn StateFiles> = Arc::new(SqliteStateFiles::at(dir.path().join("sync"), device_store.clone()));
+    let left = link(&server, first_account);
+    let left_keys = [
+        DeviceItem::DeviceKeys {
+            origin: left.origin.clone(),
+            account: first_account,
+            device_row: left.device_row.clone(),
+        },
+        DeviceItem::AccountKeys {
+            origin: left.origin.clone(),
+            account: first_account,
+            av: Version::FIRST,
+        },
+    ];
+    let first = open(&tasks, on_one_mac(&files, &device_store, left, SyncProviderTag::Off)).await;
+    first_upload(&first.service).await;
+    let kept = first.service.service_account();
+    // Signed out with its keys in place, as Sign Out Anyway leaves them.
+    drop(first);
+    let held_before = left_keys.iter().all(|item| device_store.holds(item));
+
+    let other = open(&tasks, |parts| OpenParts {
+        config: SyncConfig {
+            service_account: kept,
+            ..config(SyncProviderTag::TableproSync)
+        },
+        files: Some(Arc::clone(&files)),
+        device_store: Some(device_store.clone() as Arc<dyn tablepro_sync::api::HostDeviceStore>),
+        link: Ok(link(&server, other_account)),
+        ..parts
+    })
+    .await;
+    let plan = other.service.plan_new_identity().await;
+
+    assert!(held_before);
+    assert!(plan.is_ok(), "{:?}", plan.map_err(|error| code(&error).to_owned()));
+    for item in &left_keys {
+        assert!(!device_store.holds(item), "{item:?}");
+    }
+}
+
 fn status(provider: SyncProviderTag, phase: SyncPhaseTag, waiting: u32) -> super::service::SyncStatusInfo {
     super::service::SyncStatusInfo {
         provider: Some(provider),

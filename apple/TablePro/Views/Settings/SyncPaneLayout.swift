@@ -86,6 +86,9 @@ struct SyncPaneLayout: Equatable {
     let lastSynced: Date?
     let offersSyncNow: Bool
     let showsCategories: Bool
+    // Query history has no switch: on TablePro Sync it goes while the server takes it, and What Syncs says which runs
+    // stay on this Mac (core ADR 0107).
+    let showsHistory: Bool
     let offersICloudDataDeletion: Bool
     let serverPolicies: [SyncServerPolicy]
     let waitingApprovals: Int
@@ -182,6 +185,8 @@ struct SyncPaneLayout: Equatable {
         showsCategories = (iCloudAllowed && iCloudLicensed) || (serviceAllowed && serviceLicensed)
         offersICloudDataDeletion = inputs.offersICloudDataDeletion
         serverPolicies = inputs.provider == .tableproSync ? policies : []
+        showsHistory = inputs.provider == .tableproSync && showsCategories
+            && !policies.contains(.historyOff) && !policies.contains(.personalSyncOff)
 
         waitingApprovals = max(inputs.waitingApprovals, 0)
         waitingConflicts = max(inputs.waitingConflicts, 0)
