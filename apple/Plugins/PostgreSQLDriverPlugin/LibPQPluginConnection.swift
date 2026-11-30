@@ -85,9 +85,9 @@ final class LibPQPluginConnection: @unchecked Sendable {
     private var _interruptsBlockedCallOnDisconnect = false
     // A copy-in sends its own cancel request (LibPQCopyIn), so none outlives it.
     private var copyInRunning = false
-    private var transactionEndRunning = false
-    // A cancel `stopRunningQuery()` agreed to, until it is out. The host's COMMIT or ROLLBACK waits for it, so a cancel
-    // meant for the statement before lands while the session is idle, where the server drops it.
+    private var hostCleanupRunning = false
+    // A cancel `stopRunningQuery()` agreed to, until it is out. The host's cleanup waits for it, so a cancel meant for
+    // the statement before lands while the session is idle, where the server drops it.
     private let pendingStopCancels = DispatchGroup()
     private var serverMessages: Unmanaged<LibPQServerMessageSink>?
     private var _standardConformingStrings = true
@@ -798,25 +798,25 @@ final class LibPQPluginConnection: @unchecked Sendable {
     // `requestServerCancelForStop()` sends once the lock is let go.
     func stopRunningQuery() -> Bool {
         stateLock.withLock {
-            guard !transactionEndRunning, cancellationGate.cancel() != nil, !copyInRunning else { return false }
+            guard !hostCleanupRunning, cancellationGate.cancel() != nil, !copyInRunning else { return false }
             pendingStopCancels.enter()
             return true
         }
     }
 
-    // The host's COMMIT or ROLLBACK, which ends the transaction a Stop left open. A cancel that lands while a COMMIT runs
-    // its deferred triggers rolls the whole transaction back (measured on PostgreSQL 18.7), and a Stop meant for the
-    // statement before can reach the driver only now. So no Stop reaches this one: its generation opens with the flag
-    // under `stateLock`, where a Stop reads it.
-    private func beginTransactionEnd() -> Int {
+    // The host's cleanup: the COMMIT or ROLLBACK that ends the transaction a Stop left open, and what it marks
+    // `isHostCleanup`. A cancel that lands while a COMMIT runs its deferred triggers rolls the whole transaction back
+    // (measured on PostgreSQL 18.7), and a Stop meant for the statement before can reach the driver only now. So no Stop
+    // reaches this one: its generation opens with the flag under `stateLock`, where a Stop reads it.
+    private func beginHostCleanup() -> Int {
         stateLock.withLock {
-            transactionEndRunning = true
+            hostCleanupRunning = true
             return cancellationGate.beginQuery()
         }
     }
 
-    // Bounded as `sendServerCancelAndWait` is: a cancel connection that never answers must not hold the COMMIT, or the
-    // disconnect queued behind it, for good. Its cancel can then still reach the COMMIT, which the server rolls back.
+    // Bounded as `sendServerCancelAndWait` is: a cancel connection that never answers must not hold the cleanup, or the
+    // disconnect queued behind it, for good. Its cancel can then still reach a COMMIT, which the server rolls back.
     private func awaitPendingStopCancels() {
         let deadline = DispatchTime.now() + .milliseconds(connectTimeout.milliseconds)
         while pendingStopCancels.wait(timeout: .now() + .milliseconds(100)) == .timedOut {
@@ -824,10 +824,10 @@ final class LibPQPluginConnection: @unchecked Sendable {
         }
     }
 
-    private func endTransactionEnd(_ generation: Int) {
+    private func endHostCleanup(_ generation: Int) {
         stateLock.withLock {
             cancellationGate.endQuery(generation)
-            transactionEndRunning = false
+            hostCleanupRunning = false
         }
     }
 
@@ -853,7 +853,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
         _ query: String,
         probesBeforeBlock: Bool = false,
         ticket: PluginStatementTickets.Ticket? = nil,
-        endsTransaction: Bool = false
+        isHostCleanup: Bool = false
     ) async throws -> LibPQPluginQueryResult {
         let queryToRun = String(query)
 
@@ -864,7 +864,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
                     return try executeConnectQuerySync(queryToRun, deadline: deadline)
                 }
                 return try executeQuerySync(
-                    queryToRun, probesBeforeBlock: probesBeforeBlock, endsTransaction: endsTransaction
+                    queryToRun, probesBeforeBlock: probesBeforeBlock, isHostCleanup: isHostCleanup
                 )
             }
         }
@@ -1230,7 +1230,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
         _ query: String,
         singleStatement: Bool = false,
         probesBeforeBlock: Bool = false,
-        endsTransaction: Bool = false
+        isHostCleanup: Bool = false
     ) throws -> LibPQPluginQueryResult {
         if singleStatement { return try rowByRowReadSync(query, parameters: [], probesBeforeBlock: probesBeforeBlock) }
         let conn = connectionHandle
@@ -1239,10 +1239,10 @@ final class LibPQPluginConnection: @unchecked Sendable {
             throw LibPQPluginError.notConnected
         }
 
-        if endsTransaction { awaitPendingStopCancels() }
-        let generation = endsTransaction ? beginTransactionEnd() : try beginGeneration()
+        if isHostCleanup { awaitPendingStopCancels() }
+        let generation = isHostCleanup ? beginHostCleanup() : try beginGeneration()
         defer {
-            if endsTransaction { endTransactionEnd(generation) } else { cancellationGate.endQuery(generation) }
+            if isHostCleanup { endHostCleanup(generation) } else { cancellationGate.endQuery(generation) }
         }
         defer { refreshStandardConformingStrings(from: conn) }
 

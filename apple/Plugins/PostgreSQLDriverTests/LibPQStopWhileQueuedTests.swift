@@ -156,10 +156,10 @@ struct LibPQStopWhileQueuedTests {
 
     // A COMMIT runs the transaction's deferred triggers and constraint checks, and a cancel that lands then rolls the
     // whole transaction back (measured on PostgreSQL 18.7, apple/scripts/probes/check-stop-during-transaction-end.sh).
-    // A Stop meant for the stopped statement can reach the driver only while the host ends the transaction.
-    private static func endingTransaction(
+    // A Stop meant for the stopped statement can reach the driver only while the host runs its cleanup.
+    private static func runningHostCleanup(
         with statement: String,
-        _ end: @escaping @Sendable (PostgreSQLPluginDriver) async throws -> Void
+        _ cleanup: @escaping @Sendable (PostgreSQLPluginDriver) async throws -> Void
     ) async throws -> (failure: (any Error)?, cancels: Int) {
         let trigger = Trigger()
         let server = try LibPQScriptedServer(
@@ -177,13 +177,13 @@ struct LibPQStopWhileQueuedTests {
         try await driver.connect()
         trigger.arm { try? driver.cancelQuery() }
 
-        let failure = await Self.failure { try await end(driver) }
+        let failure = await Self.failure { try await cleanup(driver) }
         return (failure, server.cancelRequests)
     }
 
     @Test("A Stop that reaches the driver while the host's COMMIT runs sends the server no cancel")
     func stopDuringHostCommitCancelsNothing() async throws {
-        let outcome = try await Self.endingTransaction(with: "COMMIT") { try await $0.commitTransaction() }
+        let outcome = try await Self.runningHostCleanup(with: "COMMIT") { try await $0.commitTransaction() }
 
         #expect(outcome.failure == nil)
         #expect(outcome.cancels == 0)
@@ -191,7 +191,20 @@ struct LibPQStopWhileQueuedTests {
 
     @Test("A Stop that reaches the driver while the host's ROLLBACK runs sends the server no cancel")
     func stopDuringHostRollbackCancelsNothing() async throws {
-        let outcome = try await Self.endingTransaction(with: "ROLLBACK") { try await $0.rollbackTransaction() }
+        let outcome = try await Self.runningHostCleanup(with: "ROLLBACK") { try await $0.rollbackTransaction() }
+
+        #expect(outcome.failure == nil)
+        #expect(outcome.cancels == 0)
+    }
+
+    @Test("A Stop that reaches the driver while a statement the host marks as its cleanup runs sends the server no cancel")
+    func stopDuringMarkedHostCleanupCancelsNothing() async throws {
+        var cleanup = PluginStatementContext()
+        cleanup.isHostCleanup = true
+        let statement = "ROLLBACK TO SAVEPOINT tp_cleanup"
+        let outcome = try await Self.runningHostCleanup(with: statement) { [cleanup] driver in
+            _ = try await driver.execute(query: statement, context: cleanup)
+        }
 
         #expect(outcome.failure == nil)
         #expect(outcome.cancels == 0)

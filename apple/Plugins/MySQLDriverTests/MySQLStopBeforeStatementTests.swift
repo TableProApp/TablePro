@@ -337,10 +337,10 @@ struct MySQLStopBeforeStatementTests {
         #expect(overlapped.footprint.hasLockedTables)
     }
 
-    // The host ends the transaction a Stop left open, and a Stop meant for the stopped statement can reach the driver
-    // only then. A capped read left `SQL_SELECT_LIMIT` set, so the ending statement first resets it.
-    private static func endingTransaction(
-        _ end: @escaping @Sendable (MySQLPluginDriver) async throws -> Void
+    // The host ends the transaction a Stop left open, or puts the session back, and a Stop meant for the stopped
+    // statement can reach the driver only then. A capped read left `SQL_SELECT_LIMIT` set, so the cleanup first resets it.
+    private static func runningHostCleanup(
+        _ cleanup: @escaping @Sendable (MySQLPluginDriver) async throws -> Void
     ) async throws -> (failure: (any Error)?, queries: [String]) {
         let trigger = Trigger()
         let server = try Self.server(
@@ -356,7 +356,7 @@ struct MySQLStopBeforeStatementTests {
         )
         trigger.arm { try? driver.cancelQuery() }
 
-        let failure = await Self.failure { try await end(driver) }
+        let failure = await Self.failure { try await cleanup(driver) }
         driver.disconnect()
 
         return (failure, await session.queries)
@@ -364,7 +364,7 @@ struct MySQLStopBeforeStatementTests {
 
     @Test("A Stop that reaches the driver while the host's ROLLBACK resets the row cap still sends the ROLLBACK")
     func stopDuringHostRollbackStillRollsBack() async throws {
-        let outcome = try await Self.endingTransaction { try await $0.rollbackTransaction() }
+        let outcome = try await Self.runningHostCleanup { try await $0.rollbackTransaction() }
 
         #expect(outcome.failure == nil)
         #expect(outcome.queries.contains("ROLLBACK"))
@@ -372,9 +372,21 @@ struct MySQLStopBeforeStatementTests {
 
     @Test("A Stop that reaches the driver while the host's COMMIT resets the row cap still sends the COMMIT")
     func stopDuringHostCommitStillCommits() async throws {
-        let outcome = try await Self.endingTransaction { try await $0.commitTransaction() }
+        let outcome = try await Self.runningHostCleanup { try await $0.commitTransaction() }
 
         #expect(outcome.failure == nil)
         #expect(outcome.queries.contains("COMMIT"))
+    }
+
+    @Test("A Stop that reaches the driver while a statement the host marks as its cleanup resets the row cap still sends it")
+    func stopDuringMarkedHostCleanupStillSendsIt() async throws {
+        var cleanup = PluginStatementContext()
+        cleanup.isHostCleanup = true
+        let outcome = try await Self.runningHostCleanup { [cleanup] driver in
+            _ = try await driver.execute(query: "SET FOREIGN_KEY_CHECKS = 1", context: cleanup)
+        }
+
+        #expect(outcome.failure == nil)
+        #expect(outcome.queries.contains("SET FOREIGN_KEY_CHECKS = 1"))
     }
 }

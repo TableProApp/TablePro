@@ -400,13 +400,13 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // The host ends the transaction a Stop left open through these, so no Stop reaches them.
     func commitTransaction() async throws {
         _ = try await retryingAfterStop {
-            try await self.executeWithReconnect(query: "COMMIT", isRetry: false, endsTransaction: true)
+            try await self.executeWithReconnect(query: "COMMIT", isRetry: false, isHostCleanup: true)
         }
     }
 
     func rollbackTransaction() async throws {
         _ = try await retryingAfterStop {
-            try await self.executeWithReconnect(query: "ROLLBACK", isRetry: false, endsTransaction: true)
+            try await self.executeWithReconnect(query: "ROLLBACK", isRetry: false, isHostCleanup: true)
         }
     }
 
@@ -572,7 +572,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         byteLimit: Int? = nil,
         countsAsActivity: Bool = true,
         ticket: PluginStatementTickets.Ticket? = nil,
-        endsTransaction: Bool = false
+        isHostCleanup: Bool = false
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
@@ -584,7 +584,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         do {
             let result = try await conn.executeQuery(
                 query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
-                endsTransaction: endsTransaction
+                isHostCleanup: isHostCleanup
             )
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
@@ -598,7 +598,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 byteLimit: byteLimit,
                 countsAsActivity: countsAsActivity,
                 ticket: ticket,
-                endsTransaction: endsTransaction
+                isHostCleanup: isHostCleanup
             )
         } catch {
             if let noted {
@@ -1541,8 +1541,14 @@ extension MySQLPluginDriver {
         }
     }
 
-    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket, and one
+    // it marks as its cleanup runs where no Stop reaches it.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        if context.isHostCleanup {
+            return try await retryingAfterStop {
+                try await self.executeWithReconnect(query: query, isRetry: false, isHostCleanup: true)
+            }
+        }
         guard context.isUserStatement else { return try await execute(query: query, context: context, ticket: nil) }
         return try await statementTickets.ticketed { ticket in
             try await execute(query: query, context: context, ticket: ticket)
