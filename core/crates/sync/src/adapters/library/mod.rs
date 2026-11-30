@@ -642,6 +642,15 @@ impl ConnectionStanding for StoreStanding {
             ConnectionListState::Loading | ConnectionListState::Unavailable(_) => Standing::Unknown,
         }
     }
+
+    fn gone(&self, connection: Uuid) -> bool {
+        match self.0.snapshot().state {
+            ConnectionListState::Ready(list) => {
+                !list.connections.iter().any(|saved| saved.id == connection) && !list.unreadable.contains(&connection)
+            }
+            ConnectionListState::Loading | ConnectionListState::Unavailable(_) => false,
+        }
+    }
 }
 
 #[cfg(test)]

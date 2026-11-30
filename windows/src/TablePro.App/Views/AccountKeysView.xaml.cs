@@ -354,6 +354,18 @@ public sealed partial class AccountKeysView : UserControl
             ResetHost.Children.Add(bar);
         }
 
+        if (_resets.TeamsWaiting.Count > 0)
+        {
+            var waiting = Bar(
+                KeysText.TeamsWaitingText(_resets.TeamsWaiting),
+                InfoBarSeverity.Informational,
+                null,
+                "KeysResetTeamsWaiting");
+            waiting.IsClosable = true;
+            waiting.CloseButtonClick += (_, _) => _resets.DismissTeamsWaiting();
+            ResetHost.Children.Add(waiting);
+        }
+
         if (_resets.Pending is { } pending)
         {
             var actions = new List<Button>
@@ -378,6 +390,14 @@ public sealed partial class AccountKeysView : UserControl
                 Strings.Get("KeysResetCardTitle"),
                 Strings.Get("KeysResetCard_" + kind),
                 ActionButton("KeysResetButton", "KeysResetButton", () => ResetAsync(kind))));
+        }
+        else if (_resets.ResetsAfterSigningOut)
+        {
+            ResetHost.Children.Add(Card(
+                "KeysResetSignOutFirst",
+                Strings.Get("KeysResetCardTitle"),
+                Strings.Get("KeysResetSignOutFirst"),
+                null));
         }
     }
 

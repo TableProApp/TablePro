@@ -504,6 +504,28 @@ async fn a_pull_keeps_what_only_this_device_holds_and_a_local_only_connection_re
     assert_eq!(StoreStanding(store).standing(Uuid::nil()), Standing::Unknown);
 }
 
+#[tokio::test]
+async fn a_connection_is_gone_only_from_a_list_that_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let standing = StoreStanding(store.clone());
+    let before_the_read = standing.gone(Uuid::nil());
+    adapter(&store, Kind::Connection)
+        .apply(
+            ScopeName::Personal,
+            vec![LocalChange::Put {
+                record_id: CONNECTION.to_owned(),
+                fields: mac_connection(),
+            }],
+        )
+        .await
+        .unwrap();
+
+    assert!(!before_the_read, "a list not read yet says nothing of a connection");
+    assert!(!standing.gone(id()));
+    assert!(standing.gone(Uuid::nil()));
+}
+
 #[test]
 fn a_store_that_names_drivers_by_the_core_s_ids_sends_the_mac_s_names_and_reads_them_back() {
     let (mut saved, favorite) = stored(&mac_connection());

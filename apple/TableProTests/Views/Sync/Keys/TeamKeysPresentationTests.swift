@@ -58,6 +58,19 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: .member)) == .awaitingConfirmation)
     }
 
+    @Test("A Mac waiting while it is the team's only owner or admin and a teammate holds the key is told to make an admin")
+    func waitsForAnotherAdminWhenItIsTheOnlyConfirmer() {
+        let members = [
+            F.member(F.you, isYou: true, role: .owner, status: .awaitingConfirmation),
+            F.member(F.ana, role: .editor, status: .holder),
+        ]
+        let waiting = F.snapshot(holder: false, members: members, soleConfirmer: true)
+        let holding = F.snapshot(version: 4, soleConfirmer: true)
+
+        #expect(TeamKeysPresentation.status(waiting, team: F.keysTeam(role: .owner)) == .awaitingAnotherAdmin)
+        #expect(TeamKeysPresentation.status(holding, team: F.keysTeam(role: .owner)) == .holder(version: 4))
+    }
+
     @Test("A holder sees the version, or that a rotation is due")
     func holderStates() {
         #expect(TeamKeysPresentation.status(F.snapshot(version: 4), team: F.keysTeam(role: .member)) == .holder(version: 4))

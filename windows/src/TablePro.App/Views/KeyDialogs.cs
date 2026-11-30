@@ -499,6 +499,7 @@ internal static class KeyDialogs
                 case ResetProposalStep.Explain or ResetProposalStep.Preparing:
                     dialog.Title = Strings.Get("KeysResetTitle");
                     body.Children.Add(Paragraph(Strings.Get("KeysResetExplain_" + kind)));
+                    AddOnlyYouConfirm(body, proposal.TeamsOnlyYouConfirm);
                     if (proposal.Step == ResetProposalStep.Preparing)
                     {
                         body.Children.Add(Working(Strings.Get("KeysWorking")));
@@ -518,6 +519,9 @@ internal static class KeyDialogs
                 case ResetProposalStep.TypeBack or ResetProposalStep.Submitting:
                     dialog.Title = Strings.Get("KeysConfirmKeyTitle");
                     body.Children.Add(Paragraph(KeysText.TypeBack(proposal.Check)));
+
+                    // Again before the reset goes up, in case the teams were read after the first step.
+                    AddOnlyYouConfirm(body, proposal.TeamsOnlyYouConfirm);
                     for (var position = 0; position < proposal.Check.Count && position < 2; position++)
                     {
                         var index = position;
@@ -547,7 +551,14 @@ internal static class KeyDialogs
                     break;
             }
 
-            AddFailure(body, proposal.Failure);
+            if (proposal.RefusedForLock)
+            {
+                AddFailure(body, Strings.Get("KeysResetLockedSignOut"));
+            }
+            else
+            {
+                AddFailure(body, proposal.Failure);
+            }
             dialog.Content = new ScrollViewer { Content = body, MaxHeight = 560 };
         }
 
@@ -582,7 +593,9 @@ internal static class KeyDialogs
             proposal.ShowKeyAgain();
         };
         Render();
+        var teams = proposal.ReadTeamsAsync();
         await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        await teams.ConfigureAwait(true);
         var done = proposal.Step == ResetProposalStep.Done;
         await proposal.CloseAsync().ConfigureAwait(true);
         return done ? KeyDialogResult.Done : KeyDialogResult.Closed;
@@ -815,6 +828,25 @@ internal static class KeyDialogs
         return button;
     }
 
+    // The teams a reset would leave with no one to confirm this account again (core ADR 0106): a warning, never a block.
+    private static void AddOnlyYouConfirm(StackPanel body, IReadOnlyList<ResetTeam> teams)
+    {
+        if (teams.Count == 0)
+        {
+            return;
+        }
+
+        var warning = new InfoBar
+        {
+            Severity = InfoBarSeverity.Warning,
+            Message = KeysText.TeamsOnlyYouConfirmText(teams),
+            IsClosable = false,
+            IsOpen = true,
+        };
+        AutomationProperties.SetAutomationId(warning, "KeysResetOnlyYouConfirm");
+        body.Children.Add(warning);
+    }
+
     internal static void AddFailure(StackPanel body, CoreError? failure, string? after = null)
     {
         if (failure is null)
@@ -822,10 +854,15 @@ internal static class KeyDialogs
             return;
         }
 
+        AddFailure(body, Strings.Sentences(Strings.Error(failure), after));
+    }
+
+    private static void AddFailure(StackPanel body, string message)
+    {
         var bar = new InfoBar
         {
             Severity = InfoBarSeverity.Error,
-            Message = Strings.Sentences(Strings.Error(failure), after),
+            Message = message,
             IsClosable = false,
             IsOpen = true,
         };

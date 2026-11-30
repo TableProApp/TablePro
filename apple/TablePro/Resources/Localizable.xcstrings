@@ -3749,6 +3749,12 @@
     "%@ defines TablePro in a form TablePro cannot edit safely, so it left the file unchanged." : {
 
     },
+    "%@ didn't get your new keys because you don't have a seat there. Ask an owner for one, and TablePro sends them once you do." : {
+
+    },
+    "%@ didn't get your new keys yet. TablePro sends them the next time it syncs." : {
+
+    },
     "%@ does not accept this column change." : {
       "localizations" : {
         "fr" : {
@@ -20464,6 +20470,9 @@
           }
         }
       }
+    },
+    "A team" : {
+
     },
     "A team connection" : {
 
@@ -229634,6 +229643,9 @@
     "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. Everything on this Mac moves, and nothing here is lost." : {
 
     },
+    "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them." : {
+
+    },
     "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost." : {
 
     },
@@ -233748,6 +233760,9 @@
           }
         }
       }
+    },
+    "To reset your keys from this Mac, sign out, then sign in again." : {
+
     },
     "to view data" : {
       "localizations" : {
@@ -251187,6 +251202,12 @@
     "You're signed in" : {
 
     },
+    "You're the only owner or admin of %@, and others there hold the team key. Make another holder an admin first, so they can confirm you after the reset." : {
+
+    },
+    "You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words." : {
+
+    },
     "You've used TablePro on %lld days" : {
       "localizations" : {
         "fr" : {
@@ -251670,6 +251691,9 @@
 
     },
     "Your keys stay as they are. The device that asked for the reset can ask again." : {
+
+    },
+    "Your Keys Were Reset" : {
 
     },
     "Your keys were reset." : {

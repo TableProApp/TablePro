@@ -124,6 +124,9 @@ pub struct KeyService {
     // pushed back for. No row takes a released key device again within an epoch, so every later plan in it leaves them
     // out whatever a listing says, and planning again ends. Another restore can give a row its key device back.
     released_key_devices: Mutex<(Option<EpochId>, HashSet<KeyDeviceId>)>,
+    // Each own reset whose lost proposal asked the person to step up this session: the personal epoch it asked in, and
+    // whether the person dismissed the notice, which then stays dismissed until another restore (0106).
+    step_up_asks: Mutex<HashMap<ResetId, reset::StepUpAsk>>,
 }
 
 impl KeyService {
@@ -151,6 +154,7 @@ impl KeyService {
             met_rotations: Mutex::new(HashMap::new()),
             personal_unlisted: AtomicBool::new(false),
             released_key_devices: Mutex::new((None, HashSet::new())),
+            step_up_asks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -328,10 +332,23 @@ impl KeyService {
     }
 
     pub fn dismiss(&self, notice: NoticeId) -> bool {
-        let mut notices = lock(&self.notices);
-        let before = notices.len();
-        notices.retain(|held| held.id != notice);
-        notices.len() != before
+        // The step-up asks first, as a pass that raises one takes them, so no pass raises it again between the notice
+        // going and the mark that keeps it dismissed.
+        let mut asks = lock(&self.step_up_asks);
+        let dismissed = {
+            let mut notices = lock(&self.notices);
+            let at = notices.iter().position(|held| held.id == notice);
+            at.map(|at| notices.remove(at))
+        };
+        let Some(dismissed) = dismissed else {
+            return false;
+        };
+        if let KeyNoticeKind::ResetWaitsForStepUp { reset } = dismissed.kind
+            && let Some(ask) = asks.get_mut(&reset)
+        {
+            ask.dismissed = true;
+        }
+        true
     }
 
     // A key object at its id in a scope, as `key_objects` holds it.

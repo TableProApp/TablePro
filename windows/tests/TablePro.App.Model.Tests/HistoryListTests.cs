@@ -364,7 +364,8 @@ internal sealed class FakeHistoryStore : IHistoryStore
         TimeSpan.FromMilliseconds(4),
         null,
         HistoryOutcome.Succeeded.Instance,
-        Pinned: false);
+        Pinned: false,
+        Database: null);
 
     public async Task<HistoryPage> SearchAsync(
         string text,
