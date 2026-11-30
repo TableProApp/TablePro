@@ -910,11 +910,22 @@ extension LibPQBackedDriver {
     // One that also sets `enforcesReadOnly` runs read-only and unpinned.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         if let readOnly = readOnlyScope(context) {
-            return try await readOnlyRead(query: query, parameters: nil, rowCap: nil, context: context, scope: readOnly)
+            guard context.isUserStatement else {
+                return try await readOnlyRead(query: query, parameters: nil, rowCap: nil, context: context, scope: readOnly)
+            }
+            return try await core.statementTickets.ticketed { ticket in
+                try await readOnlyRead(
+                    query: query, parameters: nil, rowCap: nil, context: context, scope: readOnly, ticket: ticket
+                )
+            }
         }
         // The catalog entry runs its text as a multi-statement string, so it takes only the app's own SQL.
         if context.readsCatalog, context.origin == .app { return try await catalogRead(query) }
-        return try await execute(query: query)
+        // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
+        guard context.isUserStatement else { return try await execute(query: query) }
+        return try await core.statementTickets.ticketed { ticket in
+            try await core.execute(query: query, probesBeforeBlock: true, ticket: ticket)
+        }
     }
 
     func executeParameterized(

@@ -883,10 +883,16 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         Self.queryResult(try await connectionActor.executeQuery(query))
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else { return try await execute(query: query) }
+        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
+            return Self.queryResult(try await connectionActor.executePrepared(
+                query, parameters: [], isUserStatement: context.isUserStatement
+            ))
+        }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason, isUserStatement: false
+            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: context.isUserStatement
         ))
     }
 

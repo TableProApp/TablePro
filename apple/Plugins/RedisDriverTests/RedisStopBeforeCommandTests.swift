@@ -166,6 +166,43 @@ struct RedisStopBeforeCommandTests {
         #expect(server.commands.contains(["SET", "cleanup", "1"]))
     }
 
+    @Test("A Stop while the session moves home holds back a command execute(query:context:) carries as the user's")
+    func stopHoldsBackMarkedExecute() async throws {
+        let trigger = Trigger()
+        let (server, driver) = try await Self.connectedAwayFromHome(trigger: trigger)
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        trigger.arm { try? driver.cancelQuery() }
+        var context = PluginStatementContext()
+        context.isUserStatement = true
+
+        let failure = await Self.failure { _ = try await driver.execute(query: "SET stopped 1", context: context) }
+
+        #expect(failure is CancellationError)
+        #expect(server.commands.contains(Self.moveHome))
+        #expect(!server.commands.contains(["SET", "stopped", "1"]))
+    }
+
+    @Test("A command execute(query:context:) sends for the host is never held back by a Stop")
+    func stopDoesNotHoldBackUnmarkedExecute() async throws {
+        let trigger = Trigger()
+        let (server, driver) = try await Self.connectedAwayFromHome(trigger: trigger)
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        trigger.arm { try? driver.cancelQuery() }
+
+        let failure = await Self.failure {
+            _ = try await driver.execute(query: "SET cleanup 1", context: PluginStatementContext())
+        }
+
+        #expect(failure == nil)
+        #expect(server.commands.contains(["SET", "cleanup", "1"]))
+    }
+
     @Test("A user's SELECT a Stop already covers never goes out")
     func stoppedSelectSendsNothing() async throws {
         let server = try RedisScriptedServer()

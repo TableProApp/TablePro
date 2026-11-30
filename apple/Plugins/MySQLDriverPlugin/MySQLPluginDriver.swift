@@ -1528,12 +1528,26 @@ extension MySQLPluginDriver {
         }
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        guard context.isUserStatement else { return try await execute(query: query, context: context, ticket: nil) }
+        return try await statementTickets.ticketed { ticket in
+            try await execute(query: query, context: context, ticket: ticket)
+        }
+    }
+
+    private func execute(
+        query: String,
+        context: PluginStatementContext,
+        ticket: PluginStatementTickets.Ticket?
+    ) async throws -> PluginQueryResult {
         guard let scope = readOnlyScope(context) else {
-            return try await runUserQuery(query: query, rowCap: nil, parameters: nil, byteLimit: context.resultByteLimit)
+            return try await runUserQuery(
+                query: query, rowCap: nil, parameters: nil, byteLimit: context.resultByteLimit, ticket: ticket
+            )
         }
         return try await readOnlyRead(
-            query: query, parameters: nil, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope
+            query: query, parameters: nil, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
         )
     }
 

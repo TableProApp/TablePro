@@ -253,11 +253,13 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         { [self] query in try await self.execute(query: query) }
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         let rules = SQLiteStatementRules(context)
-        guard rules != .unrestricted else { return try await execute(query: query) }
-        let bound = Self.bound(rowCap: nil, context: context, rules: rules)
-        return Self.queryResult(try await backend.executeQuery(query, parameters: nil, rules: rules, bound: bound))
+        let bound = rules == .unrestricted ? nil : Self.bound(rowCap: nil, context: context, rules: rules)
+        return Self.queryResult(try await backend.executeQuery(
+            query, parameters: nil, rules: rules, bound: bound, isUserStatement: context.isUserStatement
+        ))
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {

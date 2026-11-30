@@ -85,7 +85,9 @@ extension QueryExecutionCoordinator {
         if let parameters {
             return try await driver.executeParameterized(query: originalSQL, parameters: parameters)
         }
-        return try await driver.execute(query: originalSQL)
+        // A user's statement through the same entry as the host's cleanup, so it says which it is: a Stop that lands
+        // before it starts holds it back.
+        return try await driver.execute(query: originalSQL, context: PluginStatementContext().asUserStatement)
     }
 
     private func executeStatement(
@@ -107,7 +109,7 @@ extension QueryExecutionCoordinator {
         if let parameters {
             return try await driver.executeParameterized(query: originalSQL, parameters: parameters, context: context)
         }
-        return try await driver.execute(query: originalSQL, context: context)
+        return try await driver.execute(query: originalSQL, context: context.asUserStatement)
     }
 
     func makeStatementResultSet(
