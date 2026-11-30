@@ -476,11 +476,11 @@ async fn a_team_envelope_waits_while_the_team_is_due_a_rotation() {
     flows.roster_read(team, roster(team, true)).await.unwrap();
 
     let held = flows
-        .seal_team_envelope(team, id.clone(), SecretString::from("x".to_owned()), json!({}))
+        .seal_team_envelope(team, id.clone(), SecretString::from("x".to_owned()), json!({}), None)
         .await;
     flows.rotate_team(team, Vec::new()).await.unwrap();
     let sealed = flows
-        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}))
+        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}), None)
         .await
         .unwrap();
 
@@ -719,7 +719,7 @@ async fn only_a_catch_up_stop_is_reported_and_a_stopped_team_seals_nothing() {
     flows.stop_team(team, StoppedCause::CatchUp);
     flows.stop_team(waiting, StoppedCause::RestoreWait);
     let sealed = flows
-        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}))
+        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}), None)
         .await;
     let keys = flows.team_keys(team).await.unwrap();
     let actions = flows.stop_actions().await.unwrap();
@@ -829,6 +829,7 @@ async fn a_held_restart_applies_only_for_the_identity_the_person_compared() {
             EnvelopeId::parse("library_connection/6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44/password").unwrap(),
             SecretString::from("x".to_owned()),
             json!({}),
+            None,
         )
         .await;
     let wrong = flows.accept_restart(team, Ed25519Public([7; 32])).await;

@@ -23,6 +23,9 @@ internal sealed class SyncEngineAdapter(TableProSync sync, ConnectionLibrary lib
 
     public Task SetCategoriesAsync(SyncCategories categories) => sync.SetCategoriesAsync(categories);
 
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written) =>
+        sync.RecordHostChangesAsync(kind, written, []);
+
     public void SetHistoryWindow(int? entries) => sync.SetHistoryWindow(entries);
 
     public Task ChooseProviderAsync(SyncProvider provider) => sync.ChooseProviderAsync(provider);

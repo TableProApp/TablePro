@@ -96,6 +96,13 @@ public sealed class ConnectionLibrary : IDisposable
         return CoreCall.RunAsync(() => _library.TagConnections(names, tag.ToString(), tagged));
     }
 
+    // A connection kept here stops going to TablePro Sync; one let back in goes up with its next pass.
+    public Task SetLocalOnlyAsync(IReadOnlyList<Guid> ids, bool localOnly)
+    {
+        var names = Names(ids);
+        return CoreCall.RunAsync(() => _library.SetLocalOnly(names, localOnly));
+    }
+
     // A top-level group is made in the project; a subgroup follows its top-level group.
     public async Task<ConnectionGroup> CreateGroupAsync(string name, Guid? parentId, Guid? projectId = null)
     {

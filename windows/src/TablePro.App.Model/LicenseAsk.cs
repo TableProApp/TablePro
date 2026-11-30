@@ -40,7 +40,7 @@ public static class LicenseAsk
     public static SupportAskState State(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        IReadOnlyList<DateOnly> asked = settings.LicenseAskDays;
+        var asked = settings.LicenseAskDays;
         if (asked.Count == 0 && settings.LicenseAskDay is { } day)
         {
             asked = [day];

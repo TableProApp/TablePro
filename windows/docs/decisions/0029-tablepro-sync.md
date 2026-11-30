@@ -1,6 +1,6 @@
 # 0029: TablePro Sync in Settings
 
-- **Status**: Accepted; the review of changes waiting for approval amended by 0046
+- **Status**: Accepted; the settings superseded by 0043; the review of changes waiting for approval amended by 0046
 - **Date**: 2026-11-28
 
 ## Context

@@ -279,6 +279,7 @@ public sealed class SettingsStore(string path)
 [JsonSerializable(typeof(TableFilterFile))]
 [JsonSerializable(typeof(ColumnLayoutFile))]
 [JsonSerializable(typeof(LocalUseApprovalFile))]
+[JsonSerializable(typeof(SettingsKept))]
 internal sealed partial class ModelJson : JsonSerializerContext;
 
 internal static class JsonFile

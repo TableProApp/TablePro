@@ -138,18 +138,20 @@ public sealed class TableProCore : IDisposable
 
     // On a core with a storage directory, whose stores it syncs; with no account TablePro Sync is unavailable. The core
     // keeps the device's keys in Credential Manager itself (core ADR 0054, Integrity and freshness).
-    public async Task<TableProSync> OpenSyncAsync(SyncConfiguration configuration, TableProAccount? account)
+    public async Task<TableProSync> OpenSyncAsync(
+        SyncConfiguration configuration, TableProAccount? account, ISyncSettings? settings = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var native = Mapping.Sync(configuration);
         var signIn = account?.Handle;
         var wake = new SyncWake();
+        var host = settings is null ? null : new SettingsBridge(settings);
         // The core keeps the connections' and the profiles' synced secrets in Credential Manager itself (core 0088).
         var service = await CoreCall.RunAsync(() => _core.OpenSync(
                 native,
                 signIn,
                 cloudkit: null,
-                settings: null,
+                settings: host,
                 deviceStore: null,
                 legacyMirror: null,
                 syncedSecrets: null,

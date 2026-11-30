@@ -82,6 +82,12 @@ internal sealed class FakeSyncEngine : ISyncEngine
         return Task.CompletedTask;
     }
 
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written)
+    {
+        Note($"host changes {kind} {string.Join(',', written)}");
+        return Task.CompletedTask;
+    }
+
     public void SetHistoryWindow(int? entries) => HistoryWindow = entries;
 
     public Task ChooseProviderAsync(SyncProvider provider)

@@ -593,6 +593,17 @@ public sealed partial class HomeView : UserControl
                 menu.Items.Add(publish);
             }
 
+            // As on the Mac: only while a service syncs, and Include once every connection picked is kept here.
+            if (_workbench.Settings.Sync.Provider == SyncProvider.TableProSync)
+            {
+                var kept = targets.All(target => target.LocalOnly == true);
+                AddItem(
+                    menu,
+                    kept ? "MenuIncludeInSync" : "MenuExcludeFromSync",
+                    null,
+                    async () => await SetLocalOnlyAsync(targets, !kept).ConfigureAwait(true));
+            }
+
             menu.Items.Add(new MenuFlyoutSeparator());
             AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteConnectionsAsync(targets).ConfigureAwait(true));
         }
@@ -678,7 +689,7 @@ public sealed partial class HomeView : UserControl
         ConnectionSearch.Describe(row.Connection, isFileEngine: false));
 
     // One item per team the account writes to, as macOS's Publish to Team Library submenu lists them.
-    private MenuFlyoutSubItem? PublishMenu(IReadOnlyList<SavedConnection> targets)
+    private MenuFlyoutSubItem? PublishMenu(List<SavedConnection> targets)
     {
         if (!_workbench.TeamLibraryAvailable || _workbench.TeamLibrary.WritableTeams is not { Count: > 0 } teams)
         {
@@ -906,6 +917,34 @@ public sealed partial class HomeView : UserControl
         _workbench.NotifyLibraryChanged();
     }
 
+    // Leaving asks first, as on the Mac; each device keeps its own passwords, so the others lose none.
+    private async Task SetLocalOnlyAsync(List<SavedConnection> connections, bool localOnly)
+    {
+        if (localOnly)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = Strings.Get("ExcludeFromSyncTitle"),
+                Content = new TextBlock
+                {
+                    Text = Strings.Plural("ExcludeFromSyncMessage", connections.Count, connections.Count),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = Strings.Get("ExcludeFromSyncButton"),
+                CloseButtonText = Strings.Get("Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await WindowDialogs.ShowAsync(dialog, this) != ContentDialogResult.Primary)
+            {
+                return;
+            }
+        }
+
+        await Write(() => _workbench.Library.SetLocalOnlyAsync(Ids(connections), localOnly)).ConfigureAwait(true);
+    }
+
     // As macOS does, the form opens on the copy, which sits right after its original.
     private async Task DuplicateAsync(SavedConnection connection)
     {
@@ -932,6 +971,17 @@ public sealed partial class HomeView : UserControl
         finally
         {
             _workbench.NotifyLibraryChanged();
+        }
+
+        // As listed, since a save hands back no Local only, which the copy keeps from its original.
+        try
+        {
+            var listed = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
+            copy = listed.Connections.FirstOrDefault(connection => connection.Id == copy.Id) ?? copy;
+        }
+        catch (TableProException exception)
+        {
+            CrashLog.Note("duplicate read back", exception.Code);
         }
 
         _shell.EditConnection(copy);

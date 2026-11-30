@@ -284,6 +284,10 @@ public sealed partial class ConnectionFormWindow : Window
         AiPolicyBox.SelectedIndex = (int)draft.AiPolicy;
         ExternalAccessBox.SelectedIndex = (int)draft.ExternalAccess;
         TimeoutBox.Text = draft.Timeout;
+        LocalOnlyCard.Visibility = ConnectionDraft.OffersLocalOnly(_workbench.Settings.Sync.Provider, _teamCopy is not null)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        LocalOnlySwitch.IsOn = draft.LocalOnly;
         ColorBox.SelectedIndex = Math.Max(0, Array.IndexOf(Colors, draft.Color ?? string.Empty));
         NameBox.PlaceholderText = draft.SuggestedName();
         ClearErrors();
@@ -332,6 +336,7 @@ public sealed partial class ConnectionFormWindow : Window
             ? ExternalAccess.ReadOnly
             : (ExternalAccess)ExternalAccessBox.SelectedIndex;
         draft.Timeout = TimeoutBox.Text;
+        draft.LocalOnly = LocalOnlySwitch.IsOn;
         draft.Color = ColorBox.SelectedItem is ComboBoxItem { Tag: string color } && color.Length > 0 ? color : null;
         draft.GroupId = GroupBox.SelectedItem is ComboBoxItem { Tag: Guid group } ? group : null;
         return draft;
