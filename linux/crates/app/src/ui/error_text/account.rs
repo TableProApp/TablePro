@@ -1,4 +1,4 @@
-use tablepro_account::{AccountError, EntitlementError, OfflineFileError};
+use tablepro_account::{AccountError, EntitlementError, OfflineFileError, ServerError};
 
 use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::services::account_service::AccountStart;
@@ -71,13 +71,24 @@ pub fn account_error_message(error: &AccountError) -> String {
             gettext("The account service is busy. Try again in a few minutes.")
         }
         AccountError::Entitlement(error) => entitlement_message(error),
-        AccountError::Server(_) => gettext("TablePro could not use this account server."),
+        AccountError::Server(error) => server_message(error),
         AccountError::License(_) => gettext("The account server’s TablePro license could not be verified."),
         AccountError::Storage { path, .. } => gettext_f(
             "TablePro could not keep the account’s state in {path}.",
             &[("path", path)],
         ),
         AccountError::Protocol(_) => gettext("TablePro could not read the account service’s answer. Try again later."),
+    }
+}
+
+fn server_message(error: &ServerError) -> String {
+    match error {
+        ServerError::NotAUrl(_) => gettext("This is not a server address."),
+        ServerError::Insecure(_) => gettext("A company server’s address starts with https://."),
+        ServerError::NotTablePro(..) => gettext("No TablePro server answers at this address."),
+        ServerError::Mismatch(_) => gettext("The server’s answer does not match the address you entered."),
+        ServerError::Managed => gettext("Your organization manages which server TablePro signs in to."),
+        ServerError::Unsupported(_) => gettext("Your organization’s TablePro server does not offer this."),
     }
 }
 
@@ -200,9 +211,12 @@ fn entitlement_message(error: &EntitlementError) -> String {
         EntitlementError::Malformed(_)
         | EntitlementError::Algorithm(_)
         | EntitlementError::Type(_)
+        | EntitlementError::Critical
+        | EntitlementError::Revoked(_)
         | EntitlementError::Signature
         | EntitlementError::Audience
-        | EntitlementError::Issuer => gettext("This is not a TablePro entitlement, or it was changed."),
+        | EntitlementError::Issuer
+        | EntitlementError::Lifetime => gettext("This is not a TablePro entitlement, or it was changed."),
     }
 }
 

@@ -386,6 +386,8 @@ async fn a_challenged_call_steps_up_in_the_browser_registers_the_new_family_and_
             &format!("DELETE /v2/devices/{LOST_DEVICE} old"),
             "token code",
             "POST /oauth/revoke -",
+            // Whether the server takes an install ID, read once a run before the device registers (core ADR 0097).
+            "GET /.well-known/oauth-protected-resource -",
             "POST /v2/devices stepped",
             "token stepped-refresh",
             &format!("DELETE /v2/devices/{LOST_DEVICE} stepped"),

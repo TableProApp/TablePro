@@ -317,6 +317,20 @@ pub(super) fn device_row_ok(device: &DeviceRowId) -> bool {
     parse_typeid("dev_", &device.0).is_some()
 }
 
+// `If-Key-Device` and `Key-Device`: a key device as key objects name it, or `none` for a row that holds none.
+const NO_KEY_DEVICE: &str = "none";
+
+pub(super) fn key_device_header(key_device: Option<KeyDeviceId>) -> String {
+    key_device.map_or_else(|| NO_KEY_DEVICE.to_owned(), |key_device| key_device.to_wire())
+}
+
+pub(super) fn cleared_key_device(text: &str) -> Option<Option<KeyDeviceId>> {
+    if text == NO_KEY_DEVICE {
+        return Some(None);
+    }
+    KeyDeviceId::from_wire(text).ok().map(Some)
+}
+
 // A page of `GET /v2/devices`: the rows that hold a key device, and the next page's cursor.
 pub(super) fn device_page(body: &[u8]) -> Result<(Vec<RowKeyDevice>, Option<String>), Malformed> {
     let page: types::DeviceList = serde_json::from_slice(body).map_err(|_| Malformed)?;

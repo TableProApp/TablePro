@@ -10,3 +10,4 @@ mod approval;
 mod harness;
 mod reset;
 mod rotation;
+mod team_join;

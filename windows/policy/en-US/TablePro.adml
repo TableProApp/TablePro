@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>TablePro</displayName>
+  <description>Policy settings for TablePro for Windows.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_TablePro_0_1">TablePro for Windows 0.1 and later</string>
+      <string id="TablePro">TablePro</string>
+      <string id="Account">Account</string>
+      <string id="Sync">Sync</string>
+      <string id="Privacy">Privacy</string>
+      <string id="Updates">Updates</string>
+      <string id="AccountServerURL">Account server</string>
+      <string id="AccountServerURL_Explain">The TablePro server people sign in to, as an https address such as https://tablepro.example.com.
+
+With "Allow other account servers" disabled, TablePro signs in to this server only: tablepro.app and "Use a company server" are not offered.
+
+A new address takes effect the next time TablePro starts.</string>
+      <string id="AllowOtherAccountServers">Allow other account servers</string>
+      <string id="AllowOtherAccountServers_Explain">Disabled, together with an account server: people sign in to that server only, and TablePro reads no share link from tablepro.app and does not refresh its AI model list from updates.tablepro.app.
+
+Disabled without an account server, enabled or not configured: people choose the server they sign in to.
+
+A computer signed in to a server this policy no longer allows stops calling it at once, and signs in again after TablePro restarts.</string>
+      <string id="PersonalSyncProvider">Personal sync providers</string>
+      <string id="PersonalSyncProvider_Explain">The providers this computer may use for a person's own connections, saved queries and settings. Each entry is one of:
+
+off
+tablepro-sync
+
+One entry makes it the only choice, and the picker in Settings is locked. Several entries allow those and forbid the rest. Entries are spelled exactly; an entry TablePro does not know, such as icloud on Windows, is skipped.
+
+A required TablePro Sync starts once the person signs in and reviews the first upload. To keep personal data on your own server, pair tablepro-sync with "Account server" and disable "Allow other account servers".
+
+A provider the policy takes away stops at once, and the computer keeps its data. Team Library is not affected.
+
+Not configured, or disabled: every provider stays a choice.</string>
+      <string id="UsageDataAllowed">Allow usage data</string>
+      <string id="UsageDataAllowed_Explain">Disabled: TablePro sends no usage data.
+
+Enabled or not configured: the person's own setting applies, where TablePro offers one.</string>
+      <string id="UpdateChecksAllowed">Allow update checks</string>
+      <string id="UpdateChecksAllowed_Explain">Disabled: TablePro does not check for updates itself, and Settings says that your organization manages updates.
+
+Windows still checks an install made from TablePro's App Installer file on its own. A package your organization deploys from the .msix file has no such checks.
+
+Enabled or not configured: TablePro checks at launch, once a day and when asked.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="AccountServerURL">
+        <textBox refId="AccountServerURL">
+          <label>Server address:</label>
+        </textBox>
+      </presentation>
+      <presentation id="PersonalSyncProvider">
+        <listBox refId="PersonalSyncProvider">Providers:</listBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

@@ -29,6 +29,7 @@ pub mod mcp_service;
 pub mod mcp_status;
 #[cfg(test)]
 mod pending_structure_tests;
+pub mod policy_service;
 pub(crate) mod sample_database;
 pub mod save_batch;
 pub mod saved_connection_editor;

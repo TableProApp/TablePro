@@ -198,11 +198,11 @@ internal enum TableFolderMirrorKey: Hashable, Sendable, Encodable {
 }
 
 // A folder's times in whole milliseconds, the precision the core and a CloudKit date keep.
-internal enum TableFolderMirrorValue: Equatable, Sendable, Encodable {
+internal enum TableFolderMirrorValue: Equatable, Sendable, Codable {
     case folder(Folder)
     case item(TableFolderItem)
 
-    internal struct Folder: Equatable, Sendable, Encodable {
+    internal struct Folder: Equatable, Sendable, Codable {
         let id: UUID
         let scope: DatabaseScope
         let name: String

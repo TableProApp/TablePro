@@ -46,7 +46,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .deletePending
         case "sync.unimplemented", "sync.not_allowed":
             self = .unavailable
-        case "sync.state.wrong_identity", "sync.state.integrity":
+        case "sync.state.wrong_identity", "sync.state.integrity", "sync.state.newer_format":
             self = .stateUnreadable
         default:
             self = .refused

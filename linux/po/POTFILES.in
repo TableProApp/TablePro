@@ -123,6 +123,7 @@ crates/app/src/services/mcp_service.rs
 crates/app/src/services/mcp_status.rs
 crates/app/src/services/mod.rs
 crates/app/src/services/pending_structure_tests.rs
+crates/app/src/services/policy_service.rs
 crates/app/src/services/sample_database.rs
 crates/app/src/services/save_batch.rs
 crates/app/src/services/saved_connection_editor.rs
@@ -524,6 +525,7 @@ crates/app/src/ui/picker/rename_group_dialog.rs
 crates/app/src/ui/picker/tests.rs
 crates/app/src/ui/plain_toast.rs
 crates/app/src/ui/preferences_dialog/account_page.rs
+crates/app/src/ui/preferences_dialog/account_server.rs
 crates/app/src/ui/preferences_dialog/account_view.rs
 crates/app/src/ui/preferences_dialog/ai_page.rs
 crates/app/src/ui/preferences_dialog/data_browser_group.rs
