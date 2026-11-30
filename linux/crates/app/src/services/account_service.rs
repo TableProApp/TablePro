@@ -6,7 +6,8 @@ use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountError, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription,
-    Endpoints, EntitlementKeys, FeatureAccess, FixedServer, InstallId, MachineId, RefreshTokenVault, ServerSettings, Url, support,
+    Endpoints, EntitlementKeys, FeatureAccess, FixedServer, InstallId, MachineId, RefreshTokenVault, ServerSettings,
+    Url, support,
 };
 use tablepro_core::credentials::SecretError;
 use tablepro_linux_platform::{MACHINE_ID_FILES, SecretStore, read_machine_id};

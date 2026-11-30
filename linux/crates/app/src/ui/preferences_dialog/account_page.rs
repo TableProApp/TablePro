@@ -1115,8 +1115,8 @@ mod tests {
     use chrono::TimeDelta;
     use tablepro_account::{
         Account, AccountSettings, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-        EntitlementClaims, EntitlementProblem, FixedServer, InstallId, LicenseClaim, MachineId, Membership, ServerSettings,
-        SignedIn, TeamClaim, Url, fakes,
+        EntitlementClaims, EntitlementProblem, FixedServer, InstallId, LicenseClaim, MachineId, Membership,
+        ServerSettings, SignedIn, TeamClaim, Url, fakes,
     };
 
     // A stand-in for tablepro.app that signs with the test key, as `fakes::claims` names it.
