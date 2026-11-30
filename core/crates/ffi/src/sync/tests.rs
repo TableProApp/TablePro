@@ -1708,7 +1708,7 @@ async fn a_move_that_stops_short(mac: &OneMac, tasks: &Tasks, server: &Arc<FakeS
     server.set_lapsed(false);
     assert_eq!(code(&stopped), "sync.move_incomplete");
     assert_eq!(
-        opened.service.open_move().await.unwrap(),
+        Arc::clone(&opened.service).open_move().await.unwrap(),
         Some(super::moves::OpenMoveInfo {
             target: SyncProviderTag::TableproSync,
             done: false,
@@ -1728,11 +1728,11 @@ async fn a_move_the_person_turned_sync_off_over_never_starts_again_by_itself() {
     let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
 
     first.service.choose_provider(SyncProviderTag::Off).await.unwrap();
-    let after_off = first.service.open_move().await.unwrap();
+    let after_off = Arc::clone(&first.service).open_move().await.unwrap();
     first.service.close().await.unwrap();
     drop(first);
     let again = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
-    let opened_with = again.service.open_move().await.unwrap();
+    let opened_with = Arc::clone(&again.service).open_move().await.unwrap();
     let passed = again.service.sync_now(PassReasonTag::Person).await;
 
     assert_eq!(after_off, None);
@@ -1753,7 +1753,7 @@ async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
     drop(first);
 
     let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
-    let opened_with = off.service.open_move().await.unwrap();
+    let opened_with = Arc::clone(&off.service).open_move().await.unwrap();
     off.service.close().await.unwrap();
     drop(off);
     let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
@@ -1782,16 +1782,16 @@ async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() 
         .unwrap();
 
     first.service.choose_provider(SyncProviderTag::Off).await.unwrap();
-    let after_off = first.service.open_move().await.unwrap();
+    let after_off = Arc::clone(&first.service).open_move().await.unwrap();
     first.service.close().await.unwrap();
     let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
     let waited = off.service.service.waits_for_file();
     drop(first);
-    let under_off = off.service.open_move().await.unwrap();
+    let under_off = Arc::clone(&off.service).open_move().await.unwrap();
     off.service.close().await.unwrap();
     drop(off);
     let again = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
-    let opened_with = again.service.open_move().await.unwrap();
+    let opened_with = Arc::clone(&again.service).open_move().await.unwrap();
     let passed = again.service.sync_now(PassReasonTag::Person).await;
 
     assert_eq!(
@@ -1825,7 +1825,7 @@ async fn a_first_upload_asked_for_before_sync_settled_waits_for_the_old_move_to_
     drop(first);
     let uploaded = tokio::time::timeout(Duration::from_secs(30), upload).await;
     let icloud_file_kept = mac.icloud_file_exists();
-    let open_after = off.service.open_move().await.unwrap();
+    let open_after = Arc::clone(&off.service).open_move().await.unwrap();
 
     assert!(waited, "the service before let go of the files before Off opened");
     assert!(
