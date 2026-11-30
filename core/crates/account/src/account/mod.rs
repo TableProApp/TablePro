@@ -790,7 +790,7 @@ impl Account {
             self.relicense(session).await;
         }
         let device_id = match session.device_id.clone() {
-            Some(device_id) if !self.registers_again(session).await => device_id,
+            Some(device_id) if !self.registers_again(session).await? => device_id,
             _ => self.register(session).await?,
         };
         let bearer = self.bearer(session, false).await?;
@@ -915,16 +915,17 @@ impl Account {
 
     // A row registered with no install ID, or another, registers again once the server takes one: it becomes this OS
     // user's, or the server refuses a sign-in it cannot move (core ADR 0097). A server out of reach leaves it for the
-    // next refresh.
-    async fn registers_again(&self, session: &mut Session) -> bool {
+    // next refresh, and this one stops there: its token and API calls would wait out another answer window (0086).
+    async fn registers_again(&self, session: &mut Session) -> Result<bool, AccountError> {
         if session.registered_install.as_deref() == Some(self.inner.settings.install_id.as_str()) {
-            return false;
+            return Ok(false);
         }
         match self.takes_install_ids(session).await {
-            Ok(takes) => takes,
+            Ok(takes) => Ok(takes),
+            Err(error @ AccountError::Unreachable(_)) => Err(error),
             Err(error) => {
                 tracing::warn!(code = error.code(), %error, "whether the server takes an install ID is not known yet");
-                false
+                Ok(false)
             }
         }
     }

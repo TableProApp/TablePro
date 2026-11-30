@@ -40,7 +40,7 @@
 
 ### A bearer behind a silent server
 
-- A bearer for sync and Team Library, asked for while another call on the account went unanswered, takes that call's answer, `account.unreachable`, when it would make such a call itself: the token refresh, or a company server's discovery, license or keys, which it needs while it holds no fresh access token or the server is not vouched for yet. An API call that went unanswered refuses no bearer, since the token endpoint can be another host, and a fresh token is still given. This narrows 0016's single-flight refresh: a call that waited behind the window does not wait it out again.
+- A bearer for sync and Team Library, asked for while another call on the account went unanswered, takes that call's answer, `account.unreachable`, when it would make such a call itself: the token refresh, or a company server's discovery, license or keys, which it needs while it holds no fresh access token or the server is not vouched for yet. An API call that went unanswered refuses no bearer, since the token endpoint can be another host, and a fresh token is still given. This narrows 0016's single-flight refresh: a call that waited behind the window does not wait it out again. For the same reason a refresh whose install ID check ([0097](0097-each-os-user-on-one-machine-gets-a-device-row-of-its-own.md)) found the server out of reach stops there, rather than calling the token endpoint and the API for another window.
 
 ## Consequences
 
