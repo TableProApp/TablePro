@@ -260,8 +260,11 @@ internal static class TeamDialogs
         dialog.Content = body;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
         var shown = WindowDialogs.ShowAsync(dialog, owner);
-        await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
-            .GetOwnFingerprintAsync().ConfigureAwait(true)).ConfigureAwait(true);
+        await ShowWordsAsync(
+            words,
+            async () => await (await guard.TeamAsync().ConfigureAwait(true))
+                .GetOwnFingerprintAsync().ConfigureAwait(true),
+            withCode: true).ConfigureAwait(true);
         await shown.ConfigureAwait(true);
     }
 
@@ -537,13 +540,16 @@ internal static class TeamDialogs
     }
 
     // True once the words show; the failure in their place otherwise.
-    private static async Task<bool> ShowWordsAsync(StackPanel host, Func<Task<KeyFingerprint>> read)
+    private static async Task<bool> ShowWordsAsync(
+        StackPanel host,
+        Func<Task<KeyFingerprint>> read,
+        bool withCode = false)
     {
         try
         {
             var fingerprint = await read().ConfigureAwait(true);
             host.Children.Clear();
-            host.Children.Add(KeyDialogs.Words(fingerprint.Words));
+            host.Children.Add(withCode ? WordsAndCode(fingerprint) : KeyDialogs.Words(fingerprint.Words));
             return true;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -552,6 +558,22 @@ internal static class TeamDialogs
             KeyDialogs.AddFailure(host, error);
             return false;
         }
+    }
+
+    // Beside the words, as the Mac's Your Words sheet has it, for a phone or a Mac's camera in the same room.
+    private static Grid WordsAndCode(KeyFingerprint fingerprint)
+    {
+        var modules = TableProCore.FingerprintQrModules(fingerprint.Qr);
+        var code = new FingerprintCodeView(FingerprintCodeLayout.For(modules));
+        var words = KeyDialogs.Words(fingerprint.Words);
+        words.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Grid { ColumnSpacing = 20 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(code, 1);
+        row.Children.Add(words);
+        row.Children.Add(code);
+        return row;
     }
 
     private static TextBlock Caption(string text) => new()

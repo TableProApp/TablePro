@@ -88,6 +88,13 @@ public sealed class TableProCore : IDisposable
         return [.. presets.Select(Mapping.Preset)];
     }
 
+    // Throws TableProException with keys.encoding for text that is not a KeyFingerprint's Qr.
+    public static QrModules FingerprintQrModules(string qr)
+    {
+        ArgumentNullException.ThrowIfNull(qr);
+        return Mapping.Modules(CoreCall.Run(() => Native.CoreMethods.FingerprintQrModules(qr)));
+    }
+
     // File is the export the user picked, for an app imported from one. Throws foreign_import.* codes.
     public async Task<ForeignImportReview> ReadForeignAsync(
         ForeignApp app,
