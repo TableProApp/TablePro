@@ -244,6 +244,21 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
+    public void ValuesThatOnlyReadAlikeStillShow()
+    {
+        var item = Item(Record(
+            Local.Id.ToString()!,
+            newRecord: false,
+            Field("/username", "\"ad<U+202E>min\"", "\"ad\\u202Emin\""),
+            Field("/ssh_config/enabled", "true", "true"),
+            Field("/ssh_profile_id", "\"AAAAAAAA-0000-0000-0000-000000000001\"", "\"AAAAAAAA-0000-0000-0000-000000000002\"")));
+
+        Assert.Equal([ApprovalLabel.UserName, ApprovalLabel.SshProfile], item.Rows.Select(row => row.Label));
+        Assert.Equal(Row(item, ApprovalLabel.UserName).From, Row(item, ApprovalLabel.UserName).To);
+        Assert.Equal(Row(item, ApprovalLabel.SshProfile).From, Row(item, ApprovalLabel.SshProfile).To);
+    }
+
+    [Fact]
     public void TheAiSettingsThatWaitReadInTheSettingsPagesWords()
     {
         var item = Item(Record(

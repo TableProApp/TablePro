@@ -286,16 +286,18 @@ public static class SyncApprovalItems
                 continue;
             }
 
-            var from = record.NewRecord ? null : ValueOf(field.Current, path, context);
-            var to = ValueOf(field.Pulled, path, context);
-            // Values that read alike, such as no value and an empty one, change nothing the person could see.
-            if (from is not null && Same(from, to))
+            if (!record.NewRecord && Unchanged(field.Current, field.Pulled, path))
             {
                 continue;
             }
 
             var (label, key) = LabelOf(path, context);
-            rows.Add(new ApprovalRow(field.Field, label, key, from, to));
+            rows.Add(new ApprovalRow(
+                field.Field,
+                label,
+                key,
+                record.NewRecord ? null : ValueOf(field.Current, path, context),
+                ValueOf(field.Pulled, path, context)));
         }
 
         return new ApprovalItem(
@@ -795,12 +797,44 @@ public static class SyncApprovalItems
 
     private static ApprovalValue.Word Word(ApprovalWord word) => new(word);
 
-    private static bool Same(ApprovalValue from, ApprovalValue to) => (from, to) switch
+    // The same JSON, member order aside, or no value on either side; never by the words shown, which can read alike for
+    // two values, such as two profiles from another device.
+    private static bool Unchanged(string? current, string? pulled, IReadOnlyList<string> path)
     {
-        (ApprovalValue.Texts a, ApprovalValue.Texts b) => a.Values.SequenceEqual(b.Values, StringComparer.Ordinal),
-        (ApprovalValue.Lines a, ApprovalValue.Lines b) =>
-            a.Items.Count == b.Items.Count && a.Items.Zip(b.Items).All(pair => pair.First.SequenceEqual(pair.Second)),
-        _ => from == to,
+        if (string.Equals(current, pulled, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var (a, b) = (Parse(current), Parse(pulled));
+        if ((current is not null && a is null) || (pulled is not null && b is null))
+        {
+            return false;
+        }
+
+        if (path is ["additional_fields", _])
+        {
+            (a, b) = (EntryOf(a), EntryOf(b));
+        }
+
+        if (NoValue(a) && NoValue(b))
+        {
+            return true;
+        }
+
+        return a is { } left && b is { } right && string.Equals(Sorted(left), Sorted(right), StringComparison.Ordinal);
+    }
+
+    // A driver field compares by the value its {"id", "value"} entry holds.
+    private static JsonElement? EntryOf(JsonElement? value) =>
+        value is { ValueKind: JsonValueKind.Object } entry && entry.TryGetProperty("value", out var inner) ? inner : value;
+
+    private static bool NoValue(JsonElement? value) => value switch
+    {
+        null => true,
+        { ValueKind: JsonValueKind.Null } => true,
+        { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: 0 },
+        _ => false,
     };
 
     // A driver field arrives as its {"id", "value"} entry; an older shape may send the bare value.
