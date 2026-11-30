@@ -9,7 +9,7 @@ use super::keywords::shadows_sql_keyword;
 use super::put::scopes_meet;
 use super::{MAX_NAME_CHARS, MAX_QUERY_BYTES, NewSavedQuery, SavedQueries, insert, keyword_form, keyword_key};
 use crate::StorageError;
-use crate::name_rules::free_name;
+use crate::name_rules::{free_name, unnumbered};
 use crate::unix_time::to_unix_millis;
 
 #[derive(Debug, Clone)]
@@ -137,9 +137,10 @@ async fn already_saved(
     sql: &str,
 ) -> Result<bool, StorageError> {
     let name = name.to_lowercase();
+    // A query this import saved before under `<name> (2)` counts, so an import run again writes nothing twice.
     for other in held
         .iter()
-        .filter(|other| other.owner.as_deref() == owner && other.name.trim().to_lowercase() == name)
+        .filter(|other| other.owner.as_deref() == owner && unnumbered(other.name.trim()).to_lowercase() == name)
     {
         let text: String = sqlx::query_scalar("SELECT query FROM saved_queries WHERE id = ?")
             .bind(other.rowid)

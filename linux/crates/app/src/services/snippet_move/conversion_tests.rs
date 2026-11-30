@@ -107,3 +107,16 @@ fn the_caret_marker_and_a_closing_pair_stay_text_with_the_caret_at_the_end() {
     assert_eq!(converted("SELECT NOW()$0"), "SELECT NOW()${0}");
     assert_eq!(converted("SELECT 1"), "SELECT 1");
 }
+
+#[gtk4::test]
+fn a_backslash_before_a_stop_stays_text_and_the_stop_stays_a_stop() {
+    assert_eq!(converted(r"\\${1:x}"), r"${1:\\x}");
+    assert_eq!(converted(r"${1:a} \\$1"), r"${1:a} \a");
+    assert_eq!(converted(r"SELECT \\$0"), r"SELECT \;;");
+    assert_eq!(converted(r"a;; \\$0"), r"a;; ${0:\\}");
+}
+
+#[gtk4::test]
+fn a_stop_held_twice_writes_the_last_ones_text_where_it_repeats() {
+    assert_eq!(converted("${1:a} ${1:b} $1"), "${1:a} b b");
+}

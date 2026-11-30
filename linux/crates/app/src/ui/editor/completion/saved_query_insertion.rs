@@ -58,7 +58,10 @@ fn outermost_stops(parsed: &KeywordSnippet) -> Vec<(Range<usize>, Option<u32>)> 
         .flat_map(|field| field.ranges.iter().map(|range| (range.clone(), Some(field.number))))
         .chain(parsed.final_range.clone().map(|range| (range, None)))
         .collect();
-    stops.sort_by(|(left, _), (right, _)| left.start.cmp(&right.start).then(right.end.cmp(&left.end)));
+    // An empty stop at a range's start comes before it in the text, and a longer range holds a shorter one.
+    stops.sort_by(|(left, _), (right, _)| {
+        (left.start, !left.is_empty(), right.end).cmp(&(right.start, !right.is_empty(), left.end))
+    });
     let mut kept: Vec<(Range<usize>, Option<u32>)> = Vec::with_capacity(stops.len());
     for stop in stops {
         if kept.last().is_none_or(|(last, _)| stop.0.start >= last.end) {

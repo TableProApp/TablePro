@@ -190,3 +190,16 @@ fn one_undo_takes_the_keyword_back_to_the_word() {
 
     assert_eq!(text(&view.buffer()), "cnt");
 }
+
+#[gtk4::test]
+fn an_empty_stop_before_a_field_keeps_its_place() {
+    for (template, foci) in [("${0}${1:x}", [0, 1]), ("${2}${1:x}", [2, 1])] {
+        let snippet = gtk_snippet(&keyword_snippet::parse(template).expect("fields"));
+
+        let found: Vec<i32> = (0..snippet.n_chunks())
+            .map(|nth| snippet.nth_chunk(nth).focus_position())
+            .collect();
+
+        assert_eq!(found, foci, "{template}");
+    }
+}

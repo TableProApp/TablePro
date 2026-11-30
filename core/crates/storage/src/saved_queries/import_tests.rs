@@ -184,3 +184,26 @@ async fn an_import_tells_the_followers_once() {
 
     assert_eq!(*changes.borrow_and_update(), before.wrapping_add(1));
 }
+
+#[tokio::test]
+async fn a_query_saved_under_a_numbered_name_is_skipped_when_imported_again() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = store(&root).await;
+    store
+        .import(&[imported("Count", "SELECT 1", None, None)])
+        .await
+        .expect("import");
+    let first = store
+        .import(&[imported("Count", "SELECT 2", None, None)])
+        .await
+        .expect("import");
+    assert_eq!(added(&first[0]).0, "Count (2)");
+
+    let again = store
+        .import(&[imported("Count", "SELECT 2", None, None)])
+        .await
+        .expect("import again");
+
+    assert_eq!(again, [ImportOutcome::AlreadySaved]);
+    assert_eq!(store.list(None).await.expect("list").len(), 2);
+}
