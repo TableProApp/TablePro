@@ -85,6 +85,10 @@ final class LibPQPluginConnection: @unchecked Sendable {
     private var _interruptsBlockedCallOnDisconnect = false
     // A copy-in sends its own cancel request (LibPQCopyIn), so none outlives it.
     private var copyInRunning = false
+    private var transactionEndRunning = false
+    // A cancel `stopRunningQuery()` agreed to, until it is out. The host's COMMIT or ROLLBACK waits for it, so a cancel
+    // meant for the statement before lands while the session is idle, where the server drops it.
+    private let pendingStopCancels = DispatchGroup()
     private var serverMessages: Unmanaged<LibPQServerMessageSink>?
     private var _standardConformingStrings = true
     // Queue-confined. Non-nil until every schema/flavor/catalog bootstrap probe has completed.
@@ -653,15 +657,21 @@ final class LibPQPluginConnection: @unchecked Sendable {
 
     // PQgetCancel copies what the request needs while the lock is held: disconnect() takes `conn` under that lock
     // before the PQfinish it queues can free the connection.
-    private func requestServerCancelOnCurrentConnection(evenWhenSuppressed: Bool = false) {
+    private func requestServerCancelOnCurrentConnection(
+        evenWhenSuppressed: Bool = false,
+        whenSent: @escaping @Sendable () -> Void = {}
+    ) {
         let request: LibPQCancelRequest? = stateLock.withLock {
             guard evenWhenSuppressed || !suppressServerSideCancel, let conn, let cancelObject = PQgetCancel(conn) else {
                 return nil
             }
             return LibPQCancelRequest(cancelObject)
         }
-        guard let request else { return }
-        Self.cancellationQueue.async { request.perform() }
+        guard let request else { return whenSent() }
+        Self.cancellationQueue.async {
+            request.perform()
+            whenSent()
+        }
     }
 
     private func requestServerCancel(on connection: OpaquePointer, evenWhenSuppressed: Bool = false) {
@@ -781,17 +791,48 @@ final class LibPQPluginConnection: @unchecked Sendable {
 
     func cancelCurrentQuery() {
         guard stopRunningQuery() else { return }
-        requestServerCancelOnCurrentConnection()
+        requestServerCancelForStop()
     }
 
     // The half of a Stop that runs under the driver's ticket lock. Whether a server cancel has to follow, which
     // `requestServerCancelForStop()` sends once the lock is let go.
     func stopRunningQuery() -> Bool {
-        cancellationGate.cancel() != nil && !stateLock.withLock({ copyInRunning })
+        stateLock.withLock {
+            guard !transactionEndRunning, cancellationGate.cancel() != nil, !copyInRunning else { return false }
+            pendingStopCancels.enter()
+            return true
+        }
+    }
+
+    // The host's COMMIT or ROLLBACK, which ends the transaction a Stop left open. A cancel that lands while a COMMIT runs
+    // its deferred triggers rolls the whole transaction back (measured on PostgreSQL 18.7), and a Stop meant for the
+    // statement before can reach the driver only now. So no Stop reaches this one: its generation opens with the flag
+    // under `stateLock`, where a Stop reads it.
+    private func beginTransactionEnd() -> Int {
+        stateLock.withLock {
+            transactionEndRunning = true
+            return cancellationGate.beginQuery()
+        }
+    }
+
+    // Bounded as `sendServerCancelAndWait` is: a cancel connection that never answers must not hold the COMMIT, or the
+    // disconnect queued behind it, for good. Its cancel can then still reach the COMMIT, which the server rolls back.
+    private func awaitPendingStopCancels() {
+        let deadline = DispatchTime.now() + .milliseconds(connectTimeout.milliseconds)
+        while pendingStopCancels.wait(timeout: .now() + .milliseconds(100)) == .timedOut {
+            guard !isShuttingDown, DispatchTime.now() < deadline else { return }
+        }
+    }
+
+    private func endTransactionEnd(_ generation: Int) {
+        stateLock.withLock {
+            cancellationGate.endQuery(generation)
+            transactionEndRunning = false
+        }
     }
 
     func requestServerCancelForStop() {
-        requestServerCancelOnCurrentConnection()
+        requestServerCancelOnCurrentConnection { [pendingStopCancels] in pendingStopCancels.leave() }
     }
 
     private func beginGeneration() throws -> Int {
@@ -811,7 +852,8 @@ final class LibPQPluginConnection: @unchecked Sendable {
     func executeQuery(
         _ query: String,
         probesBeforeBlock: Bool = false,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        endsTransaction: Bool = false
     ) async throws -> LibPQPluginQueryResult {
         let queryToRun = String(query)
 
@@ -821,7 +863,9 @@ final class LibPQPluginConnection: @unchecked Sendable {
                 if let deadline = activeConnectDeadline {
                     return try executeConnectQuerySync(queryToRun, deadline: deadline)
                 }
-                return try executeQuerySync(queryToRun, probesBeforeBlock: probesBeforeBlock)
+                return try executeQuerySync(
+                    queryToRun, probesBeforeBlock: probesBeforeBlock, endsTransaction: endsTransaction
+                )
             }
         }
     }
@@ -1185,7 +1229,8 @@ final class LibPQPluginConnection: @unchecked Sendable {
     private func executeQuerySync(
         _ query: String,
         singleStatement: Bool = false,
-        probesBeforeBlock: Bool = false
+        probesBeforeBlock: Bool = false,
+        endsTransaction: Bool = false
     ) throws -> LibPQPluginQueryResult {
         if singleStatement { return try rowByRowReadSync(query, parameters: [], probesBeforeBlock: probesBeforeBlock) }
         let conn = connectionHandle
@@ -1194,8 +1239,11 @@ final class LibPQPluginConnection: @unchecked Sendable {
             throw LibPQPluginError.notConnected
         }
 
-        let generation = try beginGeneration()
-        defer { cancellationGate.endQuery(generation) }
+        if endsTransaction { awaitPendingStopCancels() }
+        let generation = endsTransaction ? beginTransactionEnd() : try beginGeneration()
+        defer {
+            if endsTransaction { endTransactionEnd(generation) } else { cancellationGate.endQuery(generation) }
+        }
         defer { refreshStandardConformingStrings(from: conn) }
 
         let cancelsOutput = cancelsAbandonedOutput(conn)

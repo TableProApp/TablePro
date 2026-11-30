@@ -153,4 +153,79 @@ struct LibPQStopWhileQueuedTests {
         #expect(failure is CancellationError)
         #expect(!server.queries.contains("SELECT 'stopped'"))
     }
+
+    // A COMMIT runs the transaction's deferred triggers and constraint checks, and a cancel that lands then rolls the
+    // whole transaction back (measured on PostgreSQL 18.7, apple/scripts/probes/check-stop-during-transaction-end.sh).
+    // A Stop meant for the stopped statement can reach the driver only while the host ends the transaction.
+    private static func endingTransaction(
+        with statement: String,
+        _ end: @escaping @Sendable (PostgreSQLPluginDriver) async throws -> Void
+    ) async throws -> (failure: (any Error)?, cancels: Int) {
+        let trigger = Trigger()
+        let server = try LibPQScriptedServer(
+            onQuery: { if $0 == statement { trigger.fire() } },
+            answer: { $0 == statement ? .init(waitsForCancel: true, completion: statement) : nil }
+        )
+        server.start()
+        let driver = PostgreSQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: server.port, username: "postgres", password: "", database: "postgres"
+        ))
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        try await driver.connect()
+        trigger.arm { try? driver.cancelQuery() }
+
+        let failure = await Self.failure { try await end(driver) }
+        return (failure, server.cancelRequests)
+    }
+
+    @Test("A Stop that reaches the driver while the host's COMMIT runs sends the server no cancel")
+    func stopDuringHostCommitCancelsNothing() async throws {
+        let outcome = try await Self.endingTransaction(with: "COMMIT") { try await $0.commitTransaction() }
+
+        #expect(outcome.failure == nil)
+        #expect(outcome.cancels == 0)
+    }
+
+    @Test("A Stop that reaches the driver while the host's ROLLBACK runs sends the server no cancel")
+    func stopDuringHostRollbackCancelsNothing() async throws {
+        let outcome = try await Self.endingTransaction(with: "ROLLBACK") { try await $0.rollbackTransaction() }
+
+        #expect(outcome.failure == nil)
+        #expect(outcome.cancels == 0)
+    }
+
+    // The cancel meant for the stopped statement must be out before the host's COMMIT goes, so it reaches the server
+    // while the session is idle, where PostgreSQL drops it, and not during the COMMIT.
+    @Test("The host's COMMIT after a Stop waits until the Stop's cancel is out")
+    func hostCommitWaitsForTheStopsCancel() async throws {
+        let trigger = Trigger()
+        let server = try LibPQScriptedServer(
+            onQuery: { if $0 == "SELECT 'stopped'" { trigger.fire() } },
+            answer: { $0 == "SELECT 'stopped'" ? .init(waitsForCancel: true) : nil },
+            holdsCancelUntil: "COMMIT"
+        )
+        server.start()
+        let driver = PostgreSQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: server.port, username: "postgres", password: "", database: "postgres"
+        ))
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        try await driver.connect()
+        trigger.arm { try? driver.cancelQuery() }
+
+        let stopped = await Self.failure { _ = try await driver.execute(query: "SELECT 'stopped'") }
+        let committed = await Self.failure { try await driver.commitTransaction() }
+
+        let events = server.events
+        let cancelOut = try #require(events.firstIndex(of: "cancel closed"))
+        let commit = try #require(events.firstIndex(of: "query COMMIT"))
+        #expect(stopped != nil)
+        #expect(committed == nil)
+        #expect(cancelOut < commit)
+    }
 }

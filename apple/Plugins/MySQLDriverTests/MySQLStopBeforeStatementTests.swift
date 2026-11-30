@@ -336,4 +336,45 @@ struct MySQLStopBeforeStatementTests {
         #expect(alone.footprint == MySQLSessionFootprint())
         #expect(overlapped.footprint.hasLockedTables)
     }
+
+    // The host ends the transaction a Stop left open, and a Stop meant for the stopped statement can reach the driver
+    // only then. A capped read left `SQL_SELECT_LIMIT` set, so the ending statement first resets it.
+    private static func endingTransaction(
+        _ end: @escaping @Sendable (MySQLPluginDriver) async throws -> Void
+    ) async throws -> (failure: (any Error)?, queries: [String]) {
+        let trigger = Trigger()
+        let server = try Self.server(
+            firingAt: { $0.uppercased().hasPrefix("SET") && $0.uppercased().contains("SQL_SELECT_LIMIT") },
+            trigger: trigger
+        )
+        defer { server.close() }
+        async let session = server.serveOneSession()
+        let driver = Self.driver(port: server.port)
+        try await driver.connect()
+        _ = try await driver.executeUserQuery(
+            query: "SELECT id FROM t", rowCap: 5, parameters: nil, context: PluginStatementContext()
+        )
+        trigger.arm { try? driver.cancelQuery() }
+
+        let failure = await Self.failure { try await end(driver) }
+        driver.disconnect()
+
+        return (failure, await session.queries)
+    }
+
+    @Test("A Stop that reaches the driver while the host's ROLLBACK resets the row cap still sends the ROLLBACK")
+    func stopDuringHostRollbackStillRollsBack() async throws {
+        let outcome = try await Self.endingTransaction { try await $0.rollbackTransaction() }
+
+        #expect(outcome.failure == nil)
+        #expect(outcome.queries.contains("ROLLBACK"))
+    }
+
+    @Test("A Stop that reaches the driver while the host's COMMIT resets the row cap still sends the COMMIT")
+    func stopDuringHostCommitStillCommits() async throws {
+        let outcome = try await Self.endingTransaction { try await $0.commitTransaction() }
+
+        #expect(outcome.failure == nil)
+        #expect(outcome.queries.contains("COMMIT"))
+    }
 }

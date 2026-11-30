@@ -334,11 +334,14 @@ final class LibPQDriverCore: @unchecked Sendable {
     func execute(
         query: String,
         probesBeforeBlock: Bool = false,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        endsTransaction: Bool = false
     ) async throws -> PluginQueryResult {
         let pqConn = try connection()
         let startTime = Date()
-        let result = try await pqConn.executeQuery(query, probesBeforeBlock: probesBeforeBlock, ticket: ticket)
+        let result = try await pqConn.executeQuery(
+            query, probesBeforeBlock: probesBeforeBlock, ticket: ticket, endsTransaction: endsTransaction
+        )
         return PluginQueryResult(
             columns: result.columns,
             columnTypeNames: result.columnTypeNames,
@@ -1110,6 +1113,15 @@ extension LibPQBackedDriver {
     // Manual Commit and an agent's guard open the user's block here, and capped reads inside it need the probe's answer.
     func beginTransaction(mode: PluginTransactionAccessMode) async throws {
         _ = try await core.execute(query: postgresBeginTransactionStatement(mode: mode), probesBeforeBlock: true)
+    }
+
+    // The host ends the transaction a Stop left open through these, so no Stop reaches them.
+    func commitTransaction() async throws {
+        _ = try await core.execute(query: "COMMIT", endsTransaction: true)
+    }
+
+    func rollbackTransaction() async throws {
+        _ = try await core.execute(query: "ROLLBACK", endsTransaction: true)
     }
 
     var serverVersion: String? { core.serverVersion }

@@ -397,6 +397,19 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         _ = try await execute(query: flavor.beginTransactionStatement(mode: mode))
     }
 
+    // The host ends the transaction a Stop left open through these, so no Stop reaches them.
+    func commitTransaction() async throws {
+        _ = try await retryingAfterStop {
+            try await self.executeWithReconnect(query: "COMMIT", isRetry: false, endsTransaction: true)
+        }
+    }
+
+    func rollbackTransaction() async throws {
+        _ = try await retryingAfterStop {
+            try await self.executeWithReconnect(query: "ROLLBACK", isRetry: false, endsTransaction: true)
+        }
+    }
+
     /// No round trip: the transaction is the flag the server put in the reply to the last statement,
     /// and the table lock is what the footprint saw go past. The connection's flags are read before
     /// the lock is taken, which is the order `endOperation` writes them in.
@@ -531,10 +544,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func cancelQuery() throws {
         statementTickets.stop {
             guard let conn = sessionLock.withLock({ mariadbConnection }) else { return }
-            if conn.killTarget.endsSession {
-                noteSessionMayEnd(on: ObjectIdentifier(conn))
-            }
-            conn.cancelCurrentQuery(mayEndSession: true)
+            conn.cancelCurrentQuery(mayEndSession: true) { noteSessionMayEnd(on: ObjectIdentifier(conn)) }
         }
     }
 
@@ -561,7 +571,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         countsAsActivity: Bool = true,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        endsTransaction: Bool = false
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
@@ -572,7 +583,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
         do {
             let result = try await conn.executeQuery(
-                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
+                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
+                endsTransaction: endsTransaction
             )
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
@@ -585,7 +597,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 rowCap: rowCap,
                 byteLimit: byteLimit,
                 countsAsActivity: countsAsActivity,
-                ticket: ticket
+                ticket: ticket,
+                endsTransaction: endsTransaction
             )
         } catch {
             if let noted {
