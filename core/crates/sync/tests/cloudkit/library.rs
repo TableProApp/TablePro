@@ -45,7 +45,10 @@ impl HostSettings for MacSettings {
         let mut held = self.0.lock().unwrap();
         held.retain(|settings| settings.category != category);
         if let Some(document) = document {
-            held.push(SettingsDocument { category, document });
+            held.push(SettingsDocument {
+                category,
+                document: Some(document),
+            });
         }
         Ok(())
     }
