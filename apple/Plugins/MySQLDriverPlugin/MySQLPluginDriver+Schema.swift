@@ -276,10 +276,8 @@ internal extension MySQLPluginDriver {
         return .everyColumn
     }
 
-    /// MySQL and MariaDB disagree on this catalog: MySQL 8 has no TABLE_NAME on CHECK_CONSTRAINTS
-    /// and must join TABLE_CONSTRAINTS to find the owning table, while MariaDB carries TABLE_NAME
-    /// directly. Neither exposes the columns a check touches, so `columns` stays empty rather than
-    /// being guessed from the expression.
+    // MySQL 8's CHECK_CONSTRAINTS has no TABLE_NAME, so it joins TABLE_CONSTRAINTS; neither catalog says which columns
+    // a check touches, so none are guessed from the expression.
     func fetchCheckConstraints(table: String, schema: String?) async throws -> [PluginCheckConstraintInfo] {
         let identity = serverIdentity
         let flavor = identity.flavor
@@ -315,7 +313,9 @@ internal extension MySQLPluginDriver {
         return result.rows.compactMap { row in
             guard let name = row[safe: 0]?.asText,
                   let clause = row[safe: 1]?.asText else { return nil }
-            return PluginCheckConstraintInfo(name: name, expression: clause)
+            return PluginCheckConstraintInfo(
+                name: name, expression: MySQLCheckConstraints.expression(fromCatalog: clause, flavor: flavor)
+            )
         }
     }
 

@@ -314,12 +314,7 @@ extension QueryExecutionCoordinator {
             }
 
             let activeResultSet = activeResult
-            if activeResultSet?.isTruncated == true {
-                tab.pagination.hasMoreRows = true
-                tab.pagination.isLoadingMore = false
-            } else {
-                tab.pagination.resetLoadMore()
-            }
+            tab.pagination.followRead(isTruncated: activeResultSet?.isTruncated == true)
             tab.pagination.setBaseQueryForMore(
                 activeResultSet?.baseQuery,
                 parameterValues: activeResultSet?.baseQueryParameterValues

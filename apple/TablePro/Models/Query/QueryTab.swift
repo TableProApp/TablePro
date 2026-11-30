@@ -185,6 +185,7 @@ struct QueryTab: Identifiable, Equatable {
         self.content = TabQueryContent(
             query: persisted.query,
             queryParameters: persisted.queryParameters ?? [],
+            isParameterPanelVisible: persisted.isParameterPanelVisible,
             sourceFileURL: persisted.sourceFileURL,
             sourceFileEncoding: persisted.sourceFileEncoding
         )
@@ -360,6 +361,7 @@ struct QueryTab: Identifiable, Equatable {
             objectRef: display.objectRef,
             versionHistorySubject: display.versionHistorySubject,
             queryParameters: content.queryParameters.isEmpty ? nil : content.queryParameters,
+            isParameterPanelVisible: content.isParameterPanelVisible,
             sortColumns: persistedSort,
             sortSource: persistedSortSource,
             restoredPage: restoredPage,

@@ -29,6 +29,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Before any window exists, so the bar is right from the first frame.
         MainMenuBuilder.install(keyboard: AppSettingsManager.shared.keyboard)
         MainMenuBuilder.syncKeyEquivalentsOnKeyWindowChange()
+        MainMenuBuilder.syncKeyEquivalentsOnKeyboardLayoutChange()
         LaunchTracer.shared.mark(.menuInstalled)
 
         _ = DataFileDocumentController()

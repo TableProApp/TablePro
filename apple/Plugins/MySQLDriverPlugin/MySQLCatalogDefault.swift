@@ -134,12 +134,7 @@ nonisolated internal func mysqlIsExpressionDefault(extra: String?) -> Bool {
     extra?.uppercased().contains("DEFAULT_GENERATED") == true
 }
 
-/// Whether a MySQL expression default can only be recreated from `SHOW CREATE TABLE`.
-///
-/// The catalog keeps an expression default escaped, which `mysqlUnescapedCatalogExpression` undoes
-/// exactly, and any non-ASCII text in it encoded twice, which nothing can undo: measured on 8.4.11,
-/// `concat('日','x')` comes back with `日` as `æ\u{97}¥`. `SHOW CREATE TABLE` prints it exactly, so an
-/// expression holding non-ASCII text is read from there and every other one from the catalog.
+// The catalog encodes non-ASCII text in a default twice (8.4.11: `concat('日','x')` reads `æ\u{97}¥`); SHOW CREATE TABLE prints it.
 nonisolated internal func mysqlExpressionDefaultNeedsCreateTable(
     _ value: String?,
     extra: String?,
@@ -158,36 +153,37 @@ nonisolated internal func mariaDBBareDefaultMayBeExpression(_ value: String?, da
     return !(mysqlTemporalType(dataType) && mysqlCurrentTimestampExpression(value, dataType: dataType) != nil)
 }
 
-/// An expression default as `SHOW CREATE TABLE` prints it, from the catalog's escaped copy, for a
-/// read that has no `SHOW CREATE TABLE` to take it from.
-///
-/// MySQL stores an expression default with every quote and backslash escaped by a backslash.
-/// Measured on 8.4.11, `DEFAULT (concat('a','b'))` comes back as `concat(_utf8mb4\'a\',_utf8mb4\'b\')`,
-/// which no statement accepts, so every later edit of the column failed. Undoing it is a pairwise
-/// scan in which a backslash takes the next character literally. The escaped form never holds a
-/// bare quote, so meeting one means the text was never escaped, and it is returned as it came.
-///
-/// Non-ASCII text is returned as it came too. The catalog encodes it twice, so unescaping it would
-/// produce a statement the server accepts with different text in it, and a default that changes
-/// without a word is worse than an edit the server refuses.
+// The catalog escapes every quote and backslash (8.4.11), and non-ASCII text it encodes twice comes back as it came.
 nonisolated internal func mysqlUnescapedCatalogExpression(_ value: String) -> String {
     guard value.unicodeScalars.allSatisfy(\.isASCII) else { return value }
-    var result = ""
-    var index = value.startIndex
-    while index < value.endIndex {
-        let character = value[index]
-        if character == "'" { return value }
-        let next = value.index(after: index)
-        guard character == "\\" else {
-            result.append(character)
-            index = next
+    return mysqlPairwiseUnescaped(value) ?? value
+}
+
+// Measured on 8.4.13: a CHECK clause is escaped the same way, and each UTF-8 byte of its non-ASCII text reads as one scalar.
+nonisolated internal func mysqlCatalogCheckClause(_ value: String) -> String? {
+    let scalars = value.unicodeScalars
+    guard !scalars.allSatisfy(\.isASCII) else { return mysqlPairwiseUnescaped(value) ?? value }
+    guard scalars.allSatisfy({ $0.value <= 0xFF }) else { return nil }
+    let bytes = scalars.map { UInt8($0.value) }
+    let text = String(decoding: bytes, as: UTF8.self)
+    guard Array(text.utf8) == bytes else { return nil }
+    return mysqlPairwiseUnescaped(text)
+}
+
+// Escaped text never holds a bare quote, so meeting one means the text was never escaped.
+nonisolated private func mysqlPairwiseUnescaped(_ value: String) -> String? {
+    var result = String.UnicodeScalarView()
+    var scalars = value.unicodeScalars.makeIterator()
+    while let scalar = scalars.next() {
+        if scalar == "'" { return nil }
+        guard scalar == "\\" else {
+            result.append(scalar)
             continue
         }
-        guard next < value.endIndex else { return value }
-        result.append(value[next])
-        index = value.index(after: next)
+        guard let escaped = scalars.next() else { return nil }
+        result.append(escaped)
     }
-    return result
+    return String(result)
 }
 
 // A number, `BIT` or binary default is the SQL that recreates it only when the whole value is that type's literal.

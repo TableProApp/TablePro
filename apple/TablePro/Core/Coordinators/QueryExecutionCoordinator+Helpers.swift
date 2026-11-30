@@ -334,12 +334,7 @@ extension QueryExecutionCoordinator {
                 tab.display.replaceUnpinnedResults(with: [rs])
             }
 
-            if isTruncated {
-                tab.pagination.hasMoreRows = true
-                tab.pagination.isLoadingMore = false
-            } else {
-                tab.pagination.resetLoadMore()
-            }
+            tab.pagination.followRead(isTruncated: isTruncated)
             tab.pagination.setBaseQueryForMore(sql, parameterValues: nil)
 
             if tab.display.isResultsCollapsed {

@@ -11,6 +11,57 @@ import Testing
 @Suite("Fetch All query handle", .serialized)
 @MainActor
 struct FetchAllQueryTaskTests {
+    private func fetchAll(answering isTruncated: Bool) async throws -> QueryTab? {
+        let fixture = CoordinatorFixture()
+        let connection = fixture.connection
+        let driver = ScriptAnsweringDriver(connection: connection, statementAnswer: { _ in
+            ScriptAnsweringDriver.resultSet(columns: ["id"], rows: [["1"], ["2"], ["3"]], isTruncated: isTruncated)
+        })
+        var session = ConnectionSession(connection: connection, driver: driver)
+        session.status = .connected
+        session.browseDatabase = connection.database
+        DatabaseManager.shared.injectSession(session, for: connection.id)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+
+        var tab = QueryTab(title: "Query", query: "SELECT * FROM big", tabType: .query)
+        let shown = ResultSet(label: "Result 1")
+        shown.isTruncated = true
+        shown.baseQuery = "SELECT * FROM big"
+        tab.display.resultSets = [shown]
+        tab.display.activeResultSetId = shown.id
+        tab.pagination.hasMoreRows = true
+        tab.pagination.setBaseQueryForMore("SELECT * FROM big", parameterValues: nil)
+        fixture.addTab(tab)
+
+        fixture.coordinator.paginationCoordinator.performFetchAll(
+            tabId: tab.id,
+            baseQuery: "SELECT * FROM big",
+            scope: DatabaseScope(connectionId: connection.id, database: connection.database, schema: nil)
+        )
+        let handle = try #require(fixture.coordinator.queryTasks.task(for: tab.id))
+        await handle.value
+        return fixture.tabManager.tabs.first { $0.id == tab.id }
+    }
+
+    @Test("A Fetch All the read cut short stays marked partial, with Fetch All still offered")
+    func truncatedFetchAllKeepsTheFlag() async throws {
+        let tab = try await fetchAll(answering: true)
+
+        #expect(tab?.display.activeResultSet?.isTruncated == true)
+        #expect(tab?.pagination.hasMoreRows == true)
+        #expect(tab?.pagination.isLoadingMore == false)
+        #expect(tab?.pagination.baseQueryForMore == "SELECT * FROM big")
+    }
+
+    @Test("A Fetch All that read everything ends the partial result")
+    func completeFetchAllClearsTheFlag() async throws {
+        let tab = try await fetchAll(answering: false)
+
+        #expect(tab?.display.activeResultSet?.isTruncated == false)
+        #expect(tab?.pagination.hasMoreRows == false)
+        #expect(tab?.pagination.baseQueryForMore == nil)
+    }
+
     /// The driver runs to completion whatever the task does, which is what every driver whose
     /// `cancelQuery()` is the PluginKit no-op default does, and is why this exit exists at all.
     @Test("A fetch all cancelled while it ran still retires its query handle")
