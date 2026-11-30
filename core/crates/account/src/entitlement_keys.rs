@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use aws_lc_rs::digest;
 use base64::Engine as _;
@@ -12,10 +12,13 @@ const RELEASE_KEYS: &[(&str, &str)] = &[(
     "wLT5qcqj3sxp-0NB_21spMxboiyTAW1BwmsXhhgA-XA",
     "0ozC4TYUqinr-4JfyglENxCUuxFf-90uni0M0sCMR9g",
 )];
+// kids no build trusts any more, such as a leaked key's, shipped with updates (api.md, Entitlement token).
+const REVOKED_KIDS: &[&str] = &[];
 
 #[derive(Clone)]
 pub struct EntitlementKeys {
     keys: HashMap<String, DecodingKey>,
+    revoked: HashSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -27,12 +30,30 @@ pub struct KeyError {
 impl EntitlementKeys {
     pub fn release() -> Self {
         let keys = RELEASE_KEYS.iter().filter_map(|(_, x)| keyed(x).ok()).collect();
-        Self { keys }
+        Self::with_release_revocations(keys)
     }
 
+    // A development build's or a test's keys, with the release build's revocations.
     pub fn from_public_keys<'a>(xs: impl IntoIterator<Item = &'a str>) -> Result<Self, KeyError> {
         let keys = xs.into_iter().map(keyed).collect::<Result<_, _>>()?;
-        Ok(Self { keys })
+        Ok(Self::with_release_revocations(keys))
+    }
+
+    fn with_release_revocations(keys: HashMap<String, DecodingKey>) -> Self {
+        Self {
+            keys,
+            revoked: REVOKED_KIDS.iter().map(|kid| (*kid).to_owned()).collect(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn revoking(mut self, kid: &str) -> Self {
+        self.revoked.insert(kid.to_owned());
+        self
+    }
+
+    pub(crate) fn is_revoked(&self, kid: &str) -> bool {
+        self.revoked.contains(kid)
     }
 
     // A company server's JWKS (RFC 7517), trusted only once its license verified. Each Ed25519 key is kept by its
@@ -67,7 +88,7 @@ impl EntitlementKeys {
             true => Err(KeyError {
                 x: "the JWKS holds no Ed25519 signing key".to_owned(),
             }),
-            false => Ok(Self { keys }),
+            false => Ok(Self::with_release_revocations(keys)),
         }
     }
 
