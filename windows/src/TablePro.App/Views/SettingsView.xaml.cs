@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -22,9 +21,9 @@ public sealed partial class SettingsView : UserControl
     private readonly IShell _shell;
     // SettingsExpander.Items is a plain List its ItemsRepeater never watches, so a change after the first layout
     // never showed; these say each change.
-    private readonly ObservableCollection<object> _planFeatures = [];
-    private readonly ObservableCollection<object> _devices = [];
-    private readonly ObservableCollection<object> _mcpClients = [];
+    private readonly ExpanderItems _planFeatures = [];
+    private readonly ExpanderItems _devices = [];
+    private readonly ExpanderItems _mcpClients = [];
     private bool _loading;
     private bool _accountBusy;
     private CoreError? _accountError;
