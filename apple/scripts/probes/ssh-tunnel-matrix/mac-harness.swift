@@ -20,6 +20,10 @@ nonisolated struct AppStorageEnvironment: Sendable {
 
     let applicationSupportRoot: URL
     let isIsolated: Bool
+
+    var isProductionStore: Bool {
+        !isIsolated
+    }
 }
 
 nonisolated protocol ConnectionPreflightReporting {
