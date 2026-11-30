@@ -9,6 +9,8 @@ internal sealed partial class Workbench
 {
     private SyncHost? _sync;
     private TeamLibraryModel? _teamLibrary;
+    private TeamLibraryOwners? _teamLibraryOwners;
+    private SyncApprovals? _approvals;
     private (AccountState State, string? Id)? _syncSignIn;
     private SynchronizationContext? _syncContext;
 
@@ -28,6 +30,14 @@ internal sealed partial class Workbench
 
     // The team library of the sign-in in front (docs/decisions/0031-team-library-and-team-keys.md).
     public TeamLibraryModel TeamLibrary => _teamLibrary ??= OpenTeamLibrary();
+
+    // The one account whose Team Library data this computer keeps; a sign-in by another deletes the rest.
+    public TeamLibraryOwners TeamLibraryOwners =>
+        _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
+
+    // The changes waiting for approval (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md), read from the
+    // service already open, since the team scopes run whatever the provider.
+    public SyncApprovals Approvals => _approvals ??= OpenApprovals();
 
     // The plan's team_library and a sign-in, which every team view asks first.
     public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;
@@ -49,6 +59,11 @@ internal sealed partial class Workbench
         var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession);
         library.Changed += (_, _) =>
         {
+            if (library.Owner is not null)
+            {
+                TeamLibraryOwners.Read(library.Unsent);
+            }
+
             ForgetGoneTeamRows(library);
             TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
         };
@@ -56,6 +71,17 @@ internal sealed partial class Workbench
         SyncKeysChanged += (_, _) => RefreshTeamLibrary(open: false);
         AccountChanged += (_, _) => RefreshTeamLibrary(open: false);
         return library;
+    }
+
+    // An approval writes the stores the Connections page reads, so it reads them again.
+    private SyncApprovals OpenApprovals()
+    {
+        var approvals = new SyncApprovals(
+            () => Sync.Approvals,
+            NotifyLibraryChanged,
+            (what, failure) => CrashLog.Note("sync " + what, failure.Code));
+        Sync.ApprovalsChanged += (_, _) => _ = approvals.RefreshAsync();
+        return approvals;
     }
 
     // The sign-in the account holds now, which the service and a confirmed upload are bound to; null while signed out.
@@ -113,6 +139,7 @@ internal sealed partial class Workbench
     private void FollowSignIn(AccountStatus status)
     {
         (AccountState, string?) signIn = (status.State, status.State == AccountState.SignedIn ? status.SessionId : null);
+        _ = FollowTeamLibraryOwnerAsync(status);
         if (_syncSignIn is null)
         {
             _syncSignIn = signIn;
@@ -128,6 +155,26 @@ internal sealed partial class Workbench
             RefreshTeamLibrary(open: false);
         }
     }
+
+    // A sign-in by another account than the one whose Team Library data is here deletes that data first, as an
+    // involuntary sign-out left it (the macOS app's TeamLibrary.adopt).
+    private async Task FollowTeamLibraryOwnerAsync(AccountStatus status)
+    {
+        if (await TeamLibraryOwners.FollowAsync(TeamLibraryOwnerOf(status)).ConfigureAwait(true) is { } failure)
+        {
+            CrashLog.Note("team library delete others", failure.Code);
+        }
+    }
+
+    // The signed-in account's owner as TeamLibraryOwners compares it, built from the account state as the macOS app's is.
+    public TeamLibraryOwner? SignedInTeamLibraryOwner => TeamLibraryOwnerOf(AccountStatus);
+
+    // The server's API origin and the account; the core reads both forms of the id, but owners built here are compared
+    // only with each other, never with the engine's upper-case UUID.
+    private TeamLibraryOwner? TeamLibraryOwnerOf(AccountStatus status) =>
+        status is { State: AccountState.SignedIn, AccountId: { } account } && _readAccount is { } read
+            ? new TeamLibraryOwner(read.Server.ApiOrigin.GetLeftPart(UriPartial.Authority), account)
+            : null;
 
     // A switch or the history's count changed: the open service takes the new values.
     private void ApplySyncSettings(AppSettings before, AppSettings after)
@@ -162,6 +209,9 @@ internal sealed partial class Workbench
 
         public void UpdateSync(Func<SyncSettings, SyncSettings> change) =>
             workbench.UpdateSettings(settings => settings with { Sync = change(settings.Sync) });
+
+        // The Team Library cleanup a sign-in started never deletes from under the service an open starts.
+        public Task BeforeOpenAsync() => workbench.TeamLibraryOwners.SettledAsync();
 
         public async Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {

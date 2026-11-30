@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private KeyboardShortcutsView? _keyboard;
     private AccountKeysView? _keys;
     private TeamKeysView? _teamKeys;
+    private SyncApprovalsView? _approvals;
     private OpenConnection? _front;
 
     // The connection whose cue the title bar shows, painted again when the theme changes.
@@ -749,6 +750,29 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         Show(page);
     }
 
+    // A sub-page of Settings, as the end-to-end encryption page is; it leads back there once nothing waits.
+    public void ShowSyncApprovals()
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.ShowSyncApprovals();
+            return;
+        }
+
+        var page = _approvals ??= new SyncApprovalsView(_workbench, LeaveSyncApprovals);
+        page.Refresh();
+        Show(page);
+    }
+
+    private void LeaveSyncApprovals()
+    {
+        if (Rail.Content is SyncApprovalsView)
+        {
+            Show(Settings());
+        }
+    }
+
     WindowId IWorkspaceHost.TearOutWindow(OpenConnection connection) => _primary.SpareFor(connection);
 
     void IWorkspaceHost.TearOut(TabViewItem tab, WindowId window) => _primary.Receive(tab, window);
@@ -893,6 +917,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
+        _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
         Closed += (_, _) => _primary.NoteActivation(this, active: false);
@@ -1236,6 +1261,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             : ReferenceEquals(page, _keyboard)
                 || ReferenceEquals(page, _keys)
                 || ReferenceEquals(page, _teamKeys)
+                || ReferenceEquals(page, _approvals)
                 || (!Rail.IsPaneVisible && ReferenceEquals(page, _settings));
         UpdateCommands();
     }
@@ -1643,7 +1669,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             return;
         }
 
-        if (Rail.Content is KeyboardShortcutsView or AccountKeysView or TeamKeysView)
+        if (Rail.Content is KeyboardShortcutsView or AccountKeysView or TeamKeysView or SyncApprovalsView)
         {
             Show(Settings());
             return;
@@ -1886,6 +1912,23 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    // In the primary window alone, as the macOS app shows its alert once.
+    private void OnTeamLibraryDiscarded(object? sender, IReadOnlyList<UnsentTeamEdit> edits)
+    {
+        if (!IsPrimary)
+        {
+            return;
+        }
+
+        TeamDiscardedBar.Title = Strings.Get("TeamDiscardedTitle");
+        TeamDiscardedBar.Message = Strings.Format(
+            "TeamDiscardedMessage",
+            Strings.ListAnd([.. edits.Select(TeamText.Unsent)]));
+        // Narrator reads an InfoBar when it opens, not when its text changes.
+        TeamDiscardedBar.IsOpen = false;
+        TeamDiscardedBar.IsOpen = true;
+    }
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _workbench.SettingsChanged -= OnSettingsChanged;
@@ -1895,6 +1938,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeChanged -= OnProjectChanged;
         _workbench.ScopeReadFailed -= OnScopeReadFailed;
         _workbench.RecentFilesChanged -= OnRecentFilesChanged;
+        _workbench.TeamLibraryOwners.Discarded -= OnTeamLibraryDiscarded;
         if (IsPrimary)
         {
             return;

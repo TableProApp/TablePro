@@ -55,6 +55,7 @@ public sealed partial class SettingsView
         ShowSyncGate(pane.ShowsGate);
         ShowSyncPolicies(pane.ServerPolicies);
         ShowSyncStatus(pane);
+        ShowSyncApprovals(pane);
         SyncCategoriesExpander.Visibility = pane.ShowsCategories ? Visibility.Visible : Visibility.Collapsed;
         SyncKeysCard.Visibility = _workbench.SignInSession is null ? Visibility.Collapsed : Visibility.Visible;
         SyncKeysCard.Description = KeysSummary(host.Keys);
@@ -85,7 +86,18 @@ public sealed partial class SettingsView
         SyncProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.Visibility = pane.OffersSyncNow ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.IsEnabled = !busy;
+        SyncReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void ShowSyncApprovals(SyncPane pane)
+    {
+        SyncApprovalsCard.Visibility = pane.ShowsApprovalsCard ? Visibility.Visible : Visibility.Collapsed;
+        SyncApprovalsCard.Header = pane.ShowsApprovalsCard
+            ? Strings.Plural("SyncApprovalsWaiting", pane.WaitingApprovals, pane.WaitingApprovals)
+            : string.Empty;
+    }
+
+    private void OnSyncReview(object sender, RoutedEventArgs e) => _shell.ShowSyncApprovals();
 
     // A server's switch is stated where the choice of provider is, as the macOS pane states it.
     private void ShowSyncPolicies(IReadOnlyList<SyncServerPolicy> policies)

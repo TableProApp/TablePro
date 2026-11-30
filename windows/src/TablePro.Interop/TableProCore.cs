@@ -153,7 +153,7 @@ public sealed class TableProCore : IDisposable
         var signIn = account?.Handle;
         var wake = new SyncWake();
         var host = settings is null ? null : new SettingsBridge(settings);
-        // No synced secrets store yet: the core sends each connection's secrets as envelopes on its own (core #4665).
+        // The core keeps the connections' and the profiles' synced secrets in Credential Manager itself (core 0088).
         var service = await CoreCall.RunAsync(() => _core.OpenSync(
                 native,
                 signIn,
@@ -165,6 +165,14 @@ public sealed class TableProCore : IDisposable
                 listener: wake))
             .ConfigureAwait(false);
         return new TableProSync(service, wake);
+    }
+
+    // Every account's Team Library data on this computer but keep's, as a sign-in by another account after an
+    // involuntary sign-out needs; null deletes every account's. Needs no sync service.
+    public Task DeleteOtherTeamLibraryDataAsync(TeamLibraryOwner? keep)
+    {
+        var kept = keep is null ? null : new Native.TeamLibraryOwnerArg(keep.ApiOrigin, keep.AccountId);
+        return CoreCall.RunAsync(() => _core.DeleteOtherTeamLibraryData(kept));
     }
 
     // One per app: its tools reach the saved connections connected through this core, and the app through host.

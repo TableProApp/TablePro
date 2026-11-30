@@ -40,6 +40,8 @@ mod library_writes;
 mod masking;
 mod mcp;
 mod plan;
+#[cfg(any(windows, test))]
+mod profile_secrets;
 mod prompter;
 mod references;
 mod results;

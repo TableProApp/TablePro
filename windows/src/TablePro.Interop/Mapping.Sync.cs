@@ -24,6 +24,13 @@ internal static partial class Mapping
     public static Native.SyncCategoriesArg Categories(SyncCategories categories) =>
         new([.. categories.OffKinds], categories.Passwords);
 
+    public static RecordApproval Approval(Native.RecordApprovalInfo approval) => new(
+        new SyncRecord(approval.Record.Scope, approval.Record.Kind, approval.Record.RecordId),
+        approval.Name,
+        approval.NewRecord,
+        approval.Digest,
+        [.. approval.Fields.Select(field => new FieldApproval(field.Field, field.Current, field.Pulled, field.Digest))]);
+
     public static Native.PassReasonTag Reason(SyncPassReason why) => why switch
     {
         SyncPassReason.Foreground => Native.PassReasonTag.Foreground,

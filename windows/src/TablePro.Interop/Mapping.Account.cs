@@ -27,7 +27,15 @@ internal static partial class Mapping
             UpdateChecksAllowed: null,
             IcloudSyncAllowed: null)),
         LegacyEntitlementFile: null,
-        LicenseKeys: []);
+        LicenseKeys: [.. configuration.LicenseKeys]);
+
+    public static SignOutCause Cause(Native.SignOutCauseTag cause) => cause switch
+    {
+        Native.SignOutCauseTag.Refused => SignOutCause.Refused,
+        Native.SignOutCauseTag.DeviceRevoked => SignOutCause.DeviceRevoked,
+        Native.SignOutCauseTag.ServerChanged => SignOutCause.ServerChanged,
+        _ => SignOutCause.Requested,
+    };
 
     public static AccountStatus Status(Native.AccountStatusInfo status) => new(
         status.State switch
@@ -65,6 +73,28 @@ internal static partial class Mapping
         Native.FeatureAccessTag.DeviceLimitReached => FeatureAccess.DeviceLimitReached,
         _ => FeatureAccess.SignedOut,
     };
+
+    public static AccountServer Server(Native.ServerInfo server) => new(
+        new Uri(server.ApiOrigin),
+        server.AccountOrigin is { } account && Uri.TryCreate(account, UriKind.Absolute, out var origin) ? origin : null,
+        server.Host,
+        server.IsProduction,
+        server.IsManaged,
+        server.OthersAllowed);
+
+    public static ServerLicense ServerLicense(Native.ServerLicenseInfo license) => new(
+        license.Id,
+        license.LicenseType,
+        (int)Math.Min(license.Seats, int.MaxValue),
+        [.. license.Features],
+        Time(license.ExpiresAtSecs),
+        Time(license.GraceEndsAtSecs),
+        license.State switch
+        {
+            Native.LicenseStateTag.Grace => ServerLicenseState.Grace,
+            Native.LicenseStateTag.Lapsed => ServerLicenseState.Lapsed,
+            _ => ServerLicenseState.Active,
+        });
 
     public static AccountProfile Profile(Native.ProfileInfo profile) => new(
         profile.Id,
