@@ -63,6 +63,7 @@ impl ConnectionStore {
         document.keep_place_of_unsynced(&before);
         document.tidy();
         if document != before {
+            self.keep_deleted_profiles(&before, &document);
             self.commit(&mut state, document)?;
         }
         match &*state {

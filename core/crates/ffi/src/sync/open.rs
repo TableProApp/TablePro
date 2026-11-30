@@ -24,6 +24,7 @@ use super::events::{Signals, forward};
 use super::host::{HostDeviceStore, HostDeviceStoreBridge, HostSettings, HostSettingsBridge};
 use super::legacy::{HostLegacyMirror, LegacyMirrorBridge};
 use super::moves::{PolicyFenced, allowed, hold_to_policy, settle_open_move};
+use super::profile_handover::ProfileHandover;
 use super::secrets::{CoreSecrets, HostSyncedSecrets};
 use super::service::{SyncConfig, SyncListener, SyncPlatformTag, SyncService};
 use super::service_records::categories_arg;
@@ -58,6 +59,8 @@ pub(crate) struct OpenParts {
     pub(crate) team_library: Option<TeamLibraryHost>,
     // The device's secrets as TablePro Sync seals them; None on a Core opened without storage.
     pub(crate) secrets: Option<Arc<dyn DeviceSecrets>>,
+    // Where the Core keeps the profiles' secrets itself, which then hands a pulled profile deletion over (0111).
+    pub(crate) handover: Option<ProfileHandover>,
 }
 
 #[uniffi::export]
@@ -109,6 +112,16 @@ impl Core {
             .clone()
             .zip(account.clone())
             .map(|(paths, account)| TeamLibraryHost { paths, account });
+        let handover = match (&synced_secrets, self.synced_secrets(), self.store.clone()) {
+            (None, Some(own), Some(store)) => Some(ProfileHandover::new(
+                self.vault(),
+                store,
+                self.writes(),
+                own,
+                tasks.clone(),
+            )),
+            _ => None,
+        };
         let synced_secrets = chosen_synced_secrets(synced_secrets, self.synced_secrets());
         let secrets = self.store.clone().map(|store| {
             Arc::new(CoreSecrets::new(
@@ -141,6 +154,7 @@ impl Core {
             listener: Arc::from(listener),
             team_library,
             secrets,
+            handover,
         };
         let opener = tasks.clone();
         on_runtime(&opener, async move {
@@ -211,6 +225,16 @@ fn own_device_store(_: &Tasks) -> Option<Arc<dyn sync::HostDeviceStore>> {
 }
 
 impl OpenParts {
+    fn fence_cloudkit(&mut self) {
+        self.cloudkit = self.cloudkit.take().map(|inner| {
+            Arc::new(PolicyFenced {
+                inner,
+                account: self.account.clone(),
+                platform: self.config.platform,
+            }) as Arc<dyn sync::CloudKitTransport>
+        });
+    }
+
     // The host's services and this Core's stores, which both engines share; the stores' writes reach the engines that
     // listen from now on.
     // A provider the values no longer allow carries no personal data from the start (0055, Leaving a provider).
@@ -342,17 +366,12 @@ async fn first_start(
 impl SyncService {
     // On the runtime. An engine that cannot start keeps why, which its calls answer; the others run.
     pub(crate) async fn open(tasks: Tasks, mut parts: OpenParts) -> Arc<Self> {
-        parts.cloudkit = parts.cloudkit.take().map(|inner| {
-            Arc::new(PolicyFenced {
-                inner,
-                account: parts.account.clone(),
-                platform: parts.config.platform,
-            }) as Arc<dyn sync::CloudKitTransport>
-        });
+        parts.fence_cloudkit();
         let (cloudkit, files) = (parts.cloudkit.clone(), parts.files.clone());
         let secrets = parts.secrets.clone();
         let signals = Arc::new(Signals::default());
         let forwarding = forward(Arc::clone(&signals), Arc::clone(&parts.listener), &tasks);
+        let handing_over = parts.handover.take().map(ProfileHandover::start);
         let hosts = parts.hosts(signals);
         let mode = parts.service_mode();
         let categories = categories_arg(&parts.config.categories);
@@ -420,6 +439,7 @@ impl SyncService {
             cloudkit,
             files,
             _forward: forwarding,
+            _handover: handing_over,
             _policy: std::sync::Mutex::new(None),
             settled,
         });

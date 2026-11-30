@@ -12,6 +12,7 @@ mod legacy;
 mod moves;
 mod names;
 mod open;
+mod profile_handover;
 mod secrets;
 mod service;
 mod service_records;
