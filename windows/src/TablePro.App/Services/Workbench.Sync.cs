@@ -42,15 +42,25 @@ internal sealed partial class Workbench
     // The plan's team_library and a sign-in, which every team view asks first.
     public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;
 
-    // Reads the teams again while the plan holds them; another sign-in clears them first. A view opens the service to
-    // read; a sync event reads only from one already open, since a failed open raises another event.
+    // Reads the teams again while the plan holds them, and only the conflicts while it does not, since personal ones need
+    // just a sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event
+    // reads only from one already open, since a failed open raises another event.
     public void RefreshTeamLibrary(bool open = true)
     {
         var library = TeamLibrary;
         library.FollowSignIn();
-        if (TeamLibraryAvailable && (open || Sync.IsOpen))
+        if (!open && !Sync.IsOpen)
+        {
+            return;
+        }
+
+        if (TeamLibraryAvailable)
         {
             _ = library.RefreshAsync();
+        }
+        else if (SignInSession is not null)
+        {
+            _ = library.RefreshConflictsAsync();
         }
     }
 
