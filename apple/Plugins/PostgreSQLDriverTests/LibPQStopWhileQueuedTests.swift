@@ -1,0 +1,112 @@
+//
+//  LibPQStopWhileQueuedTests.swift
+//  PostgreSQLDriverTests
+//
+
+import Foundation
+import TableProPluginKit
+import Testing
+
+// A user statement's cancellation generation opens only on the connection's queue. The read-only mode's begin goes
+// out on that queue first, with no generation open, so a Stop that lands during it finds nothing running yet: it has
+// to keep the statement after it off the server.
+@Suite(.timeLimit(.minutes(1)))
+struct LibPQStopWhileQueuedTests {
+    private final class Trigger: @unchecked Sendable {
+        private let lock = NSLock()
+        private var action: (@Sendable () -> Void)?
+
+        func arm(_ action: @escaping @Sendable () -> Void) {
+            lock.withLock { self.action = action }
+        }
+
+        func fire() {
+            let armed = lock.withLock { () -> (@Sendable () -> Void)? in
+                defer { action = nil }
+                return action
+            }
+            armed?()
+        }
+    }
+
+    private static func connected(firingAtBegin trigger: Trigger) async throws
+        -> (server: LibPQScriptedServer, driver: PostgreSQLPluginDriver) {
+        let server = try LibPQScriptedServer(onQuery: { query in
+            if query == LibPQReadOnlyTransaction.begin { trigger.fire() }
+        })
+        server.start()
+        let driver = PostgreSQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: server.port, username: "postgres", password: "", database: "postgres"
+        ))
+        do {
+            try await driver.connect()
+        } catch {
+            server.close()
+            throw error
+        }
+        return (server, driver)
+    }
+
+    private static func readOnlyStatement(on driver: PostgreSQLPluginDriver) async throws {
+        _ = try await driver.executeUserQuery(
+            query: "SELECT 'stopped'",
+            rowCap: nil,
+            parameters: nil,
+            context: PluginStatementContext(enforcesReadOnly: true)
+        )
+    }
+
+    private static func failure(of body: () async throws -> Void) async -> (any Error)? {
+        do {
+            try await body()
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    @Test("A Stop during the read-only begin sends none of the statement and still rolls the begin back")
+    func stopDuringReadOnlyBeginSendsNothing() async throws {
+        let trigger = Trigger()
+        let (server, driver) = try await Self.connected(firingAtBegin: trigger)
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+        trigger.arm { try? driver.cancelQuery() }
+
+        let failure = await Self.failure { try await Self.readOnlyStatement(on: driver) }
+
+        let queries = server.queries
+        #expect(failure is CancellationError)
+        #expect(queries.contains(LibPQReadOnlyTransaction.begin))
+        #expect(!queries.contains("SELECT 'stopped'"))
+        #expect(queries.last == LibPQReadOnlyTransaction.end)
+    }
+
+    @Test("Cancelling the task during the read-only begin sends none of the statement")
+    func cancelDuringReadOnlyBeginSendsNothing() async throws {
+        let trigger = Trigger()
+        let (server, driver) = try await Self.connected(firingAtBegin: trigger)
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+
+        let (armed, arming) = AsyncStream<Void>.makeStream()
+        let statement = Task {
+            for await _ in armed { break }
+            try await Self.readOnlyStatement(on: driver)
+        }
+        trigger.arm { statement.cancel() }
+        arming.yield()
+        arming.finish()
+        let failure = await Self.failure { try await statement.value }
+
+        let queries = server.queries
+        #expect(failure is CancellationError)
+        #expect(queries.contains(LibPQReadOnlyTransaction.begin))
+        #expect(!queries.contains("SELECT 'stopped'"))
+        #expect(queries.last == LibPQReadOnlyTransaction.end)
+    }
+}
