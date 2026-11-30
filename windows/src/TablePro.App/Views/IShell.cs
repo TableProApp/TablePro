@@ -14,6 +14,12 @@ internal interface IShell
 
     void Connect(SavedConnection connection);
 
+    // A team's copy, which this computer never saves.
+    void Connect(TeamConnectionRow row);
+
+    // An owner's, admin's or editor's edit of a team's copy, which goes to the team.
+    void EditTeamConnection(TeamConnectionRow row);
+
     Task OpenFileAsync();
 
     Task ImportAsync();
@@ -31,6 +37,9 @@ internal interface IShell
 
     // Settings > Sync > Team keys, which leads back to Settings.
     void ShowTeamKeys();
+
+    // Settings > Sync > Review, the changes waiting for approval, which leads back to Settings.
+    void ShowSyncApprovals();
 
     // Asks what a close asks, then has Windows install the update the check found and restart the app.
     Task InstallUpdateAsync();

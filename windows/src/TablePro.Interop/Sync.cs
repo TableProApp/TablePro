@@ -88,6 +88,9 @@ public enum SyncChanges
 
     // The key state, a session, a reset, a team's keys or the key notices.
     Keys = 2,
+
+    // The changes waiting for approval, after a pass or a decision.
+    Approvals = 4,
 }
 
 public enum SyncLockCause
@@ -206,6 +209,17 @@ public sealed partial class TableProSync : IDisposable
         return CoreCall.RunAsync(() => _service.SyncNow(reason));
     }
 
+    // After the app's own store wrote these records of `kind`, so the next pass reads them (core ADR 0060).
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written, IReadOnlyList<string> deleted)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentNullException.ThrowIfNull(written);
+        ArgumentNullException.ThrowIfNull(deleted);
+        string[] wrote = [.. written];
+        string[] gone = [.. deleted];
+        return CoreCall.RunAsync(() => _service.RecordHostChanges(kind, wrote, gone));
+    }
+
     public Task SetCategoriesAsync(SyncCategories categories)
     {
         ArgumentNullException.ThrowIfNull(categories);
@@ -290,8 +304,8 @@ internal sealed class SyncWake : Native.SyncListener
 
     public void KeysChanged() => Raise(SyncChanges.Keys);
 
-    // The changes waiting for approval are counted in the status.
-    public void ApprovalsChanged() => Raise(SyncChanges.Status);
+    // The status counts them, so it is read again too.
+    public void ApprovalsChanged() => Raise(SyncChanges.Status | SyncChanges.Approvals);
 
     // False once the service is disposed and no change is left.
     public ValueTask<bool> WaitAsync(CancellationToken cancellationToken) =>

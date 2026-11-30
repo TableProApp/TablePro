@@ -1,12 +1,13 @@
 use tablepro_keys::encoding::{ResetId, Version, random_uuid};
 use tablepro_keys::keys::{AccountKeys, DeviceKeys};
-use tablepro_sync::api::device_store::DeviceItem;
+use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{AccountFlows, KeyState, SignOutOutcome};
 use tablepro_sync::api::state::{KeyPendingRow, PendingFlow, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync::keys::ResetKeys;
 use tablepro_sync_testing::FakeServer;
+use zeroize::Zeroizing;
 
 use crate::harness::{Device, new_account, origin};
 
@@ -131,6 +132,57 @@ async fn sign_out_also_proves_with_the_dsk_of_a_reset_it_proposed_so_the_reset_e
         reset,
     }));
     assert!(device.store.is_empty());
+}
+
+// A file put back from an older copy keeps no `key_pending` row and a pin below keys the device stored after it. Sign
+// Out finds them in the store's own listing: the reset's DSK proves the revoke that ends the reset, and every key of
+// the account goes, another account's staying (0087).
+#[tokio::test]
+async fn sign_out_finds_keys_no_key_table_names_in_the_store_and_proves_with_the_reset_s_dsk() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let device = Device::new(&server, account, "dev_b").await;
+    device.genesis().await;
+    let reset = ResetId(random_uuid().unwrap());
+    let proposal = ResetKeys {
+        account: AccountKeys::generate().unwrap(),
+        device: DeviceKeys::generate().unwrap(),
+    };
+    device.service.store_reset_keys(reset, &proposal).await.unwrap();
+    device
+        .service
+        .store_account_keys(Version::new(9).unwrap(), &AccountKeys::generate().unwrap())
+        .await
+        .unwrap();
+    let theirs = DeviceItem::AccountKeys {
+        origin: origin(),
+        account: new_account(),
+        av: Version::FIRST,
+    };
+    device
+        .store
+        .store(theirs.clone(), Zeroizing::new(vec![1]))
+        .await
+        .unwrap();
+    let own_dsk = device
+        .service
+        .device_keys()
+        .await
+        .unwrap()
+        .current
+        .unwrap()
+        .dsk
+        .public()
+        .unwrap();
+
+    device.service.sign_out().await.unwrap();
+
+    assert_eq!(
+        *device.transport.revokes.lock().unwrap(),
+        vec![own_dsk, proposal.device.dsk.public().unwrap()]
+    );
+    assert_eq!(device.store.len(), 1);
+    assert!(device.store.holds(&theirs));
 }
 
 #[tokio::test]

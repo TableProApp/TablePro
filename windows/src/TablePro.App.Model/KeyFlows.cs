@@ -88,6 +88,13 @@ public static class KeyErrors
     public static CoreError Cancelled { get; } =
         new("account.sign_in_canceled", ["account.sign_in_canceled"], "the step-up was cancelled", null, null);
 
+    // A step-up whose page was left open in the browser until the wait ran out: the same call can ask again.
+    public static bool TimedOut(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Code == "account.step_up_timed_out";
+    }
+
     // The core's error, or null for an exception the flows do not word.
     public static CoreError? Of(Exception exception) => exception switch
     {

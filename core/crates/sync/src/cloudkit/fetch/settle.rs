@@ -363,7 +363,16 @@ impl<'s, 'f> Settle<'s, 'f> {
             unsettled::approval_view(copy.kind, &record.fields, base, merged, &undecided)
         });
         let prior = found.base.clone();
-        match approval::gate(&mut self.txn, &key, copy.kind, held.as_ref(), merged).await? {
+        match approval::gate(
+            &mut self.txn,
+            &key,
+            copy.kind,
+            held.as_ref(),
+            merged,
+            Some(&copy.fields),
+        )
+        .await?
+        {
             Gated::Apply(merged) => {
                 let merged = settled(copy.kind, merged, &copy.fields);
                 if let Some(planned) = local_change(record.as_ref(), merged) {
@@ -540,7 +549,7 @@ impl<'s, 'f> Settle<'s, 'f> {
         let stored = record.as_ref().map(|record| &record.fields);
         let found = self.found(key).await?;
         let goes = matches!(
-            approval::gate(&mut self.txn, key, kind, stored, merged).await?,
+            approval::gate(&mut self.txn, key, kind, stored, merged, None).await?,
             Gated::Apply(Merged::Deleted)
         );
         if record.is_some() && goes {
@@ -563,7 +572,7 @@ impl<'s, 'f> Settle<'s, 'f> {
             Some(Standing::Syncs) if !PROFILES.contains(&kind) => {
                 let found = self.found(key).await?;
                 self.plan_held(kind, key, Planned::Delete, held_deletion(key), found);
-                approval::gate(&mut self.txn, key, kind, None, Merged::Deleted).await?;
+                approval::gate(&mut self.txn, key, kind, None, Merged::Deleted, None).await?;
                 self.forget(key).await
             }
             Some(Standing::LocalOnly) if !PROFILES.contains(&kind) => self.forget(key).await,

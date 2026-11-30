@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
+use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_sync::api::device_store::{DeviceItem, DeviceItemClass, DeviceStoreError, HostDeviceStore};
 use zeroize::Zeroizing;
 
@@ -130,6 +131,24 @@ impl HostDeviceStore for FakeDeviceStore {
         Ok(())
     }
 
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        let mut state = self.lock();
+        if !state.fail_next.is_empty() {
+            return Err(state.fail_next.remove(0));
+        }
+        if state.unavailable {
+            return Err(DeviceStoreError::Unavailable {
+                detail: "no secret service".to_owned(),
+            });
+        }
+        Ok(state
+            .items
+            .keys()
+            .filter(|item| item.owner() == Some((origin, account)))
+            .cloned()
+            .collect())
+    }
+
     fn present(&self) -> bool {
         !self.lock().absent
     }
@@ -137,7 +156,7 @@ impl HostDeviceStore for FakeDeviceStore {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_keys::encoding::{AccountId, Origin, Version};
+    use tablepro_keys::encoding::Version;
     use tablepro_sync::api::ids::{DeviceRowId, StateName};
     use uuid::Uuid;
 

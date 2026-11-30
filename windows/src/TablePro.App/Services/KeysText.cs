@@ -134,6 +134,12 @@ internal static class KeysText
         return Strings.Format("KeysTimeLeft", left.ToString(@"m\:ss", CultureInfo.CurrentCulture));
     }
 
+    public static string AccountNoticeText(AccountKeyNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        return Strings.Get("KeysNotice_" + notice.Kind);
+    }
+
     public static string ResetNoticeText(ResetNotice notice)
     {
         ArgumentNullException.ThrowIfNull(notice);

@@ -44,7 +44,8 @@ public sealed class TeamLibraryTests
         Assert.Equal("F-1", team.Queries[1].FolderId);
         Assert.Equal("Ana", team.Queries[1].UpdatedBy);
         Assert.Equal("Reports", Assert.Single(team.Folders).Name);
-        Assert.Equal(1, team.Connections);
+        // A connection item the core could not read as a copy lists nothing.
+        Assert.Empty(team.Connections);
         Assert.Equal("Ben", library.Writer(new SyncRecord(Team, "library_folder", "f-1")));
     }
 
@@ -223,6 +224,29 @@ public sealed class TeamLibraryTests
         Assert.False(kept);
         Assert.NotNull(asked);
         Assert.Null(asked.Names);
+        Assert.True(asked.CanUpload);
+    }
+
+    [Theory]
+    [InlineData("sync.state.wrong_identity")]
+    [InlineData("sync.state.integrity")]
+    public async Task SignOutOffersNoUploadWhenThisComputersSyncDataCannotBeRead(string code)
+    {
+        _calls.Fails["unsent"] = SyncErrors.Of(code);
+        TeamSignOutQuestion? asked = null;
+
+        var proceed = await TeamSignOut.SettleUnsentAsync(_calls, _calls.Owner!, question =>
+        {
+            asked = question;
+            return Task.FromResult(TeamSignOutAnswer.Discard);
+        });
+
+        Assert.True(proceed);
+        Assert.NotNull(asked);
+        Assert.Null(asked.Names);
+        Assert.Equal(code, asked.ListFailure);
+        Assert.False(asked.CanUpload);
+        Assert.Equal(["unsent"], _calls.Calls);
     }
 
     [Fact]

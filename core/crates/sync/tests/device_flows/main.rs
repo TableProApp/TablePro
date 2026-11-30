@@ -11,3 +11,4 @@ mod harness;
 mod reset;
 mod reset_kinds;
 mod rotation;
+mod team_join;

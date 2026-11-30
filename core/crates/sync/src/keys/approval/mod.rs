@@ -117,6 +117,7 @@ impl ApprovalFlows for KeyService {
                 device_name: None,
                 platform: None,
                 requested_at_us: record.requested_at_us,
+                expires_at_us: record.expires_at_us,
             })
             .collect();
         requests.sort_by_key(|request| std::cmp::Reverse(request.requested_at_us));
@@ -216,8 +217,9 @@ pub(crate) const fn transient(error: &TransportError) -> bool {
 }
 
 impl KeyService {
-    // Sends whatever step this side owes, once: N's request and reveal, A's `nonce` and approval change set, a
-    // `cancel` this side decided; and N merges an approval that arrived after its person confirmed.
+    // Sends whatever step this side owes, once: a refused approval's revoke, a `cancel` this side decided, N's key
+    // switch, N's request and reveal, A's `nonce` and approval change set; and N merges an approval that arrived after
+    // its person confirmed.
     async fn drive(&self, record: &mut SessionRecord) -> Result<(), SyncError> {
         if record.sent.revoke_owed {
             return self.revoke_refused(record).await;

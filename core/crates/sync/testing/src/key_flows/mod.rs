@@ -195,13 +195,12 @@ impl FakeKeyFlows {
 
     pub fn incoming_request(&self, request: ApprovalRequest) {
         let mut model = self.lock();
-        let expires_at_us = request.requested_at_us + SESSION_US;
         model.sessions.insert(
             request.request,
             Session {
                 role: SessionRole::Approver,
                 phase: SessionPhase::Open,
-                expires_at_us,
+                expires_at_us: request.expires_at_us,
             },
         );
         model.incoming.push(request);

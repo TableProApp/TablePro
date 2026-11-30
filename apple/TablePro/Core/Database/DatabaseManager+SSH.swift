@@ -18,9 +18,11 @@ extension DatabaseManager {
     // `ownsAttempt` is asked with nothing suspending before the tunnel is created: tunnels are keyed by
     // connection, and creating one closes whatever a newer attempt opened under the same id.
     // `pinnedSSHRoute` is the route an open session dialed: a linked profile moved since then is refused, not followed.
+    // `approvedSSHChain` is what `LocalCredentialConsent.check` approved for a shared row, the only chain it dials.
     internal func buildEffectiveConnection(
         for original: DatabaseConnection,
         sshPasswordOverride: String? = nil,
+        approvedSSHChain: ResolvedSSHChain? = nil,
         pinnedSSHRoute: ConnectionDestination.Tunnel? = nil,
         deadline: ConnectionDeadline,
         ownsAttempt: () -> Bool = { true }
@@ -61,12 +63,14 @@ extension DatabaseManager {
             return try await buildRemoteFileEffectiveConnection(
                 for: connection,
                 sshPasswordOverride: sshPasswordOverride,
+                approvedSSHChain: approvedSSHChain,
                 deadline: deadline
             )
         case .remoteDatabaseSession:
             return try await buildRemoteSQLiteEffectiveConnection(
                 for: connection,
                 sshPasswordOverride: sshPasswordOverride,
+                approvedSSHChain: approvedSSHChain,
                 deadline: deadline
             )
         case .ssh, .none:
@@ -80,8 +84,8 @@ extension DatabaseManager {
         if case .disabled = connection.sshTunnelMode { return connection }
         return try await openSSHTunnel(
             for: connection,
-            sshConfig: sshConfig,
             sshPasswordOverride: sshPasswordOverride,
+            approvedSSHChain: approvedSSHChain,
             deadline: deadline,
             ownsAttempt: ownsAttempt
         )
@@ -89,32 +93,21 @@ extension DatabaseManager {
 
     private func openSSHTunnel(
         for connection: DatabaseConnection,
-        sshConfig: SSHConfiguration,
         sshPasswordOverride: String?,
+        approvedSSHChain: ResolvedSSHChain?,
         deadline: ConnectionDeadline,
         ownsAttempt: () -> Bool
     ) async throws -> DatabaseConnection {
         let credentials = await sshCredentials(for: connection, passwordOverride: sshPasswordOverride)
+        let chain = try await sshChain(for: connection, approved: approvedSSHChain)
         let destination = connection.sshForwardDestination
 
         guard ownsAttempt() else { throw CancellationError() }
         let tunnelPort = try await SSHTunnelManager.shared.createTunnel(
             connectionId: connection.id,
-            sshHost: sshConfig.host,
-            sshPort: sshConfig.port,
-            sshUsername: sshConfig.username,
-            authMethod: sshConfig.authMethod,
-            privateKeyPath: sshConfig.privateKeyPath,
-            keyPassphrase: credentials.keyPassphrase,
-            sshPassword: credentials.sshPassword,
-            agentSocketPath: sshConfig.agentSocketPath,
+            chain: chain,
+            credentials: credentials,
             destination: destination,
-            jumpHosts: sshConfig.jumpHosts,
-            totpMode: sshConfig.totpMode,
-            totpSecret: credentials.totpSecret,
-            totpAlgorithm: sshConfig.totpAlgorithm,
-            totpDigits: sshConfig.totpDigits,
-            totpPeriod: sshConfig.totpPeriod,
             deadline: deadline
         )
         if let dialed = await SSHTunnelManager.shared.dialedRoute(connectionId: connection.id) {
@@ -128,6 +121,21 @@ extension DatabaseManager {
             localPort: tunnelPort,
             forwardsToUnixSocket: destination.isUnixSocket
         )
+    }
+
+    // A shared row dials the chain its approval read, and only while its SSH profile still gives the configuration that
+    // chain came from. Called after the SSH secrets are read, which suspends: a profile edited meanwhile may have handed
+    // over its new secrets, and they must never reach the server nobody approved. Any other row reads `~/.ssh/config`.
+    internal func sshChain(
+        for connection: DatabaseConnection,
+        approved: ResolvedSSHChain?
+    ) async throws -> ResolvedSSHChain {
+        guard connection.isSharedRow else { return await ResolvedSSHChain.current(connection.resolvedSSHConfig) }
+        let current = SSHProfileStorage.shared.refreshingLinkedProfile(connection).resolvedSSHConfig
+        guard let approved, approved.config == connection.resolvedSSHConfig, approved.config == current else {
+            throw LocalCredentialConsentError.needsPerson
+        }
+        return approved
     }
 
     internal func routedThroughLinkedProfile(

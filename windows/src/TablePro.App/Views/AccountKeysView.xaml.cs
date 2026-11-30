@@ -80,6 +80,35 @@ public sealed partial class AccountKeysView : UserControl
         await _resets.LoadAsync().ConfigureAwait(true);
     }
 
+    // A notice's Approve: the request's approval once a read lists it; one that ended opens nothing, and the page lists
+    // what is still open. One asked for during another flow waits for it to end.
+    public void Review(string request)
+    {
+        _page.Review(request);
+        _ = ReviewAsync();
+    }
+
+    private async Task ReviewAsync()
+    {
+        // A dialog that opened while the page read takes its turn first.
+        do
+        {
+            await WindowDialogs.WhenFreeAsync().ConfigureAwait(true);
+            await _page.ReloadAsync().ConfigureAwait(true);
+        }
+        while (!WindowDialogs.IsFree);
+
+        if (_busy)
+        {
+            return;
+        }
+
+        if (_page.TakeReview() is { } request)
+        {
+            await RunAsync(() => ApproveAsync(request)).ConfigureAwait(true);
+        }
+    }
+
     private void OnKeysChanged(object? sender, EventArgs e) => _ = ReloadAsync();
 
     private void OnAccountChanged(object? sender, EventArgs e)
@@ -109,6 +138,7 @@ public sealed partial class AccountKeysView : UserControl
     {
         StateHost.Children.Clear();
         ShowBar();
+        ShowNotices();
         switch (_page.State)
         {
             case null when _page.StateFailure is { } failure:
@@ -206,6 +236,30 @@ public sealed partial class AccountKeysView : UserControl
         KeysBar.Severity = InfoBarSeverity.Error;
         KeysBar.Visibility = Visibility.Visible;
         KeysBar.IsOpen = true;
+    }
+
+    private void ShowNotices()
+    {
+        foreach (var notice in _page.Notices)
+        {
+            var bar = Bar(
+                KeysText.AccountNoticeText(notice),
+                notice.Kind == AccountKeyNoticeKind.Conflict ? InfoBarSeverity.Error : InfoBarSeverity.Informational,
+                null,
+                "KeysAccountNotice");
+            bar.IsClosable = true;
+            bar.CloseButtonClick += async (_, _) => await DismissAsync(notice).ConfigureAwait(true);
+            StateHost.Children.Add(bar);
+        }
+    }
+
+    private async Task DismissAsync(AccountKeyNotice notice)
+    {
+        if (await _page.DismissAsync(notice).ConfigureAwait(true) is { } failure)
+        {
+            _failure = (Strings.Get("KeysDismissFailedTitle"), Strings.Error(failure));
+            Render();
+        }
     }
 
     private void ShowApproved()
@@ -430,27 +484,34 @@ public sealed partial class AccountKeysView : UserControl
     {
         var button = new Button { Content = Strings.Get(text), IsEnabled = !_busy };
         AutomationProperties.SetAutomationId(button, automationId);
-        button.Click += async (_, _) =>
-        {
-            if (_busy)
-            {
-                return;
-            }
-
-            _busy = true;
-            _failure = null;
-            Render();
-            try
-            {
-                await run().ConfigureAwait(true);
-            }
-            finally
-            {
-                _busy = false;
-                await ReloadAsync().ConfigureAwait(true);
-            }
-        };
+        button.Click += async (_, _) => await RunAsync(run).ConfigureAwait(true);
         return button;
+    }
+
+    private async Task RunAsync(Func<Task> run)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _failure = null;
+        Render();
+        try
+        {
+            await run().ConfigureAwait(true);
+        }
+        finally
+        {
+            _busy = false;
+            await ReloadAsync().ConfigureAwait(true);
+        }
+
+        if (_page.PendingReview is not null)
+        {
+            await ReviewAsync().ConfigureAwait(true);
+        }
     }
 
     private static StackPanel Actions(params Button[] buttons)

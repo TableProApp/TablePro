@@ -1,9 +1,9 @@
 // What a connection copy an earlier iOS build wrote leaves unsaid, which the Swift engine settled against the record it
 // last pulled (0054, Rules for both providers: each Swift rule is ported before its code goes). Such a copy holds
 // Required where the Mac may hold Preferred, and no SSH profile link where the record has one, because that build never
-// read the link. On iCloud each of these reads as the base's: it is no edit, so the push sends nothing over the Mac's
-// value, and the pull that brings the record writes the base's value into the store with no approval to ask. The
-// device marks such copies in two members it keeps to itself.
+// read the link. On either provider each of these reads as the base's: it is no edit, so the push sends nothing over
+// the Mac's value, and the pull that brings the record writes the base's value into the store with no approval to ask.
+// The device marks such copies in two members it keeps to itself.
 
 use std::collections::BTreeSet;
 

@@ -4,6 +4,7 @@
 mod cloudkit;
 mod engines;
 mod events;
+mod fingerprint_code;
 mod host;
 mod key_records;
 mod keys;
@@ -22,11 +23,12 @@ pub use cloudkit::{
     CloudKitAccount, CloudKitChanges, CloudKitDeletion, CloudKitFailure, CloudKitFetched, CloudKitField,
     CloudKitOutcome, CloudKitRecord, CloudKitTransport, CloudKitValue,
 };
+pub use fingerprint_code::{QrModulesInfo, fingerprint_qr_modules};
 pub use host::{
     DeviceItemClassTag, DeviceItemTag, HostDeviceStore, HostSettings, SettingsCategoryArg, device_item_class,
 };
 #[cfg(windows)]
-pub(crate) use host::{device_item_target, device_store_error};
+pub(crate) use host::{account_item_filters, account_item_of_target, device_item_target, device_store_error};
 pub use keys::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, CredentialToRotateInfo, FingerprintInfo,
     GenesisOutcomeTag, HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,

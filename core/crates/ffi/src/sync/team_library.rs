@@ -419,6 +419,15 @@ impl Core {
     }
 }
 
+// Where a team's copy signs in, as its secrets are sealed for it (core ADR 0056, Destinations), from the copy's fields
+// as `TeamLibraryItemInfo.fields_json` gives them: two copies that answer the same text send a team secret to the same
+// place, and an approval of this device's credentials is kept per destination.
+#[uniffi::export]
+pub fn team_copy_destination(fields_json: String) -> Result<String, CoreError> {
+    let fields = object(&fields_json, "connection fields")?;
+    Ok(destination(Kind::LibraryConnection, &SecretKind::Password, &fields).to_string())
+}
+
 fn local_uses(
     record: LibraryConnectionRecord,
     file_based: Option<bool>,
@@ -1219,6 +1228,26 @@ mod tests {
         );
         "not a uuid".clone_into(&mut file.connection.id);
         assert!(local_uses(file, None, &registry).is_err());
+    }
+
+    // Two copies that differ only in what the secret is not sealed for share a destination.
+    #[test]
+    fn a_copy_s_destination_names_what_its_secrets_are_sealed_for_and_nothing_else() {
+        let copy = |port: u16, name: &str, tls: &str| {
+            json!({"name": name, "host": "db", "port": port, "database": "shop", "username": "app",
+                "type": "PostgreSQL", "color": "red", "sslConfig": {"mode": tls}})
+            .to_string()
+        };
+
+        let shown = team_copy_destination(copy(5432, "Shop", "Required")).unwrap();
+
+        assert_eq!(team_copy_destination(copy(5432, "Renamed", "Required")).unwrap(), shown);
+        assert_ne!(team_copy_destination(copy(6432, "Shop", "Required")).unwrap(), shown);
+        assert_ne!(team_copy_destination(copy(5432, "Shop", "Disabled")).unwrap(), shown);
+        assert_eq!(
+            team_copy_destination("[]".to_owned()).unwrap_err().code(),
+            "sync.team_library.malformed"
+        );
     }
 
     // A team's connection reads as a library connection; a folder or a query carries none.

@@ -43,7 +43,8 @@ internal static partial class Mapping
         request.Device,
         request.DeviceName,
         request.Platform,
-        Microseconds(request.RequestedAtUs));
+        Microseconds(request.RequestedAtUs),
+        Microseconds(request.ExpiresAtUs));
 
     public static ApprovalSession Session(Native.ApprovalSessionInfo session) => new(
         session.Request,
@@ -83,9 +84,12 @@ internal static partial class Mapping
     public static KeyFingerprint Fingerprint(Native.FingerprintInfo fingerprint) =>
         new([.. fingerprint.Words], fingerprint.Qr);
 
+    public static QrModules Modules(Native.QrModulesInfo modules) => new(checked((int)modules.Size), [.. modules.Dark]);
+
     public static KeyNotice Notice(Native.KeyNoticeInfo notice) => new(notice.Id, notice.Kind switch
     {
         Native.KeyNoticeKindTag.RecoveryKeyReplaced replaced => new KeyNoticeKind.RecoveryKeyReplaced(replaced.Account),
+        Native.KeyNoticeKindTag.OwnRecoveryKeyReplaced => new KeyNoticeKind.OwnRecoveryKeyReplaced(),
         Native.KeyNoticeKindTag.KeysChanged changed => new KeyNoticeKind.KeysChanged(changed.Account),
         Native.KeyNoticeKindTag.TeamKeyRestarted restarted => new KeyNoticeKind.TeamKeyRestarted(restarted.Team),
         Native.KeyNoticeKindTag.RestartHeld held => new KeyNoticeKind.RestartHeld(held.Team, held.Signer),

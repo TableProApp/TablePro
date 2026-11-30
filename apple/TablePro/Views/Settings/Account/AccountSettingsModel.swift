@@ -11,6 +11,8 @@ internal struct AccountRemote<Value: Equatable>: Equatable {
 internal struct AccountActionFailure: Equatable, Identifiable {
     let title: String
     let message: String
+    // The same action can run again from the alert, as after a confirmation in the browser that timed out.
+    var offersRetry = false
 
     var id: String { title + message }
 }

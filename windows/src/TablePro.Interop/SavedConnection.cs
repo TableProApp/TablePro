@@ -100,6 +100,9 @@ public sealed record SavedConnection(
     // Read back, the project it shows in: its top-level group's when grouped. On a save it places a connection with
     // no group, and null keeps the stored one.
     public Guid? ProjectId { get; init; }
+
+    // Off TablePro Sync; set in a snapshot, null from a save, and null on a save keeps the stored flag.
+    public bool? LocalOnly { get; init; }
 }
 
 // A null secret keeps what is stored; an empty one is stored as empty, for a server that takes none.

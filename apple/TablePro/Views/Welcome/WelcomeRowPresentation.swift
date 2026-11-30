@@ -131,6 +131,9 @@ internal enum WelcomeRowPresentation {
 
     internal static let renameGlyphSide: CGFloat = 16
 
+    // Whichever service syncs, or none: Local only keeps the connection and its passwords here.
+    internal static var localOnlyNote: String { String(localized: "Local only, stays on this Mac") }
+
     // An asset logo comes at its artboard size, which the width-only rename image view takes as its height.
     internal static func renameGlyph(for connection: DatabaseConnection) -> NSImage? {
         guard let image = LibraryGlyph.connectionNSImage(
@@ -271,7 +274,7 @@ internal enum WelcomeRowPresentation {
             lines.append(String(format: String(localized: "Tags: %@"), tags.map(\.name).joined(separator: ", ")))
         }
         if connection.localOnly && !connection.isSample {
-            lines.append(String(localized: "Not synced to iCloud"))
+            lines.append(localOnlyNote)
         }
         return lines.joined(separator: "\n")
     }

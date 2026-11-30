@@ -34,6 +34,9 @@ pub(crate) struct Inputs<'a> {
     // The server approves this device now, as the scopes body's `approved` says.
     pub approved: bool,
     pub personal: &'a [HeldObject],
+    // The key devices a row of the account holds now, as `GET /v2/devices` lists them, less any this push-back saw
+    // the server refuse as released.
+    pub on_rows: &'a HashSet<KeyDeviceId>,
     pub teams: Vec<TeamInputs<'a>>,
     pub server: &'a dyn ServerView,
 }
@@ -157,15 +160,19 @@ fn plan_personal(inputs: &Inputs<'_>) -> Option<Vec<PlannedSet>> {
     let first = server_av.map_or(1, |av| av.get() + 1);
     (first..=inputs.newest_av.get())
         .filter_map(|av| Version::new(av).ok())
-        .map(|av| account_set(&objects, account, av, av == inputs.newest_av))
+        .map(|av| account_set(inputs, &objects, av))
         .collect()
 }
 
 // The account change set at `av` as the device holds it: the certificate, the newest blob, the device certificates and
 // `account` wraps of the devices it kept, and the personal and history versions signed at it with their rings and
 // wraps. An approval's objects at that `av` (the device it certified has a `trust` wrap) are not among them: a lost
-// approval is done again with a new key device.
-fn account_set(objects: &Objects<'_>, account: AccountId, av: Version, newest: bool) -> Option<PlannedSet> {
+// approval is done again with a new key device. Nor is a kept device whose key device no row holds now: the server
+// refuses a set that keeps one whose row signed out, was removed or took another, and a row the restore left without
+// it does not make it approved (0087).
+fn account_set(inputs: &Inputs<'_>, objects: &Objects<'_>, av: Version) -> Option<PlannedSet> {
+    let account = inputs.account;
+    let newest = av == inputs.newest_av;
     let certificate = objects.get(&KeyRecordId::Account { account, av })?;
     let mut set = vec![certificate.clone()];
     // Only the newest blob goes back: the server deletes each older one once a newer certificate applies, so an
@@ -185,7 +192,11 @@ fn account_set(objects: &Objects<'_>, account: AccountId, av: Version, newest: b
     let kept: Vec<KeyDeviceId> = objects
         .all()
         .filter_map(|(held, id)| match id {
-            KeyRecordId::Device { key_device, av: at, .. } if at == av && !approved_at_av.contains(&key_device) => {
+            KeyRecordId::Device { key_device, av: at, .. }
+                if at == av
+                    && !approved_at_av.contains(&key_device)
+                    && (key_device == inputs.key_device || inputs.on_rows.contains(&key_device)) =>
+            {
                 set.push(held.clone());
                 Some(key_device)
             }

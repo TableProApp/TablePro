@@ -15,7 +15,9 @@ use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
 use super::engines::{ServiceLink, ServiceSlot};
-use super::keys::{GenesisOutcomeTag, KeyStateInfo, reviewed_member_info, team_keys_info};
+use super::keys::{
+    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, reviewed_member_info, team_keys_info,
+};
 use super::names::{Names, Person};
 use super::open::OpenParts;
 use super::service::{
@@ -654,6 +656,7 @@ fn an_approval_request_takes_the_name_and_platform_of_the_row_that_wrote_it() {
         device_name: None,
         platform: None,
         requested_at_us: 0,
+        expires_at_us: 600_000_000,
     };
 
     let named = rows.name_request(request(Some("dev_n")));
@@ -975,6 +978,42 @@ fn a_reviewed_member_names_its_team_and_reads_back_as_the_engine_s() {
             ..info
         }),
         Err(SyncError::Malformed { what: "version" })
+    );
+}
+
+// The account's own replace reads as the person's own; a teammate's names the teammate, and every other notice stays as
+// the engine raised it.
+#[test]
+fn an_own_recovery_key_replace_reads_as_the_account_s_own_and_a_teammate_s_names_the_teammate() {
+    use tablepro_sync::api::key_flows::{KeyNotice, KeyNoticeKind, NoticeId};
+    let (own, teammate) = (AccountId(Uuid::from_u128(1)), AccountId(Uuid::from_u128(2)));
+    let notice = |kind| KeyNotice {
+        id: NoticeId(Uuid::from_u128(9)),
+        kind,
+    };
+
+    let mine = KeyNoticeInfo::of(notice(KeyNoticeKind::RecoveryKeyReplaced { account: own }), own);
+    let theirs = KeyNoticeInfo::of(notice(KeyNoticeKind::RecoveryKeyReplaced { account: teammate }), own);
+    let conflict = KeyNoticeInfo::of(
+        notice(KeyNoticeKind::Conflict {
+            scope: ScopeName::Personal,
+        }),
+        own,
+    );
+
+    assert_eq!(mine.kind, KeyNoticeKindTag::OwnRecoveryKeyReplaced);
+    assert_eq!(mine.id, "00000000-0000-0000-0000-000000000009");
+    assert_eq!(
+        theirs.kind,
+        KeyNoticeKindTag::RecoveryKeyReplaced {
+            account: teammate.to_wire()
+        }
+    );
+    assert_eq!(
+        conflict.kind,
+        KeyNoticeKindTag::Conflict {
+            scope: "personal".to_owned()
+        }
     );
 }
 

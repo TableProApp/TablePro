@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 use tablepro_keys::keys::Ed25519Seed;
 use tablepro_keys::record_id::KeyRecordId;
 use uuid::Uuid;
@@ -22,8 +22,8 @@ use crate::api::state::{
     Committed, Opened, Row, RowKey, RowRange, StateIdentity, StateStore, StateTxn, StoppedCause, Table,
 };
 use crate::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
-    TransportError,
+    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
+    Transport, TransportError,
 };
 use crate::keys::restore::plan::ServerView;
 use crate::keys::{Clock, KeyService, KeyServiceParts};
@@ -122,6 +122,8 @@ pub(crate) struct Service {
     pub sent: Mutex<Vec<Sent>>,
     // The next withdrawal's answer is lost, as a crash or a dropped connection would lose it.
     pub lose_next_answer: Mutex<bool>,
+    // The account's rows that hold a key device, as `GET /v2/devices` lists them.
+    pub rows: Mutex<Vec<RowKeyDevice>>,
 }
 
 #[async_trait]
@@ -170,13 +172,18 @@ impl ServiceTransport for Service {
         Ok(())
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
-        let _ = (device, proof);
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
+        let _ = (device, expected, proof);
         Err(TransportError::NotFound)
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
-        Err(TransportError::NotFound)
+        Ok(lock(&self.rows).clone())
     }
 }
 
@@ -197,6 +204,14 @@ impl HostDeviceStore for MemoryDeviceStore {
     async fn delete(&self, item: DeviceItem) -> Result<(), DeviceStoreError> {
         lock(&self.0).remove(&item);
         Ok(())
+    }
+
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        Ok(lock(&self.0)
+            .keys()
+            .filter(|item| item.owner() == Some((origin, account)))
+            .cloned()
+            .collect())
     }
 }
 

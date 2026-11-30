@@ -67,6 +67,7 @@ pub use group_name_error::GroupNameError;
 pub use group_tree::GroupTree;
 pub use journal::{ChangeJournal, JournalEntry, RecordKind, RecordRef};
 pub use library_icon::{LibraryIcon, SymbolName};
+pub use name_rules::numbered_names;
 pub use name_rules::shown as shown_name;
 pub use paths::StoragePaths;
 pub use project_name_error::ProjectNameError;

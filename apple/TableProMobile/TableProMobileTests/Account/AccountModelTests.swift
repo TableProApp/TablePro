@@ -261,6 +261,15 @@ struct AccountModelTests {
         }
     }
 
+    // E2E F41: a page left unfinished in the browser read as the network.
+    @Test("A sign-in or a confirmation left unfinished in the browser says it timed out, not that the server is out of reach")
+    func browserTimeoutsAreWorded() {
+        let offline = AccountError.network("").mobileDescription
+        #expect(AccountError.signInTimedOut.mobileDescription != offline)
+        #expect(AccountError.stepUpTimedOut.mobileDescription != offline)
+        #expect(AccountError.signInTimedOut.mobileDescription != AccountError.stepUpTimedOut.mobileDescription)
+    }
+
     @Test("An account opened after new values came opens with them")
     func laterOpenTakesTheValues() {
         var opened: [ManagedAppConfiguration] = []

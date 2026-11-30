@@ -64,6 +64,15 @@ impl Pusher<'_> {
                 (Op::Save { fields, .. }, CloudKitOutcome::Saved { system_fields, .. })
                     if !system_fields.is_empty() =>
                 {
+                    // iCloud now holds the value the person set over one a row held back.
+                    let diffed = base.as_ref().filter(|base| base.deleted.is_none());
+                    approval::answered(
+                        txn.as_mut(),
+                        &key,
+                        &fields,
+                        diffed.and_then(|base| base.fields.as_ref()),
+                    )
+                    .await?;
                     txn.put(Row::Base(saved(key, base.as_ref(), system_fields, fields)))
                         .await?;
                     report.saved = report.saved.saturating_add(1);

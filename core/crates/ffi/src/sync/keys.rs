@@ -119,6 +119,9 @@ pub enum StopCauseTag {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
     RecoveryKeyReplaced { account: String },
+    // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
+    // Recovery Key). The person sees it as their own, never as a teammate's.
+    OwnRecoveryKeyReplaced,
     KeysChanged { account: String },
     TeamKeyRestarted { team: String },
     RestartHeld { team: String, signer: String },
@@ -147,6 +150,7 @@ pub struct ApprovalRequestInfo {
     pub device_name: Option<String>,
     pub platform: Option<String>,
     pub requested_at_us: i64,
+    pub expires_at_us: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -652,8 +656,12 @@ impl SyncService {
 
     pub async fn key_notices(&self) -> Result<Vec<KeyNoticeInfo>, CoreError> {
         self.on_keys(move |keys| async move {
+            let own = keys.account();
             let notices = keys.notices().await?;
-            Ok(notices.into_iter().map(KeyNoticeInfo::from).collect())
+            Ok(notices
+                .into_iter()
+                .map(|notice| KeyNoticeInfo::of(notice, own))
+                .collect())
         })
         .await
     }
@@ -923,12 +931,13 @@ impl SyncService {
             .await
     }
 
-    // The envelope ids a removed party could read, for "Credentials to rotate".
+    // The envelope ids a removed party could read, for "Credentials to rotate", judged with the team's copies this
+    // device holds (core ADR 0101).
     pub async fn credentials_to_rotate(&self, scope: String) -> Result<Vec<CredentialToRotateInfo>, CoreError> {
         let scope = ScopeName::parse(&scope)?;
         let (store, tasks) = (self.connections.clone(), self.tasks.clone());
-        self.on_keys(move |keys| async move {
-            let envelopes = keys.credentials_to_rotate(scope).await?;
+        self.on_engine(move |engine| async move {
+            let envelopes = engine.sync.credentials_to_rotate(scope).await?;
             let names = match store {
                 Some(store)
                     if envelopes

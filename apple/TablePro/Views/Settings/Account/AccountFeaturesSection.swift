@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 
 internal struct AccountFeaturesPage: View {
     @ObservedObject var access: FeatureAccess
@@ -22,10 +23,10 @@ internal struct AccountFeaturesPage: View {
             Section {
                 if offersPurchase {
                     LabeledContent {
-                        Link(String(localized: "View Plans…"), destination: SupportLinks.pricing(.licenseSettings))
+                        Link(String(localized: "View Plans…"), destination: SupportLinks.pricing(.settings))
                             .buttonStyle(.bordered)
                             .fixedSize()
-                            .countsUpgradeClicks(from: .licenseSettings)
+                            .countsUpgradeClicks(from: .settings)
                             .accessibilityIdentifier("account-view-plans")
                     } label: {
                         Text("Paid plans")

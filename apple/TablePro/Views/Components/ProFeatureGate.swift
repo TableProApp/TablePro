@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProFFI
 
 struct ProFeatureGateModifier: ViewModifier {
     let feature: ProFeature
@@ -44,12 +45,12 @@ struct ProFeatureGateModifier: ViewModifier {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let action = notice.action {
-                    LicenseNoticeActionButton(action: action, referrer: .featureGate(feature))
+                    LicenseNoticeActionButton(action: action, referrer: .gate(feature: feature.rawValue))
                         .buttonStyle(.borderedProminent)
                 }
 
                 if let alternative = notice.alternative {
-                    LicenseNoticeActionButton(action: alternative, referrer: .featureGate(feature))
+                    LicenseNoticeActionButton(action: alternative, referrer: .gate(feature: feature.rawValue))
                         .font(.subheadline)
                 }
 

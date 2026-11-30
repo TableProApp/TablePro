@@ -165,8 +165,8 @@ pub(super) async fn uncached(
 async fn waiting(txn: &mut dyn StateTxn) -> Result<BTreeSet<RecordKey>, SyncError> {
     Ok(approval::held_members(txn, SCOPE)
         .await?
-        .into_keys()
-        .map(|(kind, record_id)| RecordKey::new(SCOPE, kind, record_id))
+        .records()
+        .map(|(kind, record_id)| RecordKey::new(SCOPE, kind.clone(), record_id.clone()))
         .collect())
 }
 

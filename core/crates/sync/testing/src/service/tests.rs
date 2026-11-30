@@ -806,11 +806,11 @@ async fn removing_a_row_needs_a_step_up_and_the_removed_device_is_told_on_every_
 
     let without = mac
         .client
-        .remove_device_row(lost.client.device_row.clone(), mac.key.clone())
+        .remove_device_row(lost.client.device_row.clone(), None, mac.key.clone())
         .await;
     server.set_step_up(&mac.client.device_row, true);
     mac.client
-        .remove_device_row(lost.client.device_row.clone(), mac.key.clone())
+        .remove_device_row(lost.client.device_row.clone(), None, mac.key.clone())
         .await
         .unwrap();
 
@@ -1030,10 +1030,10 @@ async fn a_row_of_another_account_cannot_be_removed_and_a_removed_row_cannot_rev
 
     let other = mac
         .client
-        .remove_device_row(stranger.device_row.clone(), mac.key.clone())
+        .remove_device_row(stranger.device_row.clone(), None, mac.key.clone())
         .await;
     mac.client
-        .remove_device_row(lost.client.device_row.clone(), mac.key.clone())
+        .remove_device_row(lost.client.device_row.clone(), None, mac.key.clone())
         .await
         .unwrap();
 

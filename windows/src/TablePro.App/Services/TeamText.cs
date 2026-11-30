@@ -24,6 +24,7 @@ internal static class TeamText
         {
             TeamPublishOutcome.Unchanged => Strings.Get("TeamPublishUnchanged"),
             TeamPublishOutcome.Published published => Strings.Plural("TeamPublished", published.Edits, published.Edits),
+            TeamPublishOutcome.PublishedWithoutPasswords left => SyncText.Code(left.Reason),
             TeamPublishOutcome.Conflicts conflicts => Strings.Plural("TeamPublishConflicts", conflicts.Count, conflicts.Count),
             TeamPublishOutcome.Queued queued => Strings.Sentences(
                 queued.Code is { } code ? SyncText.Code(code) : null,
@@ -69,6 +70,14 @@ internal static class TeamText
         "true" => Strings.Get("TeamValueYes"),
         "false" => Strings.Get("TeamValueNo"),
         _ => value,
+    };
+
+    // Core ADR 0056's name for a secret, as the macOS app's Credentials to Rotate words it.
+    public static string SecretName(string field) => field switch
+    {
+        "password" or "ssh_password" or "ssh_key_passphrase" or "ssh_totp_secret" or "ssl_key_passphrase" =>
+            Strings.Get("TeamSecret_" + field),
+        _ => Strings.Get("TeamSecret_other"),
     };
 
     public static string KeyStatus(TeamKeyStatus status) => Strings.Get("TeamKeyStatus_" + status);

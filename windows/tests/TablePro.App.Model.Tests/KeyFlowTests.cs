@@ -167,7 +167,8 @@ public sealed class KeyFlowTests
     public async Task ClosingARunningSessionCancelsItForTheOtherDeviceToo()
     {
         _keys.Sessions.Enqueue(Session(ApprovalPhase.Chosen.Instance));
-        var picked = new ApprovalRequest("REQ-9", "row-9", "Tablet", "ios", DateTimeOffset.UnixEpoch);
+        var picked = new ApprovalRequest(
+            "REQ-9", "row-9", "Tablet", "ios", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(10));
         using var flow = new ApprovalFlow(Flows, new ManualClock().DelayAsync, picked);
 
         var reviewing = flow.Step;
@@ -225,6 +226,9 @@ public sealed class KeyFlowTests
         Assert.True(flow.Keeps(_keys.Reviewed[0]));
     }
 
+    // A confirmation that timed out is never asked again here.
+    private static Task<bool> NeverAgain() => Task.FromResult(false);
+
     [Fact]
     public async Task TheDeviceRowGoesBehindAStepUpThatRunsOnceThenTheCallAgain()
     {
@@ -238,8 +242,8 @@ public sealed class KeyFlowTests
             return Task.CompletedTask;
         }));
 
-        var removed = await page.RemoveRowAsync(Laptop);
-        var gone = await page.RemoveRowAsync(Phone);
+        var removed = await page.RemoveRowAsync(Laptop, NeverAgain);
+        var gone = await page.RemoveRowAsync(Phone, NeverAgain);
 
         Assert.Null(removed);
         Assert.Null(gone);
@@ -259,7 +263,7 @@ public sealed class KeyFlowTests
 
         Assert.Same(KeyState.NotIncluded.Instance, page.State);
         Assert.Same(KeysPass.Done.Instance, page.Pass);
-        Assert.Equal(["key state", "sync keys", "key state"], _keys.Calls);
+        Assert.Equal(["key state", "notices", "sync keys", "key state", "notices"], _keys.Calls);
     }
 
     [Fact]
@@ -273,7 +277,81 @@ public sealed class KeyFlowTests
 
         Assert.Same(KeyState.Unknown.Instance, page.State);
         Assert.Equal("sync.network", Assert.IsType<KeysPass.Failed>(page.Pass).Error.Code);
-        Assert.Equal(["key state", "sync keys"], _keys.Calls);
+        Assert.Equal(["key state", "notices", "sync keys"], _keys.Calls);
+    }
+
+    [Fact]
+    public async Task ThePageShowsTheAccountsOwnAlertsAndLeavesATeamsToItsTeam()
+    {
+        _keys.Notices =
+        [
+            new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced()),
+            new KeyNotice("teammate-replace", new KeyNoticeKind.RecoveryKeyReplaced("ACC-ANA")),
+            new KeyNotice("personal-conflict", new KeyNoticeKind.Conflict("personal")),
+            new KeyNotice("team-conflict", new KeyNoticeKind.Conflict("team_01jd")),
+            new KeyNotice("history-conflict", new KeyNoticeKind.Conflict("history")),
+        ];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.ReloadAsync();
+        var shown = page.Notices;
+        page.ForgetAccount();
+
+        Assert.Equal(
+            [
+                new AccountKeyNotice("own-replace", AccountKeyNoticeKind.RecoveryKeyReplaced),
+                new AccountKeyNotice("personal-conflict", AccountKeyNoticeKind.Conflict),
+                new AccountKeyNotice("history-conflict", AccountKeyNoticeKind.Conflict),
+            ],
+            shown);
+        Assert.Empty(page.Notices);
+    }
+
+    [Fact]
+    public async Task DismissDropsTheAlertAndReadsThePageAgain()
+    {
+        _keys.Notices =
+        [
+            new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced()),
+            new KeyNotice("personal-conflict", new KeyNoticeKind.Conflict("personal")),
+        ];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+        _keys.Notices = [_keys.Notices[1]];
+
+        var failure = await page.DismissAsync(page.Notices[0]);
+
+        Assert.Null(failure);
+        Assert.Contains("dismiss own-replace", _keys.Calls);
+        Assert.Equal("personal-conflict", Assert.Single(page.Notices).Id);
+    }
+
+    [Fact]
+    public async Task ADismissThatFailsKeepsTheAlertAndSaysWhy()
+    {
+        _keys.Notices = [new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced())];
+        _keys.Fails["dismiss"] = SyncErrors.Of("sync.network");
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+
+        var failure = await page.DismissAsync(page.Notices[0]);
+
+        Assert.Equal("sync.network", failure?.Code);
+        Assert.Equal("own-replace", Assert.Single(page.Notices).Id);
+    }
+
+    [Fact]
+    public async Task ANoticeReadThatFailsKeepsTheAlertsThePageShowed()
+    {
+        _keys.Notices = [new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced())];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+        _keys.Fails["notices"] = SyncErrors.Of("sync.network");
+
+        await page.ReloadAsync();
+
+        Assert.Equal("own-replace", Assert.Single(page.Notices).Id);
+        Assert.Null(page.StateFailure);
     }
 
     [Fact]
@@ -376,12 +454,80 @@ public sealed class KeyFlowTests
             return Task.CompletedTask;
         }));
 
-        var removed = await page.RemoveRowAsync("row-tablet");
+        var removed = await page.RemoveRowAsync("row-tablet", NeverAgain);
 
         Assert.Equal(new RowRemoved(null, null), removed);
         Assert.Equal([challenge], asked);
         Assert.Equal(["remove row row-tablet", "remove row row-tablet"], _keys.Calls);
         Assert.Null(page.RemovingRow);
+    }
+
+    // F41: a confirmation left open in the browser until the wait ran out read as the network.
+    [Fact]
+    public async Task AStepUpLeftUnfinishedInTheBrowserAsksAgainAndTryAgainRemovesTheRow()
+    {
+        var challenge = SyncErrors.Of("sync.step_up_required") with { StepUp = new StepUpChallenge(["phr"], TimeSpan.FromMinutes(5)) };
+        _keys.Fails["remove row"] = challenge;
+        var stepUps = 0;
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ =>
+        {
+            stepUps++;
+            if (stepUps == 1)
+            {
+                throw new TableProException(SyncErrors.Of("account.step_up_timed_out"));
+            }
+
+            return Task.CompletedTask;
+        }));
+        var asked = 0;
+
+        var removed = await page.RemoveRowAsync("row-tablet", () =>
+        {
+            asked++;
+            _keys.Fails["remove row"] = challenge;
+            return Task.FromResult(true);
+        });
+
+        Assert.Equal(new RowRemoved(null, null), removed);
+        Assert.Equal(1, asked);
+        Assert.Equal(2, stepUps);
+        Assert.Equal(["remove row row-tablet", "remove row row-tablet", "remove row row-tablet"], _keys.Calls);
+        Assert.Null(page.RemovingRow);
+    }
+
+    [Fact]
+    public async Task CancelAfterAConfirmationThatTimedOutRemovesNothingAndSaysNothing()
+    {
+        _keys.Fails["remove row"] = SyncErrors.Of("sync.step_up_required") with { StepUp = new StepUpChallenge(["phr"], TimeSpan.FromMinutes(5)) };
+        var page = new AccountKeysPage(
+            Flows,
+            new StepUpRetry(_ => throw new TableProException(SyncErrors.Of("account.step_up_timed_out"))));
+
+        var removed = await page.RemoveRowAsync("row-tablet", NeverAgain);
+
+        Assert.Equal(KeyErrors.Cancelled.Code, removed.Failure?.Code);
+        Assert.Null(removed.Held);
+        Assert.Equal(["remove row row-tablet"], _keys.Calls);
+        Assert.True(KeyErrors.TimedOut(SyncErrors.Of("account.step_up_timed_out")));
+        Assert.False(KeyErrors.TimedOut(KeyErrors.Cancelled));
+    }
+
+    [Fact]
+    public async Task TryAgainAfterTheAccountChangedRemovesNothingUnderTheNewOne()
+    {
+        _keys.Fails["remove row"] = SyncErrors.Of("sync.step_up_required") with { StepUp = new StepUpChallenge(["phr"], TimeSpan.FromMinutes(5)) };
+        var page = new AccountKeysPage(
+            Flows,
+            new StepUpRetry(_ => throw new TableProException(SyncErrors.Of("account.step_up_timed_out"))));
+
+        var removed = await page.RemoveRowAsync("row-tablet", () =>
+        {
+            page.ForgetAccount();
+            return Task.FromResult(true);
+        });
+
+        Assert.Equal(KeyErrors.Changed.Code, removed.Failure?.Code);
+        Assert.Equal(["remove row row-tablet"], _keys.Calls);
     }
 
     [Fact]
@@ -392,7 +538,7 @@ public sealed class KeyFlowTests
         var approved = new KeyDevice("D-TABLET", "row-tablet", "Tablet", "windows", null, false, false);
         _keys.RowKeys["row-tablet"] = approved;
 
-        var removed = await page.RemoveRowAsync("row-tablet");
+        var removed = await page.RemoveRowAsync("row-tablet", NeverAgain);
 
         Assert.Same(RowRemoval.NoKeysHeld.Instance, route);
         Assert.Equal(new RowRemoved(null, approved), removed);
@@ -402,7 +548,8 @@ public sealed class KeyFlowTests
     public async Task TheKeysPageListsThisComputerFirstAndReadsRequestsOnlyWhenApproved()
     {
         _keys.Devices = [Phone, Laptop, ThisComputer];
-        _keys.Requests = [new ApprovalRequest("REQ-1", null, "Tablet", "ios", DateTimeOffset.UnixEpoch)];
+        var asked = DateTimeOffset.UnixEpoch;
+        _keys.Requests = [new ApprovalRequest("REQ-1", null, "Tablet", "ios", asked, asked.AddMinutes(10))];
         var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
 
         await page.ReloadAsync();

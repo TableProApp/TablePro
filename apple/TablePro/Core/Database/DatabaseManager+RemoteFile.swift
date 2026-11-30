@@ -9,24 +9,21 @@ import TableProPluginKit
 import TableProSSHConfig
 
 extension DatabaseManager {
-    /// Rewrites a file-backed connection to open a local working copy of a file that lives on an
-    /// SSH server.
-    ///
-    /// The symmetry with the tunnel arm is the point: that one swaps `host` and `port` for the
-    /// forwarded port and hands the driver a connection with no idea a tunnel exists, and this one
-    /// swaps the path. A driver never learns its database came from somewhere else, which is what
-    /// keeps every file-backed plugin working without changes.
+    // The tunnel arm swaps `host` and `port` for the forwarded port, and this one swaps the path to a local working copy
+    // of the file on the SSH server. A driver never learns its database came from somewhere else, which is what keeps
+    // every file-backed plugin working without changes.
     internal func buildRemoteFileEffectiveConnection(
         for connection: DatabaseConnection,
         sshPasswordOverride: String? = nil,
+        approvedSSHChain: ResolvedSSHChain?,
         deadline: ConnectionDeadline
     ) async throws -> DatabaseConnection {
-        let sshConfig = connection.resolvedSSHConfig
         guard let field = pluginManager.localFilePathField(for: connection.type) else {
             throw ConnectionTunnelError.remoteFileUnsupported(connection.type.displayName)
         }
-
         let credentials = await sshCredentials(for: connection, passwordOverride: sshPasswordOverride)
+        let chain = try await sshChain(for: connection, approved: approvedSSHChain)
+        let sshConfig = chain.config
         let identity = RemoteFileIdentity(
             username: sshConfig.username,
             host: sshConfig.host,
@@ -37,7 +34,7 @@ extension DatabaseManager {
         let file = try await RemoteFileTransportManager.shared.materialize(
             connectionId: connection.id,
             identity: identity,
-            config: sshConfig,
+            chain: chain,
             credentials: credentials,
             layout: DatabaseFileLayout.forType(connection.type),
             forceRefetch: false,
@@ -47,24 +44,21 @@ extension DatabaseManager {
         return connection.substitutingLocalFilePath(file.workingCopy.path, in: field)
     }
 
-    /// Answers Test Connection without fetching the database.
-    ///
-    /// The button asks three things: does the server accept these credentials, is the file there,
-    /// and can this account read it. All three are settled by opening the session and asking for the
-    /// file's attributes. Routing the test through the ordinary connect path instead would download
-    /// the whole database before the button could report anything, which on a large one is minutes
-    /// of transfer to answer a question that took one round trip.
+    // Test Connection asks three things: does the server accept these credentials, is the file there, and can this
+    // account read it. Opening the session and asking for the file's attributes settles all three. The ordinary connect
+    // path would download the whole database first, minutes on a large one for a question that takes one round trip.
     internal func testRemoteDatabaseFile(
         _ connection: DatabaseConnection,
         sshPassword: String?,
+        approvedSSHChain: ResolvedSSHChain?,
         deadline: ConnectionDeadline
     ) async throws -> Bool {
-        let sshConfig = connection.resolvedSSHConfig
-        guard !sshConfig.remoteFilePath.isEmpty else { throw ConnectionTunnelError.remoteFilePathMissing }
-
+        guard !connection.resolvedSSHConfig.remoteFilePath.isEmpty else { throw ConnectionTunnelError.remoteFilePathMissing }
         let credentials = await sshCredentials(for: connection, passwordOverride: sshPassword)
+        let chain = try await sshChain(for: connection, approved: approvedSSHChain)
+        let sshConfig = chain.config
         let session = try await LibSSH2SFTPSession.open(
-            config: sshConfig,
+            chain: chain,
             credentials: credentials,
             label: "test-\(connection.id.uuidString)",
             deadline: deadline

@@ -68,8 +68,9 @@ impl Core {
     // after a sign-in, a sign-out or a switch the app opens it again. The Apple apps pass their CloudKit transport and device store, and the
     // Mac its legacy mirror while the previous stable runs the Swift engine. Windows passes none: the core reaches
     // Credential Manager itself. `synced_secrets` keeps the secrets of synced records that `HostSecrets` does not
-    // reach, as the Mac's profiles' secrets; with none, only the connections' secrets this Core keeps sync. Async,
-    // since opening a state file reads its anchor from the device store.
+    // reach, as the Mac's profiles' secrets; with none, the Core's own store keeps them where it has one (Windows,
+    // ADR 0088), else only the connections' secrets this Core keeps sync. Async, since opening a state file reads its
+    // anchor from the device store.
     #[expect(
         clippy::too_many_arguments,
         reason = "a UniFFI record cannot carry callback interfaces, so each host service is its own argument"
@@ -108,7 +109,7 @@ impl Core {
             .clone()
             .zip(account.clone())
             .map(|(paths, account)| TeamLibraryHost { paths, account });
-        let synced_secrets: Option<Arc<dyn HostSyncedSecrets>> = synced_secrets.map(Arc::from);
+        let synced_secrets = chosen_synced_secrets(synced_secrets, self.synced_secrets());
         let secrets = self.store.clone().map(|store| {
             Arc::new(CoreSecrets::new(
                 self.vault(),
@@ -187,6 +188,14 @@ pub(crate) fn driver_names(platform: SyncPlatformTag) -> DriverNames {
         SyncPlatformTag::Macos | SyncPlatformTag::Ios => DriverNames::Mac,
         SyncPlatformTag::Linux | SyncPlatformTag::Windows => DriverNames::Core,
     }
+}
+
+// The app's store when it passes one, else the Core's.
+fn chosen_synced_secrets(
+    app: Option<Box<dyn HostSyncedSecrets>>,
+    own: Option<Arc<dyn HostSyncedSecrets>>,
+) -> Option<Arc<dyn HostSyncedSecrets>> {
+    app.map(Arc::from).or(own)
 }
 
 // Windows keeps its device items in Credential Manager; another platform's app passes its own store or has none.
@@ -427,5 +436,52 @@ impl SyncService {
             );
         }
         service
+    }
+}
+
+#[cfg(test)]
+mod synced_secrets_tests {
+    use std::sync::Arc;
+
+    use secrecy::SecretString;
+
+    use super::chosen_synced_secrets;
+    use crate::host::HostSecretError;
+    use crate::sync::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef};
+
+    struct Named(&'static str);
+
+    impl HostSyncedSecrets for Named {
+        fn kinds(&self, _: SyncedSecretParentTag) -> Vec<String> {
+            vec![self.0.to_owned()]
+        }
+
+        fn load(&self, _: SyncedSecretRef) -> Result<Option<SecretString>, HostSecretError> {
+            Ok(None)
+        }
+
+        fn store(&self, _: SyncedSecretRef, _: SecretString) -> Result<(), HostSecretError> {
+            Ok(())
+        }
+
+        fn delete(&self, _: SyncedSecretRef) -> Result<(), HostSecretError> {
+            Ok(())
+        }
+    }
+
+    fn named(chosen: Option<Arc<dyn HostSyncedSecrets>>) -> Option<Vec<String>> {
+        chosen.map(|store| store.kinds(SyncedSecretParentTag::SshProfile))
+    }
+
+    #[test]
+    fn the_app_s_store_wins_and_the_core_s_keeps_the_secrets_when_the_app_passes_none() {
+        let own = || Some(Arc::new(Named("core")) as Arc<dyn HostSyncedSecrets>);
+
+        assert_eq!(
+            named(chosen_synced_secrets(Some(Box::new(Named("app"))), own())),
+            Some(vec!["app".to_owned()])
+        );
+        assert_eq!(named(chosen_synced_secrets(None, own())), Some(vec!["core".to_owned()]));
+        assert_eq!(named(chosen_synced_secrets(None, None)), None);
     }
 }

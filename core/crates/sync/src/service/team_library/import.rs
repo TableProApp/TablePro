@@ -151,10 +151,7 @@ impl ServiceSync {
                     continue;
                 };
                 if let Some(LocalChange::Put { record_id, fields }) = &mut applied.change {
-                    let members = held
-                        .get(&(KindName::of(adapter.kind()), record_id.clone()))
-                        .cloned()
-                        .unwrap_or_default();
+                    let members = held.asked(&KindName::of(adapter.kind()), record_id);
                     let kept = with_members_of(
                         adapter.kind(),
                         scope,

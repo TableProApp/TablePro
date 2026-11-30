@@ -23,9 +23,13 @@ use crate::api::state::{
     StateTxn, Table,
 };
 
-// 2 since 0066: `stores_kinds` and `refused`, a scope's `push_wait`, a key object's `served` and a replace point per
-// replaced IK. An open reads a schema 1 file and upgrades it (`integrity::upgrade`).
+// 2 since 0066: `stores_kinds`, `refused`, `moves` and `left_behind` (0073), a scope's `push_wait`, a key object's
+// `served` and a replace point per replaced IK. An open reads a schema 1 file and upgrades it (`integrity::upgrade`).
 pub const SCHEMA_VERSION: u32 = 2;
+
+// The oldest format whose build may open a file this build writes: the last one that changed more than adding sync
+// tables. Kept in the file's `user_version`, which a build reads before any row (0105).
+pub const OLDEST_READER: u32 = 2;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/state");
 
@@ -176,7 +180,8 @@ fn bound_to(binding: &BindingRow, identity: &StateIdentity) -> bool {
         && binding.device == device
 }
 
-async fn connect(path: &Path) -> Result<SqlitePool, StateError> {
+// The file and whether a newer build wrote it.
+async fn connect(path: &Path) -> Result<(SqlitePool, bool), StateError> {
     // Pre-created at 0600 so the WAL and SHM copy its mode.
     tablepro_storage::fs::create_private_file_if_missing(path).map_err(io)?;
     // Held exclusively for as long as the store is open, so no other process writes rows a commit would then seal.
@@ -197,22 +202,84 @@ async fn connect(path: &Path) -> Result<SqlitePool, StateError> {
         .connect_with(options)
         .await
         .map_err(sql)?;
-    check_schema(&pool).await?;
-    MIGRATOR.run(&pool).await.map_err(io)?;
-    check_schema(&pool).await?;
-    check_rows(&pool).await?;
-    Ok(pool)
+    match prepare(&pool).await {
+        Ok(newer) => Ok((pool, newer)),
+        // Closed here, so a file refused leaves no connection holding its lock in the background.
+        Err(error) => {
+            pool.close().await;
+            Err(error)
+        }
+    }
+}
+
+// A newer build's file is judged by the oldest reader it names before anything of this build's shape is asked of it:
+// a build at or past that reader opens it and leaves the migrations it lacks as they are, and an older one refuses it
+// by name (0105). Any other file holds only this build's tables before a migration runs, and after.
+async fn prepare(pool: &SqlitePool) -> Result<bool, StateError> {
+    let newer = newer_build(pool).await?;
+    if newer {
+        let oldest: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(pool)
+            .await
+            .map_err(sql)?;
+        if !(1..=i64::from(SCHEMA_VERSION)).contains(&oldest) {
+            return Err(StateError::NewerFormat);
+        }
+    }
+    let only_known = |unknown: &[String]| {
+        if unknown.is_empty() || newer {
+            Ok(())
+        } else {
+            Err(StateError::Integrity)
+        }
+    };
+    only_known(&check_schema(pool).await?)?;
+    if newer {
+        let mut tolerant = sqlx::migrate::Migrator::with_migrations(MIGRATOR.iter().cloned().collect());
+        tolerant.set_ignore_missing(true);
+        tolerant.run(pool).await.map_err(io)?;
+    } else {
+        MIGRATOR.run(pool).await.map_err(io)?;
+    }
+    let unknown = check_schema(pool).await?;
+    only_known(&unknown)?;
+    check_rows(pool, &unknown).await?;
+    if !newer {
+        let statement = format!("PRAGMA user_version = {OLDEST_READER}");
+        sqlx::query(AssertSqlSafe(statement)).execute(pool).await.map_err(sql)?;
+    }
+    Ok(newer)
+}
+
+// The file lists a migration this build does not have. sqlx keeps them in `_sqlx_migrations`, its default table.
+async fn newer_build(pool: &SqlitePool) -> Result<bool, StateError> {
+    let listed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '_sqlx_migrations')",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(sql)?;
+    if !listed {
+        return Ok(false);
+    }
+    let versions: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
+        .fetch_all(pool)
+        .await
+        .map_err(sql)?;
+    Ok(versions.into_iter().any(|version| !MIGRATOR.version_exists(version)))
 }
 
 // The digests read every row in key order, and the store finds rows by their keys: a key stored as text sorts and
 // hashes the same yet is never found, and a damaged b-tree can show a scan rows a lookup misses. Either would hide
 // rows the MAC still covers.
-async fn check_rows(pool: &SqlitePool) -> Result<(), StateError> {
-    for table in Table::SYNC.into_iter().chain(Table::KEY) {
-        let statement = format!(
-            "SELECT EXISTS (SELECT 1 FROM {} WHERE typeof(key) != 'blob' OR typeof(columns) != 'blob')",
-            table.name()
-        );
+async fn check_rows(pool: &SqlitePool, unknown: &[String]) -> Result<(), StateError> {
+    let known = Table::SYNC
+        .into_iter()
+        .chain(Table::KEY)
+        .map(|table| table.name().to_owned());
+    for name in known.chain(unknown.iter().cloned()) {
+        let statement =
+            format!("SELECT EXISTS (SELECT 1 FROM {name} WHERE typeof(key) != 'blob' OR typeof(columns) != 'blob')");
         let mistyped: bool = sqlx::query_scalar(AssertSqlSafe(statement))
             .fetch_one(pool)
             .await
@@ -232,23 +299,36 @@ async fn check_rows(pool: &SqlitePool) -> Result<(), StateError> {
 }
 
 // The MAC covers rows, not the schema: a trigger or a view a local writer added could change what a commit then seals.
-// So the file holds only the tables the migrations make, each as they make it.
-async fn check_schema(pool: &SqlitePool) -> Result<(), StateError> {
+// So the file holds only the tables the migrations make, each as they make it, and tables a newer build made in the
+// same shape, which it returns by name (0105).
+async fn check_schema(pool: &SqlitePool) -> Result<Vec<String>, StateError> {
     let objects: Vec<(String, String, Option<String>)> = sqlx::query_as("SELECT type, name, sql FROM sqlite_schema")
         .fetch_all(pool)
         .await
         .map_err(sql)?;
+    let mut unknown = Vec::new();
     for (kind, name, statement) in objects {
+        let shaped = || {
+            statement.as_deref()
+                == Some(&*format!(
+                    "CREATE TABLE {name} (key BLOB PRIMARY KEY NOT NULL, columns BLOB NOT NULL) WITHOUT ROWID"
+                ))
+        };
         let expected = match kind.as_str() {
             "table" if name == "_sqlx_migrations" => true,
             "table" if name == "last_synced" => statement.as_deref() == Some(LAST_SYNCED),
-            "table" => Table::SYNC.into_iter().chain(Table::KEY).any(|table| {
-                table.name() == name
-                    && statement.as_deref()
-                        == Some(&*format!(
-                            "CREATE TABLE {name} (key BLOB PRIMARY KEY NOT NULL, columns BLOB NOT NULL) WITHOUT ROWID"
-                        ))
-            }),
+            "table"
+                if Table::SYNC
+                    .into_iter()
+                    .chain(Table::KEY)
+                    .any(|table| table.name() == name) =>
+            {
+                shaped()
+            }
+            "table" if plain_name(&name) && shaped() => {
+                unknown.push(name);
+                true
+            }
             // The index SQLite makes for a primary key has no SQL of its own.
             "index" => statement.is_none(),
             _ => false,
@@ -257,16 +337,28 @@ async fn check_schema(pool: &SqlitePool) -> Result<(), StateError> {
             return Err(StateError::Integrity);
         }
     }
-    Ok(())
+    unknown.sort();
+    Ok(unknown)
+}
+
+// A name the statements that read a table can hold unquoted.
+pub(super) fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with("sqlite_")
+        && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_')
 }
 
 // A file is bound once, when it is made, in the commit that anchors it. One that holds rows and no binding was not made
 // by this code, and is refused.
-async fn bind(tx: &mut Transaction<'static, Sqlite>, identity: &StateIdentity) -> Result<Bound, StateError> {
+async fn bind(
+    tx: &mut Transaction<'static, Sqlite>,
+    identity: &StateIdentity,
+    newer: bool,
+) -> Result<Bound, StateError> {
     match read(tx, &RowKey::Binding).await? {
-        // A newer build's file is not read, and never started over (0012).
+        // A newer format opens only as its migrations admitted it, and a file is never started over for one (0105).
         Some(Row::Binding(binding)) if bound_to(&binding, identity) => {
-            if !(1..=SCHEMA_VERSION).contains(&binding.schema_version) {
+            if binding.schema_version == 0 || (binding.schema_version > SCHEMA_VERSION && !newer) {
                 return Err(StateError::Integrity);
             }
             Ok(Bound {
@@ -300,9 +392,10 @@ async fn open_sealed(
     pool: &SqlitePool,
     identity: &StateIdentity,
     device_store: &Arc<dyn HostDeviceStore>,
+    newer: bool,
 ) -> Result<(Arc<Seal>, Opened), StateError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
-    let bound = bind(&mut tx, identity).await?;
+    let bound = bind(&mut tx, identity, newer).await?;
     integrity::open(tx, identity, bound, Arc::clone(device_store)).await
 }
 
@@ -312,8 +405,8 @@ impl StateFiles for SqliteStateFiles {
         let path = self.path(&identity);
         let lock = take_lock(&path)?;
         self.close(&path).await;
-        let pool = connect(&path).await?;
-        let (seal, opened) = match open_sealed(&pool, &identity, &self.device_store).await {
+        let (pool, newer) = connect(&path).await?;
+        let (seal, opened) = match open_sealed(&pool, &identity, &self.device_store, newer).await {
             Ok(sealed) => sealed,
             // Closed while the lock is held, so the next open never waits on this connection's exclusive lock, as one
             // after a file of another row does (0081).
@@ -368,7 +461,7 @@ impl StateFiles for SqliteStateFiles {
         }
         let _lock = take_lock(&path)?;
         self.close(&path).await;
-        let pool = connect(&path).await?;
+        let (pool, _) = connect(&path).await?;
         let held = match pool.begin().await {
             Ok(mut tx) => read(&mut tx, &RowKey::Binding).await,
             Err(error) => Err(sql(error)),

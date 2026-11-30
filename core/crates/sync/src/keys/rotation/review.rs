@@ -184,10 +184,8 @@ fn decode(bytes: &[u8]) -> Option<TeamSteps> {
     Some(steps)
 }
 
-// The members this account wrapped a team key to under one of `avs`. Telling a confirmation from a rotation's wrap to a
-// holder it kept needs that holder's earlier wrap verified under a key the lost device never held; until the team
-// rules give that, every such wrap is listed, so no confirmation the lost device could have made is missed. The person
-// keeps the rest, which is the default.
+// Every member this account wrapped a team key to under one of `avs`, rotation wraps to earlier holders included,
+// which `removal_review` leaves out by the holders of the version before.
 #[cfg(test)]
 pub(crate) fn confirmations(account: AccountId, avs: &[Version], wraps: &[Wrap]) -> BTreeMap<AccountId, Version> {
     let mut members: BTreeMap<AccountId, Version> = BTreeMap::new();

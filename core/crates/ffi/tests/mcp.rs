@@ -270,6 +270,7 @@ fn record(name: &str, path: &Path, access: Option<ExternalAccessTag>) -> Connect
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 

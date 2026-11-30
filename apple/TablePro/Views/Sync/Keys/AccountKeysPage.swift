@@ -7,6 +7,9 @@ internal struct AccountKeysPage: View {
 
     var body: some View {
         Form {
+            if !model.notices.isEmpty {
+                AccountKeyNoticesSection(model: model)
+            }
             content
             if Self.showsResets(model.state.value) {
                 ResetKeysSection(model: model.resets)
@@ -103,6 +106,24 @@ private struct AccountKeysUnreadRow: View {
                 isRetrying: false
             ) {
                 Task { await model.refresh() }
+            }
+        }
+    }
+}
+
+private struct AccountKeyNoticesSection: View {
+    @ObservedObject var model: AccountKeysModel
+
+    var body: some View {
+        Section(String(localized: "Alerts")) {
+            ForEach(model.notices) { notice in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    NoticeLabel(notice.text, severity: notice.severity)
+                    Spacer(minLength: 12)
+                    Button(String(localized: "Dismiss")) { Task { await model.dismiss(notice) } }
+                        .fixedSize()
+                        .disabled(model.dismissing != nil)
+                }
             }
         }
     }

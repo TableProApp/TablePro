@@ -51,9 +51,89 @@ fn keyboard_ai_and_themes_go_whole_and_the_rest_merge_by_option() {
     );
 }
 
+// 0091: the Windows app's categories by `settings.json`'s names; what stays on the device names none.
+#[test]
+fn the_windows_registry_names_each_category_it_syncs_and_keeps_device_settings_out() {
+    let registry = registry(Kind::WindowsSettings).expect("the Windows registry");
+    for category in [
+        "general",
+        "appearance",
+        "editor",
+        "dataGrid",
+        "history",
+        "notifications",
+        "keyboard",
+        "ai",
+    ] {
+        assert!(registry.names(category), "{category}");
+    }
+    let options: Vec<&str> = registry
+        .categories
+        .iter()
+        .flat_map(|category| category.document.options())
+        .map(|option| option.key)
+        .collect();
+    for device_only in [
+        "theme",
+        "editorFontSize",
+        "editorFontFamily",
+        "gridFontFamily",
+        "gridFontSize",
+        "mcpServerEnabled",
+        "mcpServerPort",
+        "activeProjectId",
+        "updateChannel",
+        "lastLaunchedVersion",
+        "usageDays",
+        "lastUsageDay",
+        "licenseAskDay",
+        "licenseAskAnswer",
+        "setupGuideSeen",
+        "sync",
+    ] {
+        assert!(!options.contains(&device_only), "{device_only}");
+        assert!(!registry.names(device_only), "{device_only}");
+    }
+    let layout = column_layout_category(Uuid::nil(), Some("shop"), Some("public"), "orders");
+    assert!(!registry.names(&layout));
+    assert!(!registry.names("theme.user.0a1b2c3d"));
+}
+
+#[test]
+fn the_windows_keyboard_goes_whole_and_its_ai_destination_waits_for_approval() {
+    let registry = registry(Kind::WindowsSettings).expect("the Windows registry");
+    let whole: Vec<CategoryId> = registry
+        .categories
+        .iter()
+        .filter(|category| category.merge == Merge::Whole)
+        .map(|category| category.id)
+        .collect();
+    let ai = registry.category("ai").expect("ai");
+    let class = |key: &str| {
+        ai.document
+            .options()
+            .iter()
+            .find(|option| option.key == key)
+            .map(|option| option.class)
+            .expect("an option")
+    };
+
+    assert_eq!(whole, [CategoryId::Named("keyboard")]);
+    for key in ["aiProvider", "compatibleAddress"] {
+        assert_eq!(
+            class(key),
+            crate::schema::Class::Approval(crate::schema::Approval::Always),
+            "{key}"
+        );
+    }
+    for key in ["anthropicModel", "openAIModel", "compatibleModel"] {
+        assert_eq!(class(key), crate::schema::Class::Inert, "{key}");
+    }
+}
+
 #[test]
 fn the_other_platforms_name_no_category_yet() {
-    for kind in [Kind::IosSettings, Kind::LinuxSettings, Kind::WindowsSettings] {
+    for kind in [Kind::IosSettings, Kind::LinuxSettings] {
         assert_eq!(
             registry(kind).map(|registry| registry.categories.len()),
             Some(0),

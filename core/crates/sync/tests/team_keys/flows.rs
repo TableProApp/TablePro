@@ -206,7 +206,7 @@ async fn an_owner_creates_the_key_confirms_an_editor_and_each_opens_what_the_oth
     assert!(!waiting.holder);
     let early = editor
         .service
-        .seal_team_envelope(t.team, envelope(), SecretString::from("s3cret"), json!({}))
+        .seal_team_envelope(t.team, envelope(), SecretString::from("s3cret"), json!({}), None)
         .await;
     assert!(matches!(early, Err(SyncError::NotAllowed { .. })), "{early:?}");
 
@@ -226,7 +226,7 @@ async fn an_owner_creates_the_key_confirms_an_editor_and_each_opens_what_the_oth
     let dest = json!({"host": "db.internal", "port": 5432});
     let fields = editor
         .service
-        .seal_team_envelope(t.team, envelope(), SecretString::from("s3cret"), dest.clone())
+        .seal_team_envelope(t.team, envelope(), SecretString::from("s3cret"), dest.clone(), None)
         .await
         .unwrap();
     let opened = t
@@ -260,7 +260,7 @@ async fn a_member_removed_from_the_roster_is_left_out_of_the_rotation_its_remova
     team_pass(&staying, t.team).await;
     let fields = staying
         .service
-        .seal_team_envelope(t.team, envelope(), SecretString::from("rotated"), json!({}))
+        .seal_team_envelope(t.team, envelope(), SecretString::from("rotated"), json!({}), None)
         .await
         .unwrap();
     assert_eq!(fields["kv"], 2);
@@ -471,7 +471,7 @@ async fn a_held_copy_opens_without_raising_the_floor_a_pulled_copy_is_judged_aga
     let older = t
         .owner
         .service
-        .seal_team_envelope(t.team, envelope(), SecretString::from("old"), json!({}))
+        .seal_team_envelope(t.team, envelope(), SecretString::from("old"), json!({}), None)
         .await
         .unwrap();
     team_pass(&t.owner, t.team).await;
@@ -481,7 +481,7 @@ async fn a_held_copy_opens_without_raising_the_floor_a_pulled_copy_is_judged_aga
     let newer = t
         .owner
         .service
-        .seal_team_envelope(t.team, envelope(), SecretString::from("new"), json!({}))
+        .seal_team_envelope(t.team, envelope(), SecretString::from("new"), json!({}), None)
         .await
         .unwrap();
 

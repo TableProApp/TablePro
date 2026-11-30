@@ -70,6 +70,8 @@ pub struct ServerInfo {
     pub account_origin: Option<String>,
     pub host: String,
     pub is_production: bool,
+    // A company server, whose organization's license covers everyone who signs in to it.
+    pub is_company: bool,
     // The organization named this server, and the person has not picked another.
     pub is_managed: bool,
     pub others_allowed: bool,

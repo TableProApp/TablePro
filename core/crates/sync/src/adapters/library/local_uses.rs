@@ -1,9 +1,9 @@
 // What a connection from another origin (a team's copy, a shared folder's file) would use of this device when it
 // connects: the SSH credentials it signs in with and the files or sockets it opens. Another account picked the server,
 // so an app asks the person once per destination before the first connect, the one list for every platform. The SSH
-// uses follow this core's transports (`tablepro_ssh`): every sign-in method but a named key may try the agent and the
-// default key files, and a hop tries the agent, the connection's key and the default keys. What `~/.ssh/config` adds
-// for a host, such as a ProxyJump, is the SSH client's to add.
+// uses follow this core's transports (`tablepro_ssh`): every sign-in method may try the agent, every one but a named
+// key the default key files, and a hop tries the agent, the connection's key and the default keys. What `~/.ssh/config`
+// adds for a host, such as a ProxyJump, is the SSH client's to add.
 
 use std::path::PathBuf;
 
