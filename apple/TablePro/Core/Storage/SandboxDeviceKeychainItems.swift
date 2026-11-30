@@ -56,6 +56,21 @@ internal final class SandboxDeviceKeychainItems: DeviceKeychainItems, @unchecked
         }
     }
 
+    internal func accounts(_ query: [String: Any]) -> (status: OSStatus, accounts: [String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        switch file.read() {
+        case .missing:
+            return (errSecItemNotFound, [])
+        case .unreadable:
+            return (errSecDecode, [])
+        case .value(let items):
+            let service = "\(query[kSecAttrService as String] as? String ?? "")/"
+            let accounts = items.keys.filter { $0.hasPrefix(service) }.map { String($0.dropFirst(service.count)) }
+            return accounts.isEmpty ? (errSecItemNotFound, []) : (errSecSuccess, accounts)
+        }
+    }
+
     // A file that does not read is never written over, as a Keychain that cannot be read is never treated as empty.
     private func change(_ body: (inout [String: Data]) -> OSStatus) -> OSStatus {
         lock.lock()

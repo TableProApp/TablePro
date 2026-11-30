@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use gio::prelude::SettingsExt as _;
 use gtk4::glib::prelude::IsA;
-use tablepro_account::{AccountStatus, FeatureAccess, RefreshTokenVault};
+use tablepro_account::{AccountStatus, FeatureAccess, ManagedPolicy, RefreshTokenVaults};
 use tablepro_core::{ConnectEnvironment, DriverRegistry, LivenessPolicy};
-use tablepro_linux_platform::{AppSettings, SecretStore};
+use tablepro_linux_platform::{AppSettings, PolicyLocation, SecretStore};
 use tablepro_mcp::{McpHost, TokenVault, ToolContext};
 use tablepro_session::connect::StoreConnectionWrites;
 use tablepro_session::operation::{DeadlinePolicy, DefaultDeadlines};
@@ -19,7 +19,7 @@ use tablepro_storage::{QueryHistory, SavedQueryDatabase, StoragePaths};
 
 use crate::config;
 use crate::runtime::GioProcessHold;
-use crate::services::account_service::{AccountHandle, AccountService, DesktopBrowser, KeyringRefreshToken};
+use crate::services::account_service::{AccountHandle, AccountService, DesktopBrowser, KeyringRefreshTokens};
 use crate::services::active_project::ActiveProject;
 use crate::services::active_session::ActiveSession;
 use crate::services::ai_service::AiService;
@@ -27,6 +27,7 @@ use crate::services::connection_deletion::ConnectionDeletion;
 use crate::services::history_preferences::HistoryPreferences;
 use crate::services::history_service::HistoryService;
 use crate::services::mcp_service::McpService;
+use crate::services::policy_service::PolicyService;
 use crate::services::saved_connection_editor::SavedConnectionEditor;
 use crate::services::saved_connection_list::SavedConnectionList;
 use crate::services::session_context::{CredentialSourceFactory, KeyringSources, SessionContext};
@@ -76,7 +77,9 @@ pub struct AppServices {
     mcp_tokens: Option<Arc<dyn TokenVault>>,
     mcp: OnceCell<McpService>,
     // None in a test, which then stays signed out.
-    account_tokens: Option<Arc<dyn RefreshTokenVault>>,
+    account_tokens: Option<Arc<dyn RefreshTokenVaults>>,
+    // The organization's values; none in a test that brings no file.
+    policy: PolicyService,
     account: RefCell<AccountService>,
     paid: Rc<PaidHook>,
     telemetry: Telemetry,
@@ -189,6 +192,7 @@ impl AppServices {
             mcp_tokens: None,
             mcp: OnceCell::new(),
             account_tokens: None,
+            policy: PolicyService::fixed(ManagedPolicy::default()),
             account: RefCell::new(AccountService::signed_out()),
             paid: Rc::default(),
             telemetry: Telemetry::default(),
@@ -210,7 +214,8 @@ impl AppServices {
         );
         let mcp_tokens: Arc<dyn TokenVault> = secrets.clone();
         let ai_keys: Arc<dyn tablepro_ai::ApiKeyVault> = secrets.clone();
-        let account_tokens: Arc<dyn RefreshTokenVault> = Arc::new(KeyringRefreshToken(secrets.clone()));
+        let account_tokens: Arc<dyn RefreshTokenVaults> = Arc::new(KeyringRefreshTokens(secrets.clone()));
+        let policy = PolicyService::read(PolicyLocation::for_this_build());
         let storage = AppStorage::new(paths, secrets, &tasks);
         let ssh = SshServices::system(storage.paths().runtime.clone(), Path::new(config::LIBEXECDIR));
         let liveness = LivenessPolicy::DESKTOP;
@@ -239,6 +244,8 @@ impl AppServices {
         services.account_tokens = Some(account_tokens);
         services.telemetry = telemetry;
         let models = tablepro_ai::ModelCatalog::new(services.storage.paths().cache.join("ai-models"));
+        models.allow_refresh(policy.current().allows_tablepro_requests());
+        services.policy = policy;
         services.ai = AiService::with_catalog(services.settings.clone(), services.tasks.clone(), Some(ai_keys), models);
         services
     }
@@ -252,12 +259,14 @@ impl AppServices {
     pub(crate) fn start(&self) {
         drop(self.history());
         self.start_telemetry();
+        self.follow_policy();
         if let Some(tokens) = self.account_tokens.clone() {
             let account = AccountService::start(
                 &self.tasks,
                 &self.storage.paths().account_file(),
                 tokens,
                 Arc::new(DesktopBrowser),
+                self.policy.watch(),
             );
             follow_account(account.handle(), self.telemetry.clone(), self.paid.clone());
             drop(self.account.replace(account));
@@ -274,6 +283,23 @@ impl AppServices {
                 tracing::info!(ended, "ended SSH masters a previous instance left running");
             }
         }));
+    }
+
+    // What the values withhold applies at once (core ADR 0055, When a value applies); the account follows them itself.
+    fn follow_policy(&self) {
+        let mut values = self.policy.watch();
+        let (ai, telemetry, settings) = (self.ai.clone(), self.telemetry.clone(), self.settings.clone());
+        glib::spawn_future_local(async move {
+            while values.changed().await.is_ok() {
+                let policy = values.borrow_and_update().clone();
+                ai.allow_catalog_refresh(policy.allows_tablepro_requests());
+                telemetry.set_sharing(settings.share_usage_data() && policy.usage_data_allowed());
+            }
+        });
+    }
+
+    pub(crate) fn policy(&self) -> &PolicyService {
+        &self.policy
     }
 
     // The paid feature gate, by the server's feature code. No feature on Linux asks it yet.
@@ -321,8 +347,12 @@ impl AppServices {
             state_file: self.storage.paths().telemetry_file(),
             person: person_properties(),
         };
-        self.telemetry
-            .begin(settings, self.settings.share_usage_data(), &self.tasks);
+        let allowed = self.policy.watch();
+        self.telemetry.begin(
+            settings,
+            self.settings.share_usage_data() && allowed.borrow().usage_data_allowed(),
+            &self.tasks,
+        );
         if !self.telemetry.has_project_key() {
             return;
         }
@@ -335,7 +365,7 @@ impl AppServices {
         self.settings.gio().connect_changed(
             Some(tablepro_linux_platform::settings::keys::SHARE_USAGE_DATA),
             move |settings, key| {
-                let sharing = settings.boolean(key);
+                let sharing = settings.boolean(key) && allowed.borrow().usage_data_allowed();
                 telemetry.set_sharing(sharing);
                 if sharing {
                     check();

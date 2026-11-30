@@ -5,9 +5,9 @@ use async_trait::async_trait;
 use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
-    Account, AccountError, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription,
-    Endpoints, EntitlementKeys, FeatureAccess, FixedServer, InstallId, MachineId, RefreshTokenVault, ServerSettings,
-    Url, support,
+    Account, AccountError, AccountHosts, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage,
+    DeviceDescription, Endpoints, EntitlementKeys, FeatureAccess, FixedServer, InstallId, LicenseKeys, MachineId,
+    ManagedPolicy, RefreshTokenVault, RefreshTokenVaults, ServerPolicy, ServerSettings, SignInKey, Url, support,
 };
 use tablepro_core::credentials::SecretError;
 use tablepro_linux_platform::{MACHINE_ID_FILES, SecretStore, read_machine_id};
@@ -64,6 +64,15 @@ impl AccountHandle {
             _ => None,
         }
     }
+
+    // The portal of the server the account signs in to. A company server's is known only once its discovery has
+    // named it, and until then there is none: tablepro.app's is not the organization's.
+    pub fn account_portal(&self) -> Option<String> {
+        match self.account().map(|account| account.server()) {
+            Some(server) if server.is_company => server.account_origin,
+            _ => Some(self.portal.clone()),
+        }
+    }
 }
 
 pub struct AccountService {
@@ -92,11 +101,14 @@ impl AccountService {
         }
     }
 
+    // `policy` holds the organization's values as read at launch and each time the file changes; the account applies
+    // each change at once (core ADR 0055, When a value applies).
     pub fn start(
         tasks: &Tasks,
         account_file: &Path,
-        vault: Arc<dyn RefreshTokenVault>,
+        vaults: Arc<dyn RefreshTokenVaults>,
         browser: Arc<dyn BrowserLauncher>,
+        policy: watch::Receiver<ManagedPolicy>,
     ) -> Self {
         let (sender, status) = watch::channel(AccountStatus::SignedOut);
         let (started, start) = watch::channel(AccountStart::Starting);
@@ -116,6 +128,7 @@ impl AccountService {
             .map_or(PRODUCTION_PORTAL, |cloud| cloud.portal.as_str())
             .to_owned();
         let account_file = account_file.to_owned();
+        let tasks_for_policy = tasks.clone();
         let running = tasks.spawn_owned(async move {
             let identity = this_machine().and_then(|machine_id| {
                 let install_id = InstallId::of_this_user(&machine_id).map_err(|error| error.to_string())?;
@@ -129,7 +142,8 @@ impl AccountService {
                     return;
                 }
             };
-            let server = match cloud.and_then(|cloud| cloud.server()) {
+            let launch = policy.borrow().clone();
+            let server = match cloud.and_then(|cloud| cloud.server(launch.clone())) {
                 Ok(server) => server,
                 Err(detail) => {
                     tracing::error!(%detail, "the development build's account settings are not valid");
@@ -147,8 +161,15 @@ impl AccountService {
                 callback_page,
                 legacy_entitlement_file: None,
             };
-            match Account::new(settings, vault, browser, sender) {
+            let hosts = AccountHosts {
+                vaults,
+                browser,
+                web_authenticator: None,
+            };
+            match Account::open(settings, hosts, sender) {
                 Ok(account) => {
+                    // A development stack's server takes no values at launch, so they come here.
+                    account.apply_policy(launch);
                     started.send_replace(AccountStart::Ready(account.clone()));
                     // Account::run starts with the restore, and every way a restore ends publishes the status, so its
                     // first change means the status is known. Subscribed before run, so that change cannot be missed.
@@ -158,7 +179,11 @@ impl AccountService {
                             restoring.send_replace(true);
                         }
                     };
-                    futures::future::join(account.run(), restore).await;
+                    tokio::join!(
+                        account.run(),
+                        restore,
+                        follow_policy(&account, policy, &tasks_for_policy)
+                    );
                 }
                 Err(error) => {
                     tracing::warn!(%error, "the TablePro account did not start");
@@ -186,6 +211,25 @@ impl AccountService {
     }
 }
 
+// The values change under the policy gate, which blocks its caller until no commit holds a read, so each change is
+// applied off the runtime's threads.
+async fn follow_policy(account: &Account, mut policy: watch::Receiver<ManagedPolicy>, tasks: &Tasks) {
+    while policy.changed().await.is_ok() {
+        let values = policy.borrow_and_update().clone();
+        let applying = account.clone();
+        let stopped = match tasks.spawn_blocking_task(move || applying.apply_policy(values)).await {
+            Ok(stopped) => stopped,
+            Err(error) => {
+                tracing::error!(%error, "the organization's new values were not applied");
+                continue;
+            }
+        };
+        if stopped {
+            account.report_stop().await;
+        }
+    }
+}
+
 fn this_machine() -> Result<MachineId, String> {
     let text = read_machine_id(&MACHINE_ID_FILES.map(Path::new)).map_err(|error| error.to_string())?;
     MachineId::derive(&text).ok_or_else(|| format!("{} does not hold a machine ID", MACHINE_ID_FILES[0]))
@@ -199,10 +243,14 @@ impl Cloud {
         EntitlementKeys::from_public_keys(self.keys_x.iter().map(String::as_str)).map_err(|error| error.to_string())
     }
 
-    // tablepro.app, or a development stack that signs with its own keys and names its API origin.
-    fn server(self) -> Result<ServerSettings, String> {
+    // The server the organization's values, the person's choice or tablepro.app name; or a development stack that
+    // signs with its own keys and names its API origin.
+    fn server(self, managed: ManagedPolicy) -> Result<ServerSettings, String> {
         if self.endpoints == Endpoints::production() && self.keys_x.is_empty() {
-            return Ok(ServerSettings::production());
+            return Ok(ServerSettings::Resolved(ServerPolicy {
+                managed,
+                license_keys: LicenseKeys::release(),
+            }));
         }
         let keys = self.keys()?;
         Ok(ServerSettings::Fixed(FixedServer {
@@ -279,24 +327,47 @@ fn value_of(os_release: &str, key: &str) -> Option<String> {
     (!value.trim().is_empty()).then_some(value)
 }
 
-// The refresh token is one keyring item of its own, like the MCP token.
-pub(crate) struct KeyringRefreshToken(pub Arc<SecretStore>);
+// Each sign-in keeps its refresh token in a keyring item of its own, so a company server's never lands in
+// tablepro.app's (core ADR 0047, Refresh tokens).
+pub(crate) struct KeyringRefreshTokens(pub Arc<SecretStore>);
+
+impl RefreshTokenVaults for KeyringRefreshTokens {
+    fn vault(&self, sign_in: &SignInKey) -> Arc<dyn RefreshTokenVault> {
+        Arc::new(KeyringRefreshToken {
+            store: self.0.clone(),
+            sign_in: sign_in.clone(),
+        })
+    }
+}
+
+struct KeyringRefreshToken {
+    store: Arc<SecretStore>,
+    sign_in: SignInKey,
+}
 
 #[async_trait]
 impl RefreshTokenVault for KeyringRefreshToken {
     async fn load_refresh_token(&self) -> Result<Option<SecretString>, SecretError> {
-        self.0.load_account_token().await
+        self.store
+            .load_sign_in_token(&self.sign_in.key, self.sign_in.production, &token_label())
+            .await
     }
 
     async fn store_refresh_token(&self, token: &SecretString) -> Result<(), SecretError> {
-        self.0
-            .store_account_token(token, &gettext("TablePro account sign-in"))
+        self.store
+            .store_sign_in_token(&self.sign_in.key, token, &token_label())
             .await
     }
 
     async fn delete_refresh_token(&self) -> Result<(), SecretError> {
-        self.0.delete_account_token().await
+        self.store
+            .delete_sign_in_token(&self.sign_in.key, self.sign_in.production)
+            .await
     }
+}
+
+fn token_label() -> String {
+    gettext("TablePro account sign-in")
 }
 
 // UriLauncher belongs to the GTK thread, so the call goes there and its answer comes back.

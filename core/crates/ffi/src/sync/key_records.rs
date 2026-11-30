@@ -212,11 +212,17 @@ impl From<KeyNoticeKind> for KeyNoticeKindTag {
     }
 }
 
-impl From<KeyNotice> for KeyNoticeInfo {
-    fn from(notice: KeyNotice) -> Self {
+impl KeyNoticeInfo {
+    pub(crate) fn of(notice: KeyNotice, own: AccountId) -> Self {
+        let kind = match notice.kind {
+            KeyNoticeKind::RecoveryKeyReplaced { account } if account == own => {
+                KeyNoticeKindTag::OwnRecoveryKeyReplaced
+            }
+            kind => kind.into(),
+        };
         Self {
             id: uuid_to_wire(notice.id.0),
-            kind: notice.kind.into(),
+            kind,
         }
     }
 }
@@ -233,6 +239,7 @@ impl From<ApprovalRequest> for ApprovalRequestInfo {
             device_name: request.device_name,
             platform: request.platform,
             requested_at_us: request.requested_at_us,
+            expires_at_us: request.expires_at_us,
         }
     }
 }

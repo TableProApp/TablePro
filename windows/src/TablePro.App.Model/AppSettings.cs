@@ -63,7 +63,8 @@ public sealed record AppSettings
 
     public AppTheme Theme { get; set; } = AppTheme.System;
 
-    // A query that ran at least NotifyAfterSeconds and finished where the user is not looking posts a notification.
+    // Settings > Notifications' Show notifications: a query that ran at least NotifyAfterSeconds and finished where the
+    // user is not looking, and another device asking for the account's keys while the app is away, post one.
     public bool NotifyLongWork { get; set; } = true;
 
     public int NotifyAfterSeconds { get; set; } = DefaultNotifyAfterSeconds;

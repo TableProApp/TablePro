@@ -38,6 +38,11 @@ public sealed class AccountKeysPage
 
     public IReadOnlyList<ApprovalRequest> Requests { get; private set; } = [];
 
+    public IReadOnlyList<AccountKeyNotice> Notices { get; private set; } = [];
+
+    // The request a notice's Approve named, whose approval opens once a read lists it.
+    public string? PendingReview { get; private set; }
+
     // The key device whose row is going.
     public string? Removing { get; private set; }
 
@@ -61,12 +66,50 @@ public sealed class AccountKeysPage
         ];
     }
 
+    public void Review(string request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        PendingReview = request;
+    }
+
+    // Once, after a read: the request still listed, or null for one that ended meanwhile; the page lists what is open.
+    public ApprovalRequest? TakeReview()
+    {
+        if (PendingReview is not { } pending)
+        {
+            return null;
+        }
+
+        PendingReview = null;
+        return Requests.FirstOrDefault(request => request.Request == pending);
+    }
+
     // A locked PC asks again only where the lock leaves it a way back on this sign-in.
     public static bool CanAskForApproval(SyncLockCause cause) => cause is SyncLockCause.LeftOutOfRotation
         or SyncLockCause.OwnAccountReset or SyncLockCause.Unanchored or SyncLockCause.PersonalStopped;
 
     public static bool CanRecover(SyncLockCause cause) =>
         cause is SyncLockCause.LeftOutOfRotation or SyncLockCause.Unanchored or SyncLockCause.PersonalStopped;
+
+    // A conflict in the personal or history scope, and the account's own recovery key replaced (core ADR 0056,
+    // Rollback and Replace Recovery Key). A teammate's notices show on its team's page.
+    public static IReadOnlyList<AccountKeyNotice> NoticesFor(IReadOnlyList<KeyNotice> notices)
+    {
+        ArgumentNullException.ThrowIfNull(notices);
+        return
+        [
+            .. notices
+                .Select(notice => notice.Kind switch
+                {
+                    KeyNoticeKind.OwnRecoveryKeyReplaced =>
+                        new AccountKeyNotice(notice.Id, AccountKeyNoticeKind.RecoveryKeyReplaced),
+                    KeyNoticeKind.Conflict { Scope: "personal" or "history" } =>
+                        new AccountKeyNotice(notice.Id, AccountKeyNoticeKind.Conflict),
+                    _ => null,
+                })
+                .OfType<AccountKeyNotice>(),
+        ];
+    }
 
     // Another account's keys, devices and requests are never shown under this one.
     public void ForgetAccount()
@@ -77,6 +120,8 @@ public sealed class AccountKeysPage
         Devices = [];
         DevicesFailure = null;
         Requests = [];
+        Notices = [];
+        PendingReview = null;
         Removing = null;
         RemovingRow = null;
         Pass = KeysPass.NotRun.Instance;
@@ -297,6 +342,30 @@ public sealed class AccountKeysPage
         }
     }
 
+    // Null when the notice went; else why it stayed.
+    public async Task<CoreError?> DismissAsync(AccountKeyNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        var generation = _generation;
+        CoreError? failure = null;
+        try
+        {
+            await (await _flows().ConfigureAwait(true)).DismissKeyNoticeAsync(notice.Id).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            failure = error;
+        }
+
+        if (generation != _generation)
+        {
+            return null;
+        }
+
+        await ReloadAsync().ConfigureAwait(true);
+        return failure;
+    }
+
     private async Task RunReloadsAsync()
     {
         try
@@ -339,6 +408,8 @@ public sealed class AccountKeysPage
                 Devices = [];
                 Requests = [];
             }
+
+            await ReadNoticesAsync(flows, generation).ConfigureAwait(true);
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
@@ -354,6 +425,22 @@ public sealed class AccountKeysPage
                 IsLoading = false;
                 Changed?.Invoke(this, EventArgs.Empty);
             }
+        }
+    }
+
+    private async Task ReadNoticesAsync(IKeyFlows flows, int generation)
+    {
+        try
+        {
+            var notices = await flows.GetKeyNoticesAsync().ConfigureAwait(true);
+            if (generation == _generation)
+            {
+                Notices = NoticesFor(notices);
+            }
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            // The core keeps its notices until the person dismisses one, so the page keeps what it showed.
         }
     }
 
@@ -377,6 +464,15 @@ public sealed class AccountKeysPage
         }
     }
 }
+
+public enum AccountKeyNoticeKind
+{
+    RecoveryKeyReplaced,
+    Conflict,
+}
+
+// An alert about the account's own keys, which no team page shows.
+public sealed record AccountKeyNotice(string Id, AccountKeyNoticeKind Kind);
 
 // Where the page's own pass stands.
 public abstract record KeysPass

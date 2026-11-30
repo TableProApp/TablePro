@@ -21,6 +21,37 @@ public sealed partial class ShellTests
         app.Screenshot("60-settings-account");
     }
 
+    // Continue runs the core's check and discovery; a server that does not answer keeps the dialog open with why, and
+    // nothing is signed in to or kept.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void SettingsOfferACompanyServerWhoseAddressContinueChecks(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Find("SettingsButton").AsButton().Invoke();
+        app.Find("SettingsPage");
+        var use = app.Find("UseCompanyServerButton");
+        Assert.Equal("Use a company server...", use.Name);
+        use.AsButton().Invoke();
+        var address = app.Find("CompanyServerAddress").AsTextBox();
+        address.Text = "tablepro example.com";
+        Assert.True(Retry.WhileTrue(() => app.Find("PrimaryButton").IsEnabled, AppSession.Wait, throwOnTimeout: false).Success);
+        address.Text = "http://127.0.0.1:1";
+        Assert.True(Retry.WhileFalse(() => app.Find("PrimaryButton").IsEnabled, AppSession.Wait, throwOnTimeout: false).Success);
+        app.Screenshot("64-settings-company-server");
+
+        app.PressDialogButton("Continue");
+        app.Find("CompanyServerNotice");
+        app.Screenshot("65-settings-company-server-refused");
+        app.CloseDialog();
+
+        Assert.True(Retry.WhileFalse(() => app.TryFind("CompanyServerDialog") is null, AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.Equal("Sign in...", app.Find("AccountButton").Name);
+        Assert.Equal("Use a company server...", app.Find("UseCompanyServerButton").Name);
+        Assert.False(File.Exists(Path.Combine(app.DataFolder, "account-server.json")));
+    }
+
     [Theory]
     [MemberData(nameof(Themes))]
     public void SettingsListThePlansFeaturesThisAppHasWithTheLicensingLinks(string theme)

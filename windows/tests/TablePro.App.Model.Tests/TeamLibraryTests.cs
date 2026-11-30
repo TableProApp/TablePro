@@ -224,6 +224,29 @@ public sealed class TeamLibraryTests
         Assert.False(kept);
         Assert.NotNull(asked);
         Assert.Null(asked.Names);
+        Assert.True(asked.CanUpload);
+    }
+
+    [Theory]
+    [InlineData("sync.state.wrong_identity")]
+    [InlineData("sync.state.integrity")]
+    public async Task SignOutOffersNoUploadWhenThisComputersSyncDataCannotBeRead(string code)
+    {
+        _calls.Fails["unsent"] = SyncErrors.Of(code);
+        TeamSignOutQuestion? asked = null;
+
+        var proceed = await TeamSignOut.SettleUnsentAsync(_calls, _calls.Owner!, question =>
+        {
+            asked = question;
+            return Task.FromResult(TeamSignOutAnswer.Discard);
+        });
+
+        Assert.True(proceed);
+        Assert.NotNull(asked);
+        Assert.Null(asked.Names);
+        Assert.Equal(code, asked.ListFailure);
+        Assert.False(asked.CanUpload);
+        Assert.Equal(["unsent"], _calls.Calls);
     }
 
     [Fact]

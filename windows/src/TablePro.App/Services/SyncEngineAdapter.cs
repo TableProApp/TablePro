@@ -36,6 +36,11 @@ internal sealed class SyncEngineAdapter(TableProSync sync, ConnectionLibrary lib
 
     public Task<KeyState> GetKeyStateAsync() => sync.GetKeyStateAsync();
 
+    public Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync() => sync.GetApprovalsAsync();
+
+    public Task DecideRecordApprovalAsync(RecordApproval approval, bool approve) =>
+        sync.DecideRecordApprovalAsync(approval, approve);
+
     public Task<NewIdentityPlan> PlanNewIdentityAsync() => sync.PlanNewIdentityAsync();
 
     public Task ChooseForNewIdentityAsync(NewIdentityChoice choice, string account) =>

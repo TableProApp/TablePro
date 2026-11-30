@@ -1,6 +1,6 @@
 # 0031: Team Library saved queries and team keys
 
-- **Status**: Accepted; team connections, their passwords and local credentials in [0033](0033-team-library-connections-and-local-credentials.md)
+- **Status**: Accepted; team connections, their passwords and local credentials in [0033](0033-team-library-connections-and-local-credentials.md); Words, not codes superseded by [0045](0045-the-fingerprint-qr-code-on-your-words.md)
 - **Date**: 2026-11-28
 
 ## Context
@@ -15,7 +15,7 @@ Team Library shares saved queries, folders and connections with a team through t
 - **Saved queries pane.** A Team Library section under the tree lists each team's queries, read only. Double-click or Enter opens one in a new query tab. Publish to team confirms the count and sends every saved query and folder on this computer. A bar shows the publish's outcome, the conflicts with Resolve, and the edits not uploaded with Discard.
 - **Conflicts.** One ContentDialog per conflict shows each field on both sides and who changed the team's copy last, with Keep mine, Keep theirs and Decide later.
 - **Team keys page.** Settings > Sync > Team keys opens a page in the window, as the end-to-end encryption page does: Show my words for every member, then a card per team with its key's status and action. Owners and admins also see the members with Confirm or Compare, and the stopped devices with Confirm again. Confirming a member, comparing a key change, accepting a held restart and starting the key over each compare words in a ContentDialog. Windows shows words only, no QR code.
-- **Sign out.** `TeamSignOutFlow` leases the account's service first, and the owner read, the questions, the key erase and the delete after the sign-out all run on it, so a service a resumed upload reopens meanwhile never takes the erase. Edits not uploaded are listed with Upload and sign out, Discard and sign out or Cancel. When the service did not start, an account that has or had Team Library is asked about the edits it cannot list, and Upload starts the service again. The keys are erased next. Once signed out, the account's Team Library data is deleted for that owner, and only once the person was asked or no edit waits.
+- **Sign out.** `TeamSignOutFlow` leases the account's service first, and the owner read, the questions, the key erase and the delete after the sign-out all run on it, so a service a resumed upload reopens meanwhile never takes the erase. Edits not uploaded are listed with Upload and sign out, Discard and sign out or Cancel. When the service did not start, an account that has or had Team Library is asked about the edits it cannot list, and Upload starts the service again. The keys are erased next. Once signed out, the account's Team Library data is deleted for that owner, and only once the person was asked or no edit waits. A sign-out the person did not ask for, as when another device removed this one, leaves that data; `TeamLibraryOwners` then deletes every other account's (`DeleteOtherTeamLibraryDataAsync`) at each sign-in by another account, launch included, and an InfoBar in the main window names the edits it took that were never uploaded, as the macOS app's `TeamLibrary.adopt` does. The same account signing in again keeps its edits. When Sign Out cannot read this computer's sync data for the account (`sync.state.wrong_identity` or `sync.state.integrity`), it offers Discard and sign out or Cancel only, since no upload can run.
 
 ## Rationale
 
@@ -26,5 +26,4 @@ Team Library shares saved queries, folders and connections with a team through t
 ## Consequences
 
 - Team connections, their passwords and the consent before a team row uses this computer's credentials landed together in [0033](0033-team-library-connections-and-local-credentials.md).
-- Deleting another account's Team Library data after an involuntary sign-out (`DeleteOtherTeamLibraryData`) is not called yet.
 - The UI tests run signed out, so the section and the page are reached only signed in; their rules are covered by the models' tests.

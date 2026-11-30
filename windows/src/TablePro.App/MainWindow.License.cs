@@ -125,12 +125,19 @@ public sealed partial class MainWindow
         }
 
         // The app came to the front: TablePro Sync looks for what changed elsewhere meanwhile.
-        if (_windowInUse is null)
+        var cameToFront = _windowInUse is null;
+        if (cameToFront)
         {
             _ = _workbench.Sync.NudgeAsync(Interop.SyncPassReason.Foreground);
         }
 
         _windowInUse = window;
+        // A request held while notifications were off shows its bar now.
+        if (cameToFront)
+        {
+            ReadApprovals();
+        }
+
         if (_launchedAt is not null)
         {
             RecordUse();

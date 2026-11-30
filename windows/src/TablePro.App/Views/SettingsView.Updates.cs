@@ -36,6 +36,7 @@ public sealed partial class SettingsView
         (string Header, string Description, string? Action, bool Busy) shown = _workbench.Updates.State switch
         {
             UpdateState.Unsupported => (current, Strings.Get("UpdateUnsupported"), null, false),
+            UpdateState.Managed => (current, Strings.Get("UpdateManaged"), null, false),
             UpdateState.Checking => (current, Strings.Get("UpdateChecking"), Strings.Get("UpdateCheckButton"), true),
             UpdateState.Current state => (current, LastChecked(state.CheckedAt), Strings.Get("UpdateCheckButton"), false),
             UpdateState.Available state => (
@@ -63,6 +64,8 @@ public sealed partial class SettingsView
         UpdateButton.Content = shown.Action;
         UpdateButton.Visibility = shown.Action is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateButton.IsEnabled = _workbench.Updates.State is not UpdateState.Checking;
+        // The channel is the file this app's own checks read, which the organization turned off.
+        UpdateChannelBox.IsEnabled = _workbench.Updates.State is not UpdateState.Managed;
     }
 
     private static string LastChecked(DateTimeOffset at) => Strings.Format(

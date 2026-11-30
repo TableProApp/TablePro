@@ -6,14 +6,15 @@ import Testing
 @MainActor
 private final class RecordingStores: HostSettingsStores {
     var held: [String: Data] = ["tabs": Data(#"{"enablePreviewTabs":false}"#.utf8)]
-    var failsReads = false
+    var unreadable: Set<String> = []
+    var failure: HostSettingsStoreError?
     private(set) var writesOnMainThread: [Bool] = []
 
-    func documents() throws -> [String: Data] {
-        if failsReads {
-            throw HostSettingsStoreError.unreadable("tabs")
+    func documents() throws -> HostSettingsDocuments {
+        if let failure {
+            throw failure
         }
-        return held
+        return HostSettingsDocuments(readable: held, unreadable: unreadable)
     }
 
     func document(for category: String) -> Data? {
@@ -57,13 +58,8 @@ struct HostSettingsBridgeTests {
         #expect(stores.held["editor"] == Data(#"{"tabWidth":2}"#.utf8))
     }
 
-    @Test("A store that cannot be read fails the call with a detail that names no category")
-    func failuresReachTheCoreAsHostErrors() async {
-        let stores = RecordingStores()
-        stores.failsReads = true
-        let bridge = bridge(stores)
-
-        let failure = await Task.detached { () -> HostSecretError? in
+    private func failure(of bridge: HostSettingsBridge) async -> HostSecretError? {
+        await Task.detached { () -> HostSecretError? in
             do {
                 _ = try await bridge.categories()
                 return nil
@@ -71,7 +67,35 @@ struct HostSettingsBridgeTests {
                 return error as? HostSecretError
             }
         }.value
+    }
 
-        #expect(failure == .Failed(detail: "the settings stores could not read a category"))
+    @Test("A store that cannot be read fails the call with a detail that names no category")
+    func failuresReachTheCoreAsHostErrors() async {
+        let stores = RecordingStores()
+        stores.failure = .unreadable("tabs")
+
+        #expect(await failure(of: bridge(stores)) == .Failed(detail: "the settings stores could not read a category"))
+    }
+
+    @Test("A store whose documents cannot be told apart fails the call with a detail that names the store")
+    func storeFailuresNameTheStore() async {
+        let stores = RecordingStores()
+        stores.failure = .unreadableStore(.columnLayouts)
+
+        #expect(await failure(of: bridge(stores)) == .Failed(detail: "the settings stores could not read the column layouts"))
+    }
+
+    @Test("A category the stores cannot read crosses with no document, and the others with theirs")
+    func unreadableCategoryCrossesWithNoDocument() async throws {
+        let stores = RecordingStores()
+        stores.unreadable = ["general"]
+        let bridge = bridge(stores)
+
+        let categories = try await Task.detached { try await bridge.categories() }.value
+
+        #expect(categories == [
+            SettingsCategoryArg(category: "general", document: nil),
+            SettingsCategoryArg(category: "tabs", document: #"{"enablePreviewTabs":false}"#),
+        ])
     }
 }

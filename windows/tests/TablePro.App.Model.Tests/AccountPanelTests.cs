@@ -6,6 +6,31 @@ public sealed class AccountPanelTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 13, 12, 0, 0, TimeSpan.Zero);
 
+    private static readonly AccountServer Production = new(
+        new Uri("https://api.tablepro.app"),
+        new Uri("https://account.tablepro.app"),
+        "api.tablepro.app",
+        IsProduction: true,
+        IsManaged: false,
+        OthersAllowed: true);
+
+    private static readonly AccountServer Company = new(
+        new Uri("https://tablepro.example.com"),
+        null,
+        "tablepro.example.com",
+        IsProduction: false,
+        IsManaged: false,
+        OthersAllowed: true);
+
+    private static readonly ServerLicense License = new(
+        "lic_01",
+        "paid",
+        25,
+        ["team_library"],
+        Now.AddYears(1),
+        null,
+        ServerLicenseState.Active);
+
     [Fact]
     public void ANewMachineIsSignedOutAndSaysNothingAboutAnAccount()
     {
@@ -14,7 +39,6 @@ public sealed class AccountPanelTests
         Assert.Equal(AccountStage.SignedOut, panel.Stage);
         Assert.Null(panel.Title);
         Assert.Null(panel.Notice);
-        Assert.False(panel.IsPro);
         Assert.Empty(panel.LimitDevices);
     }
 
@@ -38,10 +62,49 @@ public sealed class AccountPanelTests
     }
 
     [Fact]
-    public void ProIsTheSharedLinksFeature()
+    public void ThePlanIsEachLicensesAndFreeOnlyOnTableProWithNone()
     {
-        Assert.True(AccountPanel.For(SignedIn(features: ["shared_links"]), signingIn: false).IsPro);
-        Assert.False(AccountPanel.For(SignedIn(features: ["team_library"]), signingIn: false).IsPro);
+        var licensed = SignedIn(features: ["shared_links", "team_library"]) with
+        {
+            Licenses = [PlanLicense("starter"), PlanLicense("team"), PlanLicense("team")],
+        };
+        var none = SignedIn(features: ["shared_links"]);
+
+        var onTablePro = AccountPlan.Of(licensed, onTablePro: true);
+        var free = AccountPlan.Of(none, onTablePro: true);
+
+        Assert.Equal(["starter", "team"], onTablePro.Plans);
+        Assert.False(onTablePro.IsFree);
+        Assert.Empty(free.Plans);
+        Assert.True(free.IsFree);
+        Assert.Equal(["starter", "team"], AccountPlan.Of(licensed, onTablePro: false).Plans);
+    }
+
+    [Fact]
+    public void ADevelopmentStackOrCompanyServerWithNoLicenseNamesNoFreePlan()
+    {
+        // A self-hosted entitlement: the server's features with no license of tablepro.app's.
+        var selfHosted = SignedIn(features: ["service_sync", "team_library"]);
+
+        var plan = AccountPlan.Of(selfHosted, onTablePro: false);
+
+        Assert.Empty(plan.Plans);
+        Assert.False(plan.IsFree);
+    }
+
+    [Fact]
+    public void PastTheDeviceLimitOrWithNoEntitlementTheCardNamesNoPlan()
+    {
+        var limited = SignedIn(problem: new EntitlementProblem.DeviceLimitReached([])) with { Licenses = [PlanLicense("starter")] };
+        var unverified = SignedIn() with { EntitlementExpiresAt = null };
+        var paid = SignedIn() with { HasPaid = true };
+        Assert.False(AccountPlan.Of(paid, onTablePro: true).IsFree);
+
+        foreach (var plan in new[] { AccountPlan.Of(limited, onTablePro: true), AccountPlan.Of(unverified, onTablePro: true) })
+        {
+            Assert.Empty(plan.Plans);
+            Assert.False(plan.IsFree);
+        }
     }
 
     // Upgrade... is for an account the core says has not paid, once its plan is read.
@@ -66,6 +129,20 @@ public sealed class AccountPanelTests
         Assert.Equal(new AccountNotice(AccountNoticeKind.Expired), expired.Notice);
         Assert.Equal(new AccountNotice(AccountNoticeKind.RefreshFailed, "account.unreachable"), failed.Notice);
         Assert.Equal(new AccountNotice(AccountNoticeKind.NotRemembered), forgotten.Notice);
+    }
+
+    [Fact]
+    public void AComputerTheAccountRemovedSaysSoUntilTheNextSignIn()
+    {
+        var removed = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.DeviceRevoked }, false);
+        var refused = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.Refused }, false);
+        var asked = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.Requested }, false);
+        var signingIn = AccountPanel.For(AccountStatus.SignedOut with { SignedOutBy = SignOutCause.DeviceRevoked }, true);
+
+        Assert.Equal(new AccountNotice(AccountNoticeKind.RemovedFromAccount), removed.Notice);
+        Assert.Null(refused.Notice);
+        Assert.Null(asked.Notice);
+        Assert.Null(signingIn.Notice);
     }
 
     [Fact]
@@ -122,6 +199,105 @@ public sealed class AccountPanelTests
         Assert.Null(panel.Notice);
     }
 
+    [Fact]
+    public void SignedOutOnTableProTheCompanyServerIsOfferedAndNoServerIsNamed()
+    {
+        var panel = AccountServerPanel.For(Production, AccountStage.SignedOut, developmentStack: false, license: null);
+
+        Assert.True(panel.OffersCompanyServer);
+        Assert.False(panel.OffersTableProServer);
+        Assert.False(panel.IsCompany);
+        Assert.False(panel.ShowsServer);
+        Assert.True(panel.ShowsPlan);
+    }
+
+    [Fact]
+    public void ACompanyServerIsNamedByItsHostWithItsLicenseAndNoPlan()
+    {
+        var panel = AccountServerPanel.For(Company, AccountStage.SignedIn, developmentStack: false, license: License);
+
+        Assert.True(panel.IsCompany);
+        Assert.True(panel.ShowsServer);
+        Assert.False(panel.ShowsPlan);
+        Assert.Equal("tablepro.example.com", panel.Host);
+        Assert.Equal(License, panel.License);
+        Assert.False(panel.OffersCompanyServer);
+        Assert.False(panel.OffersTableProServer);
+    }
+
+    [Fact]
+    public void SignedOutOfACompanyServerTableProIsOfferedInstead()
+    {
+        var panel = AccountServerPanel.For(Company, AccountStage.SignedOut, developmentStack: false, license: null);
+
+        Assert.True(panel.OffersTableProServer);
+        Assert.False(panel.OffersCompanyServer);
+    }
+
+    [Theory]
+    [InlineData(AccountStage.SigningIn)]
+    [InlineData(AccountStage.SignedIn)]
+    [InlineData(AccountStage.Offline)]
+    [InlineData(AccountStage.Unavailable)]
+    public void AnotherServerIsPickedOnlyWhileSignedOut(AccountStage stage)
+    {
+        var production = AccountServerPanel.For(Production, stage, developmentStack: false, license: null);
+        var company = AccountServerPanel.For(Company, stage, developmentStack: false, license: null);
+
+        Assert.False(production.OffersCompanyServer);
+        Assert.False(company.OffersTableProServer);
+    }
+
+    [Fact]
+    public void AServerTheOrganizationHoldsTheAppToOffersNoOther()
+    {
+        var held = Company with { IsManaged = true, OthersAllowed = false };
+
+        var panel = AccountServerPanel.For(held, AccountStage.SignedOut, developmentStack: false, license: null);
+        var production = AccountServerPanel.For(
+            Production with { OthersAllowed = false },
+            AccountStage.SignedOut,
+            developmentStack: false,
+            license: null);
+
+        Assert.True(panel.IsManaged);
+        Assert.True(panel.ShowsServer);
+        Assert.False(panel.OffersTableProServer);
+        Assert.False(production.OffersCompanyServer);
+    }
+
+    [Fact]
+    public void ADevelopmentStackReadsAsTableProsOwnServer()
+    {
+        var stack = new AccountServer(
+            new Uri("http://localhost:8080"),
+            new Uri("http://account.localhost:8080"),
+            "localhost",
+            IsProduction: false,
+            IsManaged: false,
+            OthersAllowed: false);
+
+        var panel = AccountServerPanel.For(stack, AccountStage.SignedIn, developmentStack: true, license: License);
+
+        Assert.False(panel.IsCompany);
+        Assert.False(panel.ShowsServer);
+        Assert.True(panel.ShowsPlan);
+        Assert.False(panel.OnTablePro);
+        Assert.True(AccountServerPanel.For(Production, AccountStage.SignedIn, developmentStack: false, license: null).OnTablePro);
+        Assert.Null(panel.License);
+        Assert.False(AccountServerPanel.For(stack, AccountStage.SignedOut, developmentStack: true, license: null).OffersCompanyServer);
+    }
+
+    [Fact]
+    public void AnAccountThatDidNotOpenNamesNoServer()
+    {
+        var panel = AccountServerPanel.For(null, AccountStage.Unavailable, developmentStack: false, license: null);
+
+        Assert.Equal(AccountServerPanel.None, panel);
+        Assert.False(panel.ShowsServer);
+        Assert.True(panel.ShowsPlan);
+    }
+
     private static AccountStatus SignedIn(
         string? name = "Ada",
         IReadOnlyList<string>? features = null,
@@ -137,6 +313,9 @@ public sealed class AccountPanelTests
             Now.AddDays(14),
             problem,
             remembered);
+
+    private static AccountLicense PlanLicense(string plan) =>
+        new("lic_" + plan, plan, "yearly", "subscription", "active", null, null, null);
 
     private static AccountDevice Device(string id, DateTimeOffset seen, bool thisMachine = false) =>
         new(id, "windows", id, "1.0.0", "Windows 11", seen, null, null, thisMachine);
