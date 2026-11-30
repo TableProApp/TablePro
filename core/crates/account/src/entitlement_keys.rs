@@ -8,10 +8,17 @@ use serde::Deserialize;
 
 // (kid, RFC 8037 `x`) as tablepro-cloud's operations.md, Production entitlement key, publishes them.
 // Rotation order is in api.md, Entitlement token.
-const RELEASE_KEYS: &[(&str, &str)] = &[(
-    "wLT5qcqj3sxp-0NB_21spMxboiyTAW1BwmsXhhgA-XA",
-    "0ozC4TYUqinr-4JfyglENxCUuxFf-90uni0M0sCMR9g",
-)];
+const RELEASE_KEYS: &[(&str, &str)] = &[
+    (
+        "wLT5qcqj3sxp-0NB_21spMxboiyTAW1BwmsXhhgA-XA",
+        "0ozC4TYUqinr-4JfyglENxCUuxFf-90uni0M0sCMR9g",
+    ),
+    // The next key, in AWS KMS. It signs nothing until most devices carry it (operations.md, TablePro's key move).
+    (
+        "0yrmf39RwtTR9HU4gTiEcxcH-aFy18sSrj92_mwL7vI",
+        "CmDa2hpmaEf07xvjuMwFkk8I8Sprr-Q4LNK_W3rbppY",
+    ),
+];
 // kids no build trusts any more, such as a leaked key's, shipped with updates (api.md, Entitlement token).
 const REVOKED_KIDS: &[&str] = &[];
 
