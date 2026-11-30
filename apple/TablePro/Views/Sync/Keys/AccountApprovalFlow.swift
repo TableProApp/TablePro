@@ -28,12 +28,16 @@ internal final class AccountApprovalFlow: ObservableObject, Identifiable {
         case approved
         case takenElsewhere
         case cancelled(SessionEndTag)
+        // The new Mac turned down an approval that had applied, with the reason, and took it back.
+        case refused(String)
+        // The new Mac's person ended the session after the approval had applied, so it was taken back.
+        case withdrawn(SessionEndTag)
         case expired
         case failed(String)
 
         var hasEnded: Bool {
             switch self {
-            case .approved, .takenElsewhere, .cancelled, .expired, .failed: true
+            case .approved, .takenElsewhere, .cancelled, .refused, .withdrawn, .expired, .failed: true
             case .reviewing, .starting, .waiting, .chosen, .compare, .confirmed: false
             }
         }
@@ -57,6 +61,8 @@ internal final class AccountApprovalFlow: ObservableObject, Identifiable {
 
     private let flows: @MainActor () async throws -> any AccountKeyFlows
     private let clock: any Clock<Duration>
+    // Told when a cancel the person made as the sheet closed landed after the approval applied, so the page says so.
+    private let onTakenBack: @MainActor () -> Void
     private(set) var request: String?
     private var polling: Task<Void, Never>?
     private var started = false
@@ -69,12 +75,14 @@ internal final class AccountApprovalFlow: ObservableObject, Identifiable {
         role: Role,
         request: String? = nil,
         flows: @escaping @MainActor () async throws -> any AccountKeyFlows,
-        clock: any Clock<Duration>
+        clock: any Clock<Duration>,
+        onTakenBack: @escaping @MainActor () -> Void = {}
     ) {
         self.role = role
         self.request = request
         self.flows = flows
         self.clock = clock
+        self.onTakenBack = onTakenBack
         switch role {
         case .newDevice: phase = .starting
         case .approver: phase = .reviewing
@@ -135,12 +143,18 @@ internal final class AccountApprovalFlow: ObservableObject, Identifiable {
         }
     }
 
+    // The session read after the cancel says whether an approval had applied first and was taken back.
     func wordsDiffer() async {
         guard case .compare = phase, let request else { return }
         await act { flows in
             try await flows.approvalWordsDiffer(request: request)
             self.settled = true
-            self.phase = .cancelled(.mismatch)
+            let ended = try? await flows.approvalSession(request: request)
+            if case .withdrawn(let reason)? = ended?.phase {
+                self.phase = .withdrawn(reason)
+            } else {
+                self.phase = .cancelled(.mismatch)
+            }
         }
     }
 
@@ -159,8 +173,13 @@ internal final class AccountApprovalFlow: ObservableObject, Identifiable {
 
     private func cancelSession(_ request: String) {
         let flows = flows
+        let onTakenBack = onTakenBack
         Task {
-            try? await flows().cancelApprovalSession(request: request)
+            guard let service = try? await flows() else { return }
+            try? await service.cancelApprovalSession(request: request)
+            if case .withdrawn? = try? await service.approvalSession(request: request).phase {
+                onTakenBack()
+            }
         }
     }
 
@@ -212,6 +231,12 @@ internal final class AccountApprovalFlow: ObservableObject, Identifiable {
         case .cancelled(let reason):
             settled = true
             phase = .cancelled(reason)
+        case .refused(let code):
+            settled = true
+            phase = .refused(AccountKeysText.refusal(code: code))
+        case .withdrawn(let reason):
+            settled = true
+            phase = .withdrawn(reason)
         case .expired:
             settled = true
             phase = .expired

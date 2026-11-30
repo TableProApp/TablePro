@@ -124,7 +124,7 @@ async fn a_rotation_that_keeps_a_device_this_one_never_compared_is_keys_not_comp
 }
 
 #[tokio::test]
-async fn another_account_s_recovery_key_is_keys_signature_and_bad_text_is_keys_recovery_key() {
+async fn another_account_s_recovery_key_is_wrong_recovery_key_and_bad_text_is_keys_recovery_key() {
     let server = FakeServer::new();
     let account = new_account();
     let a = Device::new(&server, account, "dev_a").await;
@@ -141,7 +141,7 @@ async fn another_account_s_recovery_key_is_keys_signature_and_bad_text_is_keys_r
         .await
         .unwrap_err();
 
-    assert_eq!(wrong.code(), "keys.signature");
+    assert_eq!(wrong.code(), "sync.wrong_recovery_key");
     assert_eq!(garbled.code(), "keys.recovery_key");
 }
 
@@ -265,6 +265,8 @@ async fn a_lost_device_cannot_be_kept() {
     let b = Device::new(&server, account, "dev_b").await;
     approve(&b, &a).await;
     let b_device = key_device(&b).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
 
     let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
     let error = a
@@ -313,7 +315,7 @@ async fn recovery_from_zero_devices_carries_the_old_keys_into_the_new_rings() {
 }
 
 #[tokio::test]
-async fn recovery_with_another_recovery_key_is_keys_signature_and_changes_nothing() {
+async fn recovery_with_another_recovery_key_is_wrong_recovery_key_and_changes_nothing() {
     let server = FakeServer::new();
     let account = new_account();
     let a = Device::new(&server, account, "dev_a").await;
@@ -323,7 +325,7 @@ async fn recovery_with_another_recovery_key_is_keys_signature_and_changes_nothin
 
     let error = d.service.recover(other_recovery_key()).await.unwrap_err();
 
-    assert_eq!(error.code(), "keys.signature");
+    assert_eq!(error.code(), "sync.wrong_recovery_key");
     assert!(d.service.device_keys().await.unwrap().pending.is_none());
     assert_eq!(a.av().await, 1);
 }
@@ -547,7 +549,8 @@ async fn a_rotation_another_device_won_runs_no_team_step_of_this_one() {
 }
 
 // A removal whose answer was lost applied on the server. Asked again, the device sends the same objects first, finds
-// them applied, and starts no second rotation that would stand in for it.
+// them applied, and starts no second rotation that would stand in for it: the same removal asked again finishes as
+// the one that applied (0102).
 #[tokio::test]
 async fn a_removal_after_one_whose_answer_was_lost_sends_that_one_again_first() {
     let server = FakeServer::new();
@@ -563,18 +566,16 @@ async fn a_removal_after_one_whose_answer_was_lost_sends_that_one_again_first() 
     let first = a.wire.last_push_by_id();
 
     let review = a.service.begin_removal(r, Vec::new()).await.unwrap();
-    let again = a
-        .service
+    a.service
         .finish_removal(review.review, Vec::new(), Vec::new())
         .await
-        .unwrap_err();
+        .unwrap();
     let second = a.wire.last_push_by_id();
     a.service
         .resume_rotation(tablepro_keys::encoding::Version::new(2).unwrap())
         .await
         .unwrap();
 
-    assert_eq!(again.code(), "sync.not_allowed");
     assert_eq!(first, second);
     assert_eq!(a.av().await, 2);
 }
@@ -700,6 +701,8 @@ async fn a_removal_followed_by_pull_after_a_lost_answer_still_drops_the_removed_
     let b = Device::new(&server, account, "dev_b").await;
     approve(&b, &a).await;
     let b_device = key_device(&b).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
     a.wire.lose_next_answer();
     let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
     a.service
@@ -858,6 +861,8 @@ async fn a_forged_device_certificate_at_a_removal_s_av_keeps_no_pin_of_the_remov
     let b = Device::new(&server, account, "dev_b").await;
     approve(&b, &a).await;
     let b_device = key_device(&b).await;
+    server.set_step_up(&a.row, true);
+    a.service.remove_device_row(b.row.clone()).await.unwrap();
     a.wire.lose_next_answer();
     let review = a.service.begin_removal(r, vec![b_device]).await.unwrap();
     a.service
@@ -896,14 +901,16 @@ async fn a_replace_that_lost_to_another_device_s_rotation_settles_on_resume() {
     a.wire.fail_next_push(TransportError::Network {
         detail: "offline".to_owned(),
     });
-    a.service
+    let queued = a
+        .service
         .finish_replace(
             draft.recovery.draft,
             crate::harness::typed_back(&draft.recovery),
             Vec::new(),
         )
         .await
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(queued, tablepro_sync::api::key_flows::FinishOutcome::Queued);
     let review = b.service.begin_removal(r, Vec::new()).await.unwrap();
     b.service
         .finish_removal(review.review, vec![a_device], Vec::new())

@@ -51,6 +51,8 @@ pub struct Recorded {
     refuse: Mutex<Option<RejectedCode>>,
     // The next push applies on the server and its answer never comes back.
     lose: Mutex<bool>,
+    // The next push answers this before it reaches the server.
+    fail: Mutex<Option<TransportError>>,
 }
 
 impl Recorded {
@@ -61,6 +63,10 @@ impl Recorded {
     pub fn lose_next_answer(&self) {
         *self.lose.lock().unwrap() = true;
     }
+
+    pub fn fail_next_push(&self, error: TransportError) {
+        *self.fail.lock().unwrap() = Some(error);
+    }
 }
 
 #[async_trait]
@@ -70,6 +76,9 @@ impl Transport for Recorded {
     }
 
     async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+        if let Some(error) = self.fail.lock().unwrap().take() {
+            return Err(error);
+        }
         if let Some(code) = self.refuse.lock().unwrap().take() {
             let mut outcomes = vec![ChangeOutcome::Rejected { code }];
             outcomes.resize(
@@ -186,6 +195,7 @@ impl Device {
             revokes: Mutex::new(Vec::new()),
             refuse: Mutex::new(None),
             lose: Mutex::new(false),
+            fail: Mutex::new(None),
         });
         let hooks = Arc::new(RecordingHooks::default());
         let service = KeyService::new(KeyServiceParts {

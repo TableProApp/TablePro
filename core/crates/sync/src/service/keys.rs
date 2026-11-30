@@ -390,11 +390,18 @@ impl ServiceSync {
     // A failure a later pass gets past by itself, the network or the server's `Retry-After`, comes back once every
     // flow had its turn, the longest wait the server named first, so the pass ends with it and backs off (0100).
     pub(super) async fn resume_flows(&self) -> Result<(), SyncError> {
+        let mut retry: Option<SyncError> = None;
+        // A genesis never answered keeps no `key_pending` row: its candidates are what it owes (0102).
+        if let Err(error) = self.keys.resume_genesis().await {
+            tracing::debug!(code = error.code(), "a queued genesis waits for the next pass");
+            if retryable(&error) {
+                retry = Some(error);
+            }
+        }
         let pending = match begin(&self.state).await {
             Ok(mut txn) => txn.scan(&RowRange::Table(Table::KeyPending)).await.unwrap_or_default(),
             Err(_) => Vec::new(),
         };
-        let mut retry: Option<SyncError> = None;
         // One resume of a rotation runs its flow and what Sign Out kept of it at that `av`.
         let mut rotations = HashSet::new();
         for row in pending {

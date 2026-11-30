@@ -35,12 +35,15 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     // Each read of a session takes the next phase, and the last one stays.
     var sessionPhases: [SessionPhaseTag] = [.open]
     var genesisOutcome = GenesisOutcomeTag.created
+    var replaceOutcome = FinishOutcomeTag.applied
     var rotationDevices: [ReviewedDeviceInfo] = []
     var review = RemovalReviewInfo(review: "review-1", devices: [], members: [])
     var newRequest = "request-new"
     var expiresAt = Date(timeIntervalSince1970: 2_000_000_000)
     // Holds removeDeviceRow until opened.
     var removeRowGate: AsyncGate?
+    // Holds finishReplaceRecoveryKey until opened.
+    var finishReplaceGate: AsyncGate?
     // What a key pass pulled, as another device's approval or removal.
     var onSyncKeys: (() -> Void)?
     // Holds syncKeysNow until opened.
@@ -160,8 +163,12 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         )
     }
 
-    func finishReplaceRecoveryKey(draft: String, typed: [String], keep: [String]) async throws {
+    func finishReplaceRecoveryKey(draft: String, typed: [String], keep: [String]) async throws -> FinishOutcomeTag {
         try record("finishReplace", [draft] + typed + keep)
+        if let gate = locked({ finishReplaceGate }) {
+            await gate.wait()
+        }
+        return locked { replaceOutcome }
     }
 
     func recoverWithRecoveryKey(recoveryKey: String) async throws {

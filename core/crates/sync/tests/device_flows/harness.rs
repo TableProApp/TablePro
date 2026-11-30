@@ -204,6 +204,7 @@ pub struct Wire {
     refuse_after: Mutex<Option<(i64, RejectedCode)>>,
     fail: Mutex<Option<TransportError>>,
     revoke: Mutex<Option<TransportError>>,
+    rows: Mutex<Option<TransportError>>,
     lose: AtomicBool,
     // Counts down the pushes before the one whose answer is lost; 0 loses none.
     lose_after: AtomicI64,
@@ -248,6 +249,11 @@ impl Wire {
     // The next Sign Out revoke answers `error` instead of reaching the server.
     pub fn fail_next_revoke(&self, error: TransportError) {
         *self.revoke.lock().unwrap() = Some(error);
+    }
+
+    // The next read of the account's device rows answers `error` instead of reaching the server.
+    pub fn fail_next_rows(&self, error: TransportError) {
+        *self.rows.lock().unwrap() = Some(error);
     }
 
     // The last push's changes by kind and record id, whatever order they went up in.
@@ -362,6 +368,9 @@ impl ServiceTransport for Wire {
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        if let Some(error) = self.rows.lock().unwrap().take() {
+            return Err(error);
+        }
         self.client.rows_with_key_devices().await
     }
 }
@@ -411,6 +420,7 @@ impl Device {
             refuse_after: Mutex::new(None),
             fail: Mutex::new(None),
             revoke: Mutex::new(None),
+            rows: Mutex::new(None),
             lose: AtomicBool::new(false),
             lose_after: AtomicI64::new(0),
             before_removal: Mutex::new(None),

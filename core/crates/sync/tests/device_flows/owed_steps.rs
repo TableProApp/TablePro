@@ -104,9 +104,11 @@ async fn stage() -> Stage {
 }
 
 impl Stage {
-    // A removes B, keeps C and marks M; T's step waits, as for a team that refills.
+    // A removes B's row, then its keys, keeps C and marks M; T's step waits, as for a team that refills.
     async fn removal_marking_the_member(&self) {
         refilling(&self.a, self.team, true).await;
+        self.server.set_step_up(&self.a.row, true);
+        self.a.service.remove_device_row(self.b.row.clone()).await.unwrap();
         let review = self
             .a
             .service
@@ -263,6 +265,8 @@ async fn replace_keeping(device: &Device, recovery: &SecretString, keep: &Device
 #[tokio::test]
 async fn a_rotation_by_hand_leaves_out_the_members_a_removal_still_owes_the_team() {
     let s = stage().await;
+    s.server.set_step_up(&s.a.row, true);
+    s.a.service.remove_device_row(s.b.row.clone()).await.unwrap();
     // The account rotation and the certificate copied into T apply; the team rotation is refused.
     s.a.wire.refuse_push_after(2, RejectedCode::BadStatement);
     let review =

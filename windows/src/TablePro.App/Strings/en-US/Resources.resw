@@ -7599,6 +7599,15 @@ New fingerprint: {2}</value>
   <data name="Error_sync_typed_back_wrong" xml:space="preserve">
     <value>Those groups don't match your recovery key. Check them and try again.</value>
   </data>
+  <data name="Error_sync_wrong_recovery_key" xml:space="preserve">
+    <value>That isn't your account's current recovery key. If you replaced it, enter the new one.</value>
+  </data>
+  <data name="Error_sync_key_device_held" xml:space="preserve">
+    <value>That device is still signed in to your account. Remove it from the list first.</value>
+  </data>
+  <data name="Error_sync_earlier_change_applied" xml:space="preserve">
+    <value>An earlier change from this computer just reached the server, so nothing new started. Check your keys, then try again if you still need to.</value>
+  </data>
   <data name="Error_sync_unknown" xml:space="preserve">
     <value>This step has ended. Start again.</value>
   </data>
@@ -8195,6 +8204,42 @@ New fingerprint: {2}</value>
   </data>
   <data name="KeysCancelledMessage" xml:space="preserve">
     <value>Nothing was approved.</value>
+  </data>
+  <data name="KeysRefusedTitle" xml:space="preserve">
+    <value>This computer wasn't approved</value>
+  </data>
+  <data name="KeysRefusedMessage" xml:space="preserve">
+    <value>The approval didn't check out, so TablePro took it back and kept this computer's keys as they were. Ask again.</value>
+  </data>
+  <data name="KeysRefusedStaleMessage" xml:space="preserve">
+    <value>Your keys changed on another device while it approved this computer, so TablePro took the approval back. Ask again.</value>
+  </data>
+  <data name="KeysRefusedConflictMessage" xml:space="preserve">
+    <value>The server sent keys that differ from ones this computer already checked, so TablePro took the approval back and kept its own.</value>
+  </data>
+  <data name="KeysWithdrawnMismatchMessage" xml:space="preserve">
+    <value>The other device approved this computer first, so TablePro took it back. If you didn't start this request, someone may be trying to get your keys.</value>
+  </data>
+  <data name="KeysTakenBackTitle" xml:space="preserve">
+    <value>Approval taken back</value>
+  </data>
+  <data name="KeysTakenBackMessage" xml:space="preserve">
+    <value>The other device approved this computer before you cancelled, so TablePro took the approval back.</value>
+  </data>
+  <data name="KeysTakenBackPageMessage" xml:space="preserve">
+    <value>The other device approved this computer before you cancelled, so TablePro took the approval back. Ask again when you're ready.</value>
+  </data>
+  <data name="KeysQueuedTitle" xml:space="preserve">
+    <value>Waiting to reach the server</value>
+  </data>
+  <data name="KeysQueuedReplaceMessage" xml:space="preserve">
+    <value>This computer couldn't reach the server. Your new recovery key takes effect once it does, and the current one stops working then.</value>
+  </data>
+  <data name="KeysQueuedSetUpMessage" xml:space="preserve">
+    <value>This computer couldn't reach the server. Your recovery key takes effect once it does. Keep it somewhere safe.</value>
+  </data>
+  <data name="KeysDevicesFailedTitle" xml:space="preserve">
+    <value>Devices didn't load</value>
   </data>
   <data name="KeysExpiredMessage" xml:space="preserve">
     <value>A request lasts 10 minutes. Nothing was approved.</value>

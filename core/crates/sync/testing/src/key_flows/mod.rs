@@ -461,7 +461,7 @@ pub(crate) fn same_recovery_key(held: Option<&SecretString>, typed: &SecretStrin
     if typed.expose() == held.expose() {
         Ok(())
     } else {
-        Err(SyncError::Keys(KeysError::Signature))
+        Err(SyncError::WrongRecoveryKey)
     }
 }
 

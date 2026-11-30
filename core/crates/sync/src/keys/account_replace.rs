@@ -20,7 +20,9 @@ use super::rotation::reviewed_device;
 use super::{AccountObjectsPlan, KeptDevice, KeyService, OwnAccount, ScopeKeyPlan, create_change};
 use crate::api::error::SyncError;
 use crate::api::ids::{DeviceRowId, ScopeName};
-use crate::api::key_flows::{AccountDevice, DraftId, KeyState, RecoveryKeyDraft, RotationDraft, TypedBack};
+use crate::api::key_flows::{
+    AccountDevice, DraftId, FinishOutcome, KeyNoticeKind, KeyState, RecoveryKeyDraft, RotationDraft, TypedBack,
+};
 use crate::api::state::{KeyPendingRow, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn, Table};
 use crate::api::transport::DpopKey;
 
@@ -52,15 +54,13 @@ impl KeyService {
         if let Some(candidates) = self.rotation_candidates(txn.as_mut(), own.av.next()?).await? {
             drop(txn);
             if self.push_rotation_candidates(&own, &candidates).await? {
-                return Err(SyncError::NotAllowed {
-                    what: "replace again: this device's earlier rotation applied",
-                });
+                return Err(SyncError::EarlierChangeApplied);
             }
             txn = self.begin().await?;
         }
         let current = RecoveryKey::parse(recovery_key.expose_secret())?;
         if current.identity_seed(self.origin(), self.account())?.public()? != own.ik {
-            return Err(KeysError::Signature.into());
+            return Err(SyncError::WrongRecoveryKey);
         }
         drop(txn);
         let rows = self.transport().rows_with_key_devices().await?;
@@ -102,7 +102,7 @@ impl KeyService {
         draft: DraftId,
         typed: &TypedBack,
         keep: &[KeyDeviceId],
-    ) -> Result<(), SyncError> {
+    ) -> Result<FinishOutcome, SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
         let (held, keepable) = self.drafts().with(draft, |held: &mut ReplaceDraft| {
@@ -143,7 +143,7 @@ impl KeyService {
             self.forget_pins_left_out(txn.as_mut(), &built.keep).await?;
             txn.commit().await?;
             self.drafts().remove(draft);
-            return Ok(());
+            return Ok(FinishOutcome::Applied);
         }
         let av = own.av.next()?;
         self.no_activation_waiting(txn.as_mut(), av).await?;
@@ -203,11 +203,48 @@ impl KeyService {
             .await?;
         }
         txn.commit().await?;
-        let outcome = self.push_replace(&own, &built, candidates.is_some()).await;
-        if !matches!(outcome, Err(SyncError::Transport(_))) {
-            self.drafts().remove(draft);
+        self.send_replace(draft, &own, &built, candidates.is_some()).await
+    }
+
+    // `retry` when candidates of an earlier try of this draft were held before this push.
+    async fn send_replace(
+        &self,
+        draft: DraftId,
+        own: &OwnAccount,
+        built: &BuiltReplace,
+        retry: bool,
+    ) -> Result<FinishOutcome, SyncError> {
+        match self.push_replace(own, built, retry).await {
+            // Unanswered, now or on an earlier try, it may have applied, so it can no longer be taken back: the pass
+            // sends the same objects again until the server answers, and so does a retry of this draft (0102).
+            Err(error @ SyncError::Transport(_)) if retry || super::approval::unanswered(&error) => {
+                self.hooks().pass_soon();
+                Ok(FinishOutcome::Queued)
+            }
+            // A refusal of the call itself keeps the draft, so the person can try again.
+            Err(error @ SyncError::Transport(_)) => Err(error),
+            outcome => {
+                self.drafts().remove(draft);
+                outcome.map(|()| FinishOutcome::Applied)
+            }
         }
-        outcome
+    }
+
+    // A replace that went up again later, on a pass or before another key change, applied with no sheet open: the
+    // person hears of it as of a replace another device made (0102).
+    pub(crate) fn tell_replaced(&self, objects: &[KeyObject]) -> Result<(), SyncError> {
+        let replaced = objects.iter().any(|object| match (&object.id, &object.body) {
+            (KeyRecordId::Account { av, .. }, KeyBody::Account(body)) => {
+                body.certificate(self.account(), *av).kind == CertKind::Replace
+            }
+            _ => false,
+        });
+        if replaced {
+            self.raise_notice(KeyNoticeKind::RecoveryKeyReplaced {
+                account: self.account(),
+            })?;
+        }
+        Ok(())
     }
 
     // Pushes the built replace and settles the answer. A first push refused whole never applied; a push again after a
@@ -215,9 +252,19 @@ impl KeyService {
     async fn push_replace(&self, own: &OwnAccount, built: &BuiltReplace, retry: bool) -> Result<(), SyncError> {
         let pending = RowKey::KeyPending(PendingFlow::AccountRotation { av: built.av });
         let changes = built.objects.iter().map(create_change).collect::<Result<Vec<_>, _>>()?;
-        let outcomes = self
+        let outcomes = match self
             .push_change_set(ScopeName::Personal, changes, DpopKey(Arc::new(own.device.dsk.clone())))
-            .await?;
+            .await
+        {
+            Ok(outcomes) => outcomes,
+            // A first push the server refused outright applied nothing: nothing of it may go up later, after a Cancel
+            // (0102). A local failure after the answer is no refusal.
+            Err(error @ SyncError::Transport(_)) if !retry && !super::approval::unanswered(&error) => {
+                self.drop_unapplied_replace(built, &pending).await?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         self.hooks().pass_soon();
         let Some(code) = refusal(&outcomes) else {
             let mut txn = self.begin().await?;
@@ -227,14 +274,18 @@ impl KeyService {
             return Ok(());
         };
         if !retry {
-            let mut txn = self.begin().await?;
-            self.drop_candidates(txn.as_mut(), ScopeName::Personal, &built.objects)
-                .await?;
-            txn.delete(&pending).await?;
-            txn.commit().await?;
-            self.erase_account_keys(built.av).await?;
+            self.drop_unapplied_replace(built, &pending).await?;
         }
         Err(SyncError::Rejected { code })
+    }
+
+    async fn drop_unapplied_replace(&self, built: &BuiltReplace, pending: &RowKey) -> Result<(), SyncError> {
+        let mut txn = self.begin().await?;
+        self.drop_candidates(txn.as_mut(), ScopeName::Personal, &built.objects)
+            .await?;
+        txn.delete(pending).await?;
+        txn.commit().await?;
+        self.erase_account_keys(built.av).await
     }
 
     // Whether the built replace's certificate is the one in force at its `av`.
@@ -286,7 +337,7 @@ impl KeyService {
             let (current, next) = held.secrets.take().ok_or(SyncError::Unknown { what: "draft" })?;
             // The account may have moved on since the draft began: R must still be its recovery key.
             if current.identity_seed(self.origin(), self.account())?.public()? != own.ik {
-                return Err(KeysError::Signature.into());
+                return Err(SyncError::WrongRecoveryKey);
             }
             let (objects, keys) = self.replace_objects(&current, &next, own, &kept, av, &previous)?;
             let built = BuiltReplace {
@@ -376,6 +427,7 @@ impl KeyService {
             self.adopt_account_change_set(txn.as_mut(), objects).await?;
             self.forget_pins_left_out(txn.as_mut(), &keep).await?;
             txn.commit().await?;
+            self.tell_replaced(objects)?;
             return Ok(true);
         };
         // The first push's answer was lost, so a refusal now may mean it applied and the server moved on. Only when a

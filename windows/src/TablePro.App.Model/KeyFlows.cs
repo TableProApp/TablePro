@@ -17,7 +17,10 @@ public interface IKeyFlows
 
     Task<RotationDraft> BeginReplaceRecoveryKeyAsync(string recoveryKey);
 
-    Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep);
+    Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep);
 
     Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync();
 

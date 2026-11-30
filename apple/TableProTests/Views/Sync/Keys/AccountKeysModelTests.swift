@@ -752,4 +752,51 @@ struct AccountKeysModelTests {
         #expect(AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.surprise")).contains("sync.surprise"))
         #expect(!AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.key_device_changed")).contains("sync.key_device_changed"))
     }
+
+    // A device list that did not load showed every other device as removed (0102).
+    @Test("A device list that fails over one read before says so and keeps the rows it read")
+    func failedDeviceReadSaysSo() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        await model.reload()
+        fixture.flows.fail("accountDevices", with: FakeAccountKeyFlows.failure("sync.network"))
+
+        await model.reload()
+
+        #expect(model.devices.failure == AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.network")))
+        #expect(model.devices.value?.map(\.device) == ["row-mini", "row-this"])
+    }
+
+    // A cancel that landed after the other device's approval applied took nothing back (0102).
+    @Test("Closing an approval whose cancel landed after the approval applied says it was taken back")
+    func closingAfterTheApprovalAppliedSaysSo() async throws {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .needsApproval(request: nil)
+        fixture.flows.sessionPhases = [.open, .withdrawn(reason: .user)]
+        let model = fixture.model()
+        await model.reload()
+        model.askForApproval()
+        guard case .approval(let flow)? = model.sheet else {
+            Issue.record("Ask must open the approval sheet")
+            return
+        }
+        await flow.start()
+
+        model.closeSheet()
+
+        try await waitUntil { model.actionFailure != nil }
+        #expect(model.actionFailure?.title == String(localized: "Approval Taken Back"))
+    }
+
+    @Test("A wrong recovery key, a device still on its row and an earlier change each read by their own words")
+    func keyFlowRefusalsReadByCode() {
+        let generic = AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.surprise"))
+        for code in ["sync.wrong_recovery_key", "sync.key_device_held", "sync.earlier_change_applied"] {
+            let words = AccountKeysText.message(for: FakeAccountKeyFlows.failure(code))
+            #expect(!words.contains(code))
+            #expect(words != generic)
+        }
+        #expect(TeamKeysFailureText.message(code: "sync.wrong_recovery_key").contains("recovery key"))
+    }
 }
