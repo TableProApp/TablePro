@@ -3573,6 +3573,9 @@ New fingerprint: {2}</value>
   <data name="Error_account_no_machine_id" xml:space="preserve">
     <value>This computer has no machine ID, which the TablePro account needs.</value>
   </data>
+  <data name="Error_account_no_install_id" xml:space="preserve">
+    <value>TablePro could not tell which Windows user is signed in, which the TablePro account needs.</value>
+  </data>
   <data name="Error_account_email_unverified" xml:space="preserve">
     <value>Verify your email address to share links.</value>
   </data>
