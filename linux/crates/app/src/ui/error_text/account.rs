@@ -211,9 +211,12 @@ fn entitlement_message(error: &EntitlementError) -> String {
         EntitlementError::Malformed(_)
         | EntitlementError::Algorithm(_)
         | EntitlementError::Type(_)
+        | EntitlementError::Critical
+        | EntitlementError::Revoked(_)
         | EntitlementError::Signature
         | EntitlementError::Audience
-        | EntitlementError::Issuer => gettext("This is not a TablePro entitlement, or it was changed."),
+        | EntitlementError::Issuer
+        | EntitlementError::Lifetime => gettext("This is not a TablePro entitlement, or it was changed."),
     }
 }
 

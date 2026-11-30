@@ -113,7 +113,7 @@ iCloud sync and iCloud Keychain follow Apple's own model and are out of scope.
 - Team plaintext records, as far as the account's seat and role allow.
 - **Genesis** on an account with no keys yet is trust on first use. An attacker who gets there first owns that identity. The person's own genesis fails, and the account comes back through a reset.
 - **A reset.** An attacker who also passes the step-up, a passkey the server holds or on the SaaS a code it emails, can start one. Before a person's first passkey, a self-hosted step-up is only as strong as the IdP: an attacker with the IdP sign-in binds the first passkey, then steps up with it, since the binding alone stamps none (0065). The honest server holds it 7 days, every device and the portal show it, the SaaS emails, and any certified device or the recovery key cancels it. If nobody cancels it in that time, its proposing device can activate it within the next 7 days, whether or not the person still has the recovery key. Once activated, the person's other devices are removed, and teammates see an alert. A kind 3 reset, which runs whatever device rows remain, also deletes the personal and history records.
-- **A device row.** The machine id a device reports is self-reported and never a trust anchor. The attacker can register on the person's machine id and confuse or block that row's requests and resets. It cannot get the row approved or reach any key, and the same session already acts in the portal (0065).
+- **A device row.** The machine id and install id a device reports are self-reported and never a trust anchor; an install id derives from the machine id and an OS user's uid or SID (0097). The attacker can register on the person's machine id and install id and confuse or block that row's requests and resets. It cannot get the row approved or reach any key, and the same session already acts in the portal (0065).
 
 ## A lost or stolen device
 
@@ -211,7 +211,7 @@ On 2026-11-25 the maintainer accepted risks 2, 3, 5, 6 and 9, which the vault mo
 11. **Plaintext records and metadata** are readable by the operator.
 12. **The organization running a self-hosted install** controls its endpoints, which end-to-end encryption does not cover. As operator and IdP admin alone it is this model's malicious operator and compromised IdP.
 13. **X25519 is not post-quantum.** Someone who archives wraps today could open them on a future quantum computer, and with them every envelope and history entry under those versions. A later hybrid suite protects what is written after the move, not before.
-14. **A device row taken by machine id.** A phished IdP session can register on a person's self-reported machine id and confuse or block that row's requests and resets.
+14. **A device row taken by machine id.** A phished IdP session can register on a person's self-reported machine id and install id and confuse or block that row's requests and resets.
 15. **A team ended on a made-up record.** After a restore, a server can serve a different record at a version a device waits for, signed by an account it made up, and the team ends on that device (`keys.conflict`). Refusing the push-back already ends a team the same way.
 16. **A push racing a device removal.** A team or history push that read its device as approved just before the device's removal committed can still land, since the push holds its own scope and the removal holds the account and the personal scope. A member removal takes the team row a team push holds, so it has no such race (0072).
 

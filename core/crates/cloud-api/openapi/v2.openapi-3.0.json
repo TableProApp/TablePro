@@ -307,6 +307,13 @@
             "minLength": 1,
             "type": "string"
           },
+          "install_id": {
+            "description": "The app's install on the machine, one per OS user. The machine gets a row per install; the first registration of the machine that sends one takes the row it has without one. A server says it takes the member with device_install_id_supported in its protected resource metadata; one from before refuses it",
+            "example": "7cb2c9db6873f7e7c555dab5f710926552cb85cf18bcb13d836add6334220288",
+            "pattern": "^[0-9a-f]{64}$",
+            "patternDescription": "64 lowercase hex characters",
+            "type": "string"
+          },
           "machine_id": {
             "description": "The app's machine ID",
             "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
@@ -3769,7 +3776,7 @@
         ]
       },
       "post": {
-        "description": "Registers the machine the app runs on, or updates the account's device for it, and binds the refresh token family of the caller's sign-in to the device: access tokens refreshed afterwards carry dev, which the entitlement needs. Answers 201 for a new device and 200 when the machine was registered already. A sign-in already bound to another device is refused. 10 an hour per account.",
+        "description": "Registers the machine the app runs on, or updates the account's device for it and the install the app names, and binds the refresh token family of the caller's sign-in to the device: access tokens refreshed afterwards carry dev, which the entitlement needs. Answers 201 for a new device and 200 when the machine and install were registered already, or the install took the machine's row that had none. A sign-in already bound to another device is refused with sign_in_elsewhere. 10 an hour per account.",
         "operationId": "register-device",
         "requestBody": {
           "content": {
@@ -3790,7 +3797,7 @@
                 }
               }
             },
-            "description": "The machine was registered already; its name, platform and versions are updated",
+            "description": "The machine and install were registered already, or the install took the machine's row with none; its name, platform and versions are updated",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -3880,14 +3887,14 @@
                       "type": "https://api.tablepro.app/problems/forbidden"
                     }
                   },
-                  "forbidden_2": {
-                    "summary": "Forbidden",
+                  "sign_in_elsewhere": {
+                    "summary": "Sign in elsewhere",
                     "value": {
-                      "code": "forbidden",
+                      "code": "sign_in_elsewhere",
                       "detail": "This sign-in belongs to another device. Sign in again on this one.",
                       "status": 403,
-                      "title": "Forbidden",
-                      "type": "https://api.tablepro.app/problems/forbidden"
+                      "title": "Sign in elsewhere",
+                      "type": "https://api.tablepro.app/problems/sign-in-elsewhere"
                     }
                   }
                 },

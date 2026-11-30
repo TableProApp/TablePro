@@ -1,6 +1,6 @@
 # 0026: The Windows app signs in to its TablePro account through the FFI
 
-- **Status**: Accepted; the host's refresh token item per server amended by [0047](0047-the-apple-apps-sign-in-through-the-core.md)
+- **Status**: Accepted; the host's refresh token item per server amended by [0047](0047-the-apple-apps-sign-in-through-the-core.md), the install ID beside the machine ID amended by [0097](0097-each-os-user-on-one-machine-gets-a-device-row-of-its-own.md)
 - **Date**: 2026-11-13
 
 ## Context

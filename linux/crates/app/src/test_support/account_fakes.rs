@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-    FixedServer, MachineId, RefreshTokenVault, ServerSettings, Url, fakes,
+    FixedServer, InstallId, MachineId, RefreshTokenVault, ServerSettings, Url, fakes,
 };
 use tablepro_core::credentials::SecretError;
 use tokio::sync::watch;
@@ -72,6 +72,7 @@ pub(crate) fn deliver(redirect: &Url) {
 
 // An account no test serves, on a development stack, which covers nobody the way a company server does.
 pub(crate) fn development_account(dir: &Path, status: watch::Sender<AccountStatus>) -> Account {
+    let machine = MachineId::derive("4c4f5e2a0b6d4f3c9e8a7b6c5d4e3f20\n").expect("a machine ID");
     let settings = AccountSettings {
         client: AppClient::LINUX,
         server: ServerSettings::Fixed(FixedServer {
@@ -84,7 +85,8 @@ pub(crate) fn development_account(dir: &Path, status: watch::Sender<AccountStatu
             app_version: "0.1.0".to_owned(),
             os_version: "Ubuntu 26.04".to_owned(),
         },
-        machine_id: MachineId::derive("4c4f5e2a0b6d4f3c9e8a7b6c5d4e3f20\n").expect("a machine ID"),
+        machine_id: machine.clone(),
+        install_id: InstallId::derive(&machine, b"1000"),
         account_file: dir.join("account.json"),
         callback_page: CallbackPage {
             finished: String::new(),
