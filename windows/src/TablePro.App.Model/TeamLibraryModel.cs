@@ -215,6 +215,9 @@ public sealed class TeamLibraryModel
     private TeamLibraryOwner? _owner;
     // Each read and each change of sign-in takes the next, so an answer begun under an older one changes nothing.
     private int _generation;
+    // The conflicts alone are read on a count of their own, so a conflicts-only read never drops a whole one; a whole
+    // read counts here too, so an older conflicts-only read never lands over it.
+    private int _conflictReads;
     // Each change of sign-in takes the next, so a choice still out when it ends changes nothing after.
     private int _epoch;
 
@@ -311,6 +314,7 @@ public sealed class TeamLibraryModel
         }
 
         var generation = ++_generation;
+        var read = ++_conflictReads;
         try
         {
             var calls = await _calls().ConfigureAwait(true);
@@ -328,11 +332,10 @@ public sealed class TeamLibraryModel
             Teams = [.. teams.Select(TeamItems.View)];
             Statuses = statuses;
             Unsent = unsent;
-            Conflicts = conflicts;
             LoadFailure = null;
-            if (ConflictFailure is { } failure && !conflicts.Any(conflict => conflict.Record == failure.Record))
+            if (read == _conflictReads)
             {
-                ConflictFailure = null;
+                ShowConflicts(conflicts);
             }
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -346,6 +349,46 @@ public sealed class TeamLibraryModel
         if (generation == _generation)
         {
             Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // Personal conflicts need no Team Library, only a sign-in: TablePro Sync chosen again after Off can open some (core
+    // ADR 0104).
+    public async Task RefreshConflictsAsync()
+    {
+        FollowSignIn();
+        if (_shown is null)
+        {
+            return;
+        }
+
+        var read = ++_conflictReads;
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            var conflicts = await calls.GetConflictsAsync().ConfigureAwait(true);
+            if (read == _conflictReads)
+            {
+                ShowConflicts(conflicts);
+            }
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            // A failed read keeps what shows.
+        }
+
+        if (read == _conflictReads)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void ShowConflicts(IReadOnlyList<TeamConflict> conflicts)
+    {
+        Conflicts = conflicts;
+        if (ConflictFailure is { } failure && !conflicts.Any(conflict => conflict.Record == failure.Record))
+        {
+            ConflictFailure = null;
         }
     }
 
@@ -470,7 +513,17 @@ public sealed class TeamLibraryModel
             Resolving = null;
         }
 
-        if (epoch == _epoch)
+        if (epoch != _epoch)
+        {
+            return;
+        }
+
+        // An owner shows once Team Library has been read; without one only the conflicts were.
+        if (_owner is null)
+        {
+            await RefreshConflictsAsync().ConfigureAwait(true);
+        }
+        else
         {
             await RefreshAsync().ConfigureAwait(true);
         }
@@ -488,6 +541,7 @@ public sealed class TeamLibraryModel
         _shown = session;
         _owner = null;
         _generation++;
+        _conflictReads++;
         _epoch++;
         Teams = [];
         Statuses = [];
@@ -874,6 +928,23 @@ public static class TeamConflicts
             ? TeamConflictCase.ChangedAfterYouDeleted
             : conflict.Theirs is null ? TeamConflictCase.DeletedFromTeam : TeamConflictCase.BothChanged;
     }
+
+    // A personal record this computer and the account's other devices both changed while its sync was off (core ADR
+    // 0104), which the same sheet decides in the person's own words.
+    public static bool Personal(TeamConflict conflict)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        return conflict.Record.Scope == "personal";
+    }
+
+    public static string TitleKey(TeamConflict conflict) =>
+        (Personal(conflict) ? "PersonalConflictTitle_" : "TeamConflictTitle_") + Case(conflict);
+
+    public static string MessageKey(TeamConflict conflict) =>
+        (Personal(conflict) ? "PersonalConflictMessage_" : "TeamConflictMessage_") + Case(conflict);
+
+    public static string TheirsKey(TeamConflict conflict) =>
+        Personal(conflict) ? "PersonalConflictTheirs" : "TeamConflictTheirs";
 
     public static string? Name(TeamConflict conflict)
     {
