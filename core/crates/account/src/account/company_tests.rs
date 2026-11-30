@@ -6,7 +6,7 @@ use chrono::{TimeDelta, Utc};
 use tokio::sync::watch;
 
 use super::tests::{
-    Answer, Asked, HeldBrowser, Keyring, TOKENS, answer, approve, asked, device_answer, form, machine, serve,
+    Answer, Asked, HeldBrowser, Keyring, TOKENS, answer, approve, asked, device_answer, form, install, machine, serve,
     signed_in, stored,
 };
 use super::{Account, AccountHosts, SignOutCause};
@@ -134,6 +134,7 @@ pub(super) fn settings(dir: &Path, client: AppClient, server: ServerSettings) ->
             os_version: "26.1".to_owned(),
         },
         machine_id: machine(),
+        install_id: install(),
         account_file: dir.join("account.json"),
         callback_page: CallbackPage {
             finished: String::new(),

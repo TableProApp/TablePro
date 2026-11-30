@@ -252,6 +252,8 @@ pub(crate) struct Discovered {
     pub token_endpoint: String,
     pub revocation_endpoint: String,
     pub jwks_uri: String,
+    // Its device registration takes an install ID (core ADR 0097).
+    pub install_ids: bool,
 }
 
 impl Discovered {
@@ -271,6 +273,21 @@ struct ResourceMetadata {
     #[serde(default)]
     authorization_servers: Vec<String>,
     jwks_uri: Option<String>,
+    // tablepro-cloud's own member (RFC 9728 section 2): `POST /v2/devices` takes `install_id`. A server from before
+    // leaves it out and refuses the member.
+    #[serde(default)]
+    device_install_id_supported: bool,
+}
+
+impl ResourceMetadata {
+    // RFC 9728 section 3.3: the resource must be the origin asked.
+    fn check_resource(&self, origin: &str) -> Result<(), ServerError> {
+        let named = Url::parse(&self.resource).map_err(|_| ServerError::Mismatch("resource"))?;
+        match origin_text(&named) == origin && matches!(named.path(), "" | "/") {
+            true => Ok(()),
+            false => Err(ServerError::Mismatch("resource")),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -294,16 +311,8 @@ pub(crate) async fn discover(
     loopback_http: bool,
 ) -> Result<Discovered, AccountError> {
     let resource_text = origin.to_owned();
-    let metadata: ResourceMetadata = fetch_json(
-        http,
-        &format!("{resource_text}/.well-known/oauth-protected-resource"),
-        &resource_text,
-    )
-    .await?;
-    let named = Url::parse(&metadata.resource).map_err(|_| ServerError::Mismatch("resource"))?;
-    if origin_text(&named) != resource_text || !matches!(named.path(), "" | "/") {
-        return Err(ServerError::Mismatch("resource").into());
-    }
+    let metadata: ResourceMetadata = fetch_json(http, &metadata_url(&resource_text), &resource_text).await?;
+    metadata.check_resource(&resource_text)?;
     let issuer = metadata
         .authorization_servers
         .first()
@@ -353,7 +362,22 @@ pub(crate) async fn discover(
         token_endpoint: provider.token_endpoint,
         revocation_endpoint,
         jwks_uri,
+        install_ids: metadata.device_install_id_supported,
     })
+}
+
+// Whether a server whose endpoints are compiled in, tablepro.app or a development stack, takes an install ID: from the
+// same metadata a company server's discovery reads. One that serves none takes none.
+pub(crate) async fn takes_install_ids(http: &reqwest::Client, origin: &str) -> Result<bool, AccountError> {
+    let Some(metadata) = fetch_json_if_found::<ResourceMetadata>(http, &metadata_url(origin), origin).await? else {
+        return Ok(false);
+    };
+    metadata.check_resource(origin)?;
+    Ok(metadata.device_install_id_supported)
+}
+
+fn metadata_url(origin: &str) -> String {
+    format!("{origin}/.well-known/oauth-protected-resource")
 }
 
 async fn fetch_json<T: serde::de::DeserializeOwned>(
@@ -361,8 +385,21 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(
     url: &str,
     server: &str,
 ) -> Result<T, AccountError> {
+    fetch_json_if_found(http, url, server)
+        .await?
+        .ok_or_else(|| ServerError::NotTablePro(server.to_owned(), "HTTP 404".to_owned()).into())
+}
+
+async fn fetch_json_if_found<T: serde::de::DeserializeOwned>(
+    http: &reqwest::Client,
+    url: &str,
+    server: &str,
+) -> Result<Option<T>, AccountError> {
     let response = answer(http.get(url).header(reqwest::header::ACCEPT, "application/json")).await?;
     let status = response.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(rate_limited(response.headers()).into());
     }
@@ -379,6 +416,7 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(
     }
     let body = read_capped(response, METADATA_LIMIT).await?;
     serde_json::from_slice(&body)
+        .map(Some)
         .map_err(|error| ServerError::NotTablePro(server.to_owned(), format!("{:?}", error.classify())).into())
 }
 

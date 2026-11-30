@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::account_error::AccountError;
 use crate::account_settings::{AccountSettings, AppClient, Endpoints, SignInKey};
@@ -26,6 +26,9 @@ pub(crate) struct Server {
     pub issuer: String,
     pub vault: Arc<dyn RefreshTokenVault>,
     pub sign_in: SignInKey,
+    // Whether a server whose endpoints are compiled in takes an install ID, from its metadata, read once a run. A
+    // company server's discovery says it instead.
+    pub install_ids: OnceLock<bool>,
 }
 
 pub(crate) struct Connection {
@@ -96,6 +99,7 @@ impl Server {
             issuer,
             vault: vaults.vault(&sign_in),
             sign_in,
+            install_ids: OnceLock::new(),
         })
     }
 
@@ -132,6 +136,7 @@ impl Server {
             issuer: self.issuer.clone(),
             vault: self.vault.clone(),
             sign_in: self.sign_in.clone(),
+            install_ids: OnceLock::new(),
         })
     }
 

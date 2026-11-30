@@ -393,6 +393,7 @@ mod tests {
                 os_version: "Windows 11".to_owned(),
             },
             machine_id: MachineId::derive_machine_guid("d3b07384-d113-4ec6-a2f1-6a3f0c2e9b7a").expect("a machine"),
+            install_id: crate::account::tests::install(),
             account_file: dir.join("account.json"),
             callback_page: CallbackPage {
                 finished: String::new(),

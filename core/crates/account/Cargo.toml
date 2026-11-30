@@ -36,6 +36,13 @@ tokio = { workspace = true, features = ["fs", "rt"] }
 tracing.workspace = true
 url.workspace = true
 
+# The user an install ID names (core ADR 0097).
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 getrandom = "0.3"
 tempfile.workspace = true
