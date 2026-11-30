@@ -97,6 +97,7 @@ targetTemplates:
       - Plugins/Shared/PluginRedirectRefusingDelegate.swift
       - Plugins/Shared/PluginNameSpellings.swift
       - Plugins/Shared/PluginRowBatcher.swift
+      - Plugins/Shared/PluginStatementTickets.swift
     dependencies:
       - target: TableProPluginKit
         embed: false
