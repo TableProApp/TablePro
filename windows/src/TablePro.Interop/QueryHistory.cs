@@ -2,13 +2,15 @@ using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
-// The store keeps ExecutedAt to the whole second.
+// The store keeps ExecutedAt to the whole second. Database is the one the run went to, null for a file or a login that
+// named none; it syncs with the run, so another device shows where it ran.
 public sealed record HistoryRun(
     string Sql,
     DateTimeOffset ExecutedAt,
     TimeSpan? Duration,
     long? RowsAffected,
-    HistoryOutcome Outcome);
+    HistoryOutcome Outcome,
+    string? Database);
 
 public abstract record HistoryOutcome
 {
@@ -29,7 +31,7 @@ public abstract record HistoryOutcome
     }
 }
 
-// ConnectionId is null for a run stored without one.
+// ConnectionId and Database are null for a run stored without one.
 public sealed record HistoryEntry(
     long Id,
     string Sql,
@@ -40,7 +42,8 @@ public sealed record HistoryEntry(
     TimeSpan? Duration,
     long? RowsAffected,
     HistoryOutcome Outcome,
-    bool Pinned);
+    bool Pinned,
+    string? Database);
 
 public enum HistoryExportFormat
 {
@@ -172,7 +175,7 @@ public sealed class QueryHistory : IDisposable
         run.Duration is { } duration ? checked((long)duration.TotalMicroseconds) : null,
         run.RowsAffected,
         Outcome(run.Outcome),
-        new Native.HistoryRunDetails(null, null, Native.HistorySourceTag.Editor, null, null, null, null));
+        new Native.HistoryRunDetails(run.Database, null, Native.HistorySourceTag.Editor, null, null, null, null));
 
     private static HistoryEntry Entry(Native.HistoryEntryInfo entry) => new(
         entry.Id,
@@ -184,7 +187,8 @@ public sealed class QueryHistory : IDisposable
         entry.DurationUs is { } duration ? TimeSpan.FromMicroseconds(duration) : null,
         entry.RowsAffected,
         Outcome(entry.Outcome),
-        entry.Pinned);
+        entry.Pinned,
+        entry.Details.Database);
 
     private static Native.HistoryOutcomeTag Outcome(HistoryOutcome outcome) => outcome switch
     {

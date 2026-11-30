@@ -553,18 +553,21 @@ impl<'p> Pusher<'p> {
         }
         if let (Some(local), false) = (&connections, counting) {
             let mut wrote = false;
-            for id in kept_off_connections(local, &bases) {
-                let wire = tablepro_records::record_id::uuid_id(id);
-                let Some(record) = local.records.iter().find(|record| record.record_id == wire) else {
-                    continue;
-                };
-                if recorded.get(&wire) != Some(&record.standing) {
+            let kept: HashSet<String> = kept_off_connections(local, &bases)
+                .into_iter()
+                .map(tablepro_records::record_id::uuid_id)
+                .collect();
+            // A row follows its connection's standing, so one that syncs again stops counting as kept off even before a
+            // fetch reads the store.
+            for record in &local.records {
+                let held = recorded.get(&record.record_id);
+                if (kept.contains(&record.record_id) || held.is_some()) && held != Some(&record.standing) {
                     txn.put(Row::Standing(StandingRow {
-                        key: RecordKey::new(SCOPE, name.clone(), wire.clone()),
+                        key: RecordKey::new(SCOPE, name.clone(), record.record_id.clone()),
                         standing: record.standing,
                     }))
                     .await?;
-                    recorded.insert(wire, record.standing);
+                    recorded.insert(record.record_id.clone(), record.standing);
                     wrote = true;
                 }
             }
