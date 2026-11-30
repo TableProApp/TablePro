@@ -144,6 +144,9 @@ public sealed record PendingReset(
 
 public sealed record KeyFingerprint(IReadOnlyList<string> Words, string Qr);
 
+// Row by row from the top left with no quiet zone, so the app draws the light margin at its own scale (core ADR 0110).
+public sealed record QrModules(int Size, IReadOnlyList<bool> Dark);
+
 // An account whose identity key changed from the one pinned here: the two to compare before the new one is trusted.
 public sealed record KeyChange(string Account, KeyFingerprint Pinned, KeyFingerprint Offered, string OfferedIdentityKey);
 

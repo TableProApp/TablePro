@@ -9,6 +9,7 @@ publish.workspace = true
 # Every primitive but HPKE (ADR 0056, Libraries).
 aws-lc-rs.workspace = true
 base64.workspace = true
+qrcode.workspace = true
 # HPKE only: crypto::aws_lc_rs::hpke, on the same provider.
 rustls.workspace = true
 secrecy.workspace = true
