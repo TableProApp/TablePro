@@ -847,6 +847,10 @@ impl ServiceSync {
             self.hooks
                 .read_roster(devices.into_iter().map(|device| device.key_device).collect());
         }
+        // A device that holds no keys approves none, so its requests read as none.
+        let requests = self.keys.approval_requests().await.unwrap_or_default();
+        self.hooks
+            .read_requests(requests.into_iter().map(|request| request.request).collect());
         if outcome.is_err() {
             self.journal.give_back(taken);
         }

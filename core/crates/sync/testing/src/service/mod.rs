@@ -154,6 +154,9 @@ pub(crate) struct State {
     pub(crate) idempotency: HashMap<(ScopeOwner, AccountId, String), StoredAnswer>,
     // Each device row's approved DSK: the key device it holds, certified at the current `av`.
     pub(crate) approved: HashMap<DeviceRowId, [u8; 32]>,
+    // Each DSK a row of the account took, kept once the row signs out, is removed or takes another, as the server's
+    // `device_key_devices` keeps key devices.
+    pub(crate) taken: HashSet<(AccountId, [u8; 32])>,
     pub(crate) removed_rows: HashSet<DeviceRowId>,
     pub(crate) stopped: BTreeMap<(TeamId, DeviceRowId), StopReport>,
     pub(crate) policies: Policies,
@@ -219,6 +222,7 @@ impl FakeServer {
             teams: BTreeMap::new(),
             idempotency: HashMap::new(),
             approved: HashMap::new(),
+            taken: HashSet::new(),
             removed_rows: HashSet::new(),
             stopped: BTreeMap::new(),
             policies: Policies::default(),
@@ -322,7 +326,11 @@ impl FakeServer {
 
     // The device row holds a key device whose DSK is `dsk`, certified at the current `av`.
     pub fn approve(&self, device_row: &DeviceRowId, dsk: [u8; 32]) {
-        self.lock().approved.insert(device_row.clone(), dsk);
+        let mut state = self.lock();
+        if let Some(account) = state.rows.get(device_row).copied() {
+            state.taken.insert((account, dsk));
+        }
+        state.approved.insert(device_row.clone(), dsk);
     }
 
     pub fn unapprove(&self, device_row: &DeviceRowId) {

@@ -116,7 +116,7 @@ pub trait SyncListener: Send + Sync {
     // `status`, the conflicts or the held records changed.
     fn status_changed(&self);
 
-    // The key state, a session, a reset, a team's keys or the key notices changed.
+    // The key state, a session, a reset, a team's keys, the key notices or the requests waiting for approval changed.
     fn keys_changed(&self);
 
     // The values waiting for the person changed: a pull brought or cleared some, or a decision took some, so the app

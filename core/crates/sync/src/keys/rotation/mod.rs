@@ -29,7 +29,7 @@ use crate::api::key_flows::{
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, KeysSettled, PendingFlow, Row, RowKey, RowRange, StateTxn, Table,
 };
-use crate::api::transport::{RejectedCode, TransportError};
+use crate::api::transport::{ClearedKeyDevice, RejectedCode, TransportError};
 
 // Whether the account rotation whose `key_pending` state this is still has to rotate `team`. A state this build cannot
 // read holds the team back, as the flow would.
@@ -75,11 +75,28 @@ impl DeviceFlows for KeyService {
             let mut txn = self.begin().await?;
             self.approved_device_account(txn.as_mut(), "remove a device").await?;
         }
-        // Read again right before the row goes, since it may have been approved while the person confirmed (E2E F38).
-        let held = self.row_key_device(device.clone()).await?;
-        self.transport()
-            .remove_device_row(device.clone(), self.dpop_key().await?)
-            .await?;
+        // Read again right before the row goes, since it may have been approved while the person confirmed. The
+        // server checks the read under the row's lock and says what it cleared, so an approval between the read and the
+        // removal answers `key_device_changed`, and the row is read once more. A server from before `Key-Device` checks
+        // nothing and says nothing, so the read stands (E2E F38, 0087).
+        let mut expected = self.row_key_device(device.clone()).await?;
+        let removed = self
+            .transport()
+            .remove_device_row(device.clone(), expected, self.dpop_key().await?)
+            .await;
+        let cleared = match removed {
+            Err(TransportError::KeyDeviceChanged) => {
+                expected = self.row_key_device(device.clone()).await?;
+                self.transport()
+                    .remove_device_row(device.clone(), expected, self.dpop_key().await?)
+                    .await?
+            }
+            removed => removed?,
+        };
+        let held = match cleared {
+            ClearedKeyDevice::Said(held) => held,
+            ClearedKeyDevice::NotSaid => expected,
+        };
         self.raise_notice(KeyNoticeKind::DeviceRemoved { device })?;
         self.hooks().pass_soon();
         Ok(held)

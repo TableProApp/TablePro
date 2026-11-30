@@ -40,6 +40,8 @@ mod library_writes;
 mod masking;
 mod mcp;
 mod plan;
+#[cfg(any(windows, test))]
+mod profile_secrets;
 mod prompter;
 mod references;
 mod results;
@@ -190,12 +192,12 @@ pub use sync::{
     HostSyncedSecrets, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, KeyVersionStateTag,
     LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg, LockCauseTag,
     MemberKeyStatusTag, MemberKeysInfo, MoveBackPlanInfo, MovePlanInfo, NewIdentityChoiceTag, NewIdentityPlanInfo,
-    PassReasonTag, PendingResetInfo, RecordApprovalInfo, RecoveryKeyDraftInfo, RemovalReviewInfo, ResetKindTag,
-    ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo, RotationDraftInfo, ScopeStatusInfo, SessionEndTag,
-    SessionPhaseTag, SessionRoleTag, SettingsCategoryArg, SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo,
-    SyncCategoriesArg, SyncConfig, SyncFailureInfo, SyncListener, SyncPhaseTag, SyncPlatformTag, SyncRecordRef,
-    SyncService, SyncStatusInfo, SyncedSecretParentTag, SyncedSecretRef, TeamConflictInfo, TeamKeysInfo, TeamRoleTag,
-    device_item_class,
+    PassReasonTag, PendingResetInfo, QrModulesInfo, RecordApprovalInfo, RecoveryKeyDraftInfo, RemovalReviewInfo,
+    ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo, RotationDraftInfo, ScopeStatusInfo,
+    SessionEndTag, SessionPhaseTag, SessionRoleTag, SettingsCategoryArg, SignOutOutcomeTag, StopCauseTag,
+    StoppedDeviceInfo, SyncCategoriesArg, SyncConfig, SyncFailureInfo, SyncListener, SyncPhaseTag, SyncPlatformTag,
+    SyncRecordRef, SyncService, SyncStatusInfo, SyncedSecretParentTag, SyncedSecretRef, TeamConflictInfo, TeamKeysInfo,
+    TeamRoleTag, device_item_class, fingerprint_qr_modules,
 };
 pub use sync::{
     LocalUseInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg, TeamLibraryItemInfo,

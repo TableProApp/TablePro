@@ -866,6 +866,10 @@ static class _UniFFILib {
         ulong @uniffiHandle,IntPtr /*sbyte*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceHostDeviceStoreMethod4(
+        ulong @uniffiHandle,RustBuffer @origin,RustBuffer @account,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void UniffiCallbackInterfaceHostLegacyMirrorMethod0(
         ulong @uniffiHandle,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
@@ -1037,6 +1041,7 @@ static class _UniFFILib {
         public IntPtr @store;
         public IntPtr @delete;
         public IntPtr @present;
+        public IntPtr @accountItems;
     }
     [StructLayout(LayoutKind.Sequential)]
     public struct UniffiVTableCallbackInterfaceHostLegacyMirror
@@ -1086,6 +1091,7 @@ static class _UniFFILib {
         public IntPtr @categories;
         public IntPtr @apply;
     }
+    
     
     
     
@@ -6794,17 +6800,6 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_close(ulong @ptr
-    );
-
-    #if NET8_0_OR_GREATER
-    [LibraryImport("tablepro_ffi")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static partial
-#else
-    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
-    public static extern
-#endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_conflicts(ulong @ptr
     );
 
@@ -7839,6 +7834,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_fingerprint_qr_modules(RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_device_item_class(RustBuffer @item,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -8830,6 +8836,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_parse_query_plan(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_fingerprint_qr_modules(
     );
 
     #if NET8_0_OR_GREATER
@@ -12701,17 +12718,6 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ushort uniffi_tablepro_ffi_checksum_method_syncservice_close(
-    );
-
-    #if NET8_0_OR_GREATER
-    [LibraryImport("tablepro_ffi")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static partial
-#else
-    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
-    public static extern
-#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_conflicts(
     );
 
@@ -13537,6 +13543,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_hostdevicestore_account_items(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_hostlegacymirror_read(
     );
 
@@ -13879,6 +13896,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_parse_query_plan();
             if (checksum != 26033) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_parse_query_plan` checksum `26033`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_fingerprint_qr_modules();
+            if (checksum != 47755) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_fingerprint_qr_modules` checksum `47755`, library returned `{checksum}`");
             }
         }
         {
@@ -15988,12 +16011,6 @@ static class _UniFFILib {
             }
         }
         {
-            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_close();
-            if (checksum != 59253) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_close` checksum `59253`, library returned `{checksum}`");
-            }
-        }
-        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_conflicts();
             if (checksum != 14871) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_conflicts` checksum `14871`, library returned `{checksum}`");
@@ -16441,6 +16458,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostdevicestore_present();
             if (checksum != 47106) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostdevicestore_present` checksum `47106`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostdevicestore_account_items();
+            if (checksum != 53301) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostdevicestore_account_items` checksum `53301`, library returned `{checksum}`");
             }
         }
         {
@@ -25773,8 +25796,6 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task ChooseForNewIdentity(NewIdentityChoiceTag @choice, string @account);
     /// <exception cref="CoreException"></exception>
-    Task Close();
-    /// <exception cref="CoreException"></exception>
     Task<TeamConflictInfo[]> Conflicts();
     /// <exception cref="CoreException"></exception>
     Task DecideApproval(SyncRecordRef @record, string @field, string @digest, bool @approve);
@@ -26965,24 +26986,6 @@ internal class SyncService : ISyncService, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_choose_for_new_identity(thisPtr, FfiConverterTypeNewIdentityChoiceTag.INSTANCE.Lower(@choice), FfiConverterString.INSTANCE.Lower(@account));
-        }),
-        // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
-        // Complete
-        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
-        },
-        // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
-        // Error
-        FfiConverterTypeCoreError.INSTANCE
-    );
-    }
-    
-    /// <exception cref="CoreException"></exception>
-    public async Task Close() {await _UniFFIAsync.UniffiRustCallAsync(
-        // Get rust future
-        CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_close(thisPtr);
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -29291,7 +29294,8 @@ internal record ApprovalRequestInfo (
     string? Device, 
     string? DeviceName, 
     string? Platform, 
-    long RequestedAtUs
+    long RequestedAtUs, 
+    long ExpiresAtUs
 ) {
 }
 
@@ -29304,7 +29308,8 @@ class FfiConverterTypeApprovalRequestInfo: FfiConverterRustBuffer<ApprovalReques
             Device: FfiConverterOptionalString.INSTANCE.Read(stream),
             DeviceName: FfiConverterOptionalString.INSTANCE.Read(stream),
             Platform: FfiConverterOptionalString.INSTANCE.Read(stream),
-            RequestedAtUs: FfiConverterInt64.INSTANCE.Read(stream)
+            RequestedAtUs: FfiConverterInt64.INSTANCE.Read(stream),
+            ExpiresAtUs: FfiConverterInt64.INSTANCE.Read(stream)
         );
     }
 
@@ -29314,7 +29319,8 @@ class FfiConverterTypeApprovalRequestInfo: FfiConverterRustBuffer<ApprovalReques
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Device)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.DeviceName)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Platform)
-            + FfiConverterInt64.INSTANCE.AllocationSize(value.RequestedAtUs);
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.RequestedAtUs)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.ExpiresAtUs);
     }
 
     public override void Write(ApprovalRequestInfo value, BigEndianStream stream) {
@@ -29323,6 +29329,7 @@ class FfiConverterTypeApprovalRequestInfo: FfiConverterRustBuffer<ApprovalReques
             FfiConverterOptionalString.INSTANCE.Write(value.DeviceName, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Platform, stream);
             FfiConverterInt64.INSTANCE.Write(value.RequestedAtUs, stream);
+            FfiConverterInt64.INSTANCE.Write(value.ExpiresAtUs, stream);
     }
 }
 
@@ -34905,6 +34912,36 @@ class FfiConverterTypePromptRequest: FfiConverterRustBuffer<PromptRequest> {
             FfiConverterString.INSTANCE.Write(value.Target, stream);
             FfiConverterSequenceTypePromptFieldInfo.INSTANCE.Write(value.Fields, stream);
             FfiConverterBoolean.INSTANCE.Write(value.OfferRemember, stream);
+    }
+}
+
+
+
+internal record QrModulesInfo (
+    uint Size, 
+    bool[] Dark
+) {
+}
+
+class FfiConverterTypeQrModulesInfo: FfiConverterRustBuffer<QrModulesInfo> {
+    public static FfiConverterTypeQrModulesInfo INSTANCE = new FfiConverterTypeQrModulesInfo();
+
+    public override QrModulesInfo Read(BigEndianStream stream) {
+        return new QrModulesInfo(
+            Size: FfiConverterUInt32.INSTANCE.Read(stream),
+            Dark: FfiConverterSequenceBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(QrModulesInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Size)
+            + FfiConverterSequenceBoolean.INSTANCE.AllocationSize(value.Dark);
+    }
+
+    public override void Write(QrModulesInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Size, stream);
+            FfiConverterSequenceBoolean.INSTANCE.Write(value.Dark, stream);
     }
 }
 
@@ -43633,6 +43670,9 @@ internal record KeyNoticeKindTag {
         string Account
     ) : KeyNoticeKindTag {}
     
+    public record OwnRecoveryKeyReplaced: KeyNoticeKindTag {}
+    
+    
     public record KeysChanged (
         string Account
     ) : KeyNoticeKindTag {}
@@ -43699,53 +43739,56 @@ class FfiConverterTypeKeyNoticeKindTag : FfiConverterRustBuffer<KeyNoticeKindTag
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 2:
+                return new KeyNoticeKindTag.OwnRecoveryKeyReplaced(
+                );
+            case 3:
                 return new KeyNoticeKindTag.KeysChanged(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 3:
+            case 4:
                 return new KeyNoticeKindTag.TeamKeyRestarted(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 4:
+            case 5:
                 return new KeyNoticeKindTag.RestartHeld(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 5:
+            case 6:
                 return new KeyNoticeKindTag.ResetPending(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 6:
+            case 7:
                 return new KeyNoticeKindTag.ResetWaitsForStepUp(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 7:
+            case 8:
                 return new KeyNoticeKindTag.ResetEnded(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterTypeResetStateTag.INSTANCE.Read(stream)
                 );
-            case 8:
+            case 9:
                 return new KeyNoticeKindTag.DeviceRemoved(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 9:
+            case 10:
                 return new KeyNoticeKindTag.SupersededWrap(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 10:
+            case 11:
                 return new KeyNoticeKindTag.Conflict(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 11:
+            case 12:
                 return new KeyNoticeKindTag.ScopeStopped(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterTypeStopCauseTag.INSTANCE.Read(stream)
                 );
-            case 12:
+            case 13:
                 return new KeyNoticeKindTag.ScopeEnded(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 13:
+            case 14:
                 return new KeyNoticeKindTag.Locked(
                     FfiConverterTypeLockCauseTag.INSTANCE.Read(stream)
                 );
@@ -43759,6 +43802,8 @@ class FfiConverterTypeKeyNoticeKindTag : FfiConverterRustBuffer<KeyNoticeKindTag
             case KeyNoticeKindTag.RecoveryKeyReplaced variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account);
+            case KeyNoticeKindTag.OwnRecoveryKeyReplaced variant_value:
+                return 4;
             case KeyNoticeKindTag.KeysChanged variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account);
@@ -43809,55 +43854,58 @@ class FfiConverterTypeKeyNoticeKindTag : FfiConverterRustBuffer<KeyNoticeKindTag
                 stream.WriteInt(1);
                 FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
                 break;
-            case KeyNoticeKindTag.KeysChanged variant_value:
+            case KeyNoticeKindTag.OwnRecoveryKeyReplaced variant_value:
                 stream.WriteInt(2);
+                break;
+            case KeyNoticeKindTag.KeysChanged variant_value:
+                stream.WriteInt(3);
                 FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
                 break;
             case KeyNoticeKindTag.TeamKeyRestarted variant_value:
-                stream.WriteInt(3);
+                stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Team, stream);
                 break;
             case KeyNoticeKindTag.RestartHeld variant_value:
-                stream.WriteInt(4);
+                stream.WriteInt(5);
                 FfiConverterString.INSTANCE.Write(variant_value.Team, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Signer, stream);
                 break;
             case KeyNoticeKindTag.ResetPending variant_value:
-                stream.WriteInt(5);
-                FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
-                break;
-            case KeyNoticeKindTag.ResetWaitsForStepUp variant_value:
                 stream.WriteInt(6);
                 FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
                 break;
-            case KeyNoticeKindTag.ResetEnded variant_value:
+            case KeyNoticeKindTag.ResetWaitsForStepUp variant_value:
                 stream.WriteInt(7);
+                FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
+                break;
+            case KeyNoticeKindTag.ResetEnded variant_value:
+                stream.WriteInt(8);
                 FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
                 FfiConverterTypeResetStateTag.INSTANCE.Write(variant_value.State, stream);
                 break;
             case KeyNoticeKindTag.DeviceRemoved variant_value:
-                stream.WriteInt(8);
+                stream.WriteInt(9);
                 FfiConverterString.INSTANCE.Write(variant_value.Device, stream);
                 break;
             case KeyNoticeKindTag.SupersededWrap variant_value:
-                stream.WriteInt(9);
+                stream.WriteInt(10);
                 FfiConverterString.INSTANCE.Write(variant_value.Team, stream);
                 break;
             case KeyNoticeKindTag.Conflict variant_value:
-                stream.WriteInt(10);
+                stream.WriteInt(11);
                 FfiConverterString.INSTANCE.Write(variant_value.Scope, stream);
                 break;
             case KeyNoticeKindTag.ScopeStopped variant_value:
-                stream.WriteInt(11);
+                stream.WriteInt(12);
                 FfiConverterString.INSTANCE.Write(variant_value.Scope, stream);
                 FfiConverterTypeStopCauseTag.INSTANCE.Write(variant_value.Cause, stream);
                 break;
             case KeyNoticeKindTag.ScopeEnded variant_value:
-                stream.WriteInt(12);
+                stream.WriteInt(13);
                 FfiConverterString.INSTANCE.Write(variant_value.Scope, stream);
                 break;
             case KeyNoticeKindTag.Locked variant_value:
-                stream.WriteInt(13);
+                stream.WriteInt(14);
                 FfiConverterTypeLockCauseTag.INSTANCE.Write(variant_value.Cause, stream);
                 break;
             default:
@@ -51067,6 +51115,8 @@ internal interface HostDeviceStore {
     /// <exception cref="HostSecretException"></exception>
     void Delete(DeviceItemTag @item);
     bool Present();
+    /// <exception cref="HostSecretException"></exception>
+    DeviceItemTag[] AccountItems(string @origin, string @account);
 }
 
 class UniffiCallbackInterfaceHostDeviceStore {
@@ -51182,6 +51232,39 @@ class UniffiCallbackInterfaceHostDeviceStore {
             }
         }
     }
+    static void AccountItems(ulong @uniffiHandle,RustBuffer @origin,RustBuffer @account,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeHostDeviceStore.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            var result =
+            uniffiObject.AccountItems(
+                FfiConverterString.INSTANCE.Lift(@origin), 
+                FfiConverterString.INSTANCE.Lift(@account));
+            unsafe {
+                *(RustBuffer*)uniffiOutReturn = FfiConverterSequenceTypeDeviceItemTag.INSTANCE.Lower(result);
+            }
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (HostSecretException e) {
+            try {
+                _uniffi_out_err.code = UniffiCallbackResponseStatus.ERROR;
+                _uniffi_out_err.error_buf = FfiConverterTypeHostSecretError.INSTANCE.Lower(e);
+            } catch {
+                _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            }
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
 
     static void UniffiFree(ulong @handle) {
         FfiConverterTypeHostDeviceStore.INSTANCE.handleMap.Remove(@handle);
@@ -51201,6 +51284,7 @@ class UniffiCallbackInterfaceHostDeviceStore {
     static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod1 _m1 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod1(Store);
     static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod2 _m2 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod2(Delete);
     static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod3 _m3 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod3(Present);
+    static _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod4 _m4 = new _UniFFILib.UniffiCallbackInterfaceHostDeviceStoreMethod4(AccountItems);
     static _UniFFILib.UniffiCallbackInterfaceFree _callback_interface_free = new _UniFFILib.UniffiCallbackInterfaceFree(UniffiFree);
     static _UniFFILib.UniffiCallbackInterfaceClone _callback_interface_clone = new _UniFFILib.UniffiCallbackInterfaceClone(UniffiClone);
 
@@ -51213,6 +51297,7 @@ class UniffiCallbackInterfaceHostDeviceStore {
             @store = Marshal.GetFunctionPointerForDelegate(_m1),
             @delete = Marshal.GetFunctionPointerForDelegate(_m2),
             @present = Marshal.GetFunctionPointerForDelegate(_m3),
+            @accountItems = Marshal.GetFunctionPointerForDelegate(_m4),
             @uniffiFree = Marshal.GetFunctionPointerForDelegate(_callback_interface_free),
             @uniffiClone = Marshal.GetFunctionPointerForDelegate(_callback_interface_clone),
         };
@@ -55743,6 +55828,52 @@ class FfiConverterSequenceInt64: FfiConverterRustBuffer<long[]> {
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterInt64.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceBoolean: FfiConverterRustBuffer<bool[]> {
+    public static FfiConverterSequenceBoolean INSTANCE = new FfiConverterSequenceBoolean();
+
+    public override bool[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new bool[length];
+        var readFn = FfiConverterBoolean.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(bool[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterBoolean.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(bool[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterBoolean.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
@@ -61270,6 +61401,52 @@ class FfiConverterSequenceTypeDestructiveChangeTag: FfiConverterRustBuffer<Destr
 
 
 
+class FfiConverterSequenceTypeDeviceItemTag: FfiConverterRustBuffer<DeviceItemTag[]> {
+    public static FfiConverterSequenceTypeDeviceItemTag INSTANCE = new FfiConverterSequenceTypeDeviceItemTag();
+
+    public override DeviceItemTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new DeviceItemTag[length];
+        var readFn = FfiConverterTypeDeviceItemTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(DeviceItemTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeDeviceItemTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(DeviceItemTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeDeviceItemTag.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeFilterOpTag: FfiConverterRustBuffer<FilterOpTag[]> {
     public static FfiConverterSequenceTypeFilterOpTag INSTANCE = new FfiConverterSequenceTypeFilterOpTag();
 
@@ -62512,6 +62689,15 @@ internal static class CoreMethods {
         return FfiConverterOptionalTypeQueryPlanInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_parse_query_plan(FfiConverterString.INSTANCE.Lower(@format), FfiConverterString.INSTANCE.Lower(@rawText), ref _status)
+));
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static QrModulesInfo FingerprintQrModules(string @text) {
+        return FfiConverterTypeQrModulesInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_fingerprint_qr_modules(FfiConverterString.INSTANCE.Lower(@text), ref _status)
 ));
     }
 

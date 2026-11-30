@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tablepro_keys::encoding::KeyDeviceId;
+use tablepro_keys::encoding::{KeyDeviceId, RequestId};
 
 use super::scheduler::Wake;
 use crate::api::control::PassReason;
@@ -37,6 +37,8 @@ struct HookState {
     keys: Option<KeyState>,
     // The key devices the account certifies, as the last pass left them.
     roster: Option<BTreeSet<KeyDeviceId>>,
+    // The requests waiting for this device's approval, as the last pass left them.
+    requests: Option<BTreeSet<RequestId>>,
 }
 
 impl std::fmt::Debug for EngineHooks {
@@ -112,6 +114,22 @@ impl EngineHooks {
         let mut state = self.state();
         let changed = state.roster.as_ref().is_some_and(|held| *held != roster);
         state.roster = Some(roster);
+        drop(state);
+        if changed {
+            self.keys_changed();
+        }
+    }
+
+    // A request another device made, one approved, refused or taken elsewhere, and one past its expiry move the requests
+    // with no flow here, and the app hears that as a key change, so it tells the person of a new one and clears an
+    // ended one. Requests a launch's first pass finds count as new.
+    pub fn read_requests(&self, requests: BTreeSet<RequestId>) {
+        let mut state = self.state();
+        let changed = state
+            .requests
+            .as_ref()
+            .map_or(!requests.is_empty(), |held| *held != requests);
+        state.requests = Some(requests);
         drop(state);
         if changed {
             self.keys_changed();

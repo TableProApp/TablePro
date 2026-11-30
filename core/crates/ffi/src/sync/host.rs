@@ -47,6 +47,11 @@ pub trait HostDeviceStore: Send + Sync {
     // Windows always do. A Linux session answers false only when no Secret Service provider exists; a locked keyring
     // is present and answers Locked. Asked once as sync opens.
     fn present(&self) -> bool;
+
+    // Every item of the keys' class the store holds for the origin and account, read from the store's own listing:
+    // the device keys of any row, the account keys of any `av`, the reset keys of any reset
+    // (`tablepro_sync::api::HostDeviceStore::account_items`). A name the host cannot read as one is left out.
+    fn account_items(&self, origin: String, account: String) -> Result<Vec<DeviceItemTag>, HostSecretError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -124,6 +129,46 @@ impl DeviceItemTag {
         }
     }
 
+    // The key item a host's listing names, None for a name that is not one: an anchor item, or parts that do not
+    // read as an origin, account, row, `av` or reset.
+    pub(crate) fn key_item(self) -> Option<sync::DeviceItem> {
+        use sync::DeviceItem;
+        use tablepro_keys::encoding::{AccountId, Origin, ResetId, Version};
+        let owner =
+            |origin: &str, account: &str| Some((Origin::parse(origin).ok()?, AccountId::from_wire(account).ok()?));
+        match self {
+            Self::DeviceKeys {
+                origin,
+                account,
+                device_row,
+            } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::DeviceKeys {
+                    origin,
+                    account,
+                    device_row: sync::DeviceRowId(device_row),
+                })
+            }
+            Self::AccountKeys { origin, account, av } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::AccountKeys {
+                    origin,
+                    account,
+                    av: Version::new(av).ok()?,
+                })
+            }
+            Self::ResetKeys { origin, account, reset } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::ResetKeys {
+                    origin,
+                    account,
+                    reset: ResetId::from_wire(&reset).ok()?,
+                })
+            }
+            Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => None,
+        }
+    }
+
     pub fn class(&self) -> DeviceItemClassTag {
         match self {
             Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } => DeviceItemClassTag::Keys,
@@ -152,12 +197,12 @@ pub(crate) fn device_item_target(prefix: &str, item: &sync::DeviceItem) -> Strin
             origin,
             account,
             device_row,
-        } => format!("{prefix}/sync/device-keys/{origin}/{account}/{device_row}"),
+        } => format!("{}{device_row}", key_stem(prefix, DEVICE_KEYS, &origin, &account)),
         DeviceItemTag::AccountKeys { origin, account, av } => {
-            format!("{prefix}/sync/account-keys/{origin}/{account}/av-{av}")
+            format!("{}av-{av}", key_stem(prefix, ACCOUNT_KEYS, &origin, &account))
         }
         DeviceItemTag::ResetKeys { origin, account, reset } => {
-            format!("{prefix}/sync/reset-keys/{origin}/{account}/{reset}")
+            format!("{}{reset}", key_stem(prefix, RESET_KEYS, &origin, &account))
         }
         DeviceItemTag::StateMacKey { state } => format!("{prefix}/sync/state-mac/{state}"),
         DeviceItemTag::AnchorRoot { state } => format!("{prefix}/sync/anchor-root/{state}"),
@@ -167,6 +212,72 @@ pub(crate) fn device_item_target(prefix: &str, item: &sync::DeviceItem) -> Strin
             part,
         } => format!("{prefix}/sync/anchor-checkpoint/{state}/{checkpoint}/part-{part}"),
     }
+}
+
+const DEVICE_KEYS: &str = "device-keys";
+const ACCOUNT_KEYS: &str = "account-keys";
+const RESET_KEYS: &str = "reset-keys";
+
+fn key_stem(prefix: &str, kind: &str, origin: &str, account: &str) -> String {
+    format!("{prefix}/sync/{kind}/{origin}/{account}/")
+}
+
+// The prefix filters that list one account's key items where the core keeps them itself: each kind's stem and `*`, as
+// Credential Manager's `CredEnumerateW` takes a filter.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(dead_code, reason = "only Windows keeps its device items in the core")
+)]
+pub(crate) fn account_item_filters(
+    prefix: &str,
+    origin: &tablepro_keys::encoding::Origin,
+    account: tablepro_keys::encoding::AccountId,
+) -> Vec<String> {
+    [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS]
+        .iter()
+        .map(|kind| format!("{}*", key_stem(prefix, kind, origin.as_str(), &account.to_wire())))
+        .collect()
+}
+
+// The key item of the account a listed target names, as `device_item_target` wrote it. A later part of a split item,
+// another account's item or a name it never wrote is None.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(dead_code, reason = "only Windows keeps its device items in the core")
+)]
+pub(crate) fn account_item_of_target(
+    prefix: &str,
+    origin: &tablepro_keys::encoding::Origin,
+    account: tablepro_keys::encoding::AccountId,
+    target: &str,
+) -> Option<sync::DeviceItem> {
+    let (origin_text, account_text) = (origin.as_str().to_owned(), account.to_wire());
+    let (kind, rest) = [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS].iter().find_map(|kind| {
+        target
+            .strip_prefix(&key_stem(prefix, kind, &origin_text, &account_text))
+            .map(|rest| (*kind, rest))
+    })?;
+    if rest.is_empty() || rest.contains('/') {
+        return None;
+    }
+    let tag = match kind {
+        DEVICE_KEYS => DeviceItemTag::DeviceKeys {
+            origin: origin_text,
+            account: account_text,
+            device_row: rest.to_owned(),
+        },
+        ACCOUNT_KEYS => DeviceItemTag::AccountKeys {
+            origin: origin_text,
+            account: account_text,
+            av: rest.strip_prefix("av-")?.parse().ok()?,
+        },
+        _ => DeviceItemTag::ResetKeys {
+            origin: origin_text,
+            account: account_text,
+            reset: rest.to_owned(),
+        },
+    };
+    tag.key_item()
 }
 
 // What the platform's secret store said, as the engine reads a device store's failure.
@@ -247,6 +358,26 @@ impl sync::HostDeviceStore for HostDeviceStoreBridge {
             .await
             .map_err(failed)?;
         deleted.map_err(store_error)
+    }
+
+    async fn account_items(
+        &self,
+        origin: &tablepro_keys::encoding::Origin,
+        account: tablepro_keys::encoding::AccountId,
+    ) -> Result<Vec<sync::DeviceItem>, DeviceStoreError> {
+        let host = Arc::clone(&self.host);
+        let (origin_text, account_text) = (origin.as_str().to_owned(), account.to_wire());
+        let listed = self
+            .tasks
+            .spawn_blocking_task(move || host.account_items(origin_text, account_text))
+            .await
+            .map_err(failed)?
+            .map_err(store_error)?;
+        Ok(listed
+            .into_iter()
+            .filter_map(DeviceItemTag::key_item)
+            .filter(|item| item.owner() == Some((origin, account)))
+            .collect())
     }
 
     fn present(&self) -> bool {
@@ -338,6 +469,12 @@ mod tests {
         }
 
         fn delete(&self, _: DeviceItemTag) -> Result<(), HostSecretError> {
+            Err(HostSecretError::Unavailable {
+                detail: "no secret service".to_owned(),
+            })
+        }
+
+        fn account_items(&self, _: String, _: String) -> Result<Vec<DeviceItemTag>, HostSecretError> {
             Err(HostSecretError::Unavailable {
                 detail: "no secret service".to_owned(),
             })
@@ -490,6 +627,59 @@ mod tests {
                 .all(|byte| byte.is_ascii_digit())),
             "a target ending in a number reads as a part of another: {targets:?}"
         );
+    }
+
+    // Credential Manager lists an account's key items by the three prefixes, and each target it gives back reads as the
+    // item that wrote it; a later part of a split item and another account's are no item.
+    #[test]
+    fn each_key_item_s_target_reads_back_as_that_item_and_nothing_else_does() {
+        let origin = Origin::parse("https://api.tablepro.app").unwrap();
+        let account = AccountId(Uuid::from_u128(1));
+        let other = AccountId(Uuid::from_u128(2));
+        let items = [
+            DeviceItem::DeviceKeys {
+                origin: origin.clone(),
+                account,
+                device_row: tablepro_sync::api::DeviceRowId("dev_01".to_owned()),
+            },
+            DeviceItem::AccountKeys {
+                origin: origin.clone(),
+                account,
+                av: Version::new(12).unwrap(),
+            },
+            DeviceItem::ResetKeys {
+                origin: origin.clone(),
+                account,
+                reset: tablepro_keys::encoding::ResetId(Uuid::from_u128(3)),
+            },
+        ];
+        let filters = account_item_filters("TablePro", &origin, account);
+
+        for item in &items {
+            let target = device_item_target("TablePro", item);
+            assert_eq!(
+                account_item_of_target("TablePro", &origin, account, &target).as_ref(),
+                Some(item)
+            );
+            assert_eq!(
+                filters
+                    .iter()
+                    .filter(|filter| target.starts_with(filter.trim_end_matches('*')))
+                    .count(),
+                1,
+                "{target}"
+            );
+            let part = crate::credential_parts::part_target(&target, 1);
+            assert_eq!(account_item_of_target("TablePro", &origin, account, &part), None);
+            assert_eq!(account_item_of_target("TablePro", &origin, other, &target), None);
+        }
+        let anchor = device_item_target(
+            "TablePro",
+            &DeviceItem::AnchorRoot {
+                state: StateName("ab".repeat(32)),
+            },
+        );
+        assert_eq!(account_item_of_target("TablePro", &origin, account, &anchor), None);
     }
 
     #[test]

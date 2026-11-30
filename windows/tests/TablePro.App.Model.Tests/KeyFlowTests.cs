@@ -167,7 +167,8 @@ public sealed class KeyFlowTests
     public async Task ClosingARunningSessionCancelsItForTheOtherDeviceToo()
     {
         _keys.Sessions.Enqueue(Session(ApprovalPhase.Chosen.Instance));
-        var picked = new ApprovalRequest("REQ-9", "row-9", "Tablet", "ios", DateTimeOffset.UnixEpoch);
+        var picked = new ApprovalRequest(
+            "REQ-9", "row-9", "Tablet", "ios", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(10));
         using var flow = new ApprovalFlow(Flows, new ManualClock().DelayAsync, picked);
 
         var reviewing = flow.Step;
@@ -262,7 +263,7 @@ public sealed class KeyFlowTests
 
         Assert.Same(KeyState.NotIncluded.Instance, page.State);
         Assert.Same(KeysPass.Done.Instance, page.Pass);
-        Assert.Equal(["key state", "sync keys", "key state"], _keys.Calls);
+        Assert.Equal(["key state", "notices", "sync keys", "key state", "notices"], _keys.Calls);
     }
 
     [Fact]
@@ -276,7 +277,81 @@ public sealed class KeyFlowTests
 
         Assert.Same(KeyState.Unknown.Instance, page.State);
         Assert.Equal("sync.network", Assert.IsType<KeysPass.Failed>(page.Pass).Error.Code);
-        Assert.Equal(["key state", "sync keys"], _keys.Calls);
+        Assert.Equal(["key state", "notices", "sync keys"], _keys.Calls);
+    }
+
+    [Fact]
+    public async Task ThePageShowsTheAccountsOwnAlertsAndLeavesATeamsToItsTeam()
+    {
+        _keys.Notices =
+        [
+            new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced()),
+            new KeyNotice("teammate-replace", new KeyNoticeKind.RecoveryKeyReplaced("ACC-ANA")),
+            new KeyNotice("personal-conflict", new KeyNoticeKind.Conflict("personal")),
+            new KeyNotice("team-conflict", new KeyNoticeKind.Conflict("team_01jd")),
+            new KeyNotice("history-conflict", new KeyNoticeKind.Conflict("history")),
+        ];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+
+        await page.ReloadAsync();
+        var shown = page.Notices;
+        page.ForgetAccount();
+
+        Assert.Equal(
+            [
+                new AccountKeyNotice("own-replace", AccountKeyNoticeKind.RecoveryKeyReplaced),
+                new AccountKeyNotice("personal-conflict", AccountKeyNoticeKind.Conflict),
+                new AccountKeyNotice("history-conflict", AccountKeyNoticeKind.Conflict),
+            ],
+            shown);
+        Assert.Empty(page.Notices);
+    }
+
+    [Fact]
+    public async Task DismissDropsTheAlertAndReadsThePageAgain()
+    {
+        _keys.Notices =
+        [
+            new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced()),
+            new KeyNotice("personal-conflict", new KeyNoticeKind.Conflict("personal")),
+        ];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+        _keys.Notices = [_keys.Notices[1]];
+
+        var failure = await page.DismissAsync(page.Notices[0]);
+
+        Assert.Null(failure);
+        Assert.Contains("dismiss own-replace", _keys.Calls);
+        Assert.Equal("personal-conflict", Assert.Single(page.Notices).Id);
+    }
+
+    [Fact]
+    public async Task ADismissThatFailsKeepsTheAlertAndSaysWhy()
+    {
+        _keys.Notices = [new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced())];
+        _keys.Fails["dismiss"] = SyncErrors.Of("sync.network");
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+
+        var failure = await page.DismissAsync(page.Notices[0]);
+
+        Assert.Equal("sync.network", failure?.Code);
+        Assert.Equal("own-replace", Assert.Single(page.Notices).Id);
+    }
+
+    [Fact]
+    public async Task ANoticeReadThatFailsKeepsTheAlertsThePageShowed()
+    {
+        _keys.Notices = [new KeyNotice("own-replace", new KeyNoticeKind.OwnRecoveryKeyReplaced())];
+        var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await page.ReloadAsync();
+        _keys.Fails["notices"] = SyncErrors.Of("sync.network");
+
+        await page.ReloadAsync();
+
+        Assert.Equal("own-replace", Assert.Single(page.Notices).Id);
+        Assert.Null(page.StateFailure);
     }
 
     [Fact]
@@ -473,7 +548,8 @@ public sealed class KeyFlowTests
     public async Task TheKeysPageListsThisComputerFirstAndReadsRequestsOnlyWhenApproved()
     {
         _keys.Devices = [Phone, Laptop, ThisComputer];
-        _keys.Requests = [new ApprovalRequest("REQ-1", null, "Tablet", "ios", DateTimeOffset.UnixEpoch)];
+        var asked = DateTimeOffset.UnixEpoch;
+        _keys.Requests = [new ApprovalRequest("REQ-1", null, "Tablet", "ios", asked, asked.AddMinutes(10))];
         var page = new AccountKeysPage(Flows, new StepUpRetry(_ => Task.CompletedTask));
 
         await page.ReloadAsync();

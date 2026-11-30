@@ -851,9 +851,9 @@ impl Account {
     async fn delete_device(&self, session: &mut Session, device_id: &str) -> Result<(), AccountError> {
         session.waited(Call::RemoveDevice)?;
         let bearer = self.bearer(session, false).await?;
-        // No DPoP proof: the account holds no device key. An account with end-to-end keys removes a row through the sync
-        // key flows, which sign one (core ADR 0051, Lifecycle and audit).
-        let answer = match self.api(bearer).delete_device(device_id, None).await {
+        // No DPoP proof and no `If-Key-Device`: an account with no keys has no key device to name. An account with
+        // end-to-end keys removes a row through the sync key flows, which sign one (core ADR 0051, Lifecycle and audit).
+        let answer = match self.api(bearer).delete_device(device_id, None, None).await {
             Ok(_) => Ok(()),
             Err(error) => Err(answer_error(error).await.into()),
         };

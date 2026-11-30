@@ -38,6 +38,9 @@ internal interface IShell
     // Settings > Sync > Team keys, which leads back to Settings.
     void ShowTeamKeys();
 
+    // Settings > Sync > Review, the changes waiting for approval, which leads back to Settings.
+    void ShowSyncApprovals();
+
     // Asks what a close asks, then has Windows install the update the check found and restart the app.
     Task InstallUpdateAsync();
 

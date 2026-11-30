@@ -139,6 +139,7 @@ async fn an_approver_holds_a_session_unless_another_wrote_its_nonce_first() {
             device_name: Some("iPhone".to_owned()),
             platform: Some("ios".to_owned()),
             requested_at_us: now,
+            expires_at_us: now + SESSION_US,
         });
     }
     flows.taken_by_another_approver(theirs);
@@ -574,7 +575,7 @@ async fn a_rotation_ends_a_pending_reset_and_moves_history_to_the_new_version() 
 
 #[tokio::test]
 async fn a_refused_push_back_of_a_version_ends_the_team_and_a_refused_confirmation_does_not() {
-    use tablepro_sync::api::ids::{KindName, ScopeName};
+    use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
     use tablepro_sync::api::key_flows::{KeyChangeSet, PushBackVerdict, RestoreFlows};
     use tablepro_sync::api::transport::{Change, ChangeOp, ChangeOutcome, DpopKey};
 
@@ -584,6 +585,7 @@ async fn a_refused_push_back_of_a_version_ends_the_team_and_a_refused_confirmati
     flows.create_team_keys(team).await.unwrap();
     let set = |kind: &str| KeyChangeSet {
         scope: ScopeName::Team(team),
+        epoch: EpochId(Uuid::nil()),
         changes: vec![Change {
             kind: KindName::parse(kind).unwrap(),
             record_id: "x".to_owned(),
@@ -744,7 +746,7 @@ async fn only_a_catch_up_stop_is_reported_and_a_stopped_team_seals_nothing() {
 
 #[tokio::test]
 async fn a_push_back_that_lacks_a_dependency_waits_instead_of_ending() {
-    use tablepro_sync::api::ids::{KindName, ScopeName};
+    use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
     use tablepro_sync::api::key_flows::{KeyChangeSet, PushBackVerdict, RestoreFlows};
     use tablepro_sync::api::state::StoppedCause;
     use tablepro_sync::api::transport::{Change, ChangeOp, ChangeOutcome, DpopKey};
@@ -755,6 +757,7 @@ async fn a_push_back_that_lacks_a_dependency_waits_instead_of_ending() {
     flows.create_team_keys(team).await.unwrap();
     let set = KeyChangeSet {
         scope: ScopeName::Team(team),
+        epoch: EpochId(Uuid::nil()),
         changes: vec![Change {
             kind: KindName::parse("key.version").unwrap(),
             record_id: "x".to_owned(),
