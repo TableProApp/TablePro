@@ -947,6 +947,9 @@ fn pending_flow(text: &str) -> Result<PendingFlow, StateError> {
         "rotation" => PendingFlow::AccountRotation {
             av: version(value.parse::<u64>().map_err(|_| malformed("pending flow"))?)?,
         },
+        "owed" => PendingFlow::OwedTeamSteps {
+            av: version(value.parse::<u64>().map_err(|_| malformed("pending flow"))?)?,
+        },
         "approval" => PendingFlow::Approval {
             request: RequestId::from_wire(value).map_err(bad)?,
         },

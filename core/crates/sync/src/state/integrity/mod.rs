@@ -35,8 +35,8 @@ use crate::api::device_store::{DeviceStoreError, HostDeviceStore};
 use crate::api::error::StateError;
 use crate::api::ids::{FileId, ScopeName, StateName};
 use crate::api::state::{
-    BindingRow, Checkpoint, Committed, KeyTrust, Opened, Provider, PushWait, Row, RowKey, ScopeRow, StateIdentity,
-    SyncTrust, Table,
+    BindingRow, Checkpoint, Committed, KeyPendingRow, KeyTrust, Opened, PendingFlow, Provider, PushWait, Row, RowKey,
+    ScopeRow, StateIdentity, SyncTrust, Table,
 };
 
 // Whom the MAC binds the file to.
@@ -236,6 +236,25 @@ pub(crate) async fn holds_key_rows(tx: &mut Transaction<'static, Sqlite>) -> Res
             .map_err(sql)?;
         if held {
             return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// Whether the key tables hold anything a device row's keys stand behind. What an account's rotations still owe its
+// teams, which Sign Out keeps, is the account's and moves with the file (0100).
+pub(crate) async fn holds_row_key_state(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, StateError> {
+    for table in Table::KEY {
+        for (key, columns) in digest::read_table(tx, table).await? {
+            if !matches!(
+                codec::decode(table, &key, &columns)?,
+                Row::KeyPending(KeyPendingRow {
+                    flow: PendingFlow::OwedTeamSteps { .. },
+                    ..
+                })
+            ) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

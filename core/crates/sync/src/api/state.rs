@@ -756,6 +756,9 @@ pub struct KeyComparisonRow {
 pub enum PendingFlow {
     // The team rotations an account rotation to this `av` still has to write, with its review's choices.
     AccountRotation { av: Version },
+    // What such a rotation still owed its teams when Sign Out or a takeover erased the keys it was written with: the
+    // review's marks and the teams the account held then, for the next device approved on this file (0100).
+    OwedTeamSteps { av: Version },
     Approval { request: RequestId },
     ResetProposal { reset: ResetId },
     // A stop report to withdraw, sent again after a restart until the server answers.
@@ -766,6 +769,7 @@ impl PendingFlow {
     pub fn key_text(self) -> String {
         match self {
             Self::AccountRotation { av } => format!("rotation/{av}"),
+            Self::OwedTeamSteps { av } => format!("owed/{av}"),
             Self::Approval { request } => format!("approval/{}", request.to_wire()),
             Self::ResetProposal { reset } => format!("reset/{}", reset.to_wire()),
             Self::StopWithdrawal { team } => format!("withdraw/{}", team.to_wire()),

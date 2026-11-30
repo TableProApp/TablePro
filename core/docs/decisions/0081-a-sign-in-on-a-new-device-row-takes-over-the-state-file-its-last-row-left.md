@@ -1,6 +1,6 @@
 # 0081: A sign-in on a new device row takes over the state file its last row left
 
-- **Status**: Accepted; amends 0054 and 0056; the erase of keys no key table names amended by 0087
+- **Status**: Accepted; amends 0054 and 0056; the erase of keys no key table names amended by 0087; the owed team steps a file keeps and moves with amended by 0100
 - **Date**: 2026-11-29
 
 ## Context

@@ -557,7 +557,7 @@ impl StateStore for SqliteState {
             return Err(StateError::WrongIdentity);
         }
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
-        if integrity::holds_key_rows(&mut tx).await? {
+        if integrity::holds_row_key_state(&mut tx).await? {
             return Err(StateError::WrongIdentity);
         }
         let Some(Row::Binding(mut binding)) = read(&mut tx, &RowKey::Binding).await? else {
