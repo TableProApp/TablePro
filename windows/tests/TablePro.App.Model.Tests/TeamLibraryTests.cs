@@ -284,4 +284,94 @@ public sealed class TeamLibraryTests
         Assert.Null(TeamConflicts.Value(both.Theirs, "sort_order"));
         Assert.Null(TeamConflicts.Value("not json", "query"));
     }
+
+    // A plan without Team Library still shows the personal conflicts, and a choice reads only them again.
+    [Fact]
+    public async Task WithoutTeamLibraryOnlyTheConflictsAreReadAndAChoiceReadsThemAgain()
+    {
+        _calls.Conflicts.Add(new TeamConflict(new SyncRecord("personal", "connection", "C-1"), ["host"],
+            """{"name":"Prod","host":"a"}""", """{"name":"Prod","host":"b"}""", "ab"));
+        var library = Library();
+
+        await library.RefreshConflictsAsync();
+        var shown = library.Conflicts.Count;
+        await library.ResolveAsync(library.Conflicts[0], ConflictChoice.KeepMine);
+
+        Assert.Equal(1, shown);
+        Assert.Empty(library.Conflicts);
+        Assert.Null(library.Owner);
+        Assert.Equal(["conflicts", "resolve C-1 KeepMine", "conflicts"], _calls.Calls);
+    }
+
+    [Fact]
+    public async Task AConflictsOnlyReadNeverDropsAWholeReadUnderWay()
+    {
+        _calls.Teams = [Data()];
+        var held = new TaskCompletionSource<ITeamCalls>();
+        var first = true;
+        var library = new TeamLibraryModel(
+            () =>
+            {
+                var calls = first ? held.Task : Task.FromResult<ITeamCalls>(_calls);
+                first = false;
+                return calls;
+            },
+            () => _session);
+
+        var whole = library.RefreshAsync();
+        await library.RefreshConflictsAsync();
+        held.SetResult(_calls);
+        await whole;
+
+        Assert.Single(library.Teams);
+        Assert.NotNull(library.Owner);
+    }
+
+    [Fact]
+    public async Task AChoiceThatFailsTellsTheViewsEvenWhenTheConflictsDoNotReadAgain()
+    {
+        _calls.Conflicts.Add(new TeamConflict(new SyncRecord("personal", "connection", "C-1"), ["host"], "{}", "{}", "ab"));
+        var library = Library();
+        await library.RefreshConflictsAsync();
+        _calls.Fails["resolve"] = SyncErrors.Of("sync.validation_failed");
+        _calls.Fails["conflicts"] = SyncErrors.Of("sync.transport");
+        var last = (Resolving: (SyncRecord?)null, Failure: (string?)null);
+        library.Changed += (_, _) => last = (library.Resolving, library.ConflictFailure?.Error.Code);
+
+        await library.ResolveAsync(library.Conflicts[0], ConflictChoice.KeepMine);
+
+        Assert.Equal(((SyncRecord?)null, "sync.validation_failed"), last);
+        Assert.Single(library.Conflicts);
+    }
+
+    [Fact]
+    public async Task ASignOutEndsThePersonalConflictsShown()
+    {
+        _calls.Conflicts.Add(new TeamConflict(new SyncRecord("personal", "connection", "C-1"), ["host"], "{}", "{}", "ab"));
+        var library = Library();
+        await library.RefreshConflictsAsync();
+
+        _session = null;
+        await library.RefreshConflictsAsync();
+
+        Assert.Empty(library.Conflicts);
+    }
+
+    // TablePro Sync chosen again after Off can open a conflict on a personal record (core ADR 0104), which names no team.
+    [Fact]
+    public void APersonalConflictTakesThePersonalWordsAndATeamOneTheTeamWords()
+    {
+        var team = new TeamConflict(new SyncRecord(Team, "library_query", "Q-1"), ["query"], "{}", "{}", "ab");
+        var personal = team with { Record = new SyncRecord("personal", "connection", "C-1") };
+        var deleted = personal with { Theirs = null };
+
+        Assert.False(TeamConflicts.Personal(team));
+        Assert.True(TeamConflicts.Personal(personal));
+        Assert.Equal("TeamConflictTitle_BothChanged", TeamConflicts.TitleKey(team));
+        Assert.Equal("TeamConflictMessage_BothChanged", TeamConflicts.MessageKey(team));
+        Assert.Equal("TeamConflictTheirs", TeamConflicts.TheirsKey(team));
+        Assert.Equal("PersonalConflictTitle_BothChanged", TeamConflicts.TitleKey(personal));
+        Assert.Equal("PersonalConflictMessage_DeletedFromTeam", TeamConflicts.MessageKey(deleted));
+        Assert.Equal("PersonalConflictTheirs", TeamConflicts.TheirsKey(personal));
+    }
 }

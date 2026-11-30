@@ -27,6 +27,7 @@ pub const RESTORE_SESSION: &str = "restore-session";
 pub const ACTIVE_PROJECT: &str = "active-project";
 pub const LAST_SEEN_VERSION: &str = "last-seen-version";
 pub const SETUP_GUIDE_SEEN: &str = "setup-guide-seen";
+pub const SNIPPETS_MOVED: &str = "snippets-moved";
 pub const SHARE_USAGE_DATA: &str = "share-usage-data";
 pub const USAGE_DAYS: &str = "usage-days";
 pub const LAST_USAGE_DAY: &str = "last-usage-day";

@@ -186,10 +186,12 @@ impl KeyService {
                 .await?;
         }
         // Written with the candidates, so the team steps still run when the device stops after the push applies. It
-        // names the replace's certificate, so a rotation another device won at `av` is never taken for it.
+        // names the replace's certificate, so a rotation another device won at `av` is never taken for it, and carries
+        // the members an earlier removal marked, whose flow ends once this one applies (0100).
+        let state = self.replace_flow_state(txn.as_mut(), &built.objects).await?;
         txn.put(Row::KeyPending(KeyPendingRow {
             flow: PendingFlow::AccountRotation { av },
-            state: super::rotation::flow_state(&built.objects),
+            state,
         }))
         .await?;
         // What the push changes is not known until a pull after it catches up.

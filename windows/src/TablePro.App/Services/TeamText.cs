@@ -53,11 +53,14 @@ internal static class TeamText
     public static string ConflictTitle(TeamConflict conflict)
     {
         var name = TeamConflicts.Name(conflict) ?? conflict.Record.RecordId;
-        return Strings.Format("TeamConflictTitle_" + TeamConflicts.Case(conflict), name);
+        return Strings.Format(TeamConflicts.TitleKey(conflict), name);
     }
 
+    // A personal conflict names no team.
     public static string ConflictMessage(TeamConflict conflict, string? team) =>
-        Strings.Format("TeamConflictMessage_" + TeamConflicts.Case(conflict), Team(team));
+        TeamConflicts.Personal(conflict)
+            ? Strings.Get(TeamConflicts.MessageKey(conflict))
+            : Strings.Format(TeamConflicts.MessageKey(conflict), Team(team));
 
     // A field's label where this app names it; the key as the record holds it otherwise.
     public static string Field(string field) => Strings.Get("TeamField_" + field) is { Length: > 0 } label

@@ -13,7 +13,7 @@ use tablepro_sync::api::state::{HeldReason, Row, RowRange, Table};
 use tablepro_sync::engine::EngineEvents;
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer};
 
-use super::harness::{Device, DeviceBuilder, KeyLog, id, open_on_disk, personal};
+use super::harness::{Device, DeviceBuilder, KeyLog, MemoryAdapter, StoreFile, id, open_on_disk, personal};
 
 fn key(record: &str) -> RecordKey {
     RecordKey::new(ScopeName::Personal, Kind::Connection, record)
@@ -387,4 +387,156 @@ async fn the_app_hears_when_values_arrive_and_when_they_are_decided_and_not_on_a
     assert_eq!(on_an_idle_pass, 1);
     assert_eq!(on_one_decision, 2);
     assert_eq!(heard.approvals(), 3);
+}
+
+fn ai(enabled: bool, chat_mode: &str, debounce_ms: u32) -> Value {
+    json!({"category": "ai", "options": {
+        "enabled": enabled, "chatMode": chat_mode, "inlineSuggestionDebounceMs": debounce_ms
+    }})
+}
+
+// A device with a settings store beside its connections, as a Mac syncs its categories.
+async fn with_settings(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<MemoryAdapter>) {
+    let settings = MemoryAdapter::new(Kind::MacosSettings, "settings", StoreFile::new());
+    let device = DeviceBuilder::new(server, row)
+        .adapter(ScopeName::Personal, Arc::clone(&settings))
+        .build()
+        .await;
+    (device, settings)
+}
+
+// 0107: a category another device turned AI on in waits whole on a new Mac, and the person changes an AI option here
+// before the review, which writes the category. The copy is the device's record from then on: Approve lands the values
+// it asked about on that copy, Reject keeps the copy's, and the person's own edit goes to the other devices either way.
+#[tokio::test]
+async fn a_category_held_whole_and_edited_here_keeps_the_edit_through_an_approval_or_a_refusal() {
+    for approve in [true, false] {
+        let server = FakeServer::new();
+        let (mac, mac_settings) = with_settings(&server, "dev_mac").await;
+        let (mini, mini_settings) = with_settings(&server, "dev_mini").await;
+        mac_settings.put("ai", ai(true, "agent", 300));
+        mac.sync().await;
+        mini.sync().await;
+        let waited = held(&mini).await;
+
+        mini_settings.put("ai", ai(false, "ask", 100));
+        let listed = mini.sync.approvals().await.unwrap();
+        mini.sync
+            .decide_record_approval(
+                RecordKey::new(ScopeName::Personal, Kind::MacosSettings, "ai"),
+                listed[0].digest,
+                approve,
+            )
+            .await
+            .unwrap();
+        mini.sync().await;
+        mac.sync().await;
+
+        let kept_here = if approve {
+            ai(true, "agent", 100)
+        } else {
+            ai(false, "ask", 100)
+        };
+        assert_eq!(waited, [("ai".to_owned(), HeldReason::AwaitingApproval)], "{approve}");
+        assert_eq!(mini_settings.get("ai"), Some(kept_here), "{approve}");
+        assert!(held(&mini).await.is_empty(), "{approve}");
+        assert!(mini.sync.approvals().await.unwrap().is_empty(), "{approve}");
+        assert_eq!(mac_settings.get("ai"), Some(ai(true, "agent", 100)), "{approve}");
+    }
+}
+
+// 0107: the pass after the person's edit takes the copy up before anyone reviews it: the edit goes to the other devices,
+// the values the review asks about stay at theirs, and the review shows what this Mac holds.
+#[tokio::test]
+async fn a_category_held_whole_and_edited_here_sends_the_edit_before_the_review() {
+    let server = FakeServer::new();
+    let (mac, mac_settings) = with_settings(&server, "dev_mac").await;
+    let (mini, mini_settings) = with_settings(&server, "dev_mini").await;
+    mac_settings.put("ai", ai(true, "agent", 300));
+    mac.sync().await;
+    mini.sync().await;
+
+    mini_settings.put("ai", ai(false, "ask", 100));
+    mini.sync().await;
+    mac.sync().await;
+    let listed = mini.sync.approvals().await.unwrap();
+
+    assert!(held(&mini).await.is_empty());
+    assert_eq!(mac_settings.get("ai"), Some(ai(true, "agent", 100)));
+    assert_eq!(mini_settings.get("ai"), Some(ai(false, "ask", 100)));
+    assert_eq!(listed.len(), 1);
+    assert!(!listed[0].new_record);
+    let mut shown: Vec<(&str, Option<&Value>, &Value)> = listed[0]
+        .fields
+        .iter()
+        .map(|field| (field.field.as_str(), field.current.as_ref(), &field.pulled))
+        .collect();
+    shown.sort_by_key(|(field, ..)| *field);
+    assert_eq!(
+        shown,
+        [
+            ("/options/chatMode", Some(&json!("ask")), &json!("agent")),
+            ("/options/enabled", Some(&json!(false)), &json!(true)),
+        ]
+    );
+}
+
+// 0107: a connection made Local only takes nothing a pull brings, so what waited for it is no longer asked about or
+// counted.
+#[tokio::test]
+async fn a_connection_made_local_only_drops_what_waited_for_it() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mac = Device::new(&server, "dev_mac").await;
+    let mini = on_disk(&server, "dev_mini", &dir).await;
+    mac.connections.put(&id(1), prod());
+    mac.sync().await;
+    mini.sync().await;
+    mini.decide_record(&id(1), true).await;
+    let mut moved = prod();
+    moved["host"] = json!("db2.example.com");
+    mac.connections.put(&id(1), moved);
+    mac.sync().await;
+    mini.sync().await;
+    let asked = mini.sync.approvals().await.unwrap().len();
+
+    mini.connections.put_local_only(&id(1), prod());
+    mini.sync().await;
+    let status = mini.sync.status();
+
+    assert_eq!(asked, 1);
+    assert!(mini.sync.approvals().await.unwrap().is_empty());
+    assert_eq!((status.waiting_approvals, status.phase), (0, SyncPhase::Idle));
+    assert!(mini.rows(RowRange::Table(Table::Approvals)).await.is_empty());
+    assert_eq!(mini.connections.get(&id(1)), Some(prod()));
+}
+
+// 0107: an answer the review sends after the connection became Local only writes nothing into it.
+#[tokio::test]
+async fn an_approval_after_the_connection_became_local_only_writes_nothing_into_it() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mac = Device::new(&server, "dev_mac").await;
+    let mini = on_disk(&server, "dev_mini", &dir).await;
+    mac.connections.put(&id(1), prod());
+    mac.sync().await;
+    mini.sync().await;
+    mini.decide_record(&id(1), true).await;
+    let mut moved = prod();
+    moved["host"] = json!("db2.example.com");
+    mac.connections.put(&id(1), moved);
+    mac.sync().await;
+    mini.sync().await;
+    let listed = mini.sync.approvals().await.unwrap();
+
+    mini.connections.put_local_only(&id(1), prod());
+    let decided = mini
+        .sync
+        .decide_record_approval(key(&id(1)), listed[0].digest, true)
+        .await;
+
+    assert!(decided.is_ok(), "{decided:?}");
+    assert_eq!(mini.connections.get(&id(1)), Some(prod()));
+    assert!(mini.sync.approvals().await.unwrap().is_empty());
+    assert_eq!(mini.sync.status().waiting_approvals, 0);
 }

@@ -25,8 +25,8 @@ use crate::services::active_session::ActiveSession;
 use crate::services::snippet_library::SnippetLibrary;
 
 glib::wrapper! {
-    /// Completes keywords, snippets, and the tables, views and columns of
-    /// the session's catalog, for what the statement at the cursor asks.
+    /// Completes keywords, snippets, the saved queries that have a keyword, and the tables, views
+    /// and columns of the session's catalog, for what the statement at the cursor asks.
     pub struct SqlCompletionProvider(ObjectSubclass<imp::SqlCompletionProvider>)
         @implements sourceview5::CompletionProvider;
 }
@@ -138,9 +138,9 @@ impl SqlCompletionProvider {
         let offers_snippets = !grammar.is_sql() || matches!(scope, CompletionScope::General { .. });
         let snippets = match self.imp().deps.get() {
             Some(deps) if offers_snippets => {
-                let driver = session.as_ref().map(|session| session.metadata().driver_id.as_str());
+                let connection = session.as_ref().map(|session| session.metadata().id);
                 deps.snippets
-                    .offered(driver, grammar)
+                    .offered(connection, grammar)
                     .into_iter()
                     .map(Candidate::snippet)
                     .collect()
@@ -267,6 +267,25 @@ pub fn replace_word(buffer: &gtk4::TextBuffer, mut begin: gtk4::TextIter, mut en
     buffer.begin_user_action();
     buffer.delete(&mut begin, &mut end);
     buffer.insert(&mut begin, text);
+    buffer.end_user_action();
+}
+
+/// As `replace_word`, with the caret `caret` bytes into `text`.
+pub fn replace_word_placing_caret(
+    buffer: &gtk4::TextBuffer,
+    mut begin: gtk4::TextIter,
+    mut end: gtk4::TextIter,
+    text: &str,
+    caret: usize,
+) {
+    extend_over_word(&mut end);
+    buffer.begin_user_action();
+    buffer.delete(&mut begin, &mut end);
+    let start = begin.offset();
+    buffer.insert(&mut begin, text);
+    let before = text.get(..caret).unwrap_or(text).chars().count();
+    let at = buffer.iter_at_offset(start.saturating_add(i32::try_from(before).unwrap_or(i32::MAX)));
+    buffer.place_cursor(&at);
     buffer.end_user_action();
 }
 

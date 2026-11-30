@@ -130,7 +130,8 @@ internal static class TeamDialogs
         fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         AddRow(fields, 0, KeyDialogs.Heading(Strings.Get("TeamConflictField")),
-            KeyDialogs.Heading(Strings.Get("TeamConflictMine")), KeyDialogs.Heading(Strings.Get("TeamConflictTheirs")));
+            KeyDialogs.Heading(Strings.Get("TeamConflictMine")),
+            KeyDialogs.Heading(Strings.Get(TeamConflicts.TheirsKey(conflict))));
         var row = 1;
         foreach (var field in conflict.Fields)
         {

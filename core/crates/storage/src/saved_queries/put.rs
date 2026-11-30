@@ -35,7 +35,7 @@ pub(super) fn holds_first(left: (i64, Uuid), right: (i64, Uuid)) -> Ordering {
 }
 
 // A keyword with no connection expands in every connection, so it meets every other.
-fn scopes_meet(left: Option<&str>, right: Option<&str>) -> bool {
+pub(super) fn scopes_meet(left: Option<&str>, right: Option<&str>) -> bool {
     left.is_none() || right.is_none() || left == right
 }
 

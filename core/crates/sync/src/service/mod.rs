@@ -42,7 +42,7 @@ use crate::api::state::{
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
     Adapters, Clock, EngineEvents, EngineHooks, Fence, Journal, JournalEntry, JournalIds, Pass, StopSignal, Waiting,
-    retryable,
+    retry_after_ms, retryable,
 };
 use crate::moves::{Arrival, MoveFence};
 
@@ -978,18 +978,34 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
-        self.resume_flows().await;
-        for scope in &names {
+        // A key flow's failure ends the pass only after the rest of it ran, so the records still go up.
+        let flows = self.resume_flows().await;
+        let pushed = self.push_and_write(&mut ctx, session, &names).await;
+        match (pushed, flows) {
+            (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
+            (pushed, flows) => pushed.and(flows),
+        }?;
+        Ok(ctx.report)
+    }
+
+    // The pushes, the stores written and the stop actions; a scope a transfer cut off ends the pass once they ran.
+    async fn push_and_write(
+        &self,
+        ctx: &mut PassCtx,
+        session: &mut Session,
+        names: &[ScopeName],
+    ) -> Result<(), SyncError> {
+        for scope in names {
             if let Some(info) = ctx.body.scopes.iter().find(|info| info.scope == *scope).cloned() {
-                self.push_rounds(&mut ctx, session, &info).await?;
+                self.push_rounds(ctx, session, &info).await?;
             }
         }
-        self.write_stores(&ctx).await?;
-        self.stop_actions(&ctx).await?;
+        self.write_stores(ctx).await?;
+        self.stop_actions(ctx).await?;
         self.transfers.pass_ended(&ctx.body.limits);
-        match ctx.cut_off.into_iter().next() {
-            Some((_, error)) => Err(error),
-            None => Ok(ctx.report),
+        match ctx.cut_off.first() {
+            Some((_, error)) => Err(error.clone()),
+            None => Ok(()),
         }
     }
 
@@ -1656,5 +1672,15 @@ impl SyncControl for ServiceSync {
         );
         held.retain(|record| self.shows(&record.key));
         Ok(held)
+    }
+}
+
+// Of a pass's failure and a key flow's, the one the scheduler waits on: the pass's, unless both pass by themselves and
+// the flow's server named the longer wait.
+fn longer_wait(pass: SyncError, flow: SyncError) -> SyncError {
+    if retryable(&pass) && retry_after_ms(&flow) > retry_after_ms(&pass) {
+        flow
+    } else {
+        pass
     }
 }

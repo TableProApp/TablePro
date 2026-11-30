@@ -787,3 +787,98 @@ async fn a_connection_secret_the_app_names_goes_through_the_app_and_never_this_c
         Some("tunnel")
     );
 }
+
+impl Mac {
+    // A change to the library's credential profiles under the store's write lock, so a pass that writes the library
+    // meanwhile cannot make it stale.
+    async fn change_credential_profiles(&self, changes: Vec<tablepro_storage::LibraryChange>) {
+        let store = self.core.connection_store().unwrap();
+        runtime::tasks()
+            .unwrap()
+            .spawn_blocking_task(move || store.apply_synced_blocking(|_| changes))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    fn profile_password(&self, profile: Uuid) -> Option<String> {
+        self.profiles
+            .0
+            .lock()
+            .unwrap()
+            .get(&(tablepro_records::record_id::uuid_id(profile), "password".to_owned()))
+            .map(|secret| secret.expose_secret().to_owned())
+    }
+
+    fn set_profile_password(&self, profile: Uuid, password: Option<&str>) {
+        let key = (tablepro_records::record_id::uuid_id(profile), "password".to_owned());
+        let mut held = self.profiles.0.lock().unwrap();
+        match password {
+            Some(password) => held.insert(key, SecretString::from(password.to_owned())),
+            None => held.remove(&key),
+        };
+    }
+}
+
+fn credential_profile(id: Uuid, name: &str) -> tablepro_storage::LibraryChange {
+    tablepro_storage::LibraryChange::CredentialProfile(tablepro_storage::CredentialProfile {
+        id,
+        name: name.to_owned(),
+        username: "app_reader".to_owned(),
+        password: tablepro_storage::CredentialPassword::Stored,
+        secure_field_ids: Vec::new(),
+        order: 0,
+        unknown: std::collections::BTreeMap::new(),
+    })
+}
+
+// A profile another device deleted leaves its password here for the app, which hands it to the connections here still
+// using the profile before it deletes it (`ConnectionStorage.handOverPulledProfileDeletions`); a password removed from a
+// profile that stays is removed here too.
+#[tokio::test]
+async fn a_pulled_profile_deletion_leaves_its_password_for_the_app_to_hand_over() {
+    let tasks = runtime::tasks().unwrap();
+    let server = server_now();
+    let account = AccountId(Uuid::new_v4());
+    let (kept, deleted) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww4").await;
+    first
+        .change_credential_profiles(vec![
+            credential_profile(kept, "Reader"),
+            credential_profile(deleted, "Writer"),
+        ])
+        .await;
+    first.set_profile_password(kept, Some("reader-secret"));
+    first.set_profile_password(deleted, Some("writer-secret"));
+    first.first_upload(&server).await;
+    let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
+    second.approved_by(&first, &server).await;
+    second.approve_all().await;
+    let landed = (second.profile_password(kept), second.profile_password(deleted));
+
+    first.set_profile_password(kept, None);
+    first
+        .change_credential_profiles(vec![tablepro_storage::LibraryChange::CredentialProfileGone(deleted)])
+        .await;
+    first.pass().await;
+    second.pass().await;
+    let profiles: Vec<String> = second
+        .core
+        .library()
+        .unwrap()
+        .library_contents()
+        .await
+        .unwrap()
+        .credential_profiles
+        .into_iter()
+        .map(|profile| profile.id)
+        .collect();
+
+    assert_eq!(
+        landed,
+        (Some("reader-secret".to_owned()), Some("writer-secret".to_owned()))
+    );
+    assert_eq!(profiles, [kept.to_string()]);
+    assert_eq!(second.profile_password(kept), None);
+    assert_eq!(second.profile_password(deleted).as_deref(), Some("writer-secret"));
+}

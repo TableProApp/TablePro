@@ -52,7 +52,7 @@ use crate::state::integrity::{Reading, rebuild_shown};
 pub use account::{AccountObjectsPlan, HeldDeviceKeys, KeptDevice, OwnAccount, ResetKeys};
 pub use personal::{CurrentPersonal, ScopeKeyPlan};
 pub use pins::{IkStanding, PinChange};
-pub use replaced_row::open_service_state;
+pub use replaced_row::{erase_left_sign_in, open_service_state};
 // The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 #[cfg(test)]
 pub(crate) use restore::tests::{fakes as test_fakes, world as test_world};
@@ -308,7 +308,7 @@ impl KeyService {
         // The teams take the wraps their pulls kept while the rebuild took none, in the commit that ends it.
         let mut judged = Vec::new();
         for team in key_teams(txn.as_mut()).await? {
-            judged.push(self.judge_rebuilt_team(txn.as_mut(), team).await?);
+            judged.push(self.judge_team(txn.as_mut(), team).await?);
         }
         // The anchor stops owing the rebuild only once this commit lands, so a restart before it rebuilds again.
         txn.settle_keys(KeysSettled::Rebuilt);
@@ -677,7 +677,7 @@ impl Rosters {
 }
 
 // Every team the key tables hold a version row or a key object of.
-async fn key_teams(txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
+pub(crate) async fn key_teams(txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
     let mut teams = Vec::new();
     for table in [Table::KeyVersions, Table::KeyObjects] {
         for row in txn.scan(&RowRange::Table(table)).await? {

@@ -55,8 +55,12 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<MemberKeyStatus>().Select(status => "TeamMemberStatus_" + status))
             .Concat(Enum.GetValues<TeamRole>().Select(role => "TeamRole_" + role))
             .Concat(Enum.GetValues<TeamKeyNoticeKind>().Select(kind => "TeamNotice_" + kind))
-            .Concat(Enum.GetValues<TeamConflictCase>().SelectMany(conflict =>
-                new[] { "TeamConflictTitle_" + conflict, "TeamConflictMessage_" + conflict }))
+            .Concat(Enum.GetValues<TeamConflictCase>().SelectMany(conflict => new[]
+            {
+                "TeamConflictTitle_" + conflict, "TeamConflictMessage_" + conflict,
+                "PersonalConflictTitle_" + conflict, "PersonalConflictMessage_" + conflict,
+            }))
+            .Concat(["TeamConflictTheirs", "PersonalConflictTheirs"])
             .Concat(TeamFields.Select(field => "TeamField_" + field));
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();

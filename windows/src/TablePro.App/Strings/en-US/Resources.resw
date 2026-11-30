@@ -8591,6 +8591,31 @@ New fingerprint: {2}</value>
     <value>You and someone in {0} changed the same fields of this item. Choose the version the team library keeps.</value>
     <comment>{0} is the team's name.</comment>
   </data>
+  <data name="PersonalConflictTitle_ChangedAfterYouDeleted" xml:space="preserve">
+    <value>“{0}” changed after you deleted it</value>
+    <comment>{0} is the item's name. A personal item this PC and the person's other devices both changed while this PC's sync was off.</comment>
+  </data>
+  <data name="PersonalConflictTitle_DeletedFromTeam" xml:space="preserve">
+    <value>“{0}” was deleted on your other devices</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="PersonalConflictTitle_BothChanged" xml:space="preserve">
+    <value>“{0}” changed since you last synced</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="PersonalConflictMessage_ChangedAfterYouDeleted" xml:space="preserve">
+    <value>You deleted this item on this PC while sync was off, and it changed on your other devices. Keep mine deletes it, and Keep theirs keeps their version.</value>
+  </data>
+  <data name="PersonalConflictMessage_DeletedFromTeam" xml:space="preserve">
+    <value>Your other devices deleted this item while this PC's sync was off, and you changed it here. Keep mine puts it back with your changes, and Keep theirs leaves it deleted.</value>
+  </data>
+  <data name="PersonalConflictMessage_BothChanged" xml:space="preserve">
+    <value>You changed the same fields of this item on this PC while sync was off and on your other devices. Choose the version to keep.</value>
+  </data>
+  <data name="PersonalConflictTheirs" xml:space="preserve">
+    <value>Your other devices'</value>
+    <comment>Column header beside "Yours" in a conflict between this PC and the person's other devices.</comment>
+  </data>
   <data name="TeamField_name" xml:space="preserve">
     <value>Name</value>
   </data>
