@@ -7,19 +7,19 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, RequestId, ResetId, TeamId
 use tablepro_keys::keys::Ed25519Public;
 use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{
-    AccountDevice, ApprovalRequest, ApprovalSession, DraftId, Fingerprint, GenesisOutcome, HeldRestart, KeyChange,
-    KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, PendingReset, RecoveryKeyDraft, ResetKind,
-    ResetState, ReviewedDevice, SessionEnd, SessionPhase, SessionRole, SignOutOutcome, TypedBack,
+    AccountDevice, ApprovalRequest, ApprovalSession, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, HeldRestart,
+    KeyChange, KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, PendingReset, RecoveryKeyDraft,
+    ResetKind, ResetState, ReviewedDevice, SessionEnd, SessionPhase, SessionRole, SignOutOutcome, TypedBack,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyVersionState, StoppedCause};
 use tablepro_sync::api::{DeviceRowId, ScopeName};
 
 use super::keys::{
-    AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, FingerprintInfo, GenesisOutcomeTag, HeldRestartInfo,
-    KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, KeyVersionStateTag, MemberKeyStatusTag,
-    PendingResetInfo, RecoveryKeyDraftInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, SessionEndTag,
-    SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, TeamRoleTag,
+    AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, FingerprintInfo, FinishOutcomeTag, GenesisOutcomeTag,
+    HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, KeyVersionStateTag,
+    MemberKeyStatusTag, PendingResetInfo, RecoveryKeyDraftInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo,
+    SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, TeamRoleTag,
 };
 
 fn malformed(what: &'static str) -> SyncError {
@@ -107,6 +107,16 @@ impl From<GenesisOutcome> for GenesisOutcomeTag {
         match outcome {
             GenesisOutcome::Created => Self::Created,
             GenesisOutcome::AnotherDeviceWon => Self::AnotherDeviceWon,
+            GenesisOutcome::Queued => Self::Queued,
+        }
+    }
+}
+
+impl From<FinishOutcome> for FinishOutcomeTag {
+    fn from(outcome: FinishOutcome) -> Self {
+        match outcome {
+            FinishOutcome::Applied => Self::Applied,
+            FinishOutcome::Queued => Self::Queued,
         }
     }
 }
@@ -273,6 +283,8 @@ impl From<SessionPhase> for SessionPhaseTag {
             SessionPhase::Approved => Self::Approved,
             SessionPhase::TakenElsewhere => Self::TakenElsewhere,
             SessionPhase::Cancelled { reason } => Self::Cancelled { reason: reason.into() },
+            SessionPhase::Refused { code } => Self::Refused { code: code.to_owned() },
+            SessionPhase::Withdrawn { reason } => Self::Withdrawn { reason: reason.into() },
             SessionPhase::Expired => Self::Expired,
         }
     }

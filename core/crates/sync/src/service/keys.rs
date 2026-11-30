@@ -388,6 +388,10 @@ impl ServiceSync {
 
     // Key flows that span pushes resume at the next pass (0054, `key_pending`). One that fails waits for the next.
     pub(super) async fn resume_flows(&self) {
+        // A genesis never answered keeps no `key_pending` row: its candidates are what it owes (0102).
+        if let Err(error) = self.keys.resume_genesis().await {
+            tracing::debug!(code = error.code(), "a queued genesis waits for the next pass");
+        }
         let pending = match begin(&self.state).await {
             Ok(mut txn) => txn.scan(&RowRange::Table(Table::KeyPending)).await.unwrap_or_default(),
             Err(_) => Vec::new(),

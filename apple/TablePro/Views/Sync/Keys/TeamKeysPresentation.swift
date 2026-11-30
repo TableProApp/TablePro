@@ -268,6 +268,8 @@ internal enum TeamKeysFailureText {
             return String(localized: "The server offered a key that differs from one this Mac already checked, so nothing changed.")
         case "keys.recovery_key":
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
+        case "sync.wrong_recovery_key":
+            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
         default:
             if code.hasPrefix("keys.") {
                 return String(localized: "The keys the server sent didn't check out, so nothing changed.")

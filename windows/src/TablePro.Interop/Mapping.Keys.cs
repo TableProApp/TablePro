@@ -58,6 +58,8 @@ internal static partial class Mapping
             Native.SessionPhaseTag.Approved => ApprovalPhase.Approved.Instance,
             Native.SessionPhaseTag.TakenElsewhere => ApprovalPhase.TakenElsewhere.Instance,
             Native.SessionPhaseTag.Cancelled cancelled => new ApprovalPhase.Cancelled(End(cancelled.Reason)),
+            Native.SessionPhaseTag.Refused refused => new ApprovalPhase.Refused(refused.Code),
+            Native.SessionPhaseTag.Withdrawn withdrawn => new ApprovalPhase.Withdrawn(End(withdrawn.Reason)),
             _ => ApprovalPhase.Expired.Instance,
         },
         Microseconds(session.ExpiresAtUs));

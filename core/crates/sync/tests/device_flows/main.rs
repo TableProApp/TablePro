@@ -8,6 +8,7 @@
 
 mod approval;
 mod harness;
+mod removal;
 mod reset;
 mod rotation;
 mod team_join;

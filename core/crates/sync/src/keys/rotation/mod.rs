@@ -54,10 +54,22 @@ fn recovery_key(text: &SecretString) -> Result<RecoveryKey, SyncError> {
 
 #[async_trait]
 impl DeviceFlows for KeyService {
+    // A list whose rows did not load fails whole: a key device it named under no row would read as removed, and its
+    // removal would then leave a row that still holds it (0102).
     async fn account_devices(&self) -> Result<Vec<AccountDevice>, SyncError> {
+        let rows = self.transport().rows_with_key_devices().await?;
         let _serial = self.serialized().await;
         let mut txn = self.begin().await?;
-        self.devices_of_account(txn.as_mut()).await
+        self.devices_of_account(txn.as_mut(), &rows).await
+    }
+
+    async fn certified_key_devices(&self) -> Result<Vec<KeyDeviceId>, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        match self.own_account(txn.as_mut()).await? {
+            Some(own) => self.certified_devices(txn.as_mut(), own.av).await,
+            None => Ok(Vec::new()),
+        }
     }
 
     async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
@@ -116,8 +128,16 @@ impl DeviceFlows for KeyService {
             check_recovery_key(self, &recovery, &own.ik)?;
         }
         let rows = self.transport().rows_with_key_devices().await?;
+        // Only a row's removal or sign-out takes a key device off the server, so one a row still holds is not lost:
+        // taking it as lost would change the keys and leave the row, its tokens and its team reads in place (0102).
+        if lost
+            .iter()
+            .any(|key_device| rows.iter().any(|row| row.key_device == *key_device))
+        {
+            return Err(SyncError::KeyDeviceHeld);
+        }
         let mut txn = self.begin().await?;
-        let devices = self.devices_of_account(txn.as_mut()).await?;
+        let devices = self.devices_of_account(txn.as_mut(), &rows).await?;
         // Every key device of a removed row goes, one from before its sign-out too, and so does a signed-out row's.
         let mut lost = lost;
         for key_device in on_no_row(&devices, &rows) {
@@ -218,11 +238,17 @@ impl KeyService {
             });
         }
         // A rotation this device pushed and never heard the end of goes up again first, the same objects: a new one
-        // must never stand in for one that applied (0054, `key_objects`).
-        if let Resent::Applied = self.push_own_candidates(own.av.next()?).await? {
-            return Err(SyncError::NotAllowed {
-                what: "remove again: this device's earlier rotation applied",
-            });
+        // must never stand in for one that applied (0054, `key_objects`). One that applied and already does what this
+        // review asks, as the same removal tried again after a lost answer does, is this removal (0102).
+        let earlier = own.av.next()?;
+        if let Resent::Applied = self.push_own_candidates(earlier).await? {
+            if self
+                .removal_done_by(earlier, own.device.key_device, keep, remove)
+                .await?
+            {
+                return Ok(earlier);
+            }
+            return Err(SyncError::EarlierChangeApplied);
         }
         let mut txn = self.begin().await?;
         // Only an earlier rotation whose account change set has not settled holds a removal back. Team steps an earlier
@@ -258,6 +284,36 @@ impl KeyService {
             current: &current,
         };
         self.rotate_account(&rotation, &steps, None, None).await
+    }
+
+    // Whether the rotation at `av` that applied keeps exactly this device and `keep`, and its flow still owes the
+    // teams every member `remove` marks.
+    async fn removal_done_by(
+        &self,
+        av: Version,
+        own: KeyDeviceId,
+        keep: &[KeyDeviceId],
+        remove: &[ReviewedMember],
+    ) -> Result<bool, SyncError> {
+        let mut txn = self.begin().await?;
+        let certified = self.certified_devices(txn.as_mut(), av).await?;
+        let kept = |device: &KeyDeviceId| *device == own || keep.contains(device);
+        if !certified.iter().all(kept) || !keep.iter().all(|device| certified.contains(device)) {
+            return Ok(false);
+        }
+        if remove.is_empty() {
+            return Ok(true);
+        }
+        let Some(Row::KeyPending(row)) = txn
+            .get(&RowKey::KeyPending(PendingFlow::AccountRotation { av }))
+            .await?
+        else {
+            return Ok(false);
+        };
+        let steps = TeamSteps::decode(&row.state)?;
+        Ok(remove
+            .iter()
+            .all(|member| steps.remove.contains(&(member.team, member.account)) && !steps.done.contains(&member.team)))
     }
 
     async fn recovery_rotation(&self, recovery_key_text: &SecretString) -> Result<Version, SyncError> {
@@ -367,8 +423,13 @@ impl KeyService {
         Ok(av)
     }
 
-    // The devices the account certifies at its current `av`, each under that `av`'s ASK.
-    async fn devices_of_account(&self, txn: &mut dyn StateTxn) -> Result<Vec<AccountDevice>, SyncError> {
+    // The devices the account certifies at its current `av`, each under that `av`'s ASK, and the row that holds each
+    // as `rows` read it.
+    async fn devices_of_account(
+        &self,
+        txn: &mut dyn StateTxn,
+        rows: &[crate::api::transport::RowKeyDevice],
+    ) -> Result<Vec<AccountDevice>, SyncError> {
         let own = self.own_account(txn).await?;
         let this = self.device_keys().await?.current.map(|keys| keys.key_device);
         let pins: Vec<KeyDeviceId> = txn
@@ -386,9 +447,14 @@ impl KeyService {
         let requesting = self.requesting_rows(txn).await?;
         let mut devices = Vec::new();
         for key_device in self.certified_devices(txn, own.av).await? {
+            let row = rows.iter().find(|row| row.key_device == key_device);
             devices.push(AccountDevice {
                 key_device,
-                device: (Some(key_device) == this).then(|| self.device_row().clone()),
+                device: if Some(key_device) == this {
+                    Some(self.device_row().clone())
+                } else {
+                    row.map(|row| row.device.clone())
+                },
                 requested_by: requesting.get(&key_device).cloned(),
                 name: None,
                 platform: None,
@@ -508,6 +574,7 @@ impl KeyService {
             self.hooks().resume_scope(scope);
         }
         self.reset_superseded_at(av).await?;
+        self.tell_replaced(objects)?;
         self.hooks().pass_soon();
         Ok(())
     }

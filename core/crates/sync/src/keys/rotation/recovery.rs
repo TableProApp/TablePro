@@ -63,7 +63,7 @@ impl KeyService {
         let newest = self.newest_own_certificate(txn).await?;
         let ik = recovery.identity_seed(self.origin(), self.account())?.public()?;
         if newest.ik != ik {
-            return Err(KeysError::Signature.into());
+            return Err(SyncError::WrongRecoveryKey);
         }
         let blob_id = KeyRecordId::Recovery {
             account: self.account(),

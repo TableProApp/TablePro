@@ -15844,8 +15844,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_finish_replace_recovery_key();
-            if (checksum != 40762) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_finish_replace_recovery_key` checksum `40762`, library returned `{checksum}`");
+            if (checksum != 17245) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_finish_replace_recovery_key` checksum `17245`, library returned `{checksum}`");
             }
         }
         {
@@ -25740,7 +25740,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<GenesisOutcomeTag> FinishGenesis(string @draft, SecretString[] @typed);
     /// <exception cref="CoreException"></exception>
-    Task FinishReplaceRecoveryKey(string @draft, SecretString[] @typed, string[] @keep);
+    Task<FinishOutcomeTag> FinishReplaceRecoveryKey(string @draft, SecretString[] @typed, string[] @keep);
     /// <exception cref="CoreException"></exception>
     Task<PendingResetInfo> FinishResetProposal(string @draft, SecretString[] @typed);
     /// <exception cref="CoreException"></exception>
@@ -26436,18 +26436,22 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task FinishReplaceRecoveryKey(string @draft, SecretString[] @typed, string[] @keep) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task<FinishOutcomeTag> FinishReplaceRecoveryKey(string @draft, SecretString[] @typed, string[] @keep) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_finish_replace_recovery_key(thisPtr, FfiConverterString.INSTANCE.Lower(@draft), FfiConverterSequenceTypeSecretString.INSTANCE.Lower(@typed), FfiConverterSequenceString.INSTANCE.Lower(@keep));
         }),
         // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
         // Complete
-        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
         },
         // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeFinishOutcomeTag.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -42774,6 +42778,42 @@ class FfiConverterTypeFilterValueArg : FfiConverterRustBuffer<FilterValueArg>{
 
 
 
+internal enum FinishOutcomeTag: int {
+    Applied,
+    Queued
+}
+
+class FfiConverterTypeFinishOutcomeTag: FfiConverterRustBuffer<FinishOutcomeTag> {
+    public static FfiConverterTypeFinishOutcomeTag INSTANCE = new FfiConverterTypeFinishOutcomeTag();
+
+    public override FinishOutcomeTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return FinishOutcomeTag.Applied;
+            case 2: return FinishOutcomeTag.Queued;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFinishOutcomeTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(FinishOutcomeTag value) {
+        return 4;
+    }
+
+    public override void Write(FinishOutcomeTag value, BigEndianStream stream) {
+        switch (value) {
+            case FinishOutcomeTag.Applied: stream.WriteInt(1); break;
+            case FinishOutcomeTag.Queued: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFinishOutcomeTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal record FollowedReference {
     
     public record Rows (
@@ -42944,7 +42984,8 @@ class FfiConverterTypeForeignSslModeTag: FfiConverterRustBuffer<ForeignSslModeTa
 
 internal enum GenesisOutcomeTag: int {
     Created,
-    AnotherDeviceWon
+    AnotherDeviceWon,
+    Queued
 }
 
 class FfiConverterTypeGenesisOutcomeTag: FfiConverterRustBuffer<GenesisOutcomeTag> {
@@ -42955,6 +42996,7 @@ class FfiConverterTypeGenesisOutcomeTag: FfiConverterRustBuffer<GenesisOutcomeTa
         switch (value) {
             case 1: return GenesisOutcomeTag.Created;
             case 2: return GenesisOutcomeTag.AnotherDeviceWon;
+            case 3: return GenesisOutcomeTag.Queued;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeGenesisOutcomeTag.Read()", value));
         }
     }
@@ -42967,6 +43009,7 @@ class FfiConverterTypeGenesisOutcomeTag: FfiConverterRustBuffer<GenesisOutcomeTa
         switch (value) {
             case GenesisOutcomeTag.Created: stream.WriteInt(1); break;
             case GenesisOutcomeTag.AnotherDeviceWon: stream.WriteInt(2); break;
+            case GenesisOutcomeTag.Queued: stream.WriteInt(3); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeGenesisOutcomeTag.Write()", value));
         }
     }
@@ -47951,6 +47994,14 @@ internal record SessionPhaseTag {
         SessionEndTag Reason
     ) : SessionPhaseTag {}
     
+    public record Refused (
+        string Code
+    ) : SessionPhaseTag {}
+    
+    public record Withdrawn (
+        SessionEndTag Reason
+    ) : SessionPhaseTag {}
+    
     public record Expired: SessionPhaseTag {}
     
     
@@ -47988,6 +48039,14 @@ class FfiConverterTypeSessionPhaseTag : FfiConverterRustBuffer<SessionPhaseTag>{
                     FfiConverterTypeSessionEndTag.INSTANCE.Read(stream)
                 );
             case 8:
+                return new SessionPhaseTag.Refused(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 9:
+                return new SessionPhaseTag.Withdrawn(
+                    FfiConverterTypeSessionEndTag.INSTANCE.Read(stream)
+                );
+            case 10:
                 return new SessionPhaseTag.Expired(
                 );
             default:
@@ -48011,6 +48070,12 @@ class FfiConverterTypeSessionPhaseTag : FfiConverterRustBuffer<SessionPhaseTag>{
             case SessionPhaseTag.TakenElsewhere variant_value:
                 return 4;
             case SessionPhaseTag.Cancelled variant_value:
+                return 4
+                    + FfiConverterTypeSessionEndTag.INSTANCE.AllocationSize(variant_value.Reason);
+            case SessionPhaseTag.Refused variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Code);
+            case SessionPhaseTag.Withdrawn variant_value:
                 return 4
                     + FfiConverterTypeSessionEndTag.INSTANCE.AllocationSize(variant_value.Reason);
             case SessionPhaseTag.Expired variant_value:
@@ -48045,8 +48110,16 @@ class FfiConverterTypeSessionPhaseTag : FfiConverterRustBuffer<SessionPhaseTag>{
                 stream.WriteInt(7);
                 FfiConverterTypeSessionEndTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
-            case SessionPhaseTag.Expired variant_value:
+            case SessionPhaseTag.Refused variant_value:
                 stream.WriteInt(8);
+                FfiConverterString.INSTANCE.Write(variant_value.Code, stream);
+                break;
+            case SessionPhaseTag.Withdrawn variant_value:
+                stream.WriteInt(9);
+                FfiConverterTypeSessionEndTag.INSTANCE.Write(variant_value.Reason, stream);
+                break;
+            case SessionPhaseTag.Expired variant_value:
+                stream.WriteInt(10);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSessionPhaseTag.Write()", value));

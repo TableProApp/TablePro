@@ -802,9 +802,8 @@ impl ServiceSync {
         if let Ok(keys) = self.keys.key_state().await {
             self.hooks.read_keys(keys);
         }
-        if let Ok(devices) = self.keys.account_devices().await {
-            self.hooks
-                .read_roster(devices.into_iter().map(|device| device.key_device).collect());
+        if let Ok(devices) = self.keys.certified_key_devices().await {
+            self.hooks.read_roster(devices.into_iter().collect());
         }
         // A device that holds no keys approves none, so its requests read as none.
         let requests = self.keys.approval_requests().await.unwrap_or_default();

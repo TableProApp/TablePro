@@ -275,7 +275,8 @@ private struct AccountKeysDevicesSection: View {
 
     var body: some View {
         Section {
-            if let failure = model.devices.failure, model.devices.value == nil {
+            // A list that did not load says so even over the one read before, whose rows may have changed since.
+            if let failure = model.devices.failure {
                 AccountKeysFailureRow(message: failure, isRetrying: model.devices.isLoading) {
                     Task { await model.reload() }
                 }

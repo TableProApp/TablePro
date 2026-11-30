@@ -93,6 +93,9 @@ internal static class KeysText
             ApprovalStep.Cancelled when flow.EndReason == ApprovalEnd.Mismatch => Strings.Get("KeysMismatchTitle"),
             ApprovalStep.Cancelled when flow.EndReason == ApprovalEnd.Commitment => Strings.Get("KeysCommitmentTitle"),
             ApprovalStep.Cancelled => Strings.Get("KeysCancelledTitle"),
+            ApprovalStep.Refused => Strings.Get("KeysRefusedTitle"),
+            ApprovalStep.Withdrawn when flow.EndReason == ApprovalEnd.Mismatch => Strings.Get("KeysMismatchTitle"),
+            ApprovalStep.Withdrawn => Strings.Get("KeysTakenBackTitle"),
             ApprovalStep.Expired => Strings.Get("KeysExpiredTitle"),
             _ => Strings.Get("KeysFailedTitle"),
         };
@@ -117,10 +120,22 @@ internal static class KeysText
             ApprovalStep.Cancelled when flow.EndReason == ApprovalEnd.Mismatch => Strings.Get("KeysMismatchMessage"),
             ApprovalStep.Cancelled when flow.EndReason == ApprovalEnd.Commitment => Strings.Get("KeysCommitmentMessage"),
             ApprovalStep.Cancelled => Strings.Get("KeysCancelledMessage"),
+            ApprovalStep.Refused => Refusal(flow.RefusedCode),
+            ApprovalStep.Withdrawn when flow.EndReason == ApprovalEnd.Mismatch =>
+                Strings.Get("KeysWithdrawnMismatchMessage"),
+            ApprovalStep.Withdrawn => Strings.Get("KeysTakenBackMessage"),
             ApprovalStep.Expired => Strings.Get("KeysExpiredMessage"),
             _ => flow.Failure is { } failure ? Strings.Error(failure) : string.Empty,
         };
     }
+
+    // Why this PC turned down an approval that had applied, by the code the core gave the refusal.
+    public static string Refusal(string? code) => Strings.Get(code switch
+    {
+        "keys.stale" or "keys.step" => "KeysRefusedStaleMessage",
+        "keys.conflict" => "KeysRefusedConflictMessage",
+        _ => "KeysRefusedMessage",
+    });
 
     // How long the request has left, as the person reads a countdown.
     public static string TimeLeft(DateTimeOffset expiresAt, DateTimeOffset now)

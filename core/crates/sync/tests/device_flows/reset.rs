@@ -161,7 +161,7 @@ async fn a_certified_device_cancels_a_reset_and_every_device_sees_it_end() {
 }
 
 #[tokio::test]
-async fn r_cancels_a_reset_from_any_device_and_another_recovery_key_is_keys_signature() {
+async fn r_cancels_a_reset_from_any_device_and_another_recovery_key_is_wrong_recovery_key() {
     let server = FakeServer::new();
     let account = new_account();
     let a = Device::new(&server, account, "dev_a").await;
@@ -185,7 +185,7 @@ async fn r_cancels_a_reset_from_any_device_and_another_recovery_key_is_keys_sign
         .unwrap();
     d.pull().await;
 
-    assert_eq!(wrong.code(), "keys.signature");
+    assert_eq!(wrong.code(), "sync.wrong_recovery_key");
     let cancel = stored(
         &server,
         account,

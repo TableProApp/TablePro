@@ -56,6 +56,11 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.finish_genesis")
     }
 
+    // A pass sends a genesis whose push was never answered again, the same objects, until the server answers it.
+    async fn resume_genesis(&self) -> Result<(), SyncError> {
+        unimplemented("keys.resume_genesis")
+    }
+
     // The revoke when online, then the device keys and key device id erased; nothing rotates (D7).
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         unimplemented("keys.sign_out")
@@ -69,8 +74,14 @@ pub trait AccountFlows: Send + Sync {
     }
 
     // `keep` is the own-device pins the person ticked, each one the draft could keep; every other device joins again
-    // by approval.
-    async fn finish_replace(&self, draft: DraftId, typed: TypedBack, keep: Vec<KeyDeviceId>) -> Result<(), SyncError> {
+    // by approval. A push never answered is queued: it goes up again on the next pass, and R' is the recovery key
+    // once it applies.
+    async fn finish_replace(
+        &self,
+        draft: DraftId,
+        typed: TypedBack,
+        keep: Vec<KeyDeviceId>,
+    ) -> Result<FinishOutcome, SyncError> {
         let _ = (draft, typed, keep);
         unimplemented("keys.finish_replace")
     }
@@ -237,9 +248,20 @@ pub trait ApprovalFlows: Send + Sync {
 // K7-2: Rotation, Removing a device, Recovery.
 #[async_trait]
 pub trait DeviceFlows: Send + Sync {
-    // The account's key devices, as certificates, own-device pins and the server's device rows show them.
+    // The account's key devices, as certificates, own-device pins and the server's device rows show them. A read of
+    // the rows that fails fails the list, so a device is never shown on no row only because the read did not load.
     async fn account_devices(&self) -> Result<Vec<AccountDevice>, SyncError> {
         unimplemented("keys.account_devices")
+    }
+
+    // The key devices the account certifies, from what this device holds alone: what a pass tells the app it read.
+    async fn certified_key_devices(&self) -> Result<Vec<KeyDeviceId>, SyncError> {
+        Ok(self
+            .account_devices()
+            .await?
+            .into_iter()
+            .map(|device| device.key_device)
+            .collect())
     }
 
     // The key device the server says a device row holds now, None when it holds none. Read where a failure shows, so a
@@ -577,6 +599,16 @@ pub enum GenesisOutcome {
     Created,
     // The keys made here are discarded and the device asks for approval.
     AnotherDeviceWon,
+    // The push was never answered, so it may have applied: it goes up again on the next pass, never a new one (0102).
+    Queued,
+}
+
+// A key change the person finished: applied, or queued after a push that was never answered, which may have applied
+// and goes up again on the next pass, so it can no longer be taken back (0102).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FinishOutcome {
+    Applied,
+    Queued,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -738,6 +770,12 @@ pub enum SessionPhase {
     // Another approver holds the session: "being approved on Mac mini".
     TakenElsewhere,
     Cancelled { reason: SessionEnd },
+    // N: the approval applied and did not check out, for `code`'s reason. N took it back and keeps its keys as they
+    // were (0064, 0102). Both of these last only while the service runs; read after a restart the session is
+    // `Cancelled`.
+    Refused { code: &'static str },
+    // N: its person ended the session after the approval had applied, so N took it back (0102).
+    Withdrawn { reason: SessionEnd },
     Expired,
 }
 

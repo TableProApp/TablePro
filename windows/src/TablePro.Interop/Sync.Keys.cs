@@ -11,6 +11,16 @@ public enum GenesisOutcome
 
     // Another device set the account's keys up first, so this one asks it for approval instead.
     AnotherDeviceWon,
+
+    // The push went unanswered: it goes up again on the next pass, and the key shown is the account's once it applies.
+    Queued,
+}
+
+// Queued: the push went unanswered, so it goes up again on the next pass and can no longer be taken back.
+public enum FinishOutcome
+{
+    Applied,
+    Queued,
 }
 
 public enum KeysSignOutOutcome
@@ -106,6 +116,12 @@ public abstract record ApprovalPhase
     }
 
     public sealed record Cancelled(ApprovalEnd Reason) : ApprovalPhase;
+
+    // This PC turned down an approval that had applied, for the reason Code names, and took it back.
+    public sealed record Refused(string Code) : ApprovalPhase;
+
+    // This PC's person ended the session after the approval had applied, so it was taken back.
+    public sealed record Withdrawn(ApprovalEnd Reason) : ApprovalPhase;
 
     public sealed record Expired : ApprovalPhase
     {
@@ -210,7 +226,12 @@ public sealed partial class TableProSync
         ArgumentNullException.ThrowIfNull(typed);
         var groups = typed.ToArray();
         var outcome = await CoreCall.RunAsync(() => _service.FinishGenesis(draft, groups)).ConfigureAwait(false);
-        return outcome == Native.GenesisOutcomeTag.AnotherDeviceWon ? GenesisOutcome.AnotherDeviceWon : GenesisOutcome.Created;
+        return outcome switch
+        {
+            Native.GenesisOutcomeTag.AnotherDeviceWon => GenesisOutcome.AnotherDeviceWon,
+            Native.GenesisOutcomeTag.Queued => GenesisOutcome.Queued,
+            _ => GenesisOutcome.Created,
+        };
     }
 
     // A sheet closed: its draft goes, and the recovery key it held with it.
@@ -236,13 +257,18 @@ public sealed partial class TableProSync
     }
 
     // Keep holds the key device ids the person ticked.
-    public Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep)
+    public async Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep)
     {
         ArgumentException.ThrowIfNullOrEmpty(draft);
         ArgumentNullException.ThrowIfNull(typed);
         ArgumentNullException.ThrowIfNull(keep);
         var (groups, kept) = (typed.ToArray(), keep.ToArray());
-        return CoreCall.RunAsync(() => _service.FinishReplaceRecoveryKey(draft, groups, kept));
+        var outcome = await CoreCall.RunAsync(() => _service.FinishReplaceRecoveryKey(draft, groups, kept))
+            .ConfigureAwait(false);
+        return outcome == Native.FinishOutcomeTag.Queued ? FinishOutcome.Queued : FinishOutcome.Applied;
     }
 
     public async Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() =>

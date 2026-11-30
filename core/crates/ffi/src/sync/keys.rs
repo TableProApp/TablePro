@@ -78,6 +78,15 @@ pub struct RecoveryKeyDraftInfo {
 pub enum GenesisOutcomeTag {
     Created,
     AnotherDeviceWon,
+    // Never answered: it goes up again on the next pass, and the recovery key shown is the account's once it applies.
+    Queued,
+}
+
+// A replace never answered is queued: it goes up again on the next pass and can no longer be taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FinishOutcomeTag {
+    Applied,
+    Queued,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -177,6 +186,10 @@ pub enum SessionPhaseTag {
     // "Being approved on Mac mini."
     TakenElsewhere,
     Cancelled { reason: SessionEndTag },
+    // The new device turned down an approval that had applied, for `code`'s reason, and took it back.
+    Refused { code: String },
+    // The new device's person ended the session after the approval had applied, so it was taken back.
+    Withdrawn { reason: SessionEndTag },
     Expired,
 }
 
@@ -582,10 +595,14 @@ impl SyncService {
         draft: String,
         typed: Vec<SecretString>,
         keep: Vec<String>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<FinishOutcomeTag, CoreError> {
         let (draft, typed, keep) = (draft_arg(&draft)?, typed_arg(typed)?, ids(&keep, key_device_arg)?);
-        self.on_keys(move |keys| async move { keys.finish_replace(draft, typed, keep).await })
-            .await
+        self.on_keys(move |keys| async move {
+            keys.finish_replace(draft, typed, keep)
+                .await
+                .map(FinishOutcomeTag::from)
+        })
+        .await
     }
 
     pub async fn own_fingerprint(&self) -> Result<FingerprintInfo, CoreError> {
