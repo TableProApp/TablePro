@@ -22,14 +22,14 @@ mod stop;
 mod team;
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyObject, check_same_object};
-use tablepro_keys::encoding::{AccountId, Origin, RequestId, ResetId, TeamId, random_uuid};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, RequestId, ResetId, TeamId, random_uuid};
 use tablepro_keys::record_id::KeyKind;
 use tablepro_keys::sas::Comparison;
 use tokio::sync::Mutex as AsyncMutex;
@@ -48,10 +48,10 @@ use crate::engine::key_base;
 use crate::state::integrity::{Reading, rebuild_shown};
 
 pub use account::{AccountObjectsPlan, HeldDeviceKeys, KeptDevice, OwnAccount, ResetKeys};
-// The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 pub use personal::{CurrentPersonal, ScopeKeyPlan};
 pub use pins::{IkStanding, PinChange};
 pub use replaced_row::open_service_state;
+// The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 #[cfg(test)]
 pub(crate) use restore::tests::{fakes as test_fakes, world as test_world};
 
@@ -120,6 +120,10 @@ pub struct KeyService {
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
+    // The key devices a push-back set kept that the server refused once their rows released them, in the epoch it
+    // pushed back for. No row takes a released key device again within an epoch, so every later plan in it leaves them
+    // out whatever a listing says, and planning again ends. Another restore can give a row its key device back.
+    released_key_devices: Mutex<(Option<EpochId>, HashSet<KeyDeviceId>)>,
 }
 
 impl KeyService {
@@ -146,6 +150,7 @@ impl KeyService {
             comparisons: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
             personal_unlisted: AtomicBool::new(false),
+            released_key_devices: Mutex::new((None, HashSet::new())),
         }
     }
 
@@ -167,6 +172,18 @@ impl KeyService {
 
     pub(crate) fn met_rotations(&self) -> MutexGuard<'_, HashMap<TeamId, MetRotation>> {
         lock(&self.met_rotations)
+    }
+
+    // The key devices refused as released in `epoch`; none once the server is in another.
+    pub(crate) fn released_key_devices(
+        &self,
+        epoch: EpochId,
+    ) -> MutexGuard<'_, (Option<EpochId>, HashSet<KeyDeviceId>)> {
+        let mut released = lock(&self.released_key_devices);
+        if released.0 != Some(epoch) {
+            *released = (Some(epoch), HashSet::new());
+        }
+        released
     }
 
     pub fn account(&self) -> AccountId {

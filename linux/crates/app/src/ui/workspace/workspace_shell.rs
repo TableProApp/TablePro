@@ -1005,7 +1005,7 @@ impl WorkspaceShell {
                     failure
                 }
             };
-            shell.toast_overlay().add_toast(crate::ui::plain_toast(&message));
+            crate::ui::add_page_toast(&shell.toast_overlay(), crate::ui::plain_toast(&message));
             shell.reload_favorites();
         });
     }
@@ -1142,9 +1142,10 @@ impl WorkspaceShell {
         match reopened {
             Some((input, tab)) => input.deliver(WorkspaceInput::ReopenClosedTab(tab)),
             // Without a toast the shortcut would read as broken.
-            None => self
-                .toast_overlay()
-                .add_toast(crate::ui::plain_toast(&gettext("No recently closed tab"))),
+            None => crate::ui::add_page_toast(
+                &self.toast_overlay(),
+                crate::ui::plain_toast(&gettext("No recently closed tab")),
+            ),
         }
     }
 

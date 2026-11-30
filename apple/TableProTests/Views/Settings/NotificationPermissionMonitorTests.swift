@@ -22,6 +22,8 @@ private final class StubPermissionPresenter: UserNotificationPresenting {
     func post(_ request: UNNotificationRequest) async throws {}
 
     func removeDelivered(identifiers: [String]) {}
+
+    func deliveredIdentifiers() async -> [String] { [] }
 }
 
 @MainActor

@@ -80,6 +80,26 @@ public sealed class SyncHostTests
     }
 
     [Fact]
+    public async Task AnOpenASignInOvertookWhileItWaitedToOpenNeverReachesTheCore()
+    {
+        var ready = new TaskCompletionSource();
+        _app.BeforeOpen = ready.Task;
+        using var host = new SyncHost(_app);
+        host.Start();
+        var first = host.GetEngineAsync();
+
+        _app.SignIn = "account-2";
+        host.SignInChanged();
+        var second = host.GetEngineAsync();
+        ready.SetResult();
+        await first;
+        var opened = await second;
+
+        Assert.Single(_app.Configurations);
+        Assert.Same(Assert.Single(_app.Opened), opened);
+    }
+
+    [Fact]
     public void ASignInChangeOpensNothingThatWasNeitherOpenNorWanted()
     {
         using var host = new SyncHost(_app);
@@ -339,6 +359,31 @@ public sealed class SyncHostTests
         Assert.Equal(new KeyState.Locked(SyncLockCause.DeviceRemoved), host.Keys);
     }
 
+    [Fact]
+    public async Task TheApprovalsAreReadAgainAfterTheirSignalAnOpenAndAClose()
+    {
+        using var host = new SyncHost(_app);
+        var signals = 0;
+        host.ApprovalsChanged += (_, _) => signals++;
+        host.Start();
+        var engine = (FakeSyncEngine)(await host.GetEngineAsync())!;
+        var opened = signals;
+        var signalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.ApprovalsChanged += (_, _) => signalled.TrySetResult();
+
+        engine.Raise(SyncChanges.Status | SyncChanges.Approvals);
+        await signalled.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var afterSignal = signals;
+        var shown = host.Approvals;
+        _app.SignIn = "account-2";
+        host.SignInChanged();
+
+        Assert.Same(engine, shown);
+        Assert.Equal(1, opened);
+        Assert.Equal(2, afterSignal);
+        Assert.True(signals >= 3);
+    }
+
     // The first open waits on the test; any later one opens at once.
     private sealed class SlowOpenApp(Task<ISyncEngine> first) : ISyncHostApp
     {
@@ -353,6 +398,8 @@ public sealed class SyncHostTests
         public IReadOnlyList<SyncConfiguration> Configurations => _configurations;
 
         public void UpdateSync(Func<SyncSettings, SyncSettings> change) => Sync = change(Sync);
+
+        public Task BeforeOpenAsync() => Task.CompletedTask;
 
         public Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {

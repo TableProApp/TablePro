@@ -551,8 +551,7 @@ impl KeyService {
         Ok(())
     }
 
-    // The scope's epoch moved since the server took the proposal: a restore that may have lost it.
-    // Once per wait: the notice stays until the person dismisses it or the proposal goes up.
+    // Raised once: the notice stays until the person dismisses it.
     fn awaits_step_up(&self, reset: ResetId) -> Result<(), SyncError> {
         let kind = KeyNoticeKind::ResetWaitsForStepUp { reset };
         if !self.held_notices().iter().any(|notice| notice.kind == kind) {
@@ -561,6 +560,7 @@ impl KeyService {
         Ok(())
     }
 
+    // The scope's epoch moved since the server took the proposal: a restore that may have lost it.
     async fn restored_since(&self, record: &ResetRecord) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let current = personal_epoch(txn.as_mut()).await?;

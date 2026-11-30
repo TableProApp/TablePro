@@ -756,7 +756,8 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
             let sealed =
                 crate::envelope::seal_envelope_plaintext(&key, &origin, scope, &id, kv, plaintext.as_bytes(), nonce)?;
             let opened = open_envelope(&key, &origin, scope, &id, &sealed)?;
-            let rebuilt = crate::envelope::envelope_plaintext(opened.secret.expose_secret(), &opened.dest)?;
+            let rebuilt =
+                crate::envelope::envelope_plaintext(opened.secret.expose_secret(), &opened.dest, opened.since)?;
             assert!(crate::json::parse(rebuilt.as_bytes())?.same_as(&crate::json::parse(plaintext.as_bytes())?));
             let mut info = Frame::new(Label::EnvelopeKey);
             info.origin(&origin)

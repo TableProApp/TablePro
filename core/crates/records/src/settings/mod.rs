@@ -7,6 +7,7 @@ use crate::record_id::{COLUMN_LAYOUT_PREFIX, THEME_PREFIX, column_layout_connect
 use crate::schema::Field;
 
 mod macos;
+mod windows;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Registry {
@@ -74,11 +75,12 @@ impl Registry {
     }
 }
 
-// The registry of a settings kind. iOS, Linux and Windows sync no settings yet, so theirs name no category.
+// The registry of a settings kind. iOS and Linux sync no settings yet, so theirs name no category.
 pub fn registry(kind: Kind) -> Option<Registry> {
     let categories: &'static [Category] = match kind {
         Kind::MacosSettings => macos::CATEGORIES,
-        Kind::IosSettings | Kind::LinuxSettings | Kind::WindowsSettings => &[],
+        Kind::WindowsSettings => windows::CATEGORIES,
+        Kind::IosSettings | Kind::LinuxSettings => &[],
         _ => return None,
     };
     Some(Registry { kind, categories })

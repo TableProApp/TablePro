@@ -81,8 +81,9 @@ impl HistoryAdapter {
         self
     }
 
-    // The verdicts of these entries, read for the ones not judged before as they are now.
-    async fn judged(&self, entries: &[Entry]) -> Result<HashMap<Uuid, bool>, AdapterError> {
+    // The verdicts of these entries, read for the ones not judged before as they are now. A read of the whole history
+    // keeps only its entries' verdicts; a read of a few adds theirs.
+    async fn judged(&self, entries: &[Entry], whole: bool) -> Result<HashMap<Uuid, bool>, AdapterError> {
         let held = self.may_leave.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut known: HashMap<Uuid, ([u8; 32], bool)> = HashMap::with_capacity(entries.len());
         let mut unjudged = Vec::new();
@@ -106,8 +107,27 @@ impl HistoryAdapter {
             known.extend(judged);
         }
         let verdicts = known.iter().map(|(id, (_, verdict))| (*id, *verdict)).collect();
-        *self.may_leave.lock().unwrap_or_else(PoisonError::into_inner) = known;
+        let mut held = self.may_leave.lock().unwrap_or_else(PoisonError::into_inner);
+        if whole {
+            *held = known;
+        } else {
+            held.extend(known);
+        }
         Ok(verdicts)
+    }
+
+    fn local(&self, entries: &[Entry], may_leave: &HashMap<Uuid, bool>) -> Vec<LocalRecord> {
+        entries
+            .iter()
+            .map(|entry| LocalRecord {
+                record_id: uuid_id(entry.record_id),
+                fields: entry_fields(entry),
+                standing: match may_leave.get(&entry.record_id) {
+                    Some(true) => self.connections.standing(entry.connection_id),
+                    _ => Standing::LocalOnly,
+                },
+            })
+            .collect()
     }
 
     // The person's deletions that go up, and those that wait while their connection's standing is not known: listed as
@@ -302,20 +322,28 @@ impl RecordAdapter for HistoryAdapter {
             return Ok(LocalRecords::default());
         }
         let entries = self.history.entries().await.map_err(store_error)?;
-        let may_leave = self.judged(&entries).await?;
+        let may_leave = self.judged(&entries, true).await?;
         let (tombstones, waiting) = self.deletions_going_up().await?;
         Ok(LocalRecords {
-            records: entries
-                .iter()
-                .map(|entry| LocalRecord {
-                    record_id: uuid_id(entry.record_id),
-                    fields: entry_fields(entry),
-                    standing: match may_leave.get(&entry.record_id) {
-                        Some(true) => self.connections.standing(entry.connection_id),
-                        _ => Standing::LocalOnly,
-                    },
-                })
-                .collect(),
+            records: self.local(&entries, &may_leave),
+            unreadable: waiting,
+            tombstones,
+        })
+    }
+
+    // A pass that names a few entries, or a page of them, reads those by id, not the whole history.
+    async fn records_named(&self, scope: ScopeName, ids: &HashSet<String>) -> Result<LocalRecords, AdapterError> {
+        if scope != ScopeName::History {
+            return Ok(LocalRecords::default());
+        }
+        let wanted: Vec<Uuid> = ids.iter().filter_map(|id| record_uuid(id).ok()).collect();
+        let entries = self.history.entries_of(&wanted).await.map_err(store_error)?;
+        let may_leave = self.judged(&entries, false).await?;
+        let (mut tombstones, mut waiting) = self.deletions_going_up().await?;
+        tombstones.retain(|id| ids.contains(id));
+        waiting.retain(|id| ids.contains(id));
+        Ok(LocalRecords {
+            records: self.local(&entries, &may_leave),
             unreadable: waiting,
             tombstones,
         })

@@ -57,6 +57,9 @@ internal final class AccountKeysModel: ObservableObject {
     @Published private(set) var devices = AccountRemote<[AccountDeviceInfo]>()
     @Published private(set) var requests: [ApprovalRequestInfo] = []
     @Published private(set) var keysPass = KeysPass.notRun
+    @Published private(set) var notices: [AccountKeyNotice] = []
+    // The notice being dismissed.
+    @Published private(set) var dismissing: String?
     // The key device whose row is being removed.
     @Published private(set) var removing: String?
     // The device row a removal is choosing its way for or removing, for the pages that list rows.
@@ -64,8 +67,12 @@ internal final class AccountKeysModel: ObservableObject {
     @Published var sheet: Sheet?
     @Published var pendingRemoval: PendingRemoval?
     @Published var actionFailure: AccountActionFailure?
+    // The request a notice's Approve… named, whose approval opens once a read lists it.
+    private(set) var pendingReview: String?
     // Each device row this model removed, once the server took it.
     let rowRemoved = PassthroughSubject<String, Never>()
+    // The removal whose confirmation timed out, which the failure's Try Again starts again.
+    private var removalToRetry: PendingRemoval?
 
     let environment: AccountKeysEnvironment
     // The reset rows, over the same service and step-up, kept with the page so a return to it shows what it read.
@@ -190,6 +197,20 @@ internal final class AccountKeysModel: ObservableObject {
         sheet = .approval(AccountApprovalFlow(role: .approver(request), flows: environment.flows, clock: environment.clock))
     }
 
+    // From a notice. A request that ended meanwhile opens nothing, and the page lists what is still open. One asked
+    // for while another sheet is up waits for it to close, since closing it reads again.
+    func review(request: String) {
+        pendingReview = request
+        Task { await reload() }
+    }
+
+    private func openPendingReview() {
+        guard let pending = pendingReview, sheet == nil else { return }
+        pendingReview = nil
+        guard let request = requests.first(where: { $0.request == pending }) else { return }
+        approve(request)
+    }
+
     func useRecoveryKey() {
         sheet = .recover(AccountRecoverFlow(flows: environment.flows))
     }
@@ -239,7 +260,7 @@ internal final class AccountKeysModel: ObservableObject {
             pendingRemoval = nil
             let started = generation
             // A row approved while the person confirmed held keys after all, so they change as for any other.
-            guard case .removed(var held?) = await removeRow(row, name: name, started: started) else { return }
+            guard case .removed(var held?) = await removeRow(row, name: name, for: removal, started: started) else { return }
             if held.name == nil {
                 held.name = name
             }
@@ -255,11 +276,23 @@ internal final class AccountKeysModel: ObservableObject {
         if let row = device.device {
             removing = device.keyDevice
             defer { removing = nil }
-            guard case .removed = await removeRow(row, name: AccountKeysText.deviceName(device.name), started: started) else {
-                return
-            }
+            let removed = await removeRow(
+                row,
+                name: AccountKeysText.deviceName(device.name),
+                for: .keyDevice(device),
+                started: started
+            )
+            guard case .removed = removed else { return }
         }
         await askForKeyChange(lost: device, started: started)
+    }
+
+    // Try Again on a removal whose confirmation in the browser timed out: the same removal, with a new confirmation.
+    func retryRemoval() async {
+        guard let removal = removalToRetry else { return }
+        removalToRetry = nil
+        actionFailure = nil
+        await remove(removal)
     }
 
     private func askForKeyChange(lost: AccountDeviceInfo, started: Int) async {
@@ -280,7 +313,7 @@ internal final class AccountKeysModel: ObservableObject {
     }
 
     // Behind a fresh step-up (core ADR 0051, Step-up). The row stays after saying why.
-    private func removeRow(_ row: String, name: String, started: Int) async -> RowRemoval {
+    private func removeRow(_ row: String, name: String, for removal: PendingRemoval, started: Int) async -> RowRemoval {
         removingRow = row
         defer { removingRow = nil }
         let held: AccountDeviceInfo?
@@ -296,6 +329,10 @@ internal final class AccountKeysModel: ObservableObject {
             switch StepUpRetry.failure(error) {
             case .canceled?:
                 return .stayed
+            case .timedOut?:
+                Self.logger.notice("The confirmation for a device removal timed out in the browser")
+                report(name, AccountKeysText.confirmationTimedOut, retrying: removal)
+                return .stayed
             case .failed(let text)?:
                 message = text
             case nil:
@@ -308,6 +345,18 @@ internal final class AccountKeysModel: ObservableObject {
         guard started == generation else { return .stayed }
         rowRemoved.send(row)
         return .removed(held)
+    }
+
+    // An account with end-to-end keys removes its devices only from one that holds them, never in the portal (core ADR
+    // 0051, Removals). False when this Mac can't tell.
+    func accountHasKeys() async -> Bool {
+        guard let flows = await removalFlows() else { return false }
+        switch flows.state {
+        case .approved, .needsApproval, .locked:
+            return true
+        case .noKeys, .noDeviceStore, .unknown, .notIncluded:
+            return false
+        }
     }
 
     // The key state as a removal reads it. `unknown` means the engine has not read the key kinds yet, so one pass reads
@@ -356,6 +405,23 @@ internal final class AccountKeysModel: ObservableObject {
         Task { await reload() }
     }
 
+    func dismiss(_ notice: AccountKeyNotice) async {
+        guard dismissing == nil else { return }
+        let started = generation
+        dismissing = notice.id
+        defer { dismissing = nil }
+        do {
+            try await environment.flows().dismissKeyNotice(notice: notice.id)
+        } catch {
+            guard started == generation else { return }
+            actionFailure = AccountActionFailure(
+                title: String(localized: "Couldn't Dismiss the Notice"),
+                message: AccountKeysText.message(for: error)
+            )
+        }
+        await reload()
+    }
+
     // MARK: - Reads
 
     // Another account's keys, devices and requests are never shown under this one.
@@ -364,9 +430,12 @@ internal final class AccountKeysModel: ObservableObject {
         closeSheet()
         pendingRemoval = nil
         actionFailure = nil
+        removalToRetry = nil
+        pendingReview = nil
         state = AccountRemote()
         devices = AccountRemote()
         requests = []
+        notices = []
         keysPass = .notRun
     }
 
@@ -390,6 +459,9 @@ internal final class AccountKeysModel: ObservableObject {
             devices = AccountRemote()
             requests = []
         }
+        await readNotices()
+        guard started == generation else { return }
+        openPendingReview()
     }
 
     private func readDevices() async {
@@ -419,10 +491,24 @@ internal final class AccountKeysModel: ObservableObject {
         }
     }
 
-    private func report(_ name: String, _ message: String) {
+    // The core keeps its notices until the person dismisses one, so a read that fails keeps what the page showed.
+    private func readNotices() async {
+        let started = generation
+        do {
+            let value = try await environment.flows().keyNotices()
+            guard started == generation else { return }
+            notices = AccountKeyNotices.notices(value)
+        } catch {
+            Self.logger.notice("Key notices did not load: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+        }
+    }
+
+    private func report(_ name: String, _ message: String, retrying removal: PendingRemoval? = nil) {
+        removalToRetry = removal
         actionFailure = AccountActionFailure(
             title: String(format: String(localized: "Could not remove “%@”"), name),
-            message: message
+            message: message,
+            offersRetry: removal != nil
         )
     }
 }

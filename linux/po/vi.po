@@ -14327,3 +14327,110 @@ msgstr "Đã tìm thấy trên máy tính này: {apps}"
 #, rust-format
 msgid "{names} and {last}"
 msgstr "{names} và {last}"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+#, rust-format
+msgid "Sign In to {host}"
+msgstr "Đăng nhập vào {host}"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Your organization’s TablePro server."
+msgstr "Máy chủ TablePro của tổ chức bạn."
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Company Server"
+msgstr "Máy chủ công ty"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Sign in to your organization’s own TablePro server."
+msgstr "Đăng nhập vào máy chủ TablePro riêng của tổ chức bạn."
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Use a Company Server…"
+msgstr "Dùng máy chủ công ty…"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Use TablePro’s Server Instead"
+msgstr "Dùng máy chủ của TablePro"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Account Server"
+msgstr "Máy chủ tài khoản"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+#, rust-format
+msgid "{host}, set by your organization"
+msgstr "{host}, do tổ chức bạn thiết lập"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Use a Company Server"
+msgstr "Dùng máy chủ công ty"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Enter the address of your organization’s TablePro server. Your administrator has it."
+msgstr "Nhập địa chỉ máy chủ TablePro của tổ chức bạn. Quản trị viên của bạn có địa chỉ này."
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Server address"
+msgstr "Địa chỉ máy chủ"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Verified"
+msgstr "Đã xác minh"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+#, rust-format
+msgid "Expired. Everything works until {date}"
+msgstr "Đã hết hạn. Mọi thứ vẫn hoạt động đến {date}"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Expired"
+msgstr "Đã hết hạn"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Organization Policy Unreadable"
+msgstr "Không đọc được chính sách của tổ chức"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Your organization’s policy for TablePro could not be read, so TablePro signs in nowhere until an administrator fixes it."
+msgstr "Không đọc được chính sách TablePro của tổ chức bạn, nên TablePro không đăng nhập vào đâu cho đến khi quản trị viên sửa lại."
+
+#: crates/app/src/ui/preferences_dialog/account_page.rs
+msgid "Not verified yet"
+msgstr "Chưa xác minh"
+
+#: crates/app/src/ui/preferences_dialog/account_page.rs
+msgid "Server License"
+msgstr "Giấy phép máy chủ"
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "This is not a server address."
+msgstr "Đây không phải là địa chỉ máy chủ."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "A company server’s address starts with https://."
+msgstr "Địa chỉ máy chủ công ty bắt đầu bằng https://."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "No TablePro server answers at this address."
+msgstr "Không có máy chủ TablePro nào trả lời ở địa chỉ này."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "The server’s answer does not match the address you entered."
+msgstr "Câu trả lời của máy chủ không khớp với địa chỉ bạn nhập."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "Your organization manages which server TablePro signs in to."
+msgstr "Tổ chức của bạn quản lý máy chủ mà TablePro đăng nhập vào."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "Your organization’s TablePro server does not offer this."
+msgstr "Máy chủ TablePro của tổ chức bạn không hỗ trợ việc này."
+
+#: crates/app/src/ui/preferences_dialog/general_page.rs
+msgid "Turned off by your organization"
+msgstr "Đã bị tổ chức của bạn tắt"
+
+#: crates/app/src/ui/preferences_dialog/account_page.rs
+msgid "Your organization’s account page opens once TablePro reaches your organization’s server."
+msgstr "Trang tài khoản của tổ chức bạn sẽ mở khi TablePro kết nối được tới máy chủ của tổ chức bạn."

@@ -3,72 +3,107 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// How someone answered the license ask. Stored, so the names never change.
-public enum LicenseAskAnswer
-{
-    Buy,
-    Personal,
-    NotNow,
-}
-
-// When the app may ask someone without a license to buy one, as the macOS app's SupportAskSchedule: the 30th day of
-// use opens it, each ask closes it for 90 days, or a year once TablePro is for personal use, and a license for good.
+// The core's rules for the license ask (core 0099), over settings.json, whose older names the previous release reads.
 public static class LicenseAsk
 {
-    public const int FirstAskDay = 30;
-    public const int DaysBetweenAsks = 90;
-    public const int DaysAfterPersonalUse = 365;
-
-    // Someone who just launched the app came to do something; the ask waits until they have.
-    public static readonly TimeSpan LaunchQuietPeriod = TimeSpan.FromMinutes(5);
-
     // The distinct local days the app was in use; the count never leaves the computer.
-    public static AppSettings RecordUse(AppSettings settings, DateOnly today)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        return settings.LastUsageDay == today
-            ? settings
-            : settings with { UsageDays = settings.UsageDays + 1, LastUsageDay = today };
-    }
+    public static AppSettings RecordUse(AppSettings settings, DateOnly today) =>
+        With(settings, Support.RecordedUse(State(settings), today));
 
-    public static bool IsDue(AppSettings settings, bool hasLicense, DateOnly today)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        if (hasLicense || settings.UsageDays < FirstAskDay)
-        {
-            return false;
-        }
-
-        if (settings.LicenseAskDay is not { } asked)
-        {
-            return true;
-        }
-
-        var wait = settings.LicenseAskAnswer == LicenseAskAnswer.Personal ? DaysAfterPersonalUse : DaysBetweenAsks;
-        return today >= asked.AddDays(wait);
-    }
+    // A query that finished without an error.
+    public static AppSettings RecordQuery(AppSettings settings) =>
+        With(settings, Support.RecordedQuery(State(settings)));
 
     // Recorded as it shows, so quitting while it shows still counts as an ask.
-    public static AppSettings Asked(AppSettings settings, DateOnly today)
+    public static AppSettings Asked(AppSettings settings, DateOnly today) =>
+        With(settings, Support.RecordedAsk(State(settings), today));
+
+    public static bool IsDue(AppSettings settings, bool hasPaid, DateOnly today) =>
+        Support.AskIsDue(State(settings), hasPaid, today);
+
+    // The UI tests' shorter launch wait stands in for the core's; the core still weighs the input and the busy views.
+    public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan launchWait, TimeSpan sinceInput, bool busy)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        return settings with { LicenseAskDay = today, LicenseAskAnswer = null };
+        var launched = sinceLaunch < launchWait
+            ? TimeSpan.Zero
+            : TimeSpan.FromTicks(Math.Max(sinceLaunch.Ticks, Support.Timing.LaunchQuiet.Ticks));
+        return Support.IsQuietMoment(launched, sinceInput, busy);
     }
 
-    // Never over a run someone is waiting for, and not in the first minutes after launch.
-    public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan quietPeriod, bool running) =>
-        !running && sinceLaunch >= quietPeriod;
-
-    // An entitlement that names a license, even one that has lapsed: someone offline past its end has still paid.
-    public static bool HasLicense(AccountStatus status)
-    {
-        ArgumentNullException.ThrowIfNull(status);
-        return status.Licenses.Count > 0;
-    }
-
-    // Whole seconds, for the UI tests; anything else keeps the five minutes.
-    public static TimeSpan QuietPeriod(string? seconds) =>
+    // Whole seconds, for the UI tests; anything else keeps the core's wait.
+    public static TimeSpan LaunchWait(string? seconds) =>
         int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
             ? TimeSpan.FromSeconds(value)
-            : LaunchQuietPeriod;
+            : Support.Timing.LaunchQuiet;
+
+    // The previous release kept only the last ask's day, which reads as the one ask so far.
+    public static SupportAskState State(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var asked = settings.LicenseAskDays;
+        if (asked.Count == 0 && settings.LicenseAskDay is { } day)
+        {
+            asked = [day];
+        }
+
+        return new SupportAskState(
+            settings.UsageDays,
+            settings.LastUsageDay,
+            settings.CompletedQueries,
+            asked,
+            settings.UsageDaysAtLastAsk);
+    }
+
+    // The same settings when nothing changed, so a look that records nothing writes no file.
+    private static AppSettings With(AppSettings settings, SupportAskState state)
+    {
+        var before = State(settings);
+        if (state.UsageDays == before.UsageDays
+            && state.LastUsageDay == before.LastUsageDay
+            && state.CompletedQueries == before.CompletedQueries
+            && state.UsageDaysAtLastAsk == before.UsageDaysAtLastAsk
+            && state.AskedDays.SequenceEqual(before.AskedDays))
+        {
+            return settings;
+        }
+
+        return settings with
+        {
+            UsageDays = state.UsageDays,
+            LastUsageDay = state.LastUsageDay,
+            CompletedQueries = state.CompletedQueries,
+            LicenseAskDays = new LicenseAskDayList(state.AskedDays),
+            LicenseAskDay = state.AskedDays.Count > 0 ? state.AskedDays[^1] : null,
+            UsageDaysAtLastAsk = state.UsageDaysAtLastAsk,
+        };
+    }
+}
+
+// The days the ask showed, as settings.json keeps them: a list with value equality, so two AppSettings with the same
+// asks compare equal, as a record expects, and System.Text.Json reads it as an array.
+public sealed class LicenseAskDayList : List<DateOnly>, IEquatable<LicenseAskDayList>
+{
+    public LicenseAskDayList()
+    {
+    }
+
+    public LicenseAskDayList(IEnumerable<DateOnly> days)
+        : base(days)
+    {
+    }
+
+    public bool Equals(LicenseAskDayList? other) => other is not null && this.SequenceEqual(other);
+
+    public override bool Equals(object? obj) => Equals(obj as LicenseAskDayList);
+
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        foreach (var day in this)
+        {
+            hash.Add(day);
+        }
+
+        return hash.ToHashCode();
+    }
 }

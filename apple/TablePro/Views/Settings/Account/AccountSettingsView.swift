@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 
 // Settings > Account (clients.md): identity, Plan, then the Features, Devices, Teams and Offline File pages.
 internal struct AccountSettingsView: View {
@@ -268,7 +269,7 @@ private struct AccountPlanSection: View {
             if content.isFree {
                 LabeledContent {
                     Button(String(localized: "Upgrade…")) {
-                        Telemetry.shared.upgradeClicked(from: .licenseSettings)
+                        Telemetry.shared.upgradeClicked(from: .settings)
                         model.openPortal(model.services.portal.portalBilling)
                     }
                     .fixedSize()

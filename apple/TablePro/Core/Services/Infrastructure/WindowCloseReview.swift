@@ -81,14 +81,31 @@ internal final class WindowCloseReview {
     }
 
     private static func askModally(windowCount: Int, work: [RunningWork], anchor: NSWindow?) async -> Answer {
+        answer(to: await AlertHelper.response(to: makeAlert(windowCount: windowCount, action: .close, work: work), in: anchor))
+    }
+
+    // Quitting with two or more connection editors holding changes asks this first, as a document-based app does.
+    internal static func askBeforeQuitting(windowCount: Int, anchor: NSWindow?) async -> Answer {
+        // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
+        AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
+        return answer(to: await AlertHelper.response(to: makeAlert(windowCount: windowCount, action: .quit, work: []), in: anchor))
+    }
+
+    // One question for closing every window and for quitting: Review Changes…, Cancel, Discard Changes.
+    internal static func makeAlert(windowCount: Int, action: RunningWorkAction, work: [RunningWork]) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = String(
-            format: String(localized: "You have %lld windows with unsaved changes. Do you want to review these changes before closing?"),
-            windowCount
-        )
+        alert.messageText = action == .close
+            ? String(
+                format: String(localized: "You have %lld windows with unsaved changes. Do you want to review these changes before closing?"),
+                windowCount
+            )
+            : String(
+                format: String(localized: "You have %lld windows with unsaved changes. Do you want to review these changes before quitting?"),
+                windowCount
+            )
         alert.informativeText = RunningWorkPrompt.saveMessage(
             String(localized: "If you don't review your windows, all your changes will be lost."),
-            action: .close,
+            action: action,
             alsoStopping: work
         )
         alert.alertStyle = .warning
@@ -98,7 +115,11 @@ internal final class WindowCloseReview {
         discard.hasDestructiveAction = true
         discard.keyEquivalent = "d"
         discard.keyEquivalentModifierMask = .command
-        switch await AlertHelper.response(to: alert, in: anchor) {
+        return alert
+    }
+
+    internal static func answer(to response: NSApplication.ModalResponse) -> Answer {
+        switch response {
         case .alertFirstButtonReturn: return .review
         case .alertThirdButtonReturn: return .discard
         default: return .cancel

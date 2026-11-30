@@ -400,5 +400,11 @@ pub(crate) fn opened(kv: Version, plaintext: &Value) -> OpenedEnvelope {
         ),
         dest: plaintext.get("dest").cloned().unwrap_or(Value::Null),
         kv,
+        since: plaintext
+            .get("since")
+            .and_then(Value::as_u64)
+            .and_then(|since| u32::try_from(since).ok())
+            .and_then(|since| Version::new(since).ok())
+            .map_or(kv, |since| since.min(kv)),
     }
 }

@@ -14,6 +14,13 @@ internal final class DeviceLimitModel: ObservableObject {
         let offlineUntil: Date?
     }
 
+    // Where Manage Devices goes: the account portal, or Settings > Account > Devices for an account with end-to-end
+    // keys, whose devices the portal does not remove.
+    enum DevicesPlace: Equatable {
+        case accountDevices
+        case portal(URL)
+    }
+
     @Published private(set) var rows: [Row] = []
     @Published private(set) var removing: String?
     @Published private(set) var failure: String?
@@ -69,6 +76,10 @@ internal final class DeviceLimitModel: ObservableObject {
         failure = nil
         guard await !keys.offerRemoval(row: row.id, name: row.name) else { return }
         pendingRemoval = row
+    }
+
+    func devicesPlace() async -> DevicesPlace {
+        await keys.accountHasKeys() ? .accountDevices : .portal(services.portal.portalDevices)
     }
 
     func remove(_ row: Row) async {

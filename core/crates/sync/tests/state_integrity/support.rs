@@ -155,6 +155,17 @@ impl HostDeviceStore for Store {
         })
     }
 
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        let inner = self.lock();
+        inner.admit()?;
+        Ok(inner
+            .items
+            .keys()
+            .filter(|item| item.owner() == Some((origin, account)))
+            .cloned()
+            .collect())
+    }
+
     fn present(&self) -> bool {
         !self.lock().absent
     }

@@ -6,8 +6,10 @@ mod keys;
 mod pull;
 mod push;
 mod refill;
+mod reread;
 mod scopes;
 mod team_library;
+mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
@@ -114,6 +116,7 @@ pub struct ServiceSync {
     history_window: Mutex<Option<u32>>,
     // The scopes as the last body served them, which the app reads while a pass holds the session.
     scopes_seen: Mutex<Vec<ScopeInfo>>,
+    transfers: transfers::Transfers,
     follows: Option<u64>,
     team_library: team_library::TeamLibrarySlot,
 }
@@ -184,6 +187,10 @@ struct PassCtx {
     categories: DeviceCategories,
     // What each history entry sealed this pass was before sealing, so a refusal is remembered by it.
     sealed_prints: HashMap<RecordKey, [u8; 32]>,
+    // Records a push conflict named a stored copy of that no pull since brought.
+    awaiting_copies: HashSet<RecordKey>,
+    // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
+    cut_off: Vec<(ScopeName, SyncError)>,
     report: PassReport,
 }
 
@@ -302,6 +309,7 @@ impl ServiceSync {
             categories: Mutex::new(DeviceCategories::from(&parts.categories)),
             history_window: Mutex::new(None),
             scopes_seen: Mutex::new(Vec::new()),
+            transfers: transfers::Transfers::default(),
             follows: parts.follows,
             team_library: team_library::TeamLibrarySlot::default(),
         }
@@ -315,8 +323,6 @@ impl ServiceSync {
         *self.history_window.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    // The app's history retention, in entries: a snapshot of the history scope takes that many, newest first, and the
-    // history view pages back for older ones (0051, Pull; F18).
     // Each scope as the last scopes body served it: its policies, whether it takes writes, its role (0051, Scopes;
     // Policies). Empty before the first poll.
     pub fn scopes_seen(&self) -> Vec<ScopeInfo> {
@@ -338,6 +344,8 @@ impl ServiceSync {
         }
     }
 
+    // The app's history retention, in entries: a snapshot of the history scope takes that many, newest first, and the
+    // history view pages back for older ones (0051, Pull; F18).
     pub fn set_history_window(&self, entries: Option<u32>) {
         *self.history_window.lock().unwrap_or_else(PoisonError::into_inner) = entries;
     }
@@ -798,6 +806,10 @@ impl ServiceSync {
             self.hooks
                 .read_roster(devices.into_iter().map(|device| device.key_device).collect());
         }
+        // A device that holds no keys approves none, so its requests read as none.
+        let requests = self.keys.approval_requests().await.unwrap_or_default();
+        self.hooks
+            .read_requests(requests.into_iter().map(|request| request.request).collect());
         if outcome.is_err() {
             self.journal.give_back(taken);
         }
@@ -844,6 +856,8 @@ impl ServiceSync {
             named,
             categories: self.categories(),
             sealed_prints: HashMap::new(),
+            awaiting_copies: HashSet::new(),
+            cut_off: Vec::new(),
             report: PassReport::default(),
         };
         self.read_key_state(&mut ctx).await?;
@@ -866,7 +880,11 @@ impl ServiceSync {
         }
         self.write_stores(&ctx).await?;
         self.stop_actions(&ctx).await?;
-        Ok(ctx.report)
+        self.transfers.pass_ended(&ctx.body.limits);
+        match ctx.cut_off.into_iter().next() {
+            Some((_, error)) => Err(error),
+            None => Ok(ctx.report),
+        }
     }
 
     // An expired cursor reads the scopes body again first, so a new epoch behind it refills (0051, `cursor_expired`).
@@ -880,6 +898,10 @@ impl ServiceSync {
             pulled = self.pull_scope(ctx, &mut session.waited, &fresh).await;
         }
         match pulled {
+            Err(error) if transfers::cut_off(&error) => {
+                ctx.cut_off.push((info.scope, error));
+                Ok(())
+            }
             Err(error) => match scope_refusal(&error) {
                 Some(code) => {
                     ctx.report.skipped.push((info.scope, code));
@@ -929,12 +951,20 @@ impl ServiceSync {
     }
 
     async fn push_rounds(&self, ctx: &mut PassCtx, session: &mut Session, info: &ScopeInfo) -> Result<(), SyncError> {
-        if ctx.report.skipped.iter().any(|(scope, _)| *scope == info.scope) {
+        let left_out = |ctx: &PassCtx| {
+            ctx.report.skipped.iter().any(|(scope, _)| *scope == info.scope)
+                || ctx.cut_off.iter().any(|(scope, _)| *scope == info.scope)
+        };
+        if left_out(ctx) {
             return Ok(());
         }
         let mut info = info.clone();
         for _ in 0..ROUNDS {
             let after = match self.push_scope(ctx, &info).await {
+                Err(error) if transfers::cut_off(&error) => {
+                    ctx.cut_off.push((info.scope, error));
+                    return Ok(());
+                }
                 Err(error) => match scope_refusal(&error) {
                     Some(code) => {
                         ctx.report.skipped.push((info.scope, code));
@@ -956,6 +986,16 @@ impl ServiceSync {
                 }
             }
             self.pull_or_skip(ctx, session, &info).await?;
+            // The cursor passed the copy a conflict named, so the next push would meet the same conflict (0105).
+            let missed = ctx.awaiting_copies.iter().any(|key| key.scope == info.scope);
+            ctx.awaiting_copies.retain(|key| key.scope != info.scope);
+            if missed && !left_out(ctx) {
+                self.read_again(info.scope).await?;
+                self.pull_or_skip(ctx, session, &info).await?;
+            }
+            if ctx.cut_off.iter().any(|(scope, _)| *scope == info.scope) {
+                return Ok(());
+            }
             self.push_back(ctx).await?;
         }
         Ok(())
@@ -979,10 +1019,10 @@ impl ServiceSync {
             .collect()
     }
 
-    // Each store's identity against what the state saw (0054, Store identity; 0060). A new generation or a lower
-    // sequence, or a store the state never saw, as on the first pass or after a stale file, owes each of its kinds a
-    // refill in `stores_kinds`, in the commit that moves its row (0066, Per-kind refills). A kind takes it once its
-    // category is on, so a pass cut short, or a kind that is off, refills later.
+    // Each store's identity against what the state saw (0054, Store identity; 0060). A store whose adapter refills, on
+    // a new generation or a lower sequence, or when the state never saw it, as on the first pass or after a stale file,
+    // owes each of its kinds a refill in `stores_kinds`, in the commit that moves its row (0066, Per-kind refills). A
+    // kind takes it once its category is on, so a pass cut short, or a kind that is off, refills later.
     async fn read_stores(&self, ctx: &mut PassCtx, scopes: &[ScopeInfo]) -> Result<(), SyncError> {
         // The stores the file held rows of as this pass began, before it writes any.
         let known: HashSet<String> = begin(&self.state)
@@ -1170,8 +1210,9 @@ impl ServiceSync {
         Ok(now.generation == seen.start.generation && now.sequence >= seen.start.sequence)
     }
 
-    // A restored, replaced or uncertain state file trusts none of its sync tables: every store refills, so the pull
-    // wins and what the provider never saw goes up as creates (0054, A stale file).
+    // A restored, replaced or uncertain state file trusts none of its sync tables: every store that refills does, so
+    // the pull wins, and what the provider never saw goes up as creates once the person picks Move my data (0054, A
+    // stale file; 0073).
     async fn refill_stale_file(&self, session: &mut Session) -> Result<(), SyncError> {
         if session.stale_handled {
             return Ok(());

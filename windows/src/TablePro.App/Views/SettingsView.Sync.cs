@@ -26,6 +26,7 @@ public sealed partial class SettingsView
         SyncSavedQueriesSwitch.IsOn = sync.SavedQueries;
         SyncTableFavoritesSwitch.IsOn = sync.TableFavorites;
         SyncDatabaseFavoritesSwitch.IsOn = sync.DatabaseFavorites;
+        SyncSettingsSwitch.IsOn = sync.Settings;
         SyncProviderBox.SelectedIndex = sync.Provider == SyncProvider.TableProSync ? 1 : 0;
     }
 
@@ -54,6 +55,7 @@ public sealed partial class SettingsView
         ShowSyncGate(pane.ShowsGate);
         ShowSyncPolicies(pane.ServerPolicies);
         ShowSyncStatus(pane);
+        ShowSyncApprovals(pane);
         SyncCategoriesExpander.Visibility = pane.ShowsCategories ? Visibility.Visible : Visibility.Collapsed;
         SyncKeysCard.Visibility = _workbench.SignInSession is null ? Visibility.Collapsed : Visibility.Visible;
         SyncKeysCard.Description = KeysSummary(host.Keys);
@@ -84,7 +86,18 @@ public sealed partial class SettingsView
         SyncProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.Visibility = pane.OffersSyncNow ? Visibility.Visible : Visibility.Collapsed;
         SyncNowButton.IsEnabled = !busy;
+        SyncReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void ShowSyncApprovals(SyncPane pane)
+    {
+        SyncApprovalsCard.Visibility = pane.ShowsApprovalsCard ? Visibility.Visible : Visibility.Collapsed;
+        SyncApprovalsCard.Header = pane.ShowsApprovalsCard
+            ? Strings.Plural("SyncApprovalsWaiting", pane.WaitingApprovals, pane.WaitingApprovals)
+            : string.Empty;
+    }
+
+    private void OnSyncReview(object sender, RoutedEventArgs e) => _shell.ShowSyncApprovals();
 
     // A server's switch is stated where the choice of provider is, as the macOS pane states it.
     private void ShowSyncPolicies(IReadOnlyList<SyncServerPolicy> policies)
@@ -223,8 +236,8 @@ public sealed partial class SettingsView
                 await RefreshAccountAsync().ConfigureAwait(true);
                 break;
             case LicenseAction.Purchase or LicenseAction.Upgrade:
-                var referrer = PlanFeatures.GateReferrer(PlanFeatures.ServiceSync);
-                await Launcher.LaunchUriAsync(AccountSetup.Pricing(referrer));
+                var pricing = Support.Page(SupportPage.Pricing, SupportReferrer.Gate(PlanFeatures.ServiceSync));
+                await Launcher.LaunchUriAsync(pricing);
                 break;
             default:
                 ShowAccountSection();
@@ -358,6 +371,7 @@ public sealed partial class SettingsView
         var savedQueries = SyncSavedQueriesSwitch.IsOn;
         var tableFavorites = SyncTableFavoritesSwitch.IsOn;
         var databaseFavorites = SyncDatabaseFavoritesSwitch.IsOn;
+        var appSettings = SyncSettingsSwitch.IsOn;
         _workbench.UpdateSettings(settings => settings with
         {
             Sync = (settings.Sync with
@@ -366,6 +380,7 @@ public sealed partial class SettingsView
                 SavedQueries = savedQueries,
                 TableFavorites = tableFavorites,
                 DatabaseFavorites = databaseFavorites,
+                Settings = appSettings,
             }).WithConnections(connections),
         });
         ShowSync();

@@ -47,6 +47,7 @@ impl SessionWindow {
         for open in &sessions {
             open.flush();
         }
+        self.withdraw_launch_toasts();
         self.set_content(gtk::Widget::NONE);
         imp.page_toasts.replace(None);
         imp.shown.set(None);

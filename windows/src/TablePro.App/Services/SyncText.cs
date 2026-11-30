@@ -45,7 +45,10 @@ internal static class SyncText
                 "SyncChangesNeedApprovalDetail",
                 pane.ChangesAwaitingApproval,
                 pane.ChangesAwaitingApproval),
-            SyncStatusKind.Starting or SyncStatusKind.Syncing => string.Empty,
+            // A pass says nothing of its own, so what waits for the person shows in its place.
+            SyncStatusKind.Starting or SyncStatusKind.Syncing => pane.WaitingApprovals > 0
+                ? Strings.Plural("SyncApprovalsWaiting", pane.WaitingApprovals, pane.WaitingApprovals)
+                : string.Empty,
             _ => pane.LastPass is { } last ? LastSynced(last, DateTimeOffset.Now) : Strings.Get("SyncNeverSynced"),
         };
     }

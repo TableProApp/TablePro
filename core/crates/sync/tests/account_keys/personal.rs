@@ -1,7 +1,9 @@
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_keys::encoding::{HistoryId, KeyPurpose, Origin, Scope, Version, random_uuid, uuid_to_wire};
-use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind, check_destination, seal_envelope};
+use tablepro_keys::envelope::{
+    EnvelopeId, ParentKind, SecretKind, check_destination, envelope_plaintext, seal_envelope,
+};
 use tablepro_keys::json;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::AccountFlows;
@@ -131,14 +133,14 @@ async fn an_envelope_is_bound_to_its_record_and_origin_and_suite() {
         .unwrap();
     drop(txn);
     let elsewhere = Origin::parse("https://other.example.com").unwrap();
+    let plaintext = envelope_plaintext("s3cret", &json::parse(b"{}").unwrap(), None).unwrap();
     let sealed = seal_envelope(
         &key,
         &elsewhere,
         Scope::Personal(device.account),
         &id,
         Version::FIRST,
-        "s3cret",
-        &json::parse(b"{}").unwrap(),
+        &plaintext,
     )
     .unwrap();
     let replayed: serde_json::Value = serde_json::from_str(&tablepro_keys::body::sealed_json(&sealed)).unwrap();

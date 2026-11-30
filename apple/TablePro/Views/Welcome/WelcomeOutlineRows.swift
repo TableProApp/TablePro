@@ -154,11 +154,12 @@ private struct WelcomeConnectionAccessories: View {
                     .accessibilityLabel(String(localized: "Plugin not loaded"))
             }
 
+            // Not an iCloud symbol: those may only stand for iCloud, and the flag means the same on TablePro Sync.
             if model.isLocalOnly {
-                Image(systemName: "icloud.slash")
+                Image(systemName: "laptopcomputer")
                     .imageScale(.small)
                     .foregroundStyle(.secondary)
-                    .help(String(localized: "Local only, not synced to iCloud"))
+                    .help(WelcomeRowPresentation.localOnlyNote)
                     .accessibilityLabel(String(localized: "Local only"))
             }
 

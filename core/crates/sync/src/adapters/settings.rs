@@ -145,23 +145,24 @@ impl RecordAdapter for SettingsAdapter {
             return Ok(LocalRecords::default());
         }
         let kind = self.kind();
-        let categories = self.host.categories().await.map_err(host_error)?;
-        let records = categories
-            .into_iter()
-            .map(|settings| LocalRecord {
-                record_id: shortened(kind, settings.category.clone()),
+        let mut local = LocalRecords::default();
+        for settings in self.host.categories().await.map_err(host_error)? {
+            let record_id = shortened(kind, settings.category.clone());
+            let Some(document) = settings.document else {
+                // Neither sent nor taken for deleted, and a pulled copy of it is held by id (0105).
+                local.unreadable.push(record_id);
+                continue;
+            };
+            local.records.push(LocalRecord {
+                record_id,
                 standing: self.standing(&settings.category),
                 fields: json!({
                     "category": settings.category,
-                    "options": converted(kind, &settings.category, settings.document, Direction::ToWire),
+                    "options": converted(kind, &settings.category, document, Direction::ToWire),
                 }),
-            })
-            .collect();
-        Ok(LocalRecords {
-            records,
-            unreadable: Vec::new(),
-            tombstones: Vec::new(),
-        })
+            });
+        }
+        Ok(local)
     }
 
     // A record names its category in its fields; a deletion names the category through the record the host holds.
@@ -241,7 +242,10 @@ mod tests {
             let mut held = self.0.lock().unwrap();
             held.retain(|settings| settings.category != category);
             if let Some(document) = document {
-                held.push(SettingsDocument { category, document });
+                held.push(SettingsDocument {
+                    category,
+                    document: Some(document),
+                });
             }
             Ok(())
         }
@@ -298,7 +302,7 @@ mod tests {
         assert_eq!(
             back.iter()
                 .find(|settings| settings.category == layout)
-                .map(|settings| &settings.document),
+                .and_then(|settings| settings.document.as_ref()),
             Some(&document)
         );
     }
@@ -327,7 +331,7 @@ mod tests {
             host.categories().await.unwrap(),
             [SettingsDocument {
                 category: "future.panel".to_owned(),
-                document: document.clone(),
+                document: Some(document.clone()),
             }]
         );
         assert_eq!(records.len(), 1);
@@ -382,5 +386,28 @@ mod tests {
             .map(|settings| settings.category)
             .collect();
         assert_eq!(left, ["ai"]);
+    }
+
+    // One category the host cannot read leaves the others to sync, and is held by id, never taken for deleted (0105).
+    #[tokio::test]
+    async fn a_category_the_host_cannot_read_is_held_by_id_and_the_others_still_go_up() {
+        let host = Arc::new(Host::default());
+        host.0.lock().unwrap().extend([
+            SettingsDocument {
+                category: "tabs".to_owned(),
+                document: None,
+            },
+            SettingsDocument {
+                category: "editor".to_owned(),
+                document: Some(json!({"tabWidth": 2})),
+            },
+        ]);
+        let adapter = SettingsAdapter::new(host, None);
+
+        let local = adapter.records(ScopeName::Personal).await.unwrap();
+
+        assert_eq!(local.unreadable, ["tabs"]);
+        assert_eq!(local.records.len(), 1);
+        assert_eq!(local.records[0].record_id, "editor");
     }
 }

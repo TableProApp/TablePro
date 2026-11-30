@@ -3,9 +3,12 @@
 // holding of the version before (I6-H1), no wait for `start` 1 (I7-H1), the wait ending only for a confirmation
 // whose author left the owners and admins (I7-M1, S8-M2) and only on a roster read after catch-up (S8-M1).
 
-use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, Version};
+use std::collections::HashSet;
+
+use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, Version, WrapPurpose};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::Start;
+use tablepro_keys::wrap::{Recipient, WrapTarget};
 
 use super::fakes::Holds;
 use super::world::{World, v};
@@ -73,17 +76,56 @@ impl Personal {
         [self.genesis.clone(), self.rotation.clone(), self.approval.clone()].concat()
     }
 
+    // The rotation's certificate and `account` wrap for its kept device, as another key device's. The plan reads ids,
+    // not signatures.
+    fn also_kept(&self, other: KeyDeviceId) -> Vec<HeldObject> {
+        self.rotation
+            .iter()
+            .filter_map(|held| {
+                let id = match held.object.id {
+                    KeyRecordId::Device { account, av, .. } => KeyRecordId::Device {
+                        account,
+                        key_device: other,
+                        av,
+                    },
+                    KeyRecordId::Wrap(target) if target.purpose == WrapPurpose::Account => {
+                        KeyRecordId::Wrap(WrapTarget {
+                            recipient: Recipient::Device(other),
+                            ..target
+                        })
+                    }
+                    _ => return None,
+                };
+                let mut copy = held.clone();
+                copy.object.id = id;
+                Some(copy)
+            })
+            .collect()
+    }
+
     fn server_with(&self, objects: &[HeldObject]) -> Holds {
         Holds::default().with(ScopeName::Personal, objects.iter().map(|held| held.object.id))
     }
 
     fn plan(&self, device: KeyDeviceId, approved: bool, held: &[HeldObject], server: &Holds) -> Plan {
+        self.plan_on_rows(device, held, server, &HashSet::new(), approved)
+    }
+
+    fn plan_on_rows(
+        &self,
+        device: KeyDeviceId,
+        held: &[HeldObject],
+        server: &Holds,
+        on_rows: &HashSet<KeyDeviceId>,
+        approved: bool,
+    ) -> Plan {
         plan(&Inputs {
             account: self.world.account("P"),
             key_device: device,
             newest_av: v(2),
             approved,
             personal: held,
+            on_rows,
             teams: Vec::new(),
             server,
         })
@@ -119,6 +161,37 @@ fn the_account_set_the_server_lacks_goes_back_without_the_approval_made_at_its_a
         "exactly as held"
     );
     assert!(pushed.iter().all(|held| !personal.approval.contains(held)));
+}
+
+// The server refuses a set that keeps a key device whose row signed out, was removed or took another, and a row the
+// restore left without it does not make it approved. The pushing device's own goes back either way.
+#[test]
+fn a_kept_device_no_row_holds_stays_out_of_the_account_set_that_kept_it() {
+    let personal = Personal::new();
+    let other = KeyDeviceId(uuid::Uuid::from_u128(0xC));
+    let other_objects = personal.also_kept(other);
+    let held = [
+        personal.genesis.clone(),
+        personal.rotation.clone(),
+        other_objects.clone(),
+    ]
+    .concat();
+    let server = personal.server_with(&personal.genesis);
+
+    let released = personal.plan_on_rows(personal.b(), &held, &server, &HashSet::new(), true);
+    let on_a_row = personal.plan_on_rows(personal.b(), &held, &server, &HashSet::from([other]), true);
+
+    let names_other = |plan: &Plan| {
+        plan.sets[0]
+            .objects
+            .iter()
+            .filter(|held| other_objects.contains(held))
+            .count()
+    };
+    assert_eq!(other_objects.len(), 2);
+    assert_eq!(names_other(&released), 0);
+    assert_eq!(sorted(ids(&released.sets[0].objects)), sorted(ids(&personal.rotation)));
+    assert_eq!(names_other(&on_a_row), 2);
 }
 
 #[test]
@@ -287,6 +360,7 @@ impl TeamCase {
             newest_av: v(2),
             approved: true,
             personal: &[],
+            on_rows: &HashSet::new(),
             teams: vec![TeamInputs {
                 team: self.world.team,
                 objects: &self.held,
@@ -721,6 +795,7 @@ fn a_team_the_device_holds_no_version_of_only_puts_its_key_member_back() {
         newest_av: Version::new(2).unwrap(),
         approved: true,
         personal: &[],
+        on_rows: &HashSet::new(),
         teams: vec![TeamInputs {
             team: world.team,
             objects: &held,
@@ -810,6 +885,7 @@ fn an_account_certificate_with_no_base_goes_back_and_only_the_newest_carries_a_b
         newest_av: v(2),
         approved: true,
         personal: &held,
+        on_rows: &HashSet::new(),
         teams: Vec::new(),
         server: &super::fakes::Unjudged,
     });

@@ -180,26 +180,29 @@ fn unwritable(kind: Kind, record: &LocalRecord) -> &'static str {
     }
 }
 
-// The diff's copy and the save's both take the base's value in each member the approval queue holds.
+// The diff's copy and the save's both take the base's value in each member the approval queue still holds back.
 pub(in crate::cloudkit) fn at_base(
     kind: &KindName,
-    waiting: &BTreeMap<(KindName, String), BTreeSet<String>>,
+    waiting: &approval::Held,
     bases: &[BaseRow],
     local: &mut LocalRecords,
     kept: &mut BTreeMap<String, LocalRecord>,
 ) {
     for base in bases {
         let id = &base.key.record_id;
-        let Some(members) = waiting.get(&(kind.clone(), id.clone())) else {
+        if !waiting.contains(kind, id) {
             continue;
-        };
+        }
+        // Judged on the store's own copy, the one a fetch took the held-back value from, never on what iCloud carries
+        // of it.
+        let members = waiting.members(kind, id, kept.get(id).map(|record| &record.fields));
         let copies = local
             .records
             .iter_mut()
             .filter(|record| record.record_id == *id)
             .chain(kept.get_mut(id));
         for copy in copies {
-            for pointer in members {
+            for pointer in &members {
                 set(&mut copy.fields, pointer, get(base.fields.as_ref(), pointer).cloned());
             }
         }
@@ -528,14 +531,16 @@ impl<'p> Pusher<'p> {
     }
 
     // The connections that keep their records on the device; a store that cannot be read keeps all, and an engine with
-    // no connection store leaves that to its adapters. A connection kept off sync gets its standing recorded, so once
-    // the store no longer holds it its deletion and its records' stay on the device (0054, Rules for both providers).
+    // no connection store leaves that to its adapters. A connection kept off sync that a base names gets its standing
+    // recorded, so once the store no longer holds it its deletion and its records' stay on the device (0054, Rules for
+    // both providers).
     async fn kept_off(&self, counting: bool) -> Result<KeptOff, SyncError> {
         let Some(adapter) = self.fetcher.adapters.get(&Kind::Connection) else {
             return Ok(KeptOff::none());
         };
         let connections = adapter.records(SCOPE).await.ok();
         let name = KindName::of(Kind::Connection);
+        let bases = self.bases(Kind::Connection).await?;
         let mut txn = self.fetcher.state.begin().await?;
         let mut recorded: HashMap<String, Standing> = HashMap::new();
         for row in txn
@@ -548,7 +553,7 @@ impl<'p> Pusher<'p> {
         }
         if let (Some(local), false) = (&connections, counting) {
             let mut wrote = false;
-            let kept: HashSet<String> = kept_off_connections(local)
+            let kept: HashSet<String> = kept_off_connections(local, &bases)
                 .into_iter()
                 .map(tablepro_records::record_id::uuid_id)
                 .collect();

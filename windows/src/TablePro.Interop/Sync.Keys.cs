@@ -54,7 +54,8 @@ public sealed record ApprovalRequest(
     string? Device,
     string? DeviceName,
     string? Platform,
-    DateTimeOffset RequestedAt);
+    DateTimeOffset RequestedAt,
+    DateTimeOffset ExpiresAt);
 
 public enum ApprovalRole
 {
@@ -143,6 +144,9 @@ public sealed record PendingReset(
 
 public sealed record KeyFingerprint(IReadOnlyList<string> Words, string Qr);
 
+// Row by row from the top left with no quiet zone, so the app draws the light margin at its own scale (core ADR 0110).
+public sealed record QrModules(int Size, IReadOnlyList<bool> Dark);
+
 // An account whose identity key changed from the one pinned here: the two to compare before the new one is trusted.
 public sealed record KeyChange(string Account, KeyFingerprint Pinned, KeyFingerprint Offered, string OfferedIdentityKey);
 
@@ -160,6 +164,9 @@ public abstract record KeyNoticeKind
     }
 
     public sealed record RecoveryKeyReplaced(string Account) : KeyNoticeKind;
+
+    // This account's own recovery key was replaced, from this PC or another device of the account.
+    public sealed record OwnRecoveryKeyReplaced : KeyNoticeKind;
 
     public sealed record KeysChanged(string Account) : KeyNoticeKind;
 

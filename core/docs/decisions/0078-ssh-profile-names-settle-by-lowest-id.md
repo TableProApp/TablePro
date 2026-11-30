@@ -1,6 +1,6 @@
 # 0078: SSH profile names settle by lowest id, as credential profile names do
 
-- **Status**: Accepted; amends 0075
+- **Status**: Accepted; amends 0075; the numbering of three or more profiles amended by 0083
 - **Date**: 2026-11-28
 
 ## Context

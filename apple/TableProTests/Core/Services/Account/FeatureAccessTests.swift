@@ -51,16 +51,28 @@ struct FeatureAccessTests {
         #expect(FeatureAccess.resolve(.iCloudSync, state: AccountState(isSignedIn: true)) == .refreshFailed)
     }
 
-    @Test("Anyone holding a license, even a lapsed one, is a supporter")
+    @Test("The audience is the core's word on who has paid, not a reading of the licenses")
     func supporters() {
-        #expect(FeatureAccess.resolveSupportAudience(state: AccountState(entitlement: Self.entitlement())) == .supporter)
-        #expect(FeatureAccess.resolveSupportAudience(state: AccountState(entitlement: Self.entitlement(licensed: false))) == .prospect)
+        #expect(FeatureAccess.resolveSupportAudience(state: AccountState(hasPaid: true)) == .supporter)
+        #expect(FeatureAccess.resolveSupportAudience(state: AccountState(entitlement: Self.entitlement())) == .prospect)
         #expect(FeatureAccess.resolveSupportAudience(state: AccountState()) == .prospect)
     }
 
-    @Test("Someone on a company server is never asked to buy: the organization's license covers them")
+    @Test("Someone on a company server the core says has paid is never asked to buy")
     func companyServerIsCovered() {
-        let state = AccountState(server: AccountSettingsContentTests.companyServer)
+        let state = AccountState(server: AccountSettingsContentTests.companyServer, hasPaid: true)
+        #expect(FeatureAccess.resolveSupportAudience(state: state) == .supporter)
+    }
+
+    @Test("A customer refused at the device limit, with no entitlement on this Mac, reads as a supporter")
+    func pastTheDeviceLimitIsASupporter() {
+        let state = AccountState(
+            isSignedIn: true,
+            entitlement: nil,
+            refresh: .deviceLimitReached([]),
+            features: [.iCloudSync: .notIncluded],
+            hasPaid: true
+        )
         #expect(FeatureAccess.resolveSupportAudience(state: state) == .supporter)
     }
 

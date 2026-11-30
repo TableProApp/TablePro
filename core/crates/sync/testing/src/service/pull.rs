@@ -36,10 +36,12 @@ impl FakeClient {
                 unread: Vec::new(),
             });
         };
-        let limit = request
-            .limit
-            .map_or(PAGE_RECORDS, |limit| usize::try_from(limit).unwrap_or(PAGE_RECORDS))
-            .clamp(1, PAGE_RECORDS);
+        // As the server's request validation: a `limit` past a page is refused, never cut to one.
+        let limit = match request.limit.map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)) {
+            Some(limit) if !(1..=PAGE_RECORDS).contains(&limit) => return Err(TransportError::ValidationFailed),
+            Some(limit) => limit,
+            None => PAGE_RECORDS,
+        };
         let phase = match &request.cursor {
             None if request.scope == ScopeName::History => CursorPhase::HistoryOlder {
                 mark: data.horizon(),

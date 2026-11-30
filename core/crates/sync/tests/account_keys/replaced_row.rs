@@ -219,6 +219,45 @@ async fn account_keys_of_every_av_up_to_the_pin_go_with_the_replaced_row() {
     assert!(device.store.is_empty());
 }
 
+// A file put back from an older copy keeps no `key_pending`, so only the store's own listing names the keys of a reset
+// that row proposed, or of an `av` above the pin it kept. They go with the row, another account's staying (0087).
+#[tokio::test]
+async fn keys_no_key_table_names_go_with_the_replaced_row() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let device = Device::new(&server, account, "dev_a").await;
+    device.genesis().await;
+    let reset = tablepro_keys::encoding::ResetId(tablepro_keys::encoding::random_uuid().unwrap());
+    let proposal = tablepro_sync::keys::ResetKeys {
+        account: AccountKeys::generate().unwrap(),
+        device: tablepro_keys::keys::DeviceKeys::generate().unwrap(),
+    };
+    device.service.store_reset_keys(reset, &proposal).await.unwrap();
+    device
+        .service
+        .store_account_keys(Version::new(6).unwrap(), &AccountKeys::generate().unwrap())
+        .await
+        .unwrap();
+    let theirs = DeviceItem::ResetKeys {
+        origin: origin(),
+        account: new_account(),
+        reset,
+    };
+    device
+        .store
+        .store(theirs.clone(), zeroize::Zeroizing::new(vec![1]))
+        .await
+        .unwrap();
+    server.remove_row(&device.row);
+
+    device.service.erase_replaced_row().await.unwrap();
+
+    assert!(device.transport.revokes.lock().unwrap().is_empty());
+    assert_eq!(device.store.len(), 1);
+    assert!(device.store.holds(&theirs));
+    assert_eq!(key_rows(&device).await, 0);
+}
+
 #[tokio::test]
 async fn a_file_keeps_its_row_while_it_holds_key_state() {
     let server = FakeServer::new();

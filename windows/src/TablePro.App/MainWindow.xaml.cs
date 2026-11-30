@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private KeyboardShortcutsView? _keyboard;
     private AccountKeysView? _keys;
     private TeamKeysView? _teamKeys;
+    private SyncApprovalsView? _approvals;
     private OpenConnection? _front;
 
     // The connection whose cue the title bar shows, painted again when the theme changes.
@@ -239,6 +240,45 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         // The tags come from the library's snapshot, which names each one.
         _ = RefreshMarksAsync();
         return open;
+    }
+
+    // A team's copy, which this computer never saves: it opens like a file, with no saved connection behind it.
+    public void Connect(TeamConnectionRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.Connect(row);
+            return;
+        }
+
+        var open = Open(new SessionConnection
+        {
+            TeamRow = row.Origin,
+            Name = row.Name,
+            EngineId = row.Connection.EngineId,
+        });
+        Mark(open, row);
+    }
+
+    // A restored team row and one the team changed take the copy's colour and AI level as the team holds them now.
+    private void MarkTeamRows()
+    {
+        foreach (var open in _open)
+        {
+            if (open.TeamRow is { } origin && _workbench.TeamLibrary.Connection(origin) is { } row)
+            {
+                Mark(open, row);
+            }
+        }
+    }
+
+    // A teammate's level never lets the assistant send more than Ask from this computer.
+    private static void Mark(OpenConnection open, TeamConnectionRow row)
+    {
+        open.Mark(row.Connection.EngineId, row.Connection.Color);
+        open.SetAiPolicy(row.Connection.AiPolicy == AiPolicy.Never ? AiPolicy.Never : AiPolicy.Ask);
     }
 
     // A tab window picks too: a .sql file opens on its own connection, a database file in the primary window.
@@ -710,6 +750,29 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         Show(page);
     }
 
+    // A sub-page of Settings, as the end-to-end encryption page is; it leads back there once nothing waits.
+    public void ShowSyncApprovals()
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.ShowSyncApprovals();
+            return;
+        }
+
+        var page = _approvals ??= new SyncApprovalsView(_workbench, LeaveSyncApprovals);
+        page.Refresh();
+        Show(page);
+    }
+
+    private void LeaveSyncApprovals()
+    {
+        if (Rail.Content is SyncApprovalsView)
+        {
+            Show(Settings());
+        }
+    }
+
     WindowId IWorkspaceHost.TearOutWindow(OpenConnection connection) => _primary.SpareFor(connection);
 
     void IWorkspaceHost.TearOut(TabViewItem tab, WindowId window) => _primary.Receive(tab, window);
@@ -853,6 +916,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
+        _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
+        _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
         Closed += (_, _) => _primary.NoteActivation(this, active: false);
@@ -907,13 +972,20 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    // The person opened it, so its connect may ask before a team row uses this computer's credentials.
     private OpenConnection Open(SessionConnection origin)
     {
-        var open = _open.FirstOrDefault(item => item.IsSame(origin)) ?? Add(origin);
+        var open = _open.FirstOrDefault(item => item.IsSame(origin));
+        if (open is null)
+        {
+            open = Add(origin);
+            open.ConnectWhenShownByPerson();
+        }
+
         Select(open);
         if (open.State == ConnectionState.Failed)
         {
-            _ = open.ConnectAsync();
+            _ = open.ConnectAsync(byPerson: true);
         }
 
         return open;
@@ -927,6 +999,11 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         {
             _primary.Activate();
             return _primary.OpenDatabase(from, database);
+        }
+
+        if (from.TeamRow is { } row)
+        {
+            return OpenTeamDatabase(from, row, database);
         }
 
         if (from.ConnectionId is not { } id)
@@ -951,6 +1028,29 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         open.Mark(from.Origin.EngineId, from.Color);
         open.SetAiPolicy(from.AiPolicy);
         open.SetTags(from.Tags);
+        ShowCue(open);
+        return open;
+    }
+
+    // A team's copy opens in another database as a saved connection does, read from the team at its connect.
+    private OpenConnection OpenTeamDatabase(OpenConnection from, SessionTeamRow row, string database)
+    {
+        var own = _open.FirstOrDefault(item => item.Matches(row) && item.Database is null);
+        if (own is not null && own.View.OwnDatabase == database)
+        {
+            Select(own);
+            return own;
+        }
+
+        var open = Open(new SessionConnection
+        {
+            TeamRow = row,
+            Name = from.Name,
+            EngineId = from.Origin.EngineId,
+            Database = database,
+        });
+        open.Mark(from.Origin.EngineId, from.Color);
+        open.SetAiPolicy(from.AiPolicy);
         ShowCue(open);
         return open;
     }
@@ -1161,6 +1261,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             : ReferenceEquals(page, _keyboard)
                 || ReferenceEquals(page, _keys)
                 || ReferenceEquals(page, _teamKeys)
+                || ReferenceEquals(page, _approvals)
                 || (!Rail.IsPaneVisible && ReferenceEquals(page, _settings));
         UpdateCommands();
     }
@@ -1300,6 +1401,52 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         {
             open.View.ShowFailed(Strings.Error(exception.Error), exception.Error.Message);
         }
+    }
+
+    public void EditTeamConnection(TeamConnectionRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.EditTeamConnection(row);
+            return;
+        }
+
+        _ = EditTeamConnectionAsync(row);
+    }
+
+    private void OnTeamLibraryChanged(object? sender, EventArgs e) => MarkTeamRows();
+
+    // The form opens on the copy as the team holds it now, with the passwords the team uses for where it points.
+    private async Task EditTeamConnectionAsync(TeamConnectionRow shown)
+    {
+        var row = _workbench.TeamLibrary.Connection(shown.Origin) ?? shown;
+        var key = ConnectionFormWindow.TeamKeys(row);
+        if (_forms.TryGetValue(key, out var open))
+        {
+            open.Activate();
+            return;
+        }
+
+        var secrets = await _workbench.TeamLibrary.SecretsAsync(row);
+        if (_forms.TryGetValue(key, out var opened))
+        {
+            opened.Activate();
+            return;
+        }
+
+        var form = new ConnectionFormWindow(_workbench, this, row, secrets);
+        _forms[key] = form;
+        form.Closed += (_, _) => _forms.Remove(key);
+        form.TeamEditCompleted += async (_, result) =>
+        {
+            if (_home is not null)
+            {
+                await _home.ShowTeamOutcomeAsync(result.Outcome);
+            }
+        };
+        form.Activate();
     }
 
     // A draft from a URL goes to the new connection's form, open or not, which then shows what the URL names.
@@ -1522,7 +1669,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             return;
         }
 
-        if (Rail.Content is KeyboardShortcutsView or AccountKeysView or TeamKeysView)
+        if (Rail.Content is KeyboardShortcutsView or AccountKeysView or TeamKeysView or SyncApprovalsView)
         {
             Show(Settings());
             return;
@@ -1765,14 +1912,33 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    // In the primary window alone, as the macOS app shows its alert once.
+    private void OnTeamLibraryDiscarded(object? sender, IReadOnlyList<UnsentTeamEdit> edits)
+    {
+        if (!IsPrimary)
+        {
+            return;
+        }
+
+        TeamDiscardedBar.Title = Strings.Get("TeamDiscardedTitle");
+        TeamDiscardedBar.Message = Strings.Format(
+            "TeamDiscardedMessage",
+            Strings.ListAnd([.. edits.Select(TeamText.Unsent)]));
+        // Narrator reads an InfoBar when it opens, not when its text changes.
+        TeamDiscardedBar.IsOpen = false;
+        TeamDiscardedBar.IsOpen = true;
+    }
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _workbench.SettingsChanged -= OnSettingsChanged;
         _workbench.LibraryChanged -= OnLibraryChanged;
+        _workbench.TeamLibraryChanged -= OnTeamLibraryChanged;
         _workbench.ProjectChanged -= OnProjectChanged;
         _workbench.ScopeChanged -= OnProjectChanged;
         _workbench.ScopeReadFailed -= OnScopeReadFailed;
         _workbench.RecentFilesChanged -= OnRecentFilesChanged;
+        _workbench.TeamLibraryOwners.Discarded -= OnTeamLibraryDiscarded;
         if (IsPrimary)
         {
             return;
@@ -2340,7 +2506,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         {
             _primary.DropSpare();
             await open.DisconnectAsync(keepTabs: true);
-            await open.ConnectAsync();
+            await open.ConnectAsync(byPerson: true);
         }
     }
 

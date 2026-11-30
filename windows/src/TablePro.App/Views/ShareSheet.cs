@@ -321,7 +321,7 @@ internal sealed class ShareSheet
         var tag = new HyperlinkButton
         {
             Content = Strings.Get("ProTag"),
-            NavigateUri = AccountSetup.Pricing("app-share"),
+            NavigateUri = Support.Page(SupportPage.Pricing, SupportReferrer.Share),
             VerticalAlignment = VerticalAlignment.Bottom,
             Visibility = Visibility.Collapsed,
         };

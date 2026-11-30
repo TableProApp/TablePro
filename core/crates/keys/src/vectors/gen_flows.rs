@@ -590,7 +590,7 @@ impl World<'_> {
         let key = personal_key(person.name, kv);
         let id = crate::envelope::EnvelopeId::parse(&format!("connection/{connection}/password")).expect("id");
         let dest = crate::json::parse(br#"{"host":"db.internal","port":5432}"#).expect("dest");
-        let plaintext = crate::envelope::envelope_plaintext("hunter2", &dest).expect("plaintext");
+        let plaintext = crate::envelope::envelope_plaintext("hunter2", &dest, None).expect("plaintext");
         let sealed = crate::envelope::seal_envelope_plaintext(
             &key,
             &origin(),

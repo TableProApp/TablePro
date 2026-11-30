@@ -26,6 +26,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var ended = false
     private var teamReadGate: AsyncGate?
     private var passGate: AsyncGate?
+    private var connectionEditGate: AsyncGate?
     private(set) var connectionPublishes: [(team: String, connections: [LibraryConnectionRecord])] = []
     private(set) var connectionEdits: [(team: String, connection: LibraryConnectionRecord, changes: [TeamSecretChangeArg])] = []
     private var heldSecrets: [String: [TeamSecretArg]] = [:]
@@ -95,6 +96,11 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         state.withLock { teamReadGate = gate }
     }
 
+    // The next edit of a team's copy waits at the gate before it answers.
+    func holdNextConnectionEdit(at gate: AsyncGate) {
+        state.withLock { connectionEditGate = gate }
+    }
+
     private func signedIn() throws {
         if state.withLock({ ended }) {
             throw TeamConflictFixture.failure("sync.team_library.signed_in_changed")
@@ -143,6 +149,11 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     ) async throws -> TeamPublishInfo {
         try check(expectedOwner)
         try signedIn()
+        let gate = state.withLock { () -> AsyncGate? in
+            defer { connectionEditGate = nil }
+            return connectionEditGate
+        }
+        await gate?.wait()
         return try state.withLock {
             connectionEdits.append((teamId, connection, changes))
             return try publishAnswer.get()
