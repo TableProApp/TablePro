@@ -280,11 +280,22 @@ actor SOCKSProxyManager: TunnelForwardOpening {
             guard case .failed = update else { return }
             Task { await self?.dropAddedForward(connectionId: connectionId, target: target, listener: listener) }
         }
-        let localPort = try await Self.startListener(listener, deadline: deadline, timeoutEndpoint: timeoutEndpoint, now: now)
-        // The tunnel closed or was replaced while this one dialed.
-        guard tunnels[connectionId]?.id == state.id else {
+        // The handlers hold the listener, and nothing else cleans up one this does not adopt.
+        let discard = {
+            listener.newConnectionHandler = nil
             listener.stateUpdateHandler = nil
             listener.cancel()
+        }
+        let localPort: Int
+        do {
+            localPort = try await Self.startListener(listener, deadline: deadline, timeoutEndpoint: timeoutEndpoint, now: now)
+        } catch {
+            discard()
+            throw error
+        }
+        // The tunnel closed or was replaced while this one dialed.
+        guard tunnels[connectionId]?.id == state.id else {
+            discard()
             throw TunnelForwardError.tunnelClosed
         }
         tunnels[connectionId]?.addedForwards[target] = AddedForward(listener: listener, localPort: localPort)
