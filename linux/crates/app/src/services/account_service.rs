@@ -6,8 +6,8 @@ use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountError, AccountHosts, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage,
-    DeviceDescription, Endpoints, EntitlementKeys, FeatureAccess, FixedServer, LicenseKeys, MachineId, ManagedPolicy,
-    RefreshTokenVault, RefreshTokenVaults, ServerPolicy, ServerSettings, SignInKey, Url, support,
+    DeviceDescription, Endpoints, EntitlementKeys, FeatureAccess, FixedServer, InstallId, LicenseKeys, MachineId,
+    ManagedPolicy, RefreshTokenVault, RefreshTokenVaults, ServerPolicy, ServerSettings, SignInKey, Url, support,
 };
 use tablepro_core::credentials::SecretError;
 use tablepro_linux_platform::{MACHINE_ID_FILES, SecretStore, read_machine_id};
@@ -130,8 +130,12 @@ impl AccountService {
         let account_file = account_file.to_owned();
         let tasks_for_policy = tasks.clone();
         let running = tasks.spawn_owned(async move {
-            let machine_id = match this_machine() {
-                Ok(machine_id) => machine_id,
+            let identity = this_machine().and_then(|machine_id| {
+                let install_id = InstallId::of_this_user(&machine_id).map_err(|error| error.to_string())?;
+                Ok((machine_id, install_id))
+            });
+            let (machine_id, install_id) = match identity {
+                Ok(identity) => identity,
                 Err(error) => {
                     tracing::warn!(%error, "the TablePro account needs a machine ID");
                     started.send_replace(AccountStart::NoMachineId(error.to_string()));
@@ -152,6 +156,7 @@ impl AccountService {
                 server,
                 device: this_device(),
                 machine_id,
+                install_id,
                 account_file,
                 callback_page,
                 legacy_entitlement_file: None,
