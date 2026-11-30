@@ -22,6 +22,7 @@ mod additions;
 mod cloud;
 mod details;
 pub mod field_trust;
+mod handover;
 mod library;
 mod placement;
 mod profiles;
@@ -39,6 +40,7 @@ pub use details::{
     CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource, SocksProxy, SshRoute, SshRouteHop,
     SshRouteTarget, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
+pub use handover::{HandedProfile, ProfileHandoverPlan, PulledProfileDeletion};
 pub use library::{LibraryRead, LibraryWrite, Rebuilt};
 pub use profiles::{CredentialPassword, CredentialProfile, SshProfile};
 pub use projects::ProjectMembership;
@@ -730,6 +732,8 @@ struct StoreInner {
     journal: JournalSlot,
     // Set by a host that tags the file, which then hears of the writes the core commits itself (`written`).
     report_key: Mutex<Option<secrecy::SecretString>>,
+    // The profiles synced writes deleted, once a host asks to hand them over (`handover`).
+    pulled_deletions: Mutex<Option<handover::Pending>>,
 }
 
 impl ConnectionStore {
@@ -745,6 +749,7 @@ impl ConnectionStore {
                 snapshot,
                 journal: JournalSlot::default(),
                 report_key: Mutex::new(None),
+                pulled_deletions: Mutex::new(None),
             }),
         }
     }
@@ -1163,6 +1168,7 @@ impl ConnectionStore {
         }
         let moved = crate::fs::move_aside_blocking(&self.inner.path, now)?;
         *state = StoreState::Ready(Box::default(), None);
+        self.forget_pulled_deletions();
         self.publish(&state);
         Ok(moved)
     }

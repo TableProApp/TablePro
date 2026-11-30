@@ -98,6 +98,7 @@ async fn open(tasks: &Tasks, parts: impl FnOnce(OpenParts) -> OpenParts) -> Open
         listener: Arc::new(Listener::default()),
         team_library: None,
         secrets: None,
+        handover: None,
     });
     let opener = tasks.clone();
     let service = tasks
