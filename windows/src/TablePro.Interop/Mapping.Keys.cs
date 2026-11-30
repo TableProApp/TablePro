@@ -85,6 +85,7 @@ internal static partial class Mapping
     public static KeyNotice Notice(Native.KeyNoticeInfo notice) => new(notice.Id, notice.Kind switch
     {
         Native.KeyNoticeKindTag.RecoveryKeyReplaced replaced => new KeyNoticeKind.RecoveryKeyReplaced(replaced.Account),
+        Native.KeyNoticeKindTag.OwnRecoveryKeyReplaced => new KeyNoticeKind.OwnRecoveryKeyReplaced(),
         Native.KeyNoticeKindTag.KeysChanged changed => new KeyNoticeKind.KeysChanged(changed.Account),
         Native.KeyNoticeKindTag.TeamKeyRestarted restarted => new KeyNoticeKind.TeamKeyRestarted(restarted.Team),
         Native.KeyNoticeKindTag.RestartHeld held => new KeyNoticeKind.RestartHeld(held.Team, held.Signer),

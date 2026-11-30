@@ -1,4 +1,5 @@
 mod account_page;
+mod account_server;
 pub(crate) mod account_view;
 mod ai_page;
 mod data_browser_group;
@@ -54,6 +55,7 @@ impl PreferencesDialog {
         ai: AiService,
         account: AccountHandle,
         telemetry: crate::services::telemetry::Telemetry,
+        policy: tokio::sync::watch::Receiver<tablepro_account::ManagedPolicy>,
     ) -> Self {
         let dialog: Self = glib::Object::new();
         let imp = dialog.imp();
@@ -65,6 +67,7 @@ impl PreferencesDialog {
             tasks,
             revealer.clone(),
             telemetry.has_project_key(),
+            policy,
         );
         imp.grid_page.bind(settings);
         imp.editor_page.bind(
@@ -161,6 +164,7 @@ mod tests {
             AiService::new(settings.get().clone(), tasks.clone(), None),
             crate::services::account_service::AccountService::signed_out().handle(),
             crate::services::telemetry::Telemetry::default(),
+            tokio::sync::watch::channel(tablepro_account::ManagedPolicy::default()).1,
         )
     }
 

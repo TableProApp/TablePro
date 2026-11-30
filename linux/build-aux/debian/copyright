@@ -6516,11 +6516,12 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/curve25519-dalek-5.0.0/*
+Files: vendor/curve25519-dalek-5.1.0/*
 Copyright: 2012 The Go Authors. All rights reserved.
  2019 Bas Westerbaan
  2016-2021 isis agora lovecruft. All rights reserved.
  2016-2021 Henry de Valence. All rights reserved.
+ 2025-2026 The Beneficial AI Foundation. All rights reserved.
 License: BSD-3-Clause
  # Go ed25519
  .
@@ -6588,6 +6589,7 @@ License: BSD-3-Clause
  .
  Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
  Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+ Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
  .
  Redistribution and use in source and binary forms, with or without
  modification, are permitted provided that the following conditions are

@@ -861,6 +861,14 @@ struct ProviderMovesTests {
         )
     }
 
+    // Core ADR 0105: a newer build's state file is kept for it, so the Mac says to update, never that it failed.
+    @Test("A sync state a newer TablePro wrote asks for an update")
+    func newerStateAsksForAnUpdate() {
+        #expect(ProviderMoves.message(forCode: "sync.state.newer_format") == String(
+            localized: "A newer version of TablePro last used this Mac's sync data. Update TablePro to sync again."
+        ))
+    }
+
     // E2E F33: approval can't help a removed Mac, so its words are its own.
     @Test("A removed Mac is told it was removed, not to ask for approval")
     func removedMacHasItsOwnWords() {

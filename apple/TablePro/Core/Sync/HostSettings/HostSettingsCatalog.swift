@@ -38,20 +38,20 @@ final class HostSettingsCatalog {
             .appendingPathComponent("SyncSettingsKept.json", isDirectory: false))
     }
 
-    func categories() throws -> [String: Data] {
+    func categories() throws -> HostSettingsDocuments {
         var kept = try loadKept()
         let before = kept
         try tryKeptWithThisBuild(&kept)
-        var reported: [String: Data] = [:]
         let local = try stores.documents()
-        for (category, data) in local {
+        var reported = HostSettingsDocuments(unreadable: local.unreadable)
+        for (category, data) in local.readable {
             if let document = try kept.report(category, local: try SettingsJSON.parse(data)) {
-                reported[category] = try SettingsJSON.canonical(document)
+                reported.readable[category] = try SettingsJSON.canonical(document)
             }
         }
-        for category in kept.categories where local[category] == nil {
+        for category in kept.categories where local.readable[category] == nil && !local.unreadable.contains(category) {
             if let document = try kept.report(category, local: nil) {
-                reported[category] = try SettingsJSON.canonical(document)
+                reported.readable[category] = try SettingsJSON.canonical(document)
             }
         }
         try save(kept, ifChangedFrom: before)
@@ -86,10 +86,16 @@ final class HostSettingsCatalog {
 
     // A newer build may read what an older one kept, so each build offers the kept values to its stores once. Only
     // what the store still holds as it was gets the kept value, so no edit made here is written over.
+    // A category the store holds and cannot read is left as kept.
     private func tryKeptWithThisBuild(_ kept: inout HostSettingsKept) throws {
         guard !kept.entries.isEmpty, kept.triedBuild != build else { return }
         for category in kept.categories {
-            let local = try stores.document(for: category).map(SettingsJSON.parse)
+            let local: Any?
+            do {
+                local = try stores.document(for: category).map(SettingsJSON.parse)
+            } catch {
+                continue
+            }
             guard let document = try kept.report(category, local: local) else { continue }
             let kind = HostSettingsCategoryKind(category)
             let written = try stores.write(try SettingsJSON.canonical(document), for: category)

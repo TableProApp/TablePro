@@ -1058,6 +1058,7 @@ struct SyncProviderCoordinatorStatusTests {
             "sync.state.anchor_unsettled": .waitingForKeychain,
             "sync.device_store.locked": .waitingForKeychain,
             "sync.adapter.store": .pullNotSaved,
+            "sync.state.newer_format": .blocked(.appUpdateRequired),
             "sync.unimplemented": .blocked(.unavailable),
             "sync.icloud.account_changed": nil,
             "sync.cancelled": nil,

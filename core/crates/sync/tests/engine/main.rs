@@ -21,3 +21,4 @@ mod state_file;
 mod status;
 mod stop;
 mod teams_only;
+mod transfers;

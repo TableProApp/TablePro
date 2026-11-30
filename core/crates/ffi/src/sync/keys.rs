@@ -119,6 +119,9 @@ pub enum StopCauseTag {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
     RecoveryKeyReplaced { account: String },
+    // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
+    // Recovery Key). The person sees it as their own, never as a teammate's.
+    OwnRecoveryKeyReplaced,
     KeysChanged { account: String },
     TeamKeyRestarted { team: String },
     RestartHeld { team: String, signer: String },
@@ -628,8 +631,12 @@ impl SyncService {
 
     pub async fn key_notices(&self) -> Result<Vec<KeyNoticeInfo>, CoreError> {
         self.on_keys(move |keys| async move {
+            let own = keys.account();
             let notices = keys.notices().await?;
-            Ok(notices.into_iter().map(KeyNoticeInfo::from).collect())
+            Ok(notices
+                .into_iter()
+                .map(|notice| KeyNoticeInfo::of(notice, own))
+                .collect())
         })
         .await
     }

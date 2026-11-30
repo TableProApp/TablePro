@@ -13,7 +13,7 @@ import os
 protocol HostSettingsStores: AnyObject {
     // Every category written on this Mac. One still at the app's defaults was never written, so it holds nothing to
     // send, and a Mac that never touched it never sends defaults over another Mac's choice.
-    func documents() throws -> [String: Data]
+    func documents() throws -> HostSettingsDocuments
 
     func document(for category: String) throws -> Data?
 
@@ -21,6 +21,13 @@ protocol HostSettingsStores: AnyObject {
 
     // A theme or a column layout; the engine removes nothing else.
     func remove(_ category: String) throws
+}
+
+struct HostSettingsDocuments: Equatable {
+    var readable: [String: Data] = [:]
+    // Saved here and no longer decoding: read as the defaults it would go up over every other Mac's choice, and left
+    // out it would read as deleted, so the core holds it by id and syncs the rest (core ADR 0105).
+    var unreadable: Set<String> = []
 }
 
 enum HostSettingsWrite: Equatable {
@@ -33,6 +40,13 @@ enum HostSettingsStoreError: Error {
     case unreadable(String)
     case unwritable(String)
     case overBudget(String)
+    // A store whose documents cannot be told apart once it fails, so none of them is read.
+    case unreadableStore(HostSettingsStoreName)
+}
+
+enum HostSettingsStoreName: String {
+    case columnLayouts = "column layouts"
+    case themes
 }
 
 enum HostSettingsCategoryKind: Equatable {
@@ -98,19 +112,41 @@ final class AppHostSettingsStores: HostSettingsStores {
         self.themes = themes
     }
 
-    func documents() throws -> [String: Data] {
-        var documents: [String: Data] = [:]
+    func documents() throws -> HostSettingsDocuments {
+        var documents = HostSettingsDocuments()
         for category in AppSettingsCategory.synced {
-            documents[category] = try preferences(category)
+            readEach(category, into: &documents) { try preferences(category) }
         }
-        if let commands = try slashCommands.syncedCommands() {
-            documents[CustomSlashCommandStorage.syncCategory] = try encoder.encode(commands)
+        readEach(CustomSlashCommandStorage.syncCategory, into: &documents) {
+            try slashCommands.syncedCommands().map { try encoder.encode($0) }
         }
-        for (storageKey, data) in try columnLayouts.syncedLayouts() {
-            documents[FileColumnLayoutPersister.syncCategory(for: storageKey)] = data
+        // A layout file holds several tables' layouts and a theme file that does not read names no theme, so either
+        // store failing fails the read: what it held would otherwise read as deleted.
+        let layouts: [String: Data]
+        do {
+            layouts = try columnLayouts.syncedLayouts()
+        } catch {
+            throw HostSettingsStoreError.unreadableStore(.columnLayouts)
         }
-        documents.merge(try themes.syncPayloads()) { _, theme in theme }
+        for (storageKey, data) in layouts {
+            documents.readable[FileColumnLayoutPersister.syncCategory(for: storageKey)] = data
+        }
+        do {
+            documents.readable.merge(try themes.syncPayloads()) { _, theme in theme }
+        } catch {
+            throw HostSettingsStoreError.unreadableStore(.themes)
+        }
         return documents
+    }
+
+    // The category names a setting, never what the person made, so the log names it.
+    private func readEach(_ category: String, into documents: inout HostSettingsDocuments, _ read: () throws -> Data?) {
+        do {
+            documents.readable[category] = try read()
+        } catch {
+            Self.logger.error("The synced settings category \(category, privacy: .public) does not decode: \(error.publicLogShape, privacy: .public)")
+            documents.unreadable.insert(category)
+        }
     }
 
     func document(for category: String) throws -> Data? {

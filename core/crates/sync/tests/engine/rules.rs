@@ -473,6 +473,78 @@ async fn a_deleted_local_only_connection_and_its_records_stay_on_the_server() {
     assert_eq!(mac.sync.status().queued_changes, 0);
 }
 
+// A connection kept on the device while another device edited it, then synced again: it meets that edit, which the
+// pulls skipped while it stayed here, and its own edit made meanwhile merges with it (0105).
+#[tokio::test]
+async fn a_connection_synced_again_after_local_only_meets_the_edit_made_meanwhile() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let air = Device::new(&server, "dev_air").await;
+    mac.connections
+        .put(&id(1), json!({"name": "Prod", "query_timeout_seconds": 30}));
+    mac.sync().await;
+    air.sync().await;
+    mac.connections
+        .put_local_only(&id(1), json!({"name": "Prod", "query_timeout_seconds": 30}));
+    mac.sync().await;
+    air.connections
+        .put(&id(1), json!({"name": "Prod", "query_timeout_seconds": 60}));
+    air.sync().await;
+    mac.connections
+        .put_local_only(&id(1), json!({"name": "Prod EU", "query_timeout_seconds": 30}));
+    mac.sync().await;
+    let kept = mac.connections.get(&id(1));
+    mac.connections
+        .put(&id(1), json!({"name": "Prod EU", "query_timeout_seconds": 30}));
+    let back = mac.sync().await;
+    let again = mac.sync().await;
+    air.sync().await;
+
+    let merged = json!({"name": "Prod EU", "query_timeout_seconds": 60});
+    assert_eq!(kept, Some(json!({"name": "Prod EU", "query_timeout_seconds": 30})));
+    assert_eq!(back.conflicts, 0);
+    assert_eq!(mac.connections.get(&id(1)), Some(merged.clone()));
+    assert_eq!(stored(&server, "connection", &id(1)), Some(merged.clone()));
+    assert_eq!(air.connections.get(&id(1)), Some(merged));
+    assert_eq!((again.pushed, again.conflicts), (0, 0));
+    assert!(mac.rows(RowRange::Table(Table::Conflicts)).await.is_empty());
+    assert_eq!(mac.sync.status().queued_changes, 0);
+}
+
+// A push conflict whose pull brings no copy, as when the cursor passed it while nothing recorded why: the scope reads
+// again, so the edit merges with the stored copy instead of meeting the same conflict on every pass (0105).
+#[tokio::test]
+async fn a_conflict_whose_pull_brings_no_copy_reads_the_scope_again() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let air = Device::new(&server, "dev_air").await;
+    mac.connections
+        .put(&id(1), json!({"name": "Prod", "query_timeout_seconds": 30}));
+    mac.sync().await;
+    air.sync().await;
+    mac.connections
+        .put_local_only(&id(1), json!({"name": "Prod", "query_timeout_seconds": 30}));
+    server.set_lapsed(true);
+    mac.sync().await;
+    server.set_lapsed(false);
+    air.connections
+        .put(&id(1), json!({"name": "Prod", "query_timeout_seconds": 60}));
+    air.sync().await;
+    server.set_lapsed(true);
+    mac.sync().await;
+    server.set_lapsed(false);
+    mac.connections
+        .put(&id(1), json!({"name": "Prod EU", "query_timeout_seconds": 30}));
+    mac.sync().await;
+    let again = mac.sync().await;
+
+    let merged = json!({"name": "Prod EU", "query_timeout_seconds": 60});
+    assert_eq!(mac.connections.get(&id(1)), Some(merged.clone()));
+    assert_eq!(stored(&server, "connection", &id(1)), Some(merged));
+    assert_eq!((again.pushed, again.conflicts), (0, 0));
+    assert_eq!(mac.sync.status().queued_changes, 0);
+}
+
 // The Mac keeps its SSH and credential profiles in its own stores until they move into the core, so it opens the
 // engine with both kinds off: a profile its core store does not hold rests, and no deletion of one goes up.
 #[tokio::test]

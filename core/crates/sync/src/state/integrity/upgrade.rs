@@ -10,7 +10,8 @@ use super::digest;
 use crate::api::error::StateError;
 use crate::api::state::{Row, RowKey, Table};
 
-// Whether the file was in schema 1 and now holds this schema's rows. Each call after the first finds nothing to do.
+// Whether the file was in another schema and now holds this schema's rows. Each call after the first finds nothing to
+// do.
 pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, StateError> {
     let Some(Row::Binding(mut binding)) = read(tx, &RowKey::Binding).await? else {
         return Err(StateError::Integrity);
@@ -18,6 +19,13 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
     match binding.schema_version {
         SCHEMA_VERSION => return Ok(false),
         1 => {}
+        // A newer format the open admitted: this build's commits keep the tables it knows, so the file says it is in
+        // this build's format again, and the newer build clears the tables it added when it opens the file next (0105).
+        newer if newer > SCHEMA_VERSION => {
+            binding.schema_version = SCHEMA_VERSION;
+            write(tx, &Row::Binding(binding)).await?;
+            return Ok(true);
+        }
         _ => return Err(StateError::Integrity),
     }
     // Schema 1 had none of these tables, so no commit wrote what they hold.
