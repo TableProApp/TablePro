@@ -633,6 +633,18 @@ struct SyncPaneLayoutTests {
         #expect(layout.serviceNotice == .pullOnly(selfHosted: false))
     }
 
+    @Test("On TablePro Sync, What Syncs names query history, which has no switch, until the server keeps it")
+    func historyShowsOnTableProSync() {
+        #expect(Self.layout(provider: .tableproSync, scopes: [Self.scope("history", history: true)]).showsHistory)
+        #expect(Self.layout(provider: .tableproSync, scopes: []).showsHistory)
+        for scopes in [[Self.scope("history", history: false)], [Self.scope("personal", personal: false)]] {
+            #expect(!Self.layout(provider: .tableproSync, scopes: scopes).showsHistory)
+        }
+        for provider in [SyncProviderSetting.iCloud, .off] {
+            #expect(!Self.layout(provider: provider, scopes: []).showsHistory)
+        }
+    }
+
     @Test("The server's switches say nothing for a Mac on iCloud or off")
     func switchesOnlyForTableProSync() {
         for provider in [SyncProviderSetting.iCloud, .off] {
