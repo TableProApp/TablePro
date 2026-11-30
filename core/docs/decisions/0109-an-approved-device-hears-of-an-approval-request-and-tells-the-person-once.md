@@ -36,5 +36,5 @@ Nothing told the app when that list moved. `keys_changed` covered the key state,
 - A request reaches an approved device within a poll interval while the app runs. One made while it was closed is told after the next launch's first pass, if it has not expired.
 - `keys_changed` fires a few more times, and each key page reads again then.
 - Only notifications outlive a run, so a request told by a prompt alone is told again after a relaunch within its 10 minutes.
-- An app hears only while its sync service runs. Until #4735, the Windows app opens it at launch only on TablePro Sync, so a PC with TablePro Sync off tells requests once a page such as End-to-end encryption or Team Library opened it.
+- An app hears only while its sync service runs, which every app opens at launch for a signed-in account.
 - Linux has no keys page yet and tells nothing.
