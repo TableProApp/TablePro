@@ -9,7 +9,7 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::KeyVersionState;
-use tablepro_sync::api::transport::RowKeyDevice;
+use tablepro_sync::api::transport::{ClearedKeyDevice, RowKeyDevice};
 use tablepro_sync::api::{
     DeviceRowId, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, ScopeName, ScopesAnswer,
     ServiceTransport, StateFiles, Transport, TransportError,
@@ -1880,8 +1880,13 @@ impl ServiceTransport for HeldPull {
         self.client.withdraw_stopped(team, proof).await
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
-        self.client.remove_device_row(device, proof).await
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<tablepro_keys::encoding::KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
+        self.client.remove_device_row(device, expected, proof).await
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
