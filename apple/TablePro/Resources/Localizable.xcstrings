@@ -221516,6 +221516,9 @@
     "The server offered a team key that differs from one this Mac already checked. This Mac stopped using this team's keys." : {
 
     },
+    "The server offered keys for your account that differ from ones this Mac already checked. This Mac kept the ones it checked." : {
+
+    },
     "The server offers only ciphers TablePro no longer supports: %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -252061,6 +252064,9 @@
           }
         }
       }
+    },
+    "Your recovery key was replaced. Only the new one works from now on." : {
+
     },
     "Your role in this team doesn't share passwords." : {
 
