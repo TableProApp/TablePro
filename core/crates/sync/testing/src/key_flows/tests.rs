@@ -270,12 +270,7 @@ async fn a_reset_waits_seven_days_and_can_be_cancelled_meanwhile() {
     let cancelled = flows.pending_reset().await.unwrap().unwrap();
 
     assert_eq!(pending.held_until_us - pending.taken_at_us, RESET_HOLD_US);
-    assert_eq!(
-        second.unwrap_err(),
-        SyncError::Rejected {
-            code: RejectedCode::BadStatement
-        }
-    );
+    assert_eq!(second.unwrap_err().code(), "sync.not_allowed");
     assert_eq!(
         early.unwrap_err(),
         SyncError::Rejected {
@@ -326,23 +321,13 @@ async fn a_reset_that_starts_empty_comes_from_an_unapproved_sign_in_with_a_step_
     let stepped_up = unapproved.begin_reset(ResetKind::StartEmpty).await;
     let keep_from_sign_in = unapproved.begin_reset(ResetKind::KeepScopeKeys).await;
 
-    assert_eq!(
-        from_approved.unwrap_err(),
-        SyncError::Rejected {
-            code: RejectedCode::BadStatement
-        }
-    );
+    assert_eq!(from_approved.unwrap_err().code(), "sync.not_allowed");
     assert!(matches!(
         without_step_up,
         Err(SyncError::Transport(TransportError::StepUpRequired(_)))
     ));
     assert!(stepped_up.is_ok());
-    assert_eq!(
-        keep_from_sign_in.unwrap_err(),
-        SyncError::Rejected {
-            code: RejectedCode::BadStatement
-        }
-    );
+    assert_eq!(keep_from_sign_in.unwrap_err().code(), "sync.not_allowed");
 }
 
 #[tokio::test]

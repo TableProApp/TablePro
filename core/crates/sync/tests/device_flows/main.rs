@@ -9,4 +9,5 @@
 mod approval;
 mod harness;
 mod reset;
+mod reset_kinds;
 mod rotation;

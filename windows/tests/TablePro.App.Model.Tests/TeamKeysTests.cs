@@ -43,6 +43,16 @@ public sealed class TeamKeysTests
     }
 
     [Fact]
+    public void AComputerWaitingWhileItIsTheOnlyOwnerOrAdminIsToldToMakeAnAdmin()
+    {
+        var waiting = Keys(holder: false, members: [Member("A", MemberKeyStatus.Holder)]) with { SoleConfirmer = true };
+        var holding = Keys() with { SoleConfirmer = true };
+
+        Assert.Equal(TeamKeyStatus.AwaitingAnotherAdmin, TeamKeysModel.StatusOf(waiting, Owner));
+        Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(holding, Owner));
+    }
+
+    [Fact]
     public async Task OnlyAHolderWhoManagesKeysConfirmsAndAKeyChangeIsComparedFirst()
     {
         _calls.Keys = Keys(members: [Member("A", MemberKeyStatus.AwaitingConfirmation), Member("B", MemberKeyStatus.Alert),

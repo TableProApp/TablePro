@@ -62,7 +62,10 @@ public interface IKeyFlows
 
     Task CancelResetAsync(string reset, string? recoveryKey);
 
-    Task ActivateResetAsync(string reset);
+    Task<ResetActivation> ActivateResetAsync(string reset);
+
+    // The teams a reset would leave with no one to confirm this account again, which the reset dialog names.
+    Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync();
 
     Task ResumeResetAsync(string reset);
 }

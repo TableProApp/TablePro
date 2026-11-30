@@ -298,7 +298,8 @@ pub trait ResetFlows: Send + Sync {
         unimplemented("keys.pending_reset")
     }
 
-    // Kind 2 from an approved device, kind 3 from a sign-in whose device is not, after a step-up. R' is shown.
+    // Kind 2 from an approved device, kind 3 from one that needs approval or that a rotation left out (0106). A lock
+    // a new sign-in clears refuses as `Locked`. R' is shown.
     async fn begin_reset(&self, kind: ResetKind) -> Result<RecoveryKeyDraft, SyncError> {
         let _ = kind;
         unimplemented("keys.begin_reset")
@@ -315,8 +316,9 @@ pub trait ResetFlows: Send + Sync {
         unimplemented("keys.cancel_reset")
     }
 
-    // The activation change set, from the proposing device, once `held_until` passed.
-    async fn activate_reset(&self, reset: ResetId) -> Result<(), SyncError> {
+    // The activation change set, from the proposing device, once `held_until` passed. The reset is done once it
+    // applies: a team that did not take the new certificate is listed, and later passes send it again (0106).
+    async fn activate_reset(&self, reset: ResetId) -> Result<ResetActivated, SyncError> {
         let _ = reset;
         unimplemented("keys.activate_reset")
     }
@@ -327,6 +329,13 @@ pub trait ResetFlows: Send + Sync {
         unimplemented("keys.apply_reset_objects")
     }
 
+    // The teams where this account is the only owner or admin while another member holds the current key, which a
+    // reset would leave with no one to confirm it again (0106).
+    async fn teams_only_this_account_confirms(&self) -> Result<Vec<TeamId>, SyncError> {
+        unimplemented("keys.teams_only_this_account_confirms")
+    }
+
+    // A kind 3 proposal a restore lost answers `StepUpRequired` until the person steps up and calls again (0106).
     async fn resume_reset(&self, reset: ResetId) -> Result<(), SyncError> {
         let _ = reset;
         unimplemented("keys.resume_reset")
@@ -801,6 +810,18 @@ pub struct PendingReset {
     pub held_until_us: i64,
 }
 
+// A reset that activated, with the teams that have not taken the account's new certificate yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResetActivated {
+    pub teams_waiting: Vec<TeamWaiting>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeamWaiting {
+    pub team: TeamId,
+    pub error: SyncError,
+}
+
 #[derive(Debug, Clone)]
 pub enum CancelWith {
     // A device certified at the current `av`.
@@ -821,6 +842,20 @@ pub struct TeamKeys {
     pub members: Vec<MemberKeys>,
     // The stop reports owners and admins see (0051, A stopped device).
     pub stopped: Vec<StoppedDevice>,
+}
+
+impl TeamKeys {
+    // `me` is the team's only owner or admin while another member holds the current version. After a reset of `me`,
+    // no one there could confirm it again, since only an owner or admin confirms, so the apps say to make another
+    // holder an admin (0106).
+    pub fn sole_confirmer(&self, me: AccountId) -> bool {
+        let others = || self.members.iter().filter(move |member| member.account != me);
+        self.members
+            .iter()
+            .any(|member| member.account == me && member.role.manages_keys())
+            && !others().any(|member| member.role.manages_keys())
+            && others().any(|member| member.status == MemberKeyStatus::Holder)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

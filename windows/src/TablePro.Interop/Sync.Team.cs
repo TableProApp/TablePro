@@ -145,7 +145,11 @@ public sealed record TeamKeys(
     bool RotationDue,
     bool Holder,
     IReadOnlyList<MemberKeys> Members,
-    IReadOnlyList<StoppedDevice> Stopped);
+    IReadOnlyList<StoppedDevice> Stopped)
+{
+    // This account is the team's only owner or admin while another member holds the key (core ADR 0106).
+    public bool SoleConfirmer { get; init; }
+}
 
 // A team restart this device holds until the person compares the restarting owner's words (core ADR 0064).
 public sealed record HeldRestart(string Team, long Version, string Signer, string SignerIdentityKey, KeyFingerprint Words);

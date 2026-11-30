@@ -449,6 +449,73 @@ public sealed class KeyFlowTests
     }
 
     [Fact]
+    public async Task AResetIsOfferedOnlyWhereItCanStartAndALockANewSignInClearsSaysSo()
+    {
+        var resets = new ResetKeys(Flows, new StepUpRetry(_ => Task.CompletedTask), () => DateTimeOffset.UnixEpoch);
+        var offered = new List<(ResetKind?, bool)>();
+        KeyState[] states =
+        [
+            new KeyState.NeedsApproval(null),
+            new KeyState.Locked(SyncLockCause.LeftOutOfRotation),
+            new KeyState.Locked(SyncLockCause.OwnAccountReset),
+            new KeyState.Locked(SyncLockCause.DeviceRemoved),
+            new KeyState.Locked(SyncLockCause.AccountEnded),
+            new KeyState.Locked(SyncLockCause.Unanchored),
+            new KeyState.Locked(SyncLockCause.PersonalStopped),
+        ];
+
+        foreach (var state in states)
+        {
+            _keys.State = state;
+            await resets.LoadAsync();
+            offered.Add((resets.OfferedKind, resets.ResetsAfterSigningOut));
+        }
+
+        Assert.Equal(
+            [
+                (ResetKind.StartEmpty, false),
+                (ResetKind.StartEmpty, false),
+                (null, false),
+                (null, true),
+                (null, true),
+                (null, true),
+                (null, true),
+            ],
+            offered);
+    }
+
+    [Fact]
+    public async Task AFinishedResetNamesTheTeamsThatWaitUntilThePageSaysSoOnce()
+    {
+        var resets = new ResetKeys(Flows, new StepUpRetry(_ => Task.CompletedTask), () => DateTimeOffset.UnixEpoch.AddDays(8));
+        _keys.TeamsWaiting = [new TeamWaiting("team_1", "Acme", "sync.seat_required")];
+
+        var activated = await resets.ActivateAsync(FakeKeyFlows.Pending("RESET-1", mine: true));
+        var waiting = resets.TeamsWaiting;
+        resets.DismissTeamsWaiting();
+
+        Assert.True(activated);
+        Assert.Null(resets.Failure);
+        Assert.Equal("Acme", Assert.Single(waiting).TeamName);
+        Assert.Empty(resets.TeamsWaiting);
+    }
+
+    [Fact]
+    public async Task TheResetProposalNamesTheTeamsOnlyThisAccountConfirmsAndAFailedReadNamesNone()
+    {
+        _keys.TeamsOnlyYouConfirm = [new ResetTeam("team_1", "Acme")];
+        var named = new ResetProposal(ResetKind.KeepScopeKeys, Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await named.ReadTeamsAsync();
+        _keys.Fails["teams only"] = SyncErrors.Of("sync.network");
+        var failed = new ResetProposal(ResetKind.KeepScopeKeys, Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await failed.ReadTeamsAsync();
+
+        Assert.Equal("Acme", Assert.Single(named.TeamsOnlyYouConfirm).TeamName);
+        Assert.Empty(failed.TeamsOnlyYouConfirm);
+        Assert.Equal(ResetProposalStep.Explain, named.Step);
+    }
+
+    [Fact]
     public async Task AResetProposalChecksTheNewKeyAndStepsUpWhenTheServerAsks()
     {
         var challenge = new StepUpChallenge(["phr"], null);

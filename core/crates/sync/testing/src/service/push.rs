@@ -320,6 +320,9 @@ impl FakeClient {
         let ChangeOp::Write { patch, .. } = &change.op else {
             return Ok(());
         };
+        if change.kind.as_str() == "key.reset" {
+            return self.reset_bound(state, patch, bind);
+        }
         let me = self.account.to_wire();
         let bound = match (change.kind.as_str(), owner) {
             ("key.request", _) => bind.proof.is_some() && key_field(patch, "dsk") == bind.proof.copied(),
@@ -330,6 +333,27 @@ impl FakeClient {
             _ => true,
         };
         if bound { Ok(()) } else { Err(RejectedCode::WriterBound) }
+    }
+
+    // A reset proposal (0051, Resets): kind 2 from a row the push's DPoP key makes approved, kind 3 from one it does
+    // not, else `bad_statement`; and the device certificate it proposes names that key, else `writer_bound`.
+    fn reset_bound(&self, state: &State, patch: &Value, bind: &Binding<'_>) -> Result<(), RejectedCode> {
+        let approved = bind.proof.is_some() && state.approved.get(&self.device_row) == bind.proof;
+        match patch
+            .get("account")
+            .and_then(|account| account.get("kind"))
+            .and_then(Value::as_u64)
+        {
+            Some(2) if approved => {}
+            Some(3) if !approved => {}
+            _ => return Err(RejectedCode::BadStatement),
+        }
+        let dsk = patch.get("device").and_then(|device| key_field(device, "dsk"));
+        if bind.proof.is_some() && dsk.as_ref() == bind.proof {
+            Ok(())
+        } else {
+            Err(RejectedCode::WriterBound)
+        }
     }
 
     // A `nonce` step's DSK is the caller's DPoP key; a `reveal` comes from the request's; a `cancel` from either.

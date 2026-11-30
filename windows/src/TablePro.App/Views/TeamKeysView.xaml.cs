@@ -248,7 +248,7 @@ public sealed partial class TeamKeysView : UserControl
                 ActionButton("TeamKeysCreate", "TeamCreateKeys", model.CreateKeysAsync),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner =>
                 ActionButton("TeamKeysRestart", "TeamStartOver", () => TeamDialogs.RestartAsync(this, _workbench, model)),
-            TeamKeyStatus.AwaitingConfirmation =>
+            TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin =>
                 ActionButton("TeamKeysShowWords", "TeamShowMyWordsButton", () => TeamDialogs.OwnWordsAsync(this, _workbench)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
                 ActionButton("TeamKeysRotate", "TeamRotate", () => RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),

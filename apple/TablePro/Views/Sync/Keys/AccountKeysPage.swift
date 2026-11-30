@@ -24,8 +24,9 @@ internal struct AccountKeysPage: View {
         .modifier(AccountKeysPresentations(model: model))
     }
 
-    // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or locked,
-    // and every device shows a pending one (core ADR 0056, Reset).
+    // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or left out
+    // of a key change, a lock a new sign-in clears says so, and every device shows a pending one (core ADR 0056,
+    // Reset; 0106).
     private static func showsResets(_ state: KeyStateInfo?) -> Bool {
         switch state {
         case .approved?, .needsApproval?, .locked?: true

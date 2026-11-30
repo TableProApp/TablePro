@@ -17,6 +17,8 @@ internal enum TeamKeyStatus: Equatable {
     case noKeys(canCreate: Bool)
     case noHolderLeft(canRestart: Bool)
     case awaitingConfirmation
+    // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
+    case awaitingAnotherAdmin
     case rotationDue
     case holder(version: UInt32)
 }
@@ -60,7 +62,7 @@ internal enum TeamKeysPresentation {
             return .noHolderLeft(canRestart: team.role == .owner)
         }
         if !snapshot.holder {
-            return .awaitingConfirmation
+            return snapshot.soleConfirmer ? .awaitingAnotherAdmin : .awaitingConfirmation
         }
         return snapshot.rotationDue ? .rotationDue : .holder(version: version)
     }

@@ -102,7 +102,9 @@ internal sealed class KeyFlowsAdapter(TableProSync sync) : IKeyFlows
 
     public Task CancelResetAsync(string reset, string? recoveryKey) => sync.CancelResetAsync(reset, recoveryKey);
 
-    public Task ActivateResetAsync(string reset) => sync.ActivateResetAsync(reset);
+    public Task<ResetActivation> ActivateResetAsync(string reset) => sync.ActivateResetAsync(reset);
+
+    public Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync() => sync.GetTeamsOnlyYouConfirmAsync();
 
     public Task ResumeResetAsync(string reset) => sync.ResumeResetAsync(reset);
 }

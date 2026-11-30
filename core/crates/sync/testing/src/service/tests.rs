@@ -1429,7 +1429,11 @@ async fn sign_out_under_a_reset_s_dsk_ends_that_reset() {
     let mac = device(&server, "dev_mac", true);
     let other = device(&server, "dev_other", true);
     let reset = format!("{ACCOUNT}/8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F78");
-    let body = json!({"suite": "tp1", "device": {"suite": "tp1", "dsk": dsk_of(&mac)}});
+    let body = json!({
+        "suite": "tp1",
+        "account": {"suite": "tp1", "kind": 2},
+        "device": {"suite": "tp1", "dsk": dsk_of(&mac)},
+    });
     mac.push(ScopeName::Personal, vec![write("key.reset", &reset, None, body)])
         .await
         .unwrap();
@@ -1447,4 +1451,80 @@ async fn sign_out_under_a_reset_s_dsk_ends_that_reset() {
 
     assert_eq!(kept, None);
     assert_eq!(ended, Some(DeletedReason::User));
+}
+
+// 0051, Resets: kind 2 comes from a row its proof makes approved, kind 3 from one it does not, and the proposed
+// device certificate names the proof's key.
+#[tokio::test]
+async fn a_reset_proposal_is_judged_by_the_row_s_standing_and_its_proof() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    let signed_in = device(&server, "dev_new", false);
+    let fresh_proof = Device {
+        client: mac.client.clone(),
+        key: DpopKey(Arc::new(Ed25519Seed::generate().unwrap())),
+    };
+    let fresh_dsk = dsk_of(&fresh_proof);
+    let proposal = |id: &str, kind: u64, dsk: &str| {
+        write(
+            "key.reset",
+            &format!("{ACCOUNT}/{id}"),
+            None,
+            json!({
+                "suite": "tp1",
+                "account": {"suite": "tp1", "kind": kind},
+                "device": {"suite": "tp1", "dsk": dsk},
+            }),
+        )
+    };
+
+    let kind_2_fresh_keys = fresh_proof
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F71", 2, &fresh_dsk)],
+        )
+        .await
+        .unwrap();
+    let kind_3_approved = mac
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F72", 3, &dsk_of(&mac))],
+        )
+        .await
+        .unwrap();
+    let kind_2_signed_in = signed_in
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F73", 2, &dsk_of(&signed_in))],
+        )
+        .await
+        .unwrap();
+    let another_dsk = mac
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F74", 2, &fresh_dsk)],
+        )
+        .await
+        .unwrap();
+    let kind_3_signed_in = signed_in
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F75", 3, &dsk_of(&signed_in))],
+        )
+        .await
+        .unwrap();
+    let kind_2_approved = mac
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F76", 2, &dsk_of(&mac))],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(rejected(&kind_2_fresh_keys[0]), RejectedCode::BadStatement);
+    assert_eq!(rejected(&kind_3_approved[0]), RejectedCode::BadStatement);
+    assert_eq!(rejected(&kind_2_signed_in[0]), RejectedCode::BadStatement);
+    assert_eq!(rejected(&another_dsk[0]), RejectedCode::WriterBound);
+    tag_of(&kind_3_signed_in[0]);
+    tag_of(&kind_2_approved[0]);
 }

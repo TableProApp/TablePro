@@ -142,6 +142,27 @@ internal static class KeysText
             : Strings.Get("KeysResetEnded_" + (notice.Ended ?? ResetState.Pending));
     }
 
+    // A finished reset's teams that have not taken the new keys, a seat first where one is missing (core ADR 0106).
+    public static string TeamsWaitingText(IReadOnlyList<TeamWaiting> waiting)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+        var seatless = waiting.Where(team => team.Code == "sync.seat_required").Select(TeamName).ToList();
+        var later = waiting.Where(team => team.Code != "sync.seat_required").Select(TeamName).ToList();
+        return Strings.Sentences(
+            seatless.Count > 0 ? Strings.Format("KeysResetTeamsNeedSeat", Strings.ListAnd(seatless)) : null,
+            later.Count > 0 ? Strings.Format("KeysResetTeamsLater", Strings.ListAnd(later)) : null);
+    }
+
+    public static string TeamsOnlyYouConfirmText(IReadOnlyList<ResetTeam> teams)
+    {
+        ArgumentNullException.ThrowIfNull(teams);
+        return Strings.Format(
+            "KeysResetOnlyYouConfirm",
+            Strings.ListAnd([.. teams.Select(team => team.TeamName ?? Strings.Get("KeysUnnamedTeam"))]));
+    }
+
+    private static string TeamName(TeamWaiting team) => team.TeamName ?? Strings.Get("KeysUnnamedTeam");
+
     public static string PendingResetText(PendingReset reset)
     {
         ArgumentNullException.ThrowIfNull(reset);
