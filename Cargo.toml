@@ -218,6 +218,8 @@ hmac = "0.13"
 hex = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zeroize = "1.9"
+# The fingerprint's QR code (core ADR 0110): the modules only, with no image or vector renderer.
+qrcode = { version = "0.15", default-features = false }
 # The volume and index that name a file on Windows, which std reads only on nightly.
 winapi-util = "0.1"
 tempfile = "3"

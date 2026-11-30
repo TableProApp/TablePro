@@ -2135,6 +2135,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7832,6 +7834,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_fingerprint_qr_modules(RustBuffer @text,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_device_item_class(RustBuffer @item,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -8823,6 +8836,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_parse_query_plan(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_fingerprint_qr_modules(
     );
 
     #if NET8_0_OR_GREATER
@@ -13872,6 +13896,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_parse_query_plan();
             if (checksum != 26033) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_parse_query_plan` checksum `26033`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_fingerprint_qr_modules();
+            if (checksum != 47755) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_fingerprint_qr_modules` checksum `47755`, library returned `{checksum}`");
             }
         }
         {
@@ -34887,6 +34917,36 @@ class FfiConverterTypePromptRequest: FfiConverterRustBuffer<PromptRequest> {
 
 
 
+internal record QrModulesInfo (
+    uint Size, 
+    bool[] Dark
+) {
+}
+
+class FfiConverterTypeQrModulesInfo: FfiConverterRustBuffer<QrModulesInfo> {
+    public static FfiConverterTypeQrModulesInfo INSTANCE = new FfiConverterTypeQrModulesInfo();
+
+    public override QrModulesInfo Read(BigEndianStream stream) {
+        return new QrModulesInfo(
+            Size: FfiConverterUInt32.INSTANCE.Read(stream),
+            Dark: FfiConverterSequenceBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(QrModulesInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Size)
+            + FfiConverterSequenceBoolean.INSTANCE.AllocationSize(value.Dark);
+    }
+
+    public override void Write(QrModulesInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.Size, stream);
+            FfiConverterSequenceBoolean.INSTANCE.Write(value.Dark, stream);
+    }
+}
+
+
+
 /// <summary>
 /// A parsed EXPLAIN query plan, for the plan view.
 /// </summary>
@@ -55775,6 +55835,52 @@ class FfiConverterSequenceInt64: FfiConverterRustBuffer<long[]> {
 
 
 
+class FfiConverterSequenceBoolean: FfiConverterRustBuffer<bool[]> {
+    public static FfiConverterSequenceBoolean INSTANCE = new FfiConverterSequenceBoolean();
+
+    public override bool[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new bool[length];
+        var readFn = FfiConverterBoolean.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(bool[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterBoolean.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(bool[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterBoolean.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceString: FfiConverterRustBuffer<string[]> {
     public static FfiConverterSequenceString INSTANCE = new FfiConverterSequenceString();
 
@@ -62583,6 +62689,15 @@ internal static class CoreMethods {
         return FfiConverterOptionalTypeQueryPlanInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_parse_query_plan(FfiConverterString.INSTANCE.Lower(@format), FfiConverterString.INSTANCE.Lower(@rawText), ref _status)
+));
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static QrModulesInfo FingerprintQrModules(string @text) {
+        return FfiConverterTypeQrModulesInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_fingerprint_qr_modules(FfiConverterString.INSTANCE.Lower(@text), ref _status)
 ));
     }
 
