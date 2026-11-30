@@ -467,7 +467,8 @@ pub trait RestoreFlows: Send + Sync {
     }
 
     // A refused account set locks the account's devices and a refused team version ends the team on this device. A
-    // wrap or `key.member` alone ends nothing, and a set refused only for `key_dependency` waits (0064).
+    // wrap or `key.member` alone ends nothing, and a set refused only for `key_dependency` waits (0064). An account set
+    // refused only for kept devices that a row released after the plan read the rows is planned again (0087).
     async fn push_back_answered(
         &self,
         set: KeyChangeSet,
@@ -920,10 +921,12 @@ impl CaughtUp {
     }
 }
 
-// One change set as one push: only its own key objects, applied whole or not at all.
+// One change set as one push: only its own key objects, applied whole or not at all, in the epoch the push-back planned
+// it for, which its push names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyChangeSet {
     pub scope: ScopeName,
+    pub epoch: EpochId,
     pub changes: Vec<Change>,
     pub proof: DpopKey,
 }
@@ -936,6 +939,9 @@ pub enum PushBackVerdict {
     Ended { scope: ScopeName },
     // The account's own objects were refused: its devices lock.
     AccountEnded,
+    // An account set was refused only for kept devices whose rows released them after the plan: nothing applied, and
+    // the push-back is planned again without them.
+    Replan,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

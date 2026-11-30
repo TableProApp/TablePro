@@ -28,6 +28,10 @@ nonisolated struct ProfileDeviceKeychainItems: DeviceKeychainItems {
         base.delete(scoped(query))
     }
 
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, accounts: [String]) {
+        base.accounts(scoped(query))
+    }
+
     private func scoped(_ query: [String: Any]) -> [String: Any] {
         var query = query
         let service = query[kSecAttrService as String] as? String ?? ""

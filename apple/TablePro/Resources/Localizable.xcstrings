@@ -215612,6 +215612,9 @@
     "The details below show what happened to the import." : {
 
     },
+    "The device changed while it was being removed, so it stays. Try again." : {
+
+    },
     "The diagram could not be converted to a PNG image." : {
       "comment" : "Error message when the ER diagram could not be exported as PNG.",
       "extractionState" : "stale",
