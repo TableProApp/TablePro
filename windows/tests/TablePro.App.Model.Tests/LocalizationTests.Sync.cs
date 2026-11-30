@@ -35,7 +35,9 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<UploadKeysStep>().Select(step => "SyncUploadKeysAction_" + step))
             .Concat(Enum.GetValues<ResetState>().Select(state => "KeysResetEnded_" + state))
             .Concat(Enum.GetValues<ResetKind>().SelectMany(kind =>
-                new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }));
+                new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }))
+            .Concat(Enum.GetValues<AccountKeyNoticeKind>().Select(kind => "KeysNotice_" + kind))
+            .Concat(["KeysDismissFailedTitle"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 

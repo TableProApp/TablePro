@@ -17,7 +17,8 @@ use crate::host::HostSecretError;
 #[async_trait]
 pub trait HostSettings: Send + Sync {
     // Every category that holds a value, each as one JSON document. A category the platform's registry does not name,
-    // such as one a newer build wrote, comes back as it was applied, unchanged (core ADR 0066).
+    // such as one a newer build wrote, comes back as it was applied, unchanged (core ADR 0066). One the app holds and
+    // cannot read comes back with no document, so the others still sync (core ADR 0105).
     async fn categories(&self) -> Result<Vec<SettingsCategoryArg>, HostSecretError>;
 
     // None removes the category, as a deleted theme. Returns once the write is on disk: the engine commits the base
@@ -28,7 +29,7 @@ pub trait HostSettings: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SettingsCategoryArg {
     pub category: String,
-    pub document: String,
+    pub document: Option<String>,
 }
 
 // Keychain items that never sync: `ThisDeviceOnly` for keys, `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` for
@@ -390,6 +391,17 @@ pub(crate) struct HostSettingsBridge {
     pub(crate) kind: Kind,
 }
 
+// A theme's or a column layout's category names what the person made, so the log names its family only.
+fn named(kind: Kind, category: &str) -> &'static str {
+    let known = tablepro_records::settings::registry(kind).and_then(|registry| registry.category(category));
+    match known.map(|known| known.id) {
+        Some(tablepro_records::settings::CategoryId::Named(name)) => name,
+        Some(tablepro_records::settings::CategoryId::Theme) => "a theme",
+        Some(tablepro_records::settings::CategoryId::ColumnLayout) => "a column layout",
+        None => "a category this build does not name",
+    }
+}
+
 fn host_error(failure: impl std::fmt::Display) -> AdapterError {
     AdapterError::Host {
         detail: failure.to_string(),
@@ -402,20 +414,25 @@ impl sync::HostSettings for HostSettingsBridge {
         self.kind
     }
 
+    // A document that is no JSON is held as one the app cannot read, so it fails no other category.
     async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError> {
-        self.host
-            .categories()
-            .await
-            .map_err(host_error)?
+        let categories = self.host.categories().await.map_err(host_error)?;
+        Ok(categories
             .into_iter()
             .map(|category| {
-                let document = serde_json::from_str(&category.document).map_err(host_error)?;
-                Ok(SettingsDocument {
+                let document = category.document.and_then(|text| serde_json::from_str(&text).ok());
+                if document.is_none() {
+                    tracing::warn!(
+                        category = named(self.kind, &category.category),
+                        "a settings category the app cannot read is held"
+                    );
+                }
+                SettingsDocument {
                     category: category.category,
                     document,
-                })
+                }
             })
-            .collect()
+            .collect())
     }
 
     async fn apply(&self, category: String, document: Option<serde_json::Value>) -> Result<(), AdapterError> {
@@ -507,10 +524,20 @@ mod tests {
     #[async_trait]
     impl HostSettings for Settings {
         async fn categories(&self) -> Result<Vec<SettingsCategoryArg>, HostSecretError> {
-            Ok(vec![SettingsCategoryArg {
-                category: "general".to_owned(),
-                document: r#"{"language":"en"}"#.to_owned(),
-            }])
+            Ok(vec![
+                SettingsCategoryArg {
+                    category: "general".to_owned(),
+                    document: Some(r#"{"language":"en"}"#.to_owned()),
+                },
+                SettingsCategoryArg {
+                    category: "tabs".to_owned(),
+                    document: None,
+                },
+                SettingsCategoryArg {
+                    category: "editor".to_owned(),
+                    document: Some("not json".to_owned()),
+                },
+            ])
         }
 
         async fn apply(&self, category: String, document: Option<String>) -> Result<(), HostSecretError> {
@@ -537,7 +564,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(read[0].document.to_string(), r#"{"language":"en"}"#);
+        assert_eq!(
+            read[0].document.as_ref().map(ToString::to_string).as_deref(),
+            Some(r#"{"language":"en"}"#)
+        );
+        assert_eq!((read[1].document.as_ref(), read[2].document.as_ref()), (None, None));
         assert_eq!(
             *host.on_disk.lock().unwrap(),
             vec![

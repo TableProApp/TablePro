@@ -109,6 +109,7 @@ public sealed partial class AccountKeysView : UserControl
     {
         StateHost.Children.Clear();
         ShowBar();
+        ShowNotices();
         switch (_page.State)
         {
             case null when _page.StateFailure is { } failure:
@@ -206,6 +207,30 @@ public sealed partial class AccountKeysView : UserControl
         KeysBar.Severity = InfoBarSeverity.Error;
         KeysBar.Visibility = Visibility.Visible;
         KeysBar.IsOpen = true;
+    }
+
+    private void ShowNotices()
+    {
+        foreach (var notice in _page.Notices)
+        {
+            var bar = Bar(
+                KeysText.AccountNoticeText(notice),
+                notice.Kind == AccountKeyNoticeKind.Conflict ? InfoBarSeverity.Error : InfoBarSeverity.Informational,
+                null,
+                "KeysAccountNotice");
+            bar.IsClosable = true;
+            bar.CloseButtonClick += async (_, _) => await DismissAsync(notice).ConfigureAwait(true);
+            StateHost.Children.Add(bar);
+        }
+    }
+
+    private async Task DismissAsync(AccountKeyNotice notice)
+    {
+        if (await _page.DismissAsync(notice).ConfigureAwait(true) is { } failure)
+        {
+            _failure = (Strings.Get("KeysDismissFailedTitle"), Strings.Error(failure));
+            Render();
+        }
     }
 
     private void ShowApproved()

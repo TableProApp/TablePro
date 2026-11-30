@@ -94,6 +94,7 @@ fn present_preferences(app: &TableProApplication) {
         services.ai.clone(),
         services.account(),
         services.telemetry(),
+        services.policy().watch(),
     )
     .present(app.active_window().as_ref());
 }
