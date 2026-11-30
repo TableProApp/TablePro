@@ -113,7 +113,8 @@ extension DatabaseManager {
                 timeoutEndpoint: timeoutEndpoint,
                 effectiveQueryTimeoutSeconds: effectiveQueryTimeoutSeconds,
                 preparedConfiguration: preparedConfiguration,
-                initialSchema: initialSchema(restoringLastSessionOf: connection, startupCommands: resolvedConnection.startupCommands)
+                initialSchema: initialSchema(restoringLastSessionOf: connection, startupCommands: resolvedConnection.startupCommands),
+                tunnelForwards: tunnelForwards(for: dialledConnection)
             )
         } catch {
             let cancelled = isAttemptCancelled(attempt, for: connection.id)

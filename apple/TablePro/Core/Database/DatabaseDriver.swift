@@ -1176,7 +1176,8 @@ enum DatabaseDriverFactory {
         timeoutEndpoint: ConnectionTimeoutEndpoint? = nil,
         effectiveQueryTimeoutSeconds: Int? = nil,
         preparedConfiguration: PreparedDriverConfiguration? = nil,
-        initialSchema: String? = nil
+        initialSchema: String? = nil,
+        tunnelForwards: (any TunnelForwardOpening)? = nil
     ) async throws -> DatabaseDriver {
         let prepared: PreparedDriverConfiguration
         if let preparedConfiguration {
@@ -1207,7 +1208,8 @@ enum DatabaseDriverFactory {
             timeoutEndpoint: endpoint,
             effectiveQueryTimeoutSeconds: effectiveQueryTimeoutSeconds,
             requiresHostDeadline: requiresHostDeadline,
-            initialSchema: initialSchema
+            initialSchema: initialSchema,
+            tunnelForwards: tunnelForwards
         )
     }
 
@@ -1219,7 +1221,8 @@ enum DatabaseDriverFactory {
         timeoutEndpoint: ConnectionTimeoutEndpoint,
         effectiveQueryTimeoutSeconds providedQueryTimeoutSeconds: Int?,
         requiresHostDeadline: Bool,
-        initialSchema: String?
+        initialSchema: String?,
+        tunnelForwards: (any TunnelForwardOpening)?
     ) async throws -> DatabaseDriver {
         guard let plugin = PluginManager.shared.driverPlugin(for: connection.type) else {
             throw PluginManager.shared.driverUnavailableError(for: connection.type)
@@ -1273,6 +1276,7 @@ enum DatabaseDriverFactory {
         if let initialSchema, !initialSchema.isEmpty {
             additionalFields["initialSchema"] = initialSchema
         }
+        let forwardingTunnel = await tunnelForwards?.forwardingTunnel(connectionId: connection.id)
         let config = DriverConnectionConfig(
             host: connection.host,
             port: connection.port,
@@ -1281,7 +1285,17 @@ enum DatabaseDriverFactory {
             database: connection.database,
             ssl: connection.transportSSLConfiguration,
             additionalFields: additionalFields,
-            refreshPassword: passwordMinter?.refreshPassword
+            refreshPassword: passwordMinter?.refreshPassword,
+            openForward: forwardingTunnel.flatMap { tunnel in
+                tunnelForwards.map {
+                    forwardOpener(
+                        $0,
+                        connectionId: connection.id,
+                        tunnel: tunnel,
+                        connectTimeoutSeconds: connection.connectTimeoutSeconds
+                    )
+                }
+            }
         )
         let pluginDriver = plugin.createDriver(config: config)
         return PluginDriverAdapter(

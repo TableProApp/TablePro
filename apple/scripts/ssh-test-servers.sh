@@ -9,8 +9,8 @@
 # at init and includes the drop-in near the top, and sshd keeps the first value it reads. A drop-in
 # is each ssh-test-servers/<variant>.conf a server names, then common.conf. The TOTP servers run an
 # image built from ssh-test-servers/totp.Dockerfile. Every server shares one Docker network with
-# redis, the query target behind each tunnel, and with hop2, which only the other servers reach.
-# Neither is published.
+# redis, the query target behind each tunnel (also named redis-node2, a second destination for an
+# added forward), and with hop2, which only the other servers reach. Neither is published.
 #
 # Usage:
 #   ssh-test-servers.sh up [server...]   # start the servers, every one by default, and wait for each
@@ -230,7 +230,7 @@ wait_ready() {
 start_redis() {
     local container="${PREFIX}redis" _
     docker rm -f -v "$container" > /dev/null 2>&1 || true
-    docker run -d --name "$container" --network "$NETWORK" --network-alias redis \
+    docker run -d --name "$container" --network "$NETWORK" --network-alias redis --network-alias redis-node2 \
         "$OPENSSH_FIXTURE_REDIS_IMAGE" redis-server --save "" --appendonly no --protected-mode no > /dev/null
     for _ in $(seq 1 120); do
         [ "$(docker exec "$container" redis-cli ping 2> /dev/null)" = "PONG" ] && return 0

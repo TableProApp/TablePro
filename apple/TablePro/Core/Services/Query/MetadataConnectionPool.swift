@@ -871,7 +871,8 @@ final class MetadataConnectionPool {
             timeoutEndpoint: timeoutEndpoint,
             effectiveQueryTimeoutSeconds: queryTimeout,
             preparedConfiguration: preparedConfiguration,
-            initialSchema: DatabaseManager.hasStartupCommands(session.connection.startupCommands) ? nil : scope.schema
+            initialSchema: DatabaseManager.hasStartupCommands(session.connection.startupCommands) ? nil : scope.schema,
+            tunnelForwards: DatabaseManager.shared.tunnelForwards(for: session.connection)
         )
         do {
             try await driver.connect()
