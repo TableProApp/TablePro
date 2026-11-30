@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -23,7 +22,7 @@ public sealed partial class MainWindow
     private long? _launchedAt;
     private TimeSpan _askLaunchWait;
     private MainWindow? _windowInUse;
-    private DispatcherQueueTimer? _askTimer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _askTimer;
     private int _askLooksLeft;
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
@@ -69,7 +68,7 @@ public sealed partial class MainWindow
 
     void Views.IWorkspaceHost.NoteQueryFinished() => _primary.NoteQueryFinished();
 
-    private void OnAskTimer(DispatcherQueueTimer timer, object args)
+    private void OnAskTimer(Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object args)
     {
         if (AskIfDue() && --_askLooksLeft > 0)
         {
@@ -78,7 +77,7 @@ public sealed partial class MainWindow
     }
 
     // A day that turns while a window stays in front still counts.
-    private void OnDayTimer(DispatcherQueueTimer timer, object args)
+    private void OnDayTimer(Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object args)
     {
         if (_windowInUse is not null)
         {
