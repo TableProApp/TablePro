@@ -105,6 +105,7 @@ targets:
           - Info.plist
       - ../Plugins/Shared/PluginConnectTimeout.swift
       - ../Plugins/Shared/PluginRedirectRefusingDelegate.swift
+      - ../Plugins/Shared/PluginURLSessionTaskBox.swift
       # The DuckDB plugin driver runs whole behind PluginBackedDriver; the iOS CDuckDB bridge stands in for the plugin's own.
       - path: ../Plugins/DuckDBDriverPlugin
         excludes:
