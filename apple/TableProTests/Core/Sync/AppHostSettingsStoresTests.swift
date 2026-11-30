@@ -127,7 +127,7 @@ struct AppHostSettingsStoresTests {
         _ = try harness.stores.write(try JSONEncoder().encode([first, second]), for: CustomSlashCommandStorage.syncCategory)
 
         #expect(harness.slashCommands.commands.map(\.name) == ["explain", "explain-2"])
-        let reported = try harness.catalog().categories()[CustomSlashCommandStorage.syncCategory]
+        let reported = try harness.catalog().categories().readable[CustomSlashCommandStorage.syncCategory]
         let names = try #require(try reported.map { try JSONDecoder().decode([CustomSlashCommand].self, from: $0) })
         #expect(names.map(\.name) == ["explain", "explain-2"])
     }
@@ -190,7 +190,7 @@ struct AppHostSettingsStoresTests {
         try catalog.apply(category, document: sent)
 
         #expect(harness.themes.storedTheme(id: "user.newer") == nil)
-        #expect(try catalog.categories()[category] == (try SettingsJSON.canonical(try SettingsJSON.parse(sent))))
+        #expect(try catalog.categories().readable[category] == (try SettingsJSON.canonical(try SettingsJSON.parse(sent))))
     }
 
     @Test("An option a newer build added to a preferences category goes back as sent")
@@ -326,7 +326,7 @@ struct AppHostSettingsStoresTests {
         harness.manager.tabs = TabSettings(enablePreviewTabs: false)
 
         #expect(harness.storage.storedData(forCategory: "tabs") != nil)
-        let reported = try Self.object(try catalog.categories()["tabs"])
+        let reported = try Self.object(try catalog.categories().readable["tabs"])
         #expect(reported["newerOption"] as? Int == 3)
         #expect(reported["enablePreviewTabs"] as? Bool == false)
     }
