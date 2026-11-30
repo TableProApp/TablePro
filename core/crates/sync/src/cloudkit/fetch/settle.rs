@@ -21,7 +21,7 @@ use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::{ChangeTag, Cursor, KindName, RecordKey};
 use crate::api::state::{
     ApprovalDecision, ApprovalRow, BaseRow, DeferredRow, HeldReason, HeldRow, LegacyMirrorRow, Row, RowKey, ScopeRow,
-    Standing, StateTxn,
+    Standing, StateTxn, ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord};
 
@@ -326,6 +326,7 @@ impl<'s, 'f> Settle<'s, 'f> {
 
     async fn changed(&mut self, copy: Copy) -> Result<(), SyncError> {
         let key = copy.key.clone();
+        self.txn.delete(&RowKey::ZoneDeletion(key.clone())).await?;
         let kept = self.kept_copy(&key).await?;
         if !self.fetcher.categories.syncs(copy.kind) {
             if self.keep_copies.contains(&copy.kind) {
@@ -534,6 +535,10 @@ impl<'s, 'f> Settle<'s, 'f> {
         }
         let kept = self.kept_copy(key).await?;
         self.txn.delete(&RowKey::Deferred(key.clone())).await?;
+        // A move to TablePro Sync that cannot list the zone reads it, since the base goes below (0086).
+        self.txn
+            .put(Row::ZoneDeletion(ZoneDeletionRow { key: key.clone() }))
+            .await?;
         let record = match self.view(key, kind).await? {
             View::NoAdapter => return self.hold(key, HeldReason::UnknownKind, held_deletion(key)).await,
             View::Unreadable(standing) => return self.unreadable_deleted(key, kind, standing).await,
@@ -581,6 +586,7 @@ impl<'s, 'f> Settle<'s, 'f> {
     }
 
     async fn unread(&mut self, key: &RecordKey, tag: Option<Vec<u8>>) -> Result<(), SyncError> {
+        self.txn.delete(&RowKey::ZoneDeletion(key.clone())).await?;
         let Some(kind) = kind_of(key) else {
             return Ok(());
         };

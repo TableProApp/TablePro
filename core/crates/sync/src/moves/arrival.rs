@@ -15,15 +15,17 @@ use crate::cloudkit::modify::IcloudCopy;
 use crate::engine::{Pending, PendingOp};
 
 pub(crate) enum Arrival {
-    FromIcloud(FromIcloud),
+    FromIcloud(Box<FromIcloud>),
     FirstUpload,
 }
 
 pub(crate) struct FromIcloud {
     // This device's CloudKit bases, by the ids the zone names records with (0052, Long ids).
     bases: HashMap<RecordKey, BaseRow>,
-    // Every record a full fetch found in the zone; None when the zone could not be read, so no deletion is inferred.
+    // Every record a full fetch found in the zone; None when the zone could not be read.
     listed: Option<HashSet<RecordKey>>,
+    // The deletions the zone sent this device's passes, which stand in for a listing the move could not make (0086).
+    deleted: HashSet<RecordKey>,
     // The connections this device kept off sync, by the file's standing rows.
     kept_off: std::collections::BTreeSet<uuid::Uuid>,
     // The markers the service's copies carried, by the service's ids, as the snapshot found them.
@@ -42,7 +44,7 @@ fn in_zone(key: &RecordKey) -> Option<RecordKey> {
 
 impl Arrival {
     pub(crate) fn from_icloud(copy: IcloudCopy) -> Self {
-        Self::FromIcloud(FromIcloud {
+        Self::FromIcloud(Box::new(FromIcloud {
             bases: copy
                 .bases
                 .into_iter()
@@ -50,9 +52,10 @@ impl Arrival {
                 .map(|base| (base.key.clone(), base))
                 .collect(),
             listed: copy.listed.map(|listed| listed.into_iter().collect()),
+            deleted: copy.deleted.into_iter().collect(),
             kept_off: copy.kept_off,
             markers: Mutex::default(),
-        })
+        }))
     }
 
     // The provider the personal data comes from; None for a first upload.
@@ -65,7 +68,7 @@ impl Arrival {
 
     fn icloud(&self) -> Option<&FromIcloud> {
         match self {
-            Self::FromIcloud(icloud) => Some(icloud),
+            Self::FromIcloud(icloud) => Some(icloud.as_ref()),
             Self::FirstUpload => None,
         }
     }
@@ -105,14 +108,15 @@ impl Arrival {
             .cloned()
     }
 
-    // The zone no longer lists a record another device moved: a device still on iCloud deleted it since.
+    // The zone no longer lists a record another device moved: a device still on iCloud deleted it since. With no
+    // listing, the zone sent this device its deletion, and nothing of the record since.
     pub(crate) fn gone(&self, key: &RecordKey) -> bool {
-        let Some(icloud) = self.icloud() else {
+        let (Some(icloud), Some(named)) = (self.icloud(), in_zone(key)) else {
             return false;
         };
-        match (&icloud.listed, in_zone(key)) {
-            (Some(listed), Some(named)) => !listed.contains(&named),
-            _ => false,
+        match &icloud.listed {
+            Some(listed) => !listed.contains(&named),
+            None => icloud.deleted.contains(&named) && !icloud.bases.contains_key(&named),
         }
     }
 

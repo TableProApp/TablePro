@@ -1,7 +1,8 @@
-// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file). Its generator
-// builds only against that build, so it is not kept here: it is `fixtures/schema_1.rs` in 98bb0b75ce. The file opens
-// as the file it was, in this schema's rows and sealed again under its anchor, and the anchor's format 1 checkpoint
-// reads.
+// A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file), and one schema 2
+// wrote, from `fixtures/schema_2.txt` (0086). Each generator builds only against its own build, so neither is kept here:
+// `fixtures/schema_1.rs` is in 98bb0b75ce and `fixtures/schema_2.rs` in fb0e1f9e13. Each file opens as the file it was,
+// in this schema's rows and sealed again under its anchor; the anchor's format 1 checkpoint reads, and schema 3's
+// `zone_deletions` starts empty.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -24,6 +25,17 @@ use zeroize::Zeroizing;
 use super::support::{Disk, Items, account, get, icloud, identity, put, table};
 
 const FIXTURE: &str = include_str!("fixtures/schema_1.txt");
+const SCHEMA_2: &str = include_str!("fixtures/schema_2.txt");
+
+const SCHEMA_1_MIGRATIONS: [&str; 2] = ["20261126000000_state_tables.sql", "20261126000001_pending_bases.sql"];
+const SCHEMA_2_MIGRATIONS: [&str; 6] = [
+    "20261126000000_state_tables.sql",
+    "20261126000001_pending_bases.sql",
+    "20261126000002_refused_and_stores_kinds.sql",
+    "20261126000003_moves.sql",
+    "20261126000004_left_behind.sql",
+    "20261128000000_last_synced.sql",
+];
 
 type Stored = Vec<(String, Vec<u8>, Vec<u8>)>;
 
@@ -36,10 +48,15 @@ fn unhex(text: &str) -> Vec<u8> {
 
 // The rows and device items the schema 1 build left for one of its files.
 fn fixture(file: &str, identity: &StateIdentity) -> (Stored, Items) {
+    fixture_of(FIXTURE, file, identity)
+}
+
+// The rows and device items an older build left for one of its files, as its fixture text holds them.
+fn fixture_of(text: &str, file: &str, identity: &StateIdentity) -> (Stored, Items) {
     let state = state_name(identity);
     let mut rows = Stored::new();
     let mut items = Items::new();
-    for line in FIXTURE.lines().filter(|line| !line.starts_with('#')) {
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
         let parts: Vec<&str> = line.split(' ').collect();
         if parts[0] != file {
             continue;
@@ -82,10 +99,15 @@ fn fixture(file: &str, identity: &StateIdentity) -> (Stored, Items) {
 
 // The file on disk as schema 1 left it: that schema's two migrations, then its rows as they were stored.
 async fn write_file(disk: &Disk, identity: &StateIdentity, rows: &Stored) {
+    write_file_at(disk, identity, rows, &SCHEMA_1_MIGRATIONS).await;
+}
+
+// The file on disk as an older schema left it: that schema's migrations, then its rows as they were stored.
+async fn write_file_at(disk: &Disk, identity: &StateIdentity, rows: &Stored, schema: &[&str]) {
     let path = disk.path(identity);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let migrations = tempfile::tempdir().unwrap();
-    for name in ["20261126000000_state_tables.sql", "20261126000001_pending_bases.sql"] {
+    for name in schema {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("migrations/state")
             .join(name);
@@ -123,6 +145,15 @@ async fn schema_1_disk(file: &str, identity: &StateIdentity) -> Disk {
     let disk = Disk::new();
     let (rows, items) = fixture(file, identity);
     write_file(&disk, identity, &rows).await;
+    disk.store.set_items(items);
+    disk
+}
+
+async fn schema_2_disk(file: &str, identity: &StateIdentity, rows: impl FnOnce(&mut Stored)) -> Disk {
+    let disk = Disk::new();
+    let (mut stored, items) = fixture_of(SCHEMA_2, file, identity);
+    rows(&mut stored);
+    write_file_at(&disk, identity, &stored, &SCHEMA_2_MIGRATIONS).await;
     disk.store.set_items(items);
     disk
 }
@@ -330,4 +361,41 @@ async fn a_file_of_a_newer_schema_is_refused_and_kept() {
         assert_eq!(disk.files.open(identity()).await.err(), Some(StateError::Integrity));
     }
     assert_eq!(disk.raw(&identity(), Table::Binding, &RowKey::Binding).await, newer);
+}
+
+// A beta build's file: it opens fresh in schema 3, sealed again under its anchor, its own tables' rows kept and no
+// deletion of the zone's read into it.
+#[tokio::test]
+async fn a_schema_2_file_opens_fresh_in_this_schema_with_its_rows() {
+    for (file, identity) in [("service", identity()), ("icloud", icloud())] {
+        let disk = schema_2_disk(file, &identity, |_| {}).await;
+
+        let state = disk.open_as(&identity).await;
+
+        assert_eq!(state.opened(), &Opened::FRESH, "{file}");
+        assert_eq!(binding_of(&state).await.0, SCHEMA_VERSION, "{file}");
+        assert!(get(&state, RowKey::Move).await.is_some(), "{file}");
+        assert!(table(&state, Table::ZoneDeletions).await.is_empty(), "{file}");
+        drop(state);
+        let state = disk.open_as(&identity).await;
+        assert_eq!(state.opened(), &Opened::FRESH, "{file}");
+    }
+    let disk = schema_2_disk("icloud", &icloud(), |_| {}).await;
+    let state = disk.open_as(&icloud()).await;
+    assert_eq!(table(&state, Table::LeftBehind).await.len(), 1);
+    assert_eq!(table(&state, Table::Bases).await.len(), 1);
+}
+
+// Its MAC still covers every row it wrote: the iCloud file's open move, changed to a done one this build reads, is
+// refused.
+#[tokio::test]
+async fn a_changed_schema_2_file_is_refused() {
+    let disk = schema_2_disk("icloud", &icloud(), |rows| {
+        let (_, _, columns) = rows.iter_mut().find(|(table, ..)| table == "moves").unwrap();
+        let phase = columns.len() - b"open".len();
+        columns[phase..].copy_from_slice(b"done");
+    })
+    .await;
+
+    assert_eq!(disk.files.open(icloud()).await.err(), Some(StateError::Integrity));
 }

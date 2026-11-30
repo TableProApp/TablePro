@@ -36,6 +36,8 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
         var uploadsAgain = 0
         // How many host changes the engine held at each flush.
         var flushes: [Int] = []
+        // How many flushes came before each close.
+        var closes: [Int] = []
         var flush: (@Sendable () async -> Void)?
         var recording: (@Sendable () async -> Void)?
         var pass: (@Sendable (PassReasonTag) async -> Void)?
@@ -118,6 +120,10 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
             return state.flush
         }
         await flush?()
+    }
+
+    func close() async throws {
+        update { $0.closes.append($0.flushes.count) }
     }
 }
 
@@ -460,6 +466,31 @@ struct SyncProviderCoordinatorTests {
         await fixture.coordinator.flushBeforeQuit()
 
         #expect(fixture.engine.read { $0.flushes } == [1])
+    }
+
+    @Test("A write told on TablePro Sync goes to its service and never opens one Off first")
+    func aWriteOnTableProSyncOpensItsService() async throws {
+        let fixture = try Fixture()
+        fixture.enabled = false
+        fixture.settings.provider = .tableproSync
+        fixture.coordinator.start()
+
+        fixture.journal.recorded(.connection, written: ["A"])
+        await fixture.coordinator.flushBeforeQuit()
+
+        #expect(fixture.openAttempts == [.tableproSync])
+        #expect(fixture.engine.read { $0.hostChanges.count } == 1)
+    }
+
+    @Test("A quit closes the open service once its marks went")
+    func quitClosesTheOpenService() async throws {
+        let fixture = try Fixture()
+        fixture.coordinator.start()
+        await fixture.coordinator.passesFinished()
+
+        await fixture.coordinator.flushBeforeQuit()
+
+        #expect(fixture.engine.read { $0.closes } == [1])
     }
 
     @Test("A quit flushes the service that is open, whichever provider it was opened for")
@@ -931,6 +962,23 @@ struct SyncEngineHostTests {
         #expect(second === opened.withLock { $0[1].1 })
         #expect(opened.withLock { $0.map { $0.0 } } == [.tableproSync, .off])
         try await waitUntil { opened.withLock { $0[0].1 }.read { $0.flushes }.count == 1 }
+    }
+
+    @Test("A service let go at a sign-in change or a provider change closes once its marks went")
+    func aRetiredServiceCloses() async throws {
+        let changes = PassthroughSubject<Void, Never>()
+        let opened = OSAllocatedUnfairLock<[(SyncProviderTag, FakeSyncEngine)]>(initialState: [])
+        let host = Self.reopeningHost(signInChanges: changes, opened: opened)
+        _ = try await host.engine(for: .icloud)
+
+        changes.send()
+        _ = try await host.engine(for: .icloud)
+        _ = try await host.engine(for: .tableproSync)
+        await host.flushRetired()
+
+        let closes = opened.withLock { $0.map { $0.1.read { $0.closes } } }
+        #expect(opened.withLock { $0.map { $0.0 } } == [.icloud, .icloud, .tableproSync])
+        #expect(closes == [[1], [1], []])
     }
 
     @Test("A sign-in change closes the open service and opens one for the same provider")

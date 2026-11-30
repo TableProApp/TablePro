@@ -20,6 +20,7 @@ nonisolated protocol SyncEngine: AnyObject, Sendable {
     func icloudAccount() -> String?
     func serviceAccount() -> String?
     func flushLegacyMarks() async throws
+    func close() async throws
 }
 
 extension SyncService: SyncEngine {}
@@ -56,7 +57,7 @@ final class SyncEngineHost {
     // Each sign-in, sign-out or switch, so an open that began under the one before is never kept.
     private var signIn = 0
     private var signInObserver: AnyCancellable?
-    // Each closed service's flush of the marks it still held, which a quit waits for.
+    // Each closed service's flush of the marks it still held and its close, which a quit waits for.
     private var retiring: [UUID: Task<Void, Never>] = [:]
 
     // A pass also moves the count of records waiting, which the status carries.
@@ -105,6 +106,16 @@ final class SyncEngineHost {
         signInObserver = nil
     }
 
+    // At the quit, once its marks went: no pass of the open service runs into the exit.
+    func closeOpened() async {
+        guard let engine = opened?.engine else { return }
+        do {
+            try await engine.close()
+        } catch {
+            Self.logger.error("The open service did not close: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
     // The previous stable's marks for every write the closed services were told, one closed meanwhile included.
     func flushRetired() async {
         while let entry = retiring.first {
@@ -113,7 +124,7 @@ final class SyncEngineHost {
         }
     }
 
-    // The open service goes, with its flush, and one opens Off in its place, so the team scopes and the keys go on
+    // The open service goes, flushed and closed, and one opens Off in its place, so the team scopes and the keys go on
     // syncing; a caller for another provider opens its own.
     func close() {
         guard let old = opened?.engine else { return }
@@ -125,6 +136,8 @@ final class SyncEngineHost {
         }
     }
 
+    // A caller may still hold the old service, so it closes explicitly: no pass of it runs after, and it holds the state
+    // files the one opened in its place needs only until that caller lets go.
     private func retire(_ engine: any SyncEngine) {
         let id = UUID()
         retiring[id] = Task { [weak self] in
@@ -132,6 +145,11 @@ final class SyncEngineHost {
                 try await engine.flushLegacyMarks()
             } catch {
                 Self.logger.error("A closed service's marks did not flush: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+            }
+            do {
+                try await engine.close()
+            } catch {
+                Self.logger.error("A service the app let go did not close: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
             }
             self?.retiring[id] = nil
         }

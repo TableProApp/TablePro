@@ -124,8 +124,8 @@ pub trait SyncListener: Send + Sync {
     fn approvals_changed(&self);
 }
 
-// One per app, over the stores of the Core it was opened on and the sign-in it was given. Dropping it stops the
-// engines and their schedulers.
+// One per app, over the stores of the Core it was opened on and the sign-in it was given. The app closes it when it is
+// done with it, at a sign-in change, a provider change and a quit; dropping it stops the engines too.
 #[derive(uniffi::Object)]
 pub struct SyncService {
     pub(crate) tasks: Tasks,
@@ -146,6 +146,9 @@ pub struct SyncService {
     pub(crate) _forward: AbortOnDropHandle<()>,
     // Leaves a provider as soon as the values the host passes again no longer allow it (core ADR 0055).
     pub(crate) _policy: std::sync::Mutex<Option<AbortOnDropHandle<()>>>,
+    // True once the moves sync opened with are settled, which waits for the service before this one to let go of the
+    // state files they are in.
+    pub(crate) settled: tokio::sync::watch::Receiver<bool>,
 }
 
 impl std::fmt::Debug for SyncService {
@@ -726,6 +729,29 @@ impl SyncService {
             },
         };
         on_runtime(&self.tasks, async move { Ok(flush.await?) }).await
+    }
+
+    // The app is done with the service: no pass runs from now on, the one in flight has ended when this returns, and no
+    // engine starts again. iCloud's engine lets go of its state file at once, TablePro Sync's once the app lets go of
+    // the service, which no scheduler holds any more, so a service opened next starts on them at once. A call that is
+    // no pass, as Team Library's delete after a sign-out, still runs. Calling it again waits as the first does.
+    pub async fn close(&self) -> Result<(), CoreError> {
+        drop(
+            self._policy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take(),
+        );
+        let icloud = self.icloud.as_ref().ok().map(super::engines::IcloudEngine::close);
+        let slot = Arc::clone(&self.service);
+        on_runtime(&self.tasks, async move {
+            if let Some(icloud) = icloud {
+                icloud.await;
+            }
+            slot.close().await;
+            Ok(())
+        })
+        .await
     }
 
     // The iCloud account whose state file the device uses now, for the app to keep and pass back as

@@ -2,24 +2,33 @@
 // server, each with one connection store both engines sync. Another device already on TablePro Sync stands for the
 // service side's own edits.
 
+use std::future::Future as _;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use tablepro_records::Kind;
 use tablepro_records::cloudkit::{CloudFields, from_wire, record_name, record_type_of, to_wire};
 use tablepro_records::move_marker::MEMBER;
+use tablepro_records::record_id::shortened;
 use tablepro_sync::api::adapter::RecordAdapter;
-use tablepro_sync::api::cloudkit::CloudKitTransport;
+use tablepro_sync::api::cloudkit::{
+    CloudKitAccount, CloudKitChanges, CloudKitFailure, CloudKitFetched, CloudKitOutcome, CloudKitRecord,
+    CloudKitTransport,
+};
 use tablepro_sync::api::control::{MovePlan, PassReason, SyncControl};
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
-use tablepro_sync::api::state::{MovePhase, Row, RowKey, RowRange, StateFiles, StateIdentity, Table};
+use tablepro_sync::api::state::{
+    KeyTrust, MovePhase, Opened, Row, RowKey, RowRange, StateFiles, StateIdentity, SyncTrust, Table,
+};
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{Clock, Journal, StopSignal};
-use tablepro_sync::moves::{MoveParts, Mover};
+use tablepro_sync::moves::{Ending, MoveParts, Mover, Resume};
 use tablepro_sync::service::ServiceMode;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeCloudKit, FakeServer, MemoryStateFiles};
+use tokio::sync::Notify;
 
 use super::harness::{Device, DeviceBuilder, TestClock, id, personal};
 
@@ -95,8 +104,17 @@ impl Apple {
         files: &Arc<MemoryStateFiles>,
         last: Option<&str>,
     ) -> Arc<CloudKitSync> {
+        Self::engine_over(device, Arc::clone(cloud) as Arc<dyn CloudKitTransport>, files, last)
+    }
+
+    fn engine_over(
+        device: &Device,
+        transport: Arc<dyn CloudKitTransport>,
+        files: &Arc<MemoryStateFiles>,
+        last: Option<&str>,
+    ) -> Arc<CloudKitSync> {
         Arc::new(CloudKitSync::new(CloudKitParts {
-            transport: Arc::clone(cloud) as Arc<dyn CloudKitTransport>,
+            transport,
             files: Arc::clone(files) as Arc<dyn StateFiles>,
             adapters: vec![Arc::clone(&device.connections) as Arc<dyn RecordAdapter>],
             categories: Categories::new([Kind::Connection]),
@@ -114,9 +132,13 @@ impl Apple {
 
     // iCloud is the provider while `on_icloud` holds, and TablePro Sync once a move went through.
     fn mover(&self, on_icloud: bool) -> Mover {
+        self.mover_on(on_icloud.then(|| Arc::clone(&self.icloud)))
+    }
+
+    fn mover_on(&self, icloud: Option<Arc<CloudKitSync>>) -> Mover {
         Mover::new(MoveParts {
             service: Arc::clone(&self.device.sync),
-            icloud: on_icloud.then(|| Arc::clone(&self.icloud)),
+            icloud,
             cloudkit: Some(Arc::clone(&self.cloud) as Arc<dyn CloudKitTransport>),
             files: Arc::clone(&self.files) as Arc<dyn StateFiles>,
             icloud_account: Some(USER.to_owned()),
@@ -272,6 +294,191 @@ async fn deletions_made_on_icloud_after_another_device_moved_reach_the_service_w
     assert_eq!(phone.device.sync.mode(), ServiceMode::Personal);
 }
 
+// The deletion the zone sent this device for a record, in its iCloud state file.
+async fn zone_deletion(device: &Apple, n: u8) -> Option<Row> {
+    let state = device.files.open(icloud_file()).await.unwrap();
+    let key = RecordKey::new(
+        ScopeName::Personal,
+        Kind::Connection,
+        shortened(Kind::Connection, id(n)),
+    );
+    state
+        .begin()
+        .await
+        .unwrap()
+        .get(&RowKey::ZoneDeletion(key))
+        .await
+        .unwrap()
+}
+
+// As above, with no last iCloud pass and so no zone listing (E2E F40): the iPad reads the deletions its earlier
+// passes pulled. A deletion made on iCloud after its last pass cannot be known, and that record comes back to it.
+#[tokio::test]
+async fn a_move_without_the_last_icloud_pass_takes_the_deletions_icloud_sent_the_device_before() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    let pad = Apple::on_icloud(&server, &cloud, "dev_pad").await;
+    for (n, name) in [(1, "Deleted"), (2, "Edited"), (3, "Reordered"), (4, "Deleted later")] {
+        mac.put(n, carried(n, name, i64::from(n)));
+    }
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    let web = on_the_service(&server).await;
+    web.connections.put(
+        &id(2),
+        with(carried(2, "Edited", 2), "name", json!("Edited on the web")),
+    );
+    web.connections.put(&id(3), carried(3, "Reordered", 30));
+    web.sync().await;
+    for n in [1, 2, 3] {
+        phone.device.connections.remove(&id(n));
+    }
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    phone.device.connections.remove(&id(4));
+    phone.icloud_pass().await;
+
+    pad.mover(true).move_to_service_without_icloud().await.unwrap();
+
+    assert!(zone_deletion(&pad, 1).await.is_some());
+    assert_eq!(live(&server, 1), None);
+    assert_eq!(live(&server, 3), None);
+    assert_eq!(
+        live(&server, 2).and_then(|fields| fields.get("name").cloned()),
+        Some(json!("Edited on the web"))
+    );
+    assert_eq!(pad.get(1), None);
+    assert_eq!(pad.get(3), None);
+    assert!(pad.get(2).is_some());
+    assert!(live(&server, 4).is_some());
+    assert!(pad.get(4).is_some());
+}
+
+// The move a profile forces with iCloud forbidden (0055) reads the same deletions from the state file the device used
+// last, with no iCloud engine running.
+#[tokio::test]
+async fn a_forced_move_with_icloud_forbidden_takes_the_deletions_icloud_sent_the_device_before() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    let pad = Apple::on_icloud(&server, &cloud, "dev_pad").await;
+    for n in [1, 2] {
+        mac.put(n, carried(n, "Prod", i64::from(n)));
+    }
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    phone.device.connections.remove(&id(1));
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    cloud.fail_next(tablepro_sync::api::cloudkit::CloudKitFailure::Network);
+
+    pad.mover(false).move_to_service_without_icloud().await.unwrap();
+
+    assert_eq!(live(&server, 1), None);
+    assert_eq!(pad.get(1), None);
+    assert!(live(&server, 2).is_some());
+    assert!(cloud.account_status().await.is_err(), "the move called CloudKit");
+}
+
+// A file put back from a copy may hold a deletion older than a save the zone has since, so its rows count for no move
+// until a refill read the zone whole.
+#[tokio::test]
+async fn a_move_reads_no_deletion_from_an_icloud_file_put_back_until_a_refill_read_the_zone() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    let pad = Apple::on_icloud(&server, &cloud, "dev_pad").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    phone.device.connections.remove(&id(1));
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    pad.files.set_opened(
+        icloud_file(),
+        Opened {
+            sync_tables: SyncTrust::Refill,
+            key_tables: KeyTrust::Trusted,
+        },
+    );
+
+    pad.mover(false).move_to_service_without_icloud().await.unwrap();
+
+    assert!(live(&server, 1).is_some());
+    assert!(pad.get(1).is_some());
+}
+
+// Once its refill read the zone whole, a file put back from a copy holds no deletion older than the zone's saves, and a
+// move with no listing takes the ones the zone sent since.
+#[tokio::test]
+async fn a_move_reads_the_deletions_an_icloud_file_put_back_received_after_its_refill() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    let pad = Apple::on_icloud(&server, &cloud, "dev_pad").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    pad.files.set_opened(
+        icloud_file(),
+        Opened {
+            sync_tables: SyncTrust::Refill,
+            key_tables: KeyTrust::Trusted,
+        },
+    );
+    let restored = Apple::engine(&pad.device, &cloud, &pad.files, Some(USER));
+    restored.run_pass(PassReason::Launch).await.unwrap();
+    phone.device.connections.remove(&id(1));
+    phone.icloud_pass().await;
+    restored.run_pass(PassReason::Poll).await.unwrap();
+
+    pad.mover_on(Some(restored))
+        .move_to_service_without_icloud()
+        .await
+        .unwrap();
+
+    assert!(zone_deletion(&pad, 1).await.is_some());
+    assert_eq!(live(&server, 1), None);
+    assert_eq!(pad.get(1), None);
+}
+
+// A record the zone holds again after its deletion is no deletion any more: its row goes with the copy the zone sent.
+#[tokio::test]
+async fn a_record_saved_again_in_the_zone_after_its_deletion_is_no_deletion_for_a_later_move() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let phone = Apple::on_icloud(&server, &cloud, "dev_phone").await;
+    let pad = Apple::on_icloud(&server, &cloud, "dev_pad").await;
+    phone.put(1, carried(1, "Prod", 1));
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    phone.device.connections.remove(&id(1));
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+    let deleted = zone_deletion(&pad, 1).await;
+
+    phone.put(1, carried(1, "Prod again", 1));
+    phone.icloud_pass().await;
+    pad.icloud_pass().await;
+
+    assert!(deleted.is_some());
+    assert_eq!(zone_deletion(&pad, 1).await, None);
+    assert!(pad.get(1).is_some());
+}
+
 // An edit made on iCloud after another device moved is that device's own edit when it moves, against the moved copy,
 // and an edit made on the service meanwhile stays beside it.
 #[tokio::test]
@@ -407,6 +614,222 @@ async fn a_move_whose_last_icloud_pass_failed_goes_ahead_with_what_the_device_ho
         mac.icloud.open_move().await.unwrap().map(|row| row.phase),
         Some(MovePhase::Done)
     );
+}
+
+// Another provider chosen over a move that stopped once iCloud stopped ends it (0086): neither file holds the move,
+// and iCloud syncs the file again, so what this device made since goes up there.
+#[tokio::test]
+async fn a_provider_chosen_over_a_move_that_stopped_short_ends_it_and_icloud_syncs_the_file_again() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    server.fail_next(tablepro_sync::api::TransportError::Network {
+        detail: "offline".to_owned(),
+    });
+
+    let stopped = mac.mover(true).move_to_service().await.unwrap_err();
+    let open = mac.icloud.open_move().await.unwrap().map(|row| row.phase);
+    mac.mover(true).end_moves(Ending::Every).await.unwrap();
+    mac.put(2, carried(2, "Made after", 2));
+    let resumed = Apple::engine(&mac.device, &cloud, &mac.files, Some(USER));
+    resumed.run_pass(PassReason::Launch).await.unwrap();
+
+    assert_eq!(stopped.code(), "sync.network");
+    assert_eq!(open, Some(MovePhase::Open));
+    assert_eq!(mac.icloud.open_move().await.unwrap(), None);
+    assert_eq!(mac.device.sync.move_row().await.unwrap(), None);
+    assert!(in_zone(&cloud, 1));
+    assert!(in_zone(&cloud, 2));
+}
+
+// A move begun before a provider choice ended the moves commits nothing, so it neither stops iCloud nor sends this
+// device's data up (0086).
+#[tokio::test]
+async fn a_move_begun_before_a_provider_choice_ended_the_moves_commits_nothing() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    let begun = mac.mover(true);
+
+    mac.mover(true).end_moves(Ending::Every).await.unwrap();
+    let moved = begun.move_to_service().await;
+
+    assert_eq!(moved.unwrap_err().code(), "sync.cancelled");
+    assert!(!mac.icloud.stop_signal().is_stopped());
+    assert_eq!(mac.icloud.open_move().await.unwrap(), None);
+    assert_eq!(mac.device.sync.move_row().await.unwrap(), None);
+    assert_eq!(live(&server, 1), None);
+}
+
+// After a move that went through, Off then iCloud syncs the file again as a move back leaves it, with nothing deleted
+// on iCloud: a record deleted on the service meanwhile comes back from the zone, as no one confirmed its deletion.
+#[tokio::test]
+async fn off_over_a_finished_move_lets_icloud_sync_the_file_again_and_deletes_nothing_there() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    for n in [1, 2] {
+        mac.put(n, carried(n, "Prod", i64::from(n)));
+    }
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+    let web = on_the_service(&server).await;
+    web.connections.remove(&id(1));
+    web.sync().await;
+    mac.device.sync().await;
+    let deleted_here = mac.get(1);
+
+    mac.mover(false).end_moves(Ending::Every).await.unwrap();
+    let resumed = Apple::engine(&mac.device, &cloud, &mac.files, Some(USER));
+    resumed.run_pass(PassReason::Launch).await.unwrap();
+
+    assert_eq!(deleted_here, None);
+    assert!(in_zone(&cloud, 1));
+    assert!(mac.get(1).is_some());
+    assert!(mac.get(2).is_some());
+    assert_eq!(resumed.open_move().await.unwrap(), None);
+    assert_eq!(mac.device.sync.move_row().await.unwrap(), None);
+}
+
+// The Mac tells iCloud's service Off as TablePro Sync's replaces it after a move that went through. The iCloud file keeps
+// its mark then, so the person's Off later still lets iCloud sync it with nothing deleted there: a record deleted on
+// the service in between comes back from the zone.
+#[tokio::test]
+async fn off_told_to_icloud_s_service_after_the_move_went_through_keeps_the_file_s_mark() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    for n in [1, 2] {
+        mac.put(n, carried(n, "Prod", i64::from(n)));
+    }
+    mac.icloud_pass().await;
+    mac.mover(true).move_to_service().await.unwrap();
+
+    mac.mover(true).end_moves(Ending::Unfinished).await.unwrap();
+    let mark = mac.icloud.open_move().await.unwrap().map(|row| row.phase);
+    mac.device.sync.set_mode(ServiceMode::Personal).await;
+    let web = on_the_service(&server).await;
+    web.connections.remove(&id(1));
+    web.sync().await;
+    mac.device.sync().await;
+    let deleted_here = mac.get(1);
+    mac.mover(false).end_moves(Ending::Every).await.unwrap();
+    let resumed = Apple::engine(&mac.device, &cloud, &mac.files, Some(USER));
+    resumed.run_pass(PassReason::Launch).await.unwrap();
+
+    assert_eq!(mark, Some(MovePhase::Done));
+    assert_eq!(deleted_here, None);
+    assert!(in_zone(&cloud, 1));
+    assert!(mac.get(1).is_some());
+    assert_eq!(resumed.open_move().await.unwrap(), None);
+}
+
+// The window a provider choice can land in: a resumed move past its fence check, still reading iCloud.
+struct HeldCloudKit {
+    cloud: Arc<FakeCloudKit>,
+    held: std::sync::Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+}
+
+impl HeldCloudKit {
+    fn over(cloud: &Arc<FakeCloudKit>) -> Arc<Self> {
+        Arc::new(Self {
+            cloud: Arc::clone(cloud),
+            held: std::sync::Mutex::default(),
+        })
+    }
+
+    fn hold_next_status(&self) -> (Arc<Notify>, Arc<Notify>) {
+        let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        *self.held.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
+        (reached, release)
+    }
+}
+
+#[async_trait]
+impl CloudKitTransport for HeldCloudKit {
+    async fn account_status(&self) -> Result<CloudKitAccount, CloudKitFailure> {
+        let held = self.held.lock().unwrap().take();
+        if let Some((reached, release)) = held {
+            reached.notify_one();
+            release.notified().await;
+        }
+        self.cloud.account_status().await
+    }
+
+    async fn ensure_zone(&self, account: String) -> Result<(), CloudKitFailure> {
+        self.cloud.ensure_zone(account).await
+    }
+
+    async fn delete_zone(&self, account: String) -> Result<(), CloudKitFailure> {
+        self.cloud.delete_zone(account).await
+    }
+
+    async fn fetch_changes(&self, account: String, token: Option<Vec<u8>>) -> Result<CloudKitChanges, CloudKitFailure> {
+        self.cloud.fetch_changes(account, token).await
+    }
+
+    async fn fetch_records(
+        &self,
+        account: String,
+        names: Vec<String>,
+    ) -> Result<Vec<CloudKitFetched>, CloudKitFailure> {
+        self.cloud.fetch_records(account, names).await
+    }
+
+    async fn modify(
+        &self,
+        account: String,
+        saves: Vec<CloudKitRecord>,
+        deletes: Vec<String>,
+    ) -> Result<Vec<CloudKitOutcome>, CloudKitFailure> {
+        self.cloud.modify(account, saves, deletes).await
+    }
+}
+
+// Off chosen while a move a restart cut short goes on and reads iCloud: the arrival goes on from its open row, and
+// meets the ended moves before it turns personal sync on again, so nothing of the device's goes up (0086).
+#[tokio::test]
+async fn off_chosen_while_a_resumed_move_reads_icloud_sends_nothing_up() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let mac = Apple::on_icloud(&server, &cloud, "dev_mac").await;
+    mac.put(1, carried(1, "Prod", 1));
+    mac.icloud_pass().await;
+    server.fail_next(tablepro_sync::api::TransportError::Network {
+        detail: "offline".to_owned(),
+    });
+    let stopped = mac.mover(true).move_to_service().await.unwrap_err();
+    let open = mac.device.sync.move_row().await.unwrap().map(|row| row.phase);
+    let held = HeldCloudKit::over(&cloud);
+    let restarted = Apple::engine_over(
+        &mac.device,
+        Arc::clone(&held) as Arc<dyn CloudKitTransport>,
+        &mac.files,
+        Some(USER),
+    );
+    let (reached, release) = held.hold_next_status();
+    let resuming = mac.mover_on(Some(Arc::clone(&restarted)));
+    let resumed = tokio::spawn(async move { resuming.resume(Resume::FromIcloud).await });
+    reached.notified().await;
+
+    let off = mac.mover_on(Some(restarted));
+    let mut ending = std::pin::pin!(off.end_moves(Ending::Every));
+    let waited = std::future::poll_fn(|cx| std::task::Poll::Ready(ending.as_mut().poll(cx).is_pending())).await;
+    release.notify_one();
+    let resumed = resumed.await.unwrap();
+    ending.await.unwrap();
+
+    assert_eq!(stopped.code(), "sync.network");
+    assert_eq!(open, Some(MovePhase::Open));
+    assert!(waited, "the end ran ahead of the move in flight");
+    assert_eq!(resumed.unwrap_err().code(), "sync.cancelled");
+    assert_eq!(live(&server, 1), None);
+    assert_eq!(mac.device.sync.mode(), ServiceMode::TeamsOnly);
+    assert_eq!(mac.device.sync.move_row().await.unwrap(), None);
 }
 
 #[tokio::test]
