@@ -158,6 +158,17 @@ public sealed record PendingReset(
     DateTimeOffset TakenAt,
     DateTimeOffset HeldUntil);
 
+// A finished reset, with each team that has not taken the account's new certificate yet; the core sends it there again
+// on later passes (core ADR 0106).
+public sealed record ResetActivation(IReadOnlyList<TeamWaiting> TeamsWaiting);
+
+// Code is the core's: sync.seat_required for a team this account has no seat in.
+public sealed record TeamWaiting(string Team, string? TeamName, string Code);
+
+// A team where this account is the only owner or admin while another member holds the key: after a reset no one there
+// could confirm it again (core ADR 0106).
+public sealed record ResetTeam(string Team, string? TeamName);
+
 public sealed record KeyFingerprint(IReadOnlyList<string> Words, string Qr);
 
 // Row by row from the top left with no quiet zone, so the app draws the light margin at its own scale (core ADR 0110).
@@ -408,11 +419,17 @@ public sealed partial class TableProSync
         return CoreCall.RunAsync(() => _service.CancelReset(reset, recoveryKey));
     }
 
-    public Task ActivateResetAsync(string reset)
+    public async Task<ResetActivation> ActivateResetAsync(string reset)
     {
         ArgumentException.ThrowIfNullOrEmpty(reset);
-        return CoreCall.RunAsync(() => _service.ActivateReset(reset));
+        return Mapping.Activation(await CoreCall.RunAsync(() => _service.ActivateReset(reset)).ConfigureAwait(false));
     }
+
+    public async Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync() =>
+    [
+        .. (await CoreCall.RunAsync(() => _service.TeamsOnlyThisAccountConfirms()).ConfigureAwait(false))
+            .Select(team => new ResetTeam(team.Team, team.TeamName)),
+    ];
 
     // A reset a server restore lost, proposed again after a fresh step-up, as the ResetWaitsForStepUp notice asks.
     public Task ResumeResetAsync(string reset)

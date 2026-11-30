@@ -59,6 +59,20 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ARunKeepsTheDatabaseItRanIn()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var session = await OpenAsync("shop.sqlite", cancellationToken);
+        using var history = await _core.OpenHistoryAsync(cancellationToken);
+
+        await history.RecordAsync(session, Ran("SELECT 1", At) with { Database = "main" }, cancellationToken);
+        await history.RecordAsync(session, Ran("SELECT 2", At.AddSeconds(1)), cancellationToken);
+        var found = await history.SearchAsync(string.Empty, null, null, null, 50, cancellationToken);
+
+        Assert.Equal([null, "main"], found.Entries.Select(entry => entry.Database));
+    }
+
+    [Fact]
     public async Task ARunUnderAMillisecondKeepsItsMicroseconds()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -182,7 +196,7 @@ public sealed class HistoryTests : IDisposable
     }
 
     private static HistoryRun Ran(string sql, DateTimeOffset at) =>
-        new(sql, at, TimeSpan.FromMilliseconds(12), 3, HistoryOutcome.Succeeded.Instance);
+        new(sql, at, TimeSpan.FromMilliseconds(12), 3, HistoryOutcome.Succeeded.Instance, null);
 
     private Task<DatabaseSession> OpenAsync(string name, CancellationToken cancellationToken) =>
         _core.OpenFileAsync(new FileOpenOptions(Path.Combine(_directory, name), Create: true), cancellationToken);

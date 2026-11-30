@@ -149,6 +149,37 @@ async fn a_recorded_run_is_found_by_its_words() {
     );
 }
 
+// The database syncs with the run, so another device shows where it ran.
+#[tokio::test]
+async fn a_recorded_run_keeps_the_database_the_app_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(Some(dir.path()));
+    let session = open(&core, &dir.path().join("shop.sqlite")).await;
+    let history = core.history().await.unwrap();
+    let named = HistoryRun {
+        details: tablepro_ffi::HistoryRunDetails {
+            database: Some("main".to_owned()),
+            ..Default::default()
+        },
+        ..ran("SELECT 1", 1_700_000_000)
+    };
+
+    history.record(session.clone(), named).await.unwrap().unwrap();
+    history
+        .record(session.clone(), ran("SELECT 2", 1_700_000_001))
+        .await
+        .unwrap()
+        .unwrap();
+    let found = history.search(shown("", None), None, 50).await.unwrap();
+
+    let databases: Vec<Option<&str>> = found
+        .entries
+        .iter()
+        .map(|entry| entry.details.database.as_deref())
+        .collect();
+    assert_eq!(databases, [None, Some("main")]);
+}
+
 #[tokio::test]
 async fn a_search_keeps_to_the_connection_it_names() {
     let dir = tempfile::tempdir().unwrap();

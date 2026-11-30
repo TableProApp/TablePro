@@ -51,6 +51,8 @@ final class FakeResetKeysService: ResetKeysService, @unchecked Sendable {
         var pending: PendingResetInfo?
         var notices: [KeyNoticeInfo] = []
         var draft = ResetKeysFixtures.draft()
+        var teamsWaiting: [TeamWaitingInfo] = []
+        var teamsOnlyYouConfirm: [TeamNameInfo] = []
         // Each call name's failures, thrown one per call until none is left.
         var failures: [String: [CoreError]] = [:]
         var calls: [Call] = []
@@ -88,6 +90,10 @@ final class FakeResetKeysService: ResetKeysService, @unchecked Sendable {
         try answer("pendingReset") { $0.pending }
     }
 
+    func teamsOnlyYouConfirm() async throws -> [TeamNameInfo] {
+        try answer("teamsOnlyYouConfirm") { $0.teamsOnlyYouConfirm }
+    }
+
     func beginReset(kind: ResetKindTag) async throws -> RecoveryKeyDraftInfo {
         try answer("beginReset", call: .begin(kind)) { $0.draft }
     }
@@ -112,8 +118,11 @@ final class FakeResetKeysService: ResetKeysService, @unchecked Sendable {
         try answer("proposeResetAgain", call: .proposeAgain(reset: reset)) { _ in }
     }
 
-    func activateReset(reset: String) async throws {
-        try answer("activateReset", call: .activate(reset: reset)) { $0.pending = nil }
+    func activateReset(reset: String) async throws -> ResetActivatedInfo {
+        try answer("activateReset", call: .activate(reset: reset)) { state in
+            state.pending = nil
+            return ResetActivatedInfo(teamsWaiting: state.teamsWaiting)
+        }
     }
 
     func keyNotices() async throws -> [KeyNoticeInfo] {

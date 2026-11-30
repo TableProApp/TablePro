@@ -25,6 +25,12 @@ use crate::api::state::Standing;
 // Whether a connection's records sync, from the store that holds connections.
 pub trait ConnectionStanding: Send + Sync {
     fn standing(&self, connection: Uuid) -> Standing;
+
+    // Whether the store read its list and holds no connection by this id, readable or not: one the person deleted, as
+    // against one whose standing is unknown while the list is not read. False when the store cannot tell.
+    fn gone(&self, _connection: Uuid) -> bool {
+        false
+    }
 }
 
 pub struct SettingsAdapter {

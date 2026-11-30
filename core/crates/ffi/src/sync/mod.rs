@@ -33,9 +33,9 @@ pub use keys::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, CredentialToRotateInfo, FingerprintInfo,
     FinishOutcomeTag, GenesisOutcomeTag, HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,
     KeyVersionStateTag, LockCauseTag, MemberKeyStatusTag, MemberKeysInfo, PendingResetInfo, RecoveryKeyDraftInfo,
-    RemovalReviewInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo, RotationDraftInfo,
-    SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo, TeamKeysInfo,
-    TeamRoleTag,
+    RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo,
+    RotationDraftInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag,
+    StoppedDeviceInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo,
 };
 pub use legacy::{
     HostLegacyMirror, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,

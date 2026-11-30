@@ -153,7 +153,10 @@ internal static partial class Mapping
             stopped.IsSelf,
             stopped.Device,
             stopped.Version,
-            stopped.CanReconfirm))]);
+            stopped.CanReconfirm))])
+    {
+        SoleConfirmer = keys.SoleConfirmer,
+    };
 
     private static TeamItemKind Kind(Native.TeamLibraryKindTag kind) => kind switch
     {

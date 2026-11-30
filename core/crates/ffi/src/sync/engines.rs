@@ -102,8 +102,9 @@ pub(crate) struct Hosts {
 }
 
 impl Hosts {
-    // The adapters over this Core's stores and the app's settings.
-    fn adapters(&self, provider: Provider) -> Vec<Arc<dyn RecordAdapter>> {
+    // The adapters over this Core's stores and the app's settings. `state` is the file the engine keeps standing in,
+    // which the history reads for the connections this device kept off sync.
+    fn adapters(&self, provider: Provider, state: Option<&Arc<dyn StateStore>>) -> Vec<Arc<dyn RecordAdapter>> {
         let mut adapters: Vec<Arc<dyn RecordAdapter>> = self
             .settings
             .iter()
@@ -126,7 +127,11 @@ impl Hosts {
             adapters.extend(SavedQueryAdapter::all(saved, self.standing.clone()));
         }
         if let (Some(history), Some(standing)) = (&self.history, &self.standing) {
-            adapters.push(Arc::new(HistoryAdapter::new(history.clone(), Arc::clone(standing))));
+            let adapter = HistoryAdapter::new(history.clone(), Arc::clone(standing));
+            adapters.push(Arc::new(match state {
+                Some(state) => adapter.recording(Arc::clone(state)),
+                None => adapter,
+            }));
         }
         adapters
     }
@@ -184,7 +189,7 @@ impl IcloudEngine {
         let sync = CloudKitSync::new(CloudKitParts {
             transport,
             files: Arc::clone(&hosts.files),
-            adapters: hosts.adapters(Provider::ICloud),
+            adapters: hosts.adapters(Provider::ICloud, None),
             categories: icloud_categories(categories),
             clock: Arc::new(SystemClock),
             stop: stop.clone(),
@@ -313,7 +318,7 @@ impl ServiceEngine {
         let follows = match &previous {
             Some(previous) => {
                 let old = hosts.files.open(previous.clone()).await?;
-                let adapters = Adapters::new(hosts.adapters(Provider::TableproSync));
+                let adapters = Adapters::new(hosts.adapters(Provider::TableproSync, Some(&old)));
                 let unsent = tablepro_sync::service::unsent_changes(&old, &adapters).await?;
                 drop(old);
                 Some(unsent)
@@ -339,7 +344,7 @@ impl ServiceEngine {
             hooks: Arc::clone(&hooks) as _,
             clock: Arc::new(tablepro_sync::keys::SystemClock),
         }));
-        let mut adapters = hosts.adapters(Provider::TableproSync);
+        let mut adapters = hosts.adapters(Provider::TableproSync, Some(&state));
         adapters.extend(hosts.envelopes(&keys, &state));
         adapters.extend(team_library.iter().flat_map(TeamLibraryAdapter::all));
         // After the connections, so a connection's write goes up before its secrets'.

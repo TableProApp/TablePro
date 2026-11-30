@@ -130,7 +130,8 @@ public sealed class TableProCore : IDisposable
         return new SavedQueryDatabase(store);
     }
 
-    // Keeps the entitlement fresh until disposed; account.no_machine_id or ffi.account_config when it cannot start.
+    // Keeps the entitlement fresh until disposed; account.no_machine_id, account.no_install_id or ffi.account_config
+    // when it cannot start.
     public async Task<TableProAccount> OpenAccountAsync(AccountConfiguration configuration, IAccountBrowser browser)
     {
         ArgumentNullException.ThrowIfNull(configuration);

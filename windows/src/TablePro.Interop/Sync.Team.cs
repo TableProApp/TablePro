@@ -204,7 +204,11 @@ public sealed record TeamKeys(
     bool RotationDue,
     bool Holder,
     IReadOnlyList<MemberKeys> Members,
-    IReadOnlyList<StoppedDevice> Stopped);
+    IReadOnlyList<StoppedDevice> Stopped)
+{
+    // This account is the team's only owner or admin while another member holds the key (core ADR 0106).
+    public bool SoleConfirmer { get; init; }
+}
 
 // A secret a member or device that left could read before it left, to change on the server it signs in to (core
 // readable_by_removed). Field is core ADR 0056's name for it; the connection's name and engine are this computer's, null

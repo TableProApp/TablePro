@@ -15,43 +15,60 @@ use tablepro_storage::{QueryHistory, SavedQueryDatabase, SavedQueryFolder, Saved
 use tablepro_sync::adapters::history::HistoryAdapter;
 use tablepro_sync::adapters::saved_queries::SavedQueryAdapter;
 use tablepro_sync::adapters::settings::ConnectionStanding;
+use tablepro_sync::api::StateFiles;
 use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::state::Standing;
 use tablepro_sync::api::transport::DeletedReason;
-use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
+use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use super::harness::{ACCOUNT, Device, DeviceBuilder, account, personal, write};
+use super::harness::{ACCOUNT, Device, DeviceBuilder, account, identity, personal, write};
 
 const SHOP: &str = "6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44";
 const SCRATCH: &str = "E6C12C96-3CBD-4A0E-9F41-E36B47F35D84";
 const REPORTS: &str = "380CB783-4B26-48F3-8F84-1468967A9FA3";
 
-// The connections the person keeps on this device, which a test can change as the person would.
+// The connections the person keeps on this device and the ones they deleted, which a test can change as the person
+// would.
 #[derive(Default)]
-struct LocalOnly(std::sync::Mutex<HashSet<Uuid>>);
+struct LocalOnly {
+    kept: std::sync::Mutex<HashSet<Uuid>>,
+    deleted: std::sync::Mutex<HashSet<Uuid>>,
+}
 
 impl LocalOnly {
     fn of(connections: &[&str]) -> Arc<Self> {
-        Arc::new(Self(std::sync::Mutex::new(
-            connections.iter().copied().map(uuid).collect(),
-        )))
+        Arc::new(Self {
+            kept: std::sync::Mutex::new(connections.iter().copied().map(uuid).collect()),
+            deleted: std::sync::Mutex::default(),
+        })
     }
 
     fn keep_here(&self, connection: &str) {
-        self.0.lock().unwrap().insert(uuid(connection));
+        self.kept.lock().unwrap().insert(uuid(connection));
+    }
+
+    fn delete(&self, connection: &str) {
+        self.kept.lock().unwrap().remove(&uuid(connection));
+        self.deleted.lock().unwrap().insert(uuid(connection));
     }
 }
 
 impl ConnectionStanding for LocalOnly {
     fn standing(&self, connection: Uuid) -> Standing {
-        if self.0.lock().unwrap().contains(&connection) {
+        if self.deleted.lock().unwrap().contains(&connection) {
+            Standing::Unknown
+        } else if self.kept.lock().unwrap().contains(&connection) {
             Standing::LocalOnly
         } else {
             Standing::Syncs
         }
+    }
+
+    fn gone(&self, connection: Uuid) -> bool {
+        self.deleted.lock().unwrap().contains(&connection)
     }
 }
 
@@ -82,8 +99,12 @@ async fn device_keeping(server: &Arc<FakeServer>, row: &str, dir: &Path, standin
     let history = QueryHistory::open(&paths).await.unwrap();
     let saved = SavedQueryDatabase::open(&paths).await.unwrap();
     let standing: Arc<dyn ConnectionStanding> = standing;
+    let state = MemoryStateFiles::new().open(identity(row)).await.unwrap();
     let mut builder = DeviceBuilder::new(server, row)
-        .extra_adapter(Arc::new(HistoryAdapter::new(history.clone(), Arc::clone(&standing))));
+        .state(Arc::clone(&state))
+        .extra_adapter(Arc::new(
+            HistoryAdapter::new(history.clone(), Arc::clone(&standing)).recording(state),
+        ));
     for adapter in SavedQueryAdapter::all(&saved, Some(standing)) {
         builder = builder.extra_adapter(adapter);
     }
@@ -485,6 +506,108 @@ async fn a_local_only_connection_s_queries_and_its_runs_deletions_never_leave_th
         on_history(&server, shop_run.record_id),
         Some((true, None)),
         "the deletion of a run of a connection now kept here stays here"
+    );
+    assert!(mac_history.history.tombstones().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_deletion_of_a_deleted_connection_s_runs_reaches_the_server() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let standing = LocalOnly::of(&[]);
+    let (mac, mac_history) = device_keeping(&server, "dev_mac", dir.path(), Arc::clone(&standing)).await;
+    history_key(&mac).await;
+    let shop_run = run(SHOP, "SELECT 1", 1_767_225_600_000);
+    mac_history.history.record(shop_run.clone()).await.unwrap();
+    mac.sync().await;
+
+    standing.delete(SHOP);
+    mac_history.history.delete_for_connection(uuid(SHOP)).await.unwrap();
+    mac.sync().await;
+
+    assert_eq!(
+        on_history(&server, shop_run.record_id),
+        Some((false, Some(DeletedReason::User))),
+        "the person's deletion goes up once its connection is gone"
+    );
+    assert!(mac_history.history.tombstones().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_connection_kept_here_and_then_deleted_keeps_its_runs_deletions_here() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let standing = LocalOnly::of(&[]);
+    let (mac, mac_history) = device_keeping(&server, "dev_mac", dir.path(), Arc::clone(&standing)).await;
+    history_key(&mac).await;
+    let connection = json!({"name": "shop", "sort_order": 1});
+    mac.connections.put(SHOP, connection.clone());
+    let shop_run = run(SHOP, "SELECT 1", 1_767_225_600_000);
+    mac_history.history.record(shop_run.clone()).await.unwrap();
+    mac.sync().await;
+    mac.connections.put_local_only(SHOP, connection);
+    standing.keep_here(SHOP);
+    mac.sync().await;
+
+    mac.connections.remove(SHOP);
+    standing.delete(SHOP);
+    mac_history.history.delete_for_connection(uuid(SHOP)).await.unwrap();
+    mac.sync().await;
+
+    assert_eq!(
+        on_history(&server, shop_run.record_id),
+        Some((true, None)),
+        "the runs of a connection kept on this device keep their deletion here"
+    );
+    assert!(mac_history.history.tombstones().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_local_only_connection_deleted_before_it_ever_synced_sends_nothing_of_its_runs() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let standing = LocalOnly::of(&[SCRATCH]);
+    let (mac, mac_history) = device_keeping(&server, "dev_mac", dir.path(), Arc::clone(&standing)).await;
+    history_key(&mac).await;
+    mac.connections
+        .put_local_only(SCRATCH, json!({"name": "scratch", "sort_order": 1}));
+    let scratch_run = run(SCRATCH, "SELECT 1", 1_767_225_600_000);
+    mac_history.history.record(scratch_run.clone()).await.unwrap();
+    mac.sync().await;
+    let before = mac.wire.pushed().len();
+
+    mac.connections.remove(SCRATCH);
+    standing.delete(SCRATCH);
+    mac_history.history.delete_for_connection(uuid(SCRATCH)).await.unwrap();
+    mac.sync().await;
+
+    let later: Vec<String> = mac.wire.pushed().into_iter().skip(before).flatten().collect();
+    assert!(
+        !later.iter().any(|kind| kind == "history_entry"),
+        "the runs of a connection that never synced leave nothing on the server: {later:?}"
+    );
+    assert_eq!(on_history(&server, scratch_run.record_id), None);
+    assert!(mac_history.history.tombstones().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_local_only_connection_no_pass_saw_keeps_its_runs_deletions_here() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let standing = LocalOnly::of(&[SCRATCH]);
+    let (mac, mac_history) = device_keeping(&server, "dev_mac", dir.path(), Arc::clone(&standing)).await;
+    history_key(&mac).await;
+    let scratch_run = run(SCRATCH, "SELECT 1", 1_767_225_600_000);
+    mac_history.history.record(scratch_run.clone()).await.unwrap();
+    standing.delete(SCRATCH);
+    mac_history.history.delete_for_connection(uuid(SCRATCH)).await.unwrap();
+
+    mac.sync().await;
+
+    let pushed: Vec<String> = mac.wire.pushed().into_iter().flatten().collect();
+    assert!(
+        !pushed.iter().any(|kind| kind == "history_entry"),
+        "the runs of a connection no pass saw leave nothing on the server: {pushed:?}"
     );
     assert!(mac_history.history.tombstones().await.unwrap().is_empty());
 }
