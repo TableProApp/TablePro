@@ -196,6 +196,8 @@ pub enum Table {
     // Per settings record Start empty left on the device: the digest of the copy it held then, which goes up only once
     // the person edits it here.
     LeftBehind,
+    // Per record key: a deletion the iCloud zone sent this device, kept until the zone holds the record again.
+    ZoneDeletions,
     KeyObjects,
     KeyPins,
     KeyDevicePins,
@@ -207,7 +209,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const SYNC: [Self; 16] = [
+    pub const SYNC: [Self; 17] = [
         Self::Binding,
         Self::Scopes,
         Self::Stores,
@@ -224,6 +226,7 @@ impl Table {
         Self::LegacyMirror,
         Self::Moves,
         Self::LeftBehind,
+        Self::ZoneDeletions,
     ];
 
     pub const KEY: [Self; 8] = [
@@ -255,6 +258,7 @@ impl Table {
             Self::LegacyMirror => "legacy_mirror",
             Self::Moves => "moves",
             Self::LeftBehind => "left_behind",
+            Self::ZoneDeletions => "zone_deletions",
             Self::KeyObjects => "key_objects",
             Self::KeyPins => "key_pins",
             Self::KeyDevicePins => "key_device_pins",
@@ -530,6 +534,12 @@ pub struct LeftBehindRow {
     pub digest: [u8; 32],
 }
 
+// A record the iCloud zone told this device it deleted, by the key the zone names it with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoneDeletionRow {
+    pub key: RecordKey,
+}
+
 // The one row of `moves`. `from` is None for a first upload from no provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoveRow {
@@ -794,6 +804,7 @@ pub enum Row {
     LegacyMirror(LegacyMirrorRow),
     Move(MoveRow),
     LeftBehind(LeftBehindRow),
+    ZoneDeletion(ZoneDeletionRow),
     KeyObject(KeyObjectRow),
     KeyPin(KeyPinRow),
     KeyDevicePin(KeyDevicePinRow),
@@ -822,6 +833,7 @@ pub enum RowKey {
     LegacyMirror(String),
     Move,
     LeftBehind(RecordKey),
+    ZoneDeletion(RecordKey),
     KeyObject(ScopeName, KindName, String),
     KeyPin(AccountId),
     KeyDevicePin(KeyDeviceId),
@@ -851,6 +863,7 @@ impl Row {
             Self::LegacyMirror(row) => RowKey::LegacyMirror(row.item.clone()),
             Self::Move(_) => RowKey::Move,
             Self::LeftBehind(row) => RowKey::LeftBehind(row.key.clone()),
+            Self::ZoneDeletion(row) => RowKey::ZoneDeletion(row.key.clone()),
             Self::KeyObject(row) => RowKey::KeyObject(row.scope, row.kind.clone(), row.record_id.clone()),
             Self::KeyPin(row) => RowKey::KeyPin(row.account),
             Self::KeyDevicePin(row) => RowKey::KeyDevicePin(row.key_device),
@@ -896,6 +909,7 @@ impl RowKey {
             Self::LegacyMirror(_) => Table::LegacyMirror,
             Self::Move => Table::Moves,
             Self::LeftBehind(_) => Table::LeftBehind,
+            Self::ZoneDeletion(_) => Table::ZoneDeletions,
             Self::KeyObject(..) => Table::KeyObjects,
             Self::KeyPin(_) => Table::KeyPins,
             Self::KeyDevicePin(_) => Table::KeyDevicePins,
@@ -928,6 +942,7 @@ impl RowKey {
             | Self::Deferred(key)
             | Self::Refused(key)
             | Self::LeftBehind(key)
+            | Self::ZoneDeletion(key)
             | Self::Conflict(key) => {
                 record_columns(&mut out, key);
             }

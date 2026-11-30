@@ -25,10 +25,10 @@ pub(super) async fn saw(state: &dyn StateStore) -> Result<(), SyncError> {
 }
 
 // What the state knew of the zone's records: their bases, those pending, the changes held for them and the deletions
-// waiting. Each caller settles the token. A value waiting for the person is the approval queue's. Standing is this
-// device's own.
+// waiting or sent. Each caller settles the token. A value waiting for the person is the approval queue's. Standing is
+// this device's own.
 async fn clear(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
-    for table in [Table::Bases, Table::PendingBases, Table::Deferred] {
+    for table in [Table::Bases, Table::PendingBases, Table::Deferred, Table::ZoneDeletions] {
         for row in txn.scan(&RowRange::Scope(table, SCOPE)).await? {
             txn.delete(&row.key()).await?;
         }

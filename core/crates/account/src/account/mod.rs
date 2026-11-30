@@ -159,6 +159,8 @@ struct Session {
     issuer: Option<String>,
     // Set by each sign-in and each restore, in this process only: a bearer says which one it is of.
     id: Option<String>,
+    // When a call a bearer needs found the server out of reach, and why, until such a call gets an answer.
+    unanswered: Option<(Instant, String)>,
     // The install ID the device row was registered with; None for a row registered without one.
     registered_install: Option<String>,
 }
@@ -208,7 +210,30 @@ impl Session {
             Err(AccountError::Refused { status: 401, .. }) => self.access = None,
             _ => {}
         }
+        // A bearer's calls reach the token endpoint and, for a company server, its discovery, license and keys, which
+        // can be another host than the API.
+        if matches!(call, Call::Token | Call::Discovery | Call::License | Call::Keys) {
+            self.unanswered = match &answer {
+                Err(AccountError::Unreachable(detail)) => Some((Instant::now(), detail.clone())),
+                _ => None,
+            };
+        }
         answer
+    }
+
+    // A call a bearer needs that found the server out of reach after `asked`, while the caller waited for the session.
+    fn unanswered_since(&self, asked: Instant) -> Option<AccountError> {
+        self.unanswered
+            .as_ref()
+            .filter(|(at, _)| *at >= asked)
+            .map(|(_, detail)| AccountError::Unreachable(detail.clone()))
+    }
+
+    fn fresh_access(&self) -> Option<&SecretString> {
+        self.access
+            .as_ref()
+            .filter(|(_, until)| *until > Utc::now() + ACCESS_TOKEN_MARGIN)
+            .map(|(access, _)| access)
     }
 }
 
@@ -765,7 +790,7 @@ impl Account {
             self.relicense(session).await;
         }
         let device_id = match session.device_id.clone() {
-            Some(device_id) if !self.registers_again(session).await => device_id,
+            Some(device_id) if !self.registers_again(session).await? => device_id,
             _ => self.register(session).await?,
         };
         let bearer = self.bearer(session, false).await?;
@@ -890,16 +915,17 @@ impl Account {
 
     // A row registered with no install ID, or another, registers again once the server takes one: it becomes this OS
     // user's, or the server refuses a sign-in it cannot move (core ADR 0097). A server out of reach leaves it for the
-    // next refresh.
-    async fn registers_again(&self, session: &mut Session) -> bool {
+    // next refresh, and this one stops there: its token and API calls would wait out another answer window (0086).
+    async fn registers_again(&self, session: &mut Session) -> Result<bool, AccountError> {
         if session.registered_install.as_deref() == Some(self.inner.settings.install_id.as_str()) {
-            return false;
+            return Ok(false);
         }
         match self.takes_install_ids(session).await {
-            Ok(takes) => takes,
+            Ok(takes) => Ok(takes),
+            Err(error @ AccountError::Unreachable(_)) => Err(error),
             Err(error) => {
                 tracing::warn!(code = error.code(), %error, "whether the server takes an install ID is not known yet");
-                false
+                Ok(false)
             }
         }
     }
@@ -940,10 +966,7 @@ impl Account {
 
     async fn access(&self, session: &mut Session, renew: bool) -> Result<SecretString, AccountError> {
         self.reachable()?;
-        if !renew
-            && let Some((access, until)) = &session.access
-            && *until > Utc::now() + ACCESS_TOKEN_MARGIN
-        {
+        if !renew && let Some(access) = session.fresh_access() {
             return Ok(access.clone());
         }
         let refresh = session.refresh.clone().ok_or(AccountError::SignedOut)?;
@@ -1517,6 +1540,93 @@ mod tests {
 
         assert!(held.is_err(), "{held:?}");
         refreshing.abort();
+    }
+
+    // Takes each connection and answers nothing; clearing the streams it gives back hangs up on each one.
+    fn silent() -> (
+        Endpoints,
+        std::sync::mpsc::Receiver<()>,
+        Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let base = format!("http://{}", listener.local_addr().expect("its address"));
+        let (taken, connections) = std::sync::mpsc::channel();
+        let held = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let holding = Arc::clone(&held);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                holding.lock().expect("the streams").push(stream);
+                let _ = taken.send(());
+            }
+        });
+        (
+            Endpoints::new(&base, &format!("{base}/v2")).expect("the endpoints"),
+            connections,
+            held,
+        )
+    }
+
+    // A bearer asked for while a refresh waits on a server that answers nothing, once the refresh got no answer: the
+    // bearer's answer, the refresh's, and whether the bearer called the server again. `access` is the run's own.
+    async fn behind_a_silent_refresh(
+        access: Option<&str>,
+    ) -> (Result<AccessToken, AccountError>, Result<(), AccountError>, bool) {
+        use std::future::Future as _;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        keep(dir.path(), Some(entitlement(Utc::now()))).await;
+        let (endpoints, connections, held) = silent();
+        let account = account_at(dir.path(), Keyring::holding(Some("refresh")), endpoints);
+        account.restore().await;
+        if let Some(access) = access {
+            account.inner.session.lock().await.access = Some((
+                SecretString::from(access.to_owned()),
+                Utc::now() + TimeDelta::minutes(10),
+            ));
+        }
+        let refreshing = tokio::spawn({
+            let account = account.clone();
+            async move { account.refresh_entitlement().await }
+        });
+        connections
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the refresh reached the server");
+        let mut bearer = Box::pin(account.access_token());
+        std::future::poll_fn(|context| {
+            assert!(bearer.as_mut().poll(context).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+
+        held.lock().expect("the streams").clear();
+        let bearer = bearer.await;
+        let refreshed = refreshing.await.expect("the refresh ran");
+        (bearer, refreshed, connections.try_recv().is_ok())
+    }
+
+    // E2E S14: relaunched with its server paused, a Mac showed Syncing for about 25 s. Sync's bearer waited behind the
+    // launch refresh, then called the silent server again. It takes the refresh's answer and calls nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_bearer_asked_for_while_a_refresh_waits_on_a_silent_server_takes_its_answer() {
+        let (bearer, refreshed, called_again) = behind_a_silent_refresh(None).await;
+
+        assert!(matches!(refreshed, Err(AccountError::Unreachable(_))), "{refreshed:?}");
+        assert!(matches!(bearer, Err(AccountError::Unreachable(_))), "{bearer:?}");
+        assert!(!called_again, "the bearer called the server again");
+    }
+
+    // The refresh held a fresh token, so what went unanswered was its API call, which no bearer makes: the bearer the
+    // run holds is given.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_bearer_the_run_holds_is_given_after_an_api_call_went_unanswered() {
+        let (bearer, refreshed, called_again) = behind_a_silent_refresh(Some("held")).await;
+
+        assert!(matches!(refreshed, Err(AccountError::Unreachable(_))), "{refreshed:?}");
+        assert_eq!(
+            bearer.map(|bearer| bearer.token.expose_secret().to_owned()).ok(),
+            Some("held".to_owned())
+        );
+        assert!(!called_again);
     }
 
     #[tokio::test]

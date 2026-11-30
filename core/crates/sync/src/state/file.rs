@@ -24,8 +24,9 @@ use crate::api::state::{
 };
 
 // 2 since 0066: `stores_kinds`, `refused`, `moves` and `left_behind` (0073), a scope's `push_wait`, a key object's
-// `served` and a replace point per replaced IK. An open reads a schema 1 file and upgrades it (`integrity::upgrade`).
-pub const SCHEMA_VERSION: u32 = 2;
+// `served` and a replace point per replaced IK. 3 since 0086: `zone_deletions`. An open reads a schema 1 or 2 file and
+// upgrades it (`integrity::upgrade`).
+pub const SCHEMA_VERSION: u32 = 3;
 
 // The oldest format whose build may open a file this build writes: the last one that changed more than adding sync
 // tables. Kept in the file's `user_version`, which a build reads before any row (0105).

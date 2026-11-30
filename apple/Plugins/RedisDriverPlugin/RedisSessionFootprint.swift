@@ -174,6 +174,17 @@ enum RedisDatabaseVisit {
     @TaskLocal static var database: Int?
 }
 
+// The user command a statement call carries down to the node connection that sends it, whichever channel the session
+// uses. Only a command in the user's own scope spends it: the app's reads around it are never held back.
+enum RedisUserCommand {
+    struct Admission: Sendable {
+        let tickets: PluginStatementTickets
+        let ticket: PluginStatementTickets.Ticket
+    }
+
+    @TaskLocal static var admission: Admission?
+}
+
 /// A command the app did not send because the user's session holds state it would disturb.
 struct RedisHeldBackCommand: Error, Equatable {
     let command: String

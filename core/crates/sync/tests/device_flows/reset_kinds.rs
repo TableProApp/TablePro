@@ -7,11 +7,11 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
-    AccountFlows, CancelWith, DeviceFlows, KeyState, LockCause, ResetFlows, ResetKind, ResetState,
+    AccountFlows, CancelWith, DeviceFlows, KeyNoticeKind, KeyState, LockCause, ResetFlows, ResetKind, ResetState,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyVersionState, Row, RowKey, StoppedCause};
-use tablepro_sync::api::transport::{RejectedCode, TransportError};
+use tablepro_sync::api::transport::{RejectedCode, StepUpChallenge, TransportError};
 use tablepro_sync_testing::FakeServer;
 
 use crate::harness::{
@@ -255,4 +255,53 @@ async fn a_kind_3_proposal_s_own_certificate_served_back_ends_nothing() {
 
     assert_eq!(d.pending_reset_state().await, Some(ResetState::Pending));
     assert!(d.service.reset_keys(proposed.reset).await.unwrap().is_some());
+}
+
+fn step_up_challenge() -> TransportError {
+    TransportError::StepUpRequired(StepUpChallenge {
+        acr_values: vec!["urn:tablepro:acr:passkey".to_owned()],
+        max_age_secs: 300,
+    })
+}
+
+// A kind 3 proposal a restore lost waits for a step-up, and its notice asks the person once. Dismissed, it stays
+// dismissed while every later pass meets the same challenge, until another restore loses the proposal again (0106).
+#[tokio::test]
+async fn a_dismissed_step_up_notice_comes_back_only_after_another_restore() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let d = Device::new(&server, account, "dev_d").await;
+    d.pull().await;
+    let backup = server.backup();
+    let proposed = propose_reset(&d, ResetKind::StartEmpty).await;
+    server.restore(&backup);
+    d.pull().await;
+    let waits = KeyNoticeKind::ResetWaitsForStepUp { reset: proposed.reset };
+    let asking = |device: &Device| {
+        device
+            .service
+            .held_notices()
+            .into_iter()
+            .filter(|notice| notice.kind == waits)
+            .collect::<Vec<_>>()
+    };
+
+    d.wire.fail_next_push(step_up_challenge());
+    d.service.resume_reset(proposed.reset).await.unwrap_err();
+    let asked = asking(&d);
+    d.service.dismiss_notice(asked[0].id).await.unwrap();
+    d.wire.fail_next_push(step_up_challenge());
+    d.service.resume_reset(proposed.reset).await.unwrap_err();
+    let after_dismissal = asking(&d).len();
+    server.restore(&backup);
+    d.pull().await;
+    d.wire.fail_next_push(step_up_challenge());
+    d.service.resume_reset(proposed.reset).await.unwrap_err();
+    let after_another_restore = asking(&d).len();
+
+    assert_eq!(asked.len(), 1);
+    assert_eq!(after_dismissal, 0);
+    assert_eq!(after_another_restore, 1);
 }

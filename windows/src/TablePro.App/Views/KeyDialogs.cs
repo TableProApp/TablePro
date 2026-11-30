@@ -580,7 +580,14 @@ internal static class KeyDialogs
                     break;
             }
 
-            AddFailure(body, proposal.Failure);
+            if (proposal.RefusedForLock)
+            {
+                AddFailure(body, Strings.Get("KeysResetLockedSignOut"));
+            }
+            else
+            {
+                AddFailure(body, proposal.Failure);
+            }
             dialog.Content = new ScrollViewer { Content = body, MaxHeight = 560 };
         }
 
@@ -876,10 +883,15 @@ internal static class KeyDialogs
             return;
         }
 
+        AddFailure(body, Strings.Sentences(Strings.Error(failure), after));
+    }
+
+    private static void AddFailure(StackPanel body, string message)
+    {
         var bar = new InfoBar
         {
             Severity = InfoBarSeverity.Error,
-            Message = Strings.Sentences(Strings.Error(failure), after),
+            Message = message,
             IsClosable = false,
             IsOpen = true,
         };

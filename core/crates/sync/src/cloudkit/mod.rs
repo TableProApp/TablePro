@@ -6,5 +6,7 @@ mod codes;
 pub mod fetch;
 mod legacy;
 pub mod modify;
+mod named;
 
 pub use legacy::LegacyMarks;
+pub(crate) use named::NamedCalls;

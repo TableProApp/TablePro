@@ -102,6 +102,7 @@ impl Pull {
             (Some(cut), Some(base)) if base.tag != record.tag && cut.lost(base) && !cut.written_after(base, record) => {
                 Judgement::LocalWins
             }
+            (_, Some(_)) if self.arrival.as_deref().is_some_and(Arrival::contests) => Judgement::Contest,
             _ => Judgement::Merge,
         }
     }
@@ -792,6 +793,10 @@ impl ServiceSync {
             if judgement == Judgement::PullWins && kept_copy && pull.categories.syncs(kind) {
                 judgement = Judgement::Merge;
             }
+            // An open conflict waits for the person in a personal record too, whatever pass brings it (0104).
+            if judgement == Judgement::Merge && inputs.conflicts.contains_key(&key) {
+                judgement = Judgement::Contest;
+            }
             let stored = local.and_then(|local| local.records.get(&key.record_id));
             if !pull.categories.syncs(kind) {
                 Self::while_off(&key, kind, judgement, base, stored, &record, writes);
@@ -812,7 +817,7 @@ impl ServiceSync {
                 kept_copy_base(&key, deferred)
             });
             let base = match (&refill, judgement) {
-                (Some(refill), Judgement::Merge) => refill.as_ref(),
+                (Some(refill), Judgement::Merge | Judgement::Contest) => refill.as_ref(),
                 _ => base,
             };
             self.settle_one(
@@ -926,7 +931,7 @@ impl ServiceSync {
                     ..record.clone()
                 },
             }),
-            Judgement::Merge => {}
+            Judgement::Merge | Judgement::Contest => {}
         }
     }
 
@@ -971,21 +976,19 @@ impl ServiceSync {
             fields: local_view(kind, pull.scope, &mine.fields, base_fields, &held_members),
             ..mine
         });
-        let mut settled = match (marker, stored) {
-            (Some(marker), Some(_)) => settle_moved(&key, kind, &marker, mine.as_ref(), &record),
-            // Gone from the zone since another device moved it: deleted on iCloud, unless its content changed here
-            // since (0054, Deletions made on a device still on iCloud). One this device's CloudKit base names that its
-            // store no longer holds is this device's own deletion, which a move with no zone listing still reads.
-            (Some(marker), None)
-                if !awaiting
-                    && pull.arrival.as_deref().is_some_and(|arrival| {
-                        !arrival.kept_here(&key) && (arrival.gone(&key) || arrival.deleted_here(&key))
-                    }) =>
-            {
-                settle_moved(&key, kind, &marker, None, &record)
+        let arrival = pull.arrival.as_deref();
+        // A deletion meets the marker only when made on iCloud (0054, Deletions made on a device still on iCloud).
+        let meets = stored.is_some() || (!awaiting && arrival.is_some_and(|arrival| arrival.deleted_on_icloud(&key)));
+        // With no zone listing, this device's own CloudKit copy stands in when the marker names another (0104).
+        let own_base = |marker: &MoveMarker| arrival.is_some_and(|arrival| arrival.meets_own_base(&key, marker));
+        let stored_side = stored.and(mine.as_ref());
+        let mut settled = match marker {
+            Some(marker) if meets && own_base(&marker) => {
+                settle(&key, kind, Judgement::Merge, base_view.as_ref(), stored_side, &record)
             }
-            (Some(_), None) => settle(&key, kind, judgement, None, None, &record),
-            (None, _) => settle(&key, kind, judgement, base_view.as_ref(), mine.as_ref(), &record),
+            Some(marker) if meets => settle_moved(&key, kind, &marker, stored_side, &record),
+            Some(_) => settle(&key, kind, judgement, None, None, &record),
+            None => settle(&key, kind, judgement, base_view.as_ref(), mine.as_ref(), &record),
         };
         // The row keeps the device's own values in the members it contests, never the merge's view of them, so Keep
         // Mine writes nothing the device did not hold; the members the merge did not contest stay as the merge read

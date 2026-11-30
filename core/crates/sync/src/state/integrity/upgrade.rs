@@ -16,9 +16,16 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
     let Some(Row::Binding(mut binding)) = read(tx, &RowKey::Binding).await? else {
         return Err(StateError::Integrity);
     };
-    match binding.schema_version {
+    let added: &[Table] = match binding.schema_version {
         SCHEMA_VERSION => return Ok(false),
-        1 => {}
+        1 => &[
+            Table::StoresKinds,
+            Table::Refused,
+            Table::Moves,
+            Table::LeftBehind,
+            Table::ZoneDeletions,
+        ],
+        2 => &[Table::ZoneDeletions],
         // A newer format the open admitted: this build's commits keep the tables it knows, so the file says it is in
         // this build's format again, and the newer build clears the tables it added when it opens the file next (0105).
         newer if newer > SCHEMA_VERSION => {
@@ -27,16 +34,22 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             return Ok(true);
         }
         _ => return Err(StateError::Integrity),
-    }
-    // Schema 1 had none of these tables, so no commit wrote what they hold.
-    for table in [Table::StoresKinds, Table::Refused, Table::Moves, Table::LeftBehind] {
+    };
+    // The older schema had none of these tables, so no commit wrote what they hold, or an older build that opened a
+    // newer file left them as the newer build wrote them, while its own commits changed the rows they speak of.
+    for table in added {
         let statement = format!("DELETE FROM {}", table.name());
         sqlx::query(AssertSqlSafe(statement))
             .execute(&mut **tx)
             .await
             .map_err(sql)?;
     }
-    for table in [Table::Scopes, Table::KeyObjects, Table::KeyPins] {
+    // Schema 2 kept every row of schema 1's tables as schema 3 does.
+    let tables: &[Table] = match binding.schema_version {
+        1 => &[Table::Scopes, Table::KeyObjects, Table::KeyPins],
+        _ => &[],
+    };
+    for &table in tables {
         let statement = format!("UPDATE {} SET columns = ? WHERE key = ?", table.name());
         for (key, columns) in digest::read_table(tx, table).await? {
             sqlx::query(AssertSqlSafe(statement.clone()))

@@ -19,6 +19,8 @@ struct SyncPaneInputs {
     // Team Library records this Mac and the team both changed, which wait for the person to keep one side.
     var waitingConflicts = 0
     var iCloudLastSynced: Date?
+    // A move back to iCloud stopped short, which waits for the person to resume or cancel it.
+    var unfinishedMoveBack = false
 }
 
 // A server switch that keeps something off TablePro Sync while this Mac is signed in to it (core ADR 0051, Policies).
@@ -40,6 +42,9 @@ enum SyncServiceNotice: Equatable {
     // The profile requires TablePro Sync, and this Mac stays off until the person reviews its first upload (core ADR
     // 0055, PersonalSyncProvider).
     case awaitsUpload
+    // The profile requires TablePro Sync and this Mac's data is on iCloud, which the profile stops: the move from it
+    // waits for the person, who reviews what goes up (core ADR 0055, PersonalSyncProvider).
+    case awaitsMove
     // The profile requires iCloud and this Mac's data is on TablePro Sync: the move back waits for the person, who
     // confirms what it deletes on iCloud (core ADR 0054, Back to iCloud).
     case awaitsMoveBack
@@ -70,6 +75,8 @@ struct SyncPaneLayout: Equatable {
     let serviceNotice: SyncServiceNotice?
     // Another account or server waits for Move my data or Start empty, on either provider (core ADR 0066).
     let asksNewIdentity: Bool
+    // Stated at the top with Resume and Cancel, in place of the service notices.
+    let showsUnfinishedMoveBack: Bool
     let showsICloudStatus: Bool
     let serviceStatus: SyncServiceStatus?
     // Why TablePro Sync is unavailable, in the person's terms; the code goes to the log.
@@ -98,6 +105,8 @@ struct SyncPaneLayout: Equatable {
         managedNote = Self.managedNote(inputs.choices)
         let newIdentity = inputs.engine?.phase == .newIdentity
         asksNewIdentity = newIdentity
+        let unfinishedMoveBack = inputs.unfinishedMoveBack && inputs.provider == .tableproSync
+        showsUnfinishedMoveBack = unfinishedMoveBack
 
         let iCloudAllowed = allowed.contains(.iCloud)
         let serviceAllowed = allowed.contains(.tableproSync)
@@ -111,9 +120,21 @@ struct SyncPaneLayout: Equatable {
             let presentation = SyncStatusPresentation(status: inputs.iCloudStatus)
             let pullOnly = inputs.engine?.phase == .pullOnly
             let live = iCloudLicensed && iCloudAllowed && !newIdentity && !pullOnly
-            licenseGate = iCloudLicensed || !iCloudAllowed ? nil : .iCloudSync
+            // A forced TablePro Sync keeps the Mac on a stopped iCloud until the person reviews the move from it.
+            let forcedService = inputs.choices.forced == .tableproSync
+            if forcedService {
+                licenseGate = inputs.serviceAccess == .available ? nil : .serviceSync
+            } else {
+                licenseGate = iCloudLicensed || !iCloudAllowed ? nil : .iCloudSync
+            }
             iCloudNotice = live ? presentation.notice : nil
-            serviceNotice = pullOnly ? .pullOnly(selfHosted: inputs.serverLicense != nil) : nil
+            if pullOnly {
+                serviceNotice = .pullOnly(selfHosted: inputs.serverLicense != nil)
+            } else if forcedService, inputs.serviceAccess == .available, !policies.contains(.personalSyncOff) {
+                serviceNotice = .awaitsMove
+            } else {
+                serviceNotice = nil
+            }
             showsICloudStatus = live && presentation.notice == nil
             serviceStatus = nil
             serviceProblem = nil
@@ -125,9 +146,13 @@ struct SyncPaneLayout: Equatable {
             let refused = policies.contains(.personalSyncOff)
             licenseGate = inputs.serviceAccess == .available ? nil : .serviceSync
             iCloudNotice = nil
-            serviceNotice = inputs.choices.forced == .icloud
-                ? .awaitsMoveBack
-                : (refused || !serviceLicensed ? nil : Self.serviceNotice(inputs))
+            if unfinishedMoveBack {
+                serviceNotice = nil
+            } else if inputs.choices.forced == .icloud {
+                serviceNotice = .awaitsMoveBack
+            } else {
+                serviceNotice = refused || !serviceLicensed ? nil : Self.serviceNotice(inputs)
+            }
             showsICloudStatus = false
             let live = serviceLicensed && !newIdentity && !refused
             let status = live ? Self.serviceStatus(inputs.engine?.phase, problem: inputs.engine?.problem) : nil

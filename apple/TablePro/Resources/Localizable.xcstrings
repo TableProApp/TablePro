@@ -1338,6 +1338,9 @@
     "“%@” was deleted from the team library" : {
 
     },
+    "“%@” was deleted on your other devices" : {
+
+    },
     "\"%@\" was deleted or moved." : {
       "localizations" : {
         "fr" : {
@@ -39524,6 +39527,9 @@
         }
       }
     },
+    "Cancel Move" : {
+
+    },
     "Cancel Query" : {
       "localizations" : {
         "fr" : {
@@ -74239,6 +74245,9 @@
 
     },
     "Deletes the item from the team library" : {
+
+    },
+    "Deletes the item on your other devices" : {
 
     },
     "Deleting row %@ from %@ permanently removes it." : {
@@ -116762,6 +116771,9 @@
     "Leaves the team's version as it is" : {
 
     },
+    "Leaves your other devices' version as it is" : {
+
+    },
     "Ledger" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -129576,6 +129588,9 @@
           }
         }
       }
+    },
+    "Moving Back to iCloud Didn't Finish" : {
+
     },
     "Moving back to iCloud…" : {
 
@@ -149452,6 +149467,9 @@
 
     },
     "Other Clients" : {
+
+    },
+    "Other Devices' Version" : {
 
     },
     "Other rows hold exactly the same values, so the change cannot reach this row alone." : {
@@ -170806,6 +170824,9 @@
     "Replaces the team's version with yours" : {
 
     },
+    "Replaces your other devices' version with yours" : {
+
+    },
     "Replacing the whole database is not offered. Write its children one at a time." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -174116,6 +174137,9 @@
         }
       }
     },
+    "Resume Move…" : {
+
+    },
     "Resume Query History" : {
       "localizations" : {
         "fr" : {
@@ -174920,6 +174944,9 @@
 
     },
     "Review Move Back…" : {
+
+    },
+    "Review Move…" : {
 
     },
     "Review the current query against its tables" : {
@@ -229667,6 +229694,9 @@
     "This Mac can't remove “%@”" : {
 
     },
+    "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. Everything on this Mac moves, and nothing here is lost." : {
+
+    },
     "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them." : {
 
     },
@@ -229707,6 +229737,9 @@
 
     },
     "This Mac isn't approved for your keys yet." : {
+
+    },
+    "This Mac moves its data from iCloud to TablePro Sync once you review the move." : {
 
     },
     "this Mac needs %@ free to open that database" : {
@@ -229847,6 +229880,9 @@
 
     },
     "This Mac's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections, saved queries and settings." : {
+
+    },
+    "This Mac's data stays on TablePro Sync but doesn't sync until you resume the move or cancel it." : {
 
     },
     "This Mac's encryption keys are erased, so after you sign in again another device or your recovery key approves it." : {
@@ -250980,10 +251016,16 @@
         }
       }
     },
+    "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
+
+    },
     "You compared words with it" : {
 
     },
     "You confirm it's you with your passkey first. Then you get a new recovery key." : {
+
+    },
+    "You deleted this item on this Mac while sync was off, and it changed on your other devices. Keep Mine deletes it, and Keep Theirs keeps their version." : {
 
     },
     "You have %lld live links." : {
@@ -251920,6 +251962,9 @@
 
     },
     "Your other devices changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this Mac until you approve it." : {
+
+    },
+    "Your other devices deleted this item while this Mac's sync was off, and you changed it here. Keep Mine puts it back with your changes, and Keep Theirs leaves it deleted." : {
 
     },
     "Your other devices or your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this Mac until you approve it." : {

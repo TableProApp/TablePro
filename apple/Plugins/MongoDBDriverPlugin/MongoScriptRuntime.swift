@@ -87,7 +87,8 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
         database: String,
         valueCeiling: Int,
         access: MongoScriptAccess,
-        shell: Shell = .app
+        shell: Shell = .app,
+        admit: @escaping @Sendable () throws -> Void
     ) async throws -> MongoScriptStatementResult {
         let engine = try engine(startingAt: database, valueCeiling: valueCeiling, shell: shell)
         connection.beginScriptRun()
@@ -100,7 +101,7 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
             engine.queue.async {
                 let outcome = Result {
                     do {
-                        return try self.run(statement, access: access, on: engine)
+                        return try self.run(statement, access: access, on: engine, admit: admit)
                     } catch {
                         throw MongoScriptStatementFailure.carrying(
                             error, databaseSwitch: engine.host.databaseSwitch, writes: engine.host.writes
@@ -333,11 +334,19 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
     private func run(
         _ statement: String,
         access: MongoScriptAccess,
-        on engine: Engine
+        on engine: Engine,
+        admit: () throws -> Void
     ) throws -> MongoScriptStatementResult {
         engine.host.beginStatement(access: access)
         // Closes on every exit, a throw included, so nothing that runs between statements can write.
         defer { engine.host.endStatement() }
+        // `beginStatement` clears the latch a Stop sets, so a Stop that landed while this statement waited for the
+        // engine is read here instead.
+        do {
+            try admit()
+        } catch {
+            throw CancellationError()
+        }
         engine.context.exception = nil
 
         let value = engine.context.evaluateScript(statement)

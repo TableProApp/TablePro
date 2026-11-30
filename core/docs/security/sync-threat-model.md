@@ -23,7 +23,7 @@ iCloud sync and iCloud Keychain follow Apple's own model and are out of scope.
 
 | Asset | Protection |
 |---|---|
-| Secrets: database passwords, SSH passwords, key passphrases and TOTP secrets, AI provider keys, inside a `secret_envelope`. An SSH private key file stays on the device; its path syncs as a plaintext field | Confidential against the server, except what is wrapped to a key it substituted at first contact (The trade-off). Bound to their record, secret kind, key version and scope, with the destination they were sealed for inside |
+| Secrets: database passwords, SSH passwords, key passphrases and TOTP secrets, inside a `secret_envelope`. An SSH private key file stays on the device; its path syncs as a plaintext field. AI provider keys stay on each device: no app writes the `ai_key` kind yet (0076) | Confidential against the server, except what is wrapped to a key it substituted at first contact (The trade-off). Bound to their record, secret kind, key version and scope, with the destination they were sealed for inside |
 | Query history | Confidential against the server, with the same first-contact exception |
 | Account, personal, history and team keys | On an honest server, reach only the account's approved devices and confirmed members, through wraps the server cannot make. A server's split view can also bring a later team key to a removed device or member (Residual risks 2 and 3) |
 | The account's identity | Derived from the recovery key, which never leaves the person. Pinned by teammates |

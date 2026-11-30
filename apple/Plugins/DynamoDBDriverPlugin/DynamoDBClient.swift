@@ -239,6 +239,8 @@ final class DynamoDBClient: @unchecked Sendable {
 
     private func sendOnce(_ operation: DynamoDBOperation, body: DynamoDBJSON, forceRefresh: Bool) async throws -> DynamoDBJSON {
         let signingCredentials = try await credentials.credentials(forceRefresh: forceRefresh)
+        // Fetching credentials can take a round trip to STS or SSO, and a request sent from a cancelled task still goes out.
+        try checkCancellation()
         let payload = body.serializedData
         var request = URLRequest(url: endpoint.url)
         request.httpMethod = "POST"

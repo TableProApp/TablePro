@@ -23,7 +23,7 @@ use super::engines::{
 use super::events::{Signals, forward};
 use super::host::{HostDeviceStore, HostDeviceStoreBridge, HostSettings, HostSettingsBridge};
 use super::legacy::{HostLegacyMirror, LegacyMirrorBridge};
-use super::moves::{PolicyFenced, allowed, hold_to_policy, resume_open_move};
+use super::moves::{PolicyFenced, allowed, hold_to_policy, settle_open_move};
 use super::secrets::{CoreSecrets, HostSyncedSecrets};
 use super::service::{SyncConfig, SyncListener, SyncPlatformTag, SyncService};
 use super::service_records::categories_arg;
@@ -403,6 +403,7 @@ impl SyncService {
         };
         let (first, waiting) = first_start(parts.link, &hosts, categories, mode, last).await;
         let slot = ServiceSlot::new(first, restart, waiting, kept);
+        let (settle_done, settled) = tokio::sync::watch::channel(false);
         if matches!(mode, ServiceMode::TeamsOnly) {
             slot.forbid_personal();
         }
@@ -420,23 +421,40 @@ impl SyncService {
             files,
             _forward: forwarding,
             _policy: std::sync::Mutex::new(None),
+            settled,
         });
         let watching = service.tasks.spawn_owned(hold_to_policy(&Arc::downgrade(&service)));
         *service
             ._policy
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(watching);
-        service.acknowledge_moves().await;
-        drop(service.tasks.spawn_task(resume_open_move(&Arc::downgrade(&service))));
         if service.service.waits_for_file() {
             drop(
                 service
                     .tasks
-                    .spawn_task(ServiceSlot::start_when_free(Arc::downgrade(&service.service))),
+                    .spawn_task(settle_when_free(Arc::downgrade(&service), settle_done)),
             );
+        } else {
+            service.acknowledge_moves().await;
+            settle_open_move(&service).await;
+            settle_done.send_replace(true);
         }
         service
     }
+}
+
+// The service before this one still holds the state files the move rows are in: they are read once it lets go and
+// this one starts.
+async fn settle_when_free(service: std::sync::Weak<SyncService>, settle_done: tokio::sync::watch::Sender<bool>) {
+    let Some(slot) = service.upgrade().map(|held| Arc::downgrade(&held.service)) else {
+        return;
+    };
+    ServiceSlot::start_when_free(slot).await;
+    if let Some(held) = service.upgrade() {
+        held.acknowledge_moves().await;
+        settle_open_move(&held).await;
+    }
+    settle_done.send_replace(true);
 }
 
 #[cfg(test)]

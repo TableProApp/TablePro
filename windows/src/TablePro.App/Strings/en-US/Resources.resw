@@ -8016,6 +8016,9 @@ New fingerprint: {2}</value>
   <data name="KeysResetSignOutFirst" xml:space="preserve">
     <value>To reset your keys from this computer, sign out, then sign in again.</value>
   </data>
+  <data name="KeysResetLockedSignOut" xml:space="preserve">
+    <value>This computer can't reset your keys while it's locked. Sign out, then sign in again to reset them.</value>
+  </data>
   <data name="KeysResetOnlyYouConfirm" xml:space="preserve">
     <value>You're the only owner or admin of {0}, and others there hold the team key. Make another holder an admin first, so they can confirm you after the reset.</value>
   </data>

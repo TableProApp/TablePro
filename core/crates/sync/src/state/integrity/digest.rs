@@ -24,7 +24,7 @@ pub(crate) const fn key_tables(provider: Provider) -> &'static [Table] {
 // The tables a format after 2 added. The digests take them after the others in name order, with the tables of a newer
 // format this build does not know, so an older build that opens a newer format sums its file the way it was sealed
 // (0105).
-const ADDED_AFTER_FORMAT_2: [Table; 0] = [];
+const ADDED_AFTER_FORMAT_2: [Table; 1] = [Table::ZoneDeletions];
 
 fn frame(hasher: &mut Sha256, table: Table, rows: &Stored) {
     frame_named(hasher, table.name(), rows);
@@ -124,14 +124,12 @@ pub(crate) async fn key_digest_in(
 }
 
 // The sync tables a schema's digest takes, in order. Schema 1 had no `stores_kinds`, `refused`, `moves` or
-// `left_behind` (0066 and 0073, The state file).
+// `left_behind` (0066 and 0073, The state file), and schema 2 no `zone_deletions` (0086).
 fn sync_tables(schema: u32) -> impl Iterator<Item = Table> {
-    Table::SYNC.into_iter().filter(move |table| {
-        schema > 1
-            || !matches!(
-                table,
-                Table::StoresKinds | Table::Refused | Table::Moves | Table::LeftBehind
-            )
+    Table::SYNC.into_iter().filter(move |table| match table {
+        Table::StoresKinds | Table::Refused | Table::Moves | Table::LeftBehind => schema > 1,
+        Table::ZoneDeletions => schema > 2,
+        _ => true,
     })
 }
 
