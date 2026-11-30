@@ -1,6 +1,6 @@
 # 0030: End-to-end encryption in Settings
 
-- **Status**: Accepted
+- **Status**: Accepted; No print superseded by 0044
 - **Date**: 2026-11-28
 
 ## Context

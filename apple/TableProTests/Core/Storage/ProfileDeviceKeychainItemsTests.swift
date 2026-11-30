@@ -29,6 +29,10 @@ private final class RecordingDeviceKeychain: DeviceKeychainItems, @unchecked Sen
         record(query)
     }
 
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, accounts: [String]) {
+        (record(query), [])
+    }
+
     private func record(_ query: [String: Any]) -> OSStatus {
         queries.withLockUnchecked { $0.append(query) }
         return errSecItemNotFound
@@ -49,8 +53,9 @@ struct ProfileDeviceKeychainItemsTests {
         _ = try store.load(item: item)
         try store.store(item: item, value: Data([1]))
         try store.delete(item: item)
+        _ = try store.accountItems(origin: "https://api.tablepro.app", account: "ACCOUNT")
 
-        #expect(keychain.services.count == 4)
+        #expect(keychain.services.count == 5)
         #expect(keychain.services.allSatisfy { $0 == "com.TablePro.sync.device.profile.device-a" })
         let first = try #require(keychain.queries.withLockUnchecked { $0.first })
         #expect(first[kSecAttrAccount as String] as? String == KeychainDeviceStore.account(item))

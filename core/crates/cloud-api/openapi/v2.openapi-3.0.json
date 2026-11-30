@@ -97,6 +97,10 @@
             "maxLength": 64,
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ProductKind",
+            "description": "What to buy for plan and cycle, as GET /pricing lists it: license, the default, is the plan; renewal adds updates to the buyer's own Pro license, which needs a signed-in account"
+          },
           "locale": {
             "description": "Language of Polar's checkout and emails, one of the public site's locales; en when absent or unknown",
             "maxLength": 35,
@@ -301,6 +305,13 @@
             "description": "1 to 100 characters, cleaned like name",
             "example": "2.0.0",
             "minLength": 1,
+            "type": "string"
+          },
+          "install_id": {
+            "description": "The app's install on the machine, one per OS user. The machine gets a row per install; the first registration of the machine that sends one takes the row it has without one. A server says it takes the member with device_install_id_supported in its protected resource metadata; one from before refuses it",
+            "example": "7cb2c9db6873f7e7c555dab5f710926552cb85cf18bcb13d836add6334220288",
+            "pattern": "^[0-9a-f]{64}$",
+            "patternDescription": "64 lowercase hex characters",
             "type": "string"
           },
           "machine_id": {
@@ -598,7 +609,7 @@
       "JWKSet": {
         "properties": {
           "keys": {
-            "description": "The key that signs entitlements now, then the one it replaced while a rotation is under way",
+            "description": "The key that signs entitlements now, then the next one, which an app release trusts before it signs, then the retired ones, which signed before the last rotation and stay until every token they signed has expired",
             "items": {
               "$ref": "#/components/schemas/JWK"
             },
@@ -895,7 +906,7 @@
       "LicenseFile": {
         "properties": {
           "license": {
-            "description": "JWS compact serialization, typ license+jwt, signed with Ed25519 by TablePro; see the license file in the API design",
+            "description": "JWS compact serialization, typ license+jwt (alg EdDSA) or vnd.tablepro.license+jwt (alg Ed25519), signed with Ed25519 by TablePro; see the license file in the API design",
             "example": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcksiLCJ0eXAiOiJsaWNlbnNlK2p3dCJ9.eyJpc3MiOiJodHRwczovL3RhYmxlcHJvLmFwcCJ9.c2lnbmF0dXJl",
             "type": "string"
           }
@@ -1210,6 +1221,15 @@
             },
             "type": "array"
           },
+          "kind": {
+            "description": "Extensible enum: license, renewal. license: the plan itself; renewal: more updates for a Pro license the buyer holds, which grants no features",
+            "example": "license",
+            "type": "string",
+            "x-extensible-enum": [
+              "license",
+              "renewal"
+            ]
+          },
           "max_seats": {
             "description": "The most seats a checkout sells, from the plan's Polar seat tiers; 1 unless per_seat, null when the tiers set no maximum",
             "format": "int64",
@@ -1234,11 +1254,22 @@
               "starter",
               "team"
             ]
+          },
+          "tax_behavior": {
+            "description": "Extensible enum: exclusive, inclusive, location. How tax applies to amount at checkout. exclusive: added; inclusive: included; location: included in the EU and the UK, added elsewhere. Absent until the catalog sync reads it",
+            "example": "exclusive",
+            "type": "string",
+            "x-extensible-enum": [
+              "exclusive",
+              "inclusive",
+              "location"
+            ]
           }
         },
         "required": [
           "plan",
           "cycle",
+          "kind",
           "currency",
           "amount",
           "per_seat",
@@ -1270,6 +1301,10 @@
           "education": {
             "$ref": "#/components/schemas/PricingEducation"
           },
+          "on_sale": {
+            "description": "Whether checkout sells now. While false every checkout answers not_on_sale, and plans still lists the prices",
+            "type": "boolean"
+          },
           "plans": {
             "items": {
               "$ref": "#/components/schemas/PlanPrice"
@@ -1280,7 +1315,8 @@
         "required": [
           "country",
           "plans",
-          "education"
+          "education",
+          "on_sale"
         ],
         "type": "object"
       },
@@ -1327,6 +1363,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "offline_until": {
+            "description": "With seat_offline_file_active: when the member's last offline file carrying one of the team's licenses stops granting it, and the seat is free",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sign_in_url": {
+            "description": "With sign_in_required: where the visitor signs in and comes back to the purchase",
+            "type": "string"
+          },
           "status": {
             "description": "HTTP status code",
             "format": "int64",
@@ -1349,6 +1394,13 @@
           "code"
         ],
         "type": "object"
+      },
+      "ProductKind": {
+        "enum": [
+          "license",
+          "renewal"
+        ],
+        "type": "string"
       },
       "PublicColumn": {
         "properties": {
@@ -1498,8 +1550,14 @@
       "Seats": {
         "properties": {
           "available": {
-            "description": "total minus used and reserved; below zero when the pool shrank under what is in use",
+            "description": "total minus used, reserved and held; below zero when the pool shrank under what is in use",
             "format": "int64",
+            "type": "integer"
+          },
+          "held": {
+            "description": "Seats of members who left while an offline file of theirs carried one of the team's licenses: an offline file cannot be taken back, so each stays taken until the file stops granting the license. Absent when none is held",
+            "format": "int64",
+            "minimum": 0,
             "type": "integer"
           },
           "reserved": {
@@ -3345,8 +3403,13 @@
     "securitySchemes": {
       "license_file": {
         "bearerFormat": "license+jwt",
-        "description": "A self-hosted install's license file, as tablepro.app recorded it when it was signed.",
+        "description": "A self-hosted install's first-version license file, as tablepro.app recorded it when it was signed.",
         "scheme": "bearer",
+        "type": "http"
+      },
+      "license_file_dpop": {
+        "description": "A self-hosted install's second-version license file (vnd.tablepro.license+jwt), as tablepro.app recorded it, in `Authorization: DPoP`, with a `DPoP` proof (RFC 9449) signed by the install key its cnf.jkt names.",
+        "scheme": "DPoP",
         "type": "http"
       },
       "oauth": {
@@ -3379,7 +3442,7 @@
   "paths": {
     "/checkouts": {
       "post": {
-        "description": "Creates Polar's checkout for a guest. The price is the catalog's, less the discount code's discount or, without a code, the regional discount GET /pricing shows; tax and currency follow the caller's IP address.",
+        "description": "Creates Polar's checkout for a guest. The price is the catalog's, less the discount code's discount or, without a code, the regional discount GET /pricing shows; tax and currency follow the caller's IP address. Team needs a signed-in account: a Team checkout answers sign_in_required, whose sign_in_url signs the visitor in to the portal and opens Create a team… with the request's cycle, seats, discount code and attribution. So does a renewal, and on a product that sells to accounts only any checkout, whose sign_in_url opens the portal's /buy with the request's plan, cycle, kind, discount code and attribution. While the product is not on sale (on_sale false in GET /pricing), every checkout answers not_on_sale.",
         "operationId": "create-checkout",
         "requestBody": {
           "content": {
@@ -3412,6 +3475,50 @@
                 "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "sign_in_required": {
+                    "summary": "Sign in required",
+                    "value": {
+                      "code": "sign_in_required",
+                      "detail": "Sign in to buy Team.",
+                      "status": 403,
+                      "title": "Sign in required",
+                      "type": "https://api.tablepro.app/problems/sign-in-required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_on_sale": {
+                    "summary": "Not on sale",
+                    "value": {
+                      "code": "not_on_sale",
+                      "detail": "Nothing is for sale right now.",
+                      "status": 409,
+                      "title": "Not on sale",
+                      "type": "https://api.tablepro.app/problems/not-on-sale"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -3542,6 +3649,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -3649,7 +3776,7 @@
         ]
       },
       "post": {
-        "description": "Registers the machine the app runs on, or updates the account's device for it, and binds the refresh token family of the caller's sign-in to the device: access tokens refreshed afterwards carry dev, which the entitlement needs. Answers 201 for a new device and 200 when the machine was registered already. A sign-in already bound to another device is refused. 10 an hour per account.",
+        "description": "Registers the machine the app runs on, or updates the account's device for it and the install the app names, and binds the refresh token family of the caller's sign-in to the device: access tokens refreshed afterwards carry dev, which the entitlement needs. Answers 201 for a new device and 200 when the machine and install were registered already, or the install took the machine's row that had none. A sign-in already bound to another device is refused with sign_in_elsewhere. 10 an hour per account.",
         "operationId": "register-device",
         "requestBody": {
           "content": {
@@ -3670,7 +3797,7 @@
                 }
               }
             },
-            "description": "The machine was registered already; its name, platform and versions are updated",
+            "description": "The machine and install were registered already, or the install took the machine's row with none; its name, platform and versions are updated",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -3730,6 +3857,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -3740,14 +3887,14 @@
                       "type": "https://api.tablepro.app/problems/forbidden"
                     }
                   },
-                  "forbidden_2": {
-                    "summary": "Forbidden",
+                  "sign_in_elsewhere": {
+                    "summary": "Sign in elsewhere",
                     "value": {
-                      "code": "forbidden",
+                      "code": "sign_in_elsewhere",
                       "detail": "This sign-in belongs to another device. Sign in again on this one.",
                       "status": 403,
-                      "title": "Forbidden",
-                      "type": "https://api.tablepro.app/problems/forbidden"
+                      "title": "Sign in elsewhere",
+                      "type": "https://api.tablepro.app/problems/sign-in-elsewhere"
                     }
                   }
                 },
@@ -3849,7 +3996,7 @@
     },
     "/devices/{device_id}": {
       "delete": {
-        "description": "Frees its license slot and revokes its refresh tokens, so the app on it signs out at its next refresh. Its entitlement stays valid until it expires. A device with an offline file that has not expired (offline_until) keeps its slot until its last valid file expires and is refused with offline_file_active. For an account with end-to-end keys the call needs a DPoP proof from this app's approved device and a step-up from the last 5 minutes (step_up_required, RFC 9470); the row's key device and a reset it proposed end with it, and no key rotates until the person types the recovery key.",
+        "description": "Frees its license slot and revokes its refresh tokens, so the app on it signs out at its next refresh. Its entitlement stays valid until it expires. A device with an offline file that has not expired (offline_until) keeps its slot until its last valid file expires and is refused with offline_file_active. For an account with end-to-end keys the call needs a DPoP proof from this app's approved device and a step-up from the last 5 minutes (step_up_required, RFC 9470); the row's key device and a reset it proposed end with it, and no key rotates until the person types the recovery key. Key-Device names the key device the row held. With If-Key-Device, a row that holds another answers 412 key_device_changed and stays as it was; any other refusal comes first.",
         "operationId": "delete-device",
         "parameters": [
           {
@@ -3870,12 +4017,31 @@
               "description": "Required for an account with end-to-end keys: a proof from this app's approved device (the Sync tag, DPoP)",
               "type": "string"
             }
+          },
+          {
+            "description": "The key device the app expects the row to hold, as key_device names it, or none. A row that holds another answers 412 key_device_changed and stays as it was. Absent: no condition; an empty value answers 422",
+            "in": "header",
+            "name": "If-Key-Device",
+            "schema": {
+              "description": "The key device the app expects the row to hold, as key_device names it, or none. A row that holds another answers 412 key_device_changed and stays as it was. Absent: no condition; an empty value answers 422",
+              "example": "48B87E89-A724-41E8-9DD1-42A0F295B1BA",
+              "pattern": "^(none|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$",
+              "patternDescription": "none or a UUID",
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "204": {
             "description": "No Content",
             "headers": {
+              "Key-Device": {
+                "schema": {
+                  "description": "The key device the removal cleared from the row, as key_device names it, or none. A server that leaves it out also ignored If-Key-Device",
+                  "example": "48B87E89-A724-41E8-9DD1-42A0F295B1BA",
+                  "type": "string"
+                }
+              },
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
               },
@@ -3941,6 +4107,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -3959,6 +4135,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -4023,9 +4209,50 @@
             },
             "description": "Conflict"
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "key_device_changed": {
+                    "summary": "Key device changed",
+                    "value": {
+                      "code": "key_device_changed",
+                      "detail": "The device holds another key device than If-Key-Device names, so it was not removed. Read the devices again.",
+                      "status": 412,
+                      "title": "Key device changed",
+                      "type": "https://api.tablepro.app/problems/key-device-changed"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Precondition Failed"
+          },
           "422": {
             "content": {
               "application/json": {
+                "examples": {
+                  "validation_failed": {
+                    "summary": "Validation failed",
+                    "value": {
+                      "code": "validation_failed",
+                      "detail": "validation failed",
+                      "errors": [
+                        {
+                          "location": "header.If-Key-Device",
+                          "message": "expected string to be none or a UUID",
+                          "value": "some"
+                        }
+                      ],
+                      "status": 422,
+                      "title": "Validation failed",
+                      "type": "https://api.tablepro.app/problems/validation-failed"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -4164,6 +4391,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -4377,7 +4624,27 @@
                       "type": "https://api.tablepro.app/problems/account-locked"
                     }
                   },
+                  "account_locked_2": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
+                  "device_revoked_2": {
                     "summary": "Device revoked",
                     "value": {
                       "code": "device_revoked",
@@ -4528,6 +4795,36 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "signing_unavailable": {
+                    "summary": "Signing unavailable",
+                    "value": {
+                      "code": "signing_unavailable",
+                      "detail": "The entitlement could not be signed just now. Try again in a moment.",
+                      "status": 503,
+                      "title": "Signing unavailable",
+                      "type": "https://api.tablepro.app/problems/signing-unavailable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before asking again",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4545,7 +4842,7 @@
     },
     "/discounts/preview": {
       "post": {
-        "description": "Answers whether checkout would apply the code, and how much it takes off. An unknown code is not an error.",
+        "description": "Answers whether checkout would apply the code, and how much it takes off, from a listing of the discounts refreshed once a minute: a code made or changed in Polar can take a minute to show. An unknown code is not an error.",
         "operationId": "preview-discount",
         "requestBody": {
           "content": {
@@ -4714,6 +5011,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -4816,14 +5133,14 @@
     },
     "/licenses/latest": {
       "get": {
-        "description": "A self-hosted server with LICENSE_RENEWAL=on sends its installed license file as the bearer, once a day and at each start, and gets the newest file tablepro.app requested and recorded for that license: the bearer itself until a later one is signed. A file tablepro.app did not request and record, or one of a license TablePro ended for good, answers 401. The bearer's exp is not read, so an install in grace or past it gets its next file. Only tablepro.app answers it; a self-hosted server answers 404. 60 an hour per IP, then 30 an hour per license.",
+        "description": "A self-hosted server with LICENSE_RENEWAL=on sends its installed license file once a day and at each start, and gets the newest file tablepro.app requested and recorded for that license: the installed file itself until a later one is signed. A first-version file comes as the bearer; a second-version file, bound to the install's key, comes under the DPoP scheme with a proof of that key, and the first such fetch ends the bearer for every first-version file of the license. A file tablepro.app did not request and record, one of a license TablePro ended for good, a second-version file sent as a bearer and one bound to a key the license no longer has answer 401. The file's exp is not read, so an install in grace or past it gets its next file. Only tablepro.app answers it; a self-hosted server answers 404. 60 an hour per IP, then 30 an hour per license.",
         "operationId": "get-latest-license",
         "responses": {
           "200": {
             "content": {
               "application/jwt": {
                 "schema": {
-                  "description": "The license file in JWS compact serialization, typ license+jwt, signed with Ed25519 by TablePro",
+                  "description": "The license file in JWS compact serialization, typ license+jwt or vnd.tablepro.license+jwt, signed with Ed25519 by TablePro",
                   "type": "string"
                 }
               }
@@ -4837,6 +5154,12 @@
               },
               "Content-Type": {
                 "schema": {
+                  "type": "string"
+                }
+              },
+              "DPoP-Nonce": {
+                "schema": {
+                  "description": "The nonce the install key's next proof carries (RFC 9449 section 8.2), once the last one is half spent",
                   "type": "string"
                 }
               },
@@ -4855,6 +5178,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "invalid_dpop_proof": {
+                    "summary": "Invalid dpop proof",
+                    "value": {
+                      "code": "invalid_dpop_proof",
+                      "detail": "Send one DPoP proof, new for this call, signed with the install key the license file names.",
+                      "status": 401,
+                      "title": "Invalid dpop proof",
+                      "type": "https://api.tablepro.app/problems/invalid-dpop-proof"
+                    }
+                  },
                   "unauthorized": {
                     "summary": "Unauthorized",
                     "value": {
@@ -4863,6 +5196,16 @@
                       "status": 401,
                       "title": "Unauthorized",
                       "type": "https://api.tablepro.app/problems/unauthorized"
+                    }
+                  },
+                  "use_dpop_nonce": {
+                    "summary": "Use dpop nonce",
+                    "value": {
+                      "code": "use_dpop_nonce",
+                      "detail": "Sign the DPoP proof with the server's DPoP-Nonce, then retry.",
+                      "status": 401,
+                      "title": "Use dpop nonce",
+                      "type": "https://api.tablepro.app/problems/use-dpop-nonce"
                     }
                   }
                 },
@@ -4923,6 +5266,9 @@
         "security": [
           {
             "license_file": []
+          },
+          {
+            "license_file_dpop": []
           }
         ],
         "summary": "The newest file of a self-hosted license",
@@ -4983,6 +5329,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -5283,6 +5649,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -5779,6 +6165,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -5977,6 +6383,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "email_unverified": {
                     "summary": "Email unverified",
                     "value": {
@@ -6240,6 +6666,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -6412,6 +6858,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -6595,6 +7061,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "email_unverified": {
                     "summary": "Email unverified",
                     "value": {
@@ -6878,6 +7364,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -6896,6 +7392,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -7142,6 +7648,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -7160,6 +7676,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -7394,6 +7920,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -7412,6 +7948,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -7707,6 +8253,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -7725,6 +8281,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "feature_required": {
@@ -8073,6 +8639,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -8091,6 +8667,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -8334,6 +8920,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "device_not_approved": {
                     "summary": "Device not approved",
                     "value": {
@@ -8352,6 +8948,16 @@
                       "status": 403,
                       "title": "Device removed",
                       "type": "https://api.tablepro.app/problems/device-removed"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -8593,6 +9199,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -8774,6 +9400,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -8985,6 +9631,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -9220,6 +9886,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "app_sign_in_forbidden": {
                     "summary": "App sign in forbidden",
                     "value": {
@@ -9228,6 +9904,16 @@
                       "status": 403,
                       "title": "App sign in forbidden",
                       "type": "https://api.tablepro.app/problems/app-sign-in-forbidden"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -9502,6 +10188,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -9720,6 +10426,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "app_sign_in_forbidden": {
                     "summary": "App sign in forbidden",
                     "value": {
@@ -9728,6 +10444,16 @@
                       "status": 403,
                       "title": "App sign in forbidden",
                       "type": "https://api.tablepro.app/problems/app-sign-in-forbidden"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -9995,6 +10721,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "feature_required": {
                     "summary": "Feature required",
                     "value": {
@@ -10226,6 +10972,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "feature_required": {
                     "summary": "Feature required",
                     "value": {
@@ -10419,7 +11185,7 @@
     },
     "/teams/{team_id}/members": {
       "get": {
-        "description": "Owners and admins, or a team API token of the team with the members:read scope. In the order they joined.",
+        "description": "Any member, or a team API token of the team with the members:read scope. In the order they joined.",
         "operationId": "list-team-members",
         "parameters": [
           {
@@ -10505,21 +11271,31 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
                       "code": "forbidden",
                       "detail": "The token lacks the app scope.",
-                      "status": 403,
-                      "title": "Forbidden",
-                      "type": "https://api.tablepro.app/problems/forbidden"
-                    }
-                  },
-                  "forbidden_2": {
-                    "summary": "Forbidden",
-                    "value": {
-                      "code": "forbidden",
-                      "detail": "Only the team's owner and admins can do this.",
                       "status": 403,
                       "title": "Forbidden",
                       "type": "https://api.tablepro.app/problems/forbidden"
@@ -10670,7 +11446,7 @@
     },
     "/teams/{team_id}/members/{member_id}": {
       "delete": {
-        "description": "Owners and admins, or a team API token of the team with the members:write scope. The owner cannot be removed. An app's sign-in is refused a removal with app_sign_in_forbidden: the portal, which asks for a new sign-in, or a team API token makes it.",
+        "description": "Owners and admins, or a team API token of the team with the members:write scope. The owner cannot be removed. An app's sign-in is refused a removal with app_sign_in_forbidden: the portal, which asks for a new sign-in, or a team API token makes it. Taking the seat of a member, or removing a member who holds one, while an offline file of the member's carries one of the team's licenses answers 409 seat_offline_file_active with offline_until, when the last such file stops granting it: a file cannot be taken back, so the seat stays taken until then. Support can take it sooner.",
         "operationId": "delete-team-member",
         "parameters": [
           {
@@ -10735,6 +11511,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "app_sign_in_forbidden": {
                     "summary": "App sign in forbidden",
                     "value": {
@@ -10743,6 +11529,16 @@
                       "status": 403,
                       "title": "App sign in forbidden",
                       "type": "https://api.tablepro.app/problems/app-sign-in-forbidden"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -10826,6 +11622,29 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "seat_offline_file_active": {
+                    "summary": "Seat offline file active",
+                    "value": {
+                      "code": "seat_offline_file_active",
+                      "detail": "An offline file of this member carries the team's license, so the seat stays taken until it ends.",
+                      "offline_until": "2026-12-27T10:00:00Z",
+                      "status": 409,
+                      "title": "Seat offline file active",
+                      "type": "https://api.tablepro.app/problems/seat-offline-file-active"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10899,7 +11718,7 @@
         ]
       },
       "patch": {
-        "description": "Owners and admins, or a team API token of the team with the members:write scope. The owner's role changes only by a transfer in the portal, and only the owner changes its own seat. An app's sign-in is refused a role change; a seat change alone is not with app_sign_in_forbidden: the portal, which asks for a new sign-in, or a team API token makes it.",
+        "description": "Owners and admins, or a team API token of the team with the members:write scope. The owner's role changes only by a transfer in the portal, and only the owner changes its own seat. An app's sign-in is refused a role change; a seat change alone is not with app_sign_in_forbidden: the portal, which asks for a new sign-in, or a team API token makes it. Taking the seat of a member, or removing a member who holds one, while an offline file of the member's carries one of the team's licenses answers 409 seat_offline_file_active with offline_until, when the last such file stops granting it: a file cannot be taken back, so the seat stays taken until then. Support can take it sooner.",
         "operationId": "update-team-member",
         "parameters": [
           {
@@ -10981,6 +11800,16 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
                   "app_sign_in_forbidden": {
                     "summary": "App sign in forbidden",
                     "value": {
@@ -10989,6 +11818,16 @@
                       "status": 403,
                       "title": "App sign in forbidden",
                       "type": "https://api.tablepro.app/problems/app-sign-in-forbidden"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
                     }
                   },
                   "forbidden": {
@@ -11094,6 +11933,17 @@
                       "status": 409,
                       "title": "Seat limit reached",
                       "type": "https://api.tablepro.app/problems/seat-limit-reached"
+                    }
+                  },
+                  "seat_offline_file_active": {
+                    "summary": "Seat offline file active",
+                    "value": {
+                      "code": "seat_offline_file_active",
+                      "detail": "An offline file of this member carries the team's license, so the seat stays taken until it ends.",
+                      "offline_until": "2026-12-27T10:00:00Z",
+                      "status": 409,
+                      "title": "Seat offline file active",
+                      "type": "https://api.tablepro.app/problems/seat-offline-file-active"
                     }
                   }
                 },
@@ -11241,6 +12091,26 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "account_locked": {
+                    "summary": "Account locked",
+                    "value": {
+                      "code": "account_locked",
+                      "detail": "This account is locked.",
+                      "status": 403,
+                      "title": "Account locked",
+                      "type": "https://api.tablepro.app/problems/account-locked"
+                    }
+                  },
+                  "device_revoked": {
+                    "summary": "Device revoked",
+                    "value": {
+                      "code": "device_revoked",
+                      "detail": "This device was removed from the account. Sign in again to use it.",
+                      "status": 403,
+                      "title": "Device revoked",
+                      "type": "https://api.tablepro.app/problems/device-revoked"
+                    }
+                  },
                   "forbidden": {
                     "summary": "Forbidden",
                     "value": {
@@ -11393,7 +12263,7 @@
   ],
   "tags": [
     {
-      "description": "TablePro Sync's record protocol (TablePro's ADRs 0051, 0052 and 0056). Every call takes the app's access token with scope app.\n\n**Scopes.** personal, history or a team's TypeID. A scope exists from its first write; before it, the scopes list gives it a horizon of 0 and a pull an empty page with no cursor.\n\n**Kinds.** Lowercase ASCII letters, digits and _, starting with a letter, with at most one . between two such parts, 1 to 64 bytes. Reserved, with the only scopes they go in: every key.* kind (personal, and key.version, key.wrap, key.ring and key.member in a team; key.member only in a team), secret_envelope (personal, team), history_entry (history only), library_connection, library_folder and library_query (team). Any other kind is ordinary in the personal and team scopes and needs no server release.\n\n**Record ids.** Valid UTF-8 without U+0000, 1 to 255 UTF-16 code units, compared as bytes, never normalized or case-folded, in the form ADR 0052 gives the kind. No two team library ids of one kind may match once lower-cased, tombstones included.\n\n**Fields.** At most 1 MiB once a patch applies, measured encoded without HTML escaping; at most 32 levels deep, the fields object itself being level 1 (so {\"a\": {\"b\": 1}} is 2 levels); no NUL anywhere; no JSON null stored (a null in a patch removes the member, RFC 7396). No key at any depth the secret rule refuses. A key kind's fields follow the body x-tablepro-fields-by-kind names: a duplicate, unknown, missing or wrongly typed member is bad_statement; bytes are canonical base64url without padding (RFC 4648 section 5), of the body's exact length and with zero pad bits; kind, start, av, signer_av, wrapper_av and kv are JSON integers with no fraction or exponent; no value the record id carries is repeated. Every key kind is create only. Two key objects are the same when their kind, record id and fields are equal as JSON values.\n\n**Rejected codes**, per change; any other change of the push still answers on its own, except in a change set:\n- bad_kind: the kind fails the syntax. bad_record_id: the id fails the syntax or its kind's form, but for a key kind's form, which is bad_statement. bad_value: deeper than 32 levels, or a NUL. secret_key: a key the secret rule refuses. too_large: over 1 MiB once the patch applies.\n- kind_not_in_scope: a reserved kind outside its scopes. role: the caller's role does not write the kind or this team key object. policy: an install or team switch turns the kind off.\n- create_only: a patch of a history_entry other than a revival over a policy tombstone; a patch or delete of a key kind; a create of a key kind where a different object is stored.\n- writer_bound: a key kind whose writer its binding does not admit. request_pending: a second open key.request from one device row. request_closed: a key.sas step or approval the session does not take now, or for a request the server no longer holds. reset_held: a reset's activation before its held_until.\n- key_dependency: a team version record or wrap naming an account with no key.member at that av. change_set: another change of the same change set was rejected. team_full: a confirming wrap that would give a 5,001st member the team key. id_case_collision: a team library create whose id matches another of its kind once lower-cased.\n- bad_statement: a key object that fails the server's checks (ADR 0056, What the server stores and checks), its id off its kind's form included. key_version_stale and key_version_unknown: kv below or above the scope key's current version. rotation_due: a team secret_envelope while the team is rotation_due. quota_exceeded: a create past the scope's quota; none today.\n\n**Change sets.** A genesis, a rotation, an approval, a reset proposal and a reset activation in the personal scope, and a team creation and a team rotation, each go up as one push holding only their own key objects, of up to 10,000 changes. The server applies one whole or not at all, and a pull never ends a page inside one. Any other push holds 1 to 500 changes, each record named once.\n\n**Idempotency.** Every push carries Idempotency-Key, 1 to 255 visible ASCII characters, a new UUIDv4 per batch, kept under the account, the scope and the key with the SHA-256 of the body for idempotency_retention seconds. Every request, a replay too, is authenticated and checked for its DPoP proof, the gates and the role before a stored answer is looked up. A push that applied a change stores the outcomes of the changes that applied, in the transaction that wrote them; a replay with the same body answers those again and judges the other changes again, so one that conflicted may now apply. A push that applied nothing stores nothing. Another body under the key is idempotency_mismatch; a replay while the first runs is idempotency_in_progress. A batch older than the retention is pulled against and pushed again under a new key.\n\n**DPoP.** Every call on the personal and history scopes, every write of a key kind or a secret_envelope, DELETE /sync/key-device and the stopped operations carry a DPoP proof (RFC 9449 section 4.2) beside the bearer token, which stays a bearer token. Header: typ dpop+jwt, alg Ed25519 (RFC 9864 section 2.2; EdDSA and every other value refused), jwk {\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": the DSK} with no private member. Claims: jti, 16 random bytes in base64url; htm; htu, the request URI without query or fragment; iat in seconds, at most 300 seconds old and 60 ahead; ath, the base64url SHA-256 of the access token; nonce once the server sent DPoP-Nonce. A repeated jti is refused. On clock skew the server answers use_dpop_nonce with a DPoP-Nonce; any other failure is device_not_approved. The proof's key: the DSK of the key device the token's device row holds, certified at the account's current av, for an approved device; the request's DSK for a key.request and its reveal and cancel steps; the approving device's for a nonce step, its cancel and the approval change set; the change set's key.device DSK for a genesis, and for a rotation from a device that is not approved; the DSK the key.reset names for a reset proposal and its activation; any key of a device of the account for a key.cancel the identity key signs; any valid proof for DELETE /sync/key-device and for reads before approval.\n\n**Before approval** a device reads only the key kinds of the personal scope, and writes only its key.request and that request's reveal and cancel steps, a genesis while the account has no key.account, a rotation change set whose key.account the identity key signs, a reset proposal and its activation, and a key.cancel the identity key signs. Anything else is device_not_approved, the history scope included. Its cursors answer cursor_expired once it is approved.\n\n**Step-up** (RFC 9470). A kind 3 reset proposal, and a device row removal from the apps (DELETE /devices/{device_id} for an account with keys), on a token with no fresh step-up answer 401 step_up_required with WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", acr_values and max_age=300. acr_values is \"urn:tablepro:acr:passkey\" on a self-hosted install and \"urn:tablepro:acr:passkey urn:tablepro:acr:email-code\" on the SaaS. The app opens the authorization endpoint with those acr_values, max_age=300 and PKCE, takes the new tokens and retries. Fresh is an acr the challenge named and an auth_time at most 300 seconds old; a refresh keeps auth_time.\n\n**A license key token** (a legacy key exchange) never reaches the personal or history scope and writes no key object or envelope: interactive_sign_in_required.\n\n**Past grace or after a lapse** a scope that exists answers pulls and takes key-object writes, DELETE /sync/key-device and the stopped operations; a push holding any other change is license_expired past a self-hosted install's grace, feature_required after a SaaS lapse.\n\n**Rate limits.** 120 requests a minute per sign-in and 600 per account over all of /v2; 429 carries Retry-After. Back off exponentially with jitter on 429 and 503.",
+      "description": "TablePro Sync's record protocol (TablePro's ADRs 0051, 0052 and 0056). Every call takes the app's access token with scope app.\n\n**Scopes.** personal, history or a team's TypeID. A scope exists from its first write; before it, the scopes list gives it a horizon of 0 and a pull an empty page with no cursor.\n\n**Kinds.** Lowercase ASCII letters, digits and _, starting with a letter, with at most one . between two such parts, 1 to 64 bytes. Reserved, with the only scopes they go in: every key.* kind (personal, and key.version, key.wrap, key.ring and key.member in a team; key.member only in a team), secret_envelope (personal, team), history_entry (history only), library_connection, library_folder and library_query (team). Any other kind is ordinary in the personal and team scopes and needs no server release.\n\n**Record ids.** Valid UTF-8 without U+0000, 1 to 255 UTF-16 code units, compared as bytes, never normalized or case-folded, in the form ADR 0052 gives the kind. No two team library ids of one kind may match once lower-cased, tombstones included.\n\n**Fields.** At most 1 MiB once a patch applies, measured encoded without HTML escaping; at most 32 levels deep, the fields object itself being level 1 (so {\"a\": {\"b\": 1}} is 2 levels); no NUL anywhere; no JSON null stored (a null in a patch removes the member, RFC 7396). No key at any depth the secret rule refuses. A key kind's fields follow the body x-tablepro-fields-by-kind names: a duplicate, unknown, missing or wrongly typed member is bad_statement; bytes are canonical base64url without padding (RFC 4648 section 5), of the body's exact length and with zero pad bits; kind, start, av, signer_av, wrapper_av and kv are JSON integers with no fraction or exponent; no value the record id carries is repeated. Every key kind is create only. Two key objects are the same when their kind, record id and fields are equal as JSON values.\n\n**Rejected codes**, per change; any other change of the push still answers on its own, except in a change set:\n- bad_kind: the kind fails the syntax. bad_record_id: the id fails the syntax or its kind's form, but for a key kind's form, which is bad_statement. bad_value: deeper than 32 levels, or a NUL. secret_key: a key the secret rule refuses. too_large: over 1 MiB once the patch applies.\n- kind_not_in_scope: a reserved kind outside its scopes. role: the caller's role does not write the kind or this team key object. policy: an install or team switch turns the kind off.\n- create_only: a patch of a history_entry other than a revival over a policy tombstone; a patch or delete of a key kind; a create of a key kind where a different object is stored.\n- writer_bound: a key kind whose writer its binding does not admit. request_pending: a second open key.request from one device row. request_closed: a key.sas step or approval the session does not take now, or for a request the server no longer holds. reset_held: a reset's activation before its held_until.\n- key_dependency: a team version record or wrap naming an account with no key.member at that av. change_set: another change of the same change set was rejected. team_full: a confirming wrap that would give a 5,001st member the team key. id_case_collision: a team library create whose id matches another of its kind once lower-cased.\n- bad_statement: a key object that fails the server's checks (ADR 0056, What the server stores and checks), its id off its kind's form included, and in a genesis or a rotation the key.device and wraps of a key device, other than the writer's, that a row of the account held and none holds now. key_version_stale and key_version_unknown: kv below or above the scope key's current version. rotation_due: a team secret_envelope while the team is rotation_due. quota_exceeded: a create past the scope's quota; none today.\n\n**Change sets.** A genesis, a rotation, an approval, a reset proposal and a reset activation in the personal scope, and a team creation and a team rotation, each go up as one push holding only their own key objects, of up to 10,000 changes. The server applies one whole or not at all, and a pull never ends a page inside one. Any other push holds 1 to 500 changes, each record named once.\n\n**Idempotency.** Every push carries Idempotency-Key, 1 to 255 visible ASCII characters, a new UUIDv4 per batch, kept under the account, the scope and the key with the SHA-256 of the body for idempotency_retention seconds. Every request, a replay too, is authenticated and checked for its DPoP proof, the gates and the role before a stored answer is looked up. A push that applied a change stores the outcomes of the changes that applied, in the transaction that wrote them; a replay with the same body answers those again and judges the other changes again, so one that conflicted may now apply. A push that applied nothing stores nothing. Another body under the key is idempotency_mismatch; a replay while the first runs is idempotency_in_progress. A batch older than the retention is pulled against and pushed again under a new key.\n\n**DPoP.** Every call on the personal and history scopes, every write of a key kind or a secret_envelope, DELETE /sync/key-device and the stopped operations carry a DPoP proof (RFC 9449 section 4.2) beside the bearer token, which stays a bearer token. Header: typ dpop+jwt, alg Ed25519 (RFC 9864 section 2.2; EdDSA and every other value refused), jwk {\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": the DSK} with no private member. Claims: jti, 16 random bytes in base64url; htm; htu, the request URI without query or fragment; iat in seconds, at most 300 seconds old and 60 ahead; ath, the base64url SHA-256 of the access token; nonce once the server sent DPoP-Nonce. A repeated jti is refused. On clock skew the server answers use_dpop_nonce with a DPoP-Nonce; any other failure is device_not_approved. The proof's key: the DSK of the key device the token's device row holds, certified at the account's current av, for an approved device; the request's DSK for a key.request and its reveal and cancel steps; the approving device's for a nonce step, its cancel and the approval change set; the change set's key.device DSK for a genesis, and for a rotation from a device that is not approved; the DSK the key.reset names for a reset proposal and its activation; any key of a device of the account for a key.cancel the identity key signs; any valid proof for DELETE /sync/key-device and for reads before approval.\n\n**Before approval** a device reads only the key kinds of the personal scope, and writes only its key.request and that request's reveal and cancel steps, a genesis while the account has no key.account, a rotation change set whose key.account the identity key signs, a reset proposal and its activation, and a key.cancel the identity key signs. Anything else is device_not_approved, the history scope included. Its cursors answer cursor_expired once it is approved.\n\n**Step-up** (RFC 9470). A kind 3 reset proposal, and a device row removal from the apps (DELETE /devices/{device_id} for an account with keys), on a token with no fresh step-up answer 401 step_up_required with WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", acr_values and max_age=300. acr_values is \"urn:tablepro:acr:passkey\" on a self-hosted install and \"urn:tablepro:acr:passkey urn:tablepro:acr:email-code\" on the SaaS. The app opens the authorization endpoint with those acr_values, max_age=300 and PKCE, takes the new tokens and retries. Fresh is an acr the challenge named and an auth_time at most 300 seconds old; a refresh keeps auth_time.\n\n**A license key token** (a legacy key exchange) never reaches the personal or history scope and writes no key object or envelope: interactive_sign_in_required.\n\n**Past grace or after a lapse** a scope that exists answers pulls and takes key-object writes, DELETE /sync/key-device and the stopped operations; a push holding any other change is license_expired past a self-hosted install's grace, feature_required after a SaaS lapse.\n\n**Rate limits.** 120 requests a minute per sign-in and 600 per account over all of /v2; 429 carries Retry-After. Back off exponentially with jitter on 429 and 503.",
       "name": "Sync"
     }
   ]

@@ -27,6 +27,8 @@ private final class RecordingPresenter: UserNotificationPresenting {
     }
 
     func removeDelivered(identifiers: [String]) { removed.append(contentsOf: identifiers) }
+
+    func deliveredIdentifiers() async -> [String] { [] }
 }
 
 @MainActor

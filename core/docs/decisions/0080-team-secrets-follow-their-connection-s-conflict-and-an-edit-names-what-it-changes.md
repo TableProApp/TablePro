@@ -1,6 +1,6 @@
 # 0080: Team secrets follow their connection's conflict, and an edit names only the secrets it changes
 
-- **Status**: Accepted; amends 0051 and 0079
+- **Status**: Accepted; amends 0051 and 0079; envelopes under a conflict against a deletion amended by 0085; an edit against a turned-down copy and Keep Mine over a cleared secret amended by 0101
 - **Date**: 2026-11-29
 
 ## Context

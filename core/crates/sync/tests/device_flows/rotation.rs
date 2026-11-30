@@ -202,6 +202,60 @@ async fn removing_a_row_returns_the_key_device_it_held() {
     assert_eq!(c_held, None);
 }
 
+// E2E F38: another device's approval lands between the read right before the removal and the removal itself. The
+// server refuses the read it was sent, the row is read again, and the removal returns the key device it cleared.
+#[tokio::test]
+async fn a_row_approved_between_the_read_and_the_removal_returns_the_key_device_the_server_cleared() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let dsk = b
+        .service
+        .device_keys()
+        .await
+        .unwrap()
+        .current
+        .unwrap()
+        .dsk
+        .public()
+        .unwrap()
+        .0;
+    server.unapprove(&b.row);
+    let (approves, row) = (std::sync::Arc::clone(&server), b.row.clone());
+    a.wire.before_next_removal(move || approves.approve(&row, dsk));
+    server.set_step_up(&a.row, true);
+
+    let held = a.service.remove_device_row(b.row.clone()).await.unwrap();
+
+    assert_eq!(held, Some(key_device(&b).await));
+    assert!(!server.is_approved(&b.row));
+}
+
+// A server from before `Key-Device` (0.3.0) checks nothing and says nothing, so the read right before the removal
+// stands.
+#[tokio::test]
+async fn a_removal_on_a_server_that_says_nothing_returns_the_read_before_it() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let b = Device::new(&server, account, "dev_b").await;
+    approve(&b, &a).await;
+    let c = Device::new(&server, account, "dev_c").await;
+    c.pull().await;
+    a.wire.answer_removals_as_before_key_device();
+    server.set_step_up(&a.row, true);
+
+    let b_held = a.service.remove_device_row(b.row.clone()).await.unwrap();
+    let c_held = a.service.remove_device_row(c.row.clone()).await.unwrap();
+
+    assert_eq!(b_held, Some(key_device(&b).await));
+    assert_eq!(c_held, None);
+}
+
 #[tokio::test]
 async fn a_lost_device_cannot_be_kept() {
     let server = FakeServer::new();
@@ -1172,8 +1226,9 @@ async fn a_recovery_of_a_device_that_held_its_keys_cut_off_before_its_candidates
         .unwrap()
         .current
         .map(|keys| keys.key_device);
-    // The read of R, the key tables a file with no anchor clears and the flow's row land; the candidates do not.
-    b.fail_commit_after(3);
+    // The read of R and the flow's row land; the candidates do not. A file with no anchor clears its key tables only
+    // in the commit that adopts the recovery.
+    b.fail_commit_after(2);
 
     b.service.recover(r).await.unwrap_err();
     let drawn = b.service.device_keys().await.unwrap().pending.is_some();

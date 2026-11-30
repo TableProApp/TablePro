@@ -886,7 +886,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         guard let reason = DuckDBReadOnlyStatement.reason(for: context) else { return try await execute(query: query) }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason, isUserStatement: false
         ))
     }
 
@@ -894,7 +894,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         query: String,
         parameters: [PluginCellValue]
     ) async throws -> PluginQueryResult {
-        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters))
+        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters, isUserStatement: true))
     }
 
     func executeParameterized(
@@ -906,7 +906,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeParameterized(query: query, parameters: parameters)
         }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason, isUserStatement: true
         ))
     }
 
@@ -929,13 +929,16 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         guard rowCap > 0 else { return nil }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: true
         ))
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
         guard let cap = rowCap, cap > 0 else {
-            return Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters ?? []))
+            return Self.queryResult(try await connectionActor.executePrepared(
+                query, parameters: parameters ?? [], isUserStatement: true
+            ))
         }
         return Self.queryResult(try await connectionActor.executeBounded(query, parameters: parameters ?? [], rowCap: cap))
     }
@@ -951,7 +954,8 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason
+            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: true
         ))
     }
 

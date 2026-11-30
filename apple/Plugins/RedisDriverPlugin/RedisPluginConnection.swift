@@ -224,6 +224,12 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
         cancellationGate.cancel()
     }
 
+    // After the database move, so a Stop that lands while the move's SELECT is out holds the command back.
+    private func beginGeneration(admitting admission: RedisUserCommand.Admission?) throws -> Int {
+        guard let admission else { return cancellationGate.beginQuery() }
+        return try admission.tickets.admit(admission.ticket) { cancellationGate.beginQuery() }
+    }
+
     private func throwIfCancelled(_ generation: Int) throws {
         guard cancellationGate.isCancelled(generation) else { return }
         throw CancellationError()
@@ -268,6 +274,7 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
     func executeCommand(_ args: [Data], scope: RedisCommandScope) async throws -> RedisReply {
         #if canImport(CRedis)
         let visiting = RedisDatabaseVisit.database
+        let admission = scope == .session ? RedisUserCommand.admission : nil
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else {
                 throw RedisPluginError.notConnected
@@ -280,9 +287,9 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
             stateLock.unlock()
             try admit(scope, command: args.first)
             try moveToCommandDatabase(visiting: visiting, command: args.first)
-            let generation = cancellationGate.beginQuery()
+            let generation = try beginGeneration(admitting: admission)
             defer { cancellationGate.endQuery(generation) }
-            let result = try executeCommandSyncRetrying(args, scope: scope)
+            let result = try executeCommandSyncRetrying(args, scope: scope, admitting: admission)
             try throwIfCancelled(generation)
             return result
         }
@@ -294,6 +301,7 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
     func executePipeline(_ commands: [[Data]], scope: RedisCommandScope) async throws -> [RedisReply] {
         #if canImport(CRedis)
         let visiting = RedisDatabaseVisit.database
+        let admission = scope == .session ? RedisUserCommand.admission : nil
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else {
                 throw RedisPluginError.notConnected
@@ -306,9 +314,9 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
             stateLock.unlock()
             try admit(scope, command: commands.first?.first)
             try moveToCommandDatabase(visiting: visiting, command: commands.first?.first)
-            let generation = cancellationGate.beginQuery()
+            let generation = try beginGeneration(admitting: admission)
             defer { cancellationGate.endQuery(generation) }
-            let results = try executePipelineSyncRetrying(commands, scope: scope)
+            let results = try executePipelineSyncRetrying(commands, scope: scope, admitting: admission)
             try throwIfCancelled(generation)
             return results
         }
@@ -348,14 +356,20 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
         case .select(let index):
             target = index
         }
-        try select(target, scope: .outsideBlock)
+        try select(target, scope: .outsideBlock, admitting: nil)
         stateLock.lock()
         _database.visited(target)
         stateLock.unlock()
     }
 
-    private func select(_ index: Int, scope: RedisCommandScope) throws {
-        let reply = try executeCommandSyncRetrying(["SELECT", String(index)].map { Data($0.utf8) }, scope: scope)
+    private func select(
+        _ index: Int,
+        scope: RedisCommandScope,
+        admitting admission: RedisUserCommand.Admission?
+    ) throws {
+        let reply = try executeCommandSyncRetrying(
+            ["SELECT", String(index)].map { Data($0.utf8) }, scope: scope, admitting: admission
+        )
         if case .error(let msg) = reply {
             throw RedisPluginError(code: 2, message: "SELECT \(index) failed: \(msg)")
         }
@@ -385,17 +399,19 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
     /// it was queued. Recording it now is right only if `EXEC` follows: after a `DISCARD` the
     /// session is still on the old database, and a `FLUSHDB` staged against the row the app
     /// believed it was on would empty that one.
+    // A user's SELECT whatever the scope, since a cluster sends it to its primary outside the user's block.
     func selectDatabase(_ index: Int, scope: RedisCommandScope) async throws {
-        try await moveSession(to: index, scope: scope) { $0.selected(index) }
+        try await moveSession(to: index, scope: scope, admitting: RedisUserCommand.admission) { $0.selected(index) }
     }
 
     func visitDatabase(_ index: Int) async throws {
-        try await moveSession(to: index, scope: .outsideBlock) { $0.visited(index) }
+        try await moveSession(to: index, scope: .outsideBlock, admitting: nil) { $0.visited(index) }
     }
 
     private func moveSession(
         to index: Int,
         scope: RedisCommandScope,
+        admitting admission: RedisUserCommand.Admission?,
         recording move: @escaping @Sendable (inout RedisSessionDatabase) -> Void
     ) async throws {
         #if canImport(CRedis)
@@ -410,9 +426,9 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
             }
             stateLock.unlock()
             try admit(scope, command: Data("SELECT".utf8))
-            let generation = cancellationGate.beginQuery()
+            let generation = try beginGeneration(admitting: admission)
             defer { cancellationGate.endQuery(generation) }
-            try select(index, scope: scope)
+            try select(index, scope: scope, admitting: admission)
             stateLock.lock()
             move(&_database)
             stateLock.unlock()
@@ -737,13 +753,21 @@ private extension RedisPluginConnection {
     /// server made one INCR count twice. The write and the read are split so the failure knows
     /// which side it happened on. An incomplete RESP command is never executed, so a failed write
     /// is always replayable; once the command is on the wire only a read-only command is.
-    func executeCommandSyncRetrying(_ args: [Data], scope: RedisCommandScope) throws -> RedisReply {
-        let reply = try sendAllowingReplay(args, scope: scope)
+    func executeCommandSyncRetrying(
+        _ args: [Data],
+        scope: RedisCommandScope,
+        admitting admission: RedisUserCommand.Admission?
+    ) throws -> RedisReply {
+        let reply = try sendAllowingReplay(args, scope: scope, admitting: admission)
         observe(command: args.first, reply: reply)
         return reply
     }
 
-    private func sendAllowingReplay(_ args: [Data], scope: RedisCommandScope) throws -> RedisReply {
+    private func sendAllowingReplay(
+        _ args: [Data],
+        scope: RedisCommandScope,
+        admitting admission: RedisUserCommand.Admission?
+    ) throws -> RedisReply {
         do {
             return try executeCommandSync(args)
         } catch let failure as RedisTransportFailure where !isShuttingDown {
@@ -753,8 +777,16 @@ private extension RedisPluginConnection {
             try reportLostSessionState(for: args.first, scope: scope, after: failure)
             guard canReplay(args, after: failure) else { throw failure }
             try reconnectSync()
+            try readmit(admission)
             return try executeCommandSync(args)
         }
+    }
+
+    // A Stop that lands while the connection reopens finds nothing running, and the replay would send the command
+    // after it. So the user's command is admitted again; the app's own commands carry no admission.
+    private func readmit(_ admission: RedisUserCommand.Admission?) throws {
+        guard let admission else { return }
+        try admission.tickets.admit(admission.ticket) {}
     }
 
     /// The user's own command was meant for a block or a `WATCH` the dropped session held, so
@@ -801,7 +833,11 @@ private extension RedisPluginConnection {
 
     /// A pipeline puts several commands in one buffer, so a read failure part-way through cannot
     /// say which of them ran. Replaying is only safe when none of them writes.
-    func executePipelineSyncRetrying(_ commands: [[Data]], scope: RedisCommandScope) throws -> [RedisReply] {
+    func executePipelineSyncRetrying(
+        _ commands: [[Data]],
+        scope: RedisCommandScope,
+        admitting admission: RedisUserCommand.Admission?
+    ) throws -> [RedisReply] {
         let replies: [RedisReply]
         do {
             replies = try executePipelineSync(commands)
@@ -810,6 +846,7 @@ private extension RedisPluginConnection {
             try reportLostSessionState(for: commands.first?.first, scope: scope, after: failure)
             guard !failure.wasDelivered || commands.allSatisfy({ routing.isReadOnly($0) }) else { throw failure }
             try reconnectSync()
+            try readmit(admission)
             replies = try executePipelineSync(commands)
         }
         for (command, reply) in zip(commands, replies) {

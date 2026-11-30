@@ -42,7 +42,8 @@ struct MongoScriptHostPolicyTests {
                 database: "app",
                 valueCeiling: 100,
                 access: MongoScriptAccess(context),
-                shell: shell ?? MongoScriptRuntime.Shell(context)
+                shell: shell ?? MongoScriptRuntime.Shell(context),
+                admit: {}
             )
             return nil
         } catch let failure as MongoScriptStatementFailure {
@@ -120,16 +121,21 @@ struct MongoScriptHostPolicyTests {
     @Test("The app's shell follows a database an external statement switched to")
     func appShellFollowsExternalUse() async throws {
         let runtime = runtime()
-        _ = try await runtime.evaluate(statement: "db.getName()", database: "app", valueCeiling: 100, access: .readWrite)
+        _ = try await runtime.evaluate(
+            statement: "db.getName()", database: "app", valueCeiling: 100, access: .readWrite, admit: {}
+        )
         let switched = try await runtime.evaluate(
             statement: #"use("reporting")"#,
             database: "app",
             valueCeiling: 100,
             access: MongoScriptAccess(Self.externalWrite),
-            shell: .external
+            shell: .external,
+            admit: {}
         )
         #expect(switched.databaseSwitch == "reporting")
-        let name = try await runtime.evaluate(statement: "db.getName()", database: "reporting", valueCeiling: 100, access: .readWrite)
+        let name = try await runtime.evaluate(
+            statement: "db.getName()", database: "reporting", valueCeiling: 100, access: .readWrite, admit: {}
+        )
         #expect(name.scalarRows == ["reporting"])
     }
 

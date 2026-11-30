@@ -24,6 +24,7 @@ crates/app/src/application/session_signals.rs
 crates/app/src/application/shortcut_listing.rs
 crates/app/src/application/shortcut_owner.rs
 crates/app/src/application/shortcut_section.rs
+crates/app/src/application/support_dialog.rs
 crates/app/src/application/tests.rs
 crates/app/src/application/third_party_licenses.rs
 crates/app/src/application/window_host.rs
@@ -122,6 +123,7 @@ crates/app/src/services/mcp_service.rs
 crates/app/src/services/mcp_status.rs
 crates/app/src/services/mod.rs
 crates/app/src/services/pending_structure_tests.rs
+crates/app/src/services/policy_service.rs
 crates/app/src/services/sample_database.rs
 crates/app/src/services/save_batch.rs
 crates/app/src/services/saved_connection_editor.rs
@@ -140,6 +142,11 @@ crates/app/src/services/share_link.rs
 crates/app/src/services/share_subject.rs
 crates/app/src/services/share_table.rs
 crates/app/src/services/snippet_library.rs
+crates/app/src/services/snippet_library_tests.rs
+crates/app/src/services/snippet_move/conversion.rs
+crates/app/src/services/snippet_move/conversion_tests.rs
+crates/app/src/services/snippet_move/mod.rs
+crates/app/src/services/snippet_move/tests.rs
 crates/app/src/services/ssh_environment.rs
 crates/app/src/services/structure_tracker.rs
 crates/app/src/services/structure_tracker_handle.rs
@@ -166,6 +173,7 @@ crates/app/src/test_support/focus_thief.rs
 crates/app/src/test_support/icon_buttons.rs
 crates/app/src/test_support/key_injection_error.rs
 crates/app/src/test_support/key_injector.rs
+crates/app/src/test_support/keyword_queries.rs
 crates/app/src/test_support/log_lines.rs
 crates/app/src/test_support/main_loop.rs
 crates/app/src/test_support/memory_settings.rs
@@ -371,6 +379,8 @@ crates/app/src/ui/editor/completion/mod.rs
 crates/app/src/ui/editor/completion/proposal_kind.rs
 crates/app/src/ui/editor/completion/proposal_list.rs
 crates/app/src/ui/editor/completion/proposal_list_imp.rs
+crates/app/src/ui/editor/completion/saved_query_insertion.rs
+crates/app/src/ui/editor/completion/saved_query_insertion_tests.rs
 crates/app/src/ui/editor/completion/sql_completion_provider.rs
 crates/app/src/ui/editor/completion/sql_completion_provider_imp.rs
 crates/app/src/ui/editor/completion/sql_proposal.rs
@@ -515,6 +525,7 @@ crates/app/src/ui/picker/rename_group_dialog.rs
 crates/app/src/ui/picker/tests.rs
 crates/app/src/ui/plain_toast.rs
 crates/app/src/ui/preferences_dialog/account_page.rs
+crates/app/src/ui/preferences_dialog/account_server.rs
 crates/app/src/ui/preferences_dialog/account_view.rs
 crates/app/src/ui/preferences_dialog/ai_page.rs
 crates/app/src/ui/preferences_dialog/data_browser_group.rs
@@ -544,6 +555,7 @@ crates/app/src/ui/result_pane/result_set_view.rs
 crates/app/src/ui/result_pane/result_summary.rs
 crates/app/src/ui/safe_mode.rs
 crates/app/src/ui/saved_queries_dialog/imp.rs
+crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
 crates/app/src/ui/saved_queries_dialog/mod.rs
 crates/app/src/ui/saved_queries_dialog/saved_query_listing.rs
 crates/app/src/ui/saved_queries_dialog/saved_query_object.rs

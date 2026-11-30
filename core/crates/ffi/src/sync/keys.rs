@@ -119,6 +119,9 @@ pub enum StopCauseTag {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
     RecoveryKeyReplaced { account: String },
+    // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
+    // Recovery Key). The person sees it as their own, never as a teammate's.
+    OwnRecoveryKeyReplaced,
     KeysChanged { account: String },
     TeamKeyRestarted { team: String },
     RestartHeld { team: String, signer: String },
@@ -147,6 +150,7 @@ pub struct ApprovalRequestInfo {
     pub device_name: Option<String>,
     pub platform: Option<String>,
     pub requested_at_us: i64,
+    pub expires_at_us: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -233,6 +237,26 @@ pub struct PendingResetInfo {
     pub held_until_us: i64,
 }
 
+// A finished reset, with each team that has not taken the account's new certificate yet; later passes send it again.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ResetActivatedInfo {
+    pub teams_waiting: Vec<TeamWaitingInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamNameInfo {
+    pub team: String,
+    pub team_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamWaitingInfo {
+    pub team: String,
+    pub team_name: Option<String>,
+    // Why it waits, as the core's error code: `sync.seat_required` for a team this account has no seat in.
+    pub code: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyVersionStateTag {
     Ok,
@@ -275,6 +299,9 @@ pub struct TeamKeysInfo {
     pub stopped_cause: Option<StopCauseTag>,
     pub rotation_due: bool,
     pub holder: bool,
+    // This account is the team's only owner or admin while another member holds the key: no one else there confirms
+    // it after a reset of this account (core ADR 0106).
+    pub sole_confirmer: bool,
     pub members: Vec<MemberKeysInfo>,
     pub stopped: Vec<StoppedDeviceInfo>,
 }
@@ -401,6 +428,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         stopped_cause: keys.stopped_cause.map(StopCauseTag::from),
         rotation_due: keys.rotation_due,
         holder: keys.holder,
+        sole_confirmer: keys.sole_confirmer(me),
         members: keys
             .members
             .into_iter()
@@ -628,8 +656,12 @@ impl SyncService {
 
     pub async fn key_notices(&self) -> Result<Vec<KeyNoticeInfo>, CoreError> {
         self.on_keys(move |keys| async move {
+            let own = keys.account();
             let notices = keys.notices().await?;
-            Ok(notices.into_iter().map(KeyNoticeInfo::from).collect())
+            Ok(notices
+                .into_iter()
+                .map(|notice| KeyNoticeInfo::of(notice, own))
+                .collect())
         })
         .await
     }
@@ -811,10 +843,43 @@ impl SyncService {
             .await
     }
 
-    pub async fn activate_reset(&self, reset: String) -> Result<(), CoreError> {
+    pub async fn activate_reset(&self, reset: String) -> Result<ResetActivatedInfo, CoreError> {
         let reset = reset_arg(&reset)?;
-        self.on_keys(move |keys| async move { keys.activate_reset(reset).await })
-            .await
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let activated = engine.keys.activate_reset(reset).await?;
+            let teams: Vec<TeamId> = activated.teams_waiting.iter().map(|waiting| waiting.team).collect();
+            let names = Names::read(account.as_ref(), engine.binding.as_ref(), &teams).await;
+            Ok(ResetActivatedInfo {
+                teams_waiting: activated
+                    .teams_waiting
+                    .into_iter()
+                    .map(|waiting| TeamWaitingInfo {
+                        team: team_text(waiting.team),
+                        team_name: names.team(waiting.team),
+                        code: waiting.error.code().to_owned(),
+                    })
+                    .collect(),
+            })
+        })
+        .await
+    }
+
+    // The teams a reset of this account would leave with no one to confirm it again, which the reset sheet names.
+    pub async fn teams_only_this_account_confirms(&self) -> Result<Vec<TeamNameInfo>, CoreError> {
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let teams = engine.keys.teams_only_this_account_confirms().await?;
+            let names = Names::read(account.as_ref(), engine.binding.as_ref(), &teams).await;
+            Ok(teams
+                .into_iter()
+                .map(|team| TeamNameInfo {
+                    team: team_text(team),
+                    team_name: names.team(team),
+                })
+                .collect())
+        })
+        .await
     }
 
     pub async fn team_keys(&self, team: String) -> Result<TeamKeysInfo, CoreError> {
@@ -866,12 +931,13 @@ impl SyncService {
             .await
     }
 
-    // The envelope ids a removed party could read, for "Credentials to rotate".
+    // The envelope ids a removed party could read, for "Credentials to rotate", judged with the team's copies this
+    // device holds (core ADR 0101).
     pub async fn credentials_to_rotate(&self, scope: String) -> Result<Vec<CredentialToRotateInfo>, CoreError> {
         let scope = ScopeName::parse(&scope)?;
         let (store, tasks) = (self.connections.clone(), self.tasks.clone());
-        self.on_keys(move |keys| async move {
-            let envelopes = keys.credentials_to_rotate(scope).await?;
+        self.on_engine(move |engine| async move {
+            let envelopes = engine.sync.credentials_to_rotate(scope).await?;
             let names = match store {
                 Some(store)
                     if envelopes

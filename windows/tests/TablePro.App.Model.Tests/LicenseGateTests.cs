@@ -101,11 +101,13 @@ public sealed class LicenseGateTests
             PlanFeatures.OnWindows.Select(feature => feature.Code));
     }
 
+    // The core names a gate from its feature code, so every app sends the same referrer.
     [Fact]
-    public void AGateNamesThePricingReferrerTheMacAppSends()
+    public void AGateNamesThePricingReferrerEveryAppSends()
     {
-        Assert.Equal("app-gate-compare-sync", PlanFeatures.GateReferrer(PlanFeatures.CompareSync));
-        Assert.Equal("app-gate-data-rewind", PlanFeatures.GateReferrer(PlanFeatures.DataRewind));
+        Assert.Equal("app-gate-compare-sync", SupportReferrer.Gate(PlanFeatures.CompareSync).Code);
+        Assert.Equal("app-gate-service-sync", SupportReferrer.Gate(PlanFeatures.ServiceSync).Code);
+        Assert.Equal("app-gate-icloud-sync", SupportReferrer.Gate(PlanFeatures.ICloudSync).Code);
     }
 
     private static AccountStatus SignedIn(IReadOnlyList<string>? features = null, EntitlementProblem? problem = null) =>

@@ -1,6 +1,6 @@
 # 0079: Team connection secrets go up sealed with a publish and open at use
 
-- **Status**: Accepted; amends 0054, 0066 and 0076; envelopes under a conflict and an edit's secrets amended by 0080
+- **Status**: Accepted; amends 0054, 0066 and 0076; envelopes under a conflict and an edit's secrets amended by 0080; the envelopes kept against a deletion amended by 0085; a lost seat's envelope rows and a publish's kinds with no value amended by 0101
 - **Date**: 2026-11-28
 
 ## Context

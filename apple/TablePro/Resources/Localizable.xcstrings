@@ -1338,6 +1338,9 @@
     "“%@” was deleted from the team library" : {
 
     },
+    "“%@” was deleted on your other devices" : {
+
+    },
     "\"%@\" was deleted or moved." : {
       "localizations" : {
         "fr" : {
@@ -3747,6 +3750,12 @@
 
     },
     "%@ defines TablePro in a form TablePro cannot edit safely, so it left the file unchanged." : {
+
+    },
+    "%@ didn't get your new keys because you don't have a seat there. Ask an owner for one, and TablePro sends them once you do." : {
+
+    },
+    "%@ didn't get your new keys yet. TablePro sends them the next time it syncs." : {
 
     },
     "%@ does not accept this column change." : {
@@ -14135,6 +14144,9 @@
         }
       }
     },
+    "%lld Team Library conflicts" : {
+
+    },
     "%lld-%lld of ^[%lld row](inflect: true)" : {
       "localizations" : {
         "fr" : {
@@ -16111,6 +16123,9 @@
 
     },
     "1 table holds “%@”." : {
+
+    },
+    "1 Team Library conflict" : {
 
     },
     "1 visible row" : {
@@ -18942,6 +18957,9 @@
         }
       }
     },
+    "A newer version of TablePro last used this Mac's sync data. Update TablePro to sync again." : {
+
+    },
     "A node cannot be moved. Add it under the new key and delete this one." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -20455,6 +20473,9 @@
           }
         }
       }
+    },
+    "A team" : {
+
     },
     "A team connection" : {
 
@@ -27605,6 +27626,9 @@
       }
     },
     "Alphabetical" : {
+
+    },
+    "Already bought one? Sign in to stop these requests." : {
 
     },
     "Already in the target." : {
@@ -39496,6 +39520,9 @@
           }
         }
       }
+    },
+    "Cancel Move" : {
+
     },
     "Cancel Query" : {
       "localizations" : {
@@ -74214,6 +74241,9 @@
     "Deletes the item from the team library" : {
 
     },
+    "Deletes the item on your other devices" : {
+
+    },
     "Deleting row %@ from %@ permanently removes it." : {
       "localizations" : {
         "en" : {
@@ -83159,6 +83189,9 @@
 
     },
     "End-to-end encrypted with your account's keys. This Mac also keeps its own copy of each password." : {
+
+    },
+    "End-to-end encrypted. A run stays on this Mac when its connection is Local only, it may hold a password, or its database is one TablePro can't check." : {
 
     },
     "End-to-End Encryption" : {
@@ -104337,6 +104370,9 @@
         }
       }
     },
+    "If TablePro saves you time, please buy a license." : {
+
+    },
     "If the connection is already there" : {
       "localizations" : {
         "fr" : {
@@ -111661,6 +111697,9 @@
         }
       }
     },
+    "It asked for your keys at %@. Approve it only if you're signing in to it right now." : {
+
+    },
     "It can finish on %@, unless one of your devices or your old recovery key cancels it first. Come back to this Mac then to finish it." : {
 
     },
@@ -116729,6 +116768,9 @@
     "Leaves the team's version as it is" : {
 
     },
+    "Leaves your other devices' version as it is" : {
+
+    },
     "Ledger" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -121769,6 +121811,9 @@
           }
         }
       }
+    },
+    "Local only, stays on this Mac" : {
+
     },
     "Local port" : {
       "localizations" : {
@@ -129540,6 +129585,9 @@
           }
         }
       }
+    },
+    "Moving Back to iCloud Didn't Finish" : {
+
     },
     "Moving back to iCloud…" : {
 
@@ -149416,6 +149464,9 @@
 
     },
     "Other Clients" : {
+
+    },
+    "Other Devices' Version" : {
 
     },
     "Other rows hold exactly the same values, so the change cannot reach this row alone." : {
@@ -170770,6 +170821,9 @@
     "Replaces the team's version with yours" : {
 
     },
+    "Replaces your other devices' version with yours" : {
+
+    },
     "Replacing the whole database is not offered. Write its children one at a time." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -172326,6 +172380,9 @@
 
     },
     "Resolve the conflict in a Git client before committing this file." : {
+
+    },
+    "Resolve…" : {
 
     },
     "Resolved" : {
@@ -174077,6 +174134,9 @@
         }
       }
     },
+    "Resume Move…" : {
+
+    },
     "Resume Query History" : {
       "localizations" : {
         "fr" : {
@@ -174881,6 +174941,9 @@
 
     },
     "Review Move Back…" : {
+
+    },
+    "Review Move…" : {
 
     },
     "Review the current query against its tables" : {
@@ -192567,6 +192630,9 @@
     "Shows the setting to fix" : {
 
     },
+    "Shows the Team Library items you and a teammate both changed" : {
+
+    },
     "Shows the version and Check for Updates under the app icon. An available update is shown either way." : {
       "localizations" : {
         "fr" : {
@@ -208476,6 +208542,9 @@
         }
       }
     },
+    "TablePro is free for everyone, at work too, and nothing free today will become paid. It has no investors and sells no data, so licenses pay for every new release." : {
+
+    },
     "TablePro is reading or writing rows on this connection with settings of its own." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -212734,6 +212803,9 @@
         }
       }
     },
+    "The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release." : {
+
+    },
     "The app stays free, all of it. If TablePro is useful to you, a license is what pays for the next release." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -214287,6 +214359,12 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The confirmation in your browser timed out before it was finished." : {
+
+    },
+    "The confirmation in your browser timed out before it was finished. Try again." : {
+
+    },
     "The connection “%@” has an open transaction. Changes you don’t commit are rolled back." : {
 
     },
@@ -215574,6 +215652,9 @@
       }
     },
     "The details below show what happened to the import." : {
+
+    },
+    "The device changed while it was being removed, so it stays. Try again." : {
 
     },
     "The diagram could not be converted to a PNG image." : {
@@ -221480,6 +221561,9 @@
     "The server offered a team key that differs from one this Mac already checked. This Mac stopped using this team's keys." : {
 
     },
+    "The server offered keys for your account that differ from ones this Mac already checked. This Mac kept the ones it checked." : {
+
+    },
     "The server offers only ciphers TablePro no longer supports: %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -221928,6 +222012,9 @@
       }
     },
     "The shortcut you changed is replaced." : {
+
+    },
+    "The sign-in wasn't finished in your browser in time. Try again." : {
 
     },
     "The slow query" : {
@@ -229583,6 +229670,12 @@
     "This Mac can't remove “%@”" : {
 
     },
+    "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. Everything on this Mac moves, and nothing here is lost." : {
+
+    },
+    "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them." : {
+
+    },
     "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost." : {
 
     },
@@ -229614,6 +229707,9 @@
 
     },
     "This Mac isn't approved for your keys yet." : {
+
+    },
+    "This Mac moves its data from iCloud to TablePro Sync once you review the move." : {
 
     },
     "this Mac needs %@ free to open that database" : {
@@ -229751,6 +229847,9 @@
 
     },
     "This Mac's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections, saved queries and settings." : {
+
+    },
+    "This Mac's data stays on TablePro Sync but doesn't sync until you resume the move or cancel it." : {
 
     },
     "This Mac's encryption keys are erased, so after you sign in again another device or your recovery key approves it." : {
@@ -233697,6 +233796,9 @@
           }
         }
       }
+    },
+    "To reset your keys from this Mac, sign out, then sign in again." : {
+
     },
     "to view data" : {
       "localizations" : {
@@ -247563,6 +247665,9 @@
         }
       }
     },
+    "When long-running work finishes out of sight, an agent needs your answer or its reply fails, an extension can't load or update, or another device asks for your account's keys." : {
+
+    },
     "When long-running work finishes out of sight, an agent needs your answer or its reply fails, or an extension can't load or update." : {
       "localizations" : {
         "fr" : {
@@ -250749,6 +250854,9 @@
         }
       }
     },
+    "You and a teammate changed the same Team Library items. Choose which version the team library keeps." : {
+
+    },
     "You and someone in %@ changed the same fields of this item. Choose the version the team library keeps." : {
 
     },
@@ -250872,10 +250980,16 @@
         }
       }
     },
+    "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
+
+    },
     "You compared words with it" : {
 
     },
     "You confirm it's you with your passkey first. Then you get a new recovery key." : {
+
+    },
+    "You deleted this item on this Mac while sync was off, and it changed on your other devices. Keep Mine deletes it, and Keep Theirs keeps their version." : {
 
     },
     "You have %lld live links." : {
@@ -250955,6 +251069,9 @@
       }
     },
     "You have %lld windows with unsaved changes. Do you want to review these changes before closing?" : {
+
+    },
+    "You have %lld windows with unsaved changes. Do you want to review these changes before quitting?" : {
 
     },
     "You have no saved queries to publish." : {
@@ -251127,6 +251244,12 @@
     "You're signed in" : {
 
     },
+    "You're the only owner or admin of %@, and others there hold the team key. Make another holder an admin first, so they can confirm you after the reset." : {
+
+    },
+    "You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words." : {
+
+    },
     "You've used TablePro on %lld days" : {
       "localizations" : {
         "fr" : {
@@ -251166,6 +251289,9 @@
           }
         }
       }
+    },
+    "You've used TablePro on %lld different days" : {
+
     },
     "Your account already has keys. Approve this Mac from another device where you use TablePro." : {
 
@@ -251609,6 +251735,9 @@
     "Your keys stay as they are. The device that asked for the reset can ask again." : {
 
     },
+    "Your Keys Were Reset" : {
+
+    },
     "Your keys were reset." : {
 
     },
@@ -251794,6 +251923,9 @@
 
     },
     "Your other devices changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this Mac until you approve it." : {
+
+    },
+    "Your other devices deleted this item while this Mac's sync was off, and you changed it here. Keep Mine puts it back with your changes, and Keep Theirs leaves it deleted." : {
 
     },
     "Your other devices or your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this Mac until you approve it." : {
@@ -252013,6 +252145,9 @@
           }
         }
       }
+    },
+    "Your recovery key was replaced. Only the new one works from now on." : {
+
     },
     "Your role in this team doesn't share passwords." : {
 

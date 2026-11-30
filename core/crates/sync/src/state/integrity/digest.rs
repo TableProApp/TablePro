@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, Sqlite, Transaction};
 
 use super::super::codec;
-use super::super::file::sql;
+use super::super::file::{SCHEMA_VERSION, plain_name, sql};
 use crate::api::error::StateError;
 use crate::api::state::{Provider, Row, Table};
 
@@ -21,8 +21,17 @@ pub(crate) const fn key_tables(provider: Provider) -> &'static [Table] {
     }
 }
 
+// The tables a format after 2 added. The digests take them after the others in name order, with the tables of a newer
+// format this build does not know, so an older build that opens a newer format sums its file the way it was sealed
+// (0105).
+const ADDED_AFTER_FORMAT_2: [Table; 1] = [Table::ZoneDeletions];
+
 fn frame(hasher: &mut Sha256, table: Table, rows: &Stored) {
-    let name = table.name().as_bytes();
+    frame_named(hasher, table.name(), rows);
+}
+
+fn frame_named(hasher: &mut Sha256, name: &str, rows: &Stored) {
+    let name = name.as_bytes();
     hasher.update(u32::try_from(name.len()).unwrap_or(u32::MAX).to_be_bytes());
     hasher.update(name);
     hasher.update(u32::try_from(rows.len()).unwrap_or(u32::MAX).to_be_bytes());
@@ -65,11 +74,41 @@ pub fn sync_digest(rows: &[Row]) -> [u8; 32] {
 }
 
 pub(crate) async fn read_table(tx: &mut Transaction<'static, Sqlite>, table: Table) -> Result<Stored, StateError> {
-    let statement = format!("SELECT key, columns FROM {} ORDER BY key", table.name());
+    read_named(tx, table.name()).await
+}
+
+async fn read_named(tx: &mut Transaction<'static, Sqlite>, name: &str) -> Result<Stored, StateError> {
+    let statement = format!("SELECT key, columns FROM {name} ORDER BY key");
     sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(AssertSqlSafe(statement))
         .fetch_all(&mut **tx)
         .await
         .map_err(sql)
+}
+
+// The tables of a newer format this build has no name for, which the file's open checked are plain.
+async fn unknown_tables(tx: &mut Transaction<'static, Sqlite>) -> Result<Vec<String>, StateError> {
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(sql)?;
+    let known = |name: &str| {
+        matches!(name, "_sqlx_migrations" | "last_synced")
+            || Table::SYNC
+                .into_iter()
+                .chain(Table::KEY)
+                .any(|table| table.name() == name)
+    };
+    names
+        .into_iter()
+        .filter(|name| !known(name))
+        .map(|name| {
+            if plain_name(&name) {
+                Ok(name)
+            } else {
+                Err(StateError::Integrity)
+            }
+        })
+        .collect()
 }
 
 pub(crate) async fn key_digest_in(
@@ -84,21 +123,24 @@ pub(crate) async fn key_digest_in(
     Ok(hasher.finalize().into())
 }
 
-// The sync tables a schema's digest takes, in order. Schema 1 had no `stores_kinds`, `refused` or `moves` (0066, The
-// state file).
+// The sync tables a schema's digest takes, in order. Schema 1 had no `stores_kinds`, `refused`, `moves` or
+// `left_behind` (0066 and 0073, The state file), and schema 2 no `zone_deletions` (0086).
 fn sync_tables(schema: u32) -> impl Iterator<Item = Table> {
-    Table::SYNC.into_iter().filter(move |table| {
-        schema > 1
-            || !matches!(
-                table,
-                Table::StoresKinds | Table::Refused | Table::Moves | Table::LeftBehind
-            )
+    Table::SYNC.into_iter().filter(move |table| match table {
+        Table::StoresKinds | Table::Refused | Table::Moves | Table::LeftBehind => schema > 1,
+        Table::ZoneDeletions => schema > 2,
+        _ => true,
     })
 }
 
 pub(crate) async fn sync_digest_in(tx: &mut Transaction<'static, Sqlite>, schema: u32) -> Result<[u8; 32], StateError> {
     let mut hasher = Sha256::new();
-    for table in sync_tables(schema) {
+    let mut added: Vec<String> = Vec::new();
+    for table in sync_tables(schema.min(SCHEMA_VERSION)) {
+        if ADDED_AFTER_FORMAT_2.contains(&table) {
+            added.push(table.name().to_owned());
+            continue;
+        }
         let mut rows = read_table(tx, table).await?;
         if table == Table::Binding {
             for (key, columns) in &mut rows {
@@ -107,6 +149,14 @@ pub(crate) async fn sync_digest_in(tx: &mut Transaction<'static, Sqlite>, schema
             }
         }
         frame(&mut hasher, table, &rows);
+    }
+    if schema > SCHEMA_VERSION {
+        added.extend(unknown_tables(tx).await?);
+    }
+    added.sort();
+    for name in added {
+        let rows = read_named(tx, &name).await?;
+        frame_named(&mut hasher, &name, &rows);
     }
     Ok(hasher.finalize().into())
 }

@@ -121,19 +121,35 @@ impl KeyService {
         }
         record.state = state;
         if state != ResetState::Active {
+            let reset_ask = match self.load_reset_keys(record.reset).await? {
+                Some(keys) => Some(keys.account.public()?.ask),
+                None => None,
+            };
             self.erase_reset_keys(record.reset).await?;
             let candidates = match self.activation_candidates_of(txn, record).await? {
                 Some(candidates) => candidates,
-                // Its certificate gave way to another at that id; its device certificate is its own all the same.
+                // Its certificate gave way to another at that id; its device certificate is its own all the same,
+                // which the reset's ASK signs. A kind 2 reset names this device's own key device, so a rotation of
+                // this device waits at the same id under another ASK, and that one stays (0106).
                 None => {
+                    let account = self.account();
                     let id = KeyRecordId::Device {
-                        account: self.account(),
+                        account,
                         key_device: record.key_device,
                         av: record.av,
                     };
                     self.held_object(txn, ScopeName::Personal, KeyKind::Device, &id.to_wire())
                         .await?
-                        .filter(|held| !held.applied)
+                        .filter(|held| {
+                            !held.applied
+                                && reset_ask.is_some_and(|ask| {
+                                    matches!(&held.object.body, KeyBody::Device(body)
+                                        if body
+                                            .certificate(account, record.key_device, record.av)
+                                            .verify(self.origin(), &ask)
+                                            .is_ok())
+                                })
+                        })
                         .map(|held| vec![held.object])
                         .unwrap_or_default()
                 }
@@ -218,7 +234,9 @@ impl KeyService {
     }
 
     // Another certificate applied at the `av` a reset proposed: a rotation or a replace by someone holding R, which
-    // ends it (0056, Reset). Only one the pin's chain verifies: a server's own certificate ends nothing.
+    // ends it (0056, Reset). Only one the pin's chain verifies: a server's own certificate ends nothing. A device with
+    // no pin, as a kind 3 proposer, took its reset's `av` from the newest certificate its own IK signs, so one at that
+    // `av` its own IK signs ends it the same way (0106).
     pub(super) async fn av_taken(
         &self,
         txn: &mut dyn StateTxn,
@@ -228,8 +246,11 @@ impl KeyService {
         let Some(certificate) = self.own_certificate(txn, av).await? else {
             return Ok(false);
         };
-        if certificate.ik == *ik || self.pin(txn, self.account()).await?.is_none() {
+        if certificate.ik == *ik {
             return Ok(false);
+        }
+        if self.pin(txn, self.account()).await?.is_none() {
+            return Ok(certificate.verify(self.origin()).is_ok());
         }
         match self.verify_certificate(txn, ScopeName::Personal, &certificate).await {
             Ok(_) => Ok(true),

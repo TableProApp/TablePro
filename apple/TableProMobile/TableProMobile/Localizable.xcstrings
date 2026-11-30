@@ -25478,6 +25478,9 @@
     "The condition of index %@ cannot be written as SQL." : {
 
     },
+    "The confirmation in your browser timed out before it was finished. Try again." : {
+
+    },
     "The connection attempt was cancelled." : {
       "localizations" : {
         "ko" : {
@@ -27606,6 +27609,9 @@
 
     },
     "The shell would reorder or drop a key inside %@: it lists number-like keys first and drops __proto__. Change this field with a query." : {
+
+    },
+    "The sign-in wasn't finished in your browser in time. Try again." : {
 
     },
     "The socket path contains a control or invisible character." : {

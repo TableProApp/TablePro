@@ -133,7 +133,8 @@ struct SyncMoveSheet: View {
             Text(
                 """
                 This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices \
-                since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost.
+                since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. \
+                Everything on this Mac moves, and nothing here is lost.
                 """
             )
             .foregroundStyle(.secondary)

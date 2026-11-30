@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import os
+import TableProFFI
 
 internal struct TelemetryEnvironment {
     var appVersion: String
@@ -168,8 +169,8 @@ internal final class Telemetry {
         capture("feature_gate_shown", ["feature": feature.rawValue, "reason": Self.reason(for: access)])
     }
 
-    func upgradeClicked(from referrer: SupportReferrer) {
-        capture("upgrade_clicked", ["source": referrer.parameterValue])
+    func upgradeClicked(from referrer: SupportReferrerArg) {
+        capture("upgrade_clicked", ["source": SupportLinks.code(referrer)])
     }
 
     // No properties: the count of days used stays on the Mac.
@@ -177,8 +178,8 @@ internal final class Telemetry {
         capture("support_ask_shown")
     }
 
-    func supportAskAnswered(_ answer: SupportAskAnswer) {
-        capture("support_ask_answered", ["answer": Self.value(for: answer)])
+    func supportAskAnswered(_ answer: SupportAskAnswerTag) {
+        capture("support_ask_answered", ["answer": supportAskAnswerCode(answer: answer)])
     }
 
     // MARK: - Private
@@ -262,15 +263,6 @@ internal final class Telemetry {
     private func capture(_ event: String, _ properties: [String: Any] = [:]) {
         guard isEnabled, let client else { return }
         client.capture(event, properties: properties)
-    }
-
-    // Not the stored raw value, which keeps the case name; events spell values in snake case.
-    private static func value(for answer: SupportAskAnswer) -> String {
-        switch answer {
-        case .buy: "buy"
-        case .personal: "personal"
-        case .notNow: "not_now"
-        }
     }
 
     private static func reason(for access: ProFeatureAccess) -> String {

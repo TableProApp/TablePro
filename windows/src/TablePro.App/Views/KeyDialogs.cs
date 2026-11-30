@@ -73,7 +73,7 @@ internal static class KeyDialogs
                     if (flow.HasKey)
                     {
                         body.Children.Add(KeyGroups(flow.Groups));
-                        body.Children.Add(CopyButton(string.Join('-', flow.Groups)));
+                        body.Children.Add(CopyButton(string.Join('-', flow.Groups), flow.Groups));
                     }
                     else if (!flow.IsWorking && flow.Failure is not null)
                     {
@@ -499,6 +499,7 @@ internal static class KeyDialogs
                 case ResetProposalStep.Explain or ResetProposalStep.Preparing:
                     dialog.Title = Strings.Get("KeysResetTitle");
                     body.Children.Add(Paragraph(Strings.Get("KeysResetExplain_" + kind)));
+                    AddOnlyYouConfirm(body, proposal.TeamsOnlyYouConfirm);
                     if (proposal.Step == ResetProposalStep.Preparing)
                     {
                         body.Children.Add(Working(Strings.Get("KeysWorking")));
@@ -518,6 +519,9 @@ internal static class KeyDialogs
                 case ResetProposalStep.TypeBack or ResetProposalStep.Submitting:
                     dialog.Title = Strings.Get("KeysConfirmKeyTitle");
                     body.Children.Add(Paragraph(KeysText.TypeBack(proposal.Check)));
+
+                    // Again before the reset goes up, in case the teams were read after the first step.
+                    AddOnlyYouConfirm(body, proposal.TeamsOnlyYouConfirm);
                     for (var position = 0; position < proposal.Check.Count && position < 2; position++)
                     {
                         var index = position;
@@ -547,7 +551,14 @@ internal static class KeyDialogs
                     break;
             }
 
-            AddFailure(body, proposal.Failure);
+            if (proposal.RefusedForLock)
+            {
+                AddFailure(body, Strings.Get("KeysResetLockedSignOut"));
+            }
+            else
+            {
+                AddFailure(body, proposal.Failure);
+            }
             dialog.Content = new ScrollViewer { Content = body, MaxHeight = 560 };
         }
 
@@ -582,7 +593,9 @@ internal static class KeyDialogs
             proposal.ShowKeyAgain();
         };
         Render();
+        var teams = proposal.ReadTeamsAsync();
         await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        await teams.ConfigureAwait(true);
         var done = proposal.Step == ResetProposalStep.Done;
         await proposal.CloseAsync().ConfigureAwait(true);
         return done ? KeyDialogResult.Done : KeyDialogResult.Closed;
@@ -619,6 +632,7 @@ internal static class KeyDialogs
         AccountKeysPage page,
         KeyDevice device)
     {
+        ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(device);
         var name = KeysText.DeviceName(device.Name);
@@ -633,7 +647,8 @@ internal static class KeyDialogs
         }
 
         // A step-up the person closed removed nothing, so nothing goes on to the recovery key either.
-        if (await page.RemoveRowAsync(device).ConfigureAwait(true) is { } failure)
+        var confirmAgain = ConfirmAgain(owner, workbench, name);
+        if (await page.RemoveRowAsync(device, confirmAgain).ConfigureAwait(true) is { } failure)
         {
             return RowFailure(failure);
         }
@@ -652,6 +667,7 @@ internal static class KeyDialogs
         string row,
         string name)
     {
+        ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(page);
         if (!await ConfirmAsync(
                 owner,
@@ -663,7 +679,7 @@ internal static class KeyDialogs
             return null;
         }
 
-        var removed = await page.RemoveRowAsync(row).ConfigureAwait(true);
+        var removed = await page.RemoveRowAsync(row, ConfirmAgain(owner, workbench, name)).ConfigureAwait(true);
         if (removed.Failure is { } failure)
         {
             return RowFailure(failure);
@@ -677,7 +693,26 @@ internal static class KeyDialogs
         return null;
     }
 
-    // The person closing the sign-in page is not a failure to show.
+    // Another sign-in closes the question, and Try again then counts for nothing, so no removal goes on under it.
+    private static Func<Task<bool>> ConfirmAgain(FrameworkElement owner, Workbench workbench, string name)
+    {
+        var session = workbench.SignInSession;
+        return async () =>
+        {
+            var dialog = Dialog(owner, "KeysConfirmationTimedOutDialog");
+            dialog.Title = Strings.Format("KeysRemoveFailedTitle", name);
+            dialog.Content = Paragraph(Strings.Get("KeysConfirmationTimedOutMessage"));
+            dialog.PrimaryButtonText = Strings.Get("AccountTryAgain");
+            dialog.CloseButtonText = Strings.Get("Cancel");
+            dialog.DefaultButton = ContentDialogButton.Primary;
+            using var guard = new SessionGuard(workbench, dialog);
+            return workbench.SignInSession == session
+                && await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
+                && workbench.SignInSession == session;
+        };
+    }
+
+    // Closing the sign-in page, or Cancel after a confirmation that timed out, is not a failure to show.
     private static CoreError? RowFailure(CoreError failure)
     {
         if (failure.Code is "account.sign_in_canceled")
@@ -793,6 +828,25 @@ internal static class KeyDialogs
         return button;
     }
 
+    // The teams a reset would leave with no one to confirm this account again (core ADR 0106): a warning, never a block.
+    private static void AddOnlyYouConfirm(StackPanel body, IReadOnlyList<ResetTeam> teams)
+    {
+        if (teams.Count == 0)
+        {
+            return;
+        }
+
+        var warning = new InfoBar
+        {
+            Severity = InfoBarSeverity.Warning,
+            Message = KeysText.TeamsOnlyYouConfirmText(teams),
+            IsClosable = false,
+            IsOpen = true,
+        };
+        AutomationProperties.SetAutomationId(warning, "KeysResetOnlyYouConfirm");
+        body.Children.Add(warning);
+    }
+
     internal static void AddFailure(StackPanel body, CoreError? failure, string? after = null)
     {
         if (failure is null)
@@ -800,10 +854,15 @@ internal static class KeyDialogs
             return;
         }
 
+        AddFailure(body, Strings.Sentences(Strings.Error(failure), after));
+    }
+
+    private static void AddFailure(StackPanel body, string message)
+    {
         var bar = new InfoBar
         {
             Severity = InfoBarSeverity.Error,
-            Message = Strings.Sentences(Strings.Error(failure), after),
+            Message = message,
             IsClosable = false,
             IsOpen = true,
         };
@@ -865,7 +924,7 @@ internal static class KeyDialogs
     }
 
     // The 14 groups numbered, two to a row, so the two asked for are easy to find.
-    private static Grid KeyGroups(IReadOnlyList<string> groups)
+    internal static Grid KeyGroups(IReadOnlyList<string> groups)
     {
         var grid = new Grid { ColumnSpacing = 24, RowSpacing = 4 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -894,7 +953,7 @@ internal static class KeyDialogs
     }
 
     // Kept out of the clipboard's history and off other devices, since it unlocks the account's keys.
-    private static StackPanel CopyButton(string key)
+    private static StackPanel CopyButton(string key, IReadOnlyList<string>? printed = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         var button = new Button { Content = Strings.Get("KeysCopy") };
@@ -918,8 +977,41 @@ internal static class KeyDialogs
             }
         };
         row.Children.Add(button);
+        if (printed is not null && RecoveryKeyPrint.IsSupported)
+        {
+            var print = new Button { Content = Strings.Get("KeysPrint") };
+            AutomationProperties.SetName(print, Strings.Get("KeysPrintName"));
+            AutomationProperties.SetAutomationId(print, "RecoveryKeyPrint");
+            // Off until the last job ended, since Windows may still be sending its pages after the dialog closed.
+            print.IsEnabled = RecoveryKeyPrint.Running.IsCompleted;
+            print.Click += async (_, _) =>
+            {
+                note.Text = string.Empty;
+                print.IsEnabled = false;
+                if (await RecoveryKeyPrint.ShowAsync(print, printed).ConfigureAwait(true) == PrintStart.Failed)
+                {
+                    note.Text = Strings.Get("KeysPrintFailed");
+                }
+
+                await RecoveryKeyPrint.Running.ConfigureAwait(true);
+                print.IsEnabled = true;
+            };
+            if (!print.IsEnabled)
+            {
+                _ = EnableAfterAsync(print);
+            }
+
+            row.Children.Add(print);
+        }
+
         row.Children.Add(note);
         return row;
+    }
+
+    private static async Task EnableAfterAsync(Button print)
+    {
+        await RecoveryKeyPrint.Running.ConfigureAwait(true);
+        print.IsEnabled = true;
     }
 
     internal static Border Words(IReadOnlyList<string> words)

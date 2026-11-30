@@ -233,7 +233,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             _ => new PromptPurpose.DatabasePassword(PromptReason.NotStored),
         };
         var answer = await CredentialPrompter.PromptAsync(new CredentialPrompt(
-            purpose, _connection.Name, [new PromptField(string.Empty, true)], true), cancellationToken).ConfigureAwait(true);
+            purpose, _connection.Name, [new PromptField(string.Empty, true)], _connection.TeamRow is null), cancellationToken)
+            .ConfigureAwait(true);
         return answer is { Values.Count: 1 } ? new SecretAnswer(answer.Values[0], answer.Remember) : null;
     }
 
@@ -525,8 +526,9 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     private ITableFilters TableFilters =>
         _workbench.TableFilters.For(FilterConnection, _session?.Database);
 
-    private string FilterConnection =>
-        TableFilterMemory.ConnectionKey(_connection.ConnectionId, _connection.Origin.FilePath);
+    private string FilterConnection => _connection.TeamRow is { } row
+        ? TableFilterMemory.ConnectionKey(row)
+        : TableFilterMemory.ConnectionKey(_connection.ConnectionId, _connection.Origin.FilePath);
 
     // The open tab of the table is brought forward rather than a second one opened.
     private TableTabView? OpenTable(ObjectEntry entry)
@@ -2965,7 +2967,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private void OnCancelConnect(object sender, RoutedEventArgs e) => _connection.CancelConnect();
 
-    private async void OnRetry(object sender, RoutedEventArgs e) => await _connection.ConnectAsync().ConfigureAwait(true);
+    private async void OnRetry(object sender, RoutedEventArgs e) =>
+        await _connection.ConnectAsync(byPerson: true).ConfigureAwait(true);
 
     private void OnEditConnection(object sender, RoutedEventArgs e) => EditRequested?.Invoke(this, EventArgs.Empty);
 

@@ -1,7 +1,8 @@
 // Team envelopes (0056, Envelopes and history; Rollback, In order): sealed only under the version the device advanced
 // to, by a holder of it, never while the team is due a rotation; opened under a version up to that one, never below the
 // version in force at its place in the order or below the copy held. "Credentials to rotate" lists the envelopes an
-// account that no longer holds the key could read (0056, Teams, Old data).
+// account that no longer holds the key could read (0056, Teams, Old data), by the version each value was first sealed
+// under (0101).
 
 use std::collections::BTreeSet;
 
@@ -11,7 +12,7 @@ use tablepro_keys::KeysError;
 use tablepro_keys::body::{parse_sealed, sealed_json};
 use tablepro_keys::check::check_not_below;
 use tablepro_keys::encoding::{AccountId, Scope, TeamId, Version};
-use tablepro_keys::envelope::{EnvelopeId, ParentKind, open_envelope, seal_envelope};
+use tablepro_keys::envelope::{EnvelopeId, ParentKind, envelope_plaintext, open_envelope, seal_envelope};
 use tablepro_keys::json;
 use tablepro_keys::wrap::Recipient;
 
@@ -22,7 +23,7 @@ use super::secrets;
 use super::service_facts::{FactsCache, ServiceFacts};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{OpenedEnvelope, Roster};
+use crate::api::key_flows::{HeldEnvelope, OpenedEnvelope, Roster};
 use crate::api::scopes::Role;
 use crate::api::state::{KeyEnvelopeRow, KeyVersionState, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
 use crate::api::transport::RejectedCode;
@@ -172,6 +173,7 @@ impl KeyService {
         envelope: &EnvelopeId,
         secret: &SecretString,
         dest: &Value,
+        since: Option<Version>,
     ) -> Result<Value, SyncError> {
         team_envelope(envelope)?;
         let scope = ScopeName::Team(team);
@@ -185,15 +187,9 @@ impl KeyService {
             cache: &mut cache,
         };
         let key = secrets::team_key(self, team, &book, &mut facts, version, version).await?;
-        let sealed = seal_envelope(
-            &key,
-            self.origin(),
-            Scope::Team(team),
-            envelope,
-            version,
-            secret.expose_secret(),
-            &to_json(dest)?,
-        )?;
+        let since = since.map_or(version, |since| since.min(version));
+        let plaintext = envelope_plaintext(secret.expose_secret(), &to_json(dest)?, Some(since))?;
+        let sealed = seal_envelope(&key, self.origin(), Scope::Team(team), envelope, version, &plaintext)?;
         // The copy this device holds is the server's: the `kv` it keeps moves when the pushed envelope comes back in a
         // pull, so a push the server refuses leaves the copy it holds openable.
         serde_json::from_str(&sealed_json(&sealed)).map_err(|_| SyncError::Malformed { what: "envelope" })
@@ -235,6 +231,7 @@ impl KeyService {
             secret: opened.secret,
             dest: from_json(&opened.dest)?,
             kv: sealed.kv,
+            since: since_of(opened.since, sealed.kv),
         })
     }
 
@@ -269,24 +266,42 @@ impl KeyService {
             secret: opened.secret,
             dest: from_json(&opened.dest)?,
             kv: sealed.kv,
+            since: since_of(opened.since, sealed.kv),
         })
     }
 
     // Every envelope held under a version a removed party could read, a reader of version w reading every version up
     // to w through the rings. A removed party is an account that no longer holds the team key, or the devices an
     // account left behind when its `av` moved past the one a wrap names, as a device removal does (0056, Teams, Old
-    // data). A replace moves the `av` too, so the list can hold more than a removal exposed, never less.
-    pub(super) async fn readable_by_removed(&self, scope: ScopeName) -> Result<Vec<EnvelopeId>, SyncError> {
+    // data). A replace moves the `av` too, so the list can hold more than a removal exposed, never less. An envelope
+    // counts by the version of the copy the server last gave this device, or by the `since` of any copy `held` gives:
+    // a value first sealed under such a version stays listed once it is sealed again (0101).
+    pub(super) async fn readable_by_removed(
+        &self,
+        scope: ScopeName,
+        held: &[HeldEnvelope],
+    ) -> Result<Vec<EnvelopeId>, SyncError> {
         let ScopeName::Team(team) = scope else {
             return Err(SyncError::NotAllowed {
                 what: "list credentials to rotate outside a team",
             });
         };
+        // Key tables still being rebuilt hold no versions yet, which would read as no one removed.
+        self.may_handle_secrets()?;
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
         let Some(row) = book.row().cloned() else {
             return Ok(Vec::new());
         };
+        let pulled: Vec<(EnvelopeId, Version)> = txn
+            .scan(&RowRange::Scope(Table::KeyEnvelopes, scope))
+            .await?
+            .iter()
+            .filter_map(|row| match row {
+                Row::KeyEnvelope(row) => EnvelopeId::parse(&row.record_id).ok().map(|id| (id, row.kv)),
+                _ => None,
+            })
+            .collect();
         let current = holder_accounts(&row.holders);
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
@@ -309,15 +324,68 @@ impl KeyService {
         let Some(limit) = limit else {
             return Ok(Vec::new());
         };
-        let held = txn.scan(&RowRange::Scope(Table::KeyEnvelopes, scope)).await?;
-        Ok(held
+        // A copy is judged only once this device reads the key it holds now: one that cannot is no answer, never an
+        // empty list.
+        let judged = pulled
             .iter()
-            .filter_map(|row| match row {
-                Row::KeyEnvelope(row) if row.kv <= limit => EnvelopeId::parse(&row.record_id).ok(),
-                _ => None,
-            })
-            .collect())
+            .any(|(envelope, kv)| *kv > limit && held.iter().any(|copy| copy.id == *envelope));
+        if judged {
+            secrets::team_key(self, team, &book, &mut facts, row.version, row.version).await?;
+        }
+        let mut listed = Vec::new();
+        for (envelope, kv) in pulled {
+            let mut exposed = kv <= limit;
+            for copy in held.iter().filter(|copy| copy.id == envelope) {
+                if exposed {
+                    break;
+                }
+                exposed = self
+                    .held_since(team, &book, &mut facts, row.version, copy)
+                    .await?
+                    .is_some_and(|since| since <= limit);
+            }
+            if exposed {
+                listed.push(envelope);
+            }
+        }
+        Ok(listed)
     }
+
+    // The version a held copy's value was first sealed under. None for a copy this device cannot open, as one under a
+    // version this account was not given: it tells nothing, and the envelope counts by its other copies.
+    async fn held_since(
+        &self,
+        team: TeamId,
+        book: &TeamBook,
+        facts: &mut dyn TeamFacts,
+        newest: Version,
+        copy: &HeldEnvelope,
+    ) -> Result<Option<Version>, SyncError> {
+        let Some(sealed) = serde_json::to_vec(&copy.fields)
+            .ok()
+            .and_then(|text| parse_sealed(&text).ok())
+            .filter(|sealed| sealed.kv <= newest)
+        else {
+            return Ok(None);
+        };
+        let key = match secrets::team_key(self, team, book, facts, sealed.kv, newest).await {
+            Ok(key) => key,
+            Err(error @ (SyncError::NotAllowed { .. } | SyncError::Keys(_))) => {
+                tracing::debug!(code = error.code(), "a held team envelope's version does not open here");
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(open_envelope(&key, self.origin(), Scope::Team(team), &copy.id, &sealed)
+            .map_err(|error| tracing::debug!(code = error.code(), "a held team envelope did not open to list"))
+            .ok()
+            .map(|opened| since_of(opened.since, sealed.kv)))
+    }
+}
+
+// No value is sealed under a version above the envelope's own, so a `since` above it reads as that one.
+fn since_of(since: Option<Version>, kv: Version) -> Version {
+    since.map_or(kv, |since| since.min(kv))
 }
 
 async fn read_by_removed(

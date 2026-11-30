@@ -57,6 +57,38 @@ struct AccountKeysModelTests {
         #expect(model.requests.map(\.request) == ["request-1"])
     }
 
+    @Test("A notice's Approve… opens that request's approval once the page lists it")
+    func reviewFromNoticeOpensApproval() async throws {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+
+        model.review(request: "request-1")
+
+        try await waitUntil { model.sheet != nil }
+        guard case .approval(let flow)? = model.sheet else {
+            Issue.record("Approve… must open the approval sheet")
+            return
+        }
+        #expect(flow.role == .approver(FakeAccountKeyFlows.request("request-1")))
+        #expect(model.pendingReview == nil)
+    }
+
+    @Test("A notice's Approve… for a request that ended opens nothing and leaves the list")
+    func reviewOfEndedRequestOpensNothing() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        await model.reload()
+
+        model.review(request: "request-gone")
+        await model.reload()
+
+        #expect(model.sheet == nil)
+        #expect(model.pendingReview == nil)
+        #expect(model.requests.map(\.request) == ["request-1"])
+    }
+
     @Test("A read that fails keeps what the page showed and says why")
     func failedReadKeepsState() async {
         let fixture = AccountKeysFixture()
@@ -83,6 +115,88 @@ struct AccountKeysModelTests {
 
         try await waitUntil { model.state.value == .needsApproval(request: nil) }
         #expect(fixture.flows.calls(named: "keyState").count == 2)
+    }
+
+    @Test("The page shows the account's own alerts as the core raises them and leaves a team's to its team")
+    func showsTheAccountsOwnAlerts() async throws {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        let model = fixture.model()
+        await model.reload()
+        let before = model.notices
+        fixture.flows.notices = [
+            KeyNoticeInfo(id: "own-replace", kind: .ownRecoveryKeyReplaced),
+            KeyNoticeInfo(id: "teammate-replace", kind: .recoveryKeyReplaced(account: "ACCOUNT-ANA")),
+            KeyNoticeInfo(id: "personal-conflict", kind: .conflict(scope: "personal")),
+            KeyNoticeInfo(id: "team-conflict", kind: .conflict(scope: "team_01jd")),
+            KeyNoticeInfo(id: "history-conflict", kind: .conflict(scope: "history")),
+        ]
+
+        fixture.keyChanges.send()
+
+        try await waitUntil { !model.notices.isEmpty }
+        #expect(before.isEmpty)
+        #expect(model.notices.map(\.id) == ["own-replace", "personal-conflict", "history-conflict"])
+        #expect(model.notices.map(\.severity) == [.info, .error, .error])
+    }
+
+    @Test("A Mac that waits for approval still shows the account's alerts")
+    func alertsShowBeforeApproval() async {
+        let fixture = AccountKeysFixture()
+        fixture.flows.state = .needsApproval(request: nil)
+        fixture.flows.notices = [KeyNoticeInfo(id: "personal-conflict", kind: .conflict(scope: "personal"))]
+        let model = fixture.model()
+
+        await model.reload()
+
+        #expect(model.notices.map(\.id) == ["personal-conflict"])
+    }
+
+    @Test("Dismiss drops the alert and reads the page again")
+    func dismissDropsTheAlert() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.notices = [
+            KeyNoticeInfo(id: "own-replace", kind: .ownRecoveryKeyReplaced),
+            KeyNoticeInfo(id: "personal-conflict", kind: .conflict(scope: "personal")),
+        ]
+        let model = fixture.model()
+        await model.reload()
+
+        await model.dismiss(model.notices[0])
+
+        #expect(fixture.flows.calls(named: "dismissKeyNotice") == [.init("dismissKeyNotice", ["own-replace"])])
+        #expect(model.notices.map(\.id) == ["personal-conflict"])
+        #expect(model.dismissing == nil)
+    }
+
+    @Test("A dismiss that fails keeps the alert and says why")
+    func failedDismissKeepsTheAlert() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.notices = [KeyNoticeInfo(id: "own-replace", kind: .ownRecoveryKeyReplaced)]
+        fixture.flows.fail("dismissKeyNotice", with: FakeAccountKeyFlows.failure("sync.network"))
+        let model = fixture.model()
+        await model.reload()
+
+        await model.dismiss(model.notices[0])
+
+        #expect(model.notices.map(\.id) == ["own-replace"])
+        #expect(model.actionFailure?.title == "Couldn't Dismiss the Notice")
+    }
+
+    @Test("A notice read that fails keeps the alerts the page showed")
+    func failedNoticeReadKeepsAlerts() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.notices = [KeyNoticeInfo(id: "own-replace", kind: .ownRecoveryKeyReplaced)]
+        let model = fixture.model()
+        await model.reload()
+        fixture.flows.fail("keyNotices", with: FakeAccountKeyFlows.failure("sync.network"))
+
+        await model.reload()
+
+        #expect(model.notices.map(\.id) == ["own-replace"])
     }
 
     // E2E F21: a device approved on another Mac stayed off this list until this Mac's next pass, reopening included.
@@ -253,12 +367,14 @@ struct AccountKeysModelTests {
         try await waitUntil { model.resets.offeredKind == .startEmpty }
     }
 
-    @Test("A sign-in or sign-out forgets the account's keys, devices and requests and closes its sheet")
+    @Test("A sign-in or sign-out forgets the account's keys, devices, requests and alerts and closes its sheet")
     func accountChangeForgetsState() async throws {
         let fixture = AccountKeysFixture()
         Self.approved(fixture)
+        fixture.flows.notices = [KeyNoticeInfo(id: "own-replace", kind: .ownRecoveryKeyReplaced)]
         let model = fixture.model()
         await model.reload()
+        let alerts = model.notices.count
         model.replaceRecoveryKey()
         for _ in 0 ..< 3 {
             fixture.flows.fail("keyState", with: FakeAccountKeyFlows.failure("sync.network"))
@@ -272,6 +388,8 @@ struct AccountKeysModelTests {
         #expect(model.state.value == nil)
         #expect(model.devices.value == nil)
         #expect(model.requests.isEmpty)
+        #expect(alerts == 1)
+        #expect(model.notices.isEmpty)
     }
 
     @Test("Removing a device steps up once on the server's challenge, removes its row, then asks for the recovery key")
@@ -312,7 +430,40 @@ struct AccountKeysModelTests {
         #expect(model.actionFailure == nil)
     }
 
-    @Test("A refused removal says why and opens no sheet")
+    // E2E F41: the confirmation timed out in the browser and the alert read "Could not reach the license server".
+    @Test("A removal whose confirmation timed out says so, and Try Again confirms again and removes the row")
+    func timedOutStepUpOffersTryAgain() async {
+        let fixture = AccountKeysFixture()
+        Self.approved(fixture)
+        fixture.flows.fail("removeDeviceRow", with: Self.challenge)
+        fixture.stepUpFailure = AccountError.stepUpTimedOut
+        let model = fixture.model()
+        await model.reload()
+        let mini = fixture.flows.devices[0]
+
+        await model.remove(.keyDevice(mini))
+
+        #expect(model.sheet == nil)
+        #expect(model.actionFailure?.title.contains("Mac mini") == true)
+        #expect(model.actionFailure?.message == AccountKeysText.confirmationTimedOut)
+        #expect(model.actionFailure?.offersRetry == true)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").count == 1)
+
+        fixture.stepUpFailure = nil
+        fixture.flows.fail("removeDeviceRow", with: Self.challenge)
+        await model.retryRemoval()
+
+        #expect(fixture.stepUps.count == 2)
+        #expect(fixture.flows.calls(named: "removeDeviceRow").count == 3)
+        #expect(model.actionFailure == nil)
+        guard case .removal(let flow)? = model.sheet else {
+            Issue.record("The row removed on Try Again must ask for the recovery key")
+            return
+        }
+        #expect(flow.lost.keyDevice == "key-mini")
+    }
+
+    @Test("A refused removal says why, opens no sheet and offers no Try Again")
     func refusedRemovalSaysWhy() async {
         let fixture = AccountKeysFixture()
         Self.approved(fixture)
@@ -324,6 +475,7 @@ struct AccountKeysModelTests {
 
         #expect(model.sheet == nil)
         #expect(model.actionFailure?.title.contains("Mac mini") == true)
+        #expect(model.actionFailure?.offersRetry == false)
         #expect(fixture.stepUps.isEmpty)
     }
 
@@ -481,6 +633,24 @@ struct AccountKeysModelTests {
         #expect(model.actionFailure == nil)
     }
 
+    @Test("An account has keys while this Mac is approved for them, waits for approval or is locked, and not otherwise")
+    func accountHasKeysByState() async {
+        let keyed: [KeyStateInfo] = [.approved(av: 3, keyDevice: "key-this"), .needsApproval(request: nil), .locked(cause: .unanchored)]
+        for state in keyed {
+            let fixture = AccountKeysFixture()
+            fixture.flows.state = state
+            #expect(await fixture.model().accountHasKeys(), "\(state)")
+        }
+        for state in [KeyStateInfo.noKeys, .noDeviceStore, .notIncluded] {
+            let fixture = AccountKeysFixture()
+            fixture.flows.state = state
+            #expect(await !fixture.model().accountHasKeys(), "\(state)")
+        }
+        let unreadable = AccountKeysFixture()
+        unreadable.flows.fail("keyState", with: FakeAccountKeyFlows.failure("sync.unimplemented"))
+        #expect(await !unreadable.model().accountHasKeys())
+    }
+
     @Test("A key state not read yet takes one pass before the removal picks its way")
     func offeredBeforeTheFirstReadRunsAPass() async {
         let fixture = AccountKeysFixture()
@@ -580,5 +750,6 @@ struct AccountKeysModelTests {
         let taken = FakeAccountKeyFlows.failure("sync.rejected", sync: .rejected(code: "create_only"))
         #expect(AccountKeysText.message(for: taken) != AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.rejected")))
         #expect(AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.surprise")).contains("sync.surprise"))
+        #expect(!AccountKeysText.message(for: FakeAccountKeyFlows.failure("sync.key_device_changed")).contains("sync.key_device_changed"))
     }
 }

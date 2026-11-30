@@ -335,13 +335,22 @@ final class SyncProviderCoordinator: ObservableObject {
         }
     }
 
+    // The service the stored provider runs on. A write told at launch on TablePro Sync would otherwise open one Off,
+    // which the service for TablePro Sync then replaces and waits on to let go of the state file.
+    private var journalProvider: SyncProviderTag {
+        if syncStatus.isEnabled {
+            return .icloud
+        }
+        return loadSettings().provider == .tableproSync ? .tableproSync : .off
+    }
+
     private func deliverUndelivered() async {
         let changes = undelivered.takeAll()
         guard !changes.isEmpty else { return }
         var delivered = 0
         let engine: any SyncEngine
         do {
-            engine = try await host.engine(for: syncStatus.isEnabled ? .icloud : .off)
+            engine = try await host.engine(for: journalProvider)
             for change in changes {
                 try await engine.recordHostChanges(kind: change.kind, written: change.written, deleted: change.deleted)
                 delivered += 1
@@ -396,6 +405,7 @@ final class SyncProviderCoordinator: ObservableObject {
         } catch {
             Self.logger.error("The previous stable's marks did not flush: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
         }
+        await host.closeOpened()
     }
 
     private func saveSubscriptionIfNeeded() async {

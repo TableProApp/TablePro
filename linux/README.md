@@ -397,37 +397,31 @@ selects its first stop; Tab moves to the next stop and Shift+Tab back.
 | `ctab` | `CREATE TABLE` with an `id` key column, as the engine spells one: a `uuid` on Cassandra and ScyllaDB |
 | `cidx` | `CREATE INDEX` |
 
-Your own snippets live in the folder **Preferences → Editor → Snippets
-folder** shows, which **Open Folder** creates:
-`~/.local/share/tablepro/snippets`, or
-`~/.var/app/app.tablepro.TablePro/data/tablepro/snippets` under Flatpak.
-Each `.snippets` file is in GtkSourceView's snippet format, and a file
-added, changed or removed takes effect without a restart:
+Your own snippets are saved queries with a keyword. Set one with **Set
+Keyword…** in a query's menu in **Saved Queries**, then type the keyword in
+the editor and pick it in the completion list. A query of a connection
+expands in that connection's editors, and one saved for all connections in
+every editor, on any engine. A keyword replaces the built-in snippet with the
+same trigger.
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<snippets _group="Mine">
-  <snippet _name="Count rows" trigger="cnt" _description="Count the rows of a table">
-    <text languages="sql"><![CDATA[SELECT COUNT(*) FROM ${1:table_name};$0]]></text>
-  </snippet>
-  <snippet _name="Vacuum" trigger="vac">
-    <text languages="postgres"><![CDATA[VACUUM (ANALYZE) ${1:table_name};$0]]></text>
-  </snippet>
-</snippets>
+```sql
+SELECT COUNT(*) FROM ${1:table_name} WHERE ${2:condition};
 ```
 
-- `${1:table_name}` is a stop and the text it starts with, `$1` repeats
-  what stop 1 holds, and `$0` is where the cursor ends. GtkSourceView
-  reads every `$` this way, so keep PostgreSQL dollar quotes and `$1`
-  parameters out of snippets.
-- `languages` says where a snippet shows: `sql` on every SQL connection
-  and in a tab with no connection, or one engine: `postgres`, `mysql`
-  (MySQL and MariaDB), `sqlite`, `mssql`, `clickhouse`, `cassandra`
-  (Cassandra and ScyllaDB), `duckdb` or `redis`, whose editor offers its
-  own snippets and no SQL ones. Separate several with `;`.
-- A snippet for the engine replaces a `sql` one with the same trigger,
-  and either replaces the built-in one.
-- A file that does not parse is skipped, and GtkSourceView logs its name.
+- `${1:table_name}` is a field with the text it starts with, and Tab moves
+  through the fields by number. `${1}` again repeats what field 1 holds,
+  `${1|ASC,DESC|}` starts at its first choice, and `${0}` is where the
+  cursor ends.
+- Without `${0}`, the first `;;` is where the cursor ends, and it is taken
+  out.
+- `$1`, `$$` and `$tag$` stay as written, so PostgreSQL parameters and
+  dollar quotes are safe. Write `\${` for a `${` that is not a field.
+
+Earlier builds read snippets from `~/.local/share/tablepro/snippets`, or
+`~/.var/app/app.tablepro.TablePro/data/tablepro/snippets` under Flatpak.
+The first launch of this version copies each one into a saved query for all
+connections, with its trigger as the keyword when no other query holds it,
+and leaves the files where they are.
 
 ## Multiple cursors
 

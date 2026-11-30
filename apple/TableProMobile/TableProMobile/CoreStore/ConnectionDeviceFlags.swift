@@ -1,9 +1,9 @@
 import Foundation
-import TableProModels
 
-// What the iOS sync keeps about a connection that no core record has a field for, by id. Both are device-local:
-// a profile link this device dropped and has not seen the server drop yet, and an SSL require an older iOS build
-// stored, which is either the Mac's Preferred or Required until a pull says which.
+// The two iOS sync flags an earlier build kept by id in UserDefaults: a profile link this device dropped and has not
+// seen the server drop yet, and an SSL require an older iOS build stored, which is either the Mac's Preferred or Required
+// until a pull says which. The core's record now holds both as device members (`DeviceSettingsRecord`); these keys are
+// read to move them there, and keep only the ids of records this build cannot read, for a build that can.
 nonisolated struct ConnectionDeviceFlags: Equatable, Sendable {
     static let profileLinksToClearKey = "com.TablePro.connections.sshProfileLinksToClear"
     static let legacySSLRequireKey = "com.TablePro.connections.legacySSLRequire"
@@ -21,16 +21,14 @@ nonisolated struct ConnectionDeviceFlags: Equatable, Sendable {
         legacySSLRequire = Self.ids(defaults.stringArray(forKey: Self.legacySSLRequireKey))
     }
 
-    init(of connections: [DatabaseConnection]) {
-        profileLinksToClear = Set(connections.filter(\.clearsSSHProfileLink).map(\.id))
-        legacySSLRequire = Set(connections.filter { $0.sslConfiguration?.isLegacyRequire == true }.map(\.id))
+    func names(anyOf ids: Set<UUID>) -> Bool {
+        !profileLinksToClear.isDisjoint(with: ids) || !legacySSLRequire.isDisjoint(with: ids)
     }
 
-    // Ids this build cannot read keep their flags, so a newer build that reads the copy still finds them.
-    func keeping(_ kept: Set<UUID>, from stored: ConnectionDeviceFlags) -> ConnectionDeviceFlags {
+    func keeping(_ ids: Set<UUID>) -> ConnectionDeviceFlags {
         ConnectionDeviceFlags(
-            profileLinksToClear: profileLinksToClear.union(stored.profileLinksToClear.intersection(kept)),
-            legacySSLRequire: legacySSLRequire.union(stored.legacySSLRequire.intersection(kept))
+            profileLinksToClear: profileLinksToClear.intersection(ids),
+            legacySSLRequire: legacySSLRequire.intersection(ids)
         )
     }
 

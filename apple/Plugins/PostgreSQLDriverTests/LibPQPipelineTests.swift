@@ -203,6 +203,26 @@ struct LibPQPipelineTests {
         #expect(server.queries.contains("SET search_path = app"))
     }
 
+    // Outside a transaction block the pipeline declines before it sends anything, as one does when a queued statement
+    // ended the block while the pipeline waited.
+    @Test("A statement a declined pipeline sends alone keeps the pipeline's ticket, so a Stop that covered it holds it back")
+    func declinedPipelineKeepsItsTicket() async throws {
+        let server = try Self.server()
+        defer { server.close() }
+        server.start()
+        let driver = try await Self.driver(on: server)
+        defer { driver.disconnect() }
+        let alone = PluginBatchStatement(query: Self.inserts[0], parameters: nil, context: PluginStatementContext())
+        let ticket = driver.core.statementTickets.issue()
+        try driver.cancelQuery()
+
+        await #expect(throws: PluginStatementTickets.HeldBack.self) {
+            _ = try await driver.batchStep(Self.statements(Self.inserts), alone: alone, ticket: ticket)
+        }
+        #expect(!server.queries.contains(Self.inserts[0]))
+        #expect(!server.parsedStatements.contains(Self.inserts[0]))
+    }
+
     @Test("The driver declines a batch outside a transaction block or one holding a read-only statement")
     func driverDeclines() async throws {
         let server = try Self.server()

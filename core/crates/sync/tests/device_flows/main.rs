@@ -8,5 +8,10 @@
 
 mod approval;
 mod harness;
+mod key_change;
+mod owed_steps;
+mod recovery_cut_off;
 mod reset;
+mod reset_kinds;
 mod rotation;
+mod team_join;

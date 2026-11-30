@@ -5,7 +5,7 @@ use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountHosts, AccountSettings, AccountStatus, CallbackPage, DeviceDescription, Endpoints, EntitlementKeys,
-    FixedServer, LicenseKeys, MachineId, ManagedPolicy, OfflineFileError, ServerPolicy, ServerSettings,
+    FixedServer, InstallId, LicenseKeys, MachineId, ManagedPolicy, OfflineFileError, ServerPolicy, ServerSettings,
     read_offline_file_blocking,
 };
 use tablepro_ai::ModelCatalog;
@@ -242,7 +242,11 @@ impl AccountService {
 #[uniffi::export]
 impl AccountService {
     pub fn status(&self) -> AccountStatusInfo {
-        AccountStatusInfo::of(&self.status.borrow(), self.account.machine_id().as_str())
+        AccountStatusInfo::of(
+            &self.status.borrow(),
+            self.account.machine_id().as_str(),
+            &self.account.server(),
+        )
     }
 
     // From the entitlement's feature codes only: the app knows no plan or tier.
@@ -505,6 +509,8 @@ fn settings(config: AccountConfig, development: bool) -> Result<AccountSettings,
                 .ok_or_else(|| CoreError::failed("account.no_machine_id", "MachineGuid is not a GUID"))?
         }
     };
+    let install_id = InstallId::of_this_user(&machine_id)
+        .map_err(|error| CoreError::failed("account.no_install_id", error.to_string()))?;
     Ok(AccountSettings {
         client: config.client.into(),
         server,
@@ -514,6 +520,7 @@ fn settings(config: AccountConfig, development: bool) -> Result<AccountSettings,
             os_version: config.os_version,
         },
         machine_id,
+        install_id,
         account_file: PathBuf::from(config.account_file),
         callback_page: CallbackPage {
             finished: config.callback_finished,
@@ -618,6 +625,17 @@ mod tests {
         assert_eq!(
             settings.machine_id.as_str(),
             "304a889059f4befc83a542069ca52d990fd963e22766f6db230543bfddf7e336"
+        );
+    }
+
+    // Each OS user of the machine registers a row of its own (core ADR 0097).
+    #[test]
+    fn the_install_id_is_this_os_user_s_on_the_machine() {
+        let settings = development(config()).unwrap();
+
+        assert_eq!(
+            Some(settings.install_id),
+            InstallId::of_this_user(&settings.machine_id).ok()
         );
     }
 

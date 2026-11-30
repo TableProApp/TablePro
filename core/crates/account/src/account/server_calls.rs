@@ -10,6 +10,7 @@ use reqwest::header::{ACCEPT, AUTHORIZATION};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use tablepro_cloud_api::{ApiError, rate_limited, read_capped, refusal, schema_mismatch};
+use tokio::time::Instant;
 
 use super::{AccessToken, Account, Call, Licensed, Server, Session, SignOutCause, SignedInAs, Trust};
 use crate::account_error::{AccountError, answer};
@@ -263,12 +264,18 @@ impl Account {
         Ok(())
     }
 
-    // A bearer for the app's own /v2 calls, such as the Team Library's, refreshed first when it is about to end.
+    // A bearer for the app's own /v2 calls, such as the Team Library's, refreshed first when it is about to end. One
+    // asked for while another call found the server out of reach takes that answer when it would call the server too,
+    // rather than wait as long again behind it (E2E S14).
     pub async fn access_token(&self) -> Result<AccessToken, AccountError> {
+        let asked = Instant::now();
         let mut session = self.inner.session.lock().await;
-        let taken = match self.vouched(&mut session).await {
-            Ok(()) => self.access(&mut session, false).await,
-            Err(error) => Err(error),
+        let taken = match session.unanswered_since(asked) {
+            Some(unanswered) if !self.bearer_at_hand(&session) => Err(unanswered),
+            _ => match self.vouched(&mut session).await {
+                Ok(()) => self.access(&mut session, false).await,
+                Err(error) => Err(error),
+            },
         };
         let token = self.ended_by(&mut session, taken).await?;
         let of = self.signed_in_as_in(&session);
@@ -281,6 +288,12 @@ impl Account {
             session_id: of.session_id,
             sign_in: of.sign_in,
         })
+    }
+
+    // A bearer this run holds for a server it has vouched for, which needs no call.
+    fn bearer_at_hand(&self, session: &Session) -> bool {
+        let vouched = !matches!(self.current().trust, Trust::Licensed(_)) || session.licensed.is_some();
+        vouched && session.fresh_access().is_some()
     }
 
     // With no call, and once a published status names the account and the device no wait for a call in flight, so sync
@@ -347,19 +360,22 @@ impl Account {
     // company server never sees one.
     pub async fn use_license_key(&self, key: &SecretString) -> Result<(), AccountError> {
         let attempt = self.inner.attempts.fetch_add(1, Ordering::SeqCst) + 1;
-        let server = {
+        let (server, install) = {
             let mut session = self.inner.session.lock().await;
             session.waited(Call::LicenseKey)?;
-            self.connection(&mut session, false).await?
+            let server = self.connection(&mut session, false).await?;
+            if server.is_company() {
+                return Err(ServerError::Unsupported("a license key").into());
+            }
+            // The exchange registers the device, so it names the row this install's registration will find.
+            let install = self.takes_install_ids(&mut session).await?;
+            (server, install.then(|| self.inner.settings.install_id.clone()))
         };
-        if server.is_company() {
-            return Err(ServerError::Unsupported("a license key").into());
-        }
         let settings = &self.inner.settings;
         let exchanged = server
             .connection()?
             .oauth
-            .exchange_license_key(key, &settings.machine_id, &settings.device)
+            .exchange_license_key(key, &settings.machine_id, install.as_ref(), &settings.device)
             .await;
         let tokens = self.inner.session.lock().await.answered(Call::LicenseKey, exchanged)?;
         tracing::info!("exchanged a license key for a sign-in");

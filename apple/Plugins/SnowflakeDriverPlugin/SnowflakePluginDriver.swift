@@ -60,10 +60,10 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var requiresBackslashEscapingInLiterals: Bool { true }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        guard !parameters.isEmpty else { return try await execute(query: query) }
+        guard !parameters.isEmpty else { return try await run(query, singleStatement: false, isUserStatement: true) }
         guard let conn = connection else { throw SnowflakeError.notConnected }
         let startTime = Date()
-        let result = try await conn.query(query, parameters: parameters, owner: queryOwner)
+        let result = try await conn.query(query, parameters: parameters, owner: queryOwner, isUserStatement: true)
         return PluginQueryResult(
             columns: result.columns.map(\.name),
             columnTypeNames: result.columns.map(SnowflakeTypeMapper.displayType),
@@ -130,7 +130,7 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // MARK: - Query Execution
 
     func execute(query: String) async throws -> PluginQueryResult {
-        try await run(query, singleStatement: false)
+        try await run(query, singleStatement: false, isUserStatement: false)
     }
 
     // The host sends a user's statements one at a time, so the server holds each request to one statement.
@@ -139,7 +139,7 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         if let parameters, !parameters.isEmpty {
             raw = try await executeParameterized(query: query, parameters: parameters)
         } else {
-            raw = try await run(query, singleStatement: true)
+            raw = try await run(query, singleStatement: true, isUserStatement: true)
         }
         guard let cap = rowCap, cap > 0, raw.rows.count > cap else { return raw }
         return PluginQueryResult(
@@ -153,10 +153,12 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
-    private func run(_ query: String, singleStatement: Bool) async throws -> PluginQueryResult {
+    private func run(_ query: String, singleStatement: Bool, isUserStatement: Bool) async throws -> PluginQueryResult {
         guard let conn = connection else { throw SnowflakeError.notConnected }
         let startTime = Date()
-        let result = try await conn.query(query, owner: queryOwner, singleStatement: singleStatement)
+        let result = try await conn.query(
+            query, owner: queryOwner, singleStatement: singleStatement, isUserStatement: isUserStatement
+        )
         let executionTime = Date().timeIntervalSince(startTime)
 
         if result.columns.isEmpty {

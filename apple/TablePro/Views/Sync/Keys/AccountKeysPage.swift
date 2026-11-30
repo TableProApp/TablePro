@@ -7,6 +7,9 @@ internal struct AccountKeysPage: View {
 
     var body: some View {
         Form {
+            if !model.notices.isEmpty {
+                AccountKeyNoticesSection(model: model)
+            }
             content
             if Self.showsResets(model.state.value) {
                 ResetKeysSection(model: model.resets)
@@ -24,8 +27,9 @@ internal struct AccountKeysPage: View {
         .modifier(AccountKeysPresentations(model: model))
     }
 
-    // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or locked,
-    // and every device shows a pending one (core ADR 0056, Reset).
+    // A reset needs keys on the account: kind 2 from an approved Mac, kind 3 from one waiting for approval or left out
+    // of a key change, a lock a new sign-in clears says so, and every device shows a pending one (core ADR 0056,
+    // Reset; 0106).
     private static func showsResets(_ state: KeyStateInfo?) -> Bool {
         switch state {
         case .approved?, .needsApproval?, .locked?: true
@@ -102,6 +106,24 @@ private struct AccountKeysUnreadRow: View {
                 isRetrying: false
             ) {
                 Task { await model.refresh() }
+            }
+        }
+    }
+}
+
+private struct AccountKeyNoticesSection: View {
+    @ObservedObject var model: AccountKeysModel
+
+    var body: some View {
+        Section(String(localized: "Alerts")) {
+            ForEach(model.notices) { notice in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    NoticeLabel(notice.text, severity: notice.severity)
+                    Spacer(minLength: 12)
+                    Button(String(localized: "Dismiss")) { Task { await model.dismiss(notice) } }
+                        .fixedSize()
+                        .disabled(model.dismissing != nil)
+                }
             }
         }
     }

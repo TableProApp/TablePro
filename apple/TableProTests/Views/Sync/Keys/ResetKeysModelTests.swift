@@ -46,7 +46,7 @@ struct ResetKeysModelTests {
         sync: .stepUp(acrValues: ["urn:tablepro:acr:passkey"], maxAgeSecs: 300)
     )
 
-    @Test("An approved Mac offers the reset that keeps the keys, any other a reset that starts empty")
+    @Test("An approved Mac offers the reset that keeps the keys, one waiting for approval or left out a reset that starts empty")
     func offeredKindFollowsTheKeyState() async {
         let model = model()
 
@@ -59,13 +59,81 @@ struct ResetKeysModelTests {
         #expect(model.offeredKind == .startEmpty)
         #expect(!model.cancelsWithoutRecoveryKey)
 
-        service.update { $0.keyState = .locked(cause: .deviceRemoved) }
+        service.update { $0.keyState = .locked(cause: .leftOutOfRotation) }
         await model.load()
         #expect(model.offeredKind == .startEmpty)
+        #expect(!model.resetsAfterSigningOut)
 
         service.update { $0.keyState = .noKeys }
         await model.load()
         #expect(model.offeredKind == nil)
+        #expect(!model.resetsAfterSigningOut)
+    }
+
+    @Test("A lock a new sign-in clears offers no reset and says to sign out first")
+    func lockThatNeedsANewSignIn() async {
+        let model = model()
+
+        for cause: LockCauseTag in [.deviceRemoved, .accountEnded, .unanchored, .personalStopped] {
+            service.update { $0.keyState = .locked(cause: cause) }
+            await model.load()
+
+            #expect(model.offeredKind == nil, "\(cause)")
+            #expect(model.resetsAfterSigningOut, "\(cause)")
+        }
+    }
+
+    @Test("A reset made on another device offers no reset here: that device approves this Mac")
+    func ownAccountResetOffersNothing() async {
+        service.update { $0.keyState = .locked(cause: .ownAccountReset) }
+        let model = model()
+
+        await model.load()
+
+        #expect(model.offeredKind == nil)
+        #expect(!model.resetsAfterSigningOut)
+    }
+
+    @Test("A reset this Mac's lock refuses says to sign out, never that the server refused it")
+    func lockedRefusalSaysSignOut() async {
+        service.update { $0.failures["beginReset"] = [F.failure("sync.locked", sync: .locked(cause: .personalStopped))] }
+        let proposal = proposal(.startEmpty)
+
+        await proposal.begin()
+
+        #expect(proposal.phase == .explain)
+        #expect(proposal.failure == String(
+            localized: "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them."
+        ))
+    }
+
+    @Test("A finished reset names the teams that don't have the new keys yet, and reads as finished")
+    func finishedResetNamesWaitingTeams() async {
+        service.update {
+            $0.teamsWaiting = [
+                TeamWaitingInfo(team: "team-1", teamName: "Acme", code: "sync.seat_required"),
+                TeamWaitingInfo(team: "team-2", teamName: "Ops", code: "sync.network"),
+            ]
+        }
+        let model = model(now: R.held)
+
+        await model.activate(R.pending())
+
+        #expect(model.failure == nil)
+        #expect(model.teamsWaiting?.title == String(localized: "Your Keys Were Reset"))
+        #expect(model.teamsWaiting?.message.contains("Acme") == true)
+        #expect(model.teamsWaiting?.message.contains("Ops") == true)
+    }
+
+    @Test("A finished reset that reached every team says nothing more")
+    func finishedResetEverywhere() async {
+        let model = model(now: R.held)
+
+        await model.activate(R.pending())
+
+        #expect(model.failure == nil)
+        #expect(model.teamsWaiting == nil)
+        #expect(service.calls == [.activate(reset: "reset-1")])
     }
 
     @Test("Only a pending reset shows as pending, and the reset notices come from the key notices")
@@ -163,6 +231,34 @@ struct ResetKeysModelTests {
         await model.activate(R.pending())
 
         #expect(model.failure?.message == TeamKeysFailureText.rejected("reset_held"))
+    }
+
+    @Test("The reset sheet names the teams only you confirm, and says nothing when there are none or the read fails")
+    func namesTheTeamsOnlyYouConfirm() async {
+        service.update {
+            $0.teamsOnlyYouConfirm = [
+                TeamNameInfo(team: "team-1", teamName: "Acme"),
+                TeamNameInfo(team: "team-2", teamName: "Ops"),
+            ]
+        }
+        let named = proposal(.keepScopeKeys)
+        await named.readTeams()
+
+        service.update {
+            $0.teamsOnlyYouConfirm = []
+            $0.failures["teamsOnlyYouConfirm"] = [F.failure("sync.network")]
+        }
+        let failed = proposal(.keepScopeKeys)
+        await failed.readTeams()
+        let none = proposal(.keepScopeKeys)
+        await none.readTeams()
+
+        #expect(named.teamsOnlyYouConfirm == ["Acme", "Ops"])
+        #expect(named.teamsWarning?.contains("Acme") == true)
+        #expect(named.teamsWarning?.contains("Ops") == true)
+        #expect(failed.teamsWarning == nil)
+        #expect(none.teamsWarning == nil)
+        #expect(named.phase == .explain)
     }
 
     @Test("The new recovery key shows in its 14 groups, and the groups to type back count from 1")

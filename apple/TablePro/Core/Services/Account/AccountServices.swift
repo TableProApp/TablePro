@@ -418,7 +418,8 @@ internal final class AccountServices: AccountBackendListener {
             verifiedAt: verifiedAt,
             isRestored: isRestored,
             sessionID: snapshot.sessionID,
-            signedOutBy: signedOutBy
+            signedOutBy: signedOutBy,
+            hasPaid: snapshot.hasPaid
         ))
         let current = now()
         let boundaries = [entitlement?.expiresAt, license?.expiresAt, license?.graceEndsAt].compactMap { $0 }

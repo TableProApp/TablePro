@@ -165,6 +165,15 @@ pub struct SchedulerHandle {
     task: JoinHandle<()>,
 }
 
+impl SchedulerHandle {
+    // An abort alone leaves the task, the pass it runs and the state file that pass holds alive until the runtime next
+    // polls it; a close that returns before then would let the service opened next find the file busy.
+    pub async fn end(mut self) {
+        self.task.abort();
+        drop((&mut self.task).await);
+    }
+}
+
 impl Drop for SchedulerHandle {
     fn drop(&mut self) {
         self.task.abort();

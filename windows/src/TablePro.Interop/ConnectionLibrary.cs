@@ -36,6 +36,18 @@ public sealed class ConnectionLibrary : IDisposable
         return Mapping.Connection(saved);
     }
 
+    // The library's records of these connections, as a Team Library publish sends them; one the library no longer
+    // holds is left out.
+    internal async Task<Native.LibraryConnectionRecord[]> RecordsAsync(IReadOnlyCollection<Guid> ids)
+    {
+        var contents = await CoreCall.RunAsync(() => _library.LibraryContents()).ConfigureAwait(false);
+        return
+        [
+            .. contents.Connections.Where(record =>
+                Guid.TryParse(record.Connection.Id, out var id) && ids.Contains(id)),
+        ];
+    }
+
     public Task DeleteAsync(Guid id) => CoreCall.RunAsync(() => _library.Delete(id.ToString()));
 
     public Task SetFavoriteAsync(Guid id, bool favorite) =>
@@ -82,6 +94,13 @@ public sealed class ConnectionLibrary : IDisposable
     {
         var names = Names(ids);
         return CoreCall.RunAsync(() => _library.TagConnections(names, tag.ToString(), tagged));
+    }
+
+    // A connection kept here stops going to TablePro Sync; one let back in goes up with its next pass.
+    public Task SetLocalOnlyAsync(IReadOnlyList<Guid> ids, bool localOnly)
+    {
+        var names = Names(ids);
+        return CoreCall.RunAsync(() => _library.SetLocalOnly(names, localOnly));
     }
 
     // A top-level group is made in the project; a subgroup follows its top-level group.

@@ -9,6 +9,10 @@ nonisolated extension AccountError {
             return nil
         case .network:
             return String(localized: "Could not reach the server. Check your internet connection and try again.")
+        case .signInTimedOut:
+            return String(localized: "The sign-in wasn't finished in your browser in time. Try again.")
+        case .stepUpTimedOut:
+            return String(localized: "The confirmation in your browser timed out before it was finished. Try again.")
         case .oauth("temporarily_unavailable", _):
             return String(localized: "The server is busy. Try again in a few minutes.")
         case .signedOut:

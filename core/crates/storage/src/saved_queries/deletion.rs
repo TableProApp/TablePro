@@ -6,13 +6,13 @@ use sqlx::{AssertSqlSafe, Connection, Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::journal::{JournalEntry, RecordKind, RecordRef};
+use crate::name_rules::free_name;
 use crate::query_history::{Bind, CopyDelete, LiveFiles, trim_saved_copies};
 use crate::unix_time::to_unix_millis;
 use crate::{StorageError, TableRef};
 
 use super::folders::{folders, name_key};
 use super::ordering::{self, record_id};
-use super::put::free_name;
 use super::queries;
 
 const IDS_PER_STATEMENT: usize = 500;

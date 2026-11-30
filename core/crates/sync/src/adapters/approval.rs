@@ -1,10 +1,12 @@
 // The approval queue (0044, Fields a pull applies only with approval; 0054, Rules for both providers; 0061, 2). A pulled
 // change to an approval-required member never lands in the store: the store keeps the device's value and the pulled one
 // waits for the person on this device. A rejection keeps the device's value as a local override, which never goes up.
-// The diff leaves both out, so the device never pushes its old value back over the pulled one. A record new to the
-// device that has a member waiting is held whole until each one is decided, since a connection with no host is no
-// connection. The check is against what the store holds, so a value the device applied before it ran the engine counts
-// as approved and the upgrade asks nothing new.
+// The diff leaves both out, so the device never pushes its old value back over the pulled one. A row holds its member
+// back only while the store keeps the value the row held back: the person's own later edit goes up as any edit does,
+// and the write the server takes ends the row (0085). A record new to the device that has a member waiting is held
+// whole until each one is decided, since a connection with no host is no connection. The check is against what the
+// store holds, so a value the device applied before it ran the engine counts as approved and the upgrade asks nothing
+// new.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -16,12 +18,12 @@ use tablepro_records::merge::Merged;
 
 use super::carry::holds;
 use super::fields::{Rule, get, members, set};
-use crate::api::adapter::{LocalChange, RecordAdapter};
+use crate::api::adapter::{LocalChange, LocalRecords, RecordAdapter};
 use crate::api::control::{PendingApproval, RecordApproval, approval_digest, record_approval_digest};
 use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{
-    ApprovalDecision, ApprovalRow, HeldReason, Row, RowKey, RowRange, StateStore, StateTxn, Table,
+    ApprovalDecision, ApprovalRow, HeldReason, HeldRow, Row, RowKey, RowRange, Standing, StateStore, StateTxn, Table,
 };
 use crate::engine::{Adapters, Fence};
 
@@ -45,13 +47,35 @@ fn as_member(value: &Value) -> Option<Value> {
     (!value.is_null()).then(|| value.clone())
 }
 
-// The copy with each member a row holds back at the value the row asks about, as the pull merged it, so a split of it
-// keeps those rows instead of taking the store's old value for an edit. `skip` names members another answer decides.
-pub fn as_pulled(fields: &mut Value, rows: &[ApprovalRow], skip: impl Fn(&str) -> bool) {
-    for row in rows
-        .iter()
-        .filter(|row| row.decision != ApprovalDecision::Approved && !skip(&row.field))
-    {
+// Whether the row still holds its member back in `copy`, the store's copy of the record: a waiting or refused row whose
+// member the store keeps at the value the row held back. One a build before 0085 wrote holds whatever the store holds.
+pub fn holds_back(row: &ApprovalRow, copy: Option<&Value>) -> bool {
+    match &row.decision {
+        ApprovalDecision::Approved => false,
+        decision => decision
+            .held_back()
+            .is_none_or(|kept| *kept == pulled_value(get(copy, &row.field))),
+    }
+}
+
+// The row with `held` as the value it holds back, keeping its decision.
+fn holding(row: &ApprovalRow, held: Value) -> ApprovalRow {
+    let decision = match &row.decision {
+        ApprovalDecision::Rejected { .. } => ApprovalDecision::Rejected { local: held },
+        ApprovalDecision::Waiting { .. } => ApprovalDecision::Waiting { kept: Some(held) },
+        ApprovalDecision::Approved => ApprovalDecision::Approved,
+    };
+    ApprovalRow {
+        decision,
+        ..row.clone()
+    }
+}
+
+// The copy with each member a row holds back in `stored` at the value the row asks about, as the pull merged it, so a
+// split of it keeps those rows instead of taking the store's old value for an edit. A member the person set since stays
+// theirs. `skip` names members another answer decides.
+pub fn as_pulled(fields: &mut Value, rows: &[ApprovalRow], stored: Option<&Value>, skip: impl Fn(&str) -> bool) {
+    for row in rows.iter().filter(|row| holds_back(row, stored) && !skip(&row.field)) {
         set(fields, &row.field, as_member(&row.pulled));
     }
 }
@@ -103,7 +127,9 @@ pub fn split_under(
         seen.insert(pointer.clone());
         let row = rows.iter().find(|row| row.field == pointer);
         if old == new {
-            if row.is_some() {
+            // A merge that kept the person's own later edit says nothing of what the server holds: that row still asks
+            // until the server takes the edit, unless the edit is the value it asks about.
+            if row.is_some_and(|row| holds_back(row, stored) || row.pulled == pulled_value(old)) {
                 out.clear.push(pointer);
             }
             continue;
@@ -112,7 +138,7 @@ pub fn split_under(
             Contest::None => {}
             // Only a waiting row would show in the review; a refusal stays for the choice to settle.
             Contest::Open => {
-                if row.is_some_and(|row| row.decision == ApprovalDecision::Waiting) {
+                if row.is_some_and(|row| row.decision.is_waiting()) {
                     out.clear.push(pointer.clone());
                 }
                 set(&mut out.fields, &pointer, old.cloned());
@@ -138,7 +164,13 @@ pub fn split_under(
         match row {
             // The person already said yes to this value of a record not yet in the store.
             Some(row) if row.decision == ApprovalDecision::Approved && asked_for(row) => continue,
-            Some(row) if asked_for(row) => {}
+            // Still asked about the store's value as it is now, which the row then holds back, as a row a build before
+            // 0085 wrote learns it.
+            Some(row) if asked_for(row) => {
+                if row.decision.held_back() != Some(&pulled_value(old)) {
+                    out.put.push(holding(row, pulled_value(old)));
+                }
+            }
             _ if !approval.waits(old, new) => {
                 if row.is_some() {
                     out.clear.push(pointer);
@@ -149,7 +181,9 @@ pub fn split_under(
                 key: key.clone(),
                 field: pointer.clone(),
                 pulled: pulled_value(new),
-                decision: ApprovalDecision::Waiting,
+                decision: ApprovalDecision::Waiting {
+                    kept: Some(pulled_value(old)),
+                },
             }),
         }
         waiting = true;
@@ -157,13 +191,15 @@ pub fn split_under(
     }
     // A record new to the device lands only whole: once a pull brings a value the person has not seen, the values
     // refused with it wait again, so the person decides the record as it is now.
-    if stored.is_none() && out.put.iter().any(|put| put.decision == ApprovalDecision::Waiting) {
+    if stored.is_none() && out.put.iter().any(|put| put.decision.is_waiting()) {
         let again: Vec<ApprovalRow> = rows
             .iter()
             .filter(|row| matches!(row.decision, ApprovalDecision::Rejected { .. }) && seen.contains(&row.field))
             .filter(|row| !out.clear.contains(&row.field) && !out.put.iter().any(|put| put.field == row.field))
             .map(|row| ApprovalRow {
-                decision: ApprovalDecision::Waiting,
+                decision: ApprovalDecision::Waiting {
+                    kept: Some(Value::Null),
+                },
                 ..row.clone()
             })
             .collect();
@@ -179,6 +215,27 @@ pub fn split_under(
         out.put.retain(|put| put.decision != ApprovalDecision::Approved);
     }
     out
+}
+
+// A row the person's own later edit released ends once the server holds that edit, as a pull shows it when the answer
+// to the push that sent it was lost. `server` is the copy the pull brought.
+pub fn taken(split: &mut Split, rows: &[ApprovalRow], stored: Option<&Value>, server: Option<&Value>) {
+    let Some(server) = server else {
+        return;
+    };
+    for row in rows.iter().filter(|row| !holds_back(row, stored)) {
+        if get(Some(server), &row.field) == get(stored, &row.field) && !split.clear.contains(&row.field) {
+            split.put.retain(|put| put.field != row.field);
+            split.clear.push(row.field.clone());
+        }
+    }
+}
+
+// The same for a pull that changes nothing else of the record, as a snapshot serving the copy the base holds.
+pub fn taken_alone(rows: &[ApprovalRow], stored: Option<&Value>, server: Option<&Value>) -> Split {
+    let mut split = Split::default();
+    taken(&mut split, rows, stored, server);
+    split
 }
 
 // What a pull may write once the queue has seen it.
@@ -220,7 +277,7 @@ pub async fn merge_sides(
     let held: BTreeSet<String> = rows_of(txn, key)
         .await?
         .into_iter()
-        .filter(|row| row.decision != ApprovalDecision::Approved)
+        .filter(|row| holds_back(row, stored))
         .map(|row| row.field)
         .collect();
     let local = stored.map(|stored| super::local_view(kind, key.scope, stored, base, &held));
@@ -236,14 +293,16 @@ pub async fn awaits(txn: &mut dyn StateTxn, key: &RecordKey) -> Result<bool, Syn
 }
 
 // For a pull that settles inside one state transaction, as the CloudKit fetch does: called with the result of merging
-// `merge_sides` before the store's copy is planned. A deletion clears the record's rows; a copy the device keeps as it is, as a
-// contested deletion or an envelope sealed again, passes as it came.
+// `merge_sides` before the store's copy is planned, and the copy the pull brought, if any. A deletion clears the
+// record's rows; a copy the device keeps as it is, as a contested deletion or an envelope sealed again, passes as it
+// came.
 pub async fn gate(
     txn: &mut dyn StateTxn,
     key: &RecordKey,
     kind: Kind,
     stored: Option<&Value>,
     merged: Merged,
+    server: Option<&Value>,
 ) -> Result<Gated, SyncError> {
     let rows = rows_of(txn, key).await?;
     let fields = match &merged {
@@ -257,7 +316,8 @@ pub async fn gate(
         }
         Merged::DeletionContested { .. } | Merged::Reseal => return Ok(Gated::Apply(merged)),
     };
-    let split = split(kind, key, stored, fields, &rows);
+    let mut split = split(kind, key, stored, fields, &rows);
+    taken(&mut split, &rows, stored, server);
     write(txn, key, &split).await?;
     if split.hold {
         return Ok(Gated::Hold);
@@ -285,22 +345,78 @@ pub async fn write(txn: &mut dyn StateTxn, key: &RecordKey, split: &Split) -> Re
     Ok(())
 }
 
-// The members of each record the diff leaves at the base's value: waiting, or kept here after a rejection.
-pub async fn held_members(
-    txn: &mut dyn StateTxn,
-    scope: ScopeName,
-) -> Result<BTreeMap<(KindName, String), BTreeSet<String>>, SyncError> {
-    let mut held: BTreeMap<(KindName, String), BTreeSet<String>> = BTreeMap::new();
+// The waiting and refused rows of each record of a scope, whose members the diff leaves at the base's value while the
+// store keeps the value each row held back.
+#[derive(Debug, Clone, Default)]
+pub struct Held(BTreeMap<(KindName, String), Vec<ApprovalRow>>);
+
+impl Held {
+    // The members the rows still hold back in `copy`, the store's copy of the record.
+    pub fn members(&self, kind: &KindName, record_id: &str, copy: Option<&Value>) -> BTreeSet<String> {
+        self.rows(kind, record_id)
+            .filter(|row| holds_back(row, copy))
+            .map(|row| row.field.clone())
+            .collect()
+    }
+
+    // Every member a row waits on or was refused for, whatever the store holds now.
+    pub fn asked(&self, kind: &KindName, record_id: &str) -> BTreeSet<String> {
+        self.rows(kind, record_id).map(|row| row.field.clone()).collect()
+    }
+
+    // `copy` with each member a row asks about at the value the row held back, as the store held it before the person's
+    // own later edit; a row that does not know it keeps the copy's.
+    pub fn as_held_back(&self, kind: &KindName, record_id: &str, copy: &Value) -> Value {
+        let mut out = copy.clone();
+        for row in self.rows(kind, record_id) {
+            if let Some(kept) = row.decision.held_back() {
+                set(&mut out, &row.field, as_member(kept));
+            }
+        }
+        out
+    }
+
+    pub fn contains(&self, kind: &KindName, record_id: &str) -> bool {
+        self.0.contains_key(&(kind.clone(), record_id.to_owned()))
+    }
+
+    pub fn records(&self) -> impl Iterator<Item = &(KindName, String)> {
+        self.0.keys()
+    }
+
+    fn rows(&self, kind: &KindName, record_id: &str) -> impl Iterator<Item = &ApprovalRow> {
+        self.0.get(&(kind.clone(), record_id.to_owned())).into_iter().flatten()
+    }
+}
+
+pub async fn held_members(txn: &mut dyn StateTxn, scope: ScopeName) -> Result<Held, SyncError> {
+    let mut held: BTreeMap<(KindName, String), Vec<ApprovalRow>> = BTreeMap::new();
     for row in txn.scan(&RowRange::Scope(Table::Approvals, scope)).await? {
         let Row::Approval(row) = row else { continue };
         if row.decision == ApprovalDecision::Approved {
             continue;
         }
-        held.entry((row.key.kind, row.key.record_id))
+        held.entry((row.key.kind.clone(), row.key.record_id.clone()))
             .or_default()
-            .insert(row.field);
+            .push(row);
     }
-    Ok(held)
+    Ok(Held(held))
+}
+
+// The rows of a record a write the server took answered: each member the write moved off the base it was diffed
+// against. A member a row still held went up at the base's value, so only the person's own later edit moves one.
+pub async fn answered(
+    txn: &mut dyn StateTxn,
+    key: &RecordKey,
+    sent: &Value,
+    base: Option<&Value>,
+) -> Result<(), SyncError> {
+    for row in rows_of(txn, key).await? {
+        if row.decision != ApprovalDecision::Approved && get(Some(sent), &row.field) != get(base, &row.field) {
+            txn.delete(&RowKey::Approval(row.key, row.field)).await?;
+        }
+    }
+    Ok(())
 }
 
 // What the person calls a record: its name, else its settings category.
@@ -324,7 +440,7 @@ pub struct Tally {
 pub fn tally<'a>(rows: impl Iterator<Item = &'a ApprovalRow>) -> Tally {
     let mut records = BTreeSet::new();
     let mut hasher = Sha256::new();
-    for row in rows.filter(|row| row.decision == ApprovalDecision::Waiting) {
+    for row in rows.filter(|row| row.decision.is_waiting()) {
         for part in [
             row.key.scope.to_string().as_str(),
             row.key.kind.as_str(),
@@ -345,9 +461,36 @@ pub fn tally<'a>(rows: impl Iterator<Item = &'a ApprovalRow>) -> Tally {
 
 // The store's copy of a record an approval waits on.
 enum StoreCopy {
-    Held(Value),
+    Held { fields: Value, standing: Standing },
     Unreadable,
     Gone,
+}
+
+impl StoreCopy {
+    fn of(records: &LocalRecords, record_id: &str) -> Self {
+        if records.unreadable.iter().any(|unreadable| unreadable == record_id) {
+            return Self::Unreadable;
+        }
+        records
+            .records
+            .iter()
+            .find(|record| record.record_id == record_id)
+            .map_or(Self::Gone, |record| Self::Held {
+                fields: record.fields.clone(),
+                standing: record.standing,
+            })
+    }
+
+    // A record this device keeps to itself takes nothing a pull brings (0054, Rules for both providers).
+    fn kept_here(&self) -> bool {
+        matches!(
+            self,
+            Self::Held {
+                standing: Standing::LocalOnly,
+                ..
+            }
+        )
+    }
 }
 
 // The `legacy_mirror` item that holds an iCloud record's copy from before the pull that started its wait, which the
@@ -375,39 +518,41 @@ impl Queue<'_> {
             .find(|adapter| adapter.kind() == kind)
     }
 
-    async fn stored(&self, key: &RecordKey) -> Result<Option<Value>, SyncError> {
-        Ok(match self.copy(key).await? {
-            StoreCopy::Held(fields) => Some(fields),
-            StoreCopy::Unreadable | StoreCopy::Gone => None,
-        })
-    }
-
-    // The store's copy a decision lands on, None when it holds none. One it holds but cannot read is still the
-    // device's: no decision lands on it, and the rows wait until it reads again.
-    async fn decided_copy(&self, key: &RecordKey) -> Result<Option<Value>, SyncError> {
-        match self.copy(key).await? {
-            StoreCopy::Held(fields) => Ok(Some(fields)),
-            StoreCopy::Unreadable => Err(AdapterError::Unreadable {
-                detail: "the record an approval waits on".to_owned(),
-            }
-            .into()),
-            StoreCopy::Gone => Ok(None),
-        }
-    }
-
     async fn copy(&self, key: &RecordKey) -> Result<StoreCopy, SyncError> {
         let Some(adapter) = self.adapter(key) else {
             return Ok(StoreCopy::Gone);
         };
-        let records = adapter.records(key.scope).await?;
-        if records.unreadable.contains(&key.record_id) {
-            return Ok(StoreCopy::Unreadable);
+        Ok(StoreCopy::of(&adapter.records(key.scope).await?, &key.record_id))
+    }
+
+    // The copies of these records, each store read once. A store that cannot be read now names none of its records,
+    // which keep their rows as they are.
+    async fn copies(&self, keys: &BTreeSet<RecordKey>) -> BTreeMap<RecordKey, StoreCopy> {
+        let mut read: BTreeMap<(ScopeName, KindName), Option<LocalRecords>> = BTreeMap::new();
+        let mut out = BTreeMap::new();
+        for key in keys {
+            let group = (key.scope, key.kind.clone());
+            if !read.contains_key(&group) {
+                let records = match self.adapter(key) {
+                    Some(adapter) => match adapter.records(key.scope).await {
+                        Ok(records) => Some(records),
+                        Err(error) => {
+                            tracing::debug!(
+                                code = error.code(),
+                                "a store the queue reads before a pass did not read"
+                            );
+                            None
+                        }
+                    },
+                    None => Some(LocalRecords::default()),
+                };
+                read.insert(group.clone(), records);
+            }
+            if let Some(Some(records)) = read.get(&group) {
+                out.insert(key.clone(), StoreCopy::of(records, &key.record_id));
+            }
         }
-        Ok(records
-            .records
-            .into_iter()
-            .find(|record| record.record_id == key.record_id)
-            .map_or(StoreCopy::Gone, |record| StoreCopy::Held(record.fields)))
+        out
     }
 
     // One entry per record with a value waiting, its values in the state file's order, which `decide_record` reads
@@ -418,7 +563,7 @@ impl Queue<'_> {
         let mut grouped: BTreeMap<RecordKey, Vec<ApprovalRow>> = BTreeMap::new();
         for row in rows {
             let Row::Approval(row) = row else { continue };
-            if row.decision == ApprovalDecision::Waiting {
+            if row.decision.is_waiting() {
                 grouped.entry(row.key.clone()).or_default().push(row);
             }
         }
@@ -433,7 +578,11 @@ impl Queue<'_> {
         drop(txn);
         let mut out = Vec::new();
         for (key, rows) in grouped {
-            let stored = self.stored(&key).await?;
+            let stored = match self.copy(&key).await? {
+                copy if copy.kept_here() => continue,
+                StoreCopy::Held { fields, .. } => Some(fields),
+                StoreCopy::Unreadable | StoreCopy::Gone => None,
+            };
             let held = pulled_copies.remove(&key);
             let fields: Vec<PendingApproval> = rows
                 .into_iter()
@@ -479,7 +628,7 @@ impl Queue<'_> {
         let rows: Vec<ApprovalRow> = rows_of(txn.as_mut(), key)
             .await?
             .into_iter()
-            .filter(|row| row.decision == ApprovalDecision::Waiting)
+            .filter(|row| row.decision.is_waiting())
             .collect();
         drop(txn);
         if rows.is_empty() {
@@ -500,18 +649,65 @@ impl Queue<'_> {
         self.decide_rows(key, rows, approve).await
     }
 
-    async fn decide_rows(&self, key: &RecordKey, rows: Vec<ApprovalRow>, approve: bool) -> Result<(), SyncError> {
-        let mut txn = self.state.begin().await?;
-        let held = match txn.get(&RowKey::Held(key.clone())).await? {
-            Some(Row::Held(held)) if held.reason == HeldReason::AwaitingApproval => Some(held),
-            _ => None,
-        };
-        drop(txn);
-        let stored = self.decided_copy(key).await?;
-        if let Some(held) = held {
-            return self.decide_held(key, rows, held.record.fields, approve).await;
+    // Each write lands on the copy read just before it, so a store that checks its writes against its last read still
+    // refuses one the person's own edit made stale. A take-up ends the wait whole, so the next turn decides a stored
+    // record; one that met a copy changed between its reads leaves the wait, and the next turn reads the copy again.
+    async fn decide_rows(&self, key: &RecordKey, mut rows: Vec<ApprovalRow>, approve: bool) -> Result<(), SyncError> {
+        for _ in 0..3 {
+            let mut txn = self.state.begin().await?;
+            let held = match txn.get(&RowKey::Held(key.clone())).await? {
+                Some(Row::Held(held)) if held.reason == HeldReason::AwaitingApproval => Some(held),
+                _ => None,
+            };
+            drop(txn);
+            let adapter = self.adapter(key);
+            let stored = match (self.copy(key).await?, held) {
+                // One the store holds but cannot read is still the device's: no decision lands on it, and the rows
+                // wait until it reads again.
+                (StoreCopy::Unreadable, _) => {
+                    return Err(AdapterError::Unreadable {
+                        detail: "the record an approval waits on".to_owned(),
+                    }
+                    .into());
+                }
+                (copy, _) if copy.kept_here() => return self.drop_kept_here(key).await,
+                (StoreCopy::Held { .. }, Some(_)) => {
+                    self.take_up(key).await?;
+                    rows = self.still_waiting(key, &rows).await?;
+                    if rows.is_empty() {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                (StoreCopy::Held { fields, .. }, None) => Some(fields),
+                (StoreCopy::Gone, Some(held)) => {
+                    return self.decide_held(key, rows, held.record.fields, approve).await;
+                }
+                (StoreCopy::Gone, None) => None,
+            };
+            return self.decide_stored(key, stored, adapter, rows, approve).await;
         }
-        let adapter = self.adapter(key);
+        Err(SyncError::Changed { what: "approval" })
+    }
+
+    // The rows a decision named that still wait, as the state file holds them now.
+    async fn still_waiting(&self, key: &RecordKey, named: &[ApprovalRow]) -> Result<Vec<ApprovalRow>, SyncError> {
+        let mut txn = self.state.begin().await?;
+        Ok(rows_of(txn.as_mut(), key)
+            .await?
+            .into_iter()
+            .filter(|row| named.iter().any(|named| named.field == row.field) && row.decision.is_waiting())
+            .collect())
+    }
+
+    async fn decide_stored(
+        &self,
+        key: &RecordKey,
+        stored: Option<Value>,
+        adapter: Option<Arc<dyn RecordAdapter>>,
+        rows: Vec<ApprovalRow>,
+        approve: bool,
+    ) -> Result<(), SyncError> {
         let mut txn = self.state.begin().await?;
         match (stored, adapter) {
             (Some(mut fields), Some(adapter)) if approve => {
@@ -533,11 +729,16 @@ impl Queue<'_> {
                     txn.delete(&RowKey::Approval(row.key, row.field)).await?;
                 }
             }
+            // A refusal keeps the value the row held back, so one the person set since still goes up as their edit,
+            // and a discard of that edit puts the kept value back rather than the pulled one.
             (Some(fields), Some(_)) => {
                 for mut row in rows {
-                    row.decision = ApprovalDecision::Rejected {
-                        local: pulled_value(get(Some(&fields), &row.field)),
-                    };
+                    let local = row
+                        .decision
+                        .held_back()
+                        .cloned()
+                        .unwrap_or_else(|| pulled_value(get(Some(&fields), &row.field)));
+                    row.decision = ApprovalDecision::Rejected { local };
                     txn.put(Row::Approval(row)).await?;
                 }
             }
@@ -557,6 +758,79 @@ impl Queue<'_> {
         {
             txn.delete(&RowKey::LegacyMirror(prior_item(key))).await?;
         }
+        self.fence.check()?;
+        txn.commit().await?;
+        Ok(())
+    }
+
+    // A copy this device made under the id of a record held whole, as a settings category the person changed here
+    // before the review, is the device's record from then on (0107). The wait whole ends, what the person approved
+    // while it lasted lands on the copy, and each value still asked about or refused holds back the copy's own, as a
+    // pull leaves the rows of a record the store holds. A value the copy already holds leaves nothing to ask. The copy
+    // is read here, just before the write; the store first, so a crash before the state commits takes it up again.
+    async fn take_up(&self, key: &RecordKey) -> Result<(), SyncError> {
+        let Some(adapter) = self.adapter(key) else {
+            return Ok(());
+        };
+        let mut fields = match StoreCopy::of(&adapter.records(key.scope).await?, &key.record_id) {
+            copy if copy.kept_here() => return self.drop_kept_here(key).await,
+            StoreCopy::Held { fields, .. } => fields,
+            StoreCopy::Unreadable | StoreCopy::Gone => return Ok(()),
+        };
+        let mut txn = self.state.begin().await?;
+        let rows = rows_of(txn.as_mut(), key).await?;
+        drop(txn);
+        let approved: Vec<&ApprovalRow> = rows
+            .iter()
+            .filter(|row| row.decision == ApprovalDecision::Approved)
+            .collect();
+        for row in &approved {
+            set(&mut fields, &row.field, as_member(&row.pulled));
+        }
+        if !approved.is_empty() {
+            self.fence.check()?;
+            adapter
+                .apply(
+                    key.scope,
+                    vec![LocalChange::Put {
+                        record_id: key.record_id.clone(),
+                        fields: fields.clone(),
+                    }],
+                )
+                .await?;
+        }
+        let mut txn = self.state.begin().await?;
+        let mut asked = false;
+        for row in rows {
+            let held = pulled_value(get(Some(&fields), &row.field));
+            if row.decision == ApprovalDecision::Approved || held == row.pulled {
+                txn.delete(&RowKey::Approval(row.key, row.field)).await?;
+            } else {
+                asked = true;
+                txn.put(Row::Approval(holding(&row, held))).await?;
+            }
+        }
+        txn.delete(&RowKey::Held(key.clone())).await?;
+        if !asked {
+            txn.delete(&RowKey::LegacyMirror(prior_item(key))).await?;
+        }
+        self.fence.check()?;
+        txn.commit().await?;
+        Ok(())
+    }
+
+    // A record this device keeps to itself takes nothing a pull brings, as a connection made Local only after a pull
+    // (0054, Rules for both providers; 0107): what waited for it goes, a wait whole with it, so nothing asks about it,
+    // counts it or lands in it.
+    async fn drop_kept_here(&self, key: &RecordKey) -> Result<(), SyncError> {
+        let mut txn = self.state.begin().await?;
+        for row in rows_of(txn.as_mut(), key).await? {
+            txn.delete(&RowKey::Approval(row.key, row.field)).await?;
+        }
+        if awaits(txn.as_mut(), key).await? {
+            txn.delete(&RowKey::Held(key.clone())).await?;
+        }
+        txn.delete(&RowKey::LegacyMirror(prior_item(key))).await?;
         self.fence.check()?;
         txn.commit().await?;
         Ok(())
@@ -600,9 +874,9 @@ impl Queue<'_> {
         let (Some(pulled), Some(adapter), Some(kind)) = (pulled, self.adapter(&key), key.kind.known()) else {
             return Ok(());
         };
-        // A copy the store cannot read took the id meanwhile, as a restored file can: the record stays held with its
-        // decisions, and goes in once the copy reads again.
-        if matches!(self.copy(&key).await?, StoreCopy::Unreadable) {
+        // A copy took the id meanwhile, as a restored file or the person's own edit can: the record stays held with its
+        // decisions, and the next pass takes the copy up once it reads (`take_up`).
+        if !matches!(self.copy(&key).await?, StoreCopy::Gone) {
             return Ok(());
         }
         let split = split(kind, &key, None, &pulled, &rows);
@@ -633,25 +907,41 @@ impl Queue<'_> {
         Ok(())
     }
 
-    // A record new to the device whose every waiting member the person approved, which a crash left out of the store:
-    // it goes in now, before the pass reads the stores.
+    // Before the pass reads the stores, the queue meets what they hold now (0107): a record this device keeps to itself
+    // drops what waited for it, a copy the device made under the id of a record held whole takes the wait up, and a
+    // record held whole whose every waiting member the person approved, which a crash left out of the store, goes in.
     pub async fn finish_decided(&self) -> Result<(), SyncError> {
         let mut txn = self.state.begin().await?;
-        let held = txn.scan(&RowRange::Table(Table::Held)).await?;
-        let mut ready = Vec::new();
-        for row in held {
-            let Row::Held(held) = row else { continue };
-            if held.reason != HeldReason::AwaitingApproval {
-                continue;
+        let mut keys = BTreeSet::new();
+        for row in txn.scan(&RowRange::Table(Table::Approvals)).await? {
+            if let Row::Approval(row) = row {
+                keys.insert(row.key);
             }
-            let rows = rows_of(txn.as_mut(), &held.key).await?;
-            if !rows.is_empty() && rows.iter().all(|row| row.decision == ApprovalDecision::Approved) {
-                ready.push((held, rows));
+        }
+        let mut held: BTreeMap<RecordKey, HeldRow> = BTreeMap::new();
+        for row in txn.scan(&RowRange::Table(Table::Held)).await? {
+            if let Row::Held(row) = row
+                && row.reason == HeldReason::AwaitingApproval
+            {
+                keys.insert(row.key.clone());
+                held.insert(row.key.clone(), row);
             }
         }
         drop(txn);
-        for (held, rows) in ready {
-            self.apply_held(&held.key, held.record.fields, rows).await?;
+        for (key, copy) in self.copies(&keys).await {
+            match (copy, held.remove(&key)) {
+                (copy, _) if copy.kept_here() => self.drop_kept_here(&key).await?,
+                (StoreCopy::Held { .. }, Some(_)) => self.take_up(&key).await?,
+                (StoreCopy::Gone, Some(held)) => {
+                    let mut txn = self.state.begin().await?;
+                    let rows = rows_of(txn.as_mut(), &key).await?;
+                    drop(txn);
+                    if !rows.is_empty() && rows.iter().all(|row| row.decision == ApprovalDecision::Approved) {
+                        self.apply_held(&key, held.record.fields, rows).await?;
+                    }
+                }
+                _ => {}
+            }
         }
         Ok(())
     }
@@ -667,12 +957,20 @@ mod tests {
         RecordKey::new(ScopeName::Personal, Kind::Connection, "C1")
     }
 
+    // As a build before 0085 wrote it: the value it holds back unknown.
     fn waiting(field: &str, pulled: Value) -> ApprovalRow {
         ApprovalRow {
             key: key(),
             field: field.to_owned(),
             pulled,
-            decision: ApprovalDecision::Waiting,
+            decision: ApprovalDecision::Waiting { kept: None },
+        }
+    }
+
+    fn asking(field: &str, pulled: Value, kept: Value) -> ApprovalRow {
+        ApprovalRow {
+            decision: ApprovalDecision::Waiting { kept: Some(kept) },
+            ..waiting(field, pulled)
         }
     }
 
@@ -684,7 +982,10 @@ mod tests {
         let split = split(Kind::Connection, &key(), Some(&stored), &merged, &[]);
 
         assert_eq!(split.fields, json!({"name": "Prod 2", "host": "db.internal"}));
-        assert_eq!(split.put, vec![waiting("/host", json!("evil.example.com"))]);
+        assert_eq!(
+            split.put,
+            vec![asking("/host", json!("evil.example.com"), json!("db.internal"))]
+        );
         assert!(!split.hold);
     }
 
@@ -699,7 +1000,10 @@ mod tests {
             split.fields,
             json!({"safe_mode_level": "readOnly", "ai_policy": "askEachTime"})
         );
-        assert_eq!(split.put, vec![waiting("/ai_policy", json!("alwaysAllow"))]);
+        assert_eq!(
+            split.put,
+            vec![asking("/ai_policy", json!("alwaysAllow"), json!("askEachTime"))]
+        );
     }
 
     #[test]
@@ -738,7 +1042,40 @@ mod tests {
         assert_eq!(same.fields, stored);
         assert!(same.put.is_empty() && same.clear.is_empty());
         assert_eq!(newer.fields, stored);
-        assert_eq!(newer.put, vec![waiting("/host", json!("newer"))]);
+        assert_eq!(newer.put, vec![asking("/host", json!("newer"), json!("mine"))]);
+    }
+
+    #[test]
+    fn a_row_holds_its_member_back_only_while_the_store_keeps_the_value_it_held() {
+        let row = asking("/host", json!("theirs"), json!("mine"));
+        let refused = ApprovalRow {
+            decision: ApprovalDecision::Rejected { local: json!("mine") },
+            ..row.clone()
+        };
+        let unknown = waiting("/host", json!("theirs"));
+
+        for row in [&row, &refused] {
+            assert!(holds_back(row, Some(&json!({"host": "mine"}))));
+            assert!(!holds_back(row, Some(&json!({"host": "edited"}))));
+        }
+        assert!(holds_back(&unknown, Some(&json!({"host": "edited"}))));
+    }
+
+    // A build before 0085 left the row without the value it holds back; the next pull that asks the same learns it.
+    #[test]
+    fn a_row_pulled_again_learns_the_value_the_store_holds() {
+        let stored = json!({"host": "mine"});
+
+        let split = split(
+            Kind::Connection,
+            &key(),
+            Some(&stored),
+            &json!({"host": "theirs"}),
+            &[waiting("/host", json!("theirs"))],
+        );
+
+        assert_eq!(split.fields, stored);
+        assert_eq!(split.put, vec![asking("/host", json!("theirs"), json!("mine"))]);
     }
 
     #[test]
@@ -763,7 +1100,7 @@ mod tests {
         let split = split(Kind::Connection, &key(), None, &merged, &[]);
 
         assert!(split.hold);
-        assert_eq!(split.put, vec![waiting("/host", json!("db"))]);
+        assert_eq!(split.put, vec![asking("/host", json!("db"), Value::Null)]);
     }
 
     #[test]
@@ -807,7 +1144,10 @@ mod tests {
         assert!(moved.hold);
         assert_eq!(
             moved.put,
-            vec![waiting("/host", json!("db2")), waiting("/port", json!(5432))]
+            vec![
+                asking("/host", json!("db2"), Value::Null),
+                asking("/port", json!(5432), Value::Null)
+            ]
         );
     }
 

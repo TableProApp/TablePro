@@ -13,6 +13,7 @@ struct SyncSettingsView: View {
     @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var policy = ManagedPolicyCenter.shared
     @ObservedObject private var approvals = SyncApprovalsModel.shared
+    @ObservedObject private var conflicts = TeamLibrary.shared.conflicts
 
     @State private var sheet: SyncProviderSheet?
     @State private var asksICloudDeletion = false
@@ -40,7 +41,9 @@ struct SyncSettingsView: View {
                 && ProviderMoves.offersICloudDataDeletion(settings.provider, under: policy.snapshot),
             scopes: moves.scopes,
             waitingApprovals: approvals.waiting,
-            iCloudLastSynced: coordinator.lastSyncDate
+            waitingConflicts: conflicts.conflicts.count,
+            iCloudLastSynced: coordinator.lastSyncDate,
+            unfinishedMoveBack: moves.unfinishedMoveBack
         ))
     }
 
@@ -52,6 +55,14 @@ struct SyncSettingsView: View {
             if layout.asksNewIdentity {
                 Section {
                     SyncNewIdentityNotice(moves: moves)
+                }
+            }
+
+            if layout.showsUnfinishedMoveBack {
+                Section {
+                    SyncUnfinishedMoveBackNotice(moves: moves) {
+                        sheet = moveToICloud
+                    }
                 }
             }
 
@@ -84,8 +95,8 @@ struct SyncSettingsView: View {
                     serviceStatusRow(status, layout: layout, problem: serviceSyncProblem ?? layout.serviceProblem)
                 }
 
-                if layout.showsApprovalsRow {
-                    approvalsRow(layout)
+                if layout.showsWaitingRow {
+                    waitingRow(layout)
                 }
 
                 ForEach(layout.serverPolicies, id: \.self) { serverPolicy in
@@ -123,6 +134,8 @@ struct SyncSettingsView: View {
                 SyncMoveBackSheet(moves: moves, session: session)
             case .reviewApprovals:
                 SyncApprovalReviewSheet(model: approvals)
+            case .resolveConflicts:
+                TeamLibraryFieldConflictSheet(model: conflicts)
             }
         }
         .alert(String(localized: "Delete TablePro's Data from iCloud?"), isPresented: $asksICloudDeletion) {
@@ -246,47 +259,54 @@ struct SyncSettingsView: View {
     }
 
     private func statusRow(_ presentation: SyncStatusPresentation, layout: SyncPaneLayout) -> some View {
-        let waits = layout.approvalsInStatus
+        let waiting = layout.waitsInStatus ? layout.waitingTitle : nil
         return SyncStatusRow(
-            title: waits ? SyncApprovalPresentation.waitingLine(layout.waitingApprovals) : presentation.title,
-            symbolName: waits ? Self.approvalsSymbol : presentation.symbolName,
-            isWarning: waits || presentation.isWarning,
+            title: waiting ?? presentation.title,
+            symbolName: waiting == nil ? presentation.symbolName : Self.waitingSymbol,
+            isWarning: waiting != nil || presentation.isWarning,
             isBusy: isSyncing,
-            detail: presentation.statusDetail ?? Self.approvalsDetail(layout),
-            review: layout.offersReview ? { sheet = .reviewApprovals } : nil
+            detail: presentation.statusDetail ?? layout.waitingDetail,
+            review: reviewAction(layout),
+            resolve: resolveAction(layout)
         )
     }
 
     private func serviceStatusRow(_ status: SyncServiceStatus, layout: SyncPaneLayout, problem: String?) -> some View {
-        let waits = layout.approvalsInStatus
+        let waiting = layout.waitsInStatus ? layout.waitingTitle : nil
         return SyncStatusRow(
-            title: waits ? SyncApprovalPresentation.waitingLine(layout.waitingApprovals) : status.title,
-            symbolName: waits ? Self.approvalsSymbol : status.symbolName,
-            isWarning: waits || status.isWarning,
+            title: waiting ?? status.title,
+            symbolName: waiting == nil ? status.symbolName : Self.waitingSymbol,
+            isWarning: waiting != nil || status.isWarning,
             isBusy: status == .syncing || status == .connecting,
-            detail: problem ?? Self.approvalsDetail(layout),
-            review: layout.offersReview ? { sheet = .reviewApprovals } : nil
+            detail: problem ?? layout.waitingDetail,
+            review: reviewAction(layout),
+            resolve: resolveAction(layout)
         )
     }
 
-    // Sync is off, or its state is stated in a notice above, and pulled changes still wait: Team Library's go on.
-    private func approvalsRow(_ layout: SyncPaneLayout) -> some View {
+    // Sync is off, or its state is stated in a notice above, and pulled changes or conflicts still wait: Team
+    // Library's go on.
+    private func waitingRow(_ layout: SyncPaneLayout) -> some View {
         SyncStatusRow(
-            title: SyncApprovalPresentation.waitingLine(layout.waitingApprovals),
-            symbolName: Self.approvalsSymbol,
+            title: layout.waitingTitle ?? "",
+            symbolName: Self.waitingSymbol,
             isWarning: true,
             isBusy: false,
-            detail: nil,
-            review: { sheet = .reviewApprovals }
+            detail: layout.waitingDetail,
+            review: reviewAction(layout),
+            resolve: resolveAction(layout)
         )
     }
 
-    private static let approvalsSymbol = "exclamationmark.circle"
+    private static let waitingSymbol = "exclamationmark.circle"
 
-    // While a pass runs or the status names a problem, the count stays in sight under it.
-    private static func approvalsDetail(_ layout: SyncPaneLayout) -> String? {
-        guard layout.waitingApprovals > 0, !layout.approvalsInStatus else { return nil }
-        return SyncApprovalPresentation.waitingLine(layout.waitingApprovals)
+    private func reviewAction(_ layout: SyncPaneLayout) -> (() -> Void)? {
+        layout.offersReview ? { sheet = .reviewApprovals } : nil
+    }
+
+    // The sheet opens from here or the Team Library header, never on its own after a pass (as Review's sheet).
+    private func resolveAction(_ layout: SyncPaneLayout) -> (() -> Void)? {
+        layout.offersResolve ? { sheet = .resolveConflicts } : nil
     }
 
     private func lastSyncedRow(_ layout: SyncPaneLayout) -> some View {
@@ -369,6 +389,18 @@ struct SyncSettingsView: View {
                 )
             }
             .accessibilityIdentifier("settings-sync-category-settings")
+
+            if layout.showsHistory {
+                LabeledContent {
+                    EmptyView()
+                } label: {
+                    Text("Query History")
+                    Text(
+                        "End-to-end encrypted. A run stays on this Mac when its connection is Local only, it may hold a password, or its database is one TablePro can't check."
+                    )
+                }
+                .accessibilityIdentifier("settings-sync-category-history")
+            }
         }
     }
 
@@ -448,6 +480,7 @@ enum SyncProviderSheet: Hashable, Identifiable {
     case moveToService(fromICloud: Bool, session: String?)
     case moveToICloud(session: String?)
     case reviewApprovals
+    case resolveConflicts
 
     var id: Self { self }
 }

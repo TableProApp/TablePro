@@ -60,6 +60,9 @@ nonisolated internal protocol AccountKeyFlows: AnyObject, Sendable {
     func removeDeviceRow(device: String) async throws -> AccountDeviceInfo?
     func beginDeviceRemoval(recoveryKey: String, lost: [String]) async throws -> RemovalReviewInfo
     func finishDeviceRemoval(review: String, keep: [String], remove: [ReviewedMemberInfo]) async throws
+
+    func keyNotices() async throws -> [KeyNoticeInfo]
+    func dismissKeyNotice(notice: String) async throws
 }
 
 extension SyncService: AccountKeyFlows {}

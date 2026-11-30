@@ -12,8 +12,8 @@ use super::scopes::{LineageEpoch, Role, ScopePolicies};
 use super::transport::{DeletedReason, PulledRecord};
 
 // One state file per provider and account (0054, The state file): SQLite in WAL mode, its sync and key tables, the
-// state MAC over both digests, and the anchor in the device store. A pass reads and writes it through one transaction,
-// which commits whole: the tables, then the counter and MAC, with the anchor's two steps around it.
+// state MAC over both digests, and the anchor in the device store. Each transaction commits whole: the tables, then
+// the counter and MAC, with the anchor's two steps around it.
 #[async_trait]
 pub trait StateStore: Send + Sync {
     // What the file is bound to; its `binding` row holds it with the file id, the counter and the MAC.
@@ -75,7 +75,7 @@ pub trait StateTxn: Send {
 
     async fn delete(&mut self, key: &RowKey) -> Result<(), StateError>;
 
-    // Erases every key table in this commit: Sign Out, or another account on this row (0054, The device's key state).
+    // Erases every key table in this commit: Sign Out, or a new row of the account taking the file over (0081).
     // The device then joins again as a new device would, so nothing an open found of the key tables stays owed.
     async fn clear_key_tables(&mut self) -> Result<(), StateError>;
 
@@ -109,7 +109,8 @@ pub enum Provider {
     ICloud,
 }
 
-// What a state file is bound to. Another identity opens another file, so nothing crosses accounts.
+// What a state file is bound to. Another account or server opens another file, so nothing crosses accounts; a new
+// device row of the same account takes this one over (0081).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StateIdentity {
     Service {
@@ -146,7 +147,8 @@ impl Opened {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncTrust {
     Trusted,
-    // A restored, replaced or uncertain file: the pull wins, records the provider never saw go up as creates.
+    // A restored, replaced or uncertain file: the pull wins, and once the person picks Move my data the records the
+    // provider never saw go up as creates (0073).
     Refill,
 }
 
@@ -168,7 +170,7 @@ pub struct Checkpoint {
     pub envelopes: Vec<KeyEnvelopeRow>,
 }
 
-// The tables in digest order: the sync tables as 0054 lists them, then the key tables.
+// The tables in digest order: the sync tables as 0074 orders them, then the key tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Table {
     Binding,
@@ -194,6 +196,8 @@ pub enum Table {
     // Per settings record Start empty left on the device: the digest of the copy it held then, which goes up only once
     // the person edits it here.
     LeftBehind,
+    // Per record key: a deletion the iCloud zone sent this device, kept until the zone holds the record again.
+    ZoneDeletions,
     KeyObjects,
     KeyPins,
     KeyDevicePins,
@@ -205,7 +209,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const SYNC: [Self; 16] = [
+    pub const SYNC: [Self; 17] = [
         Self::Binding,
         Self::Scopes,
         Self::Stores,
@@ -222,6 +226,7 @@ impl Table {
         Self::LegacyMirror,
         Self::Moves,
         Self::LeftBehind,
+        Self::ZoneDeletions,
     ];
 
     pub const KEY: [Self; 8] = [
@@ -253,6 +258,7 @@ impl Table {
             Self::LegacyMirror => "legacy_mirror",
             Self::Moves => "moves",
             Self::LeftBehind => "left_behind",
+            Self::ZoneDeletions => "zone_deletions",
             Self::KeyObjects => "key_objects",
             Self::KeyPins => "key_pins",
             Self::KeyDevicePins => "key_device_pins",
@@ -319,15 +325,16 @@ pub struct ScopeRow {
     // The last pull reached a page with no records. It schedules pulls; a roster decision takes the `CaughtUp` of a
     // pull that followed its scopes body, never this flag.
     pub caught_up: bool,
-    // On iCloud, what the zone's push waits for (0066, Rules); None on the service.
+    // What the scope's push waits for: Upload Again on iCloud, the account choice on either provider (0066, Rules;
+    // 0073, Another account).
     pub push_wait: Option<PushWait>,
 }
 
-// What an iCloud zone's push waits for, kept so a restart waits the same way (0066, Rules).
+// What a personal push waits for, kept so a restart waits the same way (0066, Rules; 0073, Another account).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PushWait {
-    // Another iCloud account: the person picks Move my data or Start empty, told how many changes the last account's
-    // file held unsent.
+    // Another account or server, or any integrity recovery: the person picks Move my data or Start empty, told how many
+    // changes never went up, the last account's file's or, after a recovery, this file's.
     AccountChoice { unsent: u64 },
     // This device saw the zone removed, and nothing goes up until its own person asks to upload again, even after
     // another device made the zone again.
@@ -472,11 +479,27 @@ pub struct RefusedRow {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApprovalDecision {
-    // Waiting for the person, or not yet asked.
-    Waiting,
+    // Waiting for the person, or not yet asked. `kept` is the store's value the row holds back, the device's when the
+    // pull held it; None in a row a build before 0085 wrote, which holds its member whatever the store holds.
+    Waiting { kept: Option<Value> },
     Approved,
     // Kept as a device-local override.
     Rejected { local: Value },
+}
+
+impl ApprovalDecision {
+    pub fn is_waiting(&self) -> bool {
+        matches!(self, Self::Waiting { .. })
+    }
+
+    // The store's value a waiting or refused row holds back, when the row knows it.
+    pub fn held_back(&self) -> Option<&Value> {
+        match self {
+            Self::Waiting { kept } => kept.as_ref(),
+            Self::Approved => None,
+            Self::Rejected { local } => Some(local),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -497,8 +520,8 @@ pub struct ConflictRow {
 }
 
 // How far a move went. A move to TablePro Sync is `Open` in the iCloud file it leaves once iCloud stopped for it, so
-// that file never syncs again while it is, and in the service file while the arrival's snapshot runs; `Done` in the
-// iCloud file once everything arrived. A move back to iCloud is `Open` in the service file until iCloud holds it.
+// that file never syncs again while it is, and in the service file while the arrival's snapshot runs; `Done` in both
+// once everything arrived. A move back to iCloud is `Open` in the service file until iCloud holds it, then `Done`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MovePhase {
     Open,
@@ -509,6 +532,12 @@ pub enum MovePhase {
 pub struct LeftBehindRow {
     pub key: RecordKey,
     pub digest: [u8; 32],
+}
+
+// A record the iCloud zone told this device it deleted, by the key the zone names it with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoneDeletionRow {
+    pub key: RecordKey,
 }
 
 // The one row of `moves`. `from` is None for a first upload from no provider.
@@ -567,7 +596,7 @@ pub struct KeyDevicePinRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyVersionState {
     Ok,
-    // A catch-up or a restore leaves the device waiting.
+    // A catch-up, a restore or a held team restart leaves the device waiting.
     Stopped,
     // Nothing clears it.
     Ended,
@@ -626,8 +655,8 @@ impl KeyVersionRow {
 
     // Clears a stop only by the event its cause and purpose allow (0062; 0056, Approving a device, step 7): a team's
     // catch-up stop by re-confirmation, a team's restore stop once the server holds every version it waited for, a
-    // personal or history stop by an approval with the version signed under the current `av`. Anything else is
-    // refused and the row stays as it was.
+    // team's held restart once the person accepts it, a personal or history stop by an approval with the version signed
+    // under the current `av`. Anything else is refused and the row stays as it was.
     pub fn clear_stop(&mut self, by: StopClear) -> Result<(), StopNotCleared> {
         if self.state != KeyVersionState::Stopped {
             return Err(StopNotCleared);
@@ -727,6 +756,9 @@ pub struct KeyComparisonRow {
 pub enum PendingFlow {
     // The team rotations an account rotation to this `av` still has to write, with its review's choices.
     AccountRotation { av: Version },
+    // What such a rotation still owed its teams when Sign Out or a takeover erased the keys it was written with: the
+    // review's marks and the teams the account held then, for the next device approved on this file (0100).
+    OwedTeamSteps { av: Version },
     Approval { request: RequestId },
     ResetProposal { reset: ResetId },
     // A stop report to withdraw, sent again after a restart until the server answers.
@@ -737,6 +769,7 @@ impl PendingFlow {
     pub fn key_text(self) -> String {
         match self {
             Self::AccountRotation { av } => format!("rotation/{av}"),
+            Self::OwedTeamSteps { av } => format!("owed/{av}"),
             Self::Approval { request } => format!("approval/{}", request.to_wire()),
             Self::ResetProposal { reset } => format!("reset/{}", reset.to_wire()),
             Self::StopWithdrawal { team } => format!("withdraw/{}", team.to_wire()),
@@ -775,6 +808,7 @@ pub enum Row {
     LegacyMirror(LegacyMirrorRow),
     Move(MoveRow),
     LeftBehind(LeftBehindRow),
+    ZoneDeletion(ZoneDeletionRow),
     KeyObject(KeyObjectRow),
     KeyPin(KeyPinRow),
     KeyDevicePin(KeyDevicePinRow),
@@ -803,6 +837,7 @@ pub enum RowKey {
     LegacyMirror(String),
     Move,
     LeftBehind(RecordKey),
+    ZoneDeletion(RecordKey),
     KeyObject(ScopeName, KindName, String),
     KeyPin(AccountId),
     KeyDevicePin(KeyDeviceId),
@@ -832,6 +867,7 @@ impl Row {
             Self::LegacyMirror(row) => RowKey::LegacyMirror(row.item.clone()),
             Self::Move(_) => RowKey::Move,
             Self::LeftBehind(row) => RowKey::LeftBehind(row.key.clone()),
+            Self::ZoneDeletion(row) => RowKey::ZoneDeletion(row.key.clone()),
             Self::KeyObject(row) => RowKey::KeyObject(row.scope, row.kind.clone(), row.record_id.clone()),
             Self::KeyPin(row) => RowKey::KeyPin(row.account),
             Self::KeyDevicePin(row) => RowKey::KeyDevicePin(row.key_device),
@@ -877,6 +913,7 @@ impl RowKey {
             Self::LegacyMirror(_) => Table::LegacyMirror,
             Self::Move => Table::Moves,
             Self::LeftBehind(_) => Table::LeftBehind,
+            Self::ZoneDeletion(_) => Table::ZoneDeletions,
             Self::KeyObject(..) => Table::KeyObjects,
             Self::KeyPin(_) => Table::KeyPins,
             Self::KeyDevicePin(_) => Table::KeyDevicePins,
@@ -909,6 +946,7 @@ impl RowKey {
             | Self::Deferred(key)
             | Self::Refused(key)
             | Self::LeftBehind(key)
+            | Self::ZoneDeletion(key)
             | Self::Conflict(key) => {
                 record_columns(&mut out, key);
             }

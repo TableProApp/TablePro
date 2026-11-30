@@ -21,7 +21,7 @@ use crate::api::key_flows::{
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateStore, StoppedCause, Table};
 use crate::api::transport::{Change, ChangeOutcome, Proof, PulledRecord, PushBatch};
-use crate::engine::key_base;
+use crate::engine::{key_base, retry_after_ms, retryable};
 
 // What the keys made of a pulled envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,6 +252,21 @@ impl ServiceSync {
         if !due {
             return self.adopt_epoch(ctx).await;
         }
+        let mut closed: HashSet<ScopeName> = HashSet::new();
+        // An account set refused for key devices released after the plan read the rows is planned again. The flows
+        // leave each such key device out of every later plan in the epoch, so each plan keeps fewer and this ends.
+        while self.push_back_plan(ctx, epoch, &mut closed).await? == PushBackVerdict::Replan {}
+        ctx.pushed_back = Some(epoch);
+        self.adopt_epoch(ctx).await
+    }
+
+    // One plan's sets, until one is answered `Replan`, which this returns, or the account ends.
+    async fn push_back_plan(
+        &self,
+        ctx: &mut PassCtx,
+        epoch: EpochId,
+        closed: &mut HashSet<ScopeName>,
+    ) -> Result<PushBackVerdict, SyncError> {
         // What the key flows cannot judge, as an account certificate this device never held, goes back from another
         // device of the account; the rest of the pass goes on.
         let sets = match self.keys.push_back(epoch).await {
@@ -262,7 +277,6 @@ impl ServiceSync {
             }
             Err(error) => return Err(error),
         };
-        let mut closed: HashSet<ScopeName> = HashSet::new();
         for set in sets {
             if closed.contains(&set.scope) {
                 continue;
@@ -297,12 +311,15 @@ impl ServiceSync {
                     self.hooks.lock(LockCause::AccountEnded);
                     ctx.locked = true;
                     ctx.keys_ready = false;
-                    break;
+                    return Ok(PushBackVerdict::AccountEnded);
+                }
+                PushBackVerdict::Replan => {
+                    tracing::debug!(%scope, "a kept key device was released after the push-back's plan");
+                    return Ok(PushBackVerdict::Replan);
                 }
             }
         }
-        ctx.pushed_back = Some(epoch);
-        self.adopt_epoch(ctx).await
+        Ok(PushBackVerdict::Continue)
     }
 
     // A team this sign-in still reaches whose row is stopped as `restore_wait`.
@@ -370,26 +387,44 @@ impl ServiceSync {
     }
 
     // Key flows that span pushes resume at the next pass (0054, `key_pending`). One that fails waits for the next.
-    pub(super) async fn resume_flows(&self) {
+    // A failure a later pass gets past by itself, the network or the server's `Retry-After`, comes back once every
+    // flow had its turn, the longest wait the server named first, so the pass ends with it and backs off (0100).
+    pub(super) async fn resume_flows(&self) -> Result<(), SyncError> {
         let pending = match begin(&self.state).await {
             Ok(mut txn) => txn.scan(&RowRange::Table(Table::KeyPending)).await.unwrap_or_default(),
             Err(_) => Vec::new(),
         };
+        let mut retry: Option<SyncError> = None;
+        // One resume of a rotation runs its flow and what Sign Out kept of it at that `av`.
+        let mut rotations = HashSet::new();
         for row in pending {
             if self.stopping() {
-                return;
+                break;
             }
             let Row::KeyPending(row) = row else { continue };
             let resumed = match row.flow {
-                PendingFlow::AccountRotation { av } => self.keys.resume_rotation(av).await,
+                PendingFlow::AccountRotation { av } | PendingFlow::OwedTeamSteps { av } => {
+                    if !rotations.insert(av) {
+                        continue;
+                    }
+                    self.keys.resume_rotation(av).await
+                }
                 PendingFlow::Approval { request } => self.keys.resume_approval(request).await,
                 PendingFlow::ResetProposal { reset } => self.keys.resume_reset(reset).await,
                 PendingFlow::StopWithdrawal { team } => self.keys.resume_withdrawal(team).await,
             };
             if let Err(error) = resumed {
                 tracing::debug!(code = error.code(), flow = %row.flow.key_text(), "a key flow waits for the next pass");
+                if retryable(&error)
+                    && retry
+                        .as_ref()
+                        .is_none_or(|held| retry_after_ms(held) < retry_after_ms(&error))
+                {
+                    retry = Some(error);
+                }
             }
         }
+        retry.map_or(Ok(()), Err)
     }
 
     // The stop reports and withdrawals the flows queued, withdrawals first per team, each told back once sent.

@@ -29,7 +29,7 @@ use crate::api::key_flows::{
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, KeysSettled, PendingFlow, Row, RowKey, RowRange, StateTxn, Table,
 };
-use crate::api::transport::{RejectedCode, TransportError};
+use crate::api::transport::{ClearedKeyDevice, RejectedCode, TransportError};
 
 // Whether the account rotation whose `key_pending` state this is still has to rotate `team`. A state this build cannot
 // read holds the team back, as the flow would.
@@ -37,6 +37,16 @@ pub(crate) fn rotation_still_rotates(state: &[u8], team: TeamId) -> bool {
     TeamSteps::decode(state)
         .ok()
         .is_none_or(|steps| steps.still_rotates(team))
+}
+
+// The members the flow whose `key_pending` state this is marked in `team` and still owes it a rotation without. A
+// state this build cannot read names none it can use.
+pub(crate) fn marks_owed(state: &[u8], team: TeamId) -> Vec<AccountId> {
+    TeamSteps::decode(state)
+        .ok()
+        .filter(|steps| !steps.done.contains(&team))
+        .map(|steps| steps.removals_for(team))
+        .unwrap_or_default()
 }
 
 // What a removal holds between the review and the rotation: R, the lost devices, those it offered to keep and the
@@ -75,11 +85,28 @@ impl DeviceFlows for KeyService {
             let mut txn = self.begin().await?;
             self.approved_device_account(txn.as_mut(), "remove a device").await?;
         }
-        // Read again right before the row goes, since it may have been approved while the person confirmed (E2E F38).
-        let held = self.row_key_device(device.clone()).await?;
-        self.transport()
-            .remove_device_row(device.clone(), self.dpop_key().await?)
-            .await?;
+        // Read again right before the row goes, since it may have been approved while the person confirmed. The
+        // server checks the read under the row's lock and says what it cleared, so an approval between the read and the
+        // removal answers `key_device_changed`, and the row is read once more. A server from before `Key-Device` checks
+        // nothing and says nothing, so the read stands (E2E F38, 0087).
+        let mut expected = self.row_key_device(device.clone()).await?;
+        let removed = self
+            .transport()
+            .remove_device_row(device.clone(), expected, self.dpop_key().await?)
+            .await;
+        let cleared = match removed {
+            Err(TransportError::KeyDeviceChanged) => {
+                expected = self.row_key_device(device.clone()).await?;
+                self.transport()
+                    .remove_device_row(device.clone(), expected, self.dpop_key().await?)
+                    .await?
+            }
+            removed => removed?,
+        };
+        let held = match cleared {
+            ClearedKeyDevice::Said(held) => held,
+            ClearedKeyDevice::NotSaid => expected,
+        };
         self.raise_notice(KeyNoticeKind::DeviceRemoved { device })?;
         self.hooks().pass_soon();
         Ok(held)
@@ -146,8 +173,10 @@ impl DeviceFlows for KeyService {
         self.team_steps_now(av).await
     }
 
+    // The rotation's own flow, then what Sign Out or a takeover kept of one at that `av` (0100).
     async fn resume_rotation(&self, av: Version) -> Result<(), SyncError> {
-        self.team_steps(av).await
+        self.team_steps(PendingFlow::AccountRotation { av }).await?;
+        self.team_steps(PendingFlow::OwedTeamSteps { av }).await
     }
 }
 
@@ -284,7 +313,14 @@ impl KeyService {
             return Ok(av);
         }
         // A recovery that stopped after storing the keys R opened still names them.
-        let opened_before = earlier.and_then(|steps| steps.opened);
+        let opened_before = earlier.as_ref().and_then(|steps| steps.opened);
+        let opened = (opened_before == Some(recovered.certificate.av)
+            || self.account_keys(recovered.certificate.av).await?.is_none())
+        .then_some(&recovered.keys);
+        // It compared with no device, so the rotation keeps only itself, under new device keys. These and the keys R
+        // opened on a device that did not hold them go if the recovery never applies: the flow names them before they
+        // are stored, so a crash between the two leaves nothing it does not name.
+        let device = DeviceKeys::generate()?;
         let mut txn = self.begin().await?;
         if self.rotation_pending(txn.as_mut()).await? {
             self.hooks().pass_soon();
@@ -293,38 +329,9 @@ impl KeyService {
             });
         }
         let mut steps = self.carried_steps(txn.as_mut()).await?;
-        // A file with no anchor trusts nothing it holds: a device recovered with R starts with no pins and no team
-        // key (0054, A stale file; 0056, Pins).
-        if self.is_unanchored() {
-            for table in [
-                Table::KeyPins,
-                Table::KeyVersions,
-                Table::KeyDevicePins,
-                Table::KeyEnvelopes,
-            ] {
-                for row in txn.scan(&RowRange::Table(table)).await? {
-                    txn.delete(&row.key()).await?;
-                }
-            }
-            txn.commit().await?;
-        } else {
-            drop(txn);
-        }
         steps.ik = Some(recovered.certificate.ik);
-        let opened = if opened_before == Some(recovered.certificate.av)
-            || self.account_keys(recovered.certificate.av).await?.is_none()
-        {
-            steps.opened = Some(recovered.certificate.av);
-            Some(&recovered.keys)
-        } else {
-            None
-        };
-        // It compared with no device, so the rotation keeps only itself, under new device keys. These and the keys R
-        // opened on a device that did not hold them go if the recovery never applies: the flow names them before they
-        // are stored, so a crash between the two leaves nothing it does not name.
-        let device = DeviceKeys::generate()?;
+        steps.opened = opened.map(|_| recovered.certificate.av);
         steps.drawn = Some(device.key_device);
-        let mut txn = self.begin().await?;
         txn.put(Row::KeyPending(KeyPendingRow {
             flow: PendingFlow::AccountRotation { av },
             state: steps.encode(),
@@ -448,24 +455,33 @@ impl KeyService {
             .ok_or(SyncError::Unknown {
                 what: "the rotation's writing key device",
             })?;
+        // Only the device store tells a recovery: the keys it drew still wait there. The file, which a device with no
+        // anchor does not trust, never does.
         let held = self.device_keys().await?;
         let recovered = held
             .pending
             .as_ref()
             .is_some_and(|pending| pending.key_device == writer);
-        if let Some(pending) = held.pending.filter(|pending| pending.key_device == writer) {
-            self.store_device_keys(&HeldDeviceKeys {
-                current: Some(pending),
-                pending: None,
-            })
-            .await?;
-            self.clear_unanchored();
-        }
         let mut txn = self.begin().await?;
         // A recovery with R starts over from what it verified, so the anchor stops owing a file with no anchor once
         // this commit lands.
         if recovered {
             txn.settle_keys(KeysSettled::Reapproved);
+            // A file with no anchor trusts nothing it holds: a device recovered with R starts with no pins and no team
+            // key (0054, A stale file; 0056, Pins). They go only now, so a recovery that never applies leaves the
+            // rows that name the teams it held for the next try (0100).
+            if self.is_unanchored() {
+                for table in [
+                    Table::KeyPins,
+                    Table::KeyVersions,
+                    Table::KeyDevicePins,
+                    Table::KeyEnvelopes,
+                ] {
+                    for row in txn.scan(&RowRange::Table(table)).await? {
+                        txn.delete(&row.key()).await?;
+                    }
+                }
+            }
         }
         let stopped = self.stopped_personal(txn.as_mut()).await?;
         // A pull may have followed the certificate already; then the objects are held as applied, and a key the pull
@@ -487,6 +503,18 @@ impl KeyService {
         prune_device_pins(txn.as_mut(), &kept).await?;
         self.end_superseded_flows(txn.as_mut(), av).await?;
         txn.commit().await?;
+        // After the commit that settles the anchor, so a cut-off between the two leaves the drawn keys pending and the
+        // resume adopts the recovery again; switched first, the anchor stayed owed and the device locked.
+        if let Some(pending) = held.pending.filter(|pending| pending.key_device == writer) {
+            self.store_device_keys(&HeldDeviceKeys {
+                current: Some(pending),
+                pending: None,
+            })
+            .await?;
+        }
+        if recovered {
+            self.clear_unanchored();
+        }
         for scope in stopped {
             self.hooks().resume_scope(scope);
         }
@@ -606,9 +634,19 @@ impl KeyService {
         drop(txn);
         // Applied, its answer possibly lost and a pull since: adopted from what the server holds, once.
         let objects = self.applied_change_set(av).await?;
-        let followed = {
+        let (followed, moved_past) = {
             let mut txn = self.begin().await?;
-            self.own_account(txn.as_mut()).await?.map(|own| own.av)
+            let followed = self.own_account(txn.as_mut()).await?.map(|own| own.av);
+            // A later certificate the device follows stands, whether or not it certifies this device: one that left it
+            // out locks it, and adopting this rotation again on every pass would undo nothing of that. A recovery
+            // whose drawn keys still wait is adopted once, which switches to them.
+            let pin = self.pin(txn.as_mut(), self.account()).await?;
+            let pending = self.device_keys().await?.pending.map(|keys| keys.key_device);
+            let switch_owed = steps.drawn.is_some() && pending == steps.drawn;
+            (
+                followed,
+                !switch_owed && pin.is_some_and(|pin| !pin.alert && pin.av > av),
+            )
         };
         match followed {
             // Pins are pruned to this rotation's devices only while the account stands at its `av`: a device compared
@@ -621,6 +659,7 @@ impl KeyService {
                 txn.commit().await?;
             }
             Some(at) if at > av => {}
+            _ if moved_past => {}
             _ => self.rotation_adopted(av, &objects).await?,
         }
         Ok(Standing::Ours)
@@ -772,49 +811,27 @@ impl KeyService {
 
     // The change set at `av` resent while its candidates have not applied, then, once this device holds the account
     // at `av`, each team of the account: this account's certificate copied in as `key.member`, and each team where it
-    // holds the key rotated without the members the review marked, whether or not the server still lists them. A
-    // rotation another device won at that `av` leaves nothing of this flow to do. A team the server does not take yet
-    // waits for the next pass; one it refuses is recorded, tried again on the next pass, and holds no removal back
-    // (0056, Removing a device).
-    async fn team_steps(&self, av: Version) -> Result<(), SyncError> {
-        let flow = PendingFlow::AccountRotation { av };
-        // The row, its standing and what a lost or gone flow erases, under one hold of the serial lock: a recovery
-        // retried at the same `av` meanwhile writes the row again and stores keys this flow must not erase.
-        let mut steps = {
-            let _serial = self.serialized().await;
-            let steps = {
-                let mut txn = self.begin().await?;
-                match txn.get(&RowKey::KeyPending(flow)).await? {
-                    Some(Row::KeyPending(row)) => TeamSteps::decode(&row.state)?,
-                    _ => return Ok(()),
-                }
-            };
-            match self.rotation_standing_locked(av, &steps).await? {
-                Standing::Theirs => return self.drop_lost_rotation(av, &steps).await,
-                Standing::Gone => return self.end_gone_flow(av, &steps).await,
-                Standing::Held => return Ok(()),
-                Standing::Unsent => {
-                    if let Resent::Refused(code) = self.push_own_candidates(av).await? {
-                        return Err(SyncError::Rejected { code });
-                    }
-                    if self.rotation_standing_locked(av, &steps).await? != Standing::Ours {
-                        return Ok(());
-                    }
-                }
-                Standing::Ours => {}
-            }
-            steps
+    // held the key when the flow began rotated without the members the review marked, whether or not the server still
+    // lists them. A rotation another device won at that `av` leaves nothing of this flow to do. A team the server does
+    // not take yet, or whose key this device cannot reach yet, waits for a later pass; one it refuses is recorded,
+    // tried again on the next pass, and holds no removal back (0056, Removing a device). A call that fails on the
+    // network ends the steps with that error once the flow's row is written, so the pass backs off (0100).
+    async fn team_steps(&self, flow: PendingFlow) -> Result<(), SyncError> {
+        let Some((av, mut steps)) = self.steps_to_run(flow).await? else {
+            return Ok(());
         };
-        let Some((teams, held)) = self.account_teams().await? else {
-            self.hooks().pass_soon();
+        // Nothing to judge until a pass read the teams with this device approved; it asks for none itself, so a
+        // device that waits is not woken on every pass (0100).
+        let Some(teams) = self.account_teams().await? else {
             return Ok(());
         };
         let mut waiting = false;
-        for team in teams {
+        for (team, row) in teams {
             if steps.done.contains(&team) {
                 continue;
             }
-            match self.team_step(team, av, &steps, held.contains(&team)).await {
+            let mut failed = None;
+            match self.team_step(team, av, &steps, row).await {
                 Ok(Step::Done) => {
                     steps.retry.retain(|(retried, _)| *retried != team);
                     steps.stuck.retain(|stuck| *stuck != team);
@@ -826,7 +843,7 @@ impl KeyService {
                     steps.retry.push((team, version));
                     waiting = true;
                 }
-                Err(SyncError::Transport(_)) => waiting = true,
+                Err(error @ SyncError::Transport(_)) => failed = Some(error),
                 Err(
                     SyncError::Rejected { .. }
                     | SyncError::Keys(_)
@@ -841,28 +858,74 @@ impl KeyService {
             }
             let _serial = self.serialized().await;
             let mut txn = self.begin().await?;
+            // A later rotation of this device carried what this flow owed and ended it meanwhile: nothing is left to
+            // write back.
+            if txn.get(&RowKey::KeyPending(flow)).await?.is_none() {
+                return Ok(());
+            }
             txn.put(Row::KeyPending(KeyPendingRow {
                 flow,
                 state: steps.encode(),
             }))
             .await?;
             txn.commit().await?;
-        }
-        if waiting {
-            self.hooks().pass_soon();
-            return Ok(());
+            if let Some(error) = failed {
+                return Err(error);
+            }
         }
         // A team the server refused stays recorded and goes up again on the next pass; the row holds no removal back.
-        if !steps.stuck.is_empty() {
+        if waiting || !steps.stuck.is_empty() {
             return Ok(());
         }
         self.end_team_steps(flow).await
     }
 
+    // The `av` and team steps of `flow` once its account change set stands as this device's own, under one hold of
+    // the serial lock: a recovery retried at the same `av` meanwhile writes the row again and stores keys a lost or gone
+    // flow must not erase. Steps Sign Out kept have no change set left to settle.
+    async fn steps_to_run(&self, flow: PendingFlow) -> Result<Option<(Version, TeamSteps)>, SyncError> {
+        let _serial = self.serialized().await;
+        let steps = {
+            let mut txn = self.begin().await?;
+            match txn.get(&RowKey::KeyPending(flow)).await? {
+                Some(Row::KeyPending(row)) => TeamSteps::decode(&row.state)?,
+                _ => return Ok(None),
+            }
+        };
+        let av = match flow {
+            PendingFlow::OwedTeamSteps { av } => return Ok(Some((av, steps))),
+            PendingFlow::AccountRotation { av } => av,
+            PendingFlow::Approval { .. } | PendingFlow::ResetProposal { .. } | PendingFlow::StopWithdrawal { .. } => {
+                return Ok(None);
+            }
+        };
+        match self.rotation_standing_locked(av, &steps).await? {
+            Standing::Theirs => {
+                self.drop_lost_rotation(av, &steps).await?;
+                return Ok(None);
+            }
+            Standing::Gone => {
+                self.end_gone_flow(av, &steps).await?;
+                return Ok(None);
+            }
+            Standing::Held => return Ok(None),
+            Standing::Unsent => {
+                if let Resent::Refused(code) = self.push_own_candidates(av).await? {
+                    return Err(SyncError::Rejected { code });
+                }
+                if self.rotation_standing_locked(av, &steps).await? != Standing::Ours {
+                    return Ok(None);
+                }
+            }
+            Standing::Ours => {}
+        }
+        Ok(Some((av, steps)))
+    }
+
     // The account's teams are those a scopes body read with this device approved lists, each judged once the engine's
-    // pull of it caught up after such a body and its roster was read, with those where this account holds the key.
-    // None until then: a device that just recovered, or that was approved, has read none yet (0051, `members`).
-    async fn account_teams(&self) -> Result<Option<(Vec<TeamId>, Vec<TeamId>)>, SyncError> {
+    // pull of it caught up after such a body and its roster was read, with where this device stands on each team's
+    // key. None until then: a device that just recovered, or that was approved, has read none yet (0051, `members`).
+    async fn account_teams(&self) -> Result<Option<Vec<(TeamId, TeamRow)>>, SyncError> {
         let body = self.scopes_body().await?;
         let approved = body
             .scopes
@@ -890,18 +953,36 @@ impl KeyService {
         }
         let _serial = self.serialized().await;
         let mut txn = self.begin().await?;
-        let held: Vec<TeamId> = self
-            .held_teams(txn.as_mut())
-            .await?
-            .into_iter()
-            .filter(|team| teams.contains(team))
-            .collect();
-        Ok(Some((teams, held)))
+        let mut rows = Vec::with_capacity(teams.len());
+        for team in teams {
+            rows.push((team, self.team_row(txn.as_mut(), team).await?));
+        }
+        Ok(Some(rows))
+    }
+
+    async fn team_row(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamRow, SyncError> {
+        let account = self.account();
+        Ok(
+            match txn
+                .get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team))
+                .await?
+            {
+                Some(Row::KeyVersion(row)) => {
+                    let holds = row.holders.iter().any(|holder| holder.account == account);
+                    match row.state {
+                        KeyVersionState::Ok => TeamRow::Ok { holds },
+                        KeyVersionState::Stopped => TeamRow::Stopped { holds },
+                        KeyVersionState::Ended => TeamRow::Ended,
+                    }
+                }
+                _ => TeamRow::Missing,
+            },
+        )
     }
 
     // One team's step. Two holders that rotate at once are serialized: the second meets `create_only`, pulls, and
     // rotates again only if a rotation is still due (0056, Version records).
-    async fn team_step(&self, team: TeamId, av: Version, steps: &TeamSteps, holds: bool) -> Result<Step, SyncError> {
+    async fn team_step(&self, team: TeamId, av: Version, steps: &TeamSteps, row: TeamRow) -> Result<Step, SyncError> {
         match self.publish_member_certificate(team).await {
             // A team this account has left takes nothing more from it.
             Err(SyncError::Transport(TransportError::SeatRequired | TransportError::NotFound)) => {
@@ -909,7 +990,22 @@ impl KeyService {
             }
             other => other?,
         }
-        if !holds || self.team_rotated_since(team, av).await? {
+        let held = match &steps.held {
+            Some(held) => held.contains(&team),
+            // A flow an earlier build began named no teams: those whose row still names this account count.
+            None => matches!(row, TeamRow::Ok { holds: true } | TeamRow::Stopped { holds: true }),
+        };
+        match row {
+            _ if !held => return Ok(Step::Done),
+            // The team's next pull brings its row back, or its stop clears: until then this device cannot rotate it,
+            // and every other holder leaves the rotation to this flow (0056, A member's account keys rotate).
+            TeamRow::Missing | TeamRow::Stopped { .. } => return Ok(Step::Wait),
+            // The key ended here, or another holder left this account out: nothing of it is this device's to rotate.
+            TeamRow::Ended | TeamRow::Ok { holds: false } => return Ok(Step::Done),
+            TeamRow::Ok { holds: true } => {}
+        }
+        let marked = steps.removals_for(team);
+        if self.owed_rotation_met(team, av, &marked).await? {
             return Ok(Step::Done);
         }
         let keys = self.team_keys(team).await?;
@@ -917,14 +1013,11 @@ impl KeyService {
             if keys.version.is_none_or(|version| version <= *met_at) {
                 return Ok(Step::Wait);
             }
-            if !self
-                .rotation_still_due(team, av, &keys, &steps.removals_for(team))
-                .await?
-            {
+            if !self.rotation_still_due(team, av, &keys, &marked).await? {
                 return Ok(Step::Done);
             }
         }
-        match self.rotate_team_owed(team, av, &steps.removals_for(team)).await {
+        match self.rotate_team_owed(team, av, &marked).await {
             Err(SyncError::Rejected {
                 code: RejectedCode::CreateOnly,
             }) => Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST))),
@@ -956,7 +1049,7 @@ impl KeyService {
     // Right after the account rotation applied. A step the server does not take yet stays in `key_pending` for the
     // next pass; the account part is done either way.
     async fn team_steps_now(&self, av: Version) -> Result<(), SyncError> {
-        match self.team_steps(av).await {
+        match self.team_steps(PendingFlow::AccountRotation { av }).await {
             Err(SyncError::Transport(_)) => {
                 self.hooks().pass_soon();
                 Ok(())
@@ -984,36 +1077,39 @@ impl KeyService {
         Ok(false)
     }
 
-    // What earlier rotations of this device that applied still owe their teams, which a new rotation takes on.
-    async fn carried_steps(&self, txn: &mut dyn StateTxn) -> Result<TeamSteps, SyncError> {
-        let mut carried = TeamSteps::default();
-        for av in rotation_flows(txn).await? {
-            let Some(Row::KeyPending(row)) = txn
-                .get(&RowKey::KeyPending(PendingFlow::AccountRotation { av }))
-                .await?
-            else {
+    // What a new rotation of this device owes its teams from the start: each team where the account holds the key
+    // now, and what earlier rotations of this device that applied, or steps Sign Out kept, still owe.
+    pub(crate) async fn carried_steps(&self, txn: &mut dyn StateTxn) -> Result<TeamSteps, SyncError> {
+        let mut carried = TeamSteps {
+            held: Some(self.held_teams(txn).await?),
+            ..TeamSteps::default()
+        };
+        for flow in team_step_flows(txn).await? {
+            let Some(Row::KeyPending(row)) = txn.get(&RowKey::KeyPending(flow)).await? else {
                 continue;
             };
             let steps = TeamSteps::decode(&row.state)?;
-            let applied = self.own_certificate(txn, av).await?;
-            if applied.is_none_or(|certificate| steps.certificate != Some(certificate.sig)) {
-                continue;
-            }
-            for (team, account) in steps.remove {
-                if !steps.done.contains(&team) && !carried.remove.contains(&(team, account)) {
-                    carried.remove.push((team, account));
+            if let PendingFlow::AccountRotation { av } = flow {
+                let applied = self.own_certificate(txn, av).await?;
+                if applied.is_none_or(|certificate| steps.certificate != Some(certificate.sig)) {
+                    continue;
                 }
             }
+            carried.carry(&steps.owed());
         }
         Ok(carried)
     }
 
-    // Once a rotation of this device applied at `av`, the flows of earlier ones end: it carried what they still owed.
+    // Once a rotation of this device applied at `av`, the flows of earlier ones and the steps Sign Out kept end: it
+    // carried what they still owed when it began, and a Sign Out since would have kept it too.
     async fn end_superseded_flows(&self, txn: &mut dyn StateTxn, av: Version) -> Result<(), SyncError> {
-        for earlier in rotation_flows(txn).await? {
-            if earlier < av {
-                txn.delete(&RowKey::KeyPending(PendingFlow::AccountRotation { av: earlier }))
-                    .await?;
+        for flow in team_step_flows(txn).await? {
+            let superseded = match flow {
+                PendingFlow::AccountRotation { av: earlier } => earlier < av,
+                _ => true,
+            };
+            if superseded {
+                txn.delete(&RowKey::KeyPending(flow)).await?;
             }
         }
         Ok(())
@@ -1027,8 +1123,9 @@ impl KeyService {
         Ok(())
     }
 
-    // The teams where this account held the current key just before its rotation.
-    async fn held_teams(&self, txn: &mut dyn StateTxn) -> Result<Vec<tablepro_keys::encoding::TeamId>, SyncError> {
+    // The teams where this account holds the key just before its rotation: a stopped or held team counts, since the
+    // server marks every team the account held a key in, and only this flow rotates it (0056, Teams).
+    async fn held_teams(&self, txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
         let account = self.account();
         Ok(txn
             .scan(&RowRange::Table(Table::KeyVersions))
@@ -1038,7 +1135,7 @@ impl KeyService {
                 Row::KeyVersion(version) => match version.scope {
                     ScopeName::Team(team)
                         if version.purpose == KeyPurpose::Team
-                            && version.state == KeyVersionState::Ok
+                            && version.state != KeyVersionState::Ended
                             && version.holders.iter().any(|holder| holder.account == account) =>
                     {
                         Some(team)
@@ -1048,6 +1145,45 @@ impl KeyService {
                 _ => None,
             })
             .collect())
+    }
+
+    // Each flow's team steps as Sign Out keeps them, under the `av` it rotated to: what it has not written, with its
+    // marks, and nothing else of the flow. A state this build cannot read may name more than that, so it goes.
+    pub(crate) async fn owed_team_steps(&self, txn: &mut dyn StateTxn) -> Result<Vec<KeyPendingRow>, SyncError> {
+        let mut kept = Vec::new();
+        for flow in team_step_flows(txn).await? {
+            let (Some(Row::KeyPending(row)), PendingFlow::AccountRotation { av } | PendingFlow::OwedTeamSteps { av }) =
+                (txn.get(&RowKey::KeyPending(flow)).await?, flow)
+            else {
+                continue;
+            };
+            let Ok(steps) = TeamSteps::decode(&row.state) else {
+                continue;
+            };
+            let owed = steps.owed();
+            if owed.remove.is_empty() && owed.held.as_ref().is_some_and(Vec::is_empty) {
+                continue;
+            }
+            kept.push(KeyPendingRow {
+                flow: PendingFlow::OwedTeamSteps { av },
+                state: owed.encode(),
+            });
+        }
+        Ok(kept)
+    }
+
+    // A replace's flow in `key_pending` as it starts: no team step done, its certificate named, and what this device
+    // already owes its teams carried, the marks of an earlier removal included.
+    pub(crate) async fn replace_flow_state(
+        &self,
+        txn: &mut dyn StateTxn,
+        objects: &[KeyObject],
+    ) -> Result<Vec<u8>, SyncError> {
+        Ok(TeamSteps {
+            certificate: certificate_signature(objects),
+            ..self.carried_steps(txn).await?
+        }
+        .encode())
     }
 
     // The account change set at `av` as the server served it: applied objects only, never a candidate it did not take.
@@ -1161,6 +1297,17 @@ enum Standing {
     Held,
 }
 
+// Where this device stands on a team's key when a step runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TeamRow {
+    // No row: a device whose rows went has not pulled the team again.
+    Missing,
+    // Stopped or held; `holds` says whether this account holds the version it stopped at.
+    Stopped { holds: bool },
+    Ended,
+    Ok { holds: bool },
+}
+
 // Where one team's step stands after this pass.
 enum Step {
     Done,
@@ -1188,6 +1335,22 @@ async fn rotation_flows(txn: &mut dyn StateTxn) -> Result<Vec<Version>, SyncErro
     Ok(avs)
 }
 
+// The flows that still owe team steps: this device's account rotations and what Sign Out kept of them.
+async fn team_step_flows(txn: &mut dyn StateTxn) -> Result<Vec<PendingFlow>, SyncError> {
+    Ok(txn
+        .scan(&RowRange::Table(Table::KeyPending))
+        .await?
+        .iter()
+        .filter_map(|row| match row {
+            Row::KeyPending(KeyPendingRow {
+                flow: flow @ (PendingFlow::AccountRotation { .. } | PendingFlow::OwedTeamSteps { .. }),
+                ..
+            }) => Some(*flow),
+            _ => None,
+        })
+        .collect())
+}
+
 // Own-device pins only of the devices a rotation kept.
 async fn prune_device_pins(txn: &mut dyn StateTxn, kept: &[KeyDeviceId]) -> Result<(), SyncError> {
     for row in txn.scan(&RowRange::Table(Table::KeyDevicePins)).await? {
@@ -1198,15 +1361,6 @@ async fn prune_device_pins(txn: &mut dyn StateTxn, kept: &[KeyDeviceId]) -> Resu
         }
     }
     Ok(())
-}
-
-// A replace's flow in `key_pending` as it starts: no team step done, and its certificate named.
-pub(crate) fn flow_state(objects: &[KeyObject]) -> Vec<u8> {
-    TeamSteps {
-        certificate: certificate_signature(objects),
-        ..TeamSteps::default()
-    }
-    .encode()
 }
 
 // The signature of the account certificate an account change set carries.

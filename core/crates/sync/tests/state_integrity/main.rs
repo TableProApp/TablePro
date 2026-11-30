@@ -13,6 +13,7 @@
 
 mod digests;
 mod freshness;
+mod newer_format;
 mod rebuild;
 mod support;
 mod transitions;

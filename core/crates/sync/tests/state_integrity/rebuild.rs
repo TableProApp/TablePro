@@ -174,7 +174,7 @@ impl Device {
         let parent = uuid_to_wire(random_uuid().unwrap()).to_lowercase();
         let envelope = EnvelopeId::new(ParentKind::LibraryConnection, &parent, SecretKind::Password).unwrap();
         self.keys
-            .seal_team_envelope(team, envelope, SecretString::from("s3cret"), json!({}))
+            .seal_team_envelope(team, envelope, SecretString::from("s3cret"), json!({}), None)
             .await
             .map_err(|error| error.code())
     }

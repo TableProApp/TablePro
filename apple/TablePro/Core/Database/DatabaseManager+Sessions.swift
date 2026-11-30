@@ -68,6 +68,8 @@ extension DatabaseManager {
             attempt: attempt
         )
 
+        let approvedSSHChain = try await reapprovedSSHChain(for: connection, trigger: trigger, attempt: attempt)
+
         let preparedConfiguration = try await prepareDriverConfiguration(
             for: resolvedConnection,
             attempt: attempt
@@ -83,6 +85,7 @@ extension DatabaseManager {
             effectiveConnection = try await buildEffectiveConnectionReportingStages(
                 for: dialledConnection,
                 sshPasswordOverride: sshPasswordOverride,
+                approvedSSHChain: approvedSSHChain,
                 pinnedSSHRoute: pinnedSSHRoute,
                 deadline: deadline,
                 attempt: (attempt, connection.id)
@@ -1191,6 +1194,29 @@ extension DatabaseManager {
         }
     }
 
+    // Checked again after the script and the password prompts, which can each take a while: a shared row's tunnel dials
+    // the SSH chain this approves, and a chain or SSH profile that changed since the first check asks again.
+    private func reapprovedSSHChain(
+        for connection: DatabaseConnection,
+        trigger: ConnectTrigger,
+        attempt: Int
+    ) async throws -> ResolvedSSHChain? {
+        guard connection.isSharedRow else { return nil }
+        do {
+            let chain = try await localCredentialConsent.check(connection, trigger: trigger)
+            guard !isAttemptCancelled(attempt, for: connection.id) else { throw CancellationError() }
+            return chain
+        } catch {
+            finalizeConnectionFailure(
+                for: connection.id,
+                cancelled: isAttemptCancelled(attempt, for: connection.id),
+                error: error,
+                attempt: attempt
+            )
+            throw error
+        }
+    }
+
     // Read once, before any approval is asked for, so the approvals and the dial name one route. A session that
     // already dialed keeps its route under its window; only that window's Connect takes up a profile edit.
     private func pinSSHRoute(
@@ -1232,6 +1258,7 @@ extension DatabaseManager {
     private func buildEffectiveConnectionReportingStages(
         for resolvedConnection: DatabaseConnection,
         sshPasswordOverride: String?,
+        approvedSSHChain: ResolvedSSHChain?,
         pinnedSSHRoute: ConnectionDestination.Tunnel,
         deadline: ConnectionDeadline,
         attempt: (number: Int, connectionId: UUID)
@@ -1242,6 +1269,7 @@ extension DatabaseManager {
             try await buildEffectiveConnection(
                 for: resolvedConnection,
                 sshPasswordOverride: sshPasswordOverride,
+                approvedSSHChain: approvedSSHChain,
                 pinnedSSHRoute: pinnedSSHRoute,
                 deadline: deadline,
                 ownsAttempt: { !self.isAttemptCancelled(attempt.number, for: attempt.connectionId) }

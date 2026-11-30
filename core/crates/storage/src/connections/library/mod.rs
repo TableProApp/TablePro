@@ -127,6 +127,8 @@ impl ConnectionStore {
         };
         // Told against nothing, so no id from the file it replaces is journaled as a deletion to send.
         *state = StoreState::Unloaded;
+        // Even when the write below fails, the file the deletions waited on may be set aside already.
+        self.forget_pulled_deletions();
         // The pending deletions go with the file: its ids are not vouched for, so the secrets they name stay.
         let document = ConnectionsDocument {
             connections: Lenient::from(connections),

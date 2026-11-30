@@ -29,6 +29,7 @@ pub mod mcp_service;
 pub mod mcp_status;
 #[cfg(test)]
 mod pending_structure_tests;
+pub mod policy_service;
 pub(crate) mod sample_database;
 pub mod save_batch;
 pub mod saved_connection_editor;
@@ -47,6 +48,7 @@ pub mod share_link;
 pub(crate) mod share_subject;
 pub(crate) mod share_table;
 pub mod snippet_library;
+pub mod snippet_move;
 pub mod ssh_environment;
 pub mod structure_tracker;
 pub mod structure_tracker_handle;

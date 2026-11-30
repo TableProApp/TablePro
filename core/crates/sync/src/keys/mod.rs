@@ -22,14 +22,14 @@ mod stop;
 mod team;
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyObject, check_same_object};
-use tablepro_keys::encoding::{AccountId, Origin, RequestId, ResetId, TeamId, random_uuid};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, RequestId, ResetId, TeamId, random_uuid};
 use tablepro_keys::record_id::KeyKind;
 use tablepro_keys::sas::Comparison;
 use tokio::sync::Mutex as AsyncMutex;
@@ -48,10 +48,10 @@ use crate::engine::key_base;
 use crate::state::integrity::{Reading, rebuild_shown};
 
 pub use account::{AccountObjectsPlan, HeldDeviceKeys, KeptDevice, OwnAccount, ResetKeys};
-// The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 pub use personal::{CurrentPersonal, ScopeKeyPlan};
 pub use pins::{IkStanding, PinChange};
-pub use replaced_row::open_service_state;
+pub use replaced_row::{erase_left_sign_in, open_service_state};
+// The restore tests' state in memory and the vectors' world, for the unit tests of other modules.
 #[cfg(test)]
 pub(crate) use restore::tests::{fakes as test_fakes, world as test_world};
 
@@ -120,6 +120,13 @@ pub struct KeyService {
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
+    // The key devices a push-back set kept that the server refused once their rows released them, in the epoch it
+    // pushed back for. No row takes a released key device again within an epoch, so every later plan in it leaves them
+    // out whatever a listing says, and planning again ends. Another restore can give a row its key device back.
+    released_key_devices: Mutex<(Option<EpochId>, HashSet<KeyDeviceId>)>,
+    // Each own reset whose lost proposal asked the person to step up this session: the personal epoch it asked in, and
+    // whether the person dismissed the notice, which then stays dismissed until another restore (0106).
+    step_up_asks: Mutex<HashMap<ResetId, reset::StepUpAsk>>,
 }
 
 impl KeyService {
@@ -146,6 +153,8 @@ impl KeyService {
             comparisons: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
             personal_unlisted: AtomicBool::new(false),
+            released_key_devices: Mutex::new((None, HashSet::new())),
+            step_up_asks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -167,6 +176,18 @@ impl KeyService {
 
     pub(crate) fn met_rotations(&self) -> MutexGuard<'_, HashMap<TeamId, MetRotation>> {
         lock(&self.met_rotations)
+    }
+
+    // The key devices refused as released in `epoch`; none once the server is in another.
+    pub(crate) fn released_key_devices(
+        &self,
+        epoch: EpochId,
+    ) -> MutexGuard<'_, (Option<EpochId>, HashSet<KeyDeviceId>)> {
+        let mut released = lock(&self.released_key_devices);
+        if released.0 != Some(epoch) {
+            *released = (Some(epoch), HashSet::new());
+        }
+        released
     }
 
     pub fn account(&self) -> AccountId {
@@ -277,7 +298,7 @@ impl KeyService {
         // The teams take the wraps their pulls kept while the rebuild took none, in the commit that ends it.
         let mut judged = Vec::new();
         for team in key_teams(txn.as_mut()).await? {
-            judged.push(self.judge_rebuilt_team(txn.as_mut(), team).await?);
+            judged.push(self.judge_team(txn.as_mut(), team).await?);
         }
         // The anchor stops owing the rebuild only once this commit lands, so a restart before it rebuilds again.
         txn.settle_keys(KeysSettled::Rebuilt);
@@ -311,10 +332,23 @@ impl KeyService {
     }
 
     pub fn dismiss(&self, notice: NoticeId) -> bool {
-        let mut notices = lock(&self.notices);
-        let before = notices.len();
-        notices.retain(|held| held.id != notice);
-        notices.len() != before
+        // The step-up asks first, as a pass that raises one takes them, so no pass raises it again between the notice
+        // going and the mark that keeps it dismissed.
+        let mut asks = lock(&self.step_up_asks);
+        let dismissed = {
+            let mut notices = lock(&self.notices);
+            let at = notices.iter().position(|held| held.id == notice);
+            at.map(|at| notices.remove(at))
+        };
+        let Some(dismissed) = dismissed else {
+            return false;
+        };
+        if let KeyNoticeKind::ResetWaitsForStepUp { reset } = dismissed.kind
+            && let Some(ask) = asks.get_mut(&reset)
+        {
+            ask.dismissed = true;
+        }
+        true
     }
 
     // A key object at its id in a scope, as `key_objects` holds it.
@@ -633,7 +667,7 @@ impl Rosters {
 }
 
 // Every team the key tables hold a version row or a key object of.
-async fn key_teams(txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
+pub(crate) async fn key_teams(txn: &mut dyn StateTxn) -> Result<Vec<TeamId>, SyncError> {
     let mut teams = Vec::new();
     for table in [Table::KeyVersions, Table::KeyObjects] {
         for row in txn.scan(&RowRange::Table(table)).await? {

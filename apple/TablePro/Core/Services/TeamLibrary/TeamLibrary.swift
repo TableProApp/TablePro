@@ -146,7 +146,14 @@ internal final class TeamLibrary: ObservableObject {
 
     // A failed read keeps what shows.
     func refresh() async {
-        guard let session = shownSession, let owner else { return }
+        guard let session = shownSession, let owner else {
+            // Personal conflicts need no Team Library, only a sign-in: TablePro Sync chosen again after Off can open
+            // some (core ADR 0104).
+            if account.access.state.isSignedIn {
+                await conflicts.refresh()
+            }
+            return
+        }
         generation += 1
         let started = generation
         do {
@@ -428,6 +435,9 @@ internal final class TeamLibrary: ObservableObject {
             }
             shownSession = session
             clear()
+        } else if session == nil, !state.isSignedIn {
+            // Personal conflicts show without Team Library, so a sign-out ends them too.
+            conflicts.end()
         }
         let isLaunch = !hasRestored
         hasRestored = true

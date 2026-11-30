@@ -31,9 +31,12 @@ pub(crate) use self::apply::{RefusedRotation, TeamJudged};
 use self::book::TeamBook;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, Roster, TeamFlows, TeamKeys};
+use crate::api::key_flows::{
+    HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, Roster, TeamFlows, TeamKeys,
+};
 use crate::api::state::{
-    KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, ScopeRow, StateTxn, StoppedCause,
+    KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn,
+    StoppedCause, Table,
 };
 use crate::keys::KeyService;
 
@@ -59,8 +62,16 @@ impl TeamFlows for KeyService {
         self.confirm(team, account).await
     }
 
+    // A removal's marks this device still owes the team are left out too, so a rotation by hand never gives them the
+    // next version (0100).
     async fn rotate_team(&self, team: TeamId, remove: Vec<AccountId>) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
+        let mut remove = remove;
+        for account in self.owed_marks(team).await? {
+            if !remove.contains(&account) {
+                remove.push(account);
+            }
+        }
         self.rotate(team, &remove).await
     }
 
@@ -79,9 +90,13 @@ impl TeamFlows for KeyService {
         self.accept_held_restart(team, signer_ik).await
     }
 
-    async fn credentials_to_rotate(&self, scope: ScopeName) -> Result<Vec<EnvelopeId>, SyncError> {
+    async fn credentials_to_rotate(
+        &self,
+        scope: ScopeName,
+        held: Vec<HeldEnvelope>,
+    ) -> Result<Vec<EnvelopeId>, SyncError> {
         let _serial = self.serialized().await;
-        self.readable_by_removed(scope).await
+        self.readable_by_removed(scope, &held).await
     }
 
     async fn roster_read(&self, team: TeamId, roster: Roster) -> Result<(), SyncError> {
@@ -105,9 +120,10 @@ impl TeamFlows for KeyService {
         envelope: EnvelopeId,
         secret: SecretString,
         dest: Value,
+        since: Option<Version>,
     ) -> Result<Value, SyncError> {
         let _serial = self.serialized().await;
-        self.seal_team(team, &envelope, &secret, &dest).await
+        self.seal_team(team, &envelope, &secret, &dest, since).await
     }
 
     async fn open_team_envelope(
@@ -230,15 +246,23 @@ impl KeyService {
         book::record_signed(self.origin(), &mut facts, &record).await
     }
 
-    // Whether the team's version in force is one this account signed at `av` or later: a rotation after the account's
-    // own rotation to `av` is written already, so a resumed flow does not rotate the team a second time.
-    pub(crate) async fn team_rotated_since(&self, team: TeamId, av: Version) -> Result<bool, SyncError> {
+    // Whether the rotation an account rotation to `av` owes the team is written: the version in force is one this
+    // account signed at `av` or later, and no member that rotation's review marked holds it. Another device of the
+    // account, or a rotation by hand, may have written one that kept them (0100).
+    pub(crate) async fn owed_rotation_met(
+        &self,
+        team: TeamId,
+        av: Version,
+        marked: &[AccountId],
+    ) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
-        self.rotated_since(team, av).await
+        self.rotation_met(team, av, marked).await
     }
 
     // The team rotation an account rotation to `av` owes, unless one is written already. The check and the write
-    // share one hold of the serial lock, so two resumes of one flow that both found the team owed rotate it once.
+    // share one hold of the serial lock, so two resumes of one flow that both found the team owed rotate it once. The
+    // marks every flow of this device owes the team are read there too: a later removal may have marked more since
+    // this flow read its own.
     pub(crate) async fn rotate_team_owed(
         &self,
         team: TeamId,
@@ -246,19 +270,61 @@ impl KeyService {
         remove: &[AccountId],
     ) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
-        if self.rotated_since(team, av).await? {
+        let mut remove = remove.to_vec();
+        for account in self.owed_marks(team).await? {
+            if !remove.contains(&account) {
+                remove.push(account);
+            }
+        }
+        if self.rotation_met(team, av, &remove).await? {
             return Ok(());
         }
-        self.rotate(team, remove).await
+        self.rotate(team, &remove).await
     }
 
-    async fn rotated_since(&self, team: TeamId, av: Version) -> Result<bool, SyncError> {
+    async fn rotation_met(&self, team: TeamId, av: Version, marked: &[AccountId]) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
-        Ok(book
-            .row()
-            .and_then(|row| book.version_record(row.version))
-            .is_some_and(|record| record.signer == self.account() && record.signer_av >= av))
+        let Some((version, held_by)) = book.row().and_then(|row| {
+            book.version_record(row.version)
+                .filter(|record| record.signer == self.account() && record.signer_av >= av)
+                .map(|record| (record.key.version, roster::holder_accounts(&row.holders)))
+        }) else {
+            return Ok(false);
+        };
+        if marked.is_empty() {
+            return Ok(true);
+        }
+        // The holders the device counted when it took the version stand, whatever a judgement against a newer `av`
+        // makes of their wraps now; holders that cannot be decided may include a marked member.
+        if marked.iter().any(|account| held_by.contains(account)) {
+            return Ok(false);
+        }
+        Ok(self
+            .team_holders_at(&mut *txn, team, version)
+            .await?
+            .is_some_and(|holders| !marked.iter().any(|account| holders.contains(account))))
+    }
+
+    // The members the removal reviews of this device's flows marked in `team` that their steps have not written yet.
+    async fn owed_marks(&self, team: TeamId) -> Result<Vec<AccountId>, SyncError> {
+        let mut txn = self.begin().await?;
+        let mut marked = Vec::new();
+        for row in txn.scan(&RowRange::Table(Table::KeyPending)).await? {
+            let Row::KeyPending(KeyPendingRow {
+                flow: PendingFlow::AccountRotation { .. } | PendingFlow::OwedTeamSteps { .. },
+                state,
+            }) = row
+            else {
+                continue;
+            };
+            for account in crate::keys::rotation::marks_owed(&state, team) {
+                if !marked.contains(&account) {
+                    marked.push(account);
+                }
+            }
+        }
+        Ok(marked)
     }
 
     async fn scope_row(&self, txn: &mut dyn StateTxn, scope: ScopeName) -> Result<ScopeRow, SyncError> {
