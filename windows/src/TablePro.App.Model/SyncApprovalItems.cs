@@ -60,6 +60,8 @@ public enum ApprovalLabel
     AiRules,
     AiToolsAlwaysAllowed,
     Password,
+    AiProvider,
+    AiServerAddress,
 }
 
 // A value in the words the connection form shows it in.
@@ -94,6 +96,9 @@ public enum ApprovalWord
     PasswordPrompt,
     PasswordStored,
     PasswordPgpass,
+    AiProviderAnthropic,
+    AiProviderOpenAI,
+    AiProviderCompatible,
 }
 
 public enum ApprovalIntro
@@ -157,6 +162,7 @@ public sealed record ApprovalLookup(
 public static class SyncApprovalItems
 {
     private const int NameLimit = 80;
+    private const string WindowsSettings = "windows_settings";
 
     private static readonly string[] Order =
     [
@@ -268,7 +274,7 @@ public static class SyncApprovalItems
         }
 
         var engine = isConnection && state.Type is { } type ? lookup.Engine(type) : null;
-        var context = new Context(recordKind, state, engine, pending);
+        var context = new Context(recordKind, kind, state, engine, pending);
         var rows = new List<ApprovalRow>();
         foreach (var field in record.Fields)
         {
@@ -280,13 +286,16 @@ public static class SyncApprovalItems
                 continue;
             }
 
+            var from = record.NewRecord ? null : ValueOf(field.Current, path, context);
+            var to = ValueOf(field.Pulled, path, context);
+            // Values that read alike, such as no value and an empty one, change nothing the person could see.
+            if (from is not null && Same(from, to))
+            {
+                continue;
+            }
+
             var (label, key) = LabelOf(path, context);
-            rows.Add(new ApprovalRow(
-                field.Field,
-                label,
-                key,
-                record.NewRecord ? null : ValueOf(field.Current, path, context),
-                ValueOf(field.Pulled, path, context)));
+            rows.Add(new ApprovalRow(field.Field, label, key, from, to));
         }
 
         return new ApprovalItem(
@@ -305,6 +314,7 @@ public static class SyncApprovalItems
 
     private sealed record Context(
         ApprovalRecordKind Kind,
+        string Type,
         ConnectionState State,
         DatabaseEngine? Engine,
         IReadOnlyDictionary<string, string> Pending);
@@ -376,6 +386,8 @@ public static class SyncApprovalItems
             "ssh_config" => network && SshShows(sub, state),
             "ssh_profile_id" or "ssh_route" => network && state.SshEnabled != false,
             "ssl_config" => network && SslShows(sub, state, engine),
+            // The macOS drivers' own fields: the core's drivers read none of them.
+            "additional_fields" => false,
             _ => true,
         };
     }
@@ -419,7 +431,7 @@ public static class SyncApprovalItems
         var verbatim = Visible(string.Join('.', path));
         var label = context.Kind switch
         {
-            ApprovalRecordKind.Settings => null,
+            ApprovalRecordKind.Settings => SettingsLabel(path, context.Type),
             ApprovalRecordKind.SshProfile => SshProfileLabel(path[0]),
             ApprovalRecordKind.CredentialProfile => path[0] switch
             {
@@ -440,6 +452,17 @@ public static class SyncApprovalItems
 
         return (label, verbatim);
     }
+
+    // The Settings rows of this app's options that wait (core records settings/windows.rs); any other keeps its key.
+    private static ApprovalLabel? SettingsLabel(IReadOnlyList<string> path, string type) =>
+        type == WindowsSettings && path is ["options", var option]
+            ? option switch
+            {
+                "aiProvider" => ApprovalLabel.AiProvider,
+                "compatibleAddress" => ApprovalLabel.AiServerAddress,
+                _ => null,
+            }
+            : null;
 
     private static ApprovalLabel? SshProfileLabel(string key) => key switch
     {
@@ -564,6 +587,11 @@ public static class SyncApprovalItems
         }
 
         var key = context.Kind == ApprovalRecordKind.Settings ? path[^1] : string.Join('/', path);
+        if (context.Type == WindowsSettings && key == "aiProvider")
+        {
+            return ProviderWord(parsed);
+        }
+
         return parsed switch
         {
             null or { ValueKind: JsonValueKind.Null } => Word(ApprovalWord.NotSet),
@@ -628,6 +656,20 @@ public static class SyncApprovalItems
                 ? new ApprovalValue.Text(Cut(Visible(name)))
                 : Word(ApprovalWord.ProfileFromAnotherDevice),
             _ => new ApprovalValue.Text(Visible(text)),
+        };
+    }
+
+    // No provider is Settings' Off; a name this build does not know shows as sent.
+    private static ApprovalValue ProviderWord(JsonElement? value)
+    {
+        var name = value is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+        return name switch
+        {
+            null => Word(ApprovalWord.Off),
+            nameof(AiProvider.Anthropic) => Word(ApprovalWord.AiProviderAnthropic),
+            nameof(AiProvider.OpenAI) => Word(ApprovalWord.AiProviderOpenAI),
+            nameof(AiProvider.OpenAICompatible) => Word(ApprovalWord.AiProviderCompatible),
+            _ => new ApprovalValue.Text(Visible(name)),
         };
     }
 
@@ -752,6 +794,14 @@ public static class SyncApprovalItems
     };
 
     private static ApprovalValue.Word Word(ApprovalWord word) => new(word);
+
+    private static bool Same(ApprovalValue from, ApprovalValue to) => (from, to) switch
+    {
+        (ApprovalValue.Texts a, ApprovalValue.Texts b) => a.Values.SequenceEqual(b.Values, StringComparer.Ordinal),
+        (ApprovalValue.Lines a, ApprovalValue.Lines b) =>
+            a.Items.Count == b.Items.Count && a.Items.Zip(b.Items).All(pair => pair.First.SequenceEqual(pair.Second)),
+        _ => from == to,
+    };
 
     // A driver field arrives as its {"id", "value"} entry; an older shape may send the bare value.
     private static string? EntryValue(JsonElement? value) => value switch

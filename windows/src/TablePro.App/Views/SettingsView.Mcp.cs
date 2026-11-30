@@ -54,11 +54,11 @@ public sealed partial class SettingsView
 
     private void ShowClients(IReadOnlyList<McpClientSighting> clients)
     {
-        McpClientsExpander.Items.Clear();
+        _mcpClients.Clear();
         McpClientsExpander.Description = Strings.Get(clients.Count == 0 ? "McpClientsNone" : "McpClientsSeen");
         foreach (var client in clients.Reverse())
         {
-            McpClientsExpander.Items.Add(new SettingsCard
+            _mcpClients.Add(new SettingsCard
             {
                 Header = client.Title ?? client.Name,
                 Description = Strings.Format(

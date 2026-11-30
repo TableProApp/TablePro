@@ -7106,6 +7106,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalUnnamed" xml:space="preserve">
     <value>Unnamed</value>
   </data>
+  <data name="SyncApprovalNothingShown" xml:space="preserve">
+    <value>Nothing this computer uses changes.</value>
+  </data>
   <data name="SyncApprovalNew_Connection" xml:space="preserve">
     <value>New connection</value>
   </data>
@@ -7307,6 +7310,12 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_Password" xml:space="preserve">
     <value>Password</value>
   </data>
+  <data name="SyncApprovalLabel_AiProvider" xml:space="preserve">
+    <value>AI provider</value>
+  </data>
+  <data name="SyncApprovalLabel_AiServerAddress" xml:space="preserve">
+    <value>AI server address</value>
+  </data>
   <data name="SyncApprovalWord_On" xml:space="preserve">
     <value>On</value>
   </data>
@@ -7393,6 +7402,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_PasswordPgpass" xml:space="preserve">
     <value>From the pgpass file</value>
+  </data>
+  <data name="SyncApprovalWord_AiProviderAnthropic" xml:space="preserve">
+    <value>Anthropic</value>
+  </data>
+  <data name="SyncApprovalWord_AiProviderOpenAI" xml:space="preserve">
+    <value>OpenAI</value>
+  </data>
+  <data name="SyncApprovalWord_AiProviderCompatible" xml:space="preserve">
+    <value>Ollama or compatible server</value>
   </data>
   <data name="SyncStatusNeedsRecoveryKey" xml:space="preserve">
     <value>Recovery key needed</value>
@@ -7546,7 +7564,7 @@ New fingerprint: {2}</value>
     <value>Upload to TablePro Sync</value>
   </data>
   <data name="SyncUploadExplained" xml:space="preserve">
-    <value>This computer's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections and saved queries.</value>
+    <value>This computer's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections, saved queries and settings.</value>
   </data>
   <data name="SyncUploadChecking" xml:space="preserve">
     <value>Checking what this computer uploads...</value>

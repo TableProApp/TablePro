@@ -209,6 +209,14 @@ public sealed partial class SyncApprovalsView : UserControl
             card.Items.Add(Field(row));
         }
 
+        // Only values this computer never uses, or that read the same, waited, and the record still needs a decision.
+        if (item.Rows.Count == 0)
+        {
+            var nothing = new SettingsCard { Header = Strings.Get("SyncApprovalNothingShown") };
+            AutomationProperties.SetAutomationId(nothing, "SyncApprovalNothingShown");
+            card.Items.Add(nothing);
+        }
+
         RecordsHost.Children.Add(card);
     }
 

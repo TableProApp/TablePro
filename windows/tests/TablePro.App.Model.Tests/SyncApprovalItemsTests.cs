@@ -181,7 +181,7 @@ public sealed class SyncApprovalItemsTests
             Field("/safe_mode_level", "\"silent\"", "\"safeModeFull\""),
             Field("/ai_policy", "\"never\"", "\"alwaysAllow\""),
             Field("/external_access", "\"blocked\"", "\"readWrite\""),
-            Field("/ssh_config/enabled", "true", "true"),
+            Field("/ssh_config/enabled", "false", "true"),
             Field("/ssh_config/auth_method", "\"privateKey\"", "\"SSH Agent\"")));
 
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.SafeModeOff), Row(item, ApprovalLabel.SafeMode).From);
@@ -194,11 +194,30 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void ADriverFieldReadsByItsIdAndValue()
+    public void ADriverFieldDoesNotShowForAnEngineThisPcConnectsToThroughTheCore()
     {
-        var item = Item(Record(
+        var onlyDriverFields = Item(Record(
             Local.Id.ToString()!,
             newRecord: false,
+            Field("/additional_fields/usePgpass", "{\"id\":\"usePgpass\",\"value\":\"false\"}", null),
+            Field("/additional_fields/promptForPassword", "{\"id\":\"promptForPassword\",\"value\":\"\"}", null)));
+        var withHost = Item(Record(
+            Local.Id.ToString()!,
+            newRecord: false,
+            Field("/additional_fields/awsAuth", null, "{\"id\":\"awsAuth\",\"value\":\"profile\"}"),
+            Field("/host", "\"db.local\"", "\"db.other\"")));
+
+        Assert.Empty(onlyDriverFields.Rows);
+        Assert.Equal([ApprovalLabel.Host], withHost.Rows.Select(row => row.Label));
+    }
+
+    [Fact]
+    public void ADriverFieldReadsByItsIdAndValueForAnEngineThisBuildDoesNotHold()
+    {
+        var item = Item(Record(
+            "other",
+            newRecord: false,
+            Field("/type", "\"Oracle\"", "\"Oracle\""),
             Field("/additional_fields/authSource", "{\"id\":\"authSource\",\"value\":\"\"}", "{\"id\":\"authSource\",\"value\":\"admin\"}")));
 
         var row = Assert.Single(item.Rows);
@@ -206,6 +225,57 @@ public sealed class SyncApprovalItemsTests
         Assert.Equal("authSource", row.Key);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.NotSet), row.From);
         Assert.Equal(new ApprovalValue.Text("admin"), row.To);
+    }
+
+    [Fact]
+    public void AValueThatReadsTheSameOnBothSidesDoesNotShow()
+    {
+        var hosts = "[{\"id\":\"h1\",\"host\":\"bastion\",\"port\":22}]";
+        var item = Item(Record(
+            Local.Id.ToString()!,
+            newRecord: false,
+            Field("/host", "\"\"", "null"),
+            Field("/port", "5432", "5432"),
+            Field("/ssh_config/enabled", "true", "true"),
+            Field("/ssh_config/jump_hosts", hosts, hosts),
+            Field("/username", "\"app\"", "\"admin\"")));
+
+        Assert.Equal([ApprovalLabel.UserName], item.Rows.Select(row => row.Label));
+    }
+
+    [Fact]
+    public void TheAiSettingsThatWaitReadInTheSettingsPagesWords()
+    {
+        var item = Item(Record(
+            "ai",
+            newRecord: false,
+            "personal",
+            "windows_settings",
+            Field("/options/aiProvider", "\"OpenAI\"", "\"OpenAICompatible\""),
+            Field("/options/compatibleAddress", "\"http://localhost:11434/v1\"", "\"https://llm.example/v1\"")));
+
+        Assert.Equal(ApprovalRecordKind.Settings, item.Kind);
+        var provider = Row(item, ApprovalLabel.AiProvider);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AiProviderOpenAI), provider.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AiProviderCompatible), provider.To);
+        Assert.Equal(new ApprovalValue.Text("https://llm.example/v1"), Row(item, ApprovalLabel.AiServerAddress).To);
+    }
+
+    [Fact]
+    public void NoProviderReadsAsOffAndAnOptionThisBuildDoesNotKnowKeepsItsKey()
+    {
+        var item = Item(Record(
+            "ai",
+            newRecord: false,
+            "personal",
+            "windows_settings",
+            Field("/options/aiProvider", "\"Anthropic\"", "null"),
+            Field("/options/newerOption", "1", "2")));
+
+        var provider = Row(item, ApprovalLabel.AiProvider);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AiProviderAnthropic), provider.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Off), provider.To);
+        Assert.Equal("newerOption", Assert.Single(item.Rows, row => row.Label is null).Key);
     }
 
     [Fact]
