@@ -160,7 +160,7 @@ struct OracleConnectFailureMappingTests {
         ))
         #expect(direct.followsListenerRedirects)
         let tunneled = try OracleCoreConnection.configuration(for: OracleConnectionOptions(
-            host: "127.0.0.1", user: "scott", password: "tiger", followsListenerRedirects: false
+            host: "127.0.0.1", user: "scott", password: "tiger", listenerRedirects: .notFollowed
         ))
         #expect(!tunneled.followsListenerRedirects)
     }

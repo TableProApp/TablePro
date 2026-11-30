@@ -665,7 +665,8 @@ extension DatabaseManager {
                     timeoutEndpoint: timeoutEndpoint,
                     effectiveQueryTimeoutSeconds: session.effectiveQueryTimeoutSeconds,
                     preparedConfiguration: preparedConfiguration,
-                    initialSchema: Self.hasStartupCommands(session.connection.startupCommands) ? nil : session.browseSchema
+                    initialSchema: Self.hasStartupCommands(session.connection.startupCommands) ? nil : session.browseSchema,
+                    tunnelForwards: tunnelForwards(for: session.connection)
                 )
                 driver = candidate
                 try await candidate.connect()

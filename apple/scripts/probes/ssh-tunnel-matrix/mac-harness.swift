@@ -61,7 +61,16 @@ nonisolated final class PromptKeyboardInteractiveProvider: KeyboardInteractivePr
     }
 }
 
-nonisolated extension LibSSH2Tunnel: HarnessTunnel {}
+nonisolated extension LibSSH2Tunnel: ForwardingHarnessTunnel {
+    func addForward(host: String, port: Int) async throws -> Int {
+        try await SSHTunnelOpener.addForward(
+            on: self,
+            destination: .tcp(host: host, port: port),
+            localPortCandidates: Array(60_000...65_000).shuffled(),
+            deadline: ConnectionDeadline(configuredSeconds: nil)
+        )
+    }
+}
 
 nonisolated enum MacTunnelOpener {
     // One registry for the process, as SSHTunnelManager keeps one, so tunnels on one route share a session.

@@ -20,6 +20,8 @@ public enum OracleRedirectFailure: Sendable, Equatable {
     case tooManyRedirects
     case unreachable(detail: String?)
     case refused(detail: String)
+    case forwardFailed(detail: String)
+    case needsHostName
 }
 
 public enum OracleCoreError: LocalizedError, Sendable, Equatable {
@@ -146,6 +148,20 @@ public enum OracleCoreError: LocalizedError, Sendable, Equatable {
         case .refused(let detail):
             return String(
                 format: String(localized: "The Oracle listener redirected the connection to %1$@, and the listener there refused it. %2$@"),
+                target,
+                detail
+            )
+        case .needsHostName:
+            return String(
+                format: String(localized: """
+                    The Oracle listener redirected the connection to %@, an IP address. Through a tunnel, Verify \
+                    Identity checks the certificate against a host name. Set SSL Mode to Verify CA for this connection.
+                    """),
+                target
+            )
+        case .forwardFailed(let detail):
+            return String(
+                format: String(localized: "The Oracle listener redirected the connection to %1$@, and the tunnel could not open a forward to it. %2$@"),
                 target,
                 detail
             )

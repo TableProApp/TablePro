@@ -157,7 +157,15 @@ public final class OracleCoreConnection: @unchecked Sendable {
         )
         configuration.mode = authenticationMode(for: options.role)
         configuration.nativeNetworkEncryption = encryptionLevel(for: options.networkEncryption)
-        configuration.followsListenerRedirects = options.followsListenerRedirects
+        switch options.listenerRedirects {
+        case .dialTarget:
+            configuration.followsListenerRedirects = true
+        case .forwardThroughTunnel(let open):
+            configuration.followsListenerRedirects = true
+            configuration.redirectDialAddress = OracleRedirectForward.dialAddress(open, tls: options.tls)
+        case .notFollowed:
+            configuration.followsListenerRedirects = false
+        }
         // The driver owns the channel, so it is the only thing that can end a login the
         // server has stopped answering, and it names the handshake phase when it does.
         // The wrapper in connect() stays a grace period behind it as a backstop for a driver

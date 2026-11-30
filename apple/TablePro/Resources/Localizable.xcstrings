@@ -43648,6 +43648,10 @@
         }
       }
     },
+    "Check that the SSH server or SOCKS proxy can resolve and reach the redirect target below. RAC node addresses often resolve only on the server's network." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Check that this device can resolve and reach the redirect target below. RAC node addresses often resolve only on the server's network." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -149261,11 +149265,23 @@
         }
       }
     },
+    "Or ask the DBA to have the listener redirect to host names, not IP addresses." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Or choose DBMS_DEBUG as the protocol, which needs no ACL entry." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
     "Or connect without the tunnel if this device reaches the redirect target directly." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Or enter the host and port of the redirect target below as this connection's host and port, and keep the tunnel." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Or use an SSH tunnel or a SOCKS proxy, which follow the redirect through the same tunnel." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -188322,6 +188338,10 @@
         }
       }
     },
+    "Set SSL Mode to Verify CA in the connection's SSL settings." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Set SSL Mode to Verify Fingerprint, or to Required (skip verify) to encrypt without checking the certificate." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -214906,6 +214926,9 @@
         }
       }
     },
+    "The connection's tunnel is closed." : {
+
+    },
     "The connections and groups of this project could not be saved. Nothing was changed." : {
 
     },
@@ -218671,6 +218694,10 @@
         }
       }
     },
+    "The Oracle listener redirected the connection to %@, an IP address. Through a tunnel, Verify Identity checks the certificate against a host name. Set SSL Mode to Verify CA for this connection." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The Oracle listener redirected the connection to %@, which could not be reached." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -218684,6 +218711,10 @@
       "generatesSymbol" : false
     },
     "The Oracle listener redirected the connection to %1$@, and the listener there refused it. %2$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Oracle listener redirected the connection to %1$@, and the tunnel could not open a forward to it. %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -221539,6 +221570,9 @@
     "The server lost your keys after a restore. Sign out, then use your recovery key or reset your account." : {
 
     },
+    "The server named an address the tunnel cannot forward to." : {
+
+    },
     "The server no longer knows this license key." : {
       "localizations" : {
         "fr" : {
@@ -224302,6 +224336,9 @@
           }
         }
       }
+    },
+    "The tunnel already forwards to %d other addresses for this connection." : {
+
     },
     "the tunnel command" : {
       "localizations" : {
