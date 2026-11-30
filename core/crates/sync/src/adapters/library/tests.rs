@@ -763,18 +763,6 @@ async fn a_numbered_name_no_other_profile_holds_stays_as_it_is() {
     );
 }
 
-#[test]
-fn only_a_space_and_a_number_from_2_in_parentheses_reads_as_a_copy_s_number() {
-    assert_eq!(unnumbered("Ops (2)"), "Ops");
-    assert_eq!(unnumbered("Ops (12)"), "Ops");
-    assert_eq!(unnumbered("Ops (2) (3)"), "Ops (2)");
-    for name in [
-        "Ops", "Ops (1)", "Ops (0)", "Ops (02)", "Ops (+2)", "Ops(2)", "Ops ()", "Ops (2x)", "(2)",
-    ] {
-        assert_eq!(unnumbered(name), name);
-    }
-}
-
 // A pull's write to the library is reported to a host that tags the file, with the digest of what it wrote, until the
 // host acknowledges it.
 #[tokio::test]

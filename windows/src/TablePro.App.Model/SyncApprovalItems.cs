@@ -152,7 +152,7 @@ public sealed record ApprovalLookup(
 }
 
 // The records waiting for the person in the connection form's words, as the macOS app's SyncApprovalPresentation
-// lays them out, with the rows the form here shows (docs/decisions/0032-reviewing-changes-that-wait-for-approval.md).
+// lays them out, with the rows the form here shows (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md).
 // Windows connects through the core, so every field the core applies to the engine shows.
 public static class SyncApprovalItems
 {

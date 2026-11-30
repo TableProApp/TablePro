@@ -182,7 +182,8 @@ pub enum TeamSecrets {
     // The team's envelopes of the connection stay as they are.
     #[default]
     Keep,
-    // Every secret the connection signs in with: each kind not named here loses its envelope.
+    // The secrets a saved connection signs in with that this device holds a value for. A kind with no value here keeps
+    // the team's envelope, sealed again for a moved copy as an edit's are; one the copy no longer uses loses it.
     Set(Vec<TeamSecret>),
     // An edit of the team's copy names only what the person changed. Every other secret keeps the team's envelope, sealed
     // again for a moved copy when this device opens it for the destination the team's copy names now, else left as it

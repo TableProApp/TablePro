@@ -16,7 +16,8 @@ internal static partial class Mapping
             item.FieldsJson,
             item.UpdatedBy,
             item.UpdatedAtMs is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
-            item.Connection is { } connection ? Connection(connection.Connection) : null))]);
+            item.Connection is { } connection ? new TeamConnectionCopy(connection, item.FieldsJson) : null))],
+        team.SyncsPasswords);
 
     public static TeamScopeStatus TeamStatus(Native.TeamScopeStatusInfo status) => new(
         status.TeamId,
@@ -29,7 +30,63 @@ internal static partial class Mapping
         checked((int)publish.Edits),
         checked((int)publish.Conflicts),
         checked((int)publish.Unsent),
-        publish.Problem);
+        publish.Problem,
+        publish.SecretsLeftOut);
+
+    // Core ADR 0056's names for a team connection's secrets; a kind this app has no field for stays with the team.
+    public static string TeamSecretKind(SecretKind kind) => kind switch
+    {
+        SecretKind.SshPassword => "ssh_password",
+        SecretKind.SshPassphrase => "ssh_key_passphrase",
+        _ => "password",
+    };
+
+    public static ConnectionSecrets TeamSecrets(IEnumerable<Native.TeamSecretArg> secrets)
+    {
+        var opened = ConnectionSecrets.None;
+        foreach (var secret in secrets)
+        {
+            opened = secret.Kind switch
+            {
+                "password" => opened with { DatabasePassword = secret.Value },
+                "ssh_password" => opened with { SshPassword = secret.Value },
+                "ssh_key_passphrase" => opened with { SshPassphrase = secret.Value },
+                _ => opened,
+            };
+        }
+
+        return opened;
+    }
+
+    // The form's fields over the team's copy, which keeps its id and what the form does not show: its icon, its order,
+    // the tunnel's options and a tunnel switched off.
+    public static Native.LibraryConnectionRecord Edited(Native.LibraryConnectionRecord copy, SavedConnection edited)
+    {
+        var record = Record(edited);
+        var ssh = record.Ssh is { } typed
+            ? typed with { Options = copy.Connection.Ssh?.Options }
+            : copy.Connection.Ssh is { Enabled: false } off ? off : null;
+        return copy with
+        {
+            Connection = record with
+            {
+                Id = copy.Connection.Id,
+                Icon = copy.Connection.Icon,
+                Order = copy.Connection.Order,
+                Ssh = ssh,
+            },
+        };
+    }
+
+    public static LocalUse LocalUse(Native.LocalUseInfo use) => use switch
+    {
+        Native.LocalUseInfo.SshAgent agent => new LocalUse.SshAgent(agent.Host, agent.Port),
+        Native.LocalUseInfo.SshKeyFile key => new LocalUse.SshKeyFile(key.Host, key.Port, key.Path),
+        Native.LocalUseInfo.SshDefaultKeys keys => new LocalUse.SshDefaultKeys(keys.Host, keys.Port),
+        Native.LocalUseInfo.SshProfile profile => new LocalUse.SshProfile(profile.Id),
+        Native.LocalUseInfo.File file => new LocalUse.File(file.Path),
+        _ => throw new ArgumentOutOfRangeException(nameof(use)),
+    };
 
     public static Native.TeamLibraryItemRef ItemRef(TeamItemRef item) => new(
         item.Kind switch

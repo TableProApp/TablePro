@@ -138,18 +138,20 @@ public sealed class TableProCore : IDisposable
 
     // On a core with a storage directory, whose stores it syncs; with no account TablePro Sync is unavailable. The core
     // keeps the device's keys in Credential Manager itself (core ADR 0054, Integrity and freshness).
-    public async Task<TableProSync> OpenSyncAsync(SyncConfiguration configuration, TableProAccount? account)
+    public async Task<TableProSync> OpenSyncAsync(
+        SyncConfiguration configuration, TableProAccount? account, ISyncSettings? settings = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var native = Mapping.Sync(configuration);
         var signIn = account?.Handle;
         var wake = new SyncWake();
+        var host = settings is null ? null : new SettingsBridge(settings);
         // The core keeps the connections' and the profiles' synced secrets in Credential Manager itself (core 0088).
         var service = await CoreCall.RunAsync(() => _core.OpenSync(
                 native,
                 signIn,
                 cloudkit: null,
-                settings: null,
+                settings: host,
                 deviceStore: null,
                 legacyMirror: null,
                 syncedSecrets: null,
@@ -212,6 +214,44 @@ public sealed class TableProCore : IDisposable
             adapter?.Dispose();
             throw;
         }
+    }
+
+    // A Team Library copy, which this computer never saves: it logs in with secrets and the prompter's answers only,
+    // never with a password Credential Manager holds, and nothing of it is kept. The app asks first when the copy would
+    // use this computer's own credentials (SharedRowLocalUses).
+    public async Task<DatabaseSession> ConnectSharedRowAsync(
+        TeamConnectionCopy row,
+        ConnectionSecrets? secrets = null,
+        ICredentialPrompter? prompter = null,
+        string? database = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var record = row.Record;
+        var typed = Mapping.Secrets(secrets ?? ConnectionSecrets.None);
+        var adapter = prompter is null ? null : new CredentialPrompterAdapter(prompter);
+        using var registration = cancellationToken.Register(() => adapter?.Cancel());
+        try
+        {
+            var session = await CoreCall.RunAsync(
+                    token => _core.ConnectSharedRow(record, database, typed, adapter, token),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return new DatabaseSession(session, adapter);
+        }
+        catch
+        {
+            adapter?.Dispose();
+            throw;
+        }
+    }
+
+    // What the copy would use of this computer when it connects, each SSH use with the server it signs in to: the
+    // agent, a key file, the default keys, an SSH profile, or a database file or socket here.
+    public IReadOnlyList<LocalUse> SharedRowLocalUses(TeamConnectionCopy row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return [.. CoreCall.Run(() => _core.SharedRowLocalUses(row.Record, null)).Select(Mapping.LocalUse)];
     }
 
     // Logs in with what a form holds, then closes the connection again.

@@ -5,16 +5,20 @@ import Testing
 @MainActor
 private final class FakeSettingsStores: HostSettingsStores {
     var held: [String: Data] = [:]
+    var unreadable: Set<String> = []
     // What a write keeps of a document, as a build that drops what it cannot read; nil writes nothing.
     var keeps: (String, Data) -> Data? = { _, data in data }
     var failsRemoval = false
 
-    func documents() -> [String: Data] {
-        held
+    func documents() -> HostSettingsDocuments {
+        HostSettingsDocuments(readable: held, unreadable: unreadable)
     }
 
-    func document(for category: String) -> Data? {
-        held[category]
+    func document(for category: String) throws -> Data? {
+        if unreadable.contains(category) {
+            throw HostSettingsStoreError.unreadable(category)
+        }
+        return held[category]
     }
 
     func write(_ document: Data, for category: String) -> HostSettingsWrite {
@@ -62,7 +66,7 @@ struct HostSettingsCatalogTests {
     }
 
     private func reported(_ catalog: HostSettingsCatalog) throws -> [String: String] {
-        try catalog.categories().mapValues { String(decoding: $0, as: UTF8.self) }
+        try catalog.categories().readable.mapValues { String(decoding: $0, as: UTF8.self) }
     }
 
     @Test("A category no store here names comes back from categories unchanged")
@@ -173,6 +177,21 @@ struct HostSettingsCatalogTests {
         _ = try catalog(stores, build: "1").categories()
 
         #expect(writes == 0)
+    }
+
+    @Test("A category kept for a newer build that no longer decodes here is reported as unreadable, never as its kept copy")
+    func unreadableKeptCategoryStaysUnreadable() throws {
+        let stores = FakeSettingsStores()
+        stores.keeps = dropping("newerOption")
+        try catalog(stores, build: "1").apply("editor", document: data(#"{"newerOption":"x","tabWidth":8}"#))
+        stores.unreadable = ["editor"]
+        stores.held["editor"] = nil
+
+        let read = try catalog(stores, build: "2").categories()
+
+        #expect(read.unreadable == ["editor"])
+        #expect(read.readable["editor"] == nil)
+        #expect(keptFile.exists)
     }
 
     @Test("Past the kept budget a new category fails the pull, and a replay of a kept one is still taken")

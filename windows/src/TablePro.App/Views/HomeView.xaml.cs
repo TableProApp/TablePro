@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -46,6 +47,10 @@ public sealed partial class HomeView : UserControl
     // The search the tree was last built with.
     private string _shownQuery = string.Empty;
 
+    // The team's copies the tree was last built with, and what its section said waits.
+    private IReadOnlyList<TeamConnectionRow> _shownTeamRows = [];
+    private string _shownTeamDetail = string.Empty;
+
     internal HomeView(Workbench workbench, IShell shell)
     {
         _workbench = workbench;
@@ -53,6 +58,14 @@ public sealed partial class HomeView : UserControl
         InitializeComponent();
         ConnectionTree.ItemInvoked += OnLibraryItemInvoked;
         workbench.LibraryChanged += async (_, _) => await ReloadAsync().ConfigureAwait(true);
+        // A read that changed none of the team's rows leaves the tree, and a rename in it, alone.
+        workbench.TeamLibraryChanged += (_, _) =>
+        {
+            if (!TeamRowsShown())
+            {
+                Rebuild();
+            }
+        };
         // A rename changes the switcher's text and leaves the scope alone.
         workbench.ProjectChanged += (_, _) => ShowSwitcher();
         workbench.ScopeChanged += async (_, _) =>
@@ -75,7 +88,11 @@ public sealed partial class HomeView : UserControl
             }
         };
         ShowSwitcher();
-        Loaded += async (_, _) => await ReloadAsync().ConfigureAwait(true);
+        Loaded += async (_, _) =>
+        {
+            workbench.RefreshTeamLibrary();
+            await ReloadAsync().ConfigureAwait(true);
+        };
         // The tag dots take the theme's shade of their colour.
         ActualThemeChanged += (_, _) => Rebuild();
     }
@@ -261,7 +278,7 @@ public sealed partial class HomeView : UserControl
         var rebuild = ++_rebuild;
         _renaming = null;
         Items.Clear();
-        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName);
+        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName, TeamConnectionRows());
         foreach (var node in roots)
         {
             Items.Add(ToItem(node, searching));
@@ -359,6 +376,8 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.Recent => (Strings.Get("SectionRecent"), string.Empty, Symbol.Clock),
             LibraryNodeKind.AllConnections => (Strings.Get("SectionConnections"), string.Empty, Symbol.Library),
             LibraryNodeKind.Group => (node.Title, string.Empty, Symbol.Folder),
+            LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), TeamSectionDetail(), Symbol.People),
+            LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             _ => (node.Title, Describe(node.Connection!), Symbol.Library),
         };
         var fallback = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -405,7 +424,7 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        if (args.InvokedItem is LibraryItem { Node.Kind: not LibraryNodeKind.Connection } item
+        if (args.InvokedItem is LibraryItem { Node.Kind: not (LibraryNodeKind.Connection or LibraryNodeKind.TeamConnection) } item
             && sender.ContainerFromItem(item) is TreeViewItem container)
         {
             container.IsExpanded = !container.IsExpanded;
@@ -469,11 +488,20 @@ public sealed partial class HomeView : UserControl
 
     private void OnLibraryDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (!Selecting
-            && ConnectionTree.ItemFromContainer((DependencyObject)sender) is LibraryItem { Node.Connection: { } connection })
+        if (Selecting || ConnectionTree.ItemFromContainer((DependencyObject)sender) is not LibraryItem item)
+        {
+            return;
+        }
+
+        if (item.Node.Connection is { } connection)
         {
             e.Handled = true;
             _shell.Connect(connection);
+        }
+        else if (item.Node.TeamConnection is { } row)
+        {
+            e.Handled = true;
+            _shell.Connect(row);
         }
     }
 
@@ -490,6 +518,10 @@ public sealed partial class HomeView : UserControl
             case VirtualKey.Enter when !Selecting && item.Node.Connection is { } connection:
                 e.Handled = true;
                 _shell.Connect(connection);
+                break;
+            case VirtualKey.Enter when !Selecting && item.Node.TeamConnection is { } row:
+                e.Handled = true;
+                _shell.Connect(row);
                 break;
             case VirtualKey.F2 when item.CanRename:
                 e.Handled = true;
@@ -556,8 +588,37 @@ public sealed partial class HomeView : UserControl
             }
 
             menu.Items.Add(TagMenu(targets));
+            if (PublishMenu(targets) is { } publish)
+            {
+                menu.Items.Add(publish);
+            }
+
+            // As on the Mac: only while a service syncs, and Include once every connection picked is kept here.
+            if (_workbench.Settings.Sync.Provider == SyncProvider.TableProSync)
+            {
+                var kept = targets.All(target => target.LocalOnly == true);
+                AddItem(
+                    menu,
+                    kept ? "MenuIncludeInSync" : "MenuExcludeFromSync",
+                    null,
+                    async () => await SetLocalOnlyAsync(targets, !kept).ConfigureAwait(true));
+            }
+
             menu.Items.Add(new MenuFlyoutSeparator());
             AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteConnectionsAsync(targets).ConfigureAwait(true));
+        }
+        else if (item.Node.Kind == LibraryNodeKind.TeamLibrary && _workbench.TeamLibrary.Conflicts.Count > 0)
+        {
+            AddItem(menu, "MenuResolveTeamConflicts", null, async () =>
+                await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true));
+        }
+        else if (item.Node.TeamConnection is { } row)
+        {
+            AddItem(menu, "MenuConnect", Symbol.Play, () => _shell.Connect(row));
+            if (row.CanWrite)
+            {
+                AddItem(menu, "MenuEdit", Symbol.Edit, () => _shell.EditTeamConnection(row));
+            }
         }
         else if (item.Node.Group is { } group)
         {
@@ -588,6 +649,102 @@ public sealed partial class HomeView : UserControl
         else
         {
             menu.ShowAt((FrameworkElement)sender);
+        }
+    }
+
+    // Every team's copies under the sign-in shown, which the tree lists last.
+    private IReadOnlyList<TeamConnectionRow> TeamConnectionRows()
+    {
+        _shownTeamRows = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
+        _shownTeamDetail = TeamSectionDetail();
+        return _shownTeamRows;
+    }
+
+    private bool TeamRowsShown()
+    {
+        IReadOnlyList<TeamConnectionRow> now = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
+        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail;
+    }
+
+    // What waits in Team Library, as the macOS section header counts it: conflicts first, then edits not uploaded.
+    private string TeamSectionDetail()
+    {
+        var library = _workbench.TeamLibrary;
+        return library.Conflicts.Count > 0
+            ? Strings.Plural("TeamSectionConflicts", library.Conflicts.Count, library.Conflicts.Count)
+            : library.Unsent.Count > 0
+                ? Strings.Plural("TeamSectionNotUploaded", library.Unsent.Count, library.Unsent.Count)
+                : string.Empty;
+    }
+
+    // What a row shows and opens with: its name, its glyph and the server its detail names.
+    private static string Shown(TeamConnectionRow row) => string.Join(
+        '\n',
+        row.Team,
+        row.Id,
+        row.CanWrite,
+        row.Name,
+        row.Connection.EngineId,
+        row.Connection.Color,
+        ConnectionSearch.Describe(row.Connection, isFileEngine: false));
+
+    // One item per team the account writes to, as macOS's Publish to Team Library submenu lists them.
+    private MenuFlyoutSubItem? PublishMenu(List<SavedConnection> targets)
+    {
+        if (!_workbench.TeamLibraryAvailable || _workbench.TeamLibrary.WritableTeams is not { Count: > 0 } teams)
+        {
+            return null;
+        }
+
+        var menu = new MenuFlyoutSubItem
+        {
+            Text = Strings.Plural("MenuPublishToTeamLibrary", targets.Count, targets.Count),
+            Icon = new SymbolIcon(Symbol.Upload),
+        };
+        AutomationProperties.SetAutomationId(menu, "MenuPublishToTeamLibrary");
+        foreach (var team in teams)
+        {
+            var item = new MenuFlyoutItem { Text = Strings.Format("MenuTeamName", TeamText.Team(team.Name)) };
+            item.Click += async (_, _) => await PublishAsync(targets, team).ConfigureAwait(true);
+            menu.Items.Add(item);
+        }
+
+        return menu;
+    }
+
+    private async Task PublishAsync(IReadOnlyList<SavedConnection> targets, TeamView team)
+    {
+        if (_workbench.TeamLibrary.IsPublishing
+            || await TeamConnectionDialogs.ConfirmPublishAsync(this, _workbench, targets, team).ConfigureAwait(true)
+                is not { } destination)
+        {
+            return;
+        }
+
+        await ShowTeamOutcomeAsync(
+            await _workbench.TeamLibrary.PublishConnectionsAsync(destination, Ids(targets)).ConfigureAwait(true))
+            .ConfigureAwait(true);
+    }
+
+    // What a publish or an edit of a team's copy did; what both sides changed is settled next.
+    internal async Task ShowTeamOutcomeAsync(TeamPublishOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (outcome is TeamPublishOutcome.Failed failed)
+        {
+            CrashLog.Note("team publish", failed.Code);
+        }
+
+        ShowMessage(TeamText.Outcome(outcome), outcome switch
+        {
+            TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged => InfoBarSeverity.Success,
+            TeamPublishOutcome.Queued or TeamPublishOutcome.PublishedWithoutPasswords => InfoBarSeverity.Warning,
+            TeamPublishOutcome.Conflicts => InfoBarSeverity.Informational,
+            _ => InfoBarSeverity.Error,
+        });
+        if (outcome is TeamPublishOutcome.Conflicts)
+        {
+            await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
         }
     }
 
@@ -760,6 +917,34 @@ public sealed partial class HomeView : UserControl
         _workbench.NotifyLibraryChanged();
     }
 
+    // Leaving asks first, as on the Mac; each device keeps its own passwords, so the others lose none.
+    private async Task SetLocalOnlyAsync(List<SavedConnection> connections, bool localOnly)
+    {
+        if (localOnly)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = Strings.Get("ExcludeFromSyncTitle"),
+                Content = new TextBlock
+                {
+                    Text = Strings.Plural("ExcludeFromSyncMessage", connections.Count, connections.Count),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = Strings.Get("ExcludeFromSyncButton"),
+                CloseButtonText = Strings.Get("Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await WindowDialogs.ShowAsync(dialog, this) != ContentDialogResult.Primary)
+            {
+                return;
+            }
+        }
+
+        await Write(() => _workbench.Library.SetLocalOnlyAsync(Ids(connections), localOnly)).ConfigureAwait(true);
+    }
+
     // As macOS does, the form opens on the copy, which sits right after its original.
     private async Task DuplicateAsync(SavedConnection connection)
     {
@@ -786,6 +971,17 @@ public sealed partial class HomeView : UserControl
         finally
         {
             _workbench.NotifyLibraryChanged();
+        }
+
+        // As listed, since a save hands back no Local only, which the copy keeps from its original.
+        try
+        {
+            var listed = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
+            copy = listed.Connections.FirstOrDefault(connection => connection.Id == copy.Id) ?? copy;
+        }
+        catch (TableProException exception)
+        {
+            CrashLog.Note("duplicate read back", exception.Code);
         }
 
         _shell.EditConnection(copy);

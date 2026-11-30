@@ -332,7 +332,7 @@ impl ExportReporter {
 
     fn toast(&self, toast: adw::Toast) {
         if let Some(toasts) = self.toasts.upgrade() {
-            toasts.add_toast(toast);
+            crate::ui::add_page_toast(&toasts, toast);
         }
     }
 

@@ -40,6 +40,9 @@ internal sealed partial class Workbench : IDisposable
 
     public event EventHandler? SettingsChanged;
 
+    // Only after a pull wrote them, so a page reads them again without disturbing the control being edited.
+    public event EventHandler<SettingsSyncedEventArgs>? SettingsSynced;
+
     // Raised after this app changed the saved connections, so every list rebuilds from a new snapshot.
     public event EventHandler? LibraryChanged;
 
@@ -149,8 +152,8 @@ internal sealed partial class Workbench : IDisposable
             ? AccountServerPanel.For(account.Server, AccountPanel.Stage, _developmentStack, account.License)
             : AccountServerPanel.None;
 
-    // Null until the account has read what this computer holds, and when it could not start.
-    public bool? HasLicense => _readAccount is null ? null : LicenseAsk.HasLicense(AccountStatus);
+    // The core's answer; null until the account has read what this computer holds, and when it could not start.
+    public bool? HasPaid => _readAccount is null ? null : AccountStatus.HasPaid;
 
     // The one gate every paid feature asks: the core's answer for its code (core ADR 0016), and what to show instead,
     // null when the feature is available. AccountChanged says when to ask again.
@@ -166,10 +169,57 @@ internal sealed partial class Workbench : IDisposable
     public void UpdateSettings(Func<AppSettings, AppSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        var next = change(Settings).WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        var before = Settings;
+        if (Commit(change(Settings)))
+        {
+            EndKeptSettings(before, Settings);
+            // After the write landed, so the next pass reads the categories it changed (core ADR 0060).
+            _ = _sync?.RecordSettingsChangesAsync(SettingsCatalog.Changed(before, Settings));
+        }
+    }
+
+    // On disk before anything sees it, so a write that fails leaves the settings as they were; nothing is told back.
+    public void ApplySyncedSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var next = settings.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
         if (next == Settings)
         {
+            // The engine commits its base once this returns, so settings a failed save left in memory go to disk now.
+            if (_settingsUnsaved)
+            {
+                _settings.Save(Settings);
+                _settingsUnsaved = false;
+            }
+
             return;
+        }
+
+        var before = Settings;
+        _settings.Save(next);
+        Commit(next, saved: true);
+        SettingsSynced?.Invoke(this, new SettingsSyncedEventArgs(SettingsCatalog.Changed(before, Settings)));
+    }
+
+    // A kept file that will not write keeps the change in memory, and the next pass writes it.
+    private void EndKeptSettings(AppSettings before, AppSettings after)
+    {
+        try
+        {
+            _settingsHost?.Edited(before, after);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            CrashLog.Note("sync settings kept", exception.GetType().Name);
+        }
+    }
+
+    private bool Commit(AppSettings changed, bool saved = false)
+    {
+        var next = changed.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        if (next == Settings)
+        {
+            return false;
         }
 
         var pruneAgain = next.HistoryRetentionDays != Settings.HistoryRetentionDays
@@ -178,7 +228,15 @@ internal sealed partial class Workbench : IDisposable
             || next.McpServerPort != Settings.McpServerPort;
         var before = Settings;
         Settings = next;
-        SaveSettings();
+        if (saved)
+        {
+            _settingsUnsaved = false;
+        }
+        else
+        {
+            SaveSettings();
+        }
+
         DisplaySettings.Update(next);
         SettingsChanged?.Invoke(this, EventArgs.Empty);
         if (serverMoved)
@@ -192,6 +250,7 @@ internal sealed partial class Workbench : IDisposable
         }
 
         ApplySyncSettings(before, next);
+        return true;
     }
 
     public void SaveUnsavedSettings()

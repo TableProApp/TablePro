@@ -66,6 +66,9 @@ nonisolated internal struct AccountSnapshot: Equatable, Sendable {
     var problem: Problem?
     // False when the Keychain refused the refresh token: the next launch starts signed out.
     var remembered = false
+    // The core decides it, so every app asks the same people to buy: a license held, even lapsed or past the device
+    // limit, or a company server.
+    var hasPaid = false
 }
 
 // The license a company server installed, as the core verified it.

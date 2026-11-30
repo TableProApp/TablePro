@@ -11,7 +11,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Settings > Sync > Review (docs/decisions/0032-reviewing-changes-that-wait-for-approval.md): what other devices and
+// Settings > Sync > Review (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md): what other devices and
 // teammates changed that waits for the person here, each record with Approve and Don't apply, as the macOS app's
 // SyncApprovalReviewSheet lists them. A page swapped into the window, as the end-to-end encryption page is; once the
 // last record is decided it leads back to Settings, as the sheet closes on its own.

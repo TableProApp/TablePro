@@ -62,6 +62,7 @@
             </toolkit:SettingsExpander>
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" />
+                <HyperlinkButton x:Uid="UpgradePlanLink" x:Name="UpgradePlanLink" AutomationProperties.AutomationId="UpgradePlanLink" Visibility="Collapsed" />
                 <HyperlinkButton x:Uid="LicensingGuideLink" x:Name="LicensingGuideLink" AutomationProperties.AutomationId="LicensingGuideLink" />
             </StackPanel>
 
@@ -116,6 +117,9 @@
                     </toolkit:SettingsCard>
                     <toolkit:SettingsCard x:Uid="SyncDatabaseFavoritesCard">
                         <ToggleSwitch x:Name="SyncDatabaseFavoritesSwitch" x:Uid="SyncDatabaseFavoritesSwitch" AutomationProperties.AutomationId="SyncDatabaseFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
+                    </toolkit:SettingsCard>
+                    <toolkit:SettingsCard x:Uid="SyncSettingsCard">
+                        <ToggleSwitch x:Name="SyncSettingsSwitch" x:Uid="SyncSettingsSwitch" AutomationProperties.AutomationId="SyncSettingsSwitch" Toggled="OnSyncCategoryToggled" />
                     </toolkit:SettingsCard>
                 </toolkit:SettingsExpander.Items>
             </toolkit:SettingsExpander>

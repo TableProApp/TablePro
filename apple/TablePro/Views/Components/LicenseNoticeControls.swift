@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
+import TableProFFI
 import TableProHTTP
 
 struct LicenseNoticeActionButton: View {
     let action: LicenseNoticeAction
-    let referrer: SupportReferrer
+    let referrer: SupportReferrerArg
 
     // Local: AccountServices runs one check at a time, and this button only needs to know its own is out.
     @State private var isChecking = false
@@ -13,7 +14,7 @@ struct LicenseNoticeActionButton: View {
         switch action {
         case .signIn:
             Button(action.title) { SignInWindowController.present() }
-        case .purchase, .upgrade, .renew:
+        case .purchase, .upgrade:
             Link(action.title, destination: SupportLinks.pricing(referrer))
                 .countsUpgradeClicks(from: referrer)
         case .openAccountSettings(let page):
@@ -78,15 +79,16 @@ struct LicenseGateRow: View {
                 Spacer(minLength: 0)
 
                 if let alternative = notice.alternative {
-                    LicenseNoticeActionButton(action: alternative, referrer: .featureGate(feature))
+                    LicenseNoticeActionButton(action: alternative, referrer: .gate(feature: feature.rawValue))
                 }
 
                 if let action = notice.action {
-                    LicenseNoticeActionButton(action: action, referrer: .featureGate(feature))
+                    LicenseNoticeActionButton(action: action, referrer: .gate(feature: feature.rawValue))
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("license-gate-\(feature.rawValue)")
+            .onAppear { Telemetry.shared.featureGateShown(feature, access: featureAccess.check(feature)) }
         }
     }
 }
@@ -94,11 +96,11 @@ struct LicenseGateRow: View {
 extension LicenseNoticeAction {
     // For a surface with no room for the outcome: Settings > Account shows how a check went.
     @MainActor
-    func perform(referrer: SupportReferrer) {
+    func perform(referrer: SupportReferrerArg) {
         switch self {
         case .signIn:
             SignInWindowController.present()
-        case .purchase, .upgrade, .renew:
+        case .purchase, .upgrade:
             Telemetry.shared.upgradeClicked(from: referrer)
             WebPageOpener.open(SupportLinks.pricing(referrer), scope: .https)
         case .openAccountSettings(let page):
@@ -120,7 +122,7 @@ internal enum LicenseGateAlert {
         AlertHelper.present(makeAlert(for: notice), in: window) { response in
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard actions.indices.contains(index) else { return }
-            actions[index].perform(referrer: .featureGate(feature))
+            actions[index].perform(referrer: .gate(feature: feature.rawValue))
         }
     }
 

@@ -12,15 +12,17 @@ use uuid::Uuid;
 use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
 use windows_sys::Win32::Security::Credentials::{
     CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_MAX_STRING_LENGTH, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
-    CREDENTIAL_ATTRIBUTEW, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
+    CREDENTIAL_ATTRIBUTEW, CREDENTIALW, CredDeleteW, CredEnumerateW, CredFree, CredReadW, CredWriteW,
 };
 
 use crate::credential_parts::{self, Layout, PartStore, Stored};
 use crate::host::{HostSecretError, ProfileKindTag, SecretDeleter, SecretDeletionTag};
 use crate::profile_secrets;
+use tablepro_keys::encoding::{AccountId, Origin};
+
 use crate::sync::{
-    DeviceItemClassTag, DeviceItemTag, HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, device_item_target,
-    device_store_error,
+    DeviceItemClassTag, DeviceItemTag, HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, account_item_filters,
+    account_item_of_target, device_item_target, device_store_error,
 };
 
 static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -507,6 +509,82 @@ impl tablepro_sync::api::HostDeviceStore for DeviceItems {
             .await
             .map_err(device_store_error)
     }
+
+    async fn account_items(
+        &self,
+        origin: &Origin,
+        account: AccountId,
+    ) -> Result<Vec<tablepro_sync::api::DeviceItem>, tablepro_sync::api::DeviceStoreError> {
+        let filters = account_item_filters(&self.0.prefix, origin, account);
+        let targets = self
+            .0
+            .blocking(move || {
+                filters
+                    .iter()
+                    .map(|filter| list_targets(filter))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .await
+            .map_err(device_store_error)?;
+        Ok(targets
+            .iter()
+            .flatten()
+            .filter_map(|target| account_item_of_target(&self.0.prefix, origin, account, target))
+            .collect())
+    }
+}
+
+// The target names of the generic credentials a `CredEnumerateW` filter matches: a prefix followed by `*`.
+fn list_targets(filter: &str) -> Result<Vec<String>, SecretError> {
+    let name = wide(filter);
+    let mut count: u32 = 0;
+    let mut found: *mut *mut CREDENTIALW = std::ptr::null_mut();
+    // SAFETY: `name` is NUL-terminated and outlives the call; `found` receives an array CredFree releases.
+    let ok = unsafe { CredEnumerateW(name.as_ptr(), 0, &raw mut count, &raw mut found) };
+    if ok == 0 {
+        // SAFETY: reads the last error CredEnumerateW set.
+        if unsafe { GetLastError() } == ERROR_NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        return Err(failure("list"));
+    }
+    let mut targets = Vec::new();
+    // SAFETY: CredEnumerateW succeeded: `found` holds `count` credentials, each live with its NUL-terminated target
+    // name and its blob of the size given until CredFree.
+    unsafe {
+        for credential in std::slice::from_raw_parts(found, count as usize)
+            .iter()
+            .filter_map(|credential| credential.as_mut())
+        {
+            // The listing hands back every blob decrypted, and CredFree releases them as they are.
+            if !credential.CredentialBlob.is_null() && credential.CredentialBlobSize > 0 {
+                std::slice::from_raw_parts_mut(credential.CredentialBlob, credential.CredentialBlobSize as usize)
+                    .zeroize();
+            }
+            if credential.Type == CRED_TYPE_GENERIC
+                && let Some(target) = text_at(credential.TargetName)
+            {
+                targets.push(target);
+            }
+        }
+    }
+    // SAFETY: `found` came from CredEnumerateW and is freed once.
+    unsafe { CredFree(found.cast_const().cast()) };
+    Ok(targets)
+}
+
+// SAFETY: the caller passes null or a NUL-terminated UTF-16 string that stays live through the call.
+unsafe fn text_at(text: *const u16) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    let mut length = 0;
+    // SAFETY: every unit before the NUL is part of the string the caller vouches for.
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    // SAFETY: the `length` units before the NUL are live.
+    String::from_utf16(unsafe { std::slice::from_raw_parts(text, length) }).ok()
 }
 
 // Each sign-in's item in Credential Manager.
@@ -856,6 +934,68 @@ mod tests {
         assert_eq!(read.1.as_deref(), Some(&bytes));
         assert!(store.load(short).await.unwrap().is_none());
         assert!(store.load(long).await.unwrap().is_none());
+    }
+
+    // Sign Out lists an account's key items from Credential Manager itself, so keys no state file names still go: each
+    // item once, a split one by its first part, and nothing of another account or of the anchor.
+    #[tokio::test]
+    async fn an_account_s_key_items_are_listed_from_credential_manager_and_no_one_else_s() {
+        use tablepro_keys::encoding::{ResetId, Version};
+        use tablepro_sync::api::{DeviceItem, DeviceRowId, HostDeviceStore as _};
+
+        let store = DeviceItems(Arc::new(manager()));
+        let origin = Origin::parse("https://api.tablepro.app").unwrap();
+        let (account, other) = (AccountId(Uuid::new_v4()), AccountId(Uuid::new_v4()));
+        let mine = [
+            DeviceItem::DeviceKeys {
+                origin: origin.clone(),
+                account,
+                device_row: DeviceRowId("dev_01".to_owned()),
+            },
+            DeviceItem::AccountKeys {
+                origin: origin.clone(),
+                account,
+                av: Version::new(1).unwrap(),
+            },
+            DeviceItem::AccountKeys {
+                origin: origin.clone(),
+                account,
+                av: Version::new(2).unwrap(),
+            },
+            DeviceItem::ResetKeys {
+                origin: origin.clone(),
+                account,
+                reset: ResetId(Uuid::new_v4()),
+            },
+        ];
+        let theirs = DeviceItem::AccountKeys {
+            origin: origin.clone(),
+            account: other,
+            av: Version::new(1).unwrap(),
+        };
+        let anchor = DeviceItem::AnchorRoot {
+            state: tablepro_sync::api::ids::StateName("ef".repeat(32)),
+        };
+        for item in &mine {
+            store.store(item.clone(), Zeroizing::new(vec![7; 16])).await.unwrap();
+        }
+        let split: Vec<u8> = (0..=255).cycle().take(PART_SIZE * 2 + 1).collect();
+        store.store(mine[3].clone(), Zeroizing::new(split)).await.unwrap();
+        store.store(theirs.clone(), Zeroizing::new(vec![1])).await.unwrap();
+        store.store(anchor.clone(), Zeroizing::new(vec![1])).await.unwrap();
+
+        let mut listed = store.account_items(&origin, account).await.unwrap();
+        for item in mine.iter().chain([&theirs, &anchor]) {
+            store.delete(item.clone()).await.unwrap();
+        }
+        let after = store.account_items(&origin, account).await.unwrap();
+
+        let key = |item: &DeviceItem| format!("{item:?}");
+        listed.sort_by_key(key);
+        let mut expected = mine.to_vec();
+        expected.sort_by_key(key);
+        assert_eq!(listed, expected);
+        assert!(after.is_empty());
     }
 
     #[tokio::test]

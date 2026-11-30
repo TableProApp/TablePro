@@ -3,18 +3,15 @@
 // row holds no key device and that reset ends. Then every key item and the key tables go. Nothing rotates (D7). What
 // it erases is written down first, so a Sign Out cut off finishes at the next call.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use tablepro_keys::encoding::{ResetId, Version};
+use tablepro_keys::encoding::ResetId;
 use tablepro_keys::keys::Ed25519Seed;
-use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 
 use super::KeyService;
 use super::account::SigningOut;
-use crate::api::device_store::DeviceStoreError;
+use crate::api::device_store::{DeviceItem, DeviceStoreError};
 use crate::api::error::SyncError;
-use crate::api::ids::ScopeName;
 use crate::api::key_flows::SignOutOutcome;
 use crate::api::state::{PendingFlow, Row, RowRange, ScopeRow, Table};
 use crate::api::transport::{DpopKey, TransportError};
@@ -70,10 +67,12 @@ impl KeyService {
         Ok(())
     }
 
+    // The resets `key_pending` names, and any whose keys the store lists without one: a file put back from an older
+    // copy lost its row, and its DSK still proves the revoke that ends it (0087).
     async fn what_sign_out_erases(&self) -> Result<SigningOut, SyncError> {
         let keys = self.device_keys().await?;
         let mut txn = self.begin().await?;
-        let resets: Vec<ResetId> = txn
+        let mut resets: Vec<ResetId> = txn
             .scan(&RowRange::Table(Table::KeyPending))
             .await?
             .iter()
@@ -85,36 +84,25 @@ impl KeyService {
                 _ => None,
             })
             .collect();
+        drop(txn);
+        for item in self.account_items().await? {
+            if let DeviceItem::ResetKeys { reset, .. } = item
+                && !resets.contains(&reset)
+            {
+                resets.push(reset);
+            }
+        }
         Ok(SigningOut { keys, resets })
     }
 
-    // The `av`s whose account keys this device may hold: each from 1 to its own pin's, each own certificate the key
-    // tables hold, applied or a candidate, and the one after each, since a rotation stores its new keys before it holds
-    // its candidate. Every `av` up to the pin's counts, since older keys stay while a scope key is wrapped to them and a
-    // file repaired from its checkpoint keeps the pin but no certificate (0081). The pin's `av` is one the device
-    // verified; an `av` a held object names, which someone may have planted, costs one delete, never a count up to
-    // it. The key tables go only after the erasing, so a Sign Out cut off reads the same ones again.
-    async fn account_key_avs(&self) -> Result<BTreeSet<Version>, SyncError> {
-        let mut txn = self.begin().await?;
-        let mut named = BTreeSet::from([Version::FIRST]);
-        if let Some(pin) = self.pin(txn.as_mut(), self.account()).await? {
-            for av in 1..=pin.av.get() {
-                named.insert(Version::new(av)?);
-            }
-        }
-        for held in self
-            .held_objects(txn.as_mut(), ScopeName::Personal, KeyKind::Account)
-            .await?
-        {
-            if let KeyRecordId::Account { account, av } = held.object.id
-                && account == self.account()
-            {
-                named.insert(av);
-            }
-        }
-        let after: Vec<Version> = named.iter().filter_map(|av| av.next().ok()).collect();
-        named.extend(after);
-        Ok(named)
+    // The key items the store lists for this origin and account. It lists them by their names, so it finds keys no
+    // key table names any more: an `av` above the pin a repaired file kept, a reset whose row it lost (0087).
+    async fn account_items(&self) -> Result<Vec<DeviceItem>, SyncError> {
+        let items = self.device_store().account_items(self.origin(), self.account()).await?;
+        Ok(items
+            .into_iter()
+            .filter(|item| item.owner() == Some((self.origin(), self.account())))
+            .collect())
     }
 
     async fn finish_signing_out(&self, signing_out: &SigningOut) -> Result<SignOutOutcome, SyncError> {
@@ -158,9 +146,19 @@ impl KeyService {
         Ok(outcome)
     }
 
+    // Every account key and reset key the store lists for the account goes, whatever the key tables still name; the
+    // device keys of another row of the account are that row's to erase. The key tables go only after the erasing, so
+    // a Sign Out cut off finds the same ones again.
     async fn erase_signed_out(&self, signing_out: &SigningOut) -> Result<(), SyncError> {
-        for av in self.account_key_avs().await? {
-            self.erase_account_keys(av).await?;
+        for item in self.account_items().await? {
+            match item {
+                DeviceItem::AccountKeys { av, .. } => self.erase_account_keys(av).await?,
+                DeviceItem::ResetKeys { reset, .. } => self.erase_reset_keys(reset).await?,
+                DeviceItem::DeviceKeys { .. }
+                | DeviceItem::StateMacKey { .. }
+                | DeviceItem::AnchorRoot { .. }
+                | DeviceItem::AnchorCheckpoint { .. } => {}
+            }
         }
         for reset in &signing_out.resets {
             self.erase_reset_keys(*reset).await?;

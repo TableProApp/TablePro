@@ -31,7 +31,9 @@ pub(crate) use self::apply::{RefusedRotation, TeamJudged};
 use self::book::TeamBook;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, Roster, TeamFlows, TeamKeys};
+use crate::api::key_flows::{
+    HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, Roster, TeamFlows, TeamKeys,
+};
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, ScopeRow, StateTxn, StoppedCause,
 };
@@ -79,9 +81,13 @@ impl TeamFlows for KeyService {
         self.accept_held_restart(team, signer_ik).await
     }
 
-    async fn credentials_to_rotate(&self, scope: ScopeName) -> Result<Vec<EnvelopeId>, SyncError> {
+    async fn credentials_to_rotate(
+        &self,
+        scope: ScopeName,
+        held: Vec<HeldEnvelope>,
+    ) -> Result<Vec<EnvelopeId>, SyncError> {
         let _serial = self.serialized().await;
-        self.readable_by_removed(scope).await
+        self.readable_by_removed(scope, &held).await
     }
 
     async fn roster_read(&self, team: TeamId, roster: Roster) -> Result<(), SyncError> {
@@ -105,9 +111,10 @@ impl TeamFlows for KeyService {
         envelope: EnvelopeId,
         secret: SecretString,
         dest: Value,
+        since: Option<Version>,
     ) -> Result<Value, SyncError> {
         let _serial = self.serialized().await;
-        self.seal_team(team, &envelope, &secret, &dest).await
+        self.seal_team(team, &envelope, &secret, &dest, since).await
     }
 
     async fn open_team_envelope(

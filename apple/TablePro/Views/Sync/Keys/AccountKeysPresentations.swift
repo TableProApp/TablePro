@@ -31,8 +31,15 @@ internal struct AccountKeysPresentations: ViewModifier {
                 model.actionFailure?.title ?? "",
                 isPresented: Binding(get: { model.actionFailure != nil }, set: { if !$0 { model.actionFailure = nil } }),
                 presenting: model.actionFailure
-            ) { _ in
-                Button(String(localized: "OK")) {}
+            ) { failure in
+                if failure.offersRetry {
+                    Button(String(localized: "Try Again")) {
+                        Task { await model.retryRemoval() }
+                    }
+                    Button(String(localized: "Cancel"), role: .cancel) {}
+                } else {
+                    Button(String(localized: "OK")) {}
+                }
             } message: { failure in
                 Text(failure.message)
             }

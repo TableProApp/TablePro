@@ -95,6 +95,7 @@ async fn the_approver_lists_a_request_with_the_row_that_wrote_it() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].request, request);
     assert_eq!(listed[0].device, Some(n.row.clone()));
+    assert_eq!(listed[0].expires_at_us, listed[0].requested_at_us + 600 * 1_000_000);
 }
 
 // N signs out: the row that asked for its key device holds none now, yet the key device stays certified until a

@@ -14,11 +14,6 @@ internal static class AccountSetup
     // Named rather than null when the person leaves a company server: null would take the organization's server.
     public static readonly Uri ProductionApi = new("https://api.tablepro.app");
 
-    public static readonly Uri LicensingGuide = new("https://docs.tablepro.app/features/licensing");
-
-    // The referrer goes before the fragment, as the macOS app sends it; inside #pricing nothing reads it.
-    public static Uri Pricing(string referrer) => new($"https://tablepro.app/?ref={Uri.EscapeDataString(referrer)}#pricing");
-
     public static AccountConfiguration Configuration(string folder)
     {
         var configuration = new AccountConfiguration(
@@ -56,6 +51,9 @@ internal static class AccountSetup
     }
 
     public static Uri SharedLinksPage(Uri portal) => new(portal, "shared-links");
+
+    // Where a signed-in Free account upgrades, as the macOS and Linux apps send it: the checkout knows the account.
+    public static Uri BillingPage(Uri portal) => new(portal, "billing");
 
 #if DEBUG
     private static AccountDevelopmentSetup? Development() => AccountDevelopmentSetup.Read(Environment.GetEnvironmentVariable);

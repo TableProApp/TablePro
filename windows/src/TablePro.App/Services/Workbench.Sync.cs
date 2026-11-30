@@ -22,6 +22,9 @@ internal sealed partial class Workbench
 
     public SyncHost Sync => _sync ??= OpenSyncHost();
 
+    // Made on the UI thread with the service's host (docs/decisions/0043-settings-sync.md).
+    private SyncSettingsHost? _settingsHost;
+
     // Raised on the UI thread after the team library's teams, edits or conflicts changed.
     public event EventHandler? TeamLibraryChanged;
 
@@ -32,7 +35,7 @@ internal sealed partial class Workbench
     public TeamLibraryOwners TeamLibraryOwners =>
         _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
 
-    // The changes waiting for approval (docs/decisions/0032-reviewing-changes-that-wait-for-approval.md), read from the
+    // The changes waiting for approval (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md), read from the
     // service already open, since the team scopes run whatever the provider.
     public SyncApprovals Approvals => _approvals ??= OpenApprovals();
 
@@ -61,6 +64,7 @@ internal sealed partial class Workbench
                 TeamLibraryOwners.Read(library.Unsent);
             }
 
+            ForgetGoneTeamRows(library);
             TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
         };
         SyncChanged += (_, _) => RefreshTeamLibrary(open: false);
@@ -104,6 +108,10 @@ internal sealed partial class Workbench
     // On the UI thread, whose context the network's word comes back to.
     private SyncHost OpenSyncHost()
     {
+        _settingsHost = new SyncSettingsHost(
+            new SettingsAccess(this, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()),
+            new SettingsKeptFile(Path.Combine(Folder, "sync-settings-kept.json")),
+            AppStorage.Version);
         var host = new SyncHost(new SyncApp(this));
         host.Changed += (_, _) => SyncChanged?.Invoke(this, EventArgs.Empty);
         host.KeysChanged += (_, _) => SyncKeysChanged?.Invoke(this, EventArgs.Empty);
@@ -208,10 +216,42 @@ internal sealed partial class Workbench
         public async Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
-            var sync = await workbench.Core.OpenSyncAsync(configuration, account).ConfigureAwait(true);
-            return new SyncEngineAdapter(sync);
+            var sync = await workbench.Core.OpenSyncAsync(configuration, account, workbench._settingsHost)
+                .ConfigureAwait(true);
+            return new SyncEngineAdapter(sync, workbench.Core.Library);
         }
 
         public void Note(string what, CoreError failure) => CrashLog.Note("sync " + what, failure.Code);
+    }
+
+    // The settings live on the UI thread; the core asks from one of its own.
+    private sealed class SettingsAccess(Workbench workbench, Microsoft.UI.Dispatching.DispatcherQueue queue)
+        : ISettingsAccess
+    {
+        public AppSettings Settings => workbench.Settings;
+
+        public Task<T> OnAppThreadAsync<T>(Func<T> work)
+        {
+            var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var queued = queue.TryEnqueue(() =>
+            {
+                try
+                {
+                    done.SetResult(work());
+                }
+                catch (Exception exception)
+                {
+                    done.SetException(exception);
+                }
+            });
+            if (!queued)
+            {
+                done.SetException(new InvalidOperationException("the app is closing"));
+            }
+
+            return done.Task;
+        }
+
+        public void ApplySynced(AppSettings settings) => workbench.ApplySyncedSettings(settings);
     }
 }

@@ -1,6 +1,6 @@
 # 0071: Connection projects sync over TablePro Sync and keep their stored order
 
-- **Status**: Accepted; amends 0067
+- **Status**: Accepted; amends 0067; a Local only member of a group a pull deletes amended by 0085
 - **Date**: 2026-11-27
 
 ## Context

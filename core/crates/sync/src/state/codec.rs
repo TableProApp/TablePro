@@ -596,7 +596,7 @@ fn kinds(bytes: &[u8]) -> Result<Vec<KindName>, StateError> {
 fn approval_columns(out: &mut Writer, row: &ApprovalRow) {
     out.json(&row.pulled);
     match &row.decision {
-        ApprovalDecision::Waiting => out.text("waiting").null(),
+        ApprovalDecision::Waiting { kept } => out.text("waiting").maybe(kept.as_ref(), Writer::json),
         ApprovalDecision::Approved => out.text("approved").null(),
         ApprovalDecision::Rejected { local } => out.text("rejected").json(local),
     };
@@ -837,7 +837,7 @@ fn base_row(key: RecordKey, read: &mut Reader<'_>) -> Result<BaseRow, StateError
 fn approval_row(key: RecordKey, field: String, read: &mut Reader<'_>) -> Result<ApprovalRow, StateError> {
     let pulled = json(read.present("pulled value")?)?;
     let decision = match (read.text("decision")?.as_str(), read.maybe(json)?) {
-        ("waiting", None) => ApprovalDecision::Waiting,
+        ("waiting", kept) => ApprovalDecision::Waiting { kept },
         ("approved", None) => ApprovalDecision::Approved,
         ("rejected", Some(local)) => ApprovalDecision::Rejected { local },
         _ => return Err(malformed("approval decision")),

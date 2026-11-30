@@ -31,6 +31,20 @@ internal static partial class WindowInterop
 
     public static WindowId Id(Window window) => window.AppWindow.Id;
 
+    // Since the last key or pointer input anywhere in the session, as Windows counts it; null when it cannot say.
+    public static TimeSpan? SinceLastInput()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        if (!GetLastInputInfo(ref info))
+        {
+            return null;
+        }
+
+        // Both count milliseconds from boot in 32 bits, so the difference holds across the wrap every 49.7 days.
+        var idle = unchecked((uint)Environment.TickCount64 - info.Time);
+        return TimeSpan.FromTicks(idle * TimeSpan.TicksPerMillisecond);
+    }
+
     // The bounds the window has when restored, even while it is maximized, which AppWindow does not report.
     public static WindowPlacement? Placement(Window window)
     {
@@ -99,6 +113,17 @@ internal static partial class WindowInterop
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPlacement(IntPtr window, ref NativePlacement placement);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetLastInputInfo(ref LastInputInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        public uint Size;
+        public uint Time;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint

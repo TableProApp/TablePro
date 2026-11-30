@@ -1,20 +1,24 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
+use tablepro_account::support::AskAnswer;
 
 use super::SessionWindow;
-use crate::i18n::{gettext, gettext_f, ngettext_f};
+use crate::i18n::{gettext, gettext_f};
 use crate::ui::file_reveal::reveal_failure_toast;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LaunchNotice {
     Crash(PathBuf),
     Update(String),
-    // The days of use, from the 30th day without a license.
-    LicenseAsk(u32),
+    // From the 30th day of use by someone who has not paid.
+    LicenseAsk,
 }
 
 impl LaunchNotice {
@@ -51,14 +55,7 @@ impl SessionWindow {
     // A toast lives in the overlay of the page it was added to, and a restored session goes from
     // the picker through connecting to its workspace, so each page shown says what is unread.
     pub(super) fn show_launch_notices(&self) {
-        let (shown, notices): (Vec<_>, Vec<_>) = self
-            .imp()
-            .launch_notices
-            .borrow_mut()
-            .iter_mut()
-            .map(|said| (said.toast.take(), said.notice.clone()))
-            .unzip();
-        shown.into_iter().flatten().for_each(withdraw);
+        let notices = self.withdraw_launch_toasts();
         for notice in notices {
             let toast = self.say(&notice);
             if let Some(said) = self
@@ -73,7 +70,99 @@ impl SessionWindow {
         }
     }
 
+    // Before the overlay its toasts are in goes away, which dismisses them as if the user had; the notices stay to
+    // be said on the next page.
+    pub(super) fn withdraw_launch_toasts(&self) -> Vec<LaunchNotice> {
+        let (shown, notices): (Vec<_>, Vec<_>) = self
+            .imp()
+            .launch_notices
+            .borrow_mut()
+            .iter_mut()
+            .map(|said| (said.toast.take(), said.notice.clone()))
+            .unzip();
+        shown.into_iter().flatten().for_each(withdraw);
+        notices
+    }
+
+    // Seen before any widget of the window takes the event, so a key a text view handles still counts; neither one
+    // claims or stops anything.
+    pub(super) fn follow_input(&self) {
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let window = self.downgrade();
+        keys.connect_key_pressed(move |_, _, _, _| {
+            if let Some(window) = window.upgrade() {
+                window.imp().last_input.set(Some(Instant::now()));
+            }
+            glib::Propagation::Proceed
+        });
+        self.add_controller(keys);
+        let clicks = gtk4::GestureClick::new();
+        clicks.set_button(0);
+        clicks.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let window = self.downgrade();
+        clicks.connect_pressed(move |_, _, _, _| {
+            if let Some(window) = window.upgrade() {
+                window.imp().last_input.set(Some(Instant::now()));
+            }
+        });
+        self.add_controller(clicks);
+    }
+
+    // A window no one has typed or clicked in has been idle as long as can be.
+    pub(crate) fn since_input(&self) -> Duration {
+        self.imp()
+            .last_input
+            .get()
+            .map_or(Duration::MAX, |input| input.elapsed())
+    }
+
+    // The person has paid, so the ask goes with no answer and is not said again.
+    pub(crate) fn withdraw_license_ask(&self) {
+        let shown = {
+            let mut notices = self.imp().launch_notices.borrow_mut();
+            let at = notices.iter().position(|said| said.notice == LaunchNotice::LicenseAsk);
+            at.and_then(|at| notices.remove(at).toast)
+        };
+        if let Some(toast) = shown {
+            withdraw(toast);
+        }
+    }
+
+    // The window is going, and no notice is said again.
+    pub(super) fn forget_launch_notices(&self) {
+        let notices = self.imp().launch_notices.take();
+        notices.into_iter().filter_map(|said| said.toast).for_each(withdraw);
+    }
+
+    // The one way a toast reaches the overlay of one of this window's pages. The license ask stays until dismissed,
+    // and an overlay shows a normal toast only once the one shown goes, so a toast said while the ask is up comes
+    // first and the ask shows again once it has gone.
+    pub(crate) fn add_toast_to(&self, overlay: &adw::ToastOverlay, toast: adw::Toast) {
+        if self.shows_license_ask_on(overlay) {
+            toast.set_priority(adw::ToastPriority::High);
+        }
+        overlay.add_toast(toast);
+    }
+
+    // The ask is said only on the page shown, so only that page's overlay can hold it, shown or in its queue.
+    fn shows_license_ask_on(&self, overlay: &adw::ToastOverlay) -> bool {
+        let asked = self.imp().launch_notices.try_borrow().is_ok_and(|notices| {
+            notices
+                .iter()
+                .any(|said| said.notice == LaunchNotice::LicenseAsk && said.toast.is_some())
+        });
+        asked
+            && self
+                .imp()
+                .page_toasts
+                .try_borrow()
+                .is_ok_and(|page| page.as_ref() == Some(overlay))
+    }
+
     fn say(&self, notice: &LaunchNotice) -> ShownToast {
+        // Set by Buy a License, whose click libadwaita follows with the toast's dismissed.
+        let bought = Rc::new(Cell::new(false));
         let toast = match notice {
             LaunchNotice::Crash(report) => {
                 let toast = adw::Toast::builder()
@@ -97,31 +186,47 @@ impl SessionWindow {
                 .action_name("app.about")
                 .use_markup(false)
                 .build(),
-            LaunchNotice::LicenseAsk(days) => adw::Toast::builder()
-                .title(ngettext_f(
-                    "You’ve used TablePro on {n} day. If it’s part of your work, please buy a license.",
-                    "You’ve used TablePro on {n} days. If it’s part of your work, please buy a license.",
-                    *days,
-                    &[("n", &days.to_string())],
-                ))
-                .button_label(gettext("Buy a License"))
-                .action_name("app.buy-license")
-                .use_markup(false)
-                .build(),
+            // Until dismissed: one that goes on its own after 5 seconds is gone before someone at work reads it, and
+            // the 90 days it waits are spent all the same. app.buy-license sends Buy's answer.
+            LaunchNotice::LicenseAsk => {
+                let toast = adw::Toast::builder()
+                    .title(gettext("If TablePro saves you time, please buy a license"))
+                    .button_label(gettext("Buy a License"))
+                    .action_name("app.buy-license")
+                    .timeout(0)
+                    .use_markup(false)
+                    .build();
+                let clicked = bought.clone();
+                toast.connect_button_clicked(move |_| clicked.set(true));
+                toast
+            }
         };
         let window = self.downgrade();
         let notice = notice.clone();
         let dismissed = toast.connect_dismissed(move |_| {
-            if let Some(window) = window.upgrade() {
-                window
-                    .imp()
-                    .launch_notices
-                    .borrow_mut()
-                    .retain(|said| said.notice != notice);
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            window
+                .imp()
+                .launch_notices
+                .borrow_mut()
+                .retain(|said| said.notice != notice);
+            // Every other way a toast leaves, a page change, a teardown or the window closing, withdraws it first.
+            if notice == LaunchNotice::LicenseAsk && !bought.get() {
+                window.license_ask_answered(AskAnswer::NotNow);
             }
         });
         self.add_toast(toast.clone());
         (toast, dismissed)
+    }
+
+    fn license_ask_answered(&self, answer: AskAnswer) {
+        #[cfg(test)]
+        self.imp().ask_answers.borrow_mut().push(answer);
+        if let Some(state) = self.state() {
+            state.services.telemetry().support_ask_answered(answer);
+        }
     }
 
     fn reveal_crash_report(&self, report: &Path) {
@@ -157,11 +262,19 @@ mod tests {
     use super::super::SessionWindowInput;
     use super::super::tests::{Script, TestWindow, WAIT};
     use super::*;
+    use chrono::{TimeDelta, Utc};
+    use tablepro_account::{AccountStatus, LicenseClaim, SignedIn, fakes};
+    use tokio::sync::watch;
+
+    use crate::runtime::DeliverInput;
+    use crate::services::account_service::{AccountHandle, AccountStart};
     use crate::test_support::{descendants, drain_main_context, wait_until};
     use crate::ui::file_reveal::RecordingRevealer;
+    use crate::ui::workspace::WorkspaceInput;
 
     const CRASHED: &str = "TablePro quit unexpectedly last time";
     const UPDATED: &str = "TablePro was updated to 2.0";
+    const ASK: &str = "If TablePro saves you time, please buy a license";
 
     fn said(window: &SessionWindow, title: &str) -> usize {
         window
@@ -171,6 +284,38 @@ mod tests {
             .iter()
             .filter(|toast| toast.title().as_deref() == Some(title))
             .count()
+    }
+
+    fn last_said(window: &SessionWindow, title: &str) -> adw::Toast {
+        window
+            .imp()
+            .toasts
+            .borrow()
+            .iter()
+            .rev()
+            .find(|toast| toast.title().as_deref() == Some(title))
+            .cloned()
+            .expect("the toast")
+    }
+
+    // The AdwToastWidget on screen whose title is `title`.
+    fn toast_on_screen(window: &SessionWindow, title: &str) -> Option<gtk4::Widget> {
+        let label = descendants(window)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk4::Label>().ok())
+            .find(|label| label.label().as_str() == title && label.is_mapped())?;
+        let mut widget = label.parent();
+        while let Some(parent) = widget {
+            if parent.type_().name() == "AdwToastWidget" {
+                return Some(parent);
+            }
+            widget = parent.parent();
+        }
+        None
+    }
+
+    fn answers(window: &SessionWindow) -> Vec<AskAnswer> {
+        window.imp().ask_answers.borrow().clone()
     }
 
     fn mapped_button(window: &SessionWindow, label: &str) -> Option<gtk4::Button> {
@@ -274,5 +419,145 @@ mod tests {
         let before = said(&test.window, UPDATED);
         test.window.show_launch_notices();
         assert_eq!(said(&test.window, UPDATED), before, "a read notice came back");
+    }
+
+    #[gtk4::test]
+    fn closing_the_license_ask_answers_not_now() {
+        let test = TestWindow::picker("AskNotNow");
+        test.window.announce(LaunchNotice::LicenseAsk);
+        let toast = last_said(&test.window, ASK);
+
+        toast.dismiss();
+        drain_main_context();
+
+        assert_eq!(toast.timeout(), 0, "the ask went on its own");
+        assert_eq!(answers(&test.window), [AskAnswer::NotNow]);
+        assert!(test.window.imp().launch_notices.borrow().is_empty());
+    }
+
+    // libadwaita emits button-clicked and then, on idle, dismissed; the click's own answer is app.buy-license's.
+    #[gtk4::test]
+    fn the_dismissal_that_follows_buy_is_no_second_answer() {
+        let test = TestWindow::picker("AskBought");
+        test.window.announce(LaunchNotice::LicenseAsk);
+        let toast = last_said(&test.window, ASK);
+
+        toast.emit_by_name::<()>("button-clicked", &[]);
+        toast.dismiss();
+        drain_main_context();
+
+        assert!(answers(&test.window).is_empty(), "{:?}", answers(&test.window));
+        assert!(test.window.imp().launch_notices.borrow().is_empty());
+    }
+
+    #[gtk4::test]
+    fn a_page_change_or_the_window_going_is_no_answer() {
+        let test = TestWindow::connected("AskTornDown");
+        test.window.announce(LaunchNotice::LicenseAsk);
+
+        test.window.send(SessionWindowInput::Disconnect);
+        test.wait_for_page("picker");
+        drain_main_context();
+        let kept = test.window.imp().launch_notices.borrow().len();
+        crate::test_support::drop_focus(&test.window);
+        test.window.destroy();
+        drain_main_context();
+
+        assert_eq!(kept, 1, "the ask was not said on the picker");
+        assert!(answers(&test.window).is_empty(), "{:?}", answers(&test.window));
+    }
+
+    #[gtk4::test]
+    fn a_toast_said_after_the_license_ask_comes_before_it() {
+        let test = TestWindow::picker("AskYields");
+        let before = crate::ui::plain_toast("Said before the ask");
+        test.window.add_toast(before.clone());
+        test.window.announce(LaunchNotice::LicenseAsk);
+        let after = crate::ui::plain_toast("Said after the ask");
+
+        test.window.add_toast(after.clone());
+
+        assert_eq!(before.priority(), adw::ToastPriority::Normal);
+        assert_eq!(last_said(&test.window, ASK).priority(), adw::ToastPriority::Normal);
+        assert_eq!(after.priority(), adw::ToastPriority::High);
+    }
+
+    // A tab's toast reaches the workspace's overlay through the workspace, not through the window.
+    #[gtk4::test]
+    fn a_workspace_toast_shows_over_the_license_ask_and_the_ask_comes_back_after() {
+        const SAID: &str = "Said by a tab while the ask is up";
+        let test = TestWindow::connected("AskYieldsToWorkspace");
+        test.window.announce(LaunchNotice::LicenseAsk);
+        wait_until(WAIT, || toast_on_screen(&test.window, ASK).is_some()).expect("the ask on screen");
+
+        test.workspace()
+            .sender()
+            .expect("the workspace's input")
+            .deliver(WorkspaceInput::ShowToast(SAID.to_owned()));
+        wait_until(WAIT, || {
+            toast_on_screen(&test.window, SAID).is_some() && toast_on_screen(&test.window, ASK).is_none()
+        })
+        .expect("the tab's toast in front of the ask");
+        let shown = toast_on_screen(&test.window, SAID).expect("the tab's toast");
+        descendants(&shown)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
+            .find(|button| button.icon_name().as_deref() == Some("window-close-symbolic"))
+            .expect("the toast's close button")
+            .emit_clicked();
+
+        wait_until(WAIT, || {
+            toast_on_screen(&test.window, ASK).is_some() && toast_on_screen(&test.window, SAID).is_none()
+        })
+        .expect("the ask back on screen");
+        assert!(answers(&test.window).is_empty(), "{:?}", answers(&test.window));
+    }
+
+    // A sign-in from Preferences, or a refresh, that brings a license while the ask shows.
+    #[gtk4::test]
+    fn a_license_that_arrives_while_the_ask_shows_takes_it_down_with_no_answer() {
+        let test = TestWindow::connected("AskPaid");
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let (status, receiver) = watch::channel(AccountStatus::SignedOut);
+        let account = crate::test_support::development_account(dir.path(), status.clone());
+        test.services.follow_test_account(AccountHandle {
+            status: receiver,
+            start: watch::channel(AccountStart::Ready(account)).1,
+            restored: watch::channel(true).1,
+            portal: String::new(),
+        });
+        test.window.announce(LaunchNotice::LicenseAsk);
+        wait_until(WAIT, || toast_on_screen(&test.window, ASK).is_some()).expect("the ask on screen");
+        let mut claims = fakes::claims(Utc::now() - TimeDelta::days(1), TimeDelta::days(60), &[]);
+        claims.licenses.push(LicenseClaim {
+            id: "lic_1".to_owned(),
+            plan: "starter".to_owned(),
+            cycle: "lifetime".to_owned(),
+            source: "order".to_owned(),
+            status: "active".to_owned(),
+            renews_at: None,
+            ends_at: None,
+            team: None,
+        });
+
+        status.send_replace(AccountStatus::SignedIn(Box::new(SignedIn {
+            entitlement: Some(fakes::entitlement(&claims).expect("an entitlement")),
+            problem: None,
+            remembered: true,
+            session_id: None,
+        })));
+        wait_until(WAIT, || toast_on_screen(&test.window, ASK).is_none()).expect("the ask taken down");
+        let said_before = said(&test.window, ASK);
+        test.window.send(SessionWindowInput::Disconnect);
+        test.wait_for_page("picker");
+        drain_main_context();
+
+        assert!(test.window.imp().launch_notices.borrow().is_empty());
+        assert_eq!(
+            said(&test.window, ASK),
+            said_before,
+            "the ask was said again on the picker"
+        );
+        assert!(answers(&test.window).is_empty(), "{:?}", answers(&test.window));
     }
 }

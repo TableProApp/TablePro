@@ -74,7 +74,8 @@ struct CoreAccountMappingTests {
         func status(_ state: AccountStateTag, _ account: String?) -> AccountStatusInfo {
             AccountStatusInfo(
                 state: state, accountId: account, email: nil, name: nil, features: [], licenses: [],
-                entitlementExpiresAtSecs: nil, offlineFile: false, sessionId: nil, problem: nil, remembered: true
+                entitlementExpiresAtSecs: nil, offlineFile: false, sessionId: nil, problem: nil, remembered: true,
+                hasPaid: false
             )
         }
         #expect(CoreAccountMapping.keptSignIn(before: status(.signedOut, nil), after: status(.signedIn, nil)))
@@ -102,6 +103,20 @@ struct CoreAccountMappingTests {
         #expect(error.deviceRemovalDescription == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription)
         #expect(Self.mapped("account.unreachable") == .network(""))
         #expect(Self.mapped("account.signed_out") == .signedOut)
+    }
+
+    // E2E F41: a confirmation left open in the browser until the wait ran out read "Could not reach the license server".
+    @Test("A browser page left unfinished reads as timed out, for a sign-in and a step-up each, never as the network")
+    func browserTimeoutsAreTheirOwn() {
+        let signIn = Self.mapped("account.sign_in_timed_out", .signIn)
+        let stepUp = Self.mapped("account.step_up_timed_out")
+
+        #expect(signIn == .signInTimedOut)
+        #expect(stepUp == .stepUpTimedOut)
+        let offline = AccountError.network("").friendlyDescription
+        #expect(signIn.friendlyDescription != offline)
+        #expect(stepUp.friendlyDescription != offline)
+        #expect(signIn.friendlyDescription != stepUp.friendlyDescription)
     }
 
     // E2E F38: the core passes the refusal on as device_not_approved, which read "Try again in a moment".
@@ -135,7 +150,7 @@ struct CoreAccountMappingTests {
         let status = AccountStatusInfo(
             state: .signedIn, accountId: "acct_1", email: "ada@example.com", name: "Ada", features: ["icloud_sync"],
             licenses: [], entitlementExpiresAtSecs: 1_800_000_000, offlineFile: true, sessionId: "session-1",
-            problem: .deviceLimitReached(devices: [holder]), remembered: true
+            problem: .deviceLimitReached(devices: [holder]), remembered: true, hasPaid: true
         )
 
         let snapshot = CoreAccountMapping.snapshot(status)
@@ -146,6 +161,7 @@ struct CoreAccountMappingTests {
         #expect(snapshot.expiresAt == Date(timeIntervalSince1970: 1_800_000_000))
         #expect(snapshot.isOfflineFile)
         #expect(snapshot.sessionID == "session-1")
+        #expect(snapshot.hasPaid)
         guard case .deviceLimitReached(let holders) = snapshot.problem else {
             Issue.record("Expected the device limit")
             return

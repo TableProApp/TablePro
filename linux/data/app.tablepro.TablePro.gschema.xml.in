@@ -283,6 +283,24 @@
       <description>The local day TablePro last asked whether you would buy a license, as YYYY-MM-DD. Empty when it never asked.</description>
     </key>
 
+    <key name="completed-queries" type="u">
+      <default>0</default>
+      <summary>Queries finished</summary>
+      <description>How many queries finished without an error, which with usage-days decides when TablePro first asks about a license. It never leaves this computer.</description>
+    </key>
+
+    <key name="license-ask-days" type="as">
+      <default>[]</default>
+      <summary>Days of the license asks</summary>
+      <description>The local days TablePro asked whether you would buy a license, as YYYY-MM-DD, oldest first, the last four only. license-ask-day keeps the latest.</description>
+    </key>
+
+    <key name="license-ask-usage-days" type="u">
+      <default>0</default>
+      <summary>Days of use at the last license ask</summary>
+      <description>The value of usage-days when TablePro last asked about a license, so the second ask waits for more days of use.</description>
+    </key>
+
 
     <key name="mcp-server-enabled" type="b">
       <default>false</default>

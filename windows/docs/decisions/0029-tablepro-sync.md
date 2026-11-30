@@ -1,6 +1,6 @@
 # 0029: TablePro Sync in Settings
 
-- **Status**: Accepted; the review of changes waiting for approval amended by 0032
+- **Status**: Accepted; the settings superseded by 0043; the review of changes waiting for approval amended by 0046
 - **Date**: 2026-11-28
 
 ## Context
@@ -31,6 +31,6 @@ The core's sync engine runs TablePro Sync and iCloud over the core's stores ([co
 
 - Until the keys pages land, the upload dialog says what the account's keys need and offers Check again.
 - History syncs only through TablePro Sync, with the history this PC keeps as its window.
-- Changes waiting for approval (core #4668) show as "N changes need approval", apart from this PC's own approval in the key state, with Review beside them ([0032](0032-reviewing-changes-that-wait-for-approval.md)).
+- Changes waiting for approval (core #4668) show as "N changes need approval", apart from this PC's own approval in the key state, with Review beside them ([0046](0046-reviewing-changes-that-wait-for-approval.md)).
 - `OpenSync` passes no `HostSyncedSecrets`: the core sends each connection's secrets as envelopes from Credential Manager (core #4665), and keeps the SSH and credential profiles' secrets there itself ([core 0088](../../../core/docs/decisions/0088-windows-keeps-profile-secrets-in-credential-manager.md)).
 - The UI tests run signed out: the section shows Off, and choosing TablePro Sync shows the plan gate.

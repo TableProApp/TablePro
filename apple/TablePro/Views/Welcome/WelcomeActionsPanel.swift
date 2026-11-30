@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 import TableProSyncTransport
 
 struct WelcomeActionsPanel: View {
@@ -6,6 +7,7 @@ struct WelcomeActionsPanel: View {
     @ObservedObject private var updates = UpdateCenter.shared
     @ObservedObject private var syncCoordinator = SyncProviderCoordinator.shared
     @ObservedObject var approvals = SyncApprovalsModel.shared
+    @ObservedObject var conflicts = TeamLibrary.shared.conflicts
     let onSignIn: () -> Void
     let onNewConnection: () -> Void
     let onOpenFile: () -> Void
@@ -14,6 +16,7 @@ struct WelcomeActionsPanel: View {
     let onImportFromAWS: () -> Void
     let onImportConnectionsFile: () -> Void
     let onOpenProjectFolder: () -> Void
+    let onResolveConflicts: () -> Void
 
     // Captured once: the same appearance that reads the stored value overwrites it.
     @State private var showsWhatsNew: Bool?
@@ -78,34 +81,12 @@ struct WelcomeActionsPanel: View {
                 licenseLine
                 syncLine
                 approvalsLine
+                conflictsLine
                 if featureAccess.supportAudience == .prospect {
-                    prospectLinks
+                    SupportPromptLink(referrer: .welcome)
                 }
             }
             .font(.subheadline)
-        }
-    }
-
-    // The timeline holds both links, not the sale line alone: an empty TimelineView still takes the
-    // stack's spacing, so outside the sale it would leave a gap under the support link.
-    private var prospectLinks: some View {
-        let sale = DatedSale.blackFriday2026
-        return TimelineView(DatedSaleSchedule(sale: sale)) { context in
-            VStack(spacing: 4) {
-                SupportPromptLink()
-                if sale.isLive(at: context.date) {
-                    Link(
-                        String(
-                            format: String(localized: "Black Friday: %lld%% off Pro until %@"),
-                            sale.percentOff,
-                            sale.end.formatted(.dateTime.month(.abbreviated).day())
-                        ),
-                        destination: sale.page
-                    )
-                    .buttonStyle(.link)
-                    .accessibilityIdentifier("welcome-sale-link")
-                }
-            }
         }
     }
 
@@ -187,6 +168,17 @@ struct WelcomeActionsPanel: View {
             .buttonStyle(.link)
             .help(String(localized: "Your other devices changed connections or settings. Review them before they apply on this Mac."))
             .accessibilityIdentifier("welcome-sync-approvals-line")
+        }
+    }
+
+    // A pass the person did not wait on can leave Team Library conflicts; the link opens them, never the pass.
+    @ViewBuilder
+    private var conflictsLine: some View {
+        if !conflicts.conflicts.isEmpty {
+            Button(TeamLibrarySyncDescription.waitingConflicts(conflicts.conflicts.count), action: onResolveConflicts)
+                .buttonStyle(.link)
+                .help(String(localized: "You and a teammate changed the same Team Library items. Choose which version the team library keeps."))
+                .accessibilityIdentifier("welcome-sync-conflicts-line")
         }
     }
 }

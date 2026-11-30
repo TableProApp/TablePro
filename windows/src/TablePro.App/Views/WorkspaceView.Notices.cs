@@ -9,6 +9,12 @@ public sealed partial class WorkspaceView
 {
     private void OnRunEnded(object? sender, RunEnd end)
     {
+        // The license ask's one moment, whether or not the run was in sight.
+        if (end is { Cancelled: false, Failure: null })
+        {
+            Host?.NoteQueryFinished();
+        }
+
         if (sender is not QueryTabView query
             || !FinishNotice.Tells(_workbench.Settings, end, FinishNotifications.IsInView(query)))
         {

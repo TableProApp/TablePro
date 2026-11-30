@@ -22,6 +22,7 @@ mod profile;
 mod server;
 mod share;
 mod share_link;
+pub mod support;
 mod token_vault;
 
 pub use account::{AccessToken, Account, AccountHosts, REFRESH_INTERVAL, RETRY_INTERVAL, SignOutCause, SignedInAs};

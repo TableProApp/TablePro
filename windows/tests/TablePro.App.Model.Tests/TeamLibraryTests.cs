@@ -44,7 +44,8 @@ public sealed class TeamLibraryTests
         Assert.Equal("F-1", team.Queries[1].FolderId);
         Assert.Equal("Ana", team.Queries[1].UpdatedBy);
         Assert.Equal("Reports", Assert.Single(team.Folders).Name);
-        Assert.Equal(1, team.Connections);
+        // A connection item the core could not read as a copy lists nothing.
+        Assert.Empty(team.Connections);
         Assert.Equal("Ben", library.Writer(new SyncRecord(Team, "library_folder", "f-1")));
     }
 

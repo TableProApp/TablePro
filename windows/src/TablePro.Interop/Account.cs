@@ -73,6 +73,9 @@ public sealed record AccountStatus(
 
     // Why the last sign-in of this run ended, while none holds; null signed in or before any sign-out.
     public SignOutCause? SignedOutBy { get; init; }
+
+    // The core's answer: a license held, even lapsed or past the device limit, or a company server's people.
+    public bool HasPaid { get; init; }
 }
 
 public enum SignOutCause

@@ -35,6 +35,8 @@ pub enum AccountError {
     // The browser stepped up a sign-in of another account than this one, so its tokens were revoked.
     #[error("the step-up was made for another account than the one signed in")]
     StepUpOtherAccount,
+    #[error("the step-up was not finished in the browser in time")]
+    StepUpTimedOut,
     #[error("the server refused the request ({status} {code}): {detail}")]
     Refused { status: u16, code: String, detail: String },
     #[error("the account service asked for fewer requests (retry after {retry_after:?})")]
@@ -92,6 +94,7 @@ impl AccountError {
             Self::OtherAccount => "account.other_account",
             Self::StepUpRequired(_) => "account.step_up_required",
             Self::StepUpOtherAccount => "account.step_up_other_account",
+            Self::StepUpTimedOut => "account.step_up_timed_out",
             Self::Refused { code, .. } => WORDED_REFUSALS
                 .iter()
                 .find(|(problem, _)| problem == code)
