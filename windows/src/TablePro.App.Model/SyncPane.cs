@@ -19,6 +19,21 @@ public enum SyncNotice
 
     // Past the license's grace or after a lapse the server takes key objects only (core ADR 0051, Gates).
     UploadsPaused,
+
+    // The organization requires TablePro Sync, and this PC waits for the person to review its first upload (core 0055).
+    AwaitsUpload,
+
+    // A company server's license ended and its grace runs on (core ADR 0046).
+    Grace,
+}
+
+// What waits for the person beside the status, approvals first as the macOS pane lists them.
+public enum SyncWaiting
+{
+    Approvals,
+
+    // Team Library items this PC and a teammate both changed.
+    Conflicts,
 }
 
 public enum SyncStatusKind
@@ -51,7 +66,13 @@ public sealed record SyncPaneInputs(
     KeyState? Keys,
     CoreError? OpenFailure,
     // Another account or server waits for Move my data or Start empty, whatever the personal provider is.
-    bool AwaitsAccountChoice = false);
+    bool AwaitsAccountChoice = false,
+    // What the organization's policy leaves this PC; null leaves every provider.
+    PersonalSyncChoices? Choices = null,
+    // A company server's license, null on tablepro.app (docs/decisions/0036-signing-in-to-a-company-server.md).
+    ServerLicense? ServerLicense = null,
+    // Team Library items this PC and the team both changed, which wait for the person to keep one side.
+    int WaitingConflicts = 0);
 
 // What Settings' Sync section shows, as the macOS app's SyncPaneLayout decides it for TablePro Sync, so the section's
 // rules are tested without a window.
@@ -74,11 +95,43 @@ public sealed record SyncPane(
 {
     public const string Feature = "service_sync";
 
-    // Review shows beside the status while anything waits, whatever the status says.
+    // One choice or none: the picker shows the organization's, takes no other and says it is managed, as on the Mac.
+    public bool ProviderLocked { get; init; }
+
+    // Uploads paused by a company server's license, not by the person's plan.
+    public bool SelfHosted { get; init; }
+
+    // Until when a company server in its grace takes changes; null when its license names no end.
+    public DateTimeOffset? GraceEndsAt { get; init; }
+
+    public int WaitingConflicts { get; init; }
+
+    // Review and Resolve show beside the status while anything waits, whatever the status says.
     public bool OffersReview => WaitingApprovals > 0;
 
-    // With no status, as with sync off and Team Library values waiting, the count gets a card of its own.
-    public bool ShowsApprovalsCard => WaitingApprovals > 0 && Status is null;
+    public bool OffersResolve => WaitingConflicts > 0;
+
+    public IReadOnlyList<SyncWaiting> Waits => (WaitingApprovals > 0, WaitingConflicts > 0) switch
+    {
+        (true, true) => [SyncWaiting.Approvals, SyncWaiting.Conflicts],
+        (true, false) => [SyncWaiting.Approvals],
+        (false, true) => [SyncWaiting.Conflicts],
+        _ => [],
+    };
+
+    // Up to date gives its place to the first of what waits.
+    public bool WaitsInStatus => Status == SyncStatusKind.UpToDate && Waits.Count > 0;
+
+    // With no status, as with sync off and Team Library values waiting, what waits gets a card of its own.
+    public bool ShowsWaitingCard => Status is null && Waits.Count > 0;
+
+    // What the status or the card lists under its title, so what waits stays in sight while a pass runs.
+    public IReadOnlyList<SyncWaiting> WaitsUnderTitle => Status switch
+    {
+        null or SyncStatusKind.UpToDate => [.. Waits.Skip(1)],
+        SyncStatusKind.ChangesNeedApproval => [.. Waits.Where(waiting => waiting != SyncWaiting.Approvals)],
+        _ => Waits,
+    };
 
     // Passwords on this server stay on this PC, so the switch has nothing to turn on.
     public bool PasswordsOffOnServer =>
@@ -97,26 +150,36 @@ public sealed record SyncPane(
         ArgumentNullException.ThrowIfNull(inputs);
         var policies = PoliciesOf(inputs.Scopes);
         var refused = policies.Contains(SyncServerPolicy.PersonalSyncOff);
+        var choices = inputs.Choices ?? PersonalSyncChoices.Unrestricted;
+        // The server's switch takes TablePro Sync away as a new choice, and never moves a PC already on it.
+        var allowed = choices.Providers.Contains(SyncProvider.TableProSync) && !refused;
         // Past the grace the service still serves pulls, so the provider stays and says so.
         var licensed = inputs.Access is FeatureAccess.Available or FeatureAccess.Expired;
+        var selfHosted = inputs.ServerLicense is not null;
         if (inputs.Provider == SyncProvider.Off)
         {
-            // The server's switch takes TablePro Sync away as a new choice, and never moves a PC already on it. The
-            // switches apply before the first upload, so they show while sync is off too. The team scopes run while
-            // personal sync is off, so another account's choice is asked here too.
-            SyncNotice? waiting = inputs.AwaitsAccountChoice ? SyncNotice.NewIdentity : null;
+            // The switches show before the first upload; another account's choice comes before a forced provider.
+            var forced = choices.Forced == SyncProvider.TableProSync;
+            SyncNotice? waiting = inputs.AwaitsAccountChoice
+                ? SyncNotice.NewIdentity
+                : forced && inputs.Access == FeatureAccess.Available && !refused ? SyncNotice.AwaitsUpload : null;
             return new SyncPane(
-                !refused,
-                false,
+                allowed,
+                forced && inputs.Access != FeatureAccess.Available,
                 waiting,
                 null,
                 null,
                 null,
                 null,
                 false,
-                licensed,
+                licensed && choices.Providers.Contains(SyncProvider.TableProSync),
                 [],
-                WaitingApprovals: Waiting(inputs));
+                WaitingApprovals: Waiting(inputs))
+            {
+                ProviderLocked = choices.Locked,
+                SelfHosted = selfHosted,
+                WaitingConflicts = Math.Max(inputs.WaitingConflicts, 0),
+            };
         }
 
         var newIdentity = inputs.Status?.Phase == SyncPhase.NewIdentity || inputs.AwaitsAccountChoice;
@@ -124,9 +187,13 @@ public sealed record SyncPane(
         var pullOnly = inputs.Status?.Phase == SyncPhase.PullOnly
             || inputs.Access == FeatureAccess.Expired
             || !writable;
+        var grace = inputs.ServerLicense is { State: ServerLicenseState.Grace };
         SyncNotice? notice = newIdentity
             ? SyncNotice.NewIdentity
-            : licensed && !refused && pullOnly ? SyncNotice.UploadsPaused : null;
+            : !licensed || refused ? null
+            : pullOnly ? SyncNotice.UploadsPaused
+            : grace ? SyncNotice.Grace
+            : null;
         var live = licensed && !newIdentity && !refused;
         var (status, problem) = live ? StatusOf(inputs) : default;
         return new SyncPane(
@@ -141,7 +208,13 @@ public sealed record SyncPane(
             licensed,
             policies,
             status == SyncStatusKind.ChangesNeedApproval ? inputs.Status?.WaitingApprovals ?? 0 : 0,
-            Waiting(inputs));
+            Waiting(inputs))
+        {
+            ProviderLocked = choices.Locked,
+            SelfHosted = selfHosted,
+            GraceEndsAt = notice == SyncNotice.Grace ? inputs.ServerLicense?.GraceEndsAt : null,
+            WaitingConflicts = Math.Max(inputs.WaitingConflicts, 0),
+        };
     }
 
     private static int Waiting(SyncPaneInputs inputs) => Math.Max(inputs.Status?.WaitingApprovals ?? 0, 0);

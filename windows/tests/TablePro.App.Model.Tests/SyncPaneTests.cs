@@ -67,7 +67,7 @@ public sealed class SyncPaneTests
         Assert.Equal(SyncStatusKind.Syncing, pane.Status);
         Assert.Equal(2, pane.WaitingApprovals);
         Assert.True(pane.OffersReview);
-        Assert.False(pane.ShowsApprovalsCard);
+        Assert.False(pane.ShowsWaitingCard);
     }
 
     [Fact]
@@ -79,10 +79,81 @@ public sealed class SyncPaneTests
         var nothing = Pane(SyncProvider.Off, FeatureAccess.SignedOut, SyncStatus.Off);
 
         Assert.Null(pane.Status);
-        Assert.True(pane.ShowsApprovalsCard);
+        Assert.True(pane.ShowsWaitingCard);
         Assert.True(pane.OffersReview);
-        Assert.False(nothing.ShowsApprovalsCard);
+        Assert.False(nothing.ShowsWaitingCard);
         Assert.False(nothing.OffersReview);
+    }
+
+    [Fact]
+    public void TeamLibraryConflictsTakeUpToDatesPlaceWithResolveAfterTheApprovals()
+    {
+        var conflicts = SyncPane.For(Inputs(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved) with
+        {
+            WaitingConflicts = 1,
+        });
+        var both = SyncPane.For(Inputs(
+            SyncProvider.TableProSync,
+            FeatureAccess.Available,
+            Idle with { WaitingApprovals = 2 },
+            Approved) with { WaitingConflicts = 3 });
+
+        Assert.Equal(SyncStatusKind.UpToDate, conflicts.Status);
+        Assert.True(conflicts.WaitsInStatus);
+        Assert.Equal([SyncWaiting.Conflicts], conflicts.Waits);
+        Assert.Empty(conflicts.WaitsUnderTitle);
+        Assert.True(conflicts.OffersResolve);
+        Assert.False(conflicts.OffersReview);
+        Assert.Equal([SyncWaiting.Approvals, SyncWaiting.Conflicts], both.Waits);
+        Assert.Equal([SyncWaiting.Conflicts], both.WaitsUnderTitle);
+        Assert.True(both.OffersReview);
+        Assert.True(both.OffersResolve);
+    }
+
+    [Fact]
+    public void ConflictsStayInSightUnderAPassOrTheApprovalStatus()
+    {
+        var syncing = SyncPane.For(Inputs(
+            SyncProvider.TableProSync,
+            FeatureAccess.Available,
+            Idle with { Phase = SyncPhase.Syncing, WaitingApprovals = 1 },
+            Approved) with { WaitingConflicts = 1 });
+        var approval = SyncPane.For(Inputs(
+            SyncProvider.TableProSync,
+            FeatureAccess.Available,
+            Idle with { Phase = SyncPhase.NeedsApproval, WaitingApprovals = 1 },
+            Approved) with { WaitingConflicts = 2 });
+
+        Assert.False(syncing.WaitsInStatus);
+        Assert.Equal([SyncWaiting.Approvals, SyncWaiting.Conflicts], syncing.WaitsUnderTitle);
+        Assert.Equal(SyncStatusKind.ChangesNeedApproval, approval.Status);
+        Assert.Equal([SyncWaiting.Conflicts], approval.WaitsUnderTitle);
+        Assert.Equal(2, approval.WaitingConflicts);
+    }
+
+    [Fact]
+    public void ConflictsWhileSyncIsOffGetTheWaitingCardWithResolve()
+    {
+        var conflicts = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available, SyncStatus.Off) with
+        {
+            WaitingConflicts = 1,
+        });
+        var both = SyncPane.For(Inputs(
+            SyncProvider.Off,
+            FeatureAccess.Available,
+            SyncStatus.Off with { Phase = SyncPhase.NeedsApproval, WaitingApprovals = 1 }) with { WaitingConflicts = 1 });
+        var none = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available, SyncStatus.Off) with
+        {
+            WaitingConflicts = -1,
+        });
+
+        Assert.True(conflicts.ShowsWaitingCard);
+        Assert.True(conflicts.OffersResolve);
+        Assert.False(conflicts.OffersReview);
+        Assert.Empty(conflicts.WaitsUnderTitle);
+        Assert.Equal([SyncWaiting.Conflicts], both.WaitsUnderTitle);
+        Assert.False(none.ShowsWaitingCard);
+        Assert.False(none.OffersResolve);
     }
 
     [Theory]
@@ -263,6 +334,81 @@ public sealed class SyncPaneTests
         Assert.Equal(SyncNotice.NewIdentity, off.Notice);
         Assert.Equal(SyncNotice.NewIdentity, on.Notice);
         Assert.Null(on.Status);
+    }
+
+    [Fact]
+    public void AProfileThatRequiresTableProSyncLocksThePickerAndWaitsForTheUploadsReview()
+    {
+        var forced = new PersonalSyncChoices([SyncProvider.TableProSync], SyncProvider.TableProSync, true);
+
+        var waiting = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { Choices = forced });
+        var signedOut = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.SignedOut) with { Choices = forced });
+        var asked = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with
+        {
+            Choices = forced,
+            AwaitsAccountChoice = true,
+        });
+        var on = SyncPane.For(Inputs(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved) with
+        {
+            Choices = forced,
+        });
+
+        Assert.Equal(SyncNotice.AwaitsUpload, waiting.Notice);
+        Assert.True(waiting.ProviderLocked);
+        Assert.True(waiting.OffersTableProSync);
+        Assert.False(waiting.ShowsGate);
+        Assert.Null(signedOut.Notice);
+        Assert.True(signedOut.ShowsGate);
+        Assert.Equal(SyncNotice.NewIdentity, asked.Notice);
+        Assert.Null(on.Notice);
+        Assert.True(on.ProviderLocked);
+        Assert.Equal(SyncStatusKind.UpToDate, on.Status);
+    }
+
+    [Fact]
+    public void AProfileThatLeavesOnlyOffOffersNoTableProSyncAndNoSwitches()
+    {
+        var none = new PersonalSyncChoices([SyncProvider.Off], SyncProvider.Off, true);
+        var empty = new PersonalSyncChoices([], null, true);
+
+        var off = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { Choices = none });
+        var nothing = SyncPane.For(Inputs(SyncProvider.Off, FeatureAccess.Available) with { Choices = empty });
+        var free = Pane(SyncProvider.Off, FeatureAccess.Available);
+
+        Assert.False(off.OffersTableProSync);
+        Assert.True(off.ProviderLocked);
+        Assert.False(off.ShowsCategories);
+        Assert.Null(off.Notice);
+        Assert.False(nothing.OffersTableProSync);
+        Assert.True(nothing.ProviderLocked);
+        Assert.False(free.ProviderLocked);
+    }
+
+    [Fact]
+    public void ACompanyServerInItsGraceSaysUntilWhenAndOneThatLapsedPausesUploads()
+    {
+        var ends = Noon.AddDays(14);
+        var grace = new ServerLicense("l1", "paid", 10, ["service_sync"], Noon, ends, ServerLicenseState.Grace);
+        var inputs = Inputs(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved);
+
+        var inGrace = SyncPane.For(inputs with { ServerLicense = grace });
+        var lapsed = SyncPane.For(Inputs(SyncProvider.TableProSync, FeatureAccess.Expired, Idle with
+        {
+            Phase = SyncPhase.PullOnly,
+        }, Approved) with
+        {
+            ServerLicense = grace with { State = ServerLicenseState.Lapsed },
+        });
+        var ours = Pane(SyncProvider.TableProSync, FeatureAccess.Expired, Idle with { Phase = SyncPhase.PullOnly }, Approved);
+
+        Assert.Equal(SyncNotice.Grace, inGrace.Notice);
+        Assert.Equal(ends, inGrace.GraceEndsAt);
+        Assert.Equal(SyncStatusKind.UpToDate, inGrace.Status);
+        Assert.Equal(SyncNotice.UploadsPaused, lapsed.Notice);
+        Assert.True(lapsed.SelfHosted);
+        Assert.Null(lapsed.GraceEndsAt);
+        Assert.Equal(SyncNotice.UploadsPaused, ours.Notice);
+        Assert.False(ours.SelfHosted);
     }
 
     [Fact]

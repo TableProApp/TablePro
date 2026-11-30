@@ -162,6 +162,8 @@ internal sealed class FakeSyncApp : ISyncHostApp
 
     public string? SignIn { get; set; } = "account-1";
 
+    public PersonalSyncChoices SyncChoices { get; set; } = PersonalSyncChoices.Unrestricted;
+
     public CoreError? OpenFails { get; set; }
 
     // What an open waits for before it reaches the core, as the Team Library cleanup a sign-in started.

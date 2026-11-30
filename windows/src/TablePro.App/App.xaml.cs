@@ -39,8 +39,10 @@ public partial class App : Application
         var workbench = new Workbench(core, folder);
         _workbench = workbench;
         _presence = AppPresence.Hold(folder);
+        // Before the account opens, so its server follows the organization from its first call.
+        workbench.StartPolicy(DispatcherQueue.GetForCurrentThread());
         workbench.StartAccount(
-            AccountSetup.Configuration(folder),
+            AccountSetup.Configuration(folder) with { Policy = workbench.Policy },
             new SystemBrowser(DispatcherQueue.GetForCurrentThread()),
             AccountSetup.Portal());
         // Before any window lists a project: the switchers and scoped lists follow the events this read raises.

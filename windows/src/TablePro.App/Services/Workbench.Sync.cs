@@ -143,6 +143,8 @@ internal sealed partial class Workbench
         if (_syncSignIn is null)
         {
             _syncSignIn = signIn;
+            // A provider the values took away while the app was closed is turned off before anything opens on it.
+            _ = Sync.FollowPolicyAsync();
             Sync.Start();
             RefreshTeamLibrary(open: false);
             return;
@@ -206,6 +208,8 @@ internal sealed partial class Workbench
         public int? HistoryWindow => workbench.Settings.HistoryMaxEntries is > 0 and var entries ? entries : null;
 
         public string? SignIn => workbench.SignInSession;
+
+        public PersonalSyncChoices SyncChoices => workbench.SyncChoices;
 
         public void UpdateSync(Func<SyncSettings, SyncSettings> change) =>
             workbench.UpdateSettings(settings => settings with { Sync = change(settings.Sync) });

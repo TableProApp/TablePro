@@ -26,6 +26,9 @@ public sealed record AccountConfiguration(
 
     // Null reads MachineGuid from the registry, the only source on Windows; elsewhere a test gives one.
     public string? MachineGuid { get; init; }
+
+    // The organization's values as the app read them at launch; a change later goes through ApplyPolicy.
+    public ManagedPolicy Policy { get; init; } = ManagedPolicy.None;
 }
 
 // The core calls it on a thread it lets block; false or a throw ends the sign-in with account.browser.
@@ -249,6 +252,13 @@ public sealed class TableProAccount : IDisposable
     }
 
     public Task RefreshAsync() => CoreCall.RunAsync(() => _service.Refresh());
+
+    // Applied before this returns; the server signed in to changes only at the next launch (core ADR 0055).
+    public void ApplyPolicy(ManagedPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        _service.ApplyPolicy(Mapping.Policy(policy));
+    }
 
     // False when the account was not past the device limit, so nothing was asked.
     public Task<bool> RefreshPastDeviceLimitAsync() => CoreCall.RunAsync(() => _service.RefreshPastDeviceLimit());

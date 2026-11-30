@@ -147,6 +147,9 @@ internal sealed partial class Workbench : IDisposable
     // build's local one. A company server's is known once its discovery ran; its API origin stands in until then.
     public Uri Portal => _opened?.Server is { } server ? server.AccountOrigin ?? server.ApiOrigin : _portal;
 
+    // A company server's license once this app verified it; null on tablepro.app.
+    public ServerLicense? ServerLicense => _opened?.License;
+
     public AccountServerPanel AccountServerPanel =>
         _opened is { } account
             ? AccountServerPanel.For(account.Server, AccountPanel.Stage, _developmentStack, account.License)
@@ -447,6 +450,12 @@ internal sealed partial class Workbench : IDisposable
         }
 
         _opened = account;
+        // Values that changed while it opened were read after its configuration was made.
+        if (configuration.Policy != Policy)
+        {
+            account.ApplyPolicy(Policy);
+        }
+
         ShowAccount(account.Status);
         _ = WatchAccountAsync(account);
         return account;
@@ -581,6 +590,7 @@ internal sealed partial class Workbench : IDisposable
 
     public void Dispose()
     {
+        StopPolicy();
         _lifetime.Cancel();
         _signingIn?.Cancel();
         _readAccount = null;

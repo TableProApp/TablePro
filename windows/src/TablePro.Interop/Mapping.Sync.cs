@@ -21,6 +21,13 @@ internal static partial class Mapping
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
     };
 
+    // iCloud is not a provider here; the core never names it for this app's offered list.
+    public static SyncProvider Provider(Native.SyncProviderTag provider) => provider switch
+    {
+        Native.SyncProviderTag.TableproSync => SyncProvider.TableProSync,
+        _ => SyncProvider.Off,
+    };
+
     public static Native.SyncCategoriesArg Categories(SyncCategories categories) =>
         new([.. categories.OffKinds], categories.Passwords);
 

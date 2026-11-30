@@ -1,6 +1,6 @@
 # 0036: Signing in to a company server
 
-- **Status**: Accepted; amends [0008](0008-tablepro-account.md)
+- **Status**: Accepted; amends [0008](0008-tablepro-account.md); the managed values amended by 0035
 - **Date**: 2026-11-29
 
 ## Context

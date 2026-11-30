@@ -66,6 +66,9 @@ public interface ISyncHostApp
     // Done once nothing that must come before a service opens is left, as the Team Library cleanup a sign-in started.
     Task BeforeOpenAsync();
 
+    // What the organization's policy leaves this PC, as the core works it out (core ADR 0055, PersonalSyncProvider).
+    PersonalSyncChoices SyncChoices { get; }
+
     // Opens the service over the sign-in the account holds now; throws TableProException.
     Task<ISyncEngine> OpenAsync(SyncConfiguration configuration);
 
@@ -86,6 +89,9 @@ public enum SyncRefusal
 
     // Another account's data waits for Move my data or Start empty, which comes first.
     AccountChoicePending,
+
+    // The organization's policy leaves this PC no TablePro Sync.
+    ManagedPolicy,
 }
 
 public abstract record UploadOutcome
@@ -164,7 +170,7 @@ public sealed class SyncHost : IDisposable
     public bool IsMoving => _moving;
 
     // Once the account has read what this PC holds, since TablePro Sync stays bound to the sign-in it opens under. A PC
-    // on TablePro Sync opens it now, and its scheduler polls from then on.
+    // that wants the service opens it now, and its scheduler polls from then on.
     public void Start()
     {
         if (_started || _disposed)
@@ -173,11 +179,15 @@ public sealed class SyncHost : IDisposable
         }
 
         _started = true;
-        if (_app.Sync.Provider == SyncProvider.TableProSync)
+        if (Wanted)
         {
             _ = GetEngineAsync();
         }
     }
+
+    // A signed-in PC runs the service whatever its provider, as the macOS app does: off TablePro Sync it runs the team
+    // scopes alone, so team changes and approvals arrive with no page open. Signed out, only TablePro Sync opens it.
+    private bool Wanted => _app.SignIn is not null || _app.Sync.Provider == SyncProvider.TableProSync;
 
     // Null when it could not open, which OpenFailure says.
     public Task<ISyncEngine?> GetEngineAsync()
@@ -211,7 +221,7 @@ public sealed class SyncHost : IDisposable
             return;
         }
 
-        var reopen = _engine is not null || _opening is not null || _app.Sync.Provider == SyncProvider.TableProSync;
+        var reopen = _engine is not null || _opening is not null || Wanted;
         Close();
         if (reopen)
         {
@@ -235,6 +245,11 @@ public sealed class SyncHost : IDisposable
         if (_app.SignIn != confirmedSignIn)
         {
             return new UploadOutcome.Refused(SyncRefusal.SignInChanged);
+        }
+
+        if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+        {
+            return new UploadOutcome.Refused(SyncRefusal.ManagedPolicy);
         }
 
         StartMove();
@@ -270,6 +285,11 @@ public sealed class SyncHost : IDisposable
                 return new UploadOutcome.NeedsKeys(keys);
             }
 
+            if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+            {
+                return new UploadOutcome.Refused(SyncRefusal.ManagedPolicy);
+            }
+
             await engine.ChooseProviderAsync(SyncProvider.TableProSync).ConfigureAwait(true);
             _app.UpdateSync(sync => sync with { Provider = SyncProvider.TableProSync });
             await FirstPassAsync(await ReopenAsync().ConfigureAwait(true)).ConfigureAwait(true);
@@ -288,6 +308,13 @@ public sealed class SyncHost : IDisposable
             EndMove();
         }
     }
+
+    // The core already stopped a provider the policy took away; a forced one still waits for the upload review.
+    public Task FollowPolicyAsync() =>
+        _app.Sync.Provider == SyncProvider.TableProSync
+            && !_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync)
+            ? TurnOffAsync()
+            : Task.CompletedTask;
 
     // Off is the person's word, kept at once: the core stops personal sync and the team scopes go on.
     public async Task TurnOffAsync()
@@ -807,6 +834,13 @@ public sealed class SyncHost : IDisposable
             return;
         }
 
+        // A policy that took TablePro Sync away since keeps this PC off it; the core sends nothing personal then.
+        if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+        {
+            _uploadResuming = false;
+            return;
+        }
+
         _uploadResuming = done == false;
         if (done == true)
         {
@@ -859,10 +893,12 @@ public sealed class SyncHost : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    // A policy that changed during the move found it busy, so it is followed once the move ends.
     private void EndMove()
     {
         _moving = false;
         Changed?.Invoke(this, EventArgs.Empty);
+        _ = FollowPolicyAsync();
     }
 }
 
