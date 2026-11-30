@@ -45,6 +45,8 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     var onSyncKeys: (() -> Void)?
     // Holds syncKeysNow until opened.
     var syncKeysGate: AsyncGate?
+    // The core's notices, until one is dismissed.
+    var notices: [KeyNoticeInfo] = []
 
     var calls: [Call] {
         locked { recorded }
@@ -237,6 +239,16 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
 
     func finishDeviceRemoval(review: String, keep: [String], remove: [ReviewedMemberInfo]) async throws {
         try record("finishDeviceRemoval", [review] + keep + remove.map { "\($0.team)/\($0.account)" })
+    }
+
+    func keyNotices() async throws -> [KeyNoticeInfo] {
+        try record("keyNotices")
+        return locked { notices }
+    }
+
+    func dismissKeyNotice(notice: String) async throws {
+        try record("dismissKeyNotice", [notice])
+        locked { notices.removeAll { $0.id == notice } }
     }
 
     // MARK: - Private

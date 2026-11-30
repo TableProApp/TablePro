@@ -162,6 +162,9 @@ public abstract record KeyNoticeKind
 
     public sealed record RecoveryKeyReplaced(string Account) : KeyNoticeKind;
 
+    // This account's own recovery key was replaced, from this PC or another device of the account.
+    public sealed record OwnRecoveryKeyReplaced : KeyNoticeKind;
+
     public sealed record KeysChanged(string Account) : KeyNoticeKind;
 
     public sealed record TeamKeyRestarted(string Team) : KeyNoticeKind;
