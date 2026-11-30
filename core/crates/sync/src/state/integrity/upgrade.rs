@@ -10,7 +10,7 @@ use super::digest;
 use crate::api::error::StateError;
 use crate::api::state::{Row, RowKey, Table};
 
-// Whether the file was in an older schema and now holds this schema's rows. Each call after the first finds nothing to
+// Whether the file was in another schema and now holds this schema's rows. Each call after the first finds nothing to
 // do.
 pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, StateError> {
     let Some(Row::Binding(mut binding)) = read(tx, &RowKey::Binding).await? else {
@@ -26,9 +26,17 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             Table::ZoneDeletions,
         ],
         2 => &[Table::ZoneDeletions],
+        // A newer format the open admitted: this build's commits keep the tables it knows, so the file says it is in
+        // this build's format again, and the newer build clears the tables it added when it opens the file next (0105).
+        newer if newer > SCHEMA_VERSION => {
+            binding.schema_version = SCHEMA_VERSION;
+            write(tx, &Row::Binding(binding)).await?;
+            return Ok(true);
+        }
         _ => return Err(StateError::Integrity),
     };
-    // The older schema had none of these tables, so no commit wrote what they hold.
+    // The older schema had none of these tables, so no commit wrote what they hold, or an older build that opened a
+    // newer file left them as the newer build wrote them, while its own commits changed the rows they speak of.
     for table in added {
         let statement = format!("DELETE FROM {}", table.name());
         sqlx::query(AssertSqlSafe(statement))

@@ -207,6 +207,7 @@ async fn the_version_in_force_follows_what_the_server_served_and_an_envelope_und
                 .unwrap(),
                 secrecy::SecretString::from("old"),
                 serde_json::json!({}),
+                None,
             )
             .await
             .unwrap();
@@ -326,6 +327,7 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
                 .unwrap(),
                 secrecy::SecretString::from("new"),
                 serde_json::json!({}),
+                None,
             )
             .await;
     assert_eq!(sealed.unwrap_err().code(), "keys.restart_held");

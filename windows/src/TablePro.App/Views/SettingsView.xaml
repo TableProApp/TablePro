@@ -99,6 +99,9 @@
                     <toolkit:SettingsCard x:Uid="SyncDatabaseFavoritesCard">
                         <ToggleSwitch x:Name="SyncDatabaseFavoritesSwitch" x:Uid="SyncDatabaseFavoritesSwitch" AutomationProperties.AutomationId="SyncDatabaseFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
                     </toolkit:SettingsCard>
+                    <toolkit:SettingsCard x:Uid="SyncSettingsCard">
+                        <ToggleSwitch x:Name="SyncSettingsSwitch" x:Uid="SyncSettingsSwitch" AutomationProperties.AutomationId="SyncSettingsSwitch" Toggled="OnSyncCategoryToggled" />
+                    </toolkit:SettingsCard>
                 </toolkit:SettingsExpander.Items>
             </toolkit:SettingsExpander>
 

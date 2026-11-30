@@ -581,6 +581,9 @@ extension ProviderMoves {
             return String(localized: "Sign in to your TablePro account again, then try again.")
         case "sync.changed":
             return String(localized: "This changed while you were deciding. Look again, then choose.")
+        // Kept as it is for the newer build (core ADR 0105).
+        case "sync.state.newer_format":
+            return String(localized: "A newer version of TablePro last used this Mac's sync data. Update TablePro to sync again.")
         default:
             return String(localized: "TablePro Sync could not finish. Your data stays on this Mac; try again later.")
         }

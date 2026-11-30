@@ -240,6 +240,9 @@
                             <toolkit:SettingsCard x:Uid="ConnectionTimeoutCard">
                                 <TextBox x:Name="TimeoutBox" x:Uid="ConnectionTimeoutBox" MinWidth="120" InputScope="Number" />
                             </toolkit:SettingsCard>
+                            <toolkit:SettingsCard x:Uid="LocalOnlyCard" x:Name="LocalOnlyCard" Visibility="Collapsed">
+                                <ToggleSwitch x:Uid="LocalOnlySwitch" x:Name="LocalOnlySwitch" AutomationProperties.AutomationId="LocalOnlySwitch" />
+                            </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>
                     </toolkit:SettingsExpander>
 

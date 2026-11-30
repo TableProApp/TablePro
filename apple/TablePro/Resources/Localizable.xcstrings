@@ -18948,6 +18948,9 @@
         }
       }
     },
+    "A newer version of TablePro last used this Mac's sync data. Update TablePro to sync again." : {
+
+    },
     "A node cannot be moved. Add it under the new key and delete this one." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

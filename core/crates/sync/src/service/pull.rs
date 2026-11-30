@@ -247,6 +247,7 @@ impl ServiceSync {
         info: &ScopeInfo,
     ) -> Result<(), SyncError> {
         let scope = info.scope;
+        self.read_rejoined(scope).await?;
         let adapters = self.adapters.in_scope(scope);
         let stored = self.scope_row(scope).await?;
         let mut row = stored.clone().unwrap_or_else(|| ScopeRow::new(scope));
@@ -346,6 +347,12 @@ impl ServiceSync {
         } else if pull.new_waits {
             waited.remove(&scope);
         }
+        ctx.awaiting_copies.retain(|key| {
+            key.scope != scope
+                || !pull
+                    .seen
+                    .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
+        });
         self.read_roster(info, caught_up).await;
         Ok(())
     }
@@ -361,11 +368,16 @@ impl ServiceSync {
             self.check_stop()?;
             // A history snapshot asks for no more than its window still takes, and never for more than a page holds:
             // a window of 10,000 entries is many pages, and the server refuses a larger `limit` (0051, Limits).
-            let limit = pull.window.filter(|_| pull.older).map(|left| {
-                u32::try_from(left.max(1))
-                    .unwrap_or(u32::MAX)
-                    .min(ctx.body.limits.page_records.max(1))
-            });
+            let page = ctx.body.limits.page_records.max(1);
+            let window = pull
+                .window
+                .filter(|_| pull.older)
+                .map(|left| u32::try_from(left.max(1)).unwrap_or(u32::MAX).min(page));
+            let link = self.transfers.page_limit().map(|link| link.min(page));
+            let limit = match (window, link) {
+                (Some(window), Some(link)) => Some(window.min(link)),
+                (window, link) => window.or(link),
+            };
             let request = PullRequest {
                 scope: pull.scope,
                 cursor: pull.cursor.clone(),
@@ -378,6 +390,10 @@ impl ServiceSync {
                     row.cursor = None;
                     self.commit_page(PageWrites::default(), Some(row)).await?;
                     return Err(TransportError::CursorExpired.into());
+                }
+                Err(error @ TransportError::Network { .. }) => {
+                    self.transfers.pull_cut(&ctx.body.limits);
+                    return Err(error.into());
                 }
                 other => other?,
             };
@@ -1427,18 +1443,29 @@ fn next_cursor(pull: &mut Pull, page: &PulledPage) -> Option<Cursor> {
     page.cursor.clone().or_else(|| pull.cursor.clone())
 }
 
+// What each store holds of the page's records. A team library kind reads every id, which a collision is judged
+// against; the others read the page's ids only, so a history snapshot reads each entry once, not the whole history on
+// every page (0105).
 async fn local_indexes(
     scope: ScopeName,
     adapters: &[Arc<dyn RecordAdapter>],
     records: &[PulledRecord],
 ) -> Result<HashMap<usize, LocalIndex>, SyncError> {
-    let kinds: HashSet<Kind> = records.iter().filter_map(|record| record.kind.known()).collect();
+    let mut ids: HashMap<Kind, HashSet<String>> = HashMap::new();
+    for record in records {
+        if let Some(kind) = record.kind.known() {
+            ids.entry(kind).or_default().insert(record.record_id.clone());
+        }
+    }
     let mut indexes = HashMap::new();
     for (index, adapter) in adapters.iter().enumerate() {
-        if !kinds.contains(&adapter.kind()) {
+        let Some(named) = ids.get(&adapter.kind()) else {
             continue;
-        }
-        let local = adapter.records(scope).await?;
+        };
+        let local = match library_kind(adapter.kind()) {
+            Some(_) => adapter.records(scope).await?,
+            None => adapter.records_named(scope, named).await?,
+        };
         indexes.insert(
             index,
             LocalIndex {

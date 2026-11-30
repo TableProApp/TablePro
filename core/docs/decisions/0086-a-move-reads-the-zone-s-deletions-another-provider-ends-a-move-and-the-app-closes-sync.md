@@ -16,6 +16,7 @@
 
 - Schema 3 of the state file adds `zone_deletions`, after `left_behind`: per record key, as the zone names it, a deletion the zone sent this device. The iCloud fetch writes the row in the commit that applies the deletion, whether a pull brought it, a full fetch inferred it or a refused push found it, once the kind's category is on. A copy of the record the zone sends again, one this build cannot read included, removes the row. A removed zone, Start empty and Upload Again clear the table with the bases.
 - A schema 2 file takes schema 3 at its open, with the table empty, since schema 2 wrote none. A schema 1 file upgrades to 3 as it did to 2.
+- Schema 3 only adds a table, so under [0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md) its oldest reader stays 2 and `zone_deletions` is in `ADDED_AFTER_FORMAT_2`. A format 2 build that opened a schema 3 file left the table as written while its own passes changed the bases, so the table empties again when this build opens that file, as for a schema 2 file.
 - A move with no zone listing reads a marked service record that neither its store nor its CloudKit bases hold, and whose deletion the table names, as deleted on iCloud. 0054's deletion rule then applies as for a listing: the record goes when its content still matches the marker. This holds for the move whose last pass could not run and for the forced move with iCloud forbidden.
 - A file opened as restored or replaced, or whose zone still owes a refill, may hold a deletion older than a save the zone has since. Its rows count for no move until the refill read the zone whole, which removes each row of a record it lists. From then on they count again.
 - A deletion made on iCloud after this device's last pass cannot be known. Its record stays on this device and moves with it, and the move sheet says so before the person goes ahead.
@@ -45,7 +46,7 @@
 
 - A move without the last pass deletes on the service what this device already saw deleted on iCloud. Only what changed on iCloud since its last pass is lost to the move.
 - Each deletion the zone sends keeps a row for the life of the iCloud file, about a hundred bytes each.
-- A file this build opens takes schema 3, which a build before it refuses as newer (0054, The state file).
+- A file this build opens takes schema 3, which a build before 0105 refuses as newer (0054, The state file).
 - After Off, a device that moved to TablePro Sync can sync with iCloud again, and records deleted on TablePro Sync since the move come back from iCloud there. The move back stays the way to delete them on iCloud.
 - A move that stopped short never resumes after the person chose another provider.
 - A service the app let go runs no pass, whoever still holds a reference to it, and holds its state files only while a caller still uses it.

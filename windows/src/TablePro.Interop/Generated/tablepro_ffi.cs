@@ -4229,6 +4229,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_connectionlibrary_set_local_only(ulong @ptr,RustBuffer @ids,sbyte @localOnly
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_connectionlibrary_set_project_color(ulong @ptr,RustBuffer @id,RustBuffer @color
     );
 
@@ -10488,6 +10499,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_connectionlibrary_set_local_only(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_connectionlibrary_set_project_color(
     );
 
@@ -14761,6 +14783,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_connectionlibrary_set_group_color();
             if (checksum != 59114) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_connectionlibrary_set_group_color` checksum `59114`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_connectionlibrary_set_local_only();
+            if (checksum != 23357) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_connectionlibrary_set_local_only` checksum `23357`, library returned `{checksum}`");
             }
         }
         {
@@ -19046,6 +19074,8 @@ internal interface IConnectionLibrary {
     /// <exception cref="CoreException"></exception>
     Task SetGroupColor(string @id, string? @color);
     /// <exception cref="CoreException"></exception>
+    Task SetLocalOnly(string[] @ids, bool @localOnly);
+    /// <exception cref="CoreException"></exception>
     Task SetProjectColor(string @id, string? @color);
     /// <exception cref="CoreException"></exception>
     Task<LibrarySnapshot> Snapshot();
@@ -19628,6 +19658,24 @@ internal class ConnectionLibrary : IConnectionLibrary, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_connectionlibrary_set_group_color(thisPtr, FfiConverterString.INSTANCE.Lower(@id), FfiConverterOptionalString.INSTANCE.Lower(@color));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task SetLocalOnly(string[] @ids, bool @localOnly) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_connectionlibrary_set_local_only(thisPtr, FfiConverterSequenceString.INSTANCE.Lower(@ids), FfiConverterBoolean.INSTANCE.Lower(@localOnly));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -30201,7 +30249,8 @@ internal record ConnectionRecord (
     ExternalAccessTag? ExternalAccess = null, 
     string? ProjectId = null, 
     LibraryIconRecord? Icon = null, 
-    uint Order = 0u
+    uint Order = 0u, 
+    bool? LocalOnly = null
 ) {
 }
 
@@ -30230,7 +30279,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             ExternalAccess: FfiConverterOptionalTypeExternalAccessTag.INSTANCE.Read(stream),
             ProjectId: FfiConverterOptionalString.INSTANCE.Read(stream),
             Icon: FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.Read(stream),
-            Order: FfiConverterUInt32.INSTANCE.Read(stream)
+            Order: FfiConverterUInt32.INSTANCE.Read(stream),
+            LocalOnly: FfiConverterOptionalBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -30256,7 +30306,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterOptionalTypeExternalAccessTag.INSTANCE.AllocationSize(value.ExternalAccess)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ProjectId)
             + FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.AllocationSize(value.Icon)
-            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Order);
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Order)
+            + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.LocalOnly);
     }
 
     public override void Write(ConnectionRecord value, BigEndianStream stream) {
@@ -30281,6 +30332,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterOptionalString.INSTANCE.Write(value.ProjectId, stream);
             FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.Write(value.Icon, stream);
             FfiConverterUInt32.INSTANCE.Write(value.Order, stream);
+            FfiConverterOptionalBoolean.INSTANCE.Write(value.LocalOnly, stream);
     }
 }
 
@@ -33671,7 +33723,8 @@ internal record LibrarySnapshot (
     string[] Recent, 
     TagRecord[] Tags, 
     ProjectRecord[] Projects, 
-    string? Scope
+    string? Scope, 
+    string[] LocalOnly
 ) {
 }
 
@@ -33686,7 +33739,8 @@ class FfiConverterTypeLibrarySnapshot: FfiConverterRustBuffer<LibrarySnapshot> {
             Recent: FfiConverterSequenceString.INSTANCE.Read(stream),
             Tags: FfiConverterSequenceTypeTagRecord.INSTANCE.Read(stream),
             Projects: FfiConverterSequenceTypeProjectRecord.INSTANCE.Read(stream),
-            Scope: FfiConverterOptionalString.INSTANCE.Read(stream)
+            Scope: FfiConverterOptionalString.INSTANCE.Read(stream),
+            LocalOnly: FfiConverterSequenceString.INSTANCE.Read(stream)
         );
     }
 
@@ -33698,7 +33752,8 @@ class FfiConverterTypeLibrarySnapshot: FfiConverterRustBuffer<LibrarySnapshot> {
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Recent)
             + FfiConverterSequenceTypeTagRecord.INSTANCE.AllocationSize(value.Tags)
             + FfiConverterSequenceTypeProjectRecord.INSTANCE.AllocationSize(value.Projects)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Scope);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Scope)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.LocalOnly);
     }
 
     public override void Write(LibrarySnapshot value, BigEndianStream stream) {
@@ -33709,6 +33764,7 @@ class FfiConverterTypeLibrarySnapshot: FfiConverterRustBuffer<LibrarySnapshot> {
             FfiConverterSequenceTypeTagRecord.INSTANCE.Write(value.Tags, stream);
             FfiConverterSequenceTypeProjectRecord.INSTANCE.Write(value.Projects, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Scope, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.LocalOnly, stream);
     }
 }
 
@@ -36237,7 +36293,7 @@ class FfiConverterTypeServerMessage: FfiConverterRustBuffer<ServerMessage> {
 
 internal record SettingsCategoryArg (
     string Category, 
-    string Document
+    string? Document
 ) {
 }
 
@@ -36247,19 +36303,19 @@ class FfiConverterTypeSettingsCategoryArg: FfiConverterRustBuffer<SettingsCatego
     public override SettingsCategoryArg Read(BigEndianStream stream) {
         return new SettingsCategoryArg(
             Category: FfiConverterString.INSTANCE.Read(stream),
-            Document: FfiConverterString.INSTANCE.Read(stream)
+            Document: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(SettingsCategoryArg value) {
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Category)
-            + FfiConverterString.INSTANCE.AllocationSize(value.Document);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Document);
     }
 
     public override void Write(SettingsCategoryArg value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Category, stream);
-            FfiConverterString.INSTANCE.Write(value.Document, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Document, stream);
     }
 }
 

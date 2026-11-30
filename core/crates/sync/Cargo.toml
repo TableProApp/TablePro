@@ -17,6 +17,7 @@ chrono.workspace = true
 # The system RNG for the SAS nonces (0056, Libraries).
 aws-lc-rs.workspace = true
 hex.workspace = true
+httpdate.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true

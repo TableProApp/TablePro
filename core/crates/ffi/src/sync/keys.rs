@@ -866,12 +866,13 @@ impl SyncService {
             .await
     }
 
-    // The envelope ids a removed party could read, for "Credentials to rotate".
+    // The envelope ids a removed party could read, for "Credentials to rotate", judged with the team's copies this
+    // device holds (core ADR 0101).
     pub async fn credentials_to_rotate(&self, scope: String) -> Result<Vec<CredentialToRotateInfo>, CoreError> {
         let scope = ScopeName::parse(&scope)?;
         let (store, tasks) = (self.connections.clone(), self.tasks.clone());
-        self.on_keys(move |keys| async move {
-            let envelopes = keys.credentials_to_rotate(scope).await?;
+        self.on_engine(move |engine| async move {
+            let envelopes = engine.sync.credentials_to_rotate(scope).await?;
             let names = match store {
                 Some(store)
                     if envelopes

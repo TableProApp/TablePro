@@ -1,6 +1,6 @@
 # 0029: TablePro Sync in Settings
 
-- **Status**: Accepted
+- **Status**: Accepted; the settings superseded by 0043
 - **Date**: 2026-11-28
 
 ## Context

@@ -353,6 +353,11 @@ pub struct Wire {
     pushed: Mutex<Vec<Vec<String>>>,
     pub pulls: AtomicUsize,
     held_pull: Mutex<Option<HeldPull>>,
+    cut_next_pull: Mutex<Option<ScopeName>>,
+    // A proxy's body limit: a push over it is answered 413 before it reaches the server.
+    proxy_body_bytes: AtomicUsize,
+    // The `limit` of each pull asked for.
+    pub limits: Mutex<Vec<Option<u32>>>,
 }
 
 // The next pull of a scope waits here once the server answered it: told when it is reached, then let go.
@@ -375,7 +380,19 @@ impl Wire {
             pushed: Mutex::default(),
             pulls: AtomicUsize::new(0),
             held_pull: Mutex::default(),
+            cut_next_pull: Mutex::default(),
+            proxy_body_bytes: AtomicUsize::new(usize::MAX),
+            limits: Mutex::default(),
         })
+    }
+
+    // The network drops the next pull of `scope`.
+    pub fn cut_next_pull(&self, scope: ScopeName) {
+        *lock(&self.cut_next_pull) = Some(scope);
+    }
+
+    pub fn proxy_takes_bodies_up_to(&self, bytes: usize) {
+        self.proxy_body_bytes.store(bytes, Ordering::SeqCst);
     }
 
     // The next pull of `scope` holds its answer until the second notify; the first says it was reached.
@@ -436,6 +453,17 @@ impl Transport for Wire {
             return Err(TransportError::CursorExpired);
         }
         let scope = request.scope;
+        lock(&self.limits).push(request.limit);
+        let cut = {
+            let mut cut = lock(&self.cut_next_pull);
+            match *cut {
+                Some(waits) if waits == scope => cut.take(),
+                _ => None,
+            }
+        };
+        if cut.is_some() {
+            return Err(network());
+        }
         let answer = self.client.pull(request).await;
         let held = {
             let mut held = lock(&self.held_pull);
@@ -460,6 +488,14 @@ impl Transport for Wire {
         }
         if self.drop_next_push.swap(false, Ordering::SeqCst) {
             return Err(network());
+        }
+        let body: usize = batch.changes.iter().map(tablepro_sync::engine::change_bytes).sum();
+        if body > self.proxy_body_bytes.load(Ordering::SeqCst) {
+            return Err(TransportError::Server {
+                status: 413,
+                code: "http_413".to_owned(),
+                retry_after_ms: None,
+            });
         }
         let kinds = batch
             .changes
@@ -639,10 +675,12 @@ impl KeyLog {
                 offered: u32::try_from(kv).unwrap_or(0),
             }));
         }
+        let opened_kv = Version::new(u32::try_from(kv).unwrap_or(1)).unwrap_or(Version::FIRST);
         Ok(OpenedEnvelope {
             secret: secrecy::SecretString::from(String::new()),
             dest: Value::Null,
-            kv: Version::new(u32::try_from(kv).unwrap_or(1)).unwrap_or(Version::FIRST),
+            kv: opened_kv,
+            since: opened_kv,
         })
     }
 }

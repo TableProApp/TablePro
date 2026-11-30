@@ -53,6 +53,9 @@ nonisolated enum SyncEngineRules {
             return .waitingForKeychain
         case "sync.adapter.store":
             return .pullNotSaved
+        // A newer build's state file, kept for it (core ADR 0105).
+        case "sync.state.newer_format":
+            return .blocked(.appUpdateRequired)
         case "sync.icloud.account_changed", "sync.cancelled":
             return nil
         // A contract the engine's lanes have not filled yet.

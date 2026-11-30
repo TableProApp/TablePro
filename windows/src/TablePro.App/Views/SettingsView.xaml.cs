@@ -45,6 +45,8 @@ public sealed partial class SettingsView : UserControl
             _workbench.Updates.Changed += OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
             _workbench.SyncChanged += OnSyncChanged;
+            _workbench.SettingsSynced -= OnSettingsSynced;
+            _workbench.SettingsSynced += OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
             _workbench.TeamLibraryChanged += OnSyncChanged;
             // The Team keys card shows once the teams are read.
@@ -61,6 +63,7 @@ public sealed partial class SettingsView : UserControl
             _workbench.McpChanged -= OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
+            _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
     }
@@ -71,7 +74,11 @@ public sealed partial class SettingsView : UserControl
         AboutExpander.StartBringIntoView();
     }
 
-    private void Load()
+    // A key or model being typed stays unless the pull changed the assistant's own settings.
+    private void OnSettingsSynced(object? sender, SettingsSyncedEventArgs e) =>
+        Load(assistant: e.Categories.Contains("ai", StringComparer.Ordinal));
+
+    private void Load(bool assistant = true)
     {
         _loading = true;
         var settings = _workbench.Settings;
@@ -131,7 +138,11 @@ public sealed partial class SettingsView : UserControl
         FillChoices(NotifyAfterBox, AppSettings.NotifyAfterChoices, settings.NotifyAfterSeconds, NotifyAfterLabel);
         NotifyAfterCard.IsEnabled = settings.NotifyLongWork;
         ShowNotificationState();
-        LoadAssistant();
+        if (assistant)
+        {
+            LoadAssistant();
+        }
+
         LoadMcp();
         LoadUpdates();
         LoadSync();
