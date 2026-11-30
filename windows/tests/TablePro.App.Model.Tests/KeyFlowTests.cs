@@ -663,6 +663,24 @@ public sealed class KeyFlowTests
     }
 
     [Fact]
+    public async Task AResetThisComputersLockRefusesSaysToSignOutAndAnyOtherRefusalDoesNot()
+    {
+        _keys.Fails["begin reset"] = SyncErrors.Of("sync.locked") with
+        {
+            Sync = new SyncFailure.Locked(SyncLockCause.PersonalStopped),
+        };
+        var locked = new ResetProposal(ResetKind.StartEmpty, Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await locked.BeginAsync();
+        _keys.Fails["begin reset"] = SyncErrors.Of("sync.network");
+        var offline = new ResetProposal(ResetKind.StartEmpty, Flows, new StepUpRetry(_ => Task.CompletedTask));
+        await offline.BeginAsync();
+
+        Assert.Equal(ResetProposalStep.Explain, locked.Step);
+        Assert.True(locked.RefusedForLock);
+        Assert.False(offline.RefusedForLock);
+    }
+
+    [Fact]
     public async Task AResetProposalChecksTheNewKeyAndStepsUpWhenTheServerAsks()
     {
         var challenge = new StepUpChallenge(["phr"], null);

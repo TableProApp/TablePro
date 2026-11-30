@@ -246,6 +246,9 @@ public sealed class ResetProposal(ResetKind kind, Func<Task<IKeyFlows>> flows, S
 
     public PendingReset? Proposed { get; private set; }
 
+    // This computer's lock refused the reset, which a new sign-in clears (core ADR 0106), so the dialog says so.
+    public bool RefusedForLock => Failure?.Sync is SyncFailure.Locked;
+
     // The teams a reset would leave with no one to confirm this account again (core ADR 0106).
     public IReadOnlyList<ResetTeam> TeamsOnlyYouConfirm { get; private set; } = [];
 
