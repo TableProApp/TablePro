@@ -714,6 +714,8 @@ pub struct ApprovalRequest {
     pub device_name: Option<String>,
     pub platform: Option<String>,
     pub requested_at_us: i64,
+    // When the session ends unless chosen, as the server set it, so an app clears its notice then.
+    pub expires_at_us: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

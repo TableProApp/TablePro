@@ -17,8 +17,9 @@ use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::{AdapterError, StateError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountDevice, AccountFlows, ApprovalFlows, ArrivalOrder, DeviceFlows, KeyApplied, KeyArrival, KeyChangeSet,
-    KeyState, OpenedEnvelope, PushBackVerdict, ResetFlows, RestoreFlows, Roster, StopAction, StopFlows, TeamFlows,
+    AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, ArrivalOrder, DeviceFlows, KeyApplied, KeyArrival,
+    KeyChangeSet, KeyState, OpenedEnvelope, PushBackVerdict, ResetFlows, RestoreFlows, Roster, StopAction, StopFlows,
+    TeamFlows,
 };
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::state::{
@@ -563,6 +564,8 @@ pub struct KeyLog {
     proof: Mutex<Option<DpopKey>>,
     // The key devices the account certifies, as another device's approval or removal leaves them.
     devices: Mutex<Vec<KeyDeviceId>>,
+    // The requests waiting for this device's approval, as another device asking or a decision leaves them.
+    requests: Mutex<Vec<ApprovalRequest>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -604,6 +607,10 @@ impl KeyLog {
 
     pub fn set_devices(&self, devices: &[KeyDeviceId]) {
         *lock(&self.devices) = devices.to_vec();
+    }
+
+    pub fn set_requests(&self, requests: &[ApprovalRequest]) {
+        *lock(&self.requests) = requests.to_vec();
     }
 
     pub fn events(&self) -> Vec<KeyEvent> {
@@ -753,6 +760,10 @@ impl ApprovalFlows for KeyLog {
     async fn apply_session_objects(&self, arrival: KeyArrival) -> Result<KeyApplied, SyncError> {
         let _ = self.applied(&arrival, "none");
         Ok(KeyApplied::default())
+    }
+
+    async fn approval_requests(&self) -> Result<Vec<ApprovalRequest>, SyncError> {
+        Ok(lock(&self.requests).clone())
     }
 }
 

@@ -139,6 +139,7 @@ async fn an_approver_holds_a_session_unless_another_wrote_its_nonce_first() {
             device_name: Some("iPhone".to_owned()),
             platform: Some("ios".to_owned()),
             requested_at_us: now,
+            expires_at_us: now + SESSION_US,
         });
     }
     flows.taken_by_another_approver(theirs);

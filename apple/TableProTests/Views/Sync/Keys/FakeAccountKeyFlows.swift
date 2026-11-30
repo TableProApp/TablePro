@@ -114,8 +114,20 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         )
     }
 
-    static func request(_ id: String, name: String = "MacBook Pro") -> ApprovalRequestInfo {
-        ApprovalRequestInfo(request: id, device: "row-\(id)", deviceName: name, platform: "macos", requestedAtUs: 1_700_000_000_000_000)
+    static func request(
+        _ id: String,
+        name: String = "MacBook Pro",
+        platform: String = "macos",
+        requestedAtUs: Int64 = 1_700_000_000_000_000
+    ) -> ApprovalRequestInfo {
+        ApprovalRequestInfo(
+            request: id,
+            device: "row-\(id)",
+            deviceName: name,
+            platform: platform,
+            requestedAtUs: requestedAtUs,
+            expiresAtUs: requestedAtUs + 600_000_000
+        )
     }
 
     // MARK: - AccountKeyFlows

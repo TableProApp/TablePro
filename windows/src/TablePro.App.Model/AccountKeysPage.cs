@@ -40,6 +40,9 @@ public sealed class AccountKeysPage
 
     public IReadOnlyList<AccountKeyNotice> Notices { get; private set; } = [];
 
+    // The request a notice's Approve named, whose approval opens once a read lists it.
+    public string? PendingReview { get; private set; }
+
     // The key device whose row is going.
     public string? Removing { get; private set; }
 
@@ -61,6 +64,24 @@ public sealed class AccountKeysPage
                 .OrderByDescending(device => device.IsThisDevice)
                 .ThenBy(device => device.AddedAt ?? DateTimeOffset.MaxValue),
         ];
+    }
+
+    public void Review(string request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        PendingReview = request;
+    }
+
+    // Once, after a read: the request still listed, or null for one that ended meanwhile; the page lists what is open.
+    public ApprovalRequest? TakeReview()
+    {
+        if (PendingReview is not { } pending)
+        {
+            return null;
+        }
+
+        PendingReview = null;
+        return Requests.FirstOrDefault(request => request.Request == pending);
     }
 
     // A locked PC asks again only where the lock leaves it a way back on this sign-in.
@@ -100,6 +121,7 @@ public sealed class AccountKeysPage
         DevicesFailure = null;
         Requests = [];
         Notices = [];
+        PendingReview = null;
         Removing = null;
         RemovingRow = null;
         Pass = KeysPass.NotRun.Instance;

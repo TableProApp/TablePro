@@ -54,7 +54,8 @@ public sealed record ApprovalRequest(
     string? Device,
     string? DeviceName,
     string? Platform,
-    DateTimeOffset RequestedAt);
+    DateTimeOffset RequestedAt,
+    DateTimeOffset ExpiresAt);
 
 public enum ApprovalRole
 {
