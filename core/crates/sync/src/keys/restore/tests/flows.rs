@@ -2,26 +2,29 @@
 // a team version ends the team and withdraws its report, a wrap or `key.member` alone ends nothing, and a set refused
 // only for `key_dependency` waits (0064).
 
-use tablepro_keys::encoding::{KeyPurpose, TeamId};
+use tablepro_keys::encoding::{KeyPurpose, TeamId, WrapPurpose};
+use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::Start;
 
 use super::fakes::{Hook, Rig, dpop, epoch};
 use super::world::{World, v};
 use crate::api::error::SyncError;
-use crate::api::ids::ScopeName;
+use crate::api::ids::{DeviceRowId, ScopeName};
 use crate::api::key_flows::{KeyChangeSet, KeyNoticeKind, LockCause, PushBackVerdict, RestoreFlows};
 use crate::api::state::{KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, ScopeRow, StoppedCause};
-use crate::api::transport::{AppliedStamp, ChangeOp, ChangeOutcome, RejectedCode};
+use crate::api::transport::{AppliedStamp, ChangeOp, ChangeOutcome, RejectedCode, RowKeyDevice};
 use crate::keys::restore::plan::{Plan, ServerView, TeamVerdict};
 use crate::keys::restore::push_back_change;
 use crate::keys::{HeldObject, create_change};
 
 const RESET_LOST: &str = "a completed reset a restore lost";
 const GENESIS: &str = "two genesis change sets, and an identical retry";
+const ROTATION: &str = "a rotation while a reset is pending";
 
 fn set(scope: ScopeName, objects: &[HeldObject]) -> KeyChangeSet {
     KeyChangeSet {
         scope,
+        epoch: epoch(2),
         changes: objects.iter().map(|held| push_back_change(held).unwrap()).collect(),
         proof: dpop(),
     }
@@ -129,6 +132,86 @@ async fn a_completed_reset_the_restore_lost_cannot_go_back_and_the_account_s_dev
         == KeyNoticeKind::Locked {
             cause: LockCause::AccountEnded
         }));
+}
+
+// The rotation as the server answers a set that keeps a key device no row holds now: that device's certificate and
+// `account` wrap are `bad_statement`, the rest `change_set`.
+fn kept_device_refused(rotation: &[HeldObject]) -> Vec<ChangeOutcome> {
+    rotation
+        .iter()
+        .map(|held| match held.object.id {
+            KeyRecordId::Device { .. } => rejected(RejectedCode::BadStatement),
+            KeyRecordId::Wrap(target) if target.purpose == WrapPurpose::Account => rejected(RejectedCode::BadStatement),
+            _ => rejected(RejectedCode::ChangeSet),
+        })
+        .collect()
+}
+
+async fn personal_rig(world: &World) -> Rig {
+    let rig = Rig::new(&world.origin, world.account("P"));
+    rig.put([
+        scope_row(ScopeName::Personal),
+        row(ScopeName::Personal, KeyPurpose::Personal, 2),
+        row(ScopeName::Personal, KeyPurpose::History, 2),
+    ])
+    .await;
+    serving(&rig, epoch(2));
+    rig
+}
+
+// A row released the kept device after the plan read the rows: the set applied nothing and goes again without it, and
+// the account does not end.
+#[tokio::test]
+async fn an_account_set_refused_only_for_a_key_device_no_row_holds_now_is_planned_again() {
+    let world = World::load();
+    let rig = personal_rig(&world).await;
+    let rotation = world.records_labelled(ROTATION, "B's rotation");
+    let kept = world.certified_device(ROTATION, "B's rotation: kept device 0");
+    // Another restore opened epoch 3 after the set went up in epoch 2: what it saw belongs to epoch 2 alone.
+    serving(&rig, epoch(3));
+
+    let verdict = rig
+        .service
+        .push_back_answered(set(ScopeName::Personal, &rotation), kept_device_refused(&rotation))
+        .await
+        .unwrap();
+
+    assert_eq!(verdict, PushBackVerdict::Replan);
+    for purpose in [KeyPurpose::Personal, KeyPurpose::History] {
+        assert_eq!(
+            version_row(&rig, ScopeName::Personal, purpose).await.state,
+            KeyVersionState::Ok
+        );
+    }
+    assert!(rig.hooks.calls().is_empty());
+    let listed = [RowKeyDevice {
+        device: DeviceRowId("dev_2".to_owned()),
+        key_device: kept,
+    }];
+    assert!(
+        rig.service.on_rows(epoch(2), &listed).is_empty(),
+        "a later listing brings it back"
+    );
+    assert_eq!(rig.service.on_rows(epoch(3), &listed).len(), 1, "another restore can");
+}
+
+#[tokio::test]
+async fn an_account_set_refused_for_a_key_device_a_row_still_holds_ends_the_account() {
+    let world = World::load();
+    let rig = personal_rig(&world).await;
+    let rotation = world.records_labelled(ROTATION, "B's rotation");
+    *rig.transport.rows.lock().unwrap() = vec![RowKeyDevice {
+        device: DeviceRowId("dev_2".to_owned()),
+        key_device: world.certified_device(ROTATION, "B's rotation: kept device 0"),
+    }];
+
+    let verdict = rig
+        .service
+        .push_back_answered(set(ScopeName::Personal, &rotation), kept_device_refused(&rotation))
+        .await
+        .unwrap();
+
+    assert_eq!(verdict, PushBackVerdict::AccountEnded);
 }
 
 #[tokio::test]
@@ -743,6 +826,7 @@ async fn a_version_the_server_holds_as_bytes_the_device_cannot_check_goes_back_a
         newest_av: v(2),
         approved: true,
         personal: &gathered.personal,
+        on_rows: &std::collections::HashSet::new(),
         teams: vec![crate::keys::restore::plan::TeamInputs {
             team: world.team,
             objects: &gathered.teams[0].objects,

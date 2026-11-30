@@ -67,6 +67,8 @@ internal final class AccountKeysModel: ObservableObject {
     @Published var sheet: Sheet?
     @Published var pendingRemoval: PendingRemoval?
     @Published var actionFailure: AccountActionFailure?
+    // The request a notice's Approve… named, whose approval opens once a read lists it.
+    private(set) var pendingReview: String?
     // Each device row this model removed, once the server took it.
     let rowRemoved = PassthroughSubject<String, Never>()
     // The removal whose confirmation timed out, which the failure's Try Again starts again.
@@ -193,6 +195,20 @@ internal final class AccountKeysModel: ObservableObject {
 
     func approve(_ request: ApprovalRequestInfo) {
         sheet = .approval(AccountApprovalFlow(role: .approver(request), flows: environment.flows, clock: environment.clock))
+    }
+
+    // From a notice. A request that ended meanwhile opens nothing, and the page lists what is still open. One asked
+    // for while another sheet is up waits for it to close, since closing it reads again.
+    func review(request: String) {
+        pendingReview = request
+        Task { await reload() }
+    }
+
+    private func openPendingReview() {
+        guard let pending = pendingReview, sheet == nil else { return }
+        pendingReview = nil
+        guard let request = requests.first(where: { $0.request == pending }) else { return }
+        approve(request)
     }
 
     func useRecoveryKey() {
@@ -415,6 +431,7 @@ internal final class AccountKeysModel: ObservableObject {
         pendingRemoval = nil
         actionFailure = nil
         removalToRetry = nil
+        pendingReview = nil
         state = AccountRemote()
         devices = AccountRemote()
         requests = []
@@ -443,6 +460,8 @@ internal final class AccountKeysModel: ObservableObject {
             requests = []
         }
         await readNotices()
+        guard started == generation else { return }
+        openPendingReview()
     }
 
     private func readDevices() async {

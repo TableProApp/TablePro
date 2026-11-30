@@ -14,6 +14,8 @@ nonisolated protocol DeviceKeychainItems: Sendable {
     func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus
     func copyData(_ query: [String: Any]) -> (status: OSStatus, data: Data?)
     func delete(_ query: [String: Any]) -> OSStatus
+    // The account names of every item the query matches, without their data.
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, accounts: [String])
 }
 
 nonisolated struct SystemDeviceKeychainItems: DeviceKeychainItems {
@@ -33,6 +35,16 @@ nonisolated struct SystemDeviceKeychainItems: DeviceKeychainItems {
 
     func delete(_ query: [String: Any]) -> OSStatus {
         SecItemDelete(query as CFDictionary)
+    }
+
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, accounts: [String]) {
+        var query = query
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let found = result as? [[String: Any]] ?? []
+        return (status, found.compactMap { $0[kSecAttrAccount as String] as? String })
     }
 }
 
@@ -96,6 +108,22 @@ nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendabl
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status) }
     }
 
+    // The Keychain lists the store's items by service, so an account's key items are read back from their names: those
+    // no state file names any more go at Sign Out too (core ADR 0087).
+    func accountItems(origin: String, account: String) throws -> [DeviceItemTag] {
+        let found = items.accounts(query(nil))
+        switch found.status {
+        case errSecSuccess:
+            return found.accounts.compactMap(Self.item(named:)).filter { item in
+                Self.owner(of: item).map { $0 == (origin, account) } ?? false
+            }
+        case errSecItemNotFound:
+            return []
+        default:
+            throw Self.error(found.status)
+        }
+    }
+
     // An Apple device always has the Keychain. One that cannot answer now, locked or missing the entitlement, says so
     // per item, so the core waits for it instead of opening a state file with no anchor.
     func present() -> Bool {
@@ -114,14 +142,16 @@ nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendabl
     }
 
     // Synchronizable is part of an item's identity, so a synced item of the same name is never read or replaced.
-    private func query(_ item: DeviceItemTag) -> [String: Any] {
+    private func query(_ item: DeviceItemTag?) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: Self.account(item),
             kSecAttrSynchronizable as String: false,
             kSecUseDataProtectionKeychain as String: true
         ]
+        if let item {
+            query[kSecAttrAccount as String] = Self.account(item)
+        }
         if let accessGroup {
             query[kSecAttrAccessGroup as String] = accessGroup
         }
@@ -146,6 +176,33 @@ nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendabl
             parts = ["anchor-checkpoint", state, checkpoint, String(part)]
         }
         return parts.map { $0.addingPercentEncoding(withAllowedCharacters: unescaped) ?? $0 }.joined(separator: "/")
+    }
+
+    // The key item an account name gives, as `account(_:)` wrote it; an anchor item or a name it never wrote is nil.
+    static func item(named name: String) -> DeviceItemTag? {
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map { $0.removingPercentEncoding }
+        guard parts.count == 4, let kind = parts[0], let origin = parts[1], let account = parts[2], let last = parts[3] else {
+            return nil
+        }
+        switch kind {
+        case "device-keys":
+            return .deviceKeys(origin: origin, account: account, deviceRow: last)
+        case "account-keys":
+            return UInt32(last).map { .accountKeys(origin: origin, account: account, av: $0) }
+        case "reset-keys":
+            return .resetKeys(origin: origin, account: account, reset: last)
+        default:
+            return nil
+        }
+    }
+
+    private static func owner(of item: DeviceItemTag) -> (String, String)? {
+        switch item {
+        case let .deviceKeys(origin, account, _), let .accountKeys(origin, account, _), let .resetKeys(origin, account, _):
+            return (origin, account)
+        case .stateMacKey, .anchorRoot, .anchorCheckpoint:
+            return nil
+        }
     }
 
     private static let unescaped = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")

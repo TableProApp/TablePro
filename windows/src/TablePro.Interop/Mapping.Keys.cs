@@ -43,7 +43,8 @@ internal static partial class Mapping
         request.Device,
         request.DeviceName,
         request.Platform,
-        Microseconds(request.RequestedAtUs));
+        Microseconds(request.RequestedAtUs),
+        Microseconds(request.ExpiresAtUs));
 
     public static ApprovalSession Session(Native.ApprovalSessionInfo session) => new(
         session.Request,

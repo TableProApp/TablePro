@@ -27,6 +27,8 @@ internal enum AccountKeysText {
             return String(localized: "This Mac isn't approved for your keys yet.")
         case "sync.step_up_required":
             return String(localized: "Confirm it's you, then try again.")
+        case "sync.key_device_changed":
+            return String(localized: "The device changed while it was being removed, so it stays. Try again.")
         case "sync.rate_limited", "sync.restore_check_unavailable":
             return String(localized: "The server is busy. Try again in a moment.")
         case "sync.network":
