@@ -334,11 +334,14 @@ final class LibPQDriverCore: @unchecked Sendable {
     func execute(
         query: String,
         probesBeforeBlock: Bool = false,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        isHostCleanup: Bool = false
     ) async throws -> PluginQueryResult {
         let pqConn = try connection()
         let startTime = Date()
-        let result = try await pqConn.executeQuery(query, probesBeforeBlock: probesBeforeBlock, ticket: ticket)
+        let result = try await pqConn.executeQuery(
+            query, probesBeforeBlock: probesBeforeBlock, ticket: ticket, isHostCleanup: isHostCleanup
+        )
         return PluginQueryResult(
             columns: result.columns,
             columnTypeNames: result.columnTypeNames,
@@ -921,7 +924,9 @@ extension LibPQBackedDriver {
         }
         // The catalog entry runs its text as a multi-statement string, so it takes only the app's own SQL.
         if context.readsCatalog, context.origin == .app { return try await catalogRead(query) }
-        // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
+        // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket, and
+        // one it marks as its cleanup runs where no Stop reaches it.
+        if context.isHostCleanup { return try await core.execute(query: query, probesBeforeBlock: true, isHostCleanup: true) }
         guard context.isUserStatement else { return try await execute(query: query) }
         return try await core.statementTickets.ticketed { ticket in
             try await core.execute(query: query, probesBeforeBlock: true, ticket: ticket)
@@ -1110,6 +1115,15 @@ extension LibPQBackedDriver {
     // Manual Commit and an agent's guard open the user's block here, and capped reads inside it need the probe's answer.
     func beginTransaction(mode: PluginTransactionAccessMode) async throws {
         _ = try await core.execute(query: postgresBeginTransactionStatement(mode: mode), probesBeforeBlock: true)
+    }
+
+    // The host ends the transaction a Stop left open through these, so no Stop reaches them.
+    func commitTransaction() async throws {
+        _ = try await core.execute(query: "COMMIT", isHostCleanup: true)
+    }
+
+    func rollbackTransaction() async throws {
+        _ = try await core.execute(query: "ROLLBACK", isHostCleanup: true)
     }
 
     var serverVersion: String? { core.serverVersion }
