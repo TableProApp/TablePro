@@ -13,7 +13,7 @@ use super::account::SigningOut;
 use crate::api::device_store::{DeviceItem, DeviceStoreError};
 use crate::api::error::SyncError;
 use crate::api::key_flows::SignOutOutcome;
-use crate::api::state::{PendingFlow, Row, RowRange, ScopeRow, Table};
+use crate::api::state::{KeyPendingRow, PendingFlow, Row, RowRange, ScopeRow, Table};
 use crate::api::transport::{DpopKey, TransportError};
 
 impl KeyService {
@@ -169,19 +169,35 @@ impl KeyService {
         Ok(())
     }
 
+    // Team steps a Sign Out kept name no key.
     async fn holds_key_state(&self) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         for table in Table::KEY {
-            if !txn.scan(&RowRange::Table(table)).await?.is_empty() {
+            let held = txn.scan(&RowRange::Table(table)).await?.into_iter().any(|row| {
+                !matches!(
+                    row,
+                    Row::KeyPending(KeyPendingRow {
+                        flow: PendingFlow::OwedTeamSteps { .. },
+                        ..
+                    })
+                )
+            });
+            if held {
                 return Ok(true);
             }
         }
         Ok(false)
     }
 
+    // What the account's rotations still owe their teams outlives the keys: the members a removal marked and the
+    // teams the account held, which the next device approved on this file rotates (0100). Nothing else of a flow stays.
     async fn clear_key_state(&self) -> Result<(), SyncError> {
         let mut txn = self.begin().await?;
+        let owed = self.owed_team_steps(txn.as_mut()).await?;
         txn.clear_key_tables().await?;
+        for row in owed {
+            txn.put(Row::KeyPending(row)).await?;
+        }
         // The device joins again as a new one does, so the next pull of every scope, a team's included, starts from
         // a snapshot that serves the key objects the tables no longer hold.
         for row in txn.scan(&RowRange::Table(Table::Scopes)).await? {

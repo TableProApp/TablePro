@@ -1226,8 +1226,9 @@ async fn a_recovery_of_a_device_that_held_its_keys_cut_off_before_its_candidates
         .unwrap()
         .current
         .map(|keys| keys.key_device);
-    // The read of R, the key tables a file with no anchor clears and the flow's row land; the candidates do not.
-    b.fail_commit_after(3);
+    // The read of R and the flow's row land; the candidates do not. A file with no anchor clears its key tables only
+    // in the commit that adopts the recovery.
+    b.fail_commit_after(2);
 
     b.service.recover(r).await.unwrap_err();
     let drawn = b.service.device_keys().await.unwrap().pending.is_some();

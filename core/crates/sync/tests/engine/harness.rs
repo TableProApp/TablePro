@@ -566,6 +566,8 @@ pub struct KeyLog {
     devices: Mutex<Vec<KeyDeviceId>>,
     // The requests waiting for this device's approval, as another device asking or a decision leaves them.
     requests: Mutex<Vec<ApprovalRequest>>,
+    // What the next resume of an account rotation's team steps fails with.
+    resume_failure: Mutex<Option<SyncError>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -611,6 +613,10 @@ impl KeyLog {
 
     pub fn set_requests(&self, requests: &[ApprovalRequest]) {
         *lock(&self.requests) = requests.to_vec();
+    }
+
+    pub fn fail_next_resume(&self, error: SyncError) {
+        *lock(&self.resume_failure) = Some(error);
     }
 
     pub fn events(&self) -> Vec<KeyEvent> {
@@ -783,6 +789,11 @@ impl DeviceFlows for KeyLog {
                 compared: false,
             })
             .collect())
+    }
+
+    async fn resume_rotation(&self, av: Version) -> Result<(), SyncError> {
+        let _ = av;
+        lock(&self.resume_failure).take().map_or(Ok(()), Err)
     }
 }
 
