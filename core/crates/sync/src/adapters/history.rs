@@ -16,7 +16,7 @@ use tablepro_core::sql_syntax::{HistoryRecording, SqlGrammar};
 use tablepro_records::Kind;
 use tablepro_records::record_id::{self, uuid_id};
 use tablepro_storage::query_history::{
-    Entry, MAX_QUERY_BYTES, NewEntry, Outcome, RunDetails, RunSource, StatementType,
+    Entry, HistoryTombstone, MAX_QUERY_BYTES, NewEntry, Outcome, RunDetails, RunSource, StatementType,
 };
 use tablepro_storage::{QueryHistory, StorageError};
 use uuid::Uuid;
@@ -26,8 +26,8 @@ use super::saved_queries::{from_millis, integer, millis, optional, record_uuid, 
 use super::settings::ConnectionStanding;
 use crate::api::adapter::{LocalChange, LocalRecord, LocalRecords, RecordAdapter, StoreStamp};
 use crate::api::error::{AdapterError, StateError};
-use crate::api::ids::{KindName, ScopeName};
-use crate::api::state::{Row, RowRange, Standing, StateStore, Table};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::state::{Row, RowKey, RowRange, Standing, StateStore, Table};
 
 // A store of its own, so a restore of it refills the history alone (0060 as amended).
 pub const HISTORY_STORE: &str = "history.db";
@@ -112,34 +112,27 @@ impl HistoryAdapter {
 
     // The person's deletions that go up, and those that wait while their connection's standing is not known: listed as
     // held, so the engine neither sends them nor lets their base go. A deletion of a connection that does not sync
-    // stays on the device, as the Mac's sync boundary holds one, so its tombstone goes now. So does one of a deleted
-    // connection the state file recorded as kept off sync; a deleted connection's other deletions go up (0054, Rules
-    // for both providers).
+    // stays on the device, as the Mac's sync boundary holds one, so its tombstone goes now. A deleted connection's
+    // runs are judged by the state file (`deleted_connections_runs`).
     async fn deletions_going_up(&self) -> Result<(Vec<String>, Vec<String>), AdapterError> {
         let mut going = Vec::new();
         let mut waiting = Vec::new();
         let mut staying = Vec::new();
-        let mut kept_off: Option<HashSet<Uuid>> = None;
+        let mut of_deleted = Vec::new();
         for tombstone in self.history.tombstones().await.map_err(store_error)? {
             let connection = tombstone.connection_id;
-            let stays = match self.connections.standing(connection) {
-                Standing::Syncs => false,
-                Standing::LocalOnly => true,
-                Standing::Unknown if self.connections.gone(connection) => {
-                    if kept_off.is_none() {
-                        kept_off = Some(self.kept_off().await?);
-                    }
-                    kept_off.as_ref().is_some_and(|kept| kept.contains(&connection))
-                }
-                Standing::Unknown => {
-                    waiting.push(uuid_id(tombstone.record_id));
-                    continue;
-                }
-            };
-            if stays {
-                staying.push(tombstone.record_id);
+            match self.connections.standing(connection) {
+                Standing::Syncs => going.push(uuid_id(tombstone.record_id)),
+                Standing::LocalOnly => staying.push(tombstone.record_id),
+                Standing::Unknown if self.connections.gone(connection) => of_deleted.push(tombstone),
+                Standing::Unknown => waiting.push(uuid_id(tombstone.record_id)),
+            }
+        }
+        for (record_id, goes) in self.deleted_connections_runs(of_deleted).await? {
+            if goes {
+                going.push(uuid_id(record_id));
             } else {
-                going.push(uuid_id(tombstone.record_id));
+                staying.push(record_id);
             }
         }
         if !staying.is_empty() {
@@ -148,30 +141,47 @@ impl HistoryAdapter {
         Ok((going, waiting))
     }
 
-    // The connections the state file recorded as kept off sync, which the engine writes as it reads the connections;
-    // none with no state file.
-    async fn kept_off(&self) -> Result<HashSet<Uuid>, AdapterError> {
-        let Some(state) = &self.state else {
-            return Ok(HashSet::new());
+    // A run of a deleted connection: its deletion goes up only when the state file holds the run as on the server and
+    // never recorded the connection as kept off sync. Any other never left this device, or was not its to sync, so its
+    // deletion stays here (0054, Rules for both providers); with no state file, nothing says it left.
+    async fn deleted_connections_runs(
+        &self,
+        tombstones: Vec<HistoryTombstone>,
+    ) -> Result<Vec<(Uuid, bool)>, AdapterError> {
+        let Some(state) = self.state.as_ref().filter(|_| !tombstones.is_empty()) else {
+            return Ok(tombstones
+                .into_iter()
+                .map(|tombstone| (tombstone.record_id, false))
+                .collect());
         };
-        let rows = state
-            .begin()
-            .await
-            .map_err(state_error)?
+        let mut txn = state.begin().await.map_err(state_error)?;
+        let kept_off: HashSet<Uuid> = txn
             .scan(&RowRange::ScopeKind(
                 Table::Standing,
                 ScopeName::Personal,
                 KindName::of(Kind::Connection),
             ))
             .await
-            .map_err(state_error)?;
-        Ok(rows
+            .map_err(state_error)?
             .into_iter()
             .filter_map(|row| match row {
                 Row::Standing(row) if row.standing != Standing::Syncs => Uuid::parse_str(&row.key.record_id).ok(),
                 _ => None,
             })
-            .collect())
+            .collect();
+        let mut judged = Vec::with_capacity(tombstones.len());
+        for tombstone in tombstones {
+            let key = RecordKey::new(ScopeName::History, Kind::HistoryEntry, uuid_id(tombstone.record_id));
+            let on_server = matches!(
+                txn.get(&RowKey::Base(key)).await.map_err(state_error)?,
+                Some(Row::Base(base)) if base.deleted.is_none()
+            );
+            judged.push((
+                tombstone.record_id,
+                on_server && !kept_off.contains(&tombstone.connection_id),
+            ));
+        }
+        Ok(judged)
     }
 }
 

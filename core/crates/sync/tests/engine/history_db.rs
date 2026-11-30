@@ -563,3 +563,25 @@ async fn a_local_only_connection_deleted_before_it_ever_synced_sends_nothing_of_
     assert_eq!(on_history(&server, scratch_run.record_id), None);
     assert!(mac_history.history.tombstones().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_local_only_connection_no_pass_saw_keeps_its_runs_deletions_here() {
+    let server = FakeServer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let standing = LocalOnly::of(&[SCRATCH]);
+    let (mac, mac_history) = device_keeping(&server, "dev_mac", dir.path(), Arc::clone(&standing)).await;
+    history_key(&mac).await;
+    let scratch_run = run(SCRATCH, "SELECT 1", 1_767_225_600_000);
+    mac_history.history.record(scratch_run.clone()).await.unwrap();
+    standing.delete(SCRATCH);
+    mac_history.history.delete_for_connection(uuid(SCRATCH)).await.unwrap();
+
+    mac.sync().await;
+
+    let pushed: Vec<String> = mac.wire.pushed().into_iter().flatten().collect();
+    assert!(
+        !pushed.iter().any(|kind| kind == "history_entry"),
+        "the runs of a connection no pass saw leave nothing on the server: {pushed:?}"
+    );
+    assert!(mac_history.history.tombstones().await.unwrap().is_empty());
+}
