@@ -9,13 +9,22 @@ use tablepro_sync::adapters::settings::ConnectionStanding;
 use tablepro_sync::adapters::store_journal::StoreJournal;
 use tablepro_sync::api::state::Standing;
 use tablepro_sync::api::{HostDeviceStore, RecordAdapter, StateFiles};
-use tablepro_sync::engine::{Journal, Wake};
+use tablepro_sync::engine::{EngineEvents, Journal, Wake};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::FakeDeviceStore;
 use uuid::Uuid;
 
-use super::Hosts;
-use crate::sync::events::Signals;
+use super::{Hosts, ServiceSlot};
+
+struct Quiet;
+
+impl EngineEvents for Quiet {
+    fn status_changed(&self) {}
+
+    fn keys_changed(&self) {}
+
+    fn approvals_changed(&self) {}
+}
 
 struct Syncs;
 
@@ -46,7 +55,7 @@ async fn the_query_stores_kinds_sync_their_writes_reach_the_engine_and_history_w
         )) as Arc<dyn StateFiles>,
         device_store: Arc::clone(&device_store) as Arc<dyn HostDeviceStore>,
         settings: None,
-        events: Arc::new(Signals::default()),
+        events: Arc::new(Quiet),
         library: None,
         names: tablepro_sync::adapters::library::DriverNames::Mac,
         publisher: None,
@@ -106,7 +115,7 @@ async fn the_library_s_kinds_sync_with_its_standing_and_its_writes_reach_the_eng
         )) as Arc<dyn StateFiles>,
         device_store: Arc::clone(&device_store) as Arc<dyn HostDeviceStore>,
         settings: None,
-        events: Arc::new(Signals::default()),
+        events: Arc::new(Quiet),
         library: Some(store.clone()),
         names: tablepro_sync::adapters::library::DriverNames::Core,
         publisher: None,
@@ -162,7 +171,7 @@ async fn saved_queries_sync_without_the_history() {
         )) as Arc<dyn StateFiles>,
         device_store: Arc::clone(&device_store) as Arc<dyn HostDeviceStore>,
         settings: None,
-        events: Arc::new(Signals::default()),
+        events: Arc::new(Quiet),
         library: None,
         names: tablepro_sync::adapters::library::DriverNames::Mac,
         publisher: None,
@@ -200,7 +209,7 @@ async fn an_engine_s_journal_hears_the_stores_once_and_leaves_with_its_engine() 
         )) as Arc<dyn StateFiles>,
         device_store: Arc::clone(&device_store) as Arc<dyn HostDeviceStore>,
         settings: None,
-        events: Arc::new(Signals::default()),
+        events: Arc::new(Quiet),
         library: None,
         names: tablepro_sync::adapters::library::DriverNames::Mac,
         publisher: None,
@@ -225,4 +234,20 @@ async fn an_engine_s_journal_hears_the_stores_once_and_leaves_with_its_engine() 
     assert_eq!(both, 2);
     assert_eq!(left, 1);
     assert_eq!(store_journal.listeners(), 0);
+}
+
+#[tokio::test]
+async fn a_start_that_failed_for_a_reason_that_stays_is_not_tried_again() {
+    let slot = ServiceSlot::new(
+        Err(tablepro_sync::api::TransportError::SignedOut.into()),
+        None,
+        None,
+        tablepro_sync::api::control::SyncCategories::default(),
+    );
+
+    let first = slot.engine().await.err().map(|error| error.code());
+    let again = slot.engine().await.err().map(|error| error.code());
+
+    assert_eq!(first, Some("sync.signed_out"));
+    assert_eq!(again, Some("sync.signed_out"));
 }

@@ -1,0 +1,37 @@
+[package]
+name = "tablepro-sync-host"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The name tables' constructors, for the FFI's tests.
+fakes = []
+
+[dependencies]
+tablepro-account.workspace = true
+tablepro-core.workspace = true
+tablepro-keys.workspace = true
+tablepro-records.workspace = true
+tablepro-session.workspace = true
+tablepro-ssh.workspace = true
+tablepro-storage.workspace = true
+tablepro-sync.workspace = true
+async-trait.workspace = true
+secrecy.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tablepro-sync-testing.workspace = true
+chrono.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
