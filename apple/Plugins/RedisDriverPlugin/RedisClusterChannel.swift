@@ -461,7 +461,7 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
         for (part, target) in zip(parts, targets) {
             do {
                 replies.append(try await send(part, to: target, followRedirects: followRedirects, scope: scope))
-            } catch where !(error is CancellationError) {
+            } catch where !(error is CancellationError) && !(error is PluginStatementTickets.HeldBack) {
                 noteShardFailures(of: command, replies: replies, nodes: targets)
                 guard let partial = RedisPartialClusterWrite.assemble(
                     command: command, isWrite: isWrite, nodes: nodes, keys: keys,

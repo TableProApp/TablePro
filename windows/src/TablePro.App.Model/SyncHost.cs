@@ -2,11 +2,19 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// The core's sync service as SyncHost drives it, so the rules are tested without the core.
-public interface ISyncEngine : IDisposable
+// The core's approval calls (core ADR 0044, Fields a pull applies only with approval), which SyncApprovals reads.
+public interface ISyncApprovals
 {
     SyncStatus Status { get; }
 
+    Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync();
+
+    Task DecideRecordApprovalAsync(RecordApproval approval, bool approve);
+}
+
+// The core's sync service as SyncHost drives it, so the rules are tested without the core.
+public interface ISyncEngine : ISyncApprovals, IDisposable
+{
     IReadOnlyList<SyncScopeStatus> Scopes { get; }
 
     string? ServiceAccount { get; }
@@ -16,6 +24,9 @@ public interface ISyncEngine : IDisposable
     Task SyncNowAsync(SyncPassReason why);
 
     Task SetCategoriesAsync(SyncCategories categories);
+
+    // Records of `kind` a store the app keeps itself wrote, so the next pass reads them.
+    Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written);
 
     void SetHistoryWindow(int? entries);
 
@@ -52,6 +63,12 @@ public interface ISyncHostApp
     // The signed-in account's id, null while signed out.
     string? SignIn { get; }
 
+    // Done once nothing that must come before a service opens is left, as the Team Library cleanup a sign-in started.
+    Task BeforeOpenAsync();
+
+    // What the organization's policy leaves this PC, as the core works it out (core ADR 0055, PersonalSyncProvider).
+    PersonalSyncChoices SyncChoices { get; }
+
     // Opens the service over the sign-in the account holds now; throws TableProException.
     Task<ISyncEngine> OpenAsync(SyncConfiguration configuration);
 
@@ -72,6 +89,9 @@ public enum SyncRefusal
 
     // Another account's data waits for Move my data or Start empty, which comes first.
     AccountChoicePending,
+
+    // The organization's policy leaves this PC no TablePro Sync.
+    ManagedPolicy,
 }
 
 public abstract record UploadOutcome
@@ -124,10 +144,16 @@ public sealed class SyncHost : IDisposable
     // The key state, a session, a reset or the key notices changed, or the service opened again over another sign-in.
     public event EventHandler? KeysChanged;
 
+    // The changes waiting for approval changed, or the service that holds them opened or closed.
+    public event EventHandler? ApprovalsChanged;
+
     // Null until the service opens, and after it closed for a sign-in change.
     public SyncStatus? Status => _engine?.Status;
 
     public bool IsOpen => _engine is not null;
+
+    // The open service's approvals whatever the provider, since the team scopes run while personal sync is off.
+    public ISyncApprovals? Approvals => _engine;
 
     public IReadOnlyList<SyncScopeStatus> Scopes => _engine?.Scopes ?? [];
 
@@ -144,7 +170,7 @@ public sealed class SyncHost : IDisposable
     public bool IsMoving => _moving;
 
     // Once the account has read what this PC holds, since TablePro Sync stays bound to the sign-in it opens under. A PC
-    // on TablePro Sync opens it now, and its scheduler polls from then on.
+    // that wants the service opens it now, and its scheduler polls from then on.
     public void Start()
     {
         if (_started || _disposed)
@@ -153,11 +179,15 @@ public sealed class SyncHost : IDisposable
         }
 
         _started = true;
-        if (_app.Sync.Provider == SyncProvider.TableProSync)
+        if (Wanted)
         {
             _ = GetEngineAsync();
         }
     }
+
+    // A signed-in PC runs the service whatever its provider, as the macOS app does: off TablePro Sync it runs the team
+    // scopes alone, so team changes and approvals arrive with no page open. Signed out, only TablePro Sync opens it.
+    private bool Wanted => _app.SignIn is not null || _app.Sync.Provider == SyncProvider.TableProSync;
 
     // Null when it could not open, which OpenFailure says.
     public Task<ISyncEngine?> GetEngineAsync()
@@ -191,7 +221,7 @@ public sealed class SyncHost : IDisposable
             return;
         }
 
-        var reopen = _engine is not null || _opening is not null || _app.Sync.Provider == SyncProvider.TableProSync;
+        var reopen = _engine is not null || _opening is not null || Wanted;
         Close();
         if (reopen)
         {
@@ -215,6 +245,11 @@ public sealed class SyncHost : IDisposable
         if (_app.SignIn != confirmedSignIn)
         {
             return new UploadOutcome.Refused(SyncRefusal.SignInChanged);
+        }
+
+        if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+        {
+            return new UploadOutcome.Refused(SyncRefusal.ManagedPolicy);
         }
 
         StartMove();
@@ -250,6 +285,11 @@ public sealed class SyncHost : IDisposable
                 return new UploadOutcome.NeedsKeys(keys);
             }
 
+            if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+            {
+                return new UploadOutcome.Refused(SyncRefusal.ManagedPolicy);
+            }
+
             await engine.ChooseProviderAsync(SyncProvider.TableProSync).ConfigureAwait(true);
             _app.UpdateSync(sync => sync with { Provider = SyncProvider.TableProSync });
             await FirstPassAsync(await ReopenAsync().ConfigureAwait(true)).ConfigureAwait(true);
@@ -268,6 +308,13 @@ public sealed class SyncHost : IDisposable
             EndMove();
         }
     }
+
+    // The core already stopped a provider the policy took away; a forced one still waits for the upload review.
+    public Task FollowPolicyAsync() =>
+        _app.Sync.Provider == SyncProvider.TableProSync
+            && !_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync)
+            ? TurnOffAsync()
+            : Task.CompletedTask;
 
     // Off is the person's word, kept at once: the core stops personal sync and the team scopes go on.
     public async Task TurnOffAsync()
@@ -475,6 +522,29 @@ public sealed class SyncHost : IDisposable
 
     public void ApplyHistoryWindow() => _engine?.SetHistoryWindow(_app.HistoryWindow);
 
+    // After a local write landed. With no service open nothing is told: the open's first pass reads every category.
+    public async Task RecordSettingsChangesAsync(IReadOnlyList<string> categories)
+    {
+        ArgumentNullException.ThrowIfNull(categories);
+        if (categories.Count == 0 || _engine is not { } engine)
+        {
+            return;
+        }
+
+        try
+        {
+            await engine.RecordHostChangesAsync(SettingsCatalog.Kind, categories).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            _app.Note("settings changes", exception.Error);
+        }
+        catch (ObjectDisposedException)
+        {
+            // A sign-in change closed it; the next open reads every category.
+        }
+    }
+
     // A server whose personal_sync switch is off takes no personal data while this PC is signed in to it; the stored
     // provider stays, so the PC picks up again once the switch is back on (core ADR 0051, Policies; 0055).
     public static bool RefusesPersonalSync(IReadOnlyList<SyncScopeStatus> scopes)
@@ -528,6 +598,13 @@ public sealed class SyncHost : IDisposable
 
     private async Task<ISyncEngine?> OpenAsync(int generation)
     {
+        await _app.BeforeOpenAsync().ConfigureAwait(true);
+        // A sign-in change while it waited has an open of its own; this one never reaches the core.
+        if (generation != _generation || _disposed)
+        {
+            return null;
+        }
+
         var sync = _app.Sync;
         var configuration = new SyncConfiguration(sync.Provider, sync.Categories())
         {
@@ -571,6 +648,7 @@ public sealed class SyncHost : IDisposable
         _watch = new CancellationTokenSource();
         _ = WatchAsync(engine, generation, _watch.Token);
         Changed?.Invoke(this, EventArgs.Empty);
+        ApprovalsChanged?.Invoke(this, EventArgs.Empty);
         _ = SettleAsync(engine, generation, sync.Provider);
         return engine;
     }
@@ -621,15 +699,20 @@ public sealed class SyncHost : IDisposable
         _watch?.Cancel();
         _watch?.Dispose();
         _watch = null;
-        if (_engine is { } engine)
+        var closed = _engine;
+        if (closed is not null)
         {
-            Retire(engine);
+            Retire(closed);
         }
 
         _engine = null;
         Keys = null;
         AccountChoice = null;
         OpenFailure = null;
+        if (closed is not null)
+        {
+            ApprovalsChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private async Task WatchAsync(ISyncEngine engine, int generation, CancellationToken cancellationToken)
@@ -647,6 +730,11 @@ public sealed class SyncHost : IDisposable
                 {
                     KeepServiceAccount(engine);
                     await ReadAccountChoiceAsync(engine, generation).ConfigureAwait(true);
+                }
+
+                if (changes.HasFlag(SyncChanges.Approvals) && generation == _generation)
+                {
+                    ApprovalsChanged?.Invoke(this, EventArgs.Empty);
                 }
 
                 if (changes.HasFlag(SyncChanges.Keys))
@@ -746,6 +834,13 @@ public sealed class SyncHost : IDisposable
             return;
         }
 
+        // A policy that took TablePro Sync away since keeps this PC off it; the core sends nothing personal then.
+        if (!_app.SyncChoices.Providers.Contains(SyncProvider.TableProSync))
+        {
+            _uploadResuming = false;
+            return;
+        }
+
         _uploadResuming = done == false;
         if (done == true)
         {
@@ -798,10 +893,12 @@ public sealed class SyncHost : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    // A policy that changed during the move found it busy, so it is followed once the move ends.
     private void EndMove()
     {
         _moving = false;
         Changed?.Invoke(this, EventArgs.Empty);
+        _ = FollowPolicyAsync();
     }
 }
 
@@ -820,6 +917,9 @@ public sealed class SyncLease : IDisposable
     public ITeamCalls Team => (_engine ?? throw new ObjectDisposedException(nameof(SyncLease))).Team;
 
     public IKeyFlows Keys => (_engine ?? throw new ObjectDisposedException(nameof(SyncLease))).Keys;
+
+    // Why the service's engine did not start, or the last pass's error: a service opens with an engine that failed.
+    public string? Problem => (_engine ?? throw new ObjectDisposedException(nameof(SyncLease))).Status.Problem;
 
     public void Dispose()
     {

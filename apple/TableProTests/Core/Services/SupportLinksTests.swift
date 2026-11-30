@@ -3,17 +3,19 @@
 //  TablePro
 //
 //  The attribution parameter is the one part of the support links that can rot in silence: a link
-//  that opens the right page with the wrong shape looks identical to a working one.
+//  that opens the right page with the wrong shape looks identical to a working one. The core builds
+//  them; these pin what the Mac receives from it.
 //
 
 import Foundation
 @testable import TablePro
+import TableProFFI
 import Testing
 
 struct SupportLinksTests {
-    private static let everyReferrer: [SupportReferrer] =
-        [.supportWindow, .aboutPanel, .licenseSettings, .ask, .blackFriday, .welcome, .shareSheet]
-            + ProFeature.allCases.map { .featureGate($0) }
+    private static let everyReferrer: [SupportReferrerArg] =
+        [.ask, .support, .sidebar, .welcome, .about, .settings, .share]
+            + ProFeature.allCases.map { .gate(feature: $0.rawValue) }
 
     private static func components(_ url: URL) -> URLComponents? {
         URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -27,7 +29,7 @@ struct SupportLinksTests {
 
             #expect(parts.host == "tablepro.app")
             #expect(parts.fragment == "pricing")
-            #expect(parts.queryItems == [URLQueryItem(name: "ref", value: referrer.parameterValue)])
+            #expect(parts.queryItems == [URLQueryItem(name: "ref", value: SupportLinks.code(referrer))])
         }
     }
 
@@ -54,27 +56,37 @@ struct SupportLinksTests {
         for referrer in Self.everyReferrer {
             let url = SupportLinks.sponsors(referrer)
             let parts = try #require(Self.components(url))
+            let code = SupportLinks.code(referrer)
 
             #expect(parts.host == "github.com")
             #expect(parts.path == "/sponsors/datlechin")
-            #expect(parts.queryItems == [URLQueryItem(name: "metadata_campaign", value: referrer.parameterValue)])
-            #expect(referrer.parameterValue.count <= 100)
-            #expect(referrer.parameterValue.unicodeScalars.allSatisfy { allowed.contains($0) })
+            #expect(parts.queryItems == [URLQueryItem(name: "metadata_campaign", value: code)])
+            #expect(code.count <= 100)
+            #expect(code.unicodeScalars.allSatisfy { allowed.contains($0) })
         }
     }
 
     @Test("Every referrer names a different place")
     func referrerValuesAreDistinct() {
-        let values = Self.everyReferrer.map(\.parameterValue)
+        let values = Self.everyReferrer.map { SupportLinks.code($0) }
 
         #expect(Set(values).count == values.count)
     }
 
-    @Test("A gated feature's slug is derived from its case name")
-    func featureSlugsAreKebabCased() {
-        #expect(SupportReferrer.featureGate(.queryInsights).parameterValue == "app-gate-query-insights")
-        #expect(SupportReferrer.featureGate(.iCloudSync).parameterValue == "app-gate-i-cloud-sync")
-        #expect(SupportReferrer.featureGate(.compareSync).parameterValue == "app-gate-compare-sync")
+    /// The site keeps each code with its orders, so a code once shipped never changes. iCloud Sync
+    /// reads `app-gate-icloud-sync` from the feature code, as the other apps send it.
+    @Test("The Mac sends the codes the site already records, a gate's from its feature code")
+    func codesAreTheShippedOnes() {
+        #expect(SupportLinks.code(.ask) == "app-ask")
+        #expect(SupportLinks.code(.support) == "app-support")
+        #expect(SupportLinks.code(.about) == "app-about")
+        #expect(SupportLinks.code(.settings) == "app-settings")
+        #expect(SupportLinks.code(.welcome) == "app-welcome")
+        #expect(SupportLinks.code(.share) == "app-share")
+        #expect(SupportLinks.code(.sidebar) == "app-sidebar")
+        #expect(SupportLinks.code(.gate(feature: ProFeature.queryInsights.rawValue)) == "app-gate-query-insights")
+        #expect(SupportLinks.code(.gate(feature: ProFeature.iCloudSync.rawValue)) == "app-gate-icloud-sync")
+        #expect(SupportLinks.code(.gate(feature: ProFeature.compareSync.rawValue)) == "app-gate-compare-sync")
     }
 
     @Test("No support link states a price, which only the checkout may do")
@@ -85,14 +97,8 @@ struct SupportLinksTests {
         }
     }
 
-    @Test("The Black Friday link opens the sale page with its ref and no code")
-    func blackFridayLinkIsTagged() throws {
-        let url = SupportLinks.blackFriday(.blackFriday)
-        let parts = try #require(Self.components(url))
-
-        #expect(url.absoluteString == "https://tablepro.app/black-friday?ref=app-black-friday")
-        #expect(parts.host == "tablepro.app")
-        #expect(parts.path == "/black-friday")
-        #expect(parts.queryItems == [URLQueryItem(name: "ref", value: "app-black-friday")])
+    @Test("The licensing guide is the docs page")
+    func licensingGuide() {
+        #expect(SupportLinks.licensingGuide.absoluteString == "https://docs.tablepro.app/features/licensing")
     }
 }

@@ -24,6 +24,9 @@ public enum AccountNoticeKind
 
     // No secret store took the sign-in, so the next launch starts signed out.
     NotRemembered,
+
+    // Another device removed this one from the account, which ended its sign-in.
+    RemovedFromAccount,
 }
 
 // Code is the error the last refresh met, for RefreshFailed.
@@ -34,11 +37,13 @@ public sealed record AccountPanel(
     AccountStage Stage,
     string? Title,
     string? Email,
-    bool IsPro,
     AccountNotice? Notice,
     IReadOnlyList<AccountDevice> LimitDevices)
 {
-    public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, false, null, []);
+    public static AccountPanel Unavailable { get; } = new(AccountStage.Unavailable, null, null, null, []);
+
+    // Signed in with a plan read and nothing paid, as the macOS app's "You're on Free": Settings offers Upgrade...
+    public bool IsFree { get; init; }
 
     public static AccountPanel For(AccountStatus status, bool signingIn)
     {
@@ -58,14 +63,17 @@ public sealed record AccountPanel(
             stage,
             title,
             status.Email,
-            // The server resolves Pro to this code, a seated team member's included (share links PLAN, Decisions).
-            status.Features.Contains(PlanFeatures.SharedLinks, StringComparer.Ordinal),
-            NoticeOf(status),
-            devices);
+            NoticeOf(status, signingIn),
+            devices)
+        {
+            IsFree = stage == AccountStage.SignedIn && status.EntitlementExpiresAt is not null && !status.HasPaid,
+        };
     }
 
-    private static AccountNotice? NoticeOf(AccountStatus status) => status switch
+    private static AccountNotice? NoticeOf(AccountStatus status, bool signingIn) => status switch
     {
+        { State: AccountState.SignedOut, SignedOutBy: SignOutCause.DeviceRevoked } when !signingIn =>
+            new AccountNotice(AccountNoticeKind.RemovedFromAccount),
         { State: not AccountState.SignedIn } => null,
         { Problem: EntitlementProblem.Expired } => new AccountNotice(AccountNoticeKind.Expired),
         { Problem: EntitlementProblem.RefreshFailed failed } => new AccountNotice(AccountNoticeKind.RefreshFailed, failed.Code),
@@ -73,6 +81,73 @@ public sealed record AccountPanel(
         { Remembered: false } => new AccountNotice(AccountNoticeKind.NotRemembered),
         _ => null,
     };
+}
+
+// Which server Settings names and what it offers there (docs/decisions/0036-signing-in-to-a-company-server.md). The
+// core's AccountServer decides, from the managed values and the person's choice, so a policy that reaches the core
+// reaches the page with it. A development stack reads as TablePro's own server, as on the Mac.
+public sealed record AccountServerPanel(
+    string? Host,
+    bool IsCompany,
+    bool IsManaged,
+    bool OffersCompanyServer,
+    bool OffersTableProServer,
+    ServerLicense? License)
+{
+    public static AccountServerPanel None { get; } = new(null, false, false, false, false, null);
+
+    // The Server card: a company server, or one the organization named.
+    public bool ShowsServer => Host is not null && (IsCompany || IsManaged);
+
+    // A plan is tablepro.app's; a company server's features come from its own license.
+    public bool ShowsPlan => !IsCompany;
+
+    // tablepro.app itself, the one server with a Free plan; a development stack is not.
+    public bool OnTablePro { get; init; }
+
+    public static AccountServerPanel For(
+        AccountServer? server,
+        AccountStage stage,
+        bool developmentStack,
+        ServerLicense? license)
+    {
+        if (server is null)
+        {
+            return None;
+        }
+
+        var company = !server.IsProduction && !developmentStack;
+        // Another server is picked only while signed out: leaving the one signed in to would sign out of it.
+        var choosing = stage == AccountStage.SignedOut && server.OthersAllowed;
+        return new AccountServerPanel(
+            server.Host,
+            company,
+            server.IsManaged,
+            choosing && !company,
+            choosing && company,
+            company ? license : null)
+        {
+            OnTablePro = server.IsProduction,
+        };
+    }
+}
+
+// What the account card says of the plan, as the macOS app's AccountSettingsContent names it: each license's plan code,
+// or Free on tablepro.app for an entitlement that holds none and someone who never paid. A development stack's or a company server's account gets
+// its features from that server, so it names no Free plan.
+public sealed record AccountPlan(IReadOnlyList<string> Plans, bool IsFree)
+{
+    public static AccountPlan Of(AccountStatus status, bool onTablePro)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (status.Problem is EntitlementProblem.DeviceLimitReached || status.EntitlementExpiresAt is null)
+        {
+            return new AccountPlan([], false);
+        }
+
+        List<string> plans = [.. status.Licenses.Select(license => license.Plan).Distinct(StringComparer.Ordinal)];
+        return new AccountPlan(plans, plans.Count == 0 && onTablePro && !status.HasPaid);
+    }
 }
 
 public enum DeviceRemoval

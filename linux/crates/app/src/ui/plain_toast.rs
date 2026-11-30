@@ -1,3 +1,4 @@
+use gtk4::prelude::*;
 use libadwaita as adw;
 
 /// Toast text carries file names, column names, paths and server
@@ -7,6 +8,16 @@ pub(crate) fn plain_toast(message: &str) -> adw::Toast {
     let toast = adw::Toast::new(message);
     toast.set_use_markup(false);
     toast
+}
+
+/// For a toast on an overlay that a window's page may own, such as the workspace's or the picker's, so the window
+/// can let it past the license ask, which stays until dismissed. A tab's or a dialog's own overlay never shows the
+/// ask and takes its toasts directly.
+pub(crate) fn add_page_toast(overlay: &adw::ToastOverlay, toast: adw::Toast) {
+    match overlay.root().and_downcast::<crate::ui::SessionWindow>() {
+        Some(window) => window.add_toast_to(overlay, toast),
+        None => overlay.add_toast(toast),
+    }
 }
 
 #[cfg(test)]

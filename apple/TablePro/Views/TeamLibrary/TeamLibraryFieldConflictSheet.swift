@@ -33,6 +33,8 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     }
 
     let shape: Shape
+    // A personal record this Mac and its other devices both changed while its sync was off (core ADR 0104), not a team's.
+    let personal: Bool
     let title: String
     let message: String
     let rows: [Row]
@@ -49,7 +51,36 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         self.writer = writer
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : TeamLibraryConflictText.name($0) }
+        let personal = conflict.record.scope == "personal"
+        self.personal = personal
         switch (mine, theirs) {
+        case (nil, _) where personal:
+            shape = .youDeleted
+            title = String(format: String(localized: "“%@” changed after you deleted it"), name)
+            message = String(
+                localized: """
+                    You deleted this item on this Mac while sync was off, and it changed on your other devices. Keep Mine \
+                    deletes it, and Keep Theirs keeps their version.
+                    """
+            )
+        case (_, nil) where personal:
+            shape = .teamDeleted
+            title = String(format: String(localized: "“%@” was deleted on your other devices"), name)
+            message = String(
+                localized: """
+                    Your other devices deleted this item while this Mac's sync was off, and you changed it here. Keep \
+                    Mine puts it back with your changes, and Keep Theirs leaves it deleted.
+                    """
+            )
+        case _ where personal:
+            shape = .bothChanged
+            title = String(format: String(localized: "“%@” changed since you last synced"), name)
+            message = String(
+                localized: """
+                    You changed the same fields of this item on this Mac while sync was off and on your other devices. \
+                    Choose the version to keep.
+                    """
+            )
         case (nil, _):
             shape = .youDeleted
             title = String(format: String(localized: "“%@” changed after you deleted it"), name)
@@ -342,17 +373,20 @@ internal struct TeamLibraryFieldConflictContent: View {
     }
 
     private var keepMineHint: String {
-        switch presentation.shape {
-        case .bothChanged: String(localized: "Replaces the team's version with yours")
-        case .youDeleted: String(localized: "Deletes the item from the team library")
-        case .teamDeleted: String(localized: "Puts the item back with your changes")
+        switch (presentation.shape, presentation.personal) {
+        case (.bothChanged, false): String(localized: "Replaces the team's version with yours")
+        case (.bothChanged, true): String(localized: "Replaces your other devices' version with yours")
+        case (.youDeleted, false): String(localized: "Deletes the item from the team library")
+        case (.youDeleted, true): String(localized: "Deletes the item on your other devices")
+        case (.teamDeleted, _): String(localized: "Puts the item back with your changes")
         }
     }
 
     private var keepTheirsHint: String {
-        switch presentation.shape {
-        case .bothChanged, .youDeleted: String(localized: "Leaves the team's version as it is")
-        case .teamDeleted: String(localized: "Leaves the item deleted")
+        switch (presentation.shape, presentation.personal) {
+        case (.bothChanged, false), (.youDeleted, false): String(localized: "Leaves the team's version as it is")
+        case (.bothChanged, true), (.youDeleted, true): String(localized: "Leaves your other devices' version as it is")
+        case (.teamDeleted, _): String(localized: "Leaves the item deleted")
         }
     }
 }
@@ -369,7 +403,10 @@ private struct TeamLibraryConflictFieldGrid: View {
 
     private var columns: [Column] {
         let mine = Column(id: "mine", title: String(localized: "Your Version")) { $0.mine }
-        let theirs = Column(id: "theirs", title: String(localized: "Team's Version")) { $0.theirs }
+        let theirsTitle = presentation.personal
+            ? String(localized: "Other Devices' Version")
+            : String(localized: "Team's Version")
+        let theirs = Column(id: "theirs", title: theirsTitle) { $0.theirs }
         switch presentation.shape {
         case .bothChanged: return [mine, theirs]
         case .youDeleted: return [theirs]

@@ -9,6 +9,8 @@ internal sealed partial class Workbench
 {
     private SyncHost? _sync;
     private TeamLibraryModel? _teamLibrary;
+    private TeamLibraryOwners? _teamLibraryOwners;
+    private SyncApprovals? _approvals;
     private (AccountState State, string? Id)? _syncSignIn;
     private SynchronizationContext? _syncContext;
 
@@ -20,35 +22,76 @@ internal sealed partial class Workbench
 
     public SyncHost Sync => _sync ??= OpenSyncHost();
 
+    // Made on the UI thread with the service's host (docs/decisions/0043-settings-sync.md).
+    private SyncSettingsHost? _settingsHost;
+
     // Raised on the UI thread after the team library's teams, edits or conflicts changed.
     public event EventHandler? TeamLibraryChanged;
 
     // The team library of the sign-in in front (docs/decisions/0031-team-library-and-team-keys.md).
     public TeamLibraryModel TeamLibrary => _teamLibrary ??= OpenTeamLibrary();
 
+    // The one account whose Team Library data this computer keeps; a sign-in by another deletes the rest.
+    public TeamLibraryOwners TeamLibraryOwners =>
+        _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
+
+    // The changes waiting for approval (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md), read from the
+    // service already open, since the team scopes run whatever the provider.
+    public SyncApprovals Approvals => _approvals ??= OpenApprovals();
+
     // The plan's team_library and a sign-in, which every team view asks first.
     public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;
 
-    // Reads the teams again while the plan holds them; another sign-in clears them first. A view opens the service to
-    // read; a sync event reads only from one already open, since a failed open raises another event.
+    // Reads the teams again while the plan holds them, and only the conflicts while it does not, since personal ones need
+    // just a sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event
+    // reads only from one already open, since a failed open raises another event.
     public void RefreshTeamLibrary(bool open = true)
     {
         var library = TeamLibrary;
         library.FollowSignIn();
-        if (TeamLibraryAvailable && (open || Sync.IsOpen))
+        if (!open && !Sync.IsOpen)
+        {
+            return;
+        }
+
+        if (TeamLibraryAvailable)
         {
             _ = library.RefreshAsync();
+        }
+        else if (SignInSession is not null)
+        {
+            _ = library.RefreshConflictsAsync();
         }
     }
 
     private TeamLibraryModel OpenTeamLibrary()
     {
         var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession);
-        library.Changed += (_, _) => TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
+        library.Changed += (_, _) =>
+        {
+            if (library.Owner is not null)
+            {
+                TeamLibraryOwners.Read(library.Unsent);
+            }
+
+            ForgetGoneTeamRows(library);
+            TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
+        };
         SyncChanged += (_, _) => RefreshTeamLibrary(open: false);
         SyncKeysChanged += (_, _) => RefreshTeamLibrary(open: false);
         AccountChanged += (_, _) => RefreshTeamLibrary(open: false);
         return library;
+    }
+
+    // An approval writes the stores the Connections page reads, so it reads them again.
+    private SyncApprovals OpenApprovals()
+    {
+        var approvals = new SyncApprovals(
+            () => Sync.Approvals,
+            NotifyLibraryChanged,
+            (what, failure) => CrashLog.Note("sync " + what, failure.Code));
+        Sync.ApprovalsChanged += (_, _) => _ = approvals.RefreshAsync();
+        return approvals;
     }
 
     // The sign-in the account holds now, which the service and a confirmed upload are bound to; null while signed out.
@@ -75,6 +118,10 @@ internal sealed partial class Workbench
     // On the UI thread, whose context the network's word comes back to.
     private SyncHost OpenSyncHost()
     {
+        _settingsHost = new SyncSettingsHost(
+            new SettingsAccess(this, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()),
+            new SettingsKeptFile(Path.Combine(Folder, "sync-settings-kept.json")),
+            AppStorage.Version);
         var host = new SyncHost(new SyncApp(this));
         host.Changed += (_, _) => SyncChanged?.Invoke(this, EventArgs.Empty);
         host.KeysChanged += (_, _) => SyncKeysChanged?.Invoke(this, EventArgs.Empty);
@@ -102,9 +149,12 @@ internal sealed partial class Workbench
     private void FollowSignIn(AccountStatus status)
     {
         (AccountState, string?) signIn = (status.State, status.State == AccountState.SignedIn ? status.SessionId : null);
+        _ = FollowTeamLibraryOwnerAsync(status);
         if (_syncSignIn is null)
         {
             _syncSignIn = signIn;
+            // A provider the values took away while the app was closed is turned off before anything opens on it.
+            _ = Sync.FollowPolicyAsync();
             Sync.Start();
             RefreshTeamLibrary(open: false);
             return;
@@ -117,6 +167,26 @@ internal sealed partial class Workbench
             RefreshTeamLibrary(open: false);
         }
     }
+
+    // A sign-in by another account than the one whose Team Library data is here deletes that data first, as an
+    // involuntary sign-out left it (the macOS app's TeamLibrary.adopt).
+    private async Task FollowTeamLibraryOwnerAsync(AccountStatus status)
+    {
+        if (await TeamLibraryOwners.FollowAsync(TeamLibraryOwnerOf(status)).ConfigureAwait(true) is { } failure)
+        {
+            CrashLog.Note("team library delete others", failure.Code);
+        }
+    }
+
+    // The signed-in account's owner as TeamLibraryOwners compares it, built from the account state as the macOS app's is.
+    public TeamLibraryOwner? SignedInTeamLibraryOwner => TeamLibraryOwnerOf(AccountStatus);
+
+    // The server's API origin and the account; the core reads both forms of the id, but owners built here are compared
+    // only with each other, never with the engine's upper-case UUID.
+    private TeamLibraryOwner? TeamLibraryOwnerOf(AccountStatus status) =>
+        status is { State: AccountState.SignedIn, AccountId: { } account } && _readAccount is { } read
+            ? new TeamLibraryOwner(read.Server.ApiOrigin.GetLeftPart(UriPartial.Authority), account)
+            : null;
 
     // A switch or the history's count changed: the open service takes the new values.
     private void ApplySyncSettings(AppSettings before, AppSettings after)
@@ -149,16 +219,53 @@ internal sealed partial class Workbench
 
         public string? SignIn => workbench.SignInSession;
 
+        public PersonalSyncChoices SyncChoices => workbench.SyncChoices;
+
         public void UpdateSync(Func<SyncSettings, SyncSettings> change) =>
             workbench.UpdateSettings(settings => settings with { Sync = change(settings.Sync) });
+
+        // The Team Library cleanup a sign-in started never deletes from under the service an open starts.
+        public Task BeforeOpenAsync() => workbench.TeamLibraryOwners.SettledAsync();
 
         public async Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
         {
             var account = await workbench.GetAccountAsync().ConfigureAwait(true);
-            var sync = await workbench.Core.OpenSyncAsync(configuration, account).ConfigureAwait(true);
-            return new SyncEngineAdapter(sync);
+            var sync = await workbench.Core.OpenSyncAsync(configuration, account, workbench._settingsHost)
+                .ConfigureAwait(true);
+            return new SyncEngineAdapter(sync, workbench.Core.Library);
         }
 
         public void Note(string what, CoreError failure) => CrashLog.Note("sync " + what, failure.Code);
+    }
+
+    // The settings live on the UI thread; the core asks from one of its own.
+    private sealed class SettingsAccess(Workbench workbench, Microsoft.UI.Dispatching.DispatcherQueue queue)
+        : ISettingsAccess
+    {
+        public AppSettings Settings => workbench.Settings;
+
+        public Task<T> OnAppThreadAsync<T>(Func<T> work)
+        {
+            var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var queued = queue.TryEnqueue(() =>
+            {
+                try
+                {
+                    done.SetResult(work());
+                }
+                catch (Exception exception)
+                {
+                    done.SetException(exception);
+                }
+            });
+            if (!queued)
+            {
+                done.SetException(new InvalidOperationException("the app is closing"));
+            }
+
+            return done.Task;
+        }
+
+        public void ApplySynced(AppSettings settings) => workbench.ApplySyncedSettings(settings);
     }
 }

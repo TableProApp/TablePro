@@ -14,7 +14,9 @@ import Foundation
 // requests arrive on connections of their own: each is counted, and a statement waiting for one then fails as a
 // cancelled statement does. A query answered with `copyIn` starts a copy-in: the server keeps every CopyData byte, and
 // answers CopyDone with `COPY <line count>` (or the scripted failure) and CopyFail with 57014, as PostgreSQL does, or
-// takes no data until a cancel request arrives.
+// takes no data until a cancel request arrives. With `holdsCancelUntil`, the server keeps each cancel request's connection
+// open until that query arrives on the session or five seconds pass, as libpq's PQcancel waits for the server to
+// close it, and `events` records the order of each query and each closed cancel.
 final class LibPQScriptedServer: @unchecked Sendable {
     struct SetupFailure: Error {}
 
@@ -81,6 +83,9 @@ final class LibPQScriptedServer: @unchecked Sendable {
     private let onQuery: @Sendable (String) -> Void
     private let answer: @Sendable (String) -> Answer?
     private let cancelArrived = DispatchSemaphore(value: 0)
+    private let holdsCancelUntil: String?
+    private let heldQueryArrived = DispatchSemaphore(value: 0)
+    private var happened: [String] = []
     private let failingStatement: String?
     private let lock = NSLock()
     private var received: [String] = []
@@ -110,6 +115,10 @@ final class LibPQScriptedServer: @unchecked Sendable {
         lock.withLock { cancels }
     }
 
+    var events: [String] {
+        lock.withLock { happened }
+    }
+
     var copyData: Data {
         lock.withLock { copied }
     }
@@ -123,12 +132,14 @@ final class LibPQScriptedServer: @unchecked Sendable {
         status: @escaping @Sendable (_ query: String, _ earlier: [String]) -> UInt8 = { _, _ in LibPQScriptedServer.idle },
         onQuery: @escaping @Sendable (String) -> Void = { _ in },
         answer: @escaping @Sendable (String) -> Answer? = { _ in nil },
-        failingStatement: String? = nil
+        failingStatement: String? = nil,
+        holdsCancelUntil: String? = nil
     ) throws {
         self.status = status
         self.onQuery = onQuery
         self.answer = answer
         self.failingStatement = failingStatement
+        self.holdsCancelUntil = holdsCancelUntil
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         guard socketFD >= 0 else { throw SetupFailure() }
         var option: Int32 = 1
@@ -237,10 +248,15 @@ final class LibPQScriptedServer: @unchecked Sendable {
     }
 
     private func record(_ query: String) -> [String] {
-        lock.withLock { () -> [String] in
-            defer { received.append(query) }
+        let earlier = lock.withLock { () -> [String] in
+            defer {
+                received.append(query)
+                happened.append("query \(query)")
+            }
             return received
         }
+        if query == holdsCancelUntil { heldQueryArrived.signal() }
+        return earlier
     }
 
     // The rows go out before any wait, as a server streams them, so the client can stop and cancel while it waits.
@@ -318,6 +334,10 @@ final class LibPQScriptedServer: @unchecked Sendable {
             if let packet = receiveBody(client), packet.count == 12, Self.uint32(packet.prefix(4)) == Self.cancelRequest {
                 lock.withLock { cancels += 1 }
                 cancelArrived.signal()
+                if holdsCancelUntil != nil {
+                    _ = heldQueryArrived.wait(timeout: .now() + Self.cancelWait)
+                    lock.withLock { happened.append("cancel closed") }
+                }
             }
             Darwin.close(client)
         }

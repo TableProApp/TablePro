@@ -1,6 +1,6 @@
 # 0023: The license ask, the plan's features and the paid-feature gate
 
-- **Status**: Accepted; amends 0008
+- **Status**: Accepted; amends 0008; the license ask and Referrers superseded by [0032](0032-support-ask-from-the-core.md)
 - **Date**: 2026-11-20
 
 ## Context

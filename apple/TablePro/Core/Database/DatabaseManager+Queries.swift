@@ -48,9 +48,9 @@ extension DatabaseManager {
         )
 
         // A shared row's test signs in as its connect would, with this Mac's SSH credentials or files, so it asks first.
-        if connection.isSharedRow {
-            try await localCredentialConsent.check(connection, trigger: .request)
-        }
+        let approvedSSHChain = connection.isSharedRow
+            ? try await localCredentialConsent.check(connection, trigger: .request)
+            : nil
 
         // A remote file answers the only question this button asks without moving the file.
         if connection.activeTunnelKind == .remoteFile {
@@ -58,6 +58,7 @@ extension DatabaseManager {
                 let reached = try await testRemoteDatabaseFile(
                     connection,
                     sshPassword: sshPassword,
+                    approvedSSHChain: approvedSSHChain,
                     deadline: ConnectionDeadline(configuredSeconds: connection.connectTimeoutSeconds)
                 )
                 return ConnectionTestResult(succeeded: reached)
@@ -80,6 +81,7 @@ extension DatabaseManager {
             testConnection = try await buildEffectiveConnection(
                 for: dialled,
                 sshPasswordOverride: sshPassword,
+                approvedSSHChain: approvedSSHChain,
                 deadline: deadline
             )
         } catch {
@@ -104,7 +106,8 @@ extension DatabaseManager {
                 deadline: deadline,
                 timeoutEndpoint: timeoutEndpoint,
                 effectiveQueryTimeoutSeconds: queryTimeoutSeconds,
-                preparedConfiguration: preparedConfiguration
+                preparedConfiguration: preparedConfiguration,
+                tunnelForwards: tunnelForwards(for: connection)
             )
             let succeeded = try await driver.testConnection()
             result = ConnectionTestResult(

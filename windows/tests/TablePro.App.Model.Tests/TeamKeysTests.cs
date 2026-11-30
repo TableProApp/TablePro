@@ -42,6 +42,32 @@ public sealed class TeamKeysTests
         Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(Keys(), Admin));
     }
 
+    // Every member sees what someone who left could read, as the macOS app lists Credentials to Rotate.
+    [Fact]
+    public async Task TheCredentialsALeaverCouldReadAreListedForEveryMemberAndAFailedReadKeepsTheLast()
+    {
+        _calls.Keys = Keys();
+        _calls.ToRotate = [new CredentialToRotate("env_1", "library_connection", "C-1", null, null, "password")];
+        var member = Model(new KeysTeam(Team, "Data", TeamRole.Member));
+
+        await member.LoadAsync();
+        _calls.Fails["credentials"] = SyncErrors.Of("sync.network");
+        await member.LoadAsync();
+
+        Assert.Equal("password", Assert.Single(member.ToRotate).Field);
+        Assert.Equal(2, _calls.Calls.Count(call => call == "credentials " + Team));
+    }
+
+    [Fact]
+    public void AComputerWaitingWhileItIsTheOnlyOwnerOrAdminIsToldToMakeAnAdmin()
+    {
+        var waiting = Keys(holder: false, members: [Member("A", MemberKeyStatus.Holder)]) with { SoleConfirmer = true };
+        var holding = Keys() with { SoleConfirmer = true };
+
+        Assert.Equal(TeamKeyStatus.AwaitingAnotherAdmin, TeamKeysModel.StatusOf(waiting, Owner));
+        Assert.Equal(TeamKeyStatus.Holder, TeamKeysModel.StatusOf(holding, Owner));
+    }
+
     [Fact]
     public async Task OnlyAHolderWhoManagesKeysConfirmsAndAKeyChangeIsComparedFirst()
     {
@@ -72,7 +98,10 @@ public sealed class TeamKeysTests
 
         Assert.True(accepted);
         Assert.Equal(
-            [$"team keys {Team}", "notices", "accept change B IK True", $"confirm {Team} B", $"team keys {Team}", "notices"],
+            [
+                $"team keys {Team}", "notices", $"credentials {Team}", "accept change B IK True", $"confirm {Team} B",
+                $"team keys {Team}", "notices", $"credentials {Team}",
+            ],
             _calls.Calls);
     }
 

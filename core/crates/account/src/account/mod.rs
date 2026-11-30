@@ -28,6 +28,8 @@ use crate::token_vault::{RefreshTokenVault, RefreshTokenVaults, SingleVault};
 #[cfg(test)]
 mod company_tests;
 #[cfg(test)]
+mod install_tests;
+#[cfg(test)]
 mod mac_tests;
 mod server_calls;
 mod server_state;
@@ -42,6 +44,8 @@ pub(crate) use server_state::{Licensed, Server, Trust};
 // The server forgets an unanswered sign-in after 10 minutes.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const ACCESS_TOKEN_MARGIN: TimeDelta = TimeDelta::seconds(60);
+// `POST /v2/devices`' refusal of a sign-in bound to another row than the one it would register (core ADR 0097).
+const SIGN_IN_ELSEWHERE: &str = "sign_in_elsewhere";
 // An `expires_in` past this is read as this: the wall clock cannot hold some values a server can send.
 const ACCESS_TOKEN_CAP: Duration = Duration::from_secs(24 * 60 * 60);
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -155,6 +159,10 @@ struct Session {
     issuer: Option<String>,
     // Set by each sign-in and each restore, in this process only: a bearer says which one it is of.
     id: Option<String>,
+    // When a call a bearer needs found the server out of reach, and why, until such a call gets an answer.
+    unanswered: Option<(Instant, String)>,
+    // The install ID the device row was registered with; None for a row registered without one.
+    registered_install: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -202,7 +210,30 @@ impl Session {
             Err(AccountError::Refused { status: 401, .. }) => self.access = None,
             _ => {}
         }
+        // A bearer's calls reach the token endpoint and, for a company server, its discovery, license and keys, which
+        // can be another host than the API.
+        if matches!(call, Call::Token | Call::Discovery | Call::License | Call::Keys) {
+            self.unanswered = match &answer {
+                Err(AccountError::Unreachable(detail)) => Some((Instant::now(), detail.clone())),
+                _ => None,
+            };
+        }
         answer
+    }
+
+    // A call a bearer needs that found the server out of reach after `asked`, while the caller waited for the session.
+    fn unanswered_since(&self, asked: Instant) -> Option<AccountError> {
+        self.unanswered
+            .as_ref()
+            .filter(|(at, _)| *at >= asked)
+            .map(|(_, detail)| AccountError::Unreachable(detail.clone()))
+    }
+
+    fn fresh_access(&self) -> Option<&SecretString> {
+        self.access
+            .as_ref()
+            .filter(|(_, until)| *until > Utc::now() + ACCESS_TOKEN_MARGIN)
+            .map(|(access, _)| access)
     }
 }
 
@@ -444,6 +475,7 @@ impl Account {
         *session = Session {
             refresh: Some(refresh),
             device_id: file.device_id,
+            registered_install: file.install_id,
             account_id: file.account_id,
             remembered: true,
             licensed: licensed.as_ref().ok().cloned().flatten(),
@@ -645,22 +677,20 @@ impl Account {
     pub async fn sign_out(&self) -> Result<(), AccountError> {
         let mut session = self.inner.session.lock().await;
         self.inner.attempts.fetch_add(1, Ordering::SeqCst);
-        let revoked = match session.refresh.clone() {
-            Some(refresh) => match self.connection(&mut session, false).await {
-                Ok(server) if server_calls::same_issuer(&session, &server).is_err() => {
-                    Err(ServerError::Mismatch("issuer").into())
-                }
-                Ok(server) => match server.connection() {
-                    Ok(connection) => connection.oauth.revoke(&refresh).await,
-                    Err(error) => Err(error),
-                },
-                Err(error) => Err(error),
-            },
-            None => Ok(()),
-        };
+        let revoked = self.revoke(&mut session).await;
         self.forget(&mut session, SignOutCause::Requested).await;
         tracing::info!("signed out of the TablePro account");
         revoked
+    }
+
+    // At the issuer that gave the sign-in.
+    async fn revoke(&self, session: &mut Session) -> Result<(), AccountError> {
+        let Some(refresh) = session.refresh.clone() else {
+            return Ok(());
+        };
+        let server = self.connection(session, false).await?;
+        server_calls::same_issuer(session, &server)?;
+        server.connection()?.oauth.revoke(&refresh).await
     }
 
     pub async fn profile(&self) -> Result<Profile, AccountError> {
@@ -711,6 +741,7 @@ impl Account {
         }
         let file = AccountFile {
             device_id: session.device_id.clone(),
+            install_id: session.registered_install.clone(),
             account_id: Some(entitlement.claims().sub.clone()),
             entitlement: Some(token.to_owned()),
             offline_only: !signed_in,
@@ -759,8 +790,8 @@ impl Account {
             self.relicense(session).await;
         }
         let device_id = match session.device_id.clone() {
-            Some(device_id) => device_id,
-            None => self.register(session).await?,
+            Some(device_id) if !self.registers_again(session).await? => device_id,
+            _ => self.register(session).await?,
         };
         let bearer = self.bearer(session, false).await?;
         let device = &self.inner.settings.device;
@@ -826,9 +857,9 @@ impl Account {
     async fn delete_device(&self, session: &mut Session, device_id: &str) -> Result<(), AccountError> {
         session.waited(Call::RemoveDevice)?;
         let bearer = self.bearer(session, false).await?;
-        // No DPoP proof: the account holds no device key. An account with end-to-end keys removes a row through the sync
-        // key flows, which sign one (core ADR 0051, Lifecycle and audit).
-        let answer = match self.api(bearer).delete_device(device_id, None).await {
+        // No DPoP proof and no `If-Key-Device`: an account with no keys has no key device to name. An account with
+        // end-to-end keys removes a row through the sync key flows, which sign one (core ADR 0051, Lifecycle and audit).
+        let answer = match self.api(bearer).delete_device(device_id, None, None).await {
             Ok(_) => Ok(()),
             Err(error) => Err(answer_error(error).await.into()),
         };
@@ -849,8 +880,14 @@ impl Account {
         session.waited(Call::Register)?;
         let bearer = self.bearer(session, false).await?;
         let settings = &self.inner.settings;
+        // An older server refuses a member it does not name, so only one that says it takes the install ID gets it.
+        let install = self
+            .takes_install_ids(session)
+            .await?
+            .then(|| settings.install_id.as_str().to_owned());
         let registration = v2::types::DeviceRegistration {
             app_version: field(&settings.device.app_version)?,
+            install_id: install.as_deref().map(field).transpose()?,
             machine_id: field(settings.machine_id.as_str())?,
             name: field(&settings.device.name)?,
             os_version: field(&settings.device.os_version)?,
@@ -860,14 +897,65 @@ impl Account {
             Ok(answer) => Ok(answer.into_inner()),
             Err(error) => Err(answer_error(error).await.into()),
         };
-        let device = session.answered(Call::Register, device)?;
+        let device = match session.answered(Call::Register, device) {
+            Err(AccountError::Refused { code, .. }) if code == SIGN_IN_ELSEWHERE => {
+                return Err(self.sign_in_elsewhere(session).await);
+            }
+            answered => answered?,
+        };
         session.device_id = Some(device.id.clone());
+        session.registered_install = install;
         let held = self.held_entitlement();
         self.write_file(session, held).await;
         // Only a token refreshed after the registration names the device; a retry must not reuse the one before.
         session.access = None;
         self.bearer(session, true).await?;
         Ok(device.id)
+    }
+
+    // A row registered with no install ID, or another, registers again once the server takes one: it becomes this OS
+    // user's, or the server refuses a sign-in it cannot move (core ADR 0097). A server out of reach leaves it for the
+    // next refresh, and this one stops there: its token and API calls would wait out another answer window (0086).
+    async fn registers_again(&self, session: &mut Session) -> Result<bool, AccountError> {
+        if session.registered_install.as_deref() == Some(self.inner.settings.install_id.as_str()) {
+            return Ok(false);
+        }
+        match self.takes_install_ids(session).await {
+            Ok(takes) => Ok(takes),
+            Err(error @ AccountError::Unreachable(_)) => Err(error),
+            Err(error) => {
+                tracing::warn!(code = error.code(), %error, "whether the server takes an install ID is not known yet");
+                Ok(false)
+            }
+        }
+    }
+
+    // From a company server's latest discovery, or the metadata of a server whose endpoints are compiled in, read once
+    // a run.
+    async fn takes_install_ids(&self, session: &mut Session) -> Result<bool, AccountError> {
+        let server = self.connection(session, false).await?;
+        if let Some(discovered) = server.connection()?.discovered.as_ref() {
+            return Ok(discovered.install_ids);
+        }
+        if let Some(known) = server.install_ids.get() {
+            return Ok(*known);
+        }
+        session.waited(Call::Discovery)?;
+        let read = crate::server::takes_install_ids(&self.inner.http, &server.target.origin).await;
+        let takes = session.answered(Call::Discovery, read)?;
+        self.reachable()?;
+        Ok(*server.install_ids.get_or_init(|| takes))
+    }
+
+    // The sign-in is bound to another row than this install's, as when two OS users of this machine shared one and the
+    // other took it, and a sign-in never moves between rows. It ends, keeping the data, and the next sign-in gets a row
+    // of its own (core ADR 0097).
+    async fn sign_in_elsewhere(&self, session: &mut Session) -> AccountError {
+        tracing::info!("the sign-in is bound to another device row than this install's, so it ends");
+        if let Err(error) = self.revoke(session).await {
+            tracing::warn!(code = error.code(), %error, "the sign-in bound to another row was not revoked");
+        }
+        AccountError::SignedOut
     }
 
     // Every call of the generated client takes its bearer here, so none reaches a company server unlicensed.
@@ -878,10 +966,7 @@ impl Account {
 
     async fn access(&self, session: &mut Session, renew: bool) -> Result<SecretString, AccountError> {
         self.reachable()?;
-        if !renew
-            && let Some((access, until)) = &session.access
-            && *until > Utc::now() + ACCESS_TOKEN_MARGIN
-        {
+        if !renew && let Some(access) = session.fresh_access() {
             return Ok(access.clone());
         }
         let refresh = session.refresh.clone().ok_or(AccountError::SignedOut)?;
@@ -1020,6 +1105,7 @@ impl Account {
         let api = self.current().api.clone();
         let mut file = AccountFile {
             device_id: session.device_id.clone(),
+            install_id: session.registered_install.clone(),
             account_id: session.account_id.clone(),
             entitlement,
             offline_only: false,
@@ -1149,6 +1235,7 @@ mod tests {
     use crate::account_settings::{AppClient, CallbackPage, DeviceDescription, Endpoints};
     use crate::account_status::FeatureAccess;
     use crate::entitlement::test_tokens::{claims, keys, sign};
+    use crate::install_id::InstallId;
     use crate::server::{FixedServer, ServerSettings};
 
     pub(super) const FEATURE: &str = "env_var_references";
@@ -1207,6 +1294,11 @@ mod tests {
         MachineId::derive("4c4f5e2a0b6d4f3c9e8a7b6c5d4e3f20\n").expect("a machine ID")
     }
 
+    // The first user macOS makes, uid 501.
+    pub(super) fn install() -> InstallId {
+        InstallId::derive(&machine(), b"501")
+    }
+
     // A stand-in for tablepro.app that signs with the test key and names its issuer.
     pub(super) fn stub_settings(dir: &Path, endpoints: Endpoints) -> AccountSettings {
         AccountSettings {
@@ -1222,6 +1314,7 @@ mod tests {
                 os_version: "Fedora Linux 43 (Workstation Edition)".to_owned(),
             },
             machine_id: machine(),
+            install_id: install(),
             account_file: dir.join("account.json"),
             callback_page: CallbackPage {
                 finished: String::new(),
@@ -1447,6 +1540,93 @@ mod tests {
 
         assert!(held.is_err(), "{held:?}");
         refreshing.abort();
+    }
+
+    // Takes each connection and answers nothing; clearing the streams it gives back hangs up on each one.
+    fn silent() -> (
+        Endpoints,
+        std::sync::mpsc::Receiver<()>,
+        Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let base = format!("http://{}", listener.local_addr().expect("its address"));
+        let (taken, connections) = std::sync::mpsc::channel();
+        let held = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let holding = Arc::clone(&held);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                holding.lock().expect("the streams").push(stream);
+                let _ = taken.send(());
+            }
+        });
+        (
+            Endpoints::new(&base, &format!("{base}/v2")).expect("the endpoints"),
+            connections,
+            held,
+        )
+    }
+
+    // A bearer asked for while a refresh waits on a server that answers nothing, once the refresh got no answer: the
+    // bearer's answer, the refresh's, and whether the bearer called the server again. `access` is the run's own.
+    async fn behind_a_silent_refresh(
+        access: Option<&str>,
+    ) -> (Result<AccessToken, AccountError>, Result<(), AccountError>, bool) {
+        use std::future::Future as _;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        keep(dir.path(), Some(entitlement(Utc::now()))).await;
+        let (endpoints, connections, held) = silent();
+        let account = account_at(dir.path(), Keyring::holding(Some("refresh")), endpoints);
+        account.restore().await;
+        if let Some(access) = access {
+            account.inner.session.lock().await.access = Some((
+                SecretString::from(access.to_owned()),
+                Utc::now() + TimeDelta::minutes(10),
+            ));
+        }
+        let refreshing = tokio::spawn({
+            let account = account.clone();
+            async move { account.refresh_entitlement().await }
+        });
+        connections
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the refresh reached the server");
+        let mut bearer = Box::pin(account.access_token());
+        std::future::poll_fn(|context| {
+            assert!(bearer.as_mut().poll(context).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+
+        held.lock().expect("the streams").clear();
+        let bearer = bearer.await;
+        let refreshed = refreshing.await.expect("the refresh ran");
+        (bearer, refreshed, connections.try_recv().is_ok())
+    }
+
+    // E2E S14: relaunched with its server paused, a Mac showed Syncing for about 25 s. Sync's bearer waited behind the
+    // launch refresh, then called the silent server again. It takes the refresh's answer and calls nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_bearer_asked_for_while_a_refresh_waits_on_a_silent_server_takes_its_answer() {
+        let (bearer, refreshed, called_again) = behind_a_silent_refresh(None).await;
+
+        assert!(matches!(refreshed, Err(AccountError::Unreachable(_))), "{refreshed:?}");
+        assert!(matches!(bearer, Err(AccountError::Unreachable(_))), "{bearer:?}");
+        assert!(!called_again, "the bearer called the server again");
+    }
+
+    // The refresh held a fresh token, so what went unanswered was its API call, which no bearer makes: the bearer the
+    // run holds is given.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_bearer_the_run_holds_is_given_after_an_api_call_went_unanswered() {
+        let (bearer, refreshed, called_again) = behind_a_silent_refresh(Some("held")).await;
+
+        assert!(matches!(refreshed, Err(AccountError::Unreachable(_))), "{refreshed:?}");
+        assert_eq!(
+            bearer.map(|bearer| bearer.token.expose_secret().to_owned()).ok(),
+            Some("held".to_owned())
+        );
+        assert!(!called_again);
     }
 
     #[tokio::test]
@@ -2176,6 +2356,8 @@ mod tests {
         assert_eq!(
             asked(&requests),
             [
+                // A row registered with no install ID asks once a run whether the server takes one (core ADR 0097).
+                "GET /.well-known/oauth-protected-resource",
                 "POST /oauth/token",
                 "POST /v2/devices/dev_01k8d6wpggfd68tbhz818p4ww4/entitlement",
                 "POST /oauth/token",

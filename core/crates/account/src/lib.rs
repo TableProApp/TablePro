@@ -10,6 +10,7 @@ mod entitlement;
 mod entitlement_keys;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
+mod install_id;
 mod license;
 mod license_keys;
 mod loopback;
@@ -22,6 +23,7 @@ mod profile;
 mod server;
 mod share;
 mod share_link;
+pub mod support;
 mod token_vault;
 
 pub use account::{AccessToken, Account, AccountHosts, REFRESH_INTERVAL, RETRY_INTERVAL, SignOutCause, SignedInAs};
@@ -36,6 +38,7 @@ pub use entitlement::{
     TeamClaim,
 };
 pub use entitlement_keys::{EntitlementKeys, KeyError};
+pub use install_id::InstallId;
 pub use license::{KEPT_PAST_GRACE, LICENSE_ISSUER, License, LicenseClaims, LicenseError, LicenseState};
 pub use license_keys::LicenseKeys;
 pub use machine_id::MachineId;

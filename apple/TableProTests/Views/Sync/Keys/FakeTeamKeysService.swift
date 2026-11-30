@@ -39,7 +39,8 @@ enum TeamKeysFixtures {
         rotationDue: Bool = false,
         holder: Bool = true,
         members: [TeamMemberKeys]? = nil,
-        stoppedDevices: [TeamStoppedDevice] = []
+        stoppedDevices: [TeamStoppedDevice] = [],
+        soleConfirmer: Bool = false
     ) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: version,
@@ -52,7 +53,8 @@ enum TeamKeysFixtures {
                 member(ana, name: "Ana", role: .editor, status: .awaitingConfirmation),
                 member(bo, name: "Bo", status: .alert),
             ],
-            stoppedDevices: stoppedDevices
+            stoppedDevices: stoppedDevices,
+            soleConfirmer: soleConfirmer
         )
     }
 

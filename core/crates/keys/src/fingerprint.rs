@@ -25,6 +25,29 @@ pub fn qr_text(fingerprint: &[u8; 32]) -> String {
     format!("{QR_PREFIX}{}", base32::encode(fingerprint))
 }
 
+// Row by row from the top left with no quiet zone: each app draws the four light modules ISO/IEC 18004 asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QrModules {
+    pub size: usize,
+    pub dark: Vec<bool>,
+}
+
+// Level M in the smallest version that holds the text, as the Mac's CIQRCodeGenerator draws it, so a phone or a Mac
+// reads a code from any app the same.
+pub fn qr_modules(text: &str) -> Result<QrModules, KeysError> {
+    parse_qr(text)?;
+    let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::M)
+        .map_err(|_| KeysError::encoding("QR text does not fit a QR code"))?;
+    Ok(QrModules {
+        size: code.width(),
+        dark: code
+            .into_colors()
+            .into_iter()
+            .map(|color| color == qrcode::Color::Dark)
+            .collect(),
+    })
+}
+
 pub fn parse_qr(text: &str) -> Result<[u8; 32], KeysError> {
     let symbols = text
         .strip_prefix(QR_PREFIX)
@@ -40,7 +63,7 @@ pub fn parse_qr(text: &str) -> Result<[u8; 32], KeysError> {
 mod tests {
     use proptest::prelude::*;
 
-    use super::{parse_qr, qr_text};
+    use super::{parse_qr, qr_modules, qr_text};
 
     #[test]
     fn qr_text_is_strict() {
@@ -63,10 +86,77 @@ mod tests {
         assert!(parse_qr(&text[..text.len() - 1]).is_err());
     }
 
+    // The code macOS's CIQRCodeGenerator draws for this text at level M, its one-module margin cut off.
+    const CORE_IMAGE_CODE: [&str; 29] = [
+        "#######..#..#..#.#..#.#######",
+        "#.....#.#.#.#..#.####.#.....#",
+        "#.###.#...#..####.##..#.###.#",
+        "#.###.#..#..####.###..#.###.#",
+        "#.###.#.##.#.##.#..##.#.###.#",
+        "#.....#..#..#.#.###...#.....#",
+        "#######.#.#.#.#.#.#.#.#######",
+        "..........#.#.#...###........",
+        "#.#.#.#..#..#..#.###....#..#.",
+        "###.##..##.#..######.....#..#",
+        "#....###..#...##.##.#.#.#.##.",
+        "#...#..###.###.#.###...##.#..",
+        "...##.###.....#...##...###...",
+        ".###.#..#.#.##.##.##.#####.#.",
+        "....####..##..##...#...##..##",
+        ".###...#.###.#.#.##.#.#..#...",
+        "#.#.####.##.#.#...##.###..###",
+        "..##.#.##.##...#####.###.####",
+        "#.#######.#.##..###.....#.#.#",
+        ".####....#.##...#.##.##..##.#",
+        "#..#..#.#......##..########.#",
+        "........#.####.###..#...#.#..",
+        "#######.......##...##.#.####.",
+        "#.....#..#.######..##...##.#.",
+        "#.###.#.#.....#..#..#####.##.",
+        "#.###.#..####.######..####...",
+        "#.###.#.####..........#..#..#",
+        "#.....#....##....#.######.###",
+        "#######.#######..#..#####...#",
+    ];
+
+    #[test]
+    fn qr_modules_match_the_macs_code() {
+        let modules = qr_modules("TPF1:7ZQ3M0V9K2H8T4XWB6N1C5RYD7JA3G9PFE2S8KMV0QHT4WXA9BC0").unwrap();
+
+        let rows: Vec<String> = modules
+            .dark
+            .chunks(modules.size)
+            .map(|row| row.iter().map(|&dark| if dark { '#' } else { '.' }).collect())
+            .collect();
+        assert_eq!(rows, CORE_IMAGE_CODE);
+    }
+
+    #[test]
+    fn qr_modules_refuse_text_that_is_not_a_fingerprint_code() {
+        let text = qr_text(&[0xff; 32]);
+
+        for wrong in [
+            String::new(),
+            text.replace("TPF1:", "TPF2:"),
+            text.to_lowercase(),
+            format!("{text} "),
+        ] {
+            assert_eq!(qr_modules(&wrong).unwrap_err().code(), "keys.encoding", "{wrong:?}");
+        }
+    }
+
     proptest! {
         #[test]
         fn qr_round_trips(bytes in any::<[u8; 32]>()) {
             prop_assert_eq!(parse_qr(&qr_text(&bytes)).unwrap(), bytes);
+        }
+
+        // Every fingerprint is the same length in the same alphabet, so every code is version 3.
+        #[test]
+        fn qr_modules_are_version_3(bytes in any::<[u8; 32]>()) {
+            let modules = qr_modules(&qr_text(&bytes)).unwrap();
+            prop_assert_eq!(modules.size, 29);
+            prop_assert_eq!(modules.dark.len(), 29 * 29);
         }
     }
 }

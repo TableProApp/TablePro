@@ -25478,6 +25478,9 @@
     "The condition of index %@ cannot be written as SQL." : {
 
     },
+    "The confirmation in your browser timed out before it was finished. Try again." : {
+
+    },
     "The connection attempt was cancelled." : {
       "localizations" : {
         "ko" : {
@@ -26557,6 +26560,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The Oracle listener redirected the connection to %@, an IP address. Through a tunnel, Verify Identity checks the certificate against a host name. Set SSL Mode to Verify CA for this connection." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The Oracle listener redirected the connection to %@, which could not be reached." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -26570,6 +26577,10 @@
       "generatesSymbol" : false
     },
     "The Oracle listener redirected the connection to %1$@, and the listener there refused it. %2$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Oracle listener redirected the connection to %1$@, and the tunnel could not open a forward to it. %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -27606,6 +27617,9 @@
 
     },
     "The shell would reorder or drop a key inside %@: it lists number-like keys first and drops __proto__. Change this field with a query." : {
+
+    },
+    "The sign-in wasn't finished in your browser in time. Try again." : {
 
     },
     "The socket path contains a control or invisible character." : {

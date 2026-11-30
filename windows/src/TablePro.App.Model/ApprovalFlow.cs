@@ -14,6 +14,12 @@ public enum ApprovalStep
     Approved,
     TakenElsewhere,
     Cancelled,
+
+    // This PC turned down an approval that had applied, for RefusedCode's reason, and took it back.
+    Refused,
+
+    // This PC's person ended the session after the approval had applied, so it was taken back.
+    Withdrawn,
     Expired,
     Failed,
 }
@@ -78,6 +84,12 @@ public sealed class ApprovalFlow : IDisposable
 
     public ApprovalEnd? EndReason { get; private set; }
 
+    // Why this PC refused the approval, for Refused: the core's code.
+    public string? RefusedCode { get; private set; }
+
+    // The cancel the dialog sent as it closed landed after the approval applied, so the page says it was taken back.
+    public bool TakenBack { get; private set; }
+
     public DateTimeOffset? ExpiresAt { get; private set; }
 
     public bool IsWorking { get; private set; }
@@ -86,7 +98,7 @@ public sealed class ApprovalFlow : IDisposable
     public CoreError? Failure { get; private set; }
 
     public bool HasEnded => Step is ApprovalStep.Approved or ApprovalStep.TakenElsewhere or ApprovalStep.Cancelled
-        or ApprovalStep.Expired or ApprovalStep.Failed;
+        or ApprovalStep.Refused or ApprovalStep.Withdrawn or ApprovalStep.Expired or ApprovalStep.Failed;
 
     // This PC writes its request, or picks up the one it already has open.
     public async Task StartAsync()
@@ -143,11 +155,13 @@ public sealed class ApprovalFlow : IDisposable
     public Task WordsMatchAsync() => ActAsync(async (flows, request) =>
         Apply(await flows.ConfirmApprovalSessionAsync(request).ConfigureAwait(true)));
 
+    // The session read after the cancel says whether an approval had applied first and was taken back.
     public Task WordsDifferAsync() => ActAsync(async (flows, request) =>
     {
         await flows.ApprovalWordsDifferAsync(request).ConfigureAwait(true);
         _settled = true;
-        End(ApprovalStep.Cancelled, ApprovalEnd.Mismatch);
+        var withdrawn = await WithdrawnAsync(flows, request).ConfigureAwait(true);
+        End(withdrawn ? ApprovalStep.Withdrawn : ApprovalStep.Cancelled, ApprovalEnd.Mismatch);
     });
 
     public async Task RefreshAsync()
@@ -187,11 +201,26 @@ public sealed class ApprovalFlow : IDisposable
 
         try
         {
-            await CancelQuietlyAsync(await _flows().ConfigureAwait(true), request).ConfigureAwait(true);
+            var flows = await _flows().ConfigureAwait(true);
+            await CancelQuietlyAsync(flows, request).ConfigureAwait(true);
+            TakenBack = await WithdrawnAsync(flows, request).ConfigureAwait(true);
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is not null)
         {
             // No service is left to tell; the session expires on the server.
+        }
+    }
+
+    private static async Task<bool> WithdrawnAsync(IKeyFlows flows, string request)
+    {
+        try
+        {
+            var session = await flows.GetApprovalSessionAsync(request).ConfigureAwait(true);
+            return session.Phase is ApprovalPhase.Withdrawn;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            return false;
         }
     }
 
@@ -302,6 +331,15 @@ public sealed class ApprovalFlow : IDisposable
             case ApprovalPhase.Cancelled cancelled:
                 _settled = true;
                 End(ApprovalStep.Cancelled, cancelled.Reason);
+                return;
+            case ApprovalPhase.Refused refused:
+                _settled = true;
+                RefusedCode = refused.Code;
+                End(ApprovalStep.Refused, null);
+                return;
+            case ApprovalPhase.Withdrawn withdrawn:
+                _settled = true;
+                End(ApprovalStep.Withdrawn, withdrawn.Reason);
                 return;
             default:
                 _settled = true;

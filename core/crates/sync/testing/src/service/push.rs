@@ -4,7 +4,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tablepro_keys::encoding::WrapPurpose;
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_keys::wrap::Recipient;
 use tablepro_records::{kind as kinds, limits, merge_patch, record_id};
 use tablepro_sync::api::ids::{ChangeTag, KindName, ScopeName};
 use tablepro_sync::api::scopes::Role;
@@ -206,7 +208,7 @@ impl FakeClient {
             })
             .cloned();
         if change.kind.is_key() {
-            return self.judge_key(state, owner, change, stored);
+            return self.judge_key(state, owner, change, stored, bind);
         }
         match (&change.op, stored) {
             (ChangeOp::Delete, None) => (applied(None), false),
@@ -224,6 +226,7 @@ impl FakeClient {
         owner: ScopeOwner,
         change: &Change,
         stored: Option<StoredRecord>,
+        bind: &Binding<'_>,
     ) -> (ChangeOutcome, bool) {
         let ChangeOp::Write { patch, .. } = &change.op else {
             return rejected(RejectedCode::CreateOnly);
@@ -235,6 +238,7 @@ impl FakeClient {
             // The same object again, as a retry or a push-back, answers applied and writes nothing.
             Some(record) if record.fields.as_ref() == Some(patch) => (applied(Some(&record)), false),
             Some(_) => rejected(RejectedCode::CreateOnly),
+            None if keeps_released(state, owner, change, bind) => rejected(RejectedCode::BadStatement),
             None => self.write(state, owner, change, patch, None),
         }
     }
@@ -320,6 +324,9 @@ impl FakeClient {
         let ChangeOp::Write { patch, .. } = &change.op else {
             return Ok(());
         };
+        if change.kind.as_str() == "key.reset" {
+            return self.reset_bound(state, patch, bind);
+        }
         let me = self.account.to_wire();
         let bound = match (change.kind.as_str(), owner) {
             ("key.request", _) => bind.proof.is_some() && key_field(patch, "dsk") == bind.proof.copied(),
@@ -330,6 +337,27 @@ impl FakeClient {
             _ => true,
         };
         if bound { Ok(()) } else { Err(RejectedCode::WriterBound) }
+    }
+
+    // A reset proposal (0051, Resets): kind 2 from a row the push's DPoP key makes approved, kind 3 from one it does
+    // not, else `bad_statement`; and the device certificate it proposes names that key, else `writer_bound`.
+    fn reset_bound(&self, state: &State, patch: &Value, bind: &Binding<'_>) -> Result<(), RejectedCode> {
+        let approved = bind.proof.is_some() && state.approved.get(&self.device_row) == bind.proof;
+        match patch
+            .get("account")
+            .and_then(|account| account.get("kind"))
+            .and_then(Value::as_u64)
+        {
+            Some(2) if approved => {}
+            Some(3) if !approved => {}
+            _ => return Err(RejectedCode::BadStatement),
+        }
+        let dsk = patch.get("device").and_then(|device| key_field(device, "dsk"));
+        if bind.proof.is_some() && dsk.as_ref() == bind.proof {
+            Ok(())
+        } else {
+            Err(RejectedCode::WriterBound)
+        }
     }
 
     // A `nonce` step's DSK is the caller's DPoP key; a `reveal` comes from the request's; a `cancel` from either.
@@ -489,6 +517,53 @@ fn before_approval(changes: &[Change]) -> bool {
             .iter()
             .all(|change| matches!(&change.op, ChangeOp::Write { patch, .. } if patch.get("sig").is_some()));
     own_steps || all(&["key.reset"]) || signed_cancels || account_set
+}
+
+// A genesis or a rotation keeps no key device but its writer's that a row of the account took and no row that was not
+// removed holds now: the row signed out, was removed or took another (0051, After a restore). That device's
+// certificate and `account` wraps are `bad_statement`.
+fn keeps_released(state: &State, owner: ScopeOwner, change: &Change, bind: &Binding<'_>) -> bool {
+    let ScopeOwner::Personal(account) = owner else {
+        return false;
+    };
+    if !bind.changes.iter().any(|other| other.kind.as_str() == "key.account") {
+        return false;
+    }
+    let Some(dsk) = kept_dsk(change, bind) else {
+        return false;
+    };
+    let held = state
+        .approved
+        .iter()
+        .any(|(row, held)| *held == dsk && state.rows.get(row) == Some(&account) && !state.removed_rows.contains(row));
+    bind.proof != Some(&dsk) && state.taken.contains(&(account, dsk)) && !held
+}
+
+// The DSK of the key device a `key.device` certifies or an `account` wrap goes to, from its certificate in the push.
+fn kept_dsk(change: &Change, bind: &Binding<'_>) -> Option<[u8; 32]> {
+    let kind = KeyKind::parse(change.kind.as_str()).ok()?;
+    let key_device = match KeyRecordId::parse(kind, &change.record_id).ok()? {
+        KeyRecordId::Device { key_device, .. } => key_device,
+        KeyRecordId::Wrap(target) if target.purpose == WrapPurpose::Account => match target.recipient {
+            Recipient::Device(key_device) => key_device,
+            Recipient::Account(_) => return None,
+        },
+        _ => return None,
+    };
+    bind.changes.iter().find_map(|other| {
+        let ChangeOp::Write { patch, .. } = &other.op else {
+            return None;
+        };
+        if other.kind.as_str() != "key.device" {
+            return None;
+        }
+        match KeyRecordId::parse(KeyKind::Device, &other.record_id).ok()? {
+            KeyRecordId::Device {
+                key_device: certified, ..
+            } if certified == key_device => key_field(patch, "dsk"),
+            _ => None,
+        }
+    })
 }
 
 // What binds a change: the push's DPoP key and the push's other changes, where a ring's version record comes with it.

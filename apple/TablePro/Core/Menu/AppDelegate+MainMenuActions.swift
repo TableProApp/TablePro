@@ -1,4 +1,5 @@
 import AppKit
+import TableProFFI
 import TableProHTTP
 
 /// Commands that belong to the app rather than to any one window. They sit on the
@@ -14,7 +15,7 @@ extension AppDelegate: NSMenuItemValidation {
     }
 
     @objc func showSupport(_ sender: Any?) {
-        SupportWindowController.present()
+        SupportWindowController.present(from: .support)
     }
 
     @objc func showSetupGuide(_ sender: Any?) {
@@ -196,10 +197,10 @@ enum AboutPanelCredits {
         ]
         let credits = NSMutableAttributedString()
         let links: [(String, String)] = [
-            ("Website", MainMenuLink.website),
+            (String(localized: "Website"), MainMenuLink.website),
             ("GitHub", MainMenuLink.repository),
             (String(localized: "Documentation"), MainMenuLink.documentation),
-            (String(localized: "Sponsor"), SupportLinks.sponsors(.aboutPanel).absoluteString)
+            (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString)
         ]
         for (index, link) in links.enumerated() {
             if index > 0 {

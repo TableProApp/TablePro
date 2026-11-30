@@ -7,7 +7,7 @@ import AppKit
 
 @MainActor
 internal enum RunningWorkApproval {
-    // Quit asks from applicationShouldTerminate, which needs its answer before it returns.
+    // Quit and relaunch ask about the app's work as a whole, which no one window owns.
     internal static func confirmModally(_ prompt: RunningWorkPrompt) -> Bool {
         // A quit can come from outside the app, and a background process has no Dock icon to reach the alert by.
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)

@@ -82,6 +82,12 @@ internal sealed class FakeSyncEngine : ISyncEngine
         return Task.CompletedTask;
     }
 
+    public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written)
+    {
+        Note($"host changes {kind} {string.Join(',', written)}");
+        return Task.CompletedTask;
+    }
+
     public void SetHistoryWindow(int? entries) => HistoryWindow = entries;
 
     public Task ChooseProviderAsync(SyncProvider provider)
@@ -98,6 +104,16 @@ internal sealed class FakeSyncEngine : ISyncEngine
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         return Task.FromResult(KeysState);
+    }
+
+    public IReadOnlyList<RecordApproval> Approvals { get; set; } = [];
+
+    public Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync() => Task.FromResult(Approvals);
+
+    public Task DecideRecordApprovalAsync(RecordApproval approval, bool approve)
+    {
+        Note($"decide {approval.Record.RecordId} {approve}");
+        return Task.CompletedTask;
     }
 
     public Task<NewIdentityPlan> PlanNewIdentityAsync() => Choice is { } plan
@@ -146,7 +162,12 @@ internal sealed class FakeSyncApp : ISyncHostApp
 
     public string? SignIn { get; set; } = "account-1";
 
+    public PersonalSyncChoices SyncChoices { get; set; } = PersonalSyncChoices.Unrestricted;
+
     public CoreError? OpenFails { get; set; }
+
+    // What an open waits for before it reaches the core, as the Team Library cleanup a sign-in started.
+    public Task BeforeOpen { get; set; } = Task.CompletedTask;
 
     // Each open's engine, set up before it is handed over.
     public Action<FakeSyncEngine> Prepare { get; set; } = _ => { };
@@ -185,6 +206,8 @@ internal sealed class FakeSyncApp : ISyncHostApp
     }
 
     public void UpdateSync(Func<SyncSettings, SyncSettings> change) => Sync = change(Sync);
+
+    public Task BeforeOpenAsync() => BeforeOpen;
 
     public Task<ISyncEngine> OpenAsync(SyncConfiguration configuration)
     {
@@ -229,6 +252,11 @@ internal sealed class FakeKeyFlows : IKeyFlows
 
     public GenesisOutcome Genesis { get; set; } = GenesisOutcome.Created;
 
+    public FinishOutcome Replace { get; set; } = FinishOutcome.Applied;
+
+    // Holds the replace's answer until it completes.
+    public TaskCompletionSource? ReplaceHold { get; set; }
+
     public IReadOnlyList<ReviewedDevice> Reviewed { get; set; } = [];
 
     public IReadOnlyList<ReviewedMember> Members { get; set; } = [];
@@ -243,6 +271,11 @@ internal sealed class FakeKeyFlows : IKeyFlows
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
 
     public PendingReset? Reset { get; set; }
+
+    // What a finished reset answers: the teams that have not taken the new certificate yet.
+    public IReadOnlyList<TeamWaiting> TeamsWaiting { get; set; } = [];
+
+    public IReadOnlyList<ResetTeam> TeamsOnlyYouConfirm { get; set; } = [];
 
     // Each session read answers the next of these, then the last again.
     public Queue<ApprovalSession> Sessions { get; } = new();
@@ -287,8 +320,21 @@ internal sealed class FakeKeyFlows : IKeyFlows
     public Task<RotationDraft> BeginReplaceRecoveryKeyAsync(string recoveryKey) =>
         Answer($"begin replace {recoveryKey}", new RotationDraft(Draft, Reviewed));
 
-    public Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep) =>
-        Answer($"finish replace {draft} {string.Join(',', typed)} keep {string.Join(',', keep)}", true);
+    public async Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep)
+    {
+        var outcome = await Answer(
+            $"finish replace {draft} {string.Join(',', typed)} keep {string.Join(',', keep)}",
+            Replace).ConfigureAwait(true);
+        if (ReplaceHold is { } hold)
+        {
+            await hold.Task.ConfigureAwait(true);
+        }
+
+        return outcome;
+    }
 
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => Answer("notices", Notices);
 
@@ -351,7 +397,10 @@ internal sealed class FakeKeyFlows : IKeyFlows
     public Task CancelResetAsync(string reset, string? recoveryKey) =>
         Answer($"cancel reset {reset} {recoveryKey ?? "this device"}", true);
 
-    public Task ActivateResetAsync(string reset) => Answer($"activate {reset}", true);
+    public Task<ResetActivation> ActivateResetAsync(string reset) =>
+        Answer($"activate {reset}", new ResetActivation(TeamsWaiting));
+
+    public Task<IReadOnlyList<ResetTeam>> GetTeamsOnlyYouConfirmAsync() => Answer("teams only you confirm", TeamsOnlyYouConfirm);
 
     public Task ResumeResetAsync(string reset) => Answer($"resume {reset}", true);
 
@@ -412,6 +461,14 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public TeamPublish Publish { get; set; } = new(2, 0, 0, null);
 
+    // What the team keeps for each connection by its id, as the core opens it for where the copy points.
+    public Dictionary<string, ConnectionSecrets> Secrets { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // The teams a read after the secrets' read answers with, as a pull that landed between them.
+    public IReadOnlyList<TeamLibraryTeam>? TeamsAfterSecrets { get; set; }
+
+    public IReadOnlyList<CredentialToRotate> ToRotate { get; set; } = [];
+
     public TeamKeys? Keys { get; set; }
 
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
@@ -450,6 +507,37 @@ internal sealed class FakeTeamCalls : ITeamCalls
         IReadOnlyList<TeamFolderEdit> folders,
         IReadOnlyList<TeamQueryEdit> queries) =>
         Answer($"publish {teamId} {folders.Count} folders {queries.Count} queries", Publish, owner);
+
+    public Task<TeamPublish> PublishTeamConnectionsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<Guid> connections) =>
+        Answer($"publish {teamId} {connections.Count} connections", Publish, owner);
+
+    public Task<TeamPublish> PublishTeamConnectionEditAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamConnectionCopy copy,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes) =>
+        Answer(
+            $"edit {teamId} {edited.Name} {string.Join(',', changes.Select(change => change.Kind + "=" + (change.Value ?? "cleared")))}",
+            Publish,
+            owner);
+
+    public Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(TeamLibraryOwner owner, string teamId, string connectionId)
+    {
+        var answer = Answer($"secrets {connectionId}", Secrets.GetValueOrDefault(connectionId) ?? ConnectionSecrets.None, owner);
+        if (TeamsAfterSecrets is { } after)
+        {
+            Teams = after;
+        }
+
+        return answer;
+    }
+
+    public Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team) =>
+        Answer($"credentials {team}", ToRotate);
 
     public Task<TeamPublish> RemoveTeamItemsAsync(TeamLibraryOwner owner, string teamId, IReadOnlyList<TeamItemRef> items) =>
         Answer($"remove {teamId} {string.Join(',', items.Select(item => item.Id))}", Publish, owner);

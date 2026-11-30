@@ -139,6 +139,7 @@ async fn an_approver_holds_a_session_unless_another_wrote_its_nonce_first() {
             device_name: Some("iPhone".to_owned()),
             platform: Some("ios".to_owned()),
             requested_at_us: now,
+            expires_at_us: now + SESSION_US,
         });
     }
     flows.taken_by_another_approver(theirs);
@@ -270,12 +271,7 @@ async fn a_reset_waits_seven_days_and_can_be_cancelled_meanwhile() {
     let cancelled = flows.pending_reset().await.unwrap().unwrap();
 
     assert_eq!(pending.held_until_us - pending.taken_at_us, RESET_HOLD_US);
-    assert_eq!(
-        second.unwrap_err(),
-        SyncError::Rejected {
-            code: RejectedCode::BadStatement
-        }
-    );
+    assert_eq!(second.unwrap_err().code(), "sync.not_allowed");
     assert_eq!(
         early.unwrap_err(),
         SyncError::Rejected {
@@ -326,23 +322,13 @@ async fn a_reset_that_starts_empty_comes_from_an_unapproved_sign_in_with_a_step_
     let stepped_up = unapproved.begin_reset(ResetKind::StartEmpty).await;
     let keep_from_sign_in = unapproved.begin_reset(ResetKind::KeepScopeKeys).await;
 
-    assert_eq!(
-        from_approved.unwrap_err(),
-        SyncError::Rejected {
-            code: RejectedCode::BadStatement
-        }
-    );
+    assert_eq!(from_approved.unwrap_err().code(), "sync.not_allowed");
     assert!(matches!(
         without_step_up,
         Err(SyncError::Transport(TransportError::StepUpRequired(_)))
     ));
     assert!(stepped_up.is_ok());
-    assert_eq!(
-        keep_from_sign_in.unwrap_err(),
-        SyncError::Rejected {
-            code: RejectedCode::BadStatement
-        }
-    );
+    assert_eq!(keep_from_sign_in.unwrap_err().code(), "sync.not_allowed");
 }
 
 #[tokio::test]
@@ -476,11 +462,11 @@ async fn a_team_envelope_waits_while_the_team_is_due_a_rotation() {
     flows.roster_read(team, roster(team, true)).await.unwrap();
 
     let held = flows
-        .seal_team_envelope(team, id.clone(), SecretString::from("x".to_owned()), json!({}))
+        .seal_team_envelope(team, id.clone(), SecretString::from("x".to_owned()), json!({}), None)
         .await;
     flows.rotate_team(team, Vec::new()).await.unwrap();
     let sealed = flows
-        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}))
+        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}), None)
         .await
         .unwrap();
 
@@ -574,7 +560,7 @@ async fn a_rotation_ends_a_pending_reset_and_moves_history_to_the_new_version() 
 
 #[tokio::test]
 async fn a_refused_push_back_of_a_version_ends_the_team_and_a_refused_confirmation_does_not() {
-    use tablepro_sync::api::ids::{KindName, ScopeName};
+    use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
     use tablepro_sync::api::key_flows::{KeyChangeSet, PushBackVerdict, RestoreFlows};
     use tablepro_sync::api::transport::{Change, ChangeOp, ChangeOutcome, DpopKey};
 
@@ -584,6 +570,7 @@ async fn a_refused_push_back_of_a_version_ends_the_team_and_a_refused_confirmati
     flows.create_team_keys(team).await.unwrap();
     let set = |kind: &str| KeyChangeSet {
         scope: ScopeName::Team(team),
+        epoch: EpochId(Uuid::nil()),
         changes: vec![Change {
             kind: KindName::parse(kind).unwrap(),
             record_id: "x".to_owned(),
@@ -719,7 +706,7 @@ async fn only_a_catch_up_stop_is_reported_and_a_stopped_team_seals_nothing() {
     flows.stop_team(team, StoppedCause::CatchUp);
     flows.stop_team(waiting, StoppedCause::RestoreWait);
     let sealed = flows
-        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}))
+        .seal_team_envelope(team, id, SecretString::from("x".to_owned()), json!({}), None)
         .await;
     let keys = flows.team_keys(team).await.unwrap();
     let actions = flows.stop_actions().await.unwrap();
@@ -744,7 +731,7 @@ async fn only_a_catch_up_stop_is_reported_and_a_stopped_team_seals_nothing() {
 
 #[tokio::test]
 async fn a_push_back_that_lacks_a_dependency_waits_instead_of_ending() {
-    use tablepro_sync::api::ids::{KindName, ScopeName};
+    use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
     use tablepro_sync::api::key_flows::{KeyChangeSet, PushBackVerdict, RestoreFlows};
     use tablepro_sync::api::state::StoppedCause;
     use tablepro_sync::api::transport::{Change, ChangeOp, ChangeOutcome, DpopKey};
@@ -755,6 +742,7 @@ async fn a_push_back_that_lacks_a_dependency_waits_instead_of_ending() {
     flows.create_team_keys(team).await.unwrap();
     let set = KeyChangeSet {
         scope: ScopeName::Team(team),
+        epoch: EpochId(Uuid::nil()),
         changes: vec![Change {
             kind: KindName::parse("key.version").unwrap(),
             record_id: "x".to_owned(),
@@ -829,6 +817,7 @@ async fn a_held_restart_applies_only_for_the_identity_the_person_compared() {
             EnvelopeId::parse("library_connection/6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44/password").unwrap(),
             SecretString::from("x".to_owned()),
             json!({}),
+            None,
         )
         .await;
     let wrong = flows.accept_restart(team, Ed25519Public([7; 32])).await;

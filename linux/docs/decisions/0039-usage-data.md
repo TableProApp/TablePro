@@ -1,6 +1,6 @@
 # 0039: Usage data through posthog-rs, on by default as on macOS
 
-- **Status**: Accepted
+- **Status**: Accepted; the license ask's answers superseded by 0049, the `upgrade_clicked` sources amended by 0049
 - **Date**: 2026-11-05
 
 ## Context

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use secrecy::SecretString;
 use tokio::sync::Notify;
 
-use tablepro_keys::encoding::{AccountId, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_storage::{StoragePaths, TeamLibraryOwner, TeamLibraryStore};
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
 use tablepro_sync::api::adapter::RecordAdapter;
@@ -18,8 +18,8 @@ use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport,
-    TransportError,
+    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
+    Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -94,8 +94,13 @@ impl ServiceTransport for Wire {
         self.client.withdraw_stopped(team, proof).await
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
-        self.client.remove_device_row(device, proof).await
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
+        self.client.remove_device_row(device, expected, proof).await
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {

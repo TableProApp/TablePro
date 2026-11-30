@@ -4,11 +4,12 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_records::Kind;
 use tablepro_sync::api::control::SyncControl;
-use tablepro_sync::api::ids::{KindName, ScopeName};
+use tablepro_sync::api::error::SyncError;
+use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{ArrivalOrder, KeyChangeSet, PushBackVerdict};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{HeldReason, KeyVersionRow, KeyVersionState, Row, RowKey};
-use tablepro_sync::api::transport::{ChangeOutcome, DpopKey};
+use tablepro_sync::api::state::{HeldReason, KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey};
+use tablepro_sync::api::transport::{ChangeOutcome, DpopKey, TransportError};
 use tablepro_sync_testing::FakeServer;
 use uuid::Uuid;
 
@@ -236,6 +237,7 @@ async fn a_new_epoch_pushes_key_objects_back_first_and_a_final_refusal_holds_the
     keys.queue_push_back(
         KeyChangeSet {
             scope: ScopeName::Personal,
+            epoch: EpochId(uuid::Uuid::nil()),
             changes: vec![write("key.version", &version_id(2), None, json!({"suite": "tp1"}))],
             proof: DpopKey(Arc::clone(&mac.seed)),
         },
@@ -279,6 +281,7 @@ async fn a_push_back_cut_short_runs_again_before_anything_else_goes_up() {
     keys.queue_push_back(
         KeyChangeSet {
             scope: ScopeName::Personal,
+            epoch: EpochId(uuid::Uuid::nil()),
             changes: vec![write("key.version", &version_id(1), None, json!({"suite": "tp1"}))],
             proof: DpopKey(Arc::clone(&mac.seed)),
         },
@@ -655,4 +658,73 @@ async fn an_envelope_store_seen_for_the_first_time_holds_a_refused_envelope_as_w
         "{waiting:?}"
     );
     assert_eq!(secrets.get(&envelope_id(1)), Some(sealed(1)));
+}
+
+// An account rotation's team step fails on the network. The pass still pushes the person's records, then ends with the
+// failure, so the scheduler backs off instead of passing again at once (0100).
+#[tokio::test]
+async fn a_key_flow_the_network_failed_ends_the_pass_once_its_records_went_up() {
+    let server = FakeServer::new();
+    let keys = Arc::new(KeyLog::default());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .keys(Arc::clone(&keys))
+        .build()
+        .await;
+    let other = Device::new(&server, "dev_other").await;
+    mac.sync().await;
+    let mut txn = mac.state.begin().await.unwrap();
+    txn.put(Row::KeyPending(KeyPendingRow {
+        flow: PendingFlow::AccountRotation {
+            av: Version::new(2).unwrap(),
+        },
+        state: Vec::new(),
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    let offline = SyncError::Transport(TransportError::Network {
+        detail: "offline".to_owned(),
+    });
+    keys.fail_next_resume(offline.clone());
+    mac.connections.put(&id(1), connection("Prod"));
+
+    let passed = mac.pass().await;
+    other.sync().await;
+
+    assert_eq!(passed.err(), Some(offline));
+    assert_eq!(other.connections.get(&id(1)), Some(connection("Prod")));
+    assert!(mac.sync.status().problem.is_some());
+}
+
+// The server asks a key flow to wait five minutes, and the records' push then fails on the network: the pass ends with
+// the flow's wait, so the scheduler does not try again sooner than the server asked (0100).
+#[tokio::test]
+async fn a_pass_whose_push_fails_keeps_the_longer_wait_a_key_flow_was_told() {
+    let server = FakeServer::new();
+    let keys = Arc::new(KeyLog::default());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .keys(Arc::clone(&keys))
+        .build()
+        .await;
+    mac.sync().await;
+    let mut txn = mac.state.begin().await.unwrap();
+    txn.put(Row::KeyPending(KeyPendingRow {
+        flow: PendingFlow::AccountRotation {
+            av: Version::new(2).unwrap(),
+        },
+        state: Vec::new(),
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    let limited = SyncError::Transport(TransportError::RateLimited {
+        retry_after_ms: Some(300_000),
+    });
+    keys.fail_next_resume(limited.clone());
+    mac.connections.put(&id(1), connection("Prod"));
+    mac.wire.drop_next_push();
+
+    let passed = mac.pass().await;
+
+    assert_eq!(passed.err(), Some(limited));
 }

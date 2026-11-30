@@ -13,7 +13,7 @@ public sealed record AccountConfiguration(
     string CallbackFinished,
     string CallbackUnknown)
 {
-    // Both null for tablepro.app; a development build names its local stack's two.
+    // Both null for tablepro.app; a development build names its local stack's two. ApiUrl is the /v2 base.
     public string? AccountUrl { get; init; }
 
     public string? ApiUrl { get; init; }
@@ -21,8 +21,14 @@ public sealed record AccountConfiguration(
     // The x of each Ed25519 key a development stack signs with; empty for the release keys.
     public IReadOnlyList<string> EntitlementKeys { get; init; } = [];
 
+    // The x of each key a development build trusts a company server's license from; empty for the release keys.
+    public IReadOnlyList<string> LicenseKeys { get; init; } = [];
+
     // Null reads MachineGuid from the registry, the only source on Windows; elsewhere a test gives one.
     public string? MachineGuid { get; init; }
+
+    // The organization's values as the app read them at launch; a change later goes through ApplyPolicy.
+    public ManagedPolicy Policy { get; init; } = ManagedPolicy.None;
 }
 
 // The core calls it on a thread it lets block; false or a throw ends the sign-in with account.browser.
@@ -67,6 +73,22 @@ public sealed record AccountStatus(
 
     // One sign-in of the account, new after each sign-in; TablePro Sync stays bound to the one it opened under.
     public string? SessionId { get; init; }
+
+    // Why the last sign-in of this run ended, while none holds; null signed in or before any sign-out.
+    public SignOutCause? SignedOutBy { get; init; }
+
+    // The core's answer: a license held, even lapsed or past the device limit, or a company server's people.
+    public bool HasPaid { get; init; }
+}
+
+public enum SignOutCause
+{
+    Requested,
+
+    // The server refused the sign-in: its tokens were revoked, or one was replayed.
+    Refused,
+    DeviceRevoked,
+    ServerChanged,
 }
 
 public abstract record EntitlementProblem
@@ -107,6 +129,33 @@ public sealed record AccountProfile(
     IReadOnlyList<AccountLicense> Licenses,
     IReadOnlyList<AccountMembership> Teams);
 
+// The server the account signs in to as the core resolved it: a managed value, else the person's choice, else
+// tablepro.app (core ADR 0044, App configuration). AccountOrigin is null until a company server's discovery has run.
+public sealed record AccountServer(
+    Uri ApiOrigin,
+    Uri? AccountOrigin,
+    string Host,
+    bool IsProduction,
+    bool IsManaged,
+    bool OthersAllowed);
+
+public enum ServerLicenseState
+{
+    Active,
+    Grace,
+    Lapsed,
+}
+
+// A company server's license as this app verified it. LicenseType stays the core's code: trial or paid.
+public sealed record ServerLicense(
+    string Id,
+    string LicenseType,
+    int Seats,
+    IReadOnlyList<string> Features,
+    DateTimeOffset? ExpiresAt,
+    DateTimeOffset? GraceEndsAt,
+    ServerLicenseState State);
+
 // Until OfflineUntil, removing the device is refused with the server's offline_file_active.
 public sealed record AccountDevice(
     string Id,
@@ -134,10 +183,23 @@ public sealed class TableProAccount : IDisposable
     }
 
     // A snapshot; cheap enough to read on the UI thread.
-    public AccountStatus Status => Mapping.Status(_service.Status());
+    public AccountStatus Status
+    {
+        get
+        {
+            var status = Mapping.Status(_service.Status());
+            return status.State == AccountState.SignedIn ? status : status with { SignedOutBy = _wake.SignedOutBy };
+        }
+    }
 
     // Sync opens over the sign-in this holds.
     internal Native.AccountService Handle => _service;
+
+    // Read again after each status change: a choice of server changes the status too.
+    public AccountServer Server => Mapping.Server(_service.Server());
+
+    // Null until a company server's license is verified, and for tablepro.app.
+    public ServerLicense? License => _service.License() is { } license ? Mapping.ServerLicense(license) : null;
 
     // From the entitlement's feature codes only: the app knows no plan or tier.
     public FeatureAccess Access(string feature)
@@ -180,7 +242,23 @@ public sealed class TableProAccount : IDisposable
     // Signs out here even when the server could not be told, which the error then says.
     public Task SignOutAsync() => CoreCall.RunAsync(() => _service.SignOut());
 
+    // A company server's API origin, checked and discovered by the core and kept beside the account file; null for the
+    // organization's server, else tablepro.app. Leaving the server signed in to signs out of it, and
+    // account.server_managed refuses it when the organization allows no other.
+    public Task ChooseServerAsync(Uri? apiOrigin)
+    {
+        var origin = apiOrigin?.GetLeftPart(UriPartial.Authority);
+        return CoreCall.RunAsync(() => _service.ChooseServer(origin));
+    }
+
     public Task RefreshAsync() => CoreCall.RunAsync(() => _service.Refresh());
+
+    // Applied before this returns; the server signed in to changes only at the next launch (core ADR 0055).
+    public void ApplyPolicy(ManagedPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        _service.ApplyPolicy(Mapping.Policy(policy));
+    }
 
     // False when the account was not past the device limit, so nothing was asked.
     public Task<bool> RefreshPastDeviceLimitAsync() => CoreCall.RunAsync(() => _service.RefreshPastDeviceLimit());
@@ -269,11 +347,18 @@ internal sealed class AccountWake : Native.AccountListener
             SingleReader = true,
         });
 
+    // -1 before any sign-out; else the last one's SignOutCause.
+    private int _cause = -1;
+
+    public SignOutCause? SignedOutBy => Volatile.Read(ref _cause) is var cause and >= 0 ? (SignOutCause)cause : null;
+
     public void StatusChanged() => _signal.Writer.TryWrite(true);
 
-    // Nothing on Windows tells one way of signing out from another yet; the status change says it happened.
+    // The status change may come first, so the cause wakes the reader again.
     public void SignedOut(Native.SignOutCauseTag cause)
     {
+        Volatile.Write(ref _cause, (int)Mapping.Cause(cause));
+        _signal.Writer.TryWrite(true);
     }
 
     // False once the account is disposed and no change is left.

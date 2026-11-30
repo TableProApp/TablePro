@@ -79,7 +79,7 @@ async fn unique_legacy_names(database: &mut SqliteConnection) -> Result<(), Stor
         if taken.insert(key(&name)) {
             continue;
         }
-        let renamed = crate::saved_queries::free_name(&name, |candidate| taken.contains(&key(candidate)));
+        let renamed = crate::name_rules::free_name(&name, |candidate| taken.contains(&key(candidate)));
         taken.insert(key(&renamed));
         sqlx::query("UPDATE temp.recovery_folders SET name = ? WHERE id = ?")
             .bind(renamed)
@@ -116,7 +116,7 @@ pub(super) async fn repair_folders(database: &mut SqliteConnection) -> Result<()
             }
         };
         let name = match held.contains(&name.to_ascii_lowercase()) {
-            true => crate::saved_queries::free_name(&name, |candidate| held.contains(&candidate.to_ascii_lowercase())),
+            true => crate::name_rules::free_name(&name, |candidate| held.contains(&candidate.to_ascii_lowercase())),
             false => name,
         };
         held.insert(name.to_ascii_lowercase());

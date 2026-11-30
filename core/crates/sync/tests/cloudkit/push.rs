@@ -570,3 +570,23 @@ async fn a_deleted_local_only_connection_and_its_records_stay_in_the_zone() {
     assert!(rig.cloud.record(USER, &name(Kind::Connection, A)).is_some());
     assert!(rig.cloud.record(USER, &name(Kind::SavedQuery, B)).is_some());
 }
+
+// A connection kept on the device and then synced again: its standing follows it on the next push, so its deletion
+// goes to the zone even when no fetch read the store between (0054, Rules for both providers).
+#[tokio::test]
+async fn a_connection_that_syncs_again_sends_its_deletion_with_no_fetch_between() {
+    let rig = Rig::new().await;
+    synced(&rig, Kind::Connection, A, &json!({"name": "prod"})).await;
+    let stored = rig.store(Kind::Connection).fields(A).unwrap();
+    rig.store(Kind::Connection)
+        .put_with(A, stored.clone(), Standing::LocalOnly);
+    rig.push().await.unwrap();
+    rig.store(Kind::Connection).put_with(A, stored, Standing::Syncs);
+    rig.push().await.unwrap();
+    rig.store(Kind::Connection).remove(A);
+
+    let sent = rig.push().await.unwrap();
+
+    assert_eq!(sent.deleted, 1);
+    assert!(rig.cloud.record(USER, &name(Kind::Connection, A)).is_none());
+}

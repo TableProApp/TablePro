@@ -322,7 +322,7 @@ extension DatabaseManager {
         noteSessionLost(with: session.driver, for: connectionId)
         session.driver?.disconnect()
         // An approval the row no longer has, such as for a key its SSH profile now names, needs a person.
-        try await localCredentialConsent.check(session.connection, trigger: .background)
+        let approvedSSHChain = try await localCredentialConsent.check(session.connection, trigger: .background)
         // Resolved as the connect resolved it; a reference that lost its approval needs a person.
         let resolved = try await envVarReferenceConsent.resolve(session.connection, trigger: .background)
         // Followed again, for a direct dial too: the CNAME may lead to another RDS endpoint than at the connect.
@@ -338,6 +338,7 @@ extension DatabaseManager {
         }
         let connectionForDriver = try await buildEffectiveConnection(
             for: connection,
+            approvedSSHChain: approvedSSHChain,
             pinnedSSHRoute: session.connection.destinationTunnel,
             deadline: deadline,
             ownsAttempt: { self.isCurrentAttempt(generation, for: connectionId) }
@@ -525,7 +526,7 @@ extension DatabaseManager {
             }
             try requireCurrentAttempt(generation, for: sessionId)
 
-            try await localCredentialConsent.check(session.connection, trigger: .request)
+            let approvedSSHChain = try await localCredentialConsent.check(session.connection, trigger: .request)
             try requireCurrentAttempt(generation, for: sessionId)
             // Resolved as the connect resolved it: the session keeps the row as saved, `${VAR}` references included.
             let resolved = try await envVarReferenceConsent.resolve(session.connection, trigger: .request)
@@ -536,6 +537,7 @@ extension DatabaseManager {
             let deadline = ConnectionDeadline(configuredSeconds: connection.connectTimeoutSeconds)
             let effectiveConnection = try await buildEffectiveConnection(
                 for: connection,
+                approvedSSHChain: approvedSSHChain,
                 pinnedSSHRoute: session.connection.destinationTunnel,
                 deadline: deadline,
                 ownsAttempt: { self.isCurrentAttempt(generation, for: sessionId) }
@@ -663,7 +665,8 @@ extension DatabaseManager {
                     timeoutEndpoint: timeoutEndpoint,
                     effectiveQueryTimeoutSeconds: session.effectiveQueryTimeoutSeconds,
                     preparedConfiguration: preparedConfiguration,
-                    initialSchema: Self.hasStartupCommands(session.connection.startupCommands) ? nil : session.browseSchema
+                    initialSchema: Self.hasStartupCommands(session.connection.startupCommands) ? nil : session.browseSchema,
+                    tunnelForwards: tunnelForwards(for: session.connection)
                 )
                 driver = candidate
                 try await candidate.connect()

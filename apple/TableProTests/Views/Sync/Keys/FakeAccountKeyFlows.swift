@@ -35,16 +35,21 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
     // Each read of a session takes the next phase, and the last one stays.
     var sessionPhases: [SessionPhaseTag] = [.open]
     var genesisOutcome = GenesisOutcomeTag.created
+    var replaceOutcome = FinishOutcomeTag.applied
     var rotationDevices: [ReviewedDeviceInfo] = []
     var review = RemovalReviewInfo(review: "review-1", devices: [], members: [])
     var newRequest = "request-new"
     var expiresAt = Date(timeIntervalSince1970: 2_000_000_000)
     // Holds removeDeviceRow until opened.
     var removeRowGate: AsyncGate?
+    // Holds finishReplaceRecoveryKey until opened.
+    var finishReplaceGate: AsyncGate?
     // What a key pass pulled, as another device's approval or removal.
     var onSyncKeys: (() -> Void)?
     // Holds syncKeysNow until opened.
     var syncKeysGate: AsyncGate?
+    // The core's notices, until one is dismissed.
+    var notices: [KeyNoticeInfo] = []
 
     var calls: [Call] {
         locked { recorded }
@@ -112,8 +117,20 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         )
     }
 
-    static func request(_ id: String, name: String = "MacBook Pro") -> ApprovalRequestInfo {
-        ApprovalRequestInfo(request: id, device: "row-\(id)", deviceName: name, platform: "macos", requestedAtUs: 1_700_000_000_000_000)
+    static func request(
+        _ id: String,
+        name: String = "MacBook Pro",
+        platform: String = "macos",
+        requestedAtUs: Int64 = 1_700_000_000_000_000
+    ) -> ApprovalRequestInfo {
+        ApprovalRequestInfo(
+            request: id,
+            device: "row-\(id)",
+            deviceName: name,
+            platform: platform,
+            requestedAtUs: requestedAtUs,
+            expiresAtUs: requestedAtUs + 600_000_000
+        )
     }
 
     // MARK: - AccountKeyFlows
@@ -146,8 +163,12 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
         )
     }
 
-    func finishReplaceRecoveryKey(draft: String, typed: [String], keep: [String]) async throws {
+    func finishReplaceRecoveryKey(draft: String, typed: [String], keep: [String]) async throws -> FinishOutcomeTag {
         try record("finishReplace", [draft] + typed + keep)
+        if let gate = locked({ finishReplaceGate }) {
+            await gate.wait()
+        }
+        return locked { replaceOutcome }
     }
 
     func recoverWithRecoveryKey(recoveryKey: String) async throws {
@@ -225,6 +246,16 @@ final class FakeAccountKeyFlows: AccountKeyFlows, @unchecked Sendable {
 
     func finishDeviceRemoval(review: String, keep: [String], remove: [ReviewedMemberInfo]) async throws {
         try record("finishDeviceRemoval", [review] + keep + remove.map { "\($0.team)/\($0.account)" })
+    }
+
+    func keyNotices() async throws -> [KeyNoticeInfo] {
+        try record("keyNotices")
+        return locked { notices }
+    }
+
+    func dismissKeyNotice(notice: String) async throws {
+        try record("dismissKeyNotice", [notice])
+        locked { notices.removeAll { $0.id == notice } }
     }
 
     // MARK: - Private

@@ -130,7 +130,8 @@ internal static class TeamDialogs
         fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         AddRow(fields, 0, KeyDialogs.Heading(Strings.Get("TeamConflictField")),
-            KeyDialogs.Heading(Strings.Get("TeamConflictMine")), KeyDialogs.Heading(Strings.Get("TeamConflictTheirs")));
+            KeyDialogs.Heading(Strings.Get("TeamConflictMine")),
+            KeyDialogs.Heading(Strings.Get(TeamConflicts.TheirsKey(conflict))));
         var row = 1;
         foreach (var field in conflict.Fields)
         {
@@ -227,6 +228,17 @@ internal static class TeamDialogs
         ArgumentNullException.ThrowIfNull(question);
         var dialog = KeyDialogs.Dialog(owner, "TeamSignOutDialog");
         dialog.Title = Strings.Get("TeamSignOutTitle");
+        dialog.CloseButtonText = Strings.Get("Cancel");
+        if (!question.CanUpload)
+        {
+            dialog.Content = KeyDialogs.Paragraph(Strings.Get("TeamSignOutUnreadable"));
+            dialog.PrimaryButtonText = Strings.Get("TeamSignOutDiscard");
+            dialog.DefaultButton = ContentDialogButton.Close;
+            return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
+                ? TeamSignOutAnswer.Discard
+                : TeamSignOutAnswer.Cancel;
+        }
+
         dialog.Content = KeyDialogs.Paragraph(Strings.Sentences(
             question.UploadFailure is { } code ? Strings.Format("TeamSignOutUploadFailed", SyncText.Code(code)) : null,
             question.Names is { } names
@@ -234,7 +246,6 @@ internal static class TeamDialogs
                 : Strings.Get("TeamSignOutUnlisted")));
         dialog.PrimaryButtonText = Strings.Get("TeamSignOutUpload");
         dialog.SecondaryButtonText = Strings.Get("TeamSignOutDiscard");
-        dialog.CloseButtonText = Strings.Get("Cancel");
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) switch
         {
             ContentDialogResult.Primary => TeamSignOutAnswer.Upload,
@@ -260,8 +271,11 @@ internal static class TeamDialogs
         dialog.Content = body;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
         var shown = WindowDialogs.ShowAsync(dialog, owner);
-        await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
-            .GetOwnFingerprintAsync().ConfigureAwait(true)).ConfigureAwait(true);
+        await ShowWordsAsync(
+            words,
+            async () => await (await guard.TeamAsync().ConfigureAwait(true))
+                .GetOwnFingerprintAsync().ConfigureAwait(true),
+            withCode: true).ConfigureAwait(true);
         await shown.ConfigureAwait(true);
     }
 
@@ -537,13 +551,16 @@ internal static class TeamDialogs
     }
 
     // True once the words show; the failure in their place otherwise.
-    private static async Task<bool> ShowWordsAsync(StackPanel host, Func<Task<KeyFingerprint>> read)
+    private static async Task<bool> ShowWordsAsync(
+        StackPanel host,
+        Func<Task<KeyFingerprint>> read,
+        bool withCode = false)
     {
         try
         {
             var fingerprint = await read().ConfigureAwait(true);
             host.Children.Clear();
-            host.Children.Add(KeyDialogs.Words(fingerprint.Words));
+            host.Children.Add(withCode ? WordsAndCode(fingerprint) : KeyDialogs.Words(fingerprint.Words));
             return true;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -552,6 +569,22 @@ internal static class TeamDialogs
             KeyDialogs.AddFailure(host, error);
             return false;
         }
+    }
+
+    // Beside the words, as the Mac's Your Words sheet has it, for a phone or a Mac's camera in the same room.
+    private static Grid WordsAndCode(KeyFingerprint fingerprint)
+    {
+        var modules = TableProCore.FingerprintQrModules(fingerprint.Qr);
+        var code = new FingerprintCodeView(FingerprintCodeLayout.For(modules));
+        var words = KeyDialogs.Words(fingerprint.Words);
+        words.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Grid { ColumnSpacing = 20 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(code, 1);
+        row.Children.Add(words);
+        row.Children.Add(code);
+        return row;
     }
 
     private static TextBlock Caption(string text) => new()

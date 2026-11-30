@@ -382,8 +382,10 @@ async fn objects_of_another_team_or_purpose_are_keys_encoding() {
     assert_eq!(team.insert(&other, true).unwrap_err().code(), "keys.encoding");
 }
 
+// 0108: a device with no version of the team takes the newest one wrapped to its account, and reads the older keys
+// down the rings.
 #[tokio::test]
-async fn a_new_member_joins_at_the_version_it_was_confirmed_with_then_follows_the_rule() {
+async fn a_new_member_joins_at_the_newest_version_wrapped_to_it_and_reads_the_one_below_down_the_ring() {
     let mut t = five();
     let (three, four) = (key(), key());
     let mut team = book(&t.me, None);
@@ -399,19 +401,222 @@ async fn a_new_member_joins_at_the_version_it_was_confirmed_with_then_follows_th
 
     let progress = team.advance(&mut t.facts).await.unwrap();
 
-    assert_eq!(
-        progress.events,
-        [
-            TeamEvent::Joined { version: v(3) },
-            TeamEvent::Advanced { version: v(4) }
-        ]
-    );
+    assert_eq!(progress.events, [TeamEvent::Joined { version: v(4) }]);
     assert!(team.row().unwrap().holders.contains(&t.me.holder(1)));
     let keyring = TestKeyring { account: t.me.clone() };
     let read = secrets::team_key(&keyring, super::team(), &team, &mut t.facts, v(3), v(4))
         .await
         .unwrap();
     assert_eq!(read.expose(), three.expose());
+}
+
+// 0108: version 4 was signed under A's `av` 1 before A moved to `av` 2 and signed version 5. A device with no version of
+// the team joins at 5 and never judges 4 by the `av` A holds now.
+#[tokio::test]
+async fn a_device_new_to_the_team_joins_past_versions_signed_under_an_av_their_signer_has_left() {
+    let (mut a, me) = (Account::generated(1, 1), Account::generated(3, 1));
+    a.keys.insert(2, tablepro_keys::keys::AccountKeys::generate().unwrap());
+    a.sign_rotation(2);
+    let mut facts = TestFacts::default();
+    facts.know(&a, 2);
+    facts.know(&me, 1);
+    let (three, four, five_key) = (key(), key(), key());
+    let mut team = book(&me, None);
+    insert_all(
+        &mut team,
+        &version(3, Start::Next, &three, Some(&key()), (&a, 1), &[(&a, 1), (&me, 1)]),
+    );
+    insert_all(
+        &mut team,
+        &version(4, Start::Next, &four, Some(&three), (&a, 1), &[(&a, 1), (&me, 1)]),
+    );
+    insert_all(
+        &mut team,
+        &version(5, Start::Next, &five_key, Some(&four), (&a, 2), &[(&a, 2), (&me, 1)]),
+    );
+
+    let progress = team.advance(&mut facts).await.unwrap();
+
+    assert_eq!(progress.events, [TeamEvent::Joined { version: v(5) }]);
+    assert!(progress.refused.is_empty(), "{:?}", progress.refused);
+    let keyring = TestKeyring { account: me.clone() };
+    let read = secrets::team_key(&keyring, super::team(), &team, &mut facts, v(3), v(5))
+        .await
+        .unwrap();
+    assert_eq!(read.expose(), three.expose());
+}
+
+// 0108: a version an old account key signed above the newest one its account signed since is never the join point.
+// The device joins below it, and Advancing stops it there.
+#[tokio::test]
+async fn a_device_new_to_the_team_never_joins_a_version_signed_under_an_av_its_signer_left_before_the_one_below() {
+    let (mut a, me) = (Account::generated(1, 1), Account::generated(3, 1));
+    a.keys.insert(2, tablepro_keys::keys::AccountKeys::generate().unwrap());
+    a.sign_rotation(2);
+    let mut facts = TestFacts::default();
+    facts.know(&a, 2);
+    facts.know(&me, 1);
+    let (five_key, forged) = (key(), key());
+    let mut team = book(&me, None);
+    insert_all(
+        &mut team,
+        &version(5, Start::Next, &five_key, Some(&key()), (&a, 2), &[(&a, 2), (&me, 1)]),
+    );
+    let six = version(6, Start::Next, &forged, Some(&five_key), (&a, 1), &[(&a, 1), (&me, 1)]);
+    insert_all(&mut team, &six);
+
+    let progress = team.advance(&mut facts).await.unwrap();
+
+    assert_eq!(
+        progress.events,
+        [TeamEvent::Joined { version: v(5) }, TeamEvent::Stopped { at: v(5) }]
+    );
+    assert_eq!(refusal(&progress, &six, "key.version"), Some("keys.stale"));
+}
+
+// 0108: the chain above the first-use version ends at one no holder signed, so a version an account the server made up
+// appends above the history is never where a device new to the team joins.
+#[tokio::test]
+async fn a_device_new_to_the_team_never_joins_above_a_version_no_holder_signed() {
+    let mut t = five();
+    let (five_key, six) = (key(), key());
+    let mut team = book(&t.me, None);
+    insert_all(
+        &mut team,
+        &version(
+            5,
+            Start::Next,
+            &five_key,
+            Some(&key()),
+            (&t.a, 1),
+            &[(&t.a, 1), (&t.me, 1)],
+        ),
+    );
+    let appended = version(
+        6,
+        Start::Next,
+        &six,
+        Some(&five_key),
+        (&t.m, 1),
+        &[(&t.m, 1), (&t.me, 1)],
+    );
+    insert_all(&mut team, &appended);
+
+    let progress = team.advance(&mut t.facts).await.unwrap();
+
+    assert_eq!(
+        progress.events,
+        [TeamEvent::Joined { version: v(5) }, TeamEvent::Stopped { at: v(5) }]
+    );
+    assert_eq!(refusal(&progress, &appended, "key.version"), Some("keys.not_holder"));
+}
+
+// 0108: after A removed a device, O's rotation to version 6 wrapped it to A's `av` 2. A wrap of version 6 the stolen
+// device signs under A's `av` 1 to M then makes M no holder, so M's version 7 is never where a new device joins.
+#[tokio::test]
+async fn a_wrap_a_removed_device_signs_after_a_rotation_named_its_accounts_later_av_adds_no_holder() {
+    let (o, a, m, me) = (
+        Account::generated(1, 1),
+        Account::generated(2, 2),
+        Account::generated(4, 1),
+        Account::generated(3, 1),
+    );
+    let mut facts = TestFacts::default();
+    for (account, av) in [(&o, 1), (&a, 2), (&m, 1), (&me, 1)] {
+        facts.know(account, av);
+    }
+    let (five_key, six, seven) = (key(), key(), key());
+    let mut team = book(&me, None);
+    insert_all(
+        &mut team,
+        &version(
+            5,
+            Start::Next,
+            &five_key,
+            Some(&key()),
+            (&o, 1),
+            &[(&o, 1), (&a, 1), (&me, 1)],
+        ),
+    );
+    insert_all(
+        &mut team,
+        &version(
+            6,
+            Start::Next,
+            &six,
+            Some(&five_key),
+            (&o, 1),
+            &[(&o, 1), (&a, 2), (&me, 1)],
+        ),
+    );
+    team.insert(&wrap(6, &six, (&a, 1), (&m, 1)), true).unwrap();
+    let injected = version(7, Start::Next, &seven, Some(&six), (&m, 1), &[(&m, 1), (&me, 1)]);
+    insert_all(&mut team, &injected);
+
+    let progress = team.advance(&mut facts).await.unwrap();
+
+    assert_eq!(
+        progress.events,
+        [TeamEvent::Joined { version: v(6) }, TeamEvent::Stopped { at: v(6) }]
+    );
+    assert_eq!(refusal(&progress, &injected, "key.version"), Some("keys.not_holder"));
+}
+
+// 0108, 0064: the chain ends at another account's restart, so a device whose account held the version below never
+// joins at or above the restart, and refuses it as a device that held that version does.
+#[tokio::test]
+async fn a_device_new_to_the_team_never_joins_past_another_accounts_restart_of_a_version_its_account_held() {
+    let mut t = five();
+    let (five_key, six, seven) = (key(), key(), key());
+    let mut team = book(&t.me, None);
+    insert_all(
+        &mut team,
+        &version(
+            5,
+            Start::Next,
+            &five_key,
+            Some(&key()),
+            (&t.a, 1),
+            &[(&t.a, 1), (&t.me, 1)],
+        ),
+    );
+    let restart = version(6, Start::Over, &six, None, (&t.m, 1), &[(&t.m, 1), (&t.me, 1)]);
+    insert_all(&mut team, &restart);
+    insert_all(
+        &mut team,
+        &version(7, Start::Next, &seven, Some(&six), (&t.m, 1), &[(&t.m, 1), (&t.me, 1)]),
+    );
+
+    let progress = team.advance(&mut t.facts).await.unwrap();
+
+    assert_eq!(progress.events.first(), Some(&TeamEvent::Joined { version: v(5) }));
+    assert_eq!(refusal(&progress, &restart, "key.version"), Some("keys.not_holder"));
+    assert_eq!(team.row().unwrap().version, v(5));
+}
+
+// 0108: a pull that stops a device and also brings a counted holder's re-confirmation clears the stop in that call.
+#[tokio::test]
+async fn a_catch_up_stop_takes_a_re_confirmation_the_same_call_holds() {
+    let mut t = five();
+    let held = [t.a.holder(1), t.me.holder(1)];
+    let mut team = book(&t.me, Some(row(5, &held, KeyVersionState::Ok)));
+    let (six, seven) = (key(), key());
+    let six_objects = version(6, Start::Next, &six, Some(&key()), (&t.m, 1), &[(&t.me, 1)]);
+    insert_all(&mut team, &six_objects);
+    insert_all(
+        &mut team,
+        &version(7, Start::Next, &seven, Some(&six), (&t.a, 1), &[(&t.a, 1), (&t.me, 1)]),
+    );
+
+    let progress = team.advance(&mut t.facts).await.unwrap();
+
+    assert_eq!(refusal(&progress, &six_objects, "key.version"), Some("keys.not_holder"));
+    assert_eq!(
+        progress.events,
+        [TeamEvent::Stopped { at: v(5) }, TeamEvent::Cleared { version: v(7) }]
+    );
+    assert_eq!(progress.cleared.len(), 1);
+    assert_eq!(team.row().unwrap().state, KeyVersionState::Ok);
 }
 
 #[tokio::test]

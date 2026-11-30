@@ -38,7 +38,9 @@ struct SyncPaneLayoutTests {
         status: SyncStatus = .idle,
         engine: SyncStatusInfo? = nil,
         serverLicense: AccountServerLicense? = nil,
-        waitingApprovals: Int = 0
+        waitingApprovals: Int = 0,
+        waitingConflicts: Int = 0,
+        unfinishedMoveBack: Bool = false
     ) -> SyncPaneLayout {
         SyncPaneLayout(SyncPaneInputs(
             provider: provider,
@@ -48,7 +50,9 @@ struct SyncPaneLayoutTests {
             iCloudStatus: status,
             engine: engine,
             serverLicense: serverLicense,
-            waitingApprovals: waitingApprovals
+            waitingApprovals: waitingApprovals,
+            waitingConflicts: waitingConflicts,
+            unfinishedMoveBack: unfinishedMoveBack
         ))
     }
 
@@ -58,9 +62,9 @@ struct SyncPaneLayoutTests {
     func approvalsReplaceUpToDateOnICloud() {
         let layout = Self.layout(provider: .iCloud, status: .idle, engine: Self.engine(.icloud), waitingApprovals: 3)
         #expect(layout.showsICloudStatus)
-        #expect(layout.approvalsInStatus)
+        #expect(layout.waitsInStatus)
         #expect(layout.offersReview)
-        #expect(!layout.showsApprovalsRow)
+        #expect(!layout.showsWaitingRow)
         #expect(layout.waitingApprovals == 3)
     }
 
@@ -68,20 +72,20 @@ struct SyncPaneLayoutTests {
     func approvalsReplaceUpToDateOnService() {
         let layout = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, .needsApproval), waitingApprovals: 1)
         #expect(layout.serviceStatus == .upToDate)
-        #expect(layout.approvalsInStatus)
+        #expect(layout.waitsInStatus)
         #expect(layout.offersReview)
     }
 
     @Test("A pass or a problem keeps its own status line, and Review stays beside it")
     func approvalsBesideAnotherStatus() {
         let syncing = Self.layout(provider: .iCloud, status: .syncing, engine: Self.engine(.icloud), waitingApprovals: 2)
-        #expect(!syncing.approvalsInStatus)
+        #expect(!syncing.waitsInStatus)
         #expect(syncing.offersReview)
-        #expect(!syncing.showsApprovalsRow)
+        #expect(!syncing.showsWaitingRow)
 
         let waiting = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, .waiting(retryInMs: 1_000)), waitingApprovals: 2)
         #expect(waiting.serviceStatus == .waiting)
-        #expect(!waiting.approvalsInStatus)
+        #expect(!waiting.waitsInStatus)
         #expect(waiting.offersReview)
     }
 
@@ -90,16 +94,64 @@ struct SyncPaneLayoutTests {
         let layout = Self.layout(provider: .off, engine: Self.engine(.off, .needsApproval), waitingApprovals: 4)
         #expect(!layout.showsICloudStatus)
         #expect(layout.serviceStatus == nil)
-        #expect(layout.showsApprovalsRow)
+        #expect(layout.showsWaitingRow)
         #expect(layout.offersReview)
     }
 
     @Test("Nothing waiting: no Review and no approvals row")
     func noApprovals() {
         let layout = Self.layout(provider: .iCloud, status: .idle, engine: Self.engine(.icloud))
-        #expect(!layout.approvalsInStatus)
+        #expect(!layout.waitsInStatus)
         #expect(!layout.offersReview)
-        #expect(!layout.showsApprovalsRow)
+        #expect(!layout.offersResolve)
+        #expect(!layout.showsWaitingRow)
+        #expect(layout.waitingTitle == nil)
+    }
+
+    // MARK: - Team Library conflicts waiting
+
+    // E2E F43: a conflict a pass found after a relaunch showed only in Manage Connections, under Up to Date.
+    @Test("Up to date with Team Library conflicts waiting: the status row names them in place of Up to Date and offers Resolve")
+    func conflictsReplaceUpToDate() {
+        let service = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync), waitingConflicts: 1)
+        #expect(service.serviceStatus == .upToDate)
+        #expect(service.waitsInStatus)
+        #expect(service.offersResolve)
+        #expect(!service.offersReview)
+        #expect(service.waitingTitle == TeamLibrarySyncDescription.waitingConflicts(1))
+        #expect(service.waitingDetail == nil)
+
+        let iCloud = Self.layout(provider: .iCloud, status: .idle, engine: Self.engine(.icloud), waitingConflicts: 2)
+        #expect(iCloud.waitsInStatus)
+        #expect(iCloud.waitingTitle == TeamLibrarySyncDescription.waitingConflicts(2))
+    }
+
+    @Test("Approvals and conflicts both waiting: approvals take the title, conflicts go under it, and both actions show")
+    func approvalsAndConflictsTogether() {
+        let layout = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync), waitingApprovals: 3, waitingConflicts: 1)
+        #expect(layout.waitsInStatus)
+        #expect(layout.offersReview)
+        #expect(layout.offersResolve)
+        #expect(layout.waitingTitle == SyncApprovalPresentation.waitingLine(3))
+        #expect(layout.waitingDetail == TeamLibrarySyncDescription.waitingConflicts(1))
+    }
+
+    @Test("A pass keeps its own status line, with the conflicts under it and Resolve beside it")
+    func conflictsBesideAnotherStatus() {
+        let syncing = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, .syncing), waitingConflicts: 1)
+        #expect(syncing.serviceStatus == .syncing)
+        #expect(!syncing.waitsInStatus)
+        #expect(syncing.offersResolve)
+        #expect(syncing.waitingDetail == TeamLibrarySyncDescription.waitingConflicts(1))
+    }
+
+    @Test("Sync off with Team Library conflicts waiting: they get a row of their own")
+    func conflictsRowWithSyncOff() {
+        let layout = Self.layout(provider: .off, engine: Self.engine(.off), waitingConflicts: 1)
+        #expect(layout.showsWaitingRow)
+        #expect(layout.offersResolve)
+        #expect(layout.waitingTitle == TeamLibrarySyncDescription.waitingConflicts(1))
+        #expect(layout.waitingDetail == nil)
     }
 
     // MARK: - The picker and the organization
@@ -312,6 +364,42 @@ struct SyncPaneLayoutTests {
         #expect(layout.managedNote == .forced(.tableproSync))
         #expect(layout.options == [.off, .tableproSync])
         #expect(layout.isPickerLocked)
+    }
+
+    @Test("A forced TablePro Sync keeps a Mac on iCloud there, stopped, until the person reviews the move from it")
+    func forcedServiceAwaitsTheMoveFromICloud() {
+        let disabled = SyncStatus.disabled(.managedPolicy)
+        let layout = Self.layout(provider: .iCloud, choices: Self.choices([.tableproSync]), status: disabled)
+        let signedOut = Self.layout(
+            provider: .iCloud,
+            choices: Self.choices([.tableproSync]),
+            service: .signedOut,
+            status: disabled
+        )
+
+        #expect(layout.serviceNotice == .awaitsMove)
+        #expect(layout.iCloudNotice == nil)
+        #expect(!layout.showsICloudStatus)
+        #expect(layout.licenseGate == nil)
+        #expect(layout.options == [.iCloud, .tableproSync])
+        #expect(layout.isPickerLocked)
+        #expect(signedOut.serviceNotice == nil)
+        #expect(signedOut.licenseGate == .serviceSync)
+    }
+
+    @Test("A move back that stopped short is stated at the top in place of the service notices, on TablePro Sync only")
+    func unfinishedMoveBack() {
+        let unfinished = Self.layout(
+            provider: .tableproSync,
+            choices: Self.choices([.icloud]),
+            engine: Self.engine(.tableproSync),
+            unfinishedMoveBack: true
+        )
+        let onICloud = Self.layout(provider: .iCloud, unfinishedMoveBack: true)
+
+        #expect(unfinished.showsUnfinishedMoveBack)
+        #expect(unfinished.serviceNotice == nil)
+        #expect(!onICloud.showsUnfinishedMoveBack)
     }
 
     @Test("A forced iCloud on a Mac on TablePro Sync asks for the move back")
@@ -543,6 +631,18 @@ struct SyncPaneLayoutTests {
     func readOnlyScopeIsPullOnly() {
         let layout = Self.layout(provider: .tableproSync, scopes: [Self.scope("personal", writable: false)])
         #expect(layout.serviceNotice == .pullOnly(selfHosted: false))
+    }
+
+    @Test("On TablePro Sync, What Syncs names query history, which has no switch, until the server keeps it")
+    func historyShowsOnTableProSync() {
+        #expect(Self.layout(provider: .tableproSync, scopes: [Self.scope("history", history: true)]).showsHistory)
+        #expect(Self.layout(provider: .tableproSync, scopes: []).showsHistory)
+        for scopes in [[Self.scope("history", history: false)], [Self.scope("personal", personal: false)]] {
+            #expect(!Self.layout(provider: .tableproSync, scopes: scopes).showsHistory)
+        }
+        for provider in [SyncProviderSetting.iCloud, .off] {
+            #expect(!Self.layout(provider: provider, scopes: []).showsHistory)
+        }
     }
 
     @Test("The server's switches say nothing for a Mac on iCloud or off")

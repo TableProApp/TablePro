@@ -11,10 +11,11 @@ import TableProLogRedaction
 // A Swift store the previous stable reads, and the core's copy of it in a query store, each record under its own id
 // (core ADR 0010, slices 3 and 9). The Swift store stays what this build reads and writes first; every write
 // reaches the core after it, and a push compares both sides record by record with what they held when they last
-// agreed, so a change on either side, the previous stable's included, goes to the other.
+// agreed, so a change on either side, the previous stable's included, goes to the other. A record both sides changed
+// takes each side's changed fields, the Swift store's where both changed one (core ADR 0105).
 internal protocol CoreMirrorAdapter: Sendable {
     associatedtype Key: Hashable & Sendable & Encodable
-    associatedtype Value: Equatable & Sendable & Encodable
+    associatedtype Value: Equatable & Sendable & Codable
 
     var name: String { get }
     func key(of value: Value) -> Key
@@ -47,6 +48,13 @@ internal enum CoreMirrorError: Error {
     case outdated
 }
 
+// What a record's fields held when both sides last agreed, with the whole value's digest it was taken with: a base an
+// older build's push moved since no longer matches it, and the record is then compared whole.
+private struct CoreMirrorFieldBase: Codable, Equatable {
+    let whole: String
+    let fields: [String: String]
+}
+
 internal actor CoreMirror<Adapter: CoreMirrorAdapter> {
     private typealias Side = [String: (key: Adapter.Key, value: Adapter.Value)]
 
@@ -65,6 +73,11 @@ internal actor CoreMirror<Adapter: CoreMirrorAdapter> {
 
     nonisolated internal var baseKey: String {
         "com.TablePro.coreMirror.\(adapter.name)"
+    }
+
+    // Beside the base, which the previous stable reads and writes as it is.
+    nonisolated internal var fieldBaseKey: String {
+        "\(baseKey).fields"
     }
 
     nonisolated internal func schedulePush() {
@@ -102,6 +115,16 @@ internal actor CoreMirror<Adapter: CoreMirrorAdapter> {
         defaults.set(data, forKey: baseKey)
     }
 
+    private var fieldBase: [String: CoreMirrorFieldBase] {
+        guard let data = defaults.data(forKey: fieldBaseKey) else { return [:] }
+        return (try? JSONDecoder().decode([String: CoreMirrorFieldBase].self, from: data)) ?? [:]
+    }
+
+    private func save(fields: [String: CoreMirrorFieldBase]) {
+        guard let data = try? JSONEncoder().encode(fields) else { return }
+        defaults.set(data, forKey: fieldBaseKey)
+    }
+
     private func pushOnce() async -> Bool {
         waiting = false
         guard let legacy = await adapter.readLegacy() else { return false }
@@ -117,6 +140,7 @@ internal actor CoreMirror<Adapter: CoreMirrorAdapter> {
         guard let base else {
             return await moveIn(legacy, mine: mine, core: core, theirs: theirs)
         }
+        let fields = fieldBase
         var toCore: [Adapter.Value] = []
         var coreRemovals: [Adapter.Key] = []
         var toLegacy: [Adapter.Value] = []
@@ -126,7 +150,19 @@ internal actor CoreMirror<Adapter: CoreMirrorAdapter> {
             let copy = theirs[code]
             let legacyChanged = (held != nil || legacy.allowsRemovals) && digest(held?.value) != base[code]
             let coreChanged = digest(copy?.value) != base[code]
-            // A record both sides changed takes the Swift store's version, which the person last saw.
+            if legacyChanged, coreChanged, let held, let copy, held.value != copy.value,
+               let agreed = fields[code], agreed.whole == base[code],
+               let merged = merge(held.value, copy.value, over: agreed) {
+                if merged != copy.value {
+                    toCore.append(merged)
+                }
+                if merged != held.value {
+                    toLegacy.append(merged)
+                }
+                continue
+            }
+            // Without the fields both last agreed on, a record both sides changed takes the Swift store's version,
+            // which the person last saw.
             if legacyChanged {
                 if let held, held.value != copy?.value {
                     toCore.append(held.value)
@@ -256,20 +292,97 @@ internal actor CoreMirror<Adapter: CoreMirrorAdapter> {
                 Self.logger.notice("\(self.adapter.name, privacy: .public): the store changed during the push; the next one takes it")
             }
         }
+        let fields = fieldBase
         var next: [String: String] = [:]
+        var nextFields: [String: CoreMirrorFieldBase] = [:]
         for code in Set(current.keys).union(held.keys).union(base.keys) {
             let mine = current[code]?.value
             let theirs = held[code]?.value
             if !refused.contains(code), mine == theirs {
-                if let agreed = digest(mine) {
+                if let mine, let agreed = digest(mine) {
                     next[code] = agreed
+                    nextFields[code] = fieldDigests(of: mine).map { CoreMirrorFieldBase(whole: agreed, fields: $0) }
                 }
             } else if let previous = base[code] {
                 next[code] = previous
+                nextFields[code] = fields[code]
             }
         }
         save(next)
+        save(fields: nextFields)
         return true
+    }
+
+    // Each field either side changed since `agreed` takes that side's value, the Swift store's where both changed it.
+    // Nil when the merge is no value of the record's type, so the record is compared whole.
+    private func merge(_ mine: Adapter.Value, _ theirs: Adapter.Value, over agreed: CoreMirrorFieldBase) -> Adapter.Value? {
+        guard let mineFields = Self.fields(of: mine), let theirsFields = Self.fields(of: theirs) else { return nil }
+        var merged: [String: Any] = [:]
+        for path in Set(mineFields.keys).union(theirsFields.keys) {
+            let mineChanged = Self.digest(field: mineFields[path]) != agreed.fields[path]
+            let theirsChanged = Self.digest(field: theirsFields[path]) != agreed.fields[path]
+            let side = mineChanged || !theirsChanged ? mineFields : theirsFields
+            if let value = side[path] {
+                merged[path] = value
+            }
+        }
+        guard let object = Self.nested(merged),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        return try? JSONDecoder().decode(Adapter.Value.self, from: data)
+    }
+
+    private func fieldDigests(of value: Adapter.Value) -> [String: String]? {
+        Self.fields(of: value)?.compactMapValues { Self.digest(field: $0) }
+    }
+
+    // Each value under its JSON pointer, objects opened down to their members; a list is one field.
+    private static func fields(of value: Adapter.Value) -> [String: Any]? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(value),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var fields: [String: Any] = [:]
+        func collect(_ object: [String: Any], at prefix: String) {
+            for (key, member) in object {
+                let path = prefix + "/" + key.replacingOccurrences(of: "~", with: "~0").replacingOccurrences(of: "/", with: "~1")
+                if let inner = member as? [String: Any], !inner.isEmpty {
+                    collect(inner, at: path)
+                } else {
+                    fields[path] = member
+                }
+            }
+        }
+        collect(object, at: "")
+        return fields
+    }
+
+    private static func nested(_ fields: [String: Any]) -> [String: Any]? {
+        var root: [String: Any] = [:]
+        func put(_ value: Any, at keys: ArraySlice<String>, into object: inout [String: Any]) {
+            guard let key = keys.first else { return }
+            if keys.count == 1 {
+                object[key] = value
+                return
+            }
+            var inner = object[key] as? [String: Any] ?? [:]
+            put(value, at: keys.dropFirst(), into: &inner)
+            object[key] = inner
+        }
+        for (path, value) in fields {
+            let keys = path.split(separator: "/", omittingEmptySubsequences: false).dropFirst().map {
+                $0.replacingOccurrences(of: "~1", with: "/").replacingOccurrences(of: "~0", with: "~")
+            }
+            guard !keys.isEmpty else { return nil }
+            put(value, at: keys[...], into: &root)
+        }
+        return root
+    }
+
+    private static func digest(field: Any?) -> String? {
+        guard let field,
+              let data = try? JSONSerialization.data(withJSONObject: field, options: [.sortedKeys, .fragmentsAllowed])
+        else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private func side(_ values: [Adapter.Value]) -> Side {

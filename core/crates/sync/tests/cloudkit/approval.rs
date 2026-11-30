@@ -65,6 +65,40 @@ async fn a_pulled_host_waits_and_the_push_never_sends_the_device_s_own_back_over
     );
 }
 
+// The person's own later edit of the host goes up over the pulled one, and once iCloud takes it the review has nothing
+// left to ask.
+#[tokio::test]
+async fn a_host_set_while_a_pulled_one_waits_goes_up_and_ends_the_review() {
+    let rig = Rig::new().await;
+    rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"}));
+    rig.fetch().await.unwrap();
+    rig.approve_everything().await;
+    rig.save_elsewhere(
+        Kind::Connection,
+        A,
+        &json!({"name": "prod", "host": "elsewhere.example.com"}),
+    );
+    rig.fetch().await.unwrap();
+    let waited = rig.waiting().await.len();
+    let mut edited = rig.store(Kind::Connection).fields(A).unwrap();
+    edited["host"] = json!("replica.internal");
+    rig.store(Kind::Connection).put(A, edited);
+
+    let pushed = rig.push().await.unwrap();
+
+    assert_eq!(waited, 1);
+    assert_eq!(pushed.saved, 1);
+    assert_eq!(
+        rig.zone_fields(Kind::Connection, A),
+        Some(projected(
+            Kind::Connection,
+            A,
+            &json!({"name": "prod", "host": "replica.internal"})
+        ))
+    );
+    assert!(rig.waiting().await.is_empty());
+}
+
 #[tokio::test]
 async fn a_connection_new_to_the_device_waits_whole_until_the_pass_s_approval_lets_it_in() {
     let rig = Rig::new().await;

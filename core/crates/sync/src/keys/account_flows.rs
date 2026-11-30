@@ -13,8 +13,8 @@ use super::KeyService;
 use crate::api::device_store::DeviceStoreError;
 use crate::api::error::SyncError;
 use crate::api::key_flows::{
-    Acceptance, AccountFlows, DraftId, Fingerprint, GenesisOutcome, KeyApplied, KeyArrival, KeyChange, KeyNotice,
-    KeyState, NoticeId, OpenedEnvelope, RecoveryKeyDraft, RotationDraft, SignOutOutcome, TypedBack,
+    Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
+    KeyNotice, KeyState, NoticeId, OpenedEnvelope, RecoveryKeyDraft, RotationDraft, SignOutOutcome, TypedBack,
 };
 use crate::api::transport::DpopKey;
 
@@ -40,6 +40,10 @@ impl AccountFlows for KeyService {
         self.complete_genesis(draft, &typed).await
     }
 
+    async fn resume_genesis(&self) -> Result<(), SyncError> {
+        self.send_queued_genesis().await
+    }
+
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         self.erase_on_sign_out().await
     }
@@ -48,7 +52,12 @@ impl AccountFlows for KeyService {
         self.start_replace(&recovery_key).await
     }
 
-    async fn finish_replace(&self, draft: DraftId, typed: TypedBack, keep: Vec<KeyDeviceId>) -> Result<(), SyncError> {
+    async fn finish_replace(
+        &self,
+        draft: DraftId,
+        typed: TypedBack,
+        keep: Vec<KeyDeviceId>,
+    ) -> Result<FinishOutcome, SyncError> {
         self.complete_replace(draft, &typed, &keep).await
     }
 

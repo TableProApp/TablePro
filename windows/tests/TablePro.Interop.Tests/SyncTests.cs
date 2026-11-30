@@ -60,6 +60,37 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public async Task AClosedServiceRefusesTheCallsAfterIt()
+    {
+        using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);
+        await sync.SyncNowAsync();
+
+        await sync.CloseAsync();
+        await sync.CloseAsync();
+        var refused = await Assert.ThrowsAsync<TableProException>(() => sync.SyncNowAsync());
+
+        Assert.Equal("sync.not_allowed", refused.Code);
+    }
+
+    [Fact]
+    public async Task APcThatIsOffWithNoSignInHasNothingWaitingForApproval()
+    {
+        using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);
+        var unknown = new RecordApproval(
+            new SyncRecord("personal", "connection", "11111111-1111-1111-1111-111111111111"),
+            "Orders",
+            NewRecord: false,
+            new string('0', 64),
+            []);
+
+        var waiting = await sync.GetApprovalsAsync();
+        var refused = await Assert.ThrowsAsync<TableProException>(() => sync.DecideRecordApprovalAsync(unknown, approve: true));
+
+        Assert.Empty(waiting);
+        Assert.StartsWith("sync.", refused.Code, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task TheCategoriesAndTheHistoryWindowAreTakenWhileOff()
     {
         using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);

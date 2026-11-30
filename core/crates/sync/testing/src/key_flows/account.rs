@@ -13,8 +13,8 @@ use tablepro_keys::words::words;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, DraftId, Fingerprint, GenesisOutcome, KeyApplied, KeyArrival, KeyChange, KeyNotice,
-    KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, RecoveryKeyDraft, ReviewedDevice,
+    Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
+    KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, RecoveryKeyDraft, ReviewedDevice,
     RotationDraft, SignOutOutcome, TypedBack,
 };
 use tablepro_sync::api::transport::DpopKey;
@@ -219,7 +219,12 @@ impl AccountFlows for FakeKeyFlows {
         })
     }
 
-    async fn finish_replace(&self, draft: DraftId, typed: TypedBack, keep: Vec<KeyDeviceId>) -> Result<(), SyncError> {
+    async fn finish_replace(
+        &self,
+        draft: DraftId,
+        typed: TypedBack,
+        keep: Vec<KeyDeviceId>,
+    ) -> Result<FinishOutcome, SyncError> {
         let mut model = self.lock();
         let held = model
             .drafts
@@ -232,7 +237,8 @@ impl AccountFlows for FakeKeyFlows {
         model.drafts.remove(&draft);
         model.recovery = Some(held.text);
         rotate(&mut model);
-        self.approve(&mut model)
+        self.approve(&mut model)?;
+        Ok(FinishOutcome::Applied)
     }
 
     async fn own_fingerprint(&self) -> Result<Fingerprint, SyncError> {
@@ -400,5 +406,11 @@ pub(crate) fn opened(kv: Version, plaintext: &Value) -> OpenedEnvelope {
         ),
         dest: plaintext.get("dest").cloned().unwrap_or(Value::Null),
         kv,
+        since: plaintext
+            .get("since")
+            .and_then(Value::as_u64)
+            .and_then(|since| u32::try_from(since).ok())
+            .and_then(|since| Version::new(since).ok())
+            .map_or(kv, |since| since.min(kv)),
     }
 }

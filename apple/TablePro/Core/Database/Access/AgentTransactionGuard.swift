@@ -177,7 +177,7 @@ internal struct AgentTransactionGuard: Sendable {
         defer { DatabaseManager.shared.endProtectedWrite(token, for: connectionId) }
         do {
             try await TaskCancellationShield.run { @Sendable in
-                _ = try await driver.execute(query: savepoint.rollback)
+                _ = try await driver.execute(query: savepoint.rollback, context: .hostCleanup)
             }
         } catch {
             logger.error("Rolling back to the agent savepoint failed: \(error.publicLogShape, privacy: .public)")

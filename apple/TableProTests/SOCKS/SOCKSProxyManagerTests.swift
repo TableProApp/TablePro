@@ -358,6 +358,231 @@ struct SOCKSProxyManagerTests {
         #expect(await manager.getLocalPort(connectionId: connectionId) == secondPort)
         try await expectPortEventuallyFree(firstPort)
     }
+
+    private func forwardTarget(_ host: String, _ port: Int) throws -> TunnelForwardTarget {
+        try TunnelForwardTarget(host: host, port: port)
+    }
+
+    @Test("a forward to another address goes through the tunnel's own proxy and credentials, unresolved")
+    func addedForwardRidesTheTunnelsProxy() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo, username: "tester", password: "s3cret")
+        try await server.start()
+        defer { server.stop() }
+
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+        let connectionId = UUID()
+        let firstPort = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port, username: "tester"),
+            password: "s3cret",
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        defer { Task { try await manager.closeTunnel(connectionId: connectionId) } }
+
+        let tunnel = try #require(await manager.forwardingTunnel(connectionId: connectionId))
+        let forwardPort = try await manager.openForward(
+            connectionId: connectionId,
+            tunnel: tunnel,
+            to: forwardTarget("node2.internal.example", 1_531),
+            deadline: ConnectionDeadline(configuredSeconds: 5)
+        )
+
+        #expect(forwardPort != firstPort)
+        let client = try await TestTCPClient.connect(port: forwardPort)
+        defer { client.cancel() }
+        try await client.send(Data("CONNECT".utf8))
+        #expect(try await client.receive(count: 7) == Data("CONNECT".utf8))
+        let request = try #require(server.capturedConnectRequest)
+        #expect(request.addressType == 0x03)
+        #expect(request.address == Data("node2.internal.example".utf8))
+        #expect(request.port == 1_531)
+        #expect(server.sawAuthNegotiation)
+    }
+
+    @Test("drivers redirected to the same address share one forward")
+    func addedForwardIsShared() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo)
+        try await server.start()
+        defer { server.stop() }
+
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+        let connectionId = UUID()
+        _ = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port),
+            password: nil,
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        defer { Task { try await manager.closeTunnel(connectionId: connectionId) } }
+        let target = try forwardTarget("node2.internal.example", 1_531)
+        let deadline = ConnectionDeadline(configuredSeconds: 5)
+        let tunnel = try #require(await manager.forwardingTunnel(connectionId: connectionId))
+
+        async let first = manager.openForward(connectionId: connectionId, tunnel: tunnel, to: target, deadline: deadline)
+        async let second = manager.openForward(connectionId: connectionId, tunnel: tunnel, to: target, deadline: deadline)
+        let ports = try await (first, second)
+        let third = try await manager.openForward(connectionId: connectionId, tunnel: tunnel, to: target, deadline: deadline)
+
+        #expect(ports.0 == ports.1)
+        #expect(third == ports.0)
+        #expect(await manager.addedForwardPorts(connectionId: connectionId) == [third])
+    }
+
+    @Test("a forward opens only on the connection's own tunnel, and reaches nothing without one")
+    func addedForwardNeedsTheTunnel() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo)
+        try await server.start()
+        defer { server.stop() }
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+
+        await #expect(throws: TunnelForwardError.tunnelClosed) {
+            _ = try await manager.openForward(
+                connectionId: UUID(),
+                tunnel: UUID(),
+                to: forwardTarget("node2.internal.example", 1_531),
+                deadline: ConnectionDeadline(configuredSeconds: 5)
+            )
+        }
+        #expect(server.acceptedConnectionCount == 0)
+    }
+
+    @Test("an address on this Mac is refused, since Network.framework would dial it past the proxy")
+    func addedForwardRefusesLoopback() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo)
+        try await server.start()
+        defer { server.stop() }
+
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+        let connectionId = UUID()
+        _ = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port),
+            password: nil,
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        defer { Task { try await manager.closeTunnel(connectionId: connectionId) } }
+        let accepted = server.acceptedConnectionCount
+        let tunnel = try #require(await manager.forwardingTunnel(connectionId: connectionId))
+
+        for host in ["127.0.0.1", "localhost", "::1"] {
+            await #expect(throws: TunnelForwardError.invalidTarget) {
+                _ = try await manager.openForward(
+                    connectionId: connectionId,
+                    tunnel: tunnel,
+                    to: forwardTarget(host, 1_531),
+                    deadline: ConnectionDeadline(configuredSeconds: 5)
+                )
+            }
+        }
+        #expect(server.acceptedConnectionCount == accepted)
+    }
+
+    @Test("closing the tunnel closes its forwards")
+    func closingTheTunnelClosesItsForwards() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo)
+        try await server.start()
+        defer { server.stop() }
+
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+        let connectionId = UUID()
+        _ = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port),
+            password: nil,
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        let tunnel = try #require(await manager.forwardingTunnel(connectionId: connectionId))
+        let forwardPort = try await manager.openForward(
+            connectionId: connectionId,
+            tunnel: tunnel,
+            to: forwardTarget("node2.internal.example", 1_531),
+            deadline: ConnectionDeadline(configuredSeconds: 5)
+        )
+
+        try await manager.closeTunnel(connectionId: connectionId)
+
+        #expect(await manager.addedForwardPorts(connectionId: connectionId).isEmpty)
+        try await expectPortEventuallyFree(forwardPort)
+    }
+
+    @Test("a driver created on a tunnel since replaced opens nothing through the new one")
+    func addedForwardStaysOnItsOwnTunnel() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo)
+        try await server.start()
+        defer { server.stop() }
+
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+        let connectionId = UUID()
+        _ = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port),
+            password: nil,
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        let replaced = try #require(await manager.forwardingTunnel(connectionId: connectionId))
+        _ = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port),
+            password: nil,
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        defer { Task { try await manager.closeTunnel(connectionId: connectionId) } }
+        let accepted = server.acceptedConnectionCount
+
+        await #expect(throws: TunnelForwardError.tunnelClosed) {
+            _ = try await manager.openForward(
+                connectionId: connectionId,
+                tunnel: replaced,
+                to: forwardTarget("node2.internal.example", 1_531),
+                deadline: ConnectionDeadline(configuredSeconds: 5)
+            )
+        }
+        #expect(server.acceptedConnectionCount == accepted)
+        #expect(await manager.forwardingTunnel(connectionId: connectionId) != replaced)
+    }
+
+    @Test("a tunnel opens a bounded number of forwards")
+    func addedForwardsAreBounded() async throws {
+        let server = FakeSOCKS5Server(behavior: .echo)
+        try await server.start()
+        defer { server.stop() }
+
+        let manager = SOCKSProxyManager(connectTimeout: 5)
+        let connectionId = UUID()
+        _ = try await manager.createTunnel(
+            connectionId: connectionId,
+            config: config(port: server.port),
+            password: nil,
+            targetHost: "scan.internal.example",
+            targetPort: 1_521
+        )
+        defer { Task { try await manager.closeTunnel(connectionId: connectionId) } }
+        let deadline = ConnectionDeadline(configuredSeconds: 5)
+        let tunnel = try #require(await manager.forwardingTunnel(connectionId: connectionId))
+        for node in 1...TunnelForwardTarget.limitPerTunnel {
+            _ = try await manager.openForward(
+                connectionId: connectionId,
+                tunnel: tunnel,
+                to: forwardTarget("node\(node).internal.example", 1_521),
+                deadline: deadline
+            )
+        }
+
+        await #expect(throws: TunnelForwardError.tooManyForwards) {
+            _ = try await manager.openForward(
+                connectionId: connectionId,
+                tunnel: tunnel,
+                to: forwardTarget("one-more.internal.example", 1_521),
+                deadline: deadline
+            )
+        }
+    }
 }
 
 private struct TestTCPClient {

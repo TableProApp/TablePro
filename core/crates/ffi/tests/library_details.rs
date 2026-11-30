@@ -169,6 +169,7 @@ fn record(name: &str) -> ConnectionRecord {
         external_access: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 

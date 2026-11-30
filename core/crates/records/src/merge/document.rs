@@ -53,6 +53,52 @@ fn merged(base: &Value, local: &Value, server: &Value, depth: usize) -> Value {
     }
 }
 
+// Whether an option changed on both sides to different values, which `merge_document` would settle for this device. A
+// return after Off asks the person instead (0104).
+pub fn contests_document(base: Option<&Value>, local: Option<&Value>, server: Option<&Value>) -> bool {
+    let base = base.unwrap_or(&Value::Null);
+    let local = local.unwrap_or(&Value::Null);
+    let server = server.unwrap_or(&Value::Null);
+    contests(base, local, server, 0)
+}
+
+fn contests(base: &Value, local: &Value, server: &Value, depth: usize) -> bool {
+    if local == base || server == base || local == server {
+        return false;
+    }
+    if depth >= OPTION_DEPTH {
+        return true;
+    }
+    let null = &Value::Null;
+    match (local, server) {
+        (Value::Object(mine), Value::Object(theirs)) => {
+            object_keys(base).chain(mine.keys()).chain(theirs.keys()).any(|key| {
+                let held = base.get(key).unwrap_or(null);
+                contests(
+                    held,
+                    mine.get(key).unwrap_or(null),
+                    theirs.get(key).unwrap_or(null),
+                    depth + 1,
+                )
+            })
+        }
+        (Value::Array(mine), Value::Array(theirs)) if [base, local, server].into_iter().all(keyed_by_id) => {
+            let find =
+                |items: &[Value], id: &str| items.iter().find(|item| item_id(item).as_deref() == Some(id)).cloned();
+            let base = base.as_array().map_or(&[][..], Vec::as_slice);
+            mine.iter().chain(theirs).filter_map(item_id).any(|id| {
+                let held = find(base, &id).unwrap_or(Value::Null);
+                let (mine, theirs) = (
+                    find(mine, &id).unwrap_or(Value::Null),
+                    find(theirs, &id).unwrap_or(Value::Null),
+                );
+                contests(&held, &mine, &theirs, OPTION_DEPTH)
+            })
+        }
+        _ => true,
+    }
+}
+
 // Walk the server's items in order: one deleted here goes, one changed here takes this device's copy. Then add this
 // device's items the server lacks that differ from the base: added here, or changed here while removed elsewhere.
 fn by_id(base: &[Value], local: &[Value], server: &[Value]) -> Value {
@@ -223,5 +269,20 @@ mod tests {
             merge_document(Some(&base), Some(&local), Some(&server)),
             json!([{"id": "a", "v": 2}])
         );
+    }
+
+    #[test]
+    fn an_option_both_sides_changed_to_different_values_is_contested_and_one_side_changed_is_not() {
+        let base = json!({"tabWidth": 4, "wordWrap": false, "themes": [{"id": "a", "v": 1}]});
+        let one_side = json!({"tabWidth": 2, "wordWrap": false, "themes": [{"id": "a", "v": 1}]});
+        let other_option = json!({"tabWidth": 4, "wordWrap": true, "themes": [{"id": "a", "v": 1}]});
+        let same_option = json!({"tabWidth": 8, "wordWrap": false, "themes": [{"id": "a", "v": 1}]});
+        let item_here = json!({"tabWidth": 4, "wordWrap": false, "themes": [{"id": "a", "v": 2}]});
+        let item_there = json!({"tabWidth": 4, "wordWrap": false, "themes": [{"id": "a", "v": 3}]});
+
+        assert!(!contests_document(Some(&base), Some(&one_side), Some(&other_option)));
+        assert!(!contests_document(Some(&base), Some(&one_side), Some(&one_side)));
+        assert!(contests_document(Some(&base), Some(&one_side), Some(&same_option)));
+        assert!(contests_document(Some(&base), Some(&item_here), Some(&item_there)));
     }
 }

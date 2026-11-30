@@ -564,6 +564,11 @@ impl Rig {
         self.state.begin().await.unwrap().get(&key).await.unwrap()
     }
 
+    // The deletion the zone sent for a record, which a move with no zone listing reads (0086).
+    pub async fn zone_deletion(&self, kind: Kind, id: &str) -> Option<Row> {
+        self.row(RowKey::ZoneDeletion(key(kind, id))).await
+    }
+
     // The bases a pull staged before its store write and has not committed.
     pub async fn pending_bases(&self) -> Vec<BaseRow> {
         let mut txn = self.state.begin().await.unwrap();

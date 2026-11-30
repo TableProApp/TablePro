@@ -20,7 +20,7 @@ use crate::api::state::{
     HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow, KeyPinRow,
     KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow, PendingFlow,
     Provider, PushWait, RefusedRow, Row, ScopeRow, Served, Standing, StandingRow, StoppedCause, StoreRow,
-    StoresKindRow, Table,
+    StoresKindRow, Table, ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord, ServiceMeta};
 
@@ -460,7 +460,7 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
         Row::Store(row) => {
             out.bytes(row.generation.as_bytes()).int(row.sequence);
         }
-        Row::StoresKind(_) | Row::DeletedHistory(_) => {}
+        Row::StoresKind(_) | Row::DeletedHistory(_) | Row::ZoneDeletion(_) => {}
         Row::Base(row) | Row::PendingBase(row) => base_columns(&mut out, row),
         Row::Standing(row) => {
             out.text(name_of(&STANDINGS, row.standing));
@@ -596,7 +596,7 @@ fn kinds(bytes: &[u8]) -> Result<Vec<KindName>, StateError> {
 fn approval_columns(out: &mut Writer, row: &ApprovalRow) {
     out.json(&row.pulled);
     match &row.decision {
-        ApprovalDecision::Waiting => out.text("waiting").null(),
+        ApprovalDecision::Waiting { kept } => out.text("waiting").maybe(kept.as_ref(), Writer::json),
         ApprovalDecision::Approved => out.text("approved").null(),
         ApprovalDecision::Rejected { local } => out.text("rejected").json(local),
     };
@@ -769,6 +769,9 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             key: record_key(&mut keys)?,
             digest: read.fixed("left behind digest")?,
         }),
+        Table::ZoneDeletions => Row::ZoneDeletion(ZoneDeletionRow {
+            key: record_key(&mut keys)?,
+        }),
         Table::Moves => Row::Move(MoveRow {
             from: read.maybe(|bytes| provider(&text(bytes)?))?,
             target: provider(&read.text("move target")?)?,
@@ -837,7 +840,7 @@ fn base_row(key: RecordKey, read: &mut Reader<'_>) -> Result<BaseRow, StateError
 fn approval_row(key: RecordKey, field: String, read: &mut Reader<'_>) -> Result<ApprovalRow, StateError> {
     let pulled = json(read.present("pulled value")?)?;
     let decision = match (read.text("decision")?.as_str(), read.maybe(json)?) {
-        ("waiting", None) => ApprovalDecision::Waiting,
+        ("waiting", kept) => ApprovalDecision::Waiting { kept },
         ("approved", None) => ApprovalDecision::Approved,
         ("rejected", Some(local)) => ApprovalDecision::Rejected { local },
         _ => return Err(malformed("approval decision")),
@@ -942,6 +945,9 @@ fn pending_flow(text: &str) -> Result<PendingFlow, StateError> {
     let bad = |_| malformed("pending flow");
     Ok(match name {
         "rotation" => PendingFlow::AccountRotation {
+            av: version(value.parse::<u64>().map_err(|_| malformed("pending flow"))?)?,
+        },
+        "owed" => PendingFlow::OwedTeamSteps {
             av: version(value.parse::<u64>().map_err(|_| malformed("pending flow"))?)?,
         },
         "approval" => PendingFlow::Approval {

@@ -5,6 +5,7 @@ use aws_lc_rs::digest;
 use tablepro_cloud_api::v2::types::Platform;
 use url::Url;
 
+use crate::install_id::InstallId;
 use crate::machine_id::MachineId;
 use crate::server::{ServerSettings, origin_text};
 
@@ -126,6 +127,8 @@ pub struct AccountSettings {
     pub server: ServerSettings,
     pub device: DeviceDescription,
     pub machine_id: MachineId,
+    // This OS user's app on the machine, sent with the device registration to a server that takes it (core ADR 0097).
+    pub install_id: InstallId,
     pub account_file: PathBuf,
     pub callback_page: CallbackPage,
     // The Mac's entitlement from before the core kept its account, adopted once while `account_file` is missing.

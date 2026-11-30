@@ -14,6 +14,8 @@ macro_rules! folder_columns {
 mod batch;
 mod deletion;
 mod folders;
+mod import;
+mod keywords;
 mod new_saved_query;
 mod ordering;
 #[cfg(test)]
@@ -37,8 +39,9 @@ use crate::unix_time::{from_unix_millis, to_unix_millis};
 
 pub use batch::{SavedQueryContents, SavedQuerySettlement, SavedQueryWrite};
 pub use folders::{SavedQueryFolder, SavedQueryFolders};
+pub use import::{ImportOutcome, ImportedQuery, KeywordDrop};
+pub use keywords::{expanding_in, shadows_sql_keyword};
 pub use new_saved_query::NewSavedQuery;
-pub(crate) use put::free_name;
 pub use saved_query::SavedQuery;
 
 const MAX_KEYWORD_CHARS: usize = 64;
@@ -537,7 +540,7 @@ pub(crate) fn keyword_key(word: &str) -> String {
 }
 
 // Trimmed and composed, one word of at most 64 characters; None for a blank one.
-fn keyword_form(word: &str) -> Result<Option<String>, StorageError> {
+pub fn keyword_form(word: &str) -> Result<Option<String>, StorageError> {
     let word: String = word.trim().nfc().collect();
     if word.is_empty() {
         return Ok(None);

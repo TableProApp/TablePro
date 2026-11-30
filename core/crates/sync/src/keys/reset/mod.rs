@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use secrecy::ExposeSecret;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::sign_cancel;
-use tablepro_keys::encoding::{KeyPurpose, ResetId, random_uuid};
+use tablepro_keys::encoding::{KeyPurpose, ResetId, TeamId, random_uuid};
 use tablepro_keys::keys::{AccountKeys, DeviceKeys};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::recovery::RecoveryKey;
@@ -21,20 +21,33 @@ use self::record::{HOLD_US, ResetRecord};
 use self::steps::proposal_digest;
 use super::account_genesis::ShownKey;
 use super::approval::{Pushed, pushed};
-use super::{HeldDeviceKeys, KeyService, ResetKeys, create_change};
+use super::{HeldDeviceKeys, KeyService, ResetKeys, create_change, lock};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
-    CancelWith, DraftId, KeyApplied, KeyArrival, KeyNoticeKind, PendingReset, RecoveryKeyDraft, ResetFlows, ResetKind,
-    ResetState, TeamFlows, TypedBack,
+    CancelWith, DraftId, KeyApplied, KeyArrival, KeyNoticeKind, KeyState, LockCause, PendingReset, RecoveryKeyDraft,
+    ResetActivated, ResetFlows, ResetKind, ResetState, TeamFlows, TeamWaiting, TypedBack,
 };
 use crate::api::state::{Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
+
+// A lost kind 3 proposal's ask for a step-up: the personal epoch it was raised in, and whether the person dismissed it.
+pub(super) struct StepUpAsk {
+    pub(super) epoch: Option<crate::api::ids::EpochId>,
+    pub(super) dismissed: bool,
+}
 
 // R' as shown, with the two of its 14 groups the person types back before anything is pushed.
 struct ResetDraft {
     kind: ResetKind,
     shown: ShownKey,
+}
+
+// Where a proposal starts: the account's current `av`, and for kind 2 this device's own keys, which the proposal names
+// so its proof is the DSK the server finds approved (0106).
+struct ResetStart {
+    av: tablepro_keys::encoding::Version,
+    own_device: Option<DeviceKeys>,
 }
 
 fn rejected(code: RejectedCode) -> SyncError {
@@ -70,11 +83,15 @@ impl ResetFlows for KeyService {
             (held.kind, held.shown.key.clone(), held.shown.check_typed_back(&typed))
         })?;
         typed_back?;
-        let av = self.reset_may_start(kind).await?.next()?;
+        let start = self.reset_may_start(kind).await?;
+        let av = start.av.next()?;
         let reset = ResetId(random_uuid()?);
         let keys = ResetKeys {
             account: AccountKeys::generate()?,
-            device: DeviceKeys::generate()?,
+            device: match start.own_device {
+                Some(device) => device,
+                None => DeviceKeys::generate()?,
+            },
         };
         let body = self.proposal_body(av, kind, &recovery, &keys.account, &keys.device)?;
         drop(recovery);
@@ -151,7 +168,7 @@ impl ResetFlows for KeyService {
                     None => self.newest_own_certificate(txn.as_mut()).await?.ik,
                 };
                 if ik.public()? != current {
-                    return Err(tablepro_keys::KeysError::Signature.into());
+                    return Err(SyncError::WrongRecoveryKey);
                 }
                 let sig = sign_cancel(self.origin(), self.account(), av, &proposed_ik, &ik)?;
                 (Some(sig), self.any_device_proof().await?)
@@ -181,18 +198,36 @@ impl ResetFlows for KeyService {
         }
     }
 
-    async fn activate_reset(&self, reset: ResetId) -> Result<(), SyncError> {
+    async fn activate_reset(&self, reset: ResetId) -> Result<ResetActivated, SyncError> {
         let mut record = {
             let _serial = self.serialized().await;
             self.finish_cut_off_sign_out().await?;
             self.activate(reset).await?
         };
-        self.publish_after_reset(&mut record).await
+        Ok(ResetActivated {
+            teams_waiting: self.publish_after_reset(&mut record).await?,
+        })
     }
 
     async fn apply_reset_objects(&self, arrival: KeyArrival) -> Result<KeyApplied, SyncError> {
         let _serial = self.serialized().await;
         self.apply_resets(arrival).await
+    }
+
+    // Each team's keys as its page shows them; the team flow takes the serial lock itself.
+    async fn teams_only_this_account_confirms(&self) -> Result<Vec<TeamId>, SyncError> {
+        let teams = {
+            let _serial = self.serialized().await;
+            let mut txn = self.begin().await?;
+            self.team_scopes(txn.as_mut()).await?
+        };
+        let mut only = Vec::new();
+        for team in teams {
+            if self.team_keys(team).await?.sole_confirmer(self.account()) {
+                only.push(team);
+            }
+        }
+        Ok(only)
     }
 
     async fn resume_reset(&self, reset: ResetId) -> Result<(), SyncError> {
@@ -223,14 +258,17 @@ impl ResetFlows for KeyService {
                     if self.restored_since(&record).await? {
                         match self.resend_proposal(&mut record).await {
                             // A kind 3 reset goes up again only after a fresh step-up: the person is told, and the
-                            // next pass after it proposes again (0065, A kind 3 reset proposed again).
-                            Err(SyncError::Transport(TransportError::StepUpRequired(_)))
+                            // challenge goes back to the caller, so the app that asks again steps up first (0065,
+                            // A kind 3 reset proposed again; 0106).
+                            Err(error @ SyncError::Transport(TransportError::StepUpRequired(_)))
                                 if record.kind == ResetKind::StartEmpty =>
                             {
-                                self.awaits_step_up(reset)?;
+                                self.awaits_step_up(reset).await?;
+                                return Err(error);
                             }
                             other => other?,
                         }
+                        self.step_up_no_longer_awaited(reset);
                     }
                     return Ok(());
                 }
@@ -241,31 +279,69 @@ impl ResetFlows for KeyService {
                 ResetState::Cancelled | ResetState::Superseded => return Ok(()),
             }
         };
-        self.publish_after_reset(&mut record).await
+        // A team that did not take the new certificate yet goes again on the next pass; the error says why.
+        match self.publish_after_reset(&mut record).await?.into_iter().next() {
+            Some(waiting) => Err(waiting.error),
+            None => Ok(()),
+        }
     }
 }
 
 impl KeyService {
-    // Kind 2 from an approved device, kind 3 from a device that is not; at most one reset pending per account. The
-    // server checks the same and asks a kind 3 proposal for its step-up. Returns the account's current `av`.
-    async fn reset_may_start(&self, kind: ResetKind) -> Result<tablepro_keys::encoding::Version, SyncError> {
-        // A file with no anchor, or one still rebuilding, writes no secret and trusts no certificate it holds.
-        if self.is_unanchored() || self.is_rebuilding() {
+    // Kind 2 from an approved device, kind 3 from one that needs approval or that a rotation left out; at most one
+    // reset pending per account (0106). Every other lock refuses as itself: a new sign-in is the way to a reset there.
+    // These are this device's own refusals, never the server's; the server checks the same and asks a kind 3
+    // proposal for its step-up.
+    async fn reset_may_start(&self, kind: ResetKind) -> Result<ResetStart, SyncError> {
+        // A file still rebuilding trusts no certificate it holds yet, and one with no anchor writes no secret.
+        if self.is_rebuilding() {
             return Err(SyncError::NotAllowed {
                 what: "propose a reset before the key tables are verified",
+            });
+        }
+        if self.is_unanchored() {
+            return Err(SyncError::Locked {
+                cause: LockCause::Unanchored,
             });
         }
         let records = self.settled_resets().await?;
         let mut txn = self.begin().await?;
         let others = self.others_resets(txn.as_mut()).await?;
         if records.iter().any(ResetRecord::pending) || others.iter().any(|view| view.state == ResetState::Pending) {
-            return Err(rejected(RejectedCode::BadStatement));
+            return Err(SyncError::NotAllowed {
+                what: "propose a reset while one is pending",
+            });
         }
-        let own = self.own_account(txn.as_mut()).await?;
-        match (kind, own) {
-            (ResetKind::KeepScopeKeys, Some(own)) => Ok(own.av),
-            (ResetKind::StartEmpty, None) => Ok(self.newest_own_certificate(txn.as_mut()).await?.av),
-            _ => Err(rejected(RejectedCode::BadStatement)),
+        let wrong_kind = SyncError::NotAllowed {
+            what: "propose a reset of that kind from this device",
+        };
+        match (kind, self.state_of_keys(txn.as_mut()).await?) {
+            (ResetKind::KeepScopeKeys, KeyState::Approved { .. }) => {
+                let own = self.own_account(txn.as_mut()).await?.ok_or(wrong_kind)?;
+                Ok(ResetStart {
+                    av: own.av,
+                    own_device: Some(own.device),
+                })
+            }
+            (
+                ResetKind::StartEmpty,
+                KeyState::NeedsApproval { .. }
+                | KeyState::Locked {
+                    cause: LockCause::LeftOutOfRotation,
+                },
+            ) => Ok(ResetStart {
+                av: self.newest_own_certificate(txn.as_mut()).await?.av,
+                own_device: None,
+            }),
+            // A rotation left this device out, so a reset that starts empty is the one it can propose.
+            (
+                _,
+                KeyState::Locked {
+                    cause: LockCause::LeftOutOfRotation,
+                },
+            ) => Err(wrong_kind),
+            (_, KeyState::Locked { cause }) => Err(SyncError::Locked { cause }),
+            _ => Err(wrong_kind),
         }
     }
 
@@ -296,7 +372,8 @@ impl KeyService {
         Ok(answer)
     }
 
-    // The `key.reset` alone, proved by the DSK it names (0051, Whose key the proof carries).
+    // The `key.reset` alone, proved by the DSK it names (0051, Whose key the proof carries): for kind 2 this device's
+    // own, which the server finds approved (0106).
     async fn send_proposal(
         &self,
         record: &mut ResetRecord,
@@ -551,16 +628,44 @@ impl KeyService {
         Ok(())
     }
 
-    // The scope's epoch moved since the server took the proposal: a restore that may have lost it.
-    // Once per wait: the notice stays until the person dismisses it or the proposal goes up.
-    fn awaits_step_up(&self, reset: ResetId) -> Result<(), SyncError> {
+    // Raised once per restore that lost the proposal: the notice stays until the person dismisses it or the proposal
+    // goes up, and one the person dismissed comes back only when another restore moves the epoch (0106).
+    async fn awaits_step_up(&self, reset: ResetId) -> Result<(), SyncError> {
+        let epoch = {
+            let mut txn = self.begin().await?;
+            personal_epoch(txn.as_mut()).await?
+        };
         let kind = KeyNoticeKind::ResetWaitsForStepUp { reset };
-        if !self.held_notices().iter().any(|notice| notice.kind == kind) {
-            self.raise_notice(kind)?;
+        // Held while the notice is judged and raised, so a dismissal lands wholly before or after it.
+        let mut asks = lock(&self.step_up_asks);
+        if self.held_notices().iter().any(|notice| notice.kind == kind)
+            || asks.get(&reset).is_some_and(|ask| ask.dismissed && ask.epoch == epoch)
+        {
+            return Ok(());
         }
+        asks.insert(
+            reset,
+            StepUpAsk {
+                epoch,
+                dismissed: false,
+            },
+        );
+        self.raise_notice(kind)?;
         Ok(())
     }
 
+    // The proposal went up again, so nothing asks the person to confirm it's them any more.
+    fn step_up_no_longer_awaited(&self, reset: ResetId) {
+        lock(&self.step_up_asks).remove(&reset);
+        let kind = KeyNoticeKind::ResetWaitsForStepUp { reset };
+        for notice in self.held_notices() {
+            if notice.kind == kind {
+                self.dismiss(notice.id);
+            }
+        }
+    }
+
+    // The scope's epoch moved since the server took the proposal: a restore that may have lost it.
     async fn restored_since(&self, record: &ResetRecord) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let current = personal_epoch(txn.as_mut()).await?;
@@ -631,25 +736,31 @@ impl KeyService {
     }
 
     // After a reset another holder rotates each team and the person waits for re-confirmation, so this device only
-    // copies its new certificate in. The team flow takes the serial lock itself, so it is not held around the call.
-    async fn publish_after_reset(&self, record: &mut ResetRecord) -> Result<(), SyncError> {
+    // copies its new certificate in. One team that refuses it, as one this account lost its seat in, stops no other;
+    // the teams that wait are returned with why (0106). The team flow takes the serial lock itself, so it is not held
+    // around the call.
+    async fn publish_after_reset(&self, record: &mut ResetRecord) -> Result<Vec<TeamWaiting>, SyncError> {
         let teams = {
             let _serial = self.serialized().await;
             let mut txn = self.begin().await?;
             self.team_scopes(txn.as_mut()).await?
         };
+        let mut waiting = Vec::new();
         for team in teams {
             if record.published.contains(&team) {
                 continue;
             }
-            self.publish_member_certificate(team).await?;
+            if let Err(error) = self.publish_member_certificate(team).await {
+                waiting.push(TeamWaiting { team, error });
+                continue;
+            }
             record.published.push(team);
             let _serial = self.serialized().await;
             let mut txn = self.begin().await?;
             self.put_reset(txn.as_mut(), record).await?;
             txn.commit().await?;
         }
-        Ok(())
+        Ok(waiting)
     }
 }
 

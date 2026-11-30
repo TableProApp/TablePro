@@ -1148,9 +1148,10 @@ impl SessionWindow {
             let reason = match reset {
                 Ok(Ok(moved)) => {
                     banner.set_revealed(false);
-                    toasts.add_toast(crate::ui::plain_toast(
-                        &crate::ui::connection_list_banner::reset_toast_text(&moved),
-                    ));
+                    crate::ui::add_page_toast(
+                        &toasts,
+                        crate::ui::plain_toast(&crate::ui::connection_list_banner::reset_toast_text(&moved)),
+                    );
                     return;
                 }
                 Ok(Err(error)) => {
@@ -1162,7 +1163,7 @@ impl SessionWindow {
                     Some(crate::ui::error_text::task_failure_message(&failure))
                 }
             };
-            toasts.add_toast(crate::ui::plain_toast(&reset_failure_text(reason.as_deref())));
+            crate::ui::add_page_toast(&toasts, crate::ui::plain_toast(&reset_failure_text(reason.as_deref())));
         });
     }
 }

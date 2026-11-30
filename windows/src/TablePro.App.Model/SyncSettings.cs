@@ -23,6 +23,9 @@ public sealed record SyncSettings
 
     public bool DatabaseFavorites { get; set; } = true;
 
+    // This app's own settings, by category (docs/decisions/0043-settings-sync.md); on, as on the Mac.
+    public bool Settings { get; set; } = true;
+
     // The TablePro Sync sign-in whose state file the core used last, handed back at the next open, so another account
     // or server waits for Move my data or Start empty instead of taking this one's state.
     public string? ServiceAccount { get; set; }
@@ -66,6 +69,11 @@ public sealed record SyncSettings
             off.AddRange(SyncKinds.DatabaseFavorites);
         }
 
+        if (!Settings)
+        {
+            off.AddRange(SyncKinds.Settings);
+        }
+
         return new SyncCategories(off, Connections && Passwords);
     }
 }
@@ -83,4 +91,6 @@ public static class SyncKinds
         ["favourite_table", "table_folder", "table_folder_item"];
 
     public static IReadOnlyList<string> DatabaseFavorites { get; } = ["favourite_database"];
+
+    public static IReadOnlyList<string> Settings { get; } = [SettingsCatalog.Kind];
 }

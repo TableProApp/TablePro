@@ -8,7 +8,9 @@ use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::trust::{PinHow, Replaced};
 use tablepro_sync::api::device_store::DeviceItem;
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyNoticeKind, KeyState, LockCause, TypedBack};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, ArrivalOrder, DeviceFlows, FinishOutcome, KeyNoticeKind, KeyState, LockCause, TypedBack,
+};
 use tablepro_sync::api::state::{PendingFlow, Row, RowKey};
 use tablepro_sync::api::transport::RejectedCode;
 use tablepro_sync_testing::FakeServer;
@@ -274,7 +276,7 @@ async fn replace_takes_only_this_account_s_recovery_key_and_keeps_only_compared_
 
     assert_eq!(
         b.service.begin_replace(other).await.unwrap_err().code(),
-        "keys.signature"
+        "sync.wrong_recovery_key"
     );
     assert_eq!(
         b.service
@@ -532,7 +534,7 @@ async fn a_replace_draft_whose_recovery_key_the_account_moved_past_is_refused() 
         .await
         .unwrap_err();
 
-    assert_eq!(refused.code(), "keys.signature");
+    assert_eq!(refused.code(), "sync.wrong_recovery_key");
     assert_eq!(b.pin(b.account).await.unwrap().av, av(2));
     let again = b
         .service
@@ -753,12 +755,12 @@ async fn a_replace_whose_answer_was_lost_goes_up_again_before_any_new_one() {
         .service
         .finish_replace(first.recovery.draft, typed_back(&first.recovery), vec![c_device])
         .await
-        .unwrap_err();
-    assert_eq!(lost.code(), "sync.network");
+        .unwrap();
+    assert_eq!(lost, FinishOutcome::Queued);
 
     let second = b.service.begin_replace(text).await.unwrap_err();
 
-    assert_eq!(second.code(), "sync.not_allowed");
+    assert_eq!(second.code(), "sync.earlier_change_applied");
     let pin = b.pin(account).await.unwrap();
     let applied = RecoveryKey::parse(first.recovery.text.expose_secret()).unwrap();
     assert_eq!(
@@ -790,14 +792,16 @@ async fn a_retry_names_the_kept_devices_in_any_order() {
     b.pull().await;
     let draft = b.service.begin_replace(text).await.unwrap();
     b.transport.lose_next_answer();
-    b.service
+    let queued = b
+        .service
         .finish_replace(
             draft.recovery.draft,
             typed_back(&draft.recovery),
             vec![c_device, d_device],
         )
         .await
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(queued, FinishOutcome::Queued);
 
     b.service
         .finish_replace(
@@ -848,10 +852,12 @@ async fn a_push_again_the_server_refuses_waits_for_a_pull_and_keeps_the_rotation
     b.pull().await;
     let draft = b.service.begin_replace(text.clone()).await.unwrap();
     b.transport.lose_next_answer();
-    b.service
+    let queued = b
+        .service
         .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
         .await
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(queued, FinishOutcome::Queued);
     b.transport.refuse_next_push(RejectedCode::BadStatement);
 
     let refused = b.service.begin_replace(text).await.unwrap_err();
@@ -880,10 +886,12 @@ async fn a_replace_that_applied_unseen_is_finished_even_after_the_account_moved_
     b.pull().await;
     let draft = b.service.begin_replace(text).await.unwrap();
     b.transport.lose_next_answer();
-    b.service
+    let queued = b
+        .service
         .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), vec![d_device])
         .await
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(queued, FinishOutcome::Queued);
     b.pull().await;
     // The pull that showed the replace applied already forgot the device it left out.
     assert!(b.get(RowKey::KeyDevicePin(c_device)).await.is_none());
@@ -897,4 +905,99 @@ async fn a_replace_that_applied_unseen_is_finished_even_after_the_account_moved_
         .unwrap();
 
     assert!(matches!(b.key_state().await, KeyState::Approved { av: at, .. } if at == av(3)));
+}
+
+// A replace whose push went unanswered is queued: closing the sheet drops its draft, yet the next pass sends it, and
+// once it applies the person is told the recovery key changed (0102).
+#[tokio::test]
+async fn a_queued_replace_applies_on_the_next_pass_with_a_notice_even_once_its_draft_is_gone() {
+    let (_server, b, _c, text) = approved_pair().await;
+    let account = b.account;
+    b.pull().await;
+    let draft = b.service.begin_replace(text).await.unwrap();
+    b.transport
+        .fail_next_push(tablepro_sync::api::transport::TransportError::Network {
+            detail: "offline".to_owned(),
+        });
+    let queued = b
+        .service
+        .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
+        .await
+        .unwrap();
+    b.service.drafts().remove(draft.recovery.draft);
+    b.pull().await;
+
+    b.service.resume_rotation(av(2)).await.unwrap();
+
+    assert_eq!(queued, FinishOutcome::Queued);
+    let pin = b.pin(account).await.unwrap();
+    let shown = RecoveryKey::parse(draft.recovery.text.expose_secret()).unwrap();
+    assert_eq!(
+        pin.ik,
+        shown.identity_seed(&origin(), account).unwrap().public().unwrap()
+    );
+    let notices = b.service.notices().await.unwrap();
+    assert!(
+        notices
+            .iter()
+            .any(|notice| notice.kind == KeyNoticeKind::RecoveryKeyReplaced { account })
+    );
+}
+
+// A replace that applies while its sheet is open raises no notice: the sheet says it.
+#[tokio::test]
+async fn a_replace_that_applies_at_once_raises_no_replaced_notice() {
+    let (_server, b, _c, text) = approved_pair().await;
+    let account = b.account;
+    b.pull().await;
+
+    replace(&b, &text, Vec::new()).await;
+
+    let notices = b.service.notices().await.unwrap();
+    assert!(
+        !notices
+            .iter()
+            .any(|notice| notice.kind == KeyNoticeKind::RecoveryKeyReplaced { account })
+    );
+}
+
+// A first push the server refused outright applied nothing: it is no queued replace, and once the sheet is closed
+// nothing of it goes up on a later pass.
+async fn refused_outright(error: tablepro_sync::api::transport::TransportError) -> String {
+    let (_server, b, _c, text) = approved_pair().await;
+    b.pull().await;
+    let draft = b.service.begin_replace(text.clone()).await.unwrap();
+    b.transport.fail_next_push(error);
+
+    let refused = b
+        .service
+        .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
+        .await
+        .unwrap_err();
+    b.service.drafts().remove(draft.recovery.draft);
+    b.pull().await;
+    b.service.resume_rotation(av(2)).await.unwrap();
+
+    assert_eq!(b.pin(b.account).await.unwrap().av, Version::FIRST);
+    assert!(
+        b.get(RowKey::KeyPending(PendingFlow::AccountRotation { av: av(2) }))
+            .await
+            .is_none()
+    );
+    b.service.begin_replace(text).await.unwrap();
+    refused.code().to_owned()
+}
+
+#[tokio::test]
+async fn a_first_replace_push_refused_outright_leaves_nothing_to_go_up_later() {
+    let removed = refused_outright(tablepro_sync::api::transport::TransportError::DeviceRemoved).await;
+    let too_large = refused_outright(tablepro_sync::api::transport::TransportError::Server {
+        status: 413,
+        code: "payload_too_large".to_owned(),
+        retry_after_ms: None,
+    })
+    .await;
+
+    assert_eq!(removed, "sync.device_removed");
+    assert_eq!(too_large, "sync.server");
 }

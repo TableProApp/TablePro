@@ -16,8 +16,8 @@ use crate::api::state::{Row, RowRange, StateTxn, Table};
 use crate::keys::KeyService;
 
 // Format 1 carried no certificate; format 2 no IK, refused or retried teams and no opened `av`; format 3 no drawn key
-// device.
-const FORMAT: u8 = 4;
+// device; format 4 no held teams.
+const FORMAT: u8 = 5;
 
 // The team steps an account rotation still owes: the members marked for removal per team, the teams done, the
 // signature of this flow's own certificate at that `av`, and the IK the account was under when it began. The
@@ -25,7 +25,8 @@ const FORMAT: u8 = 4;
 // by it, from a certificate nothing verifies. Teams the server refused are recorded and tried again on later passes;
 // a team that met `create_only` waits for a pull past the version this device held then. A recovery names the `av`
 // whose account keys R opened on a device that did not hold them, and the key device it drew, both of which go if the
-// recovery never applies.
+// recovery never applies. The teams where the account held the key just before the rotation are named when the flow
+// begins, since the key tables may lose their rows before a step runs; a state an earlier build wrote names none.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct TeamSteps {
     pub remove: Vec<(TeamId, AccountId)>,
@@ -36,6 +37,7 @@ pub(crate) struct TeamSteps {
     pub retry: Vec<(TeamId, Version)>,
     pub opened: Option<Version>,
     pub drawn: Option<KeyDeviceId>,
+    pub held: Option<Vec<TeamId>>,
 }
 
 fn push_count(out: &mut Vec<u8>, count: usize) {
@@ -92,6 +94,16 @@ impl TeamSteps {
             &mut out,
             self.drawn.as_ref().map(|device| device.0.as_bytes().as_slice()),
         );
+        match &self.held {
+            Some(held) => {
+                out.push(1);
+                push_count(&mut out, held.len());
+                for team in held {
+                    out.extend_from_slice(team.0.as_bytes());
+                }
+            }
+            None => out.push(0),
+        }
         out
     }
 
@@ -104,10 +116,40 @@ impl TeamSteps {
         })
     }
 
-    // The flow's team steps still have to rotate `team`: it has not been written yet. One it wrote holds nothing
-    // back, whatever other team keeps the flow open.
+    // The flow's team steps still have to rotate `team`: the account held its key when the flow began, and it has not
+    // been written yet. One it wrote holds nothing back, whatever other team keeps the flow open.
     pub fn still_rotates(&self, team: TeamId) -> bool {
-        !self.done.contains(&team)
+        !self.done.contains(&team) && self.held.as_ref().is_none_or(|held| held.contains(&team))
+    }
+
+    // What this flow still owes its teams, for a later flow to take on: the marks and held teams it has not written.
+    pub fn owed(&self) -> Self {
+        let owed = |team: &TeamId| !self.done.contains(team);
+        Self {
+            remove: self.remove.iter().copied().filter(|(team, _)| owed(team)).collect(),
+            held: self
+                .held
+                .as_ref()
+                .map(|held| held.iter().copied().filter(owed).collect()),
+            ..Self::default()
+        }
+    }
+
+    // Takes on what `other` still owes: each mark and held team once.
+    pub fn carry(&mut self, other: &Self) {
+        for mark in &other.remove {
+            if !self.remove.contains(mark) {
+                self.remove.push(*mark);
+            }
+        }
+        if let Some(held) = &other.held {
+            let into = self.held.get_or_insert_with(Vec::new);
+            for team in held {
+                if !into.contains(team) {
+                    into.push(*team);
+                }
+            }
+        }
     }
 
     pub fn removals_for(&self, team: TeamId) -> Vec<AccountId> {
@@ -178,16 +220,27 @@ fn decode(bytes: &[u8]) -> Option<TeamSteps> {
             _ => return None,
         };
     }
+    if format >= 5 {
+        steps.held = match take(1)? {
+            [0] => None,
+            [1] => {
+                let mut held = Vec::new();
+                for _ in 0..count(take(4)?)? {
+                    held.push(TeamId(uuid(take(16)?)?));
+                }
+                Some(held)
+            }
+            _ => return None,
+        };
+    }
     if !rest.is_empty() {
         return None;
     }
     Some(steps)
 }
 
-// The members this account wrapped a team key to under one of `avs`. Telling a confirmation from a rotation's wrap to a
-// holder it kept needs that holder's earlier wrap verified under a key the lost device never held; until the team
-// rules give that, every such wrap is listed, so no confirmation the lost device could have made is missed. The person
-// keeps the rest, which is the default.
+// Every member this account wrapped a team key to under one of `avs`, rotation wraps to earlier holders included,
+// which `removal_review` leaves out by the holders of the version before.
 #[cfg(test)]
 pub(crate) fn confirmations(account: AccountId, avs: &[Version], wraps: &[Wrap]) -> BTreeMap<AccountId, Version> {
     let mut members: BTreeMap<AccountId, Version> = BTreeMap::new();
@@ -369,15 +422,23 @@ mod tests {
             retry: vec![(TeamId(Uuid::from_u128(6)), v(7))],
             opened: Some(v(2)),
             drawn: Some(KeyDeviceId(Uuid::from_u128(8))),
+            held: Some(vec![TeamId(Uuid::from_u128(1)), TeamId(Uuid::from_u128(9))]),
         };
-        // A state an earlier build wrote names no drawn key device.
+        // States earlier builds wrote name no held teams, and before that no drawn key device.
+        let before_held = TeamSteps {
+            held: None,
+            ..steps.clone()
+        };
+        let mut format_4 = before_held.encode();
+        format_4[0] = 4;
+        format_4.pop();
         let before_drawn = TeamSteps {
             drawn: None,
-            ..steps.clone()
+            ..before_held.clone()
         };
         let mut format_3 = before_drawn.encode();
         format_3[0] = 3;
-        format_3.pop();
+        format_3.truncate(format_3.len() - 2);
         let marker_only = TeamSteps {
             certificate: Some(Signature([8; 64])),
             ..TeamSteps::default()
@@ -386,6 +447,7 @@ mod tests {
         assert_eq!(TeamSteps::decode(&[]).unwrap(), TeamSteps::default());
         assert!(TeamSteps::default().encode().is_empty());
         assert_eq!(TeamSteps::decode(&steps.encode()).unwrap(), steps);
+        assert_eq!(TeamSteps::decode(&format_4).unwrap(), before_held);
         assert_eq!(TeamSteps::decode(&format_3).unwrap(), before_drawn);
         assert_eq!(TeamSteps::decode(&marker_only.encode()).unwrap(), marker_only);
         assert_eq!(steps.removals_for(TeamId(Uuid::from_u128(1))), vec![account(2)]);
@@ -406,6 +468,43 @@ mod tests {
         assert!(TeamSteps::decode(&padded).is_err());
         assert!(TeamSteps::decode(&[3]).is_err());
         assert!(TeamSteps::decode(&[4]).is_err());
+        assert!(TeamSteps::decode(&[5]).is_err());
+    }
+
+    #[test]
+    fn a_team_the_account_did_not_hold_when_the_flow_began_is_none_it_rotates() {
+        let (held, other) = (TeamId(Uuid::from_u128(1)), TeamId(Uuid::from_u128(2)));
+        let steps = TeamSteps {
+            held: Some(vec![held]),
+            ..TeamSteps::default()
+        };
+        let earlier_build = TeamSteps::default();
+
+        assert!(steps.still_rotates(held));
+        assert!(!steps.still_rotates(other));
+        assert!(earlier_build.still_rotates(other));
+    }
+
+    #[test]
+    fn a_later_flow_takes_on_only_what_an_earlier_one_has_not_written() {
+        let (written, owed) = (TeamId(Uuid::from_u128(1)), TeamId(Uuid::from_u128(2)));
+        let earlier = TeamSteps {
+            remove: vec![(written, account(3)), (owed, account(4))],
+            done: vec![written],
+            held: Some(vec![written, owed]),
+            certificate: Some(Signature([1; 64])),
+            ..TeamSteps::default()
+        };
+        let mut later = TeamSteps {
+            remove: vec![(owed, account(4))],
+            ..TeamSteps::default()
+        };
+
+        later.carry(&earlier.owed());
+
+        assert_eq!(later.remove, vec![(owed, account(4))]);
+        assert_eq!(later.held, Some(vec![owed]));
+        assert_eq!(later.certificate, None);
     }
 
     // A rotated to version 2 while its lost device held `av` 1, and in the same `av` confirmed E back after a removal

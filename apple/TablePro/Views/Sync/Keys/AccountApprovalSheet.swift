@@ -77,6 +77,12 @@ internal struct AccountApprovalSheet: View {
             String(localized: "The Request Couldn't Be Checked")
         case .cancelled(.user):
             String(localized: "Request Canceled")
+        case .refused:
+            String(localized: "This Mac Wasn't Approved")
+        case .withdrawn(.mismatch):
+            String(localized: "The Words Didn't Match")
+        case .withdrawn:
+            String(localized: "Approval Taken Back")
         case .expired:
             String(localized: "Request Expired")
         case .failed:
@@ -112,6 +118,12 @@ internal struct AccountApprovalSheet: View {
             String(localized: "The other device's answer didn't match what this Mac sent, so nothing was approved.")
         case .cancelled(.user):
             String(localized: "Nothing was approved.")
+        case .refused(let reason):
+            reason
+        case .withdrawn(.mismatch):
+            String(localized: "The other device approved this Mac first, so TablePro took it back. If you didn't start this request, someone may be trying to get your keys.")
+        case .withdrawn:
+            String(localized: "The other device approved this Mac before you canceled, so TablePro took the approval back.")
         case .expired:
             String(localized: "A request lasts 10 minutes. Nothing was approved.")
         case .failed(let reason):
@@ -130,7 +142,7 @@ internal struct AccountApprovalSheet: View {
             AccountKeysLoadingRow(label: waitingLabel)
         case .compare(let words):
             AccountApprovalWords(words: words)
-        case .approved, .takenElsewhere, .cancelled, .expired, .failed:
+        case .approved, .takenElsewhere, .cancelled, .refused, .withdrawn, .expired, .failed:
             EmptyView()
         }
     }
@@ -181,7 +193,7 @@ internal struct AccountApprovalSheet: View {
             Button(String(localized: "Cancel"), action: onClose)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("account-approval-cancel")
-        case .cancelled, .expired, .failed:
+        case .cancelled, .refused, .withdrawn, .expired, .failed:
             if flow.isNewDevice {
                 Button(String(localized: "Close"), action: onClose)
                     .keyboardShortcut(.cancelAction)

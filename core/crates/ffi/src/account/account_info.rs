@@ -24,6 +24,8 @@ pub struct AccountStatusInfo {
     pub problem: Option<EntitlementProblemTag>,
     // False when no secret store took the sign-in: the next launch starts signed out.
     pub remembered: bool,
+    // A license held, even lapsed or past the device limit, or a company server: no license ask, no purchase link.
+    pub has_paid: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -256,7 +258,7 @@ impl From<SignOutCause> for SignOutCauseTag {
 }
 
 impl AccountStatusInfo {
-    pub(crate) fn of(status: &AccountStatus, machine_id: &str) -> Self {
+    pub(crate) fn of(status: &AccountStatus, machine_id: &str, server: &tablepro_account::ServerInfo) -> Self {
         let (state, signed_in) = match status {
             AccountStatus::SignedOut => (AccountStateTag::SignedOut, None),
             AccountStatus::SignedIn(signed_in) => (AccountStateTag::SignedIn, Some(signed_in)),
@@ -281,6 +283,7 @@ impl AccountStatusInfo {
                 .and_then(|signed_in| signed_in.problem.as_ref())
                 .map(|problem| EntitlementProblemTag::of(problem, machine_id)),
             remembered: signed_in.is_some_and(|signed_in| signed_in.remembered),
+            has_paid: tablepro_account::support::has_paid(status, server),
         }
     }
 }
@@ -388,6 +391,18 @@ mod tests {
 
     use super::*;
 
+    fn production() -> tablepro_account::ServerInfo {
+        tablepro_account::ServerInfo {
+            api_origin: "https://api.tablepro.app".to_owned(),
+            account_origin: None,
+            host: "api.tablepro.app".to_owned(),
+            is_production: true,
+            is_company: false,
+            is_managed: false,
+            others_allowed: true,
+        }
+    }
+
     fn device(machine_id: &str) -> Device {
         Device {
             id: "dev_01".to_owned(),
@@ -405,13 +420,14 @@ mod tests {
 
     #[test]
     fn signed_out_says_nothing_about_an_account() {
-        let info = AccountStatusInfo::of(&AccountStatus::SignedOut, fakes::MACHINE);
+        let info = AccountStatusInfo::of(&AccountStatus::SignedOut, fakes::MACHINE, &production());
 
         assert_eq!(info.state, AccountStateTag::SignedOut);
         assert_eq!((info.email, info.problem), (None, None));
         assert!(info.features.is_empty());
         assert!(!info.remembered);
         assert_eq!(info.session_id, None);
+        assert!(!info.has_paid);
     }
 
     #[test]
@@ -428,7 +444,7 @@ mod tests {
             session_id: Some("0123456789abcdef0123456789abcdef".to_owned()),
         }));
 
-        let info = AccountStatusInfo::of(&status, fakes::MACHINE);
+        let info = AccountStatusInfo::of(&status, fakes::MACHINE, &production());
 
         assert_eq!(info.state, AccountStateTag::SignedIn);
         assert_eq!(info.account_id.as_deref(), Some(claims.sub.as_str()));
@@ -457,7 +473,7 @@ mod tests {
             session_id: Some("0123456789abcdef0123456789abcdef".to_owned()),
         }));
 
-        let info = AccountStatusInfo::of(&status, fakes::MACHINE);
+        let info = AccountStatusInfo::of(&status, fakes::MACHINE, &production());
 
         assert_eq!(info.state, AccountStateTag::SignedIn);
         assert!(info.offline_file);
@@ -475,8 +491,10 @@ mod tests {
             session_id: Some("0123456789abcdef0123456789abcdef".to_owned()),
         }));
 
-        let info = AccountStatusInfo::of(&status, fakes::MACHINE);
+        let info = AccountStatusInfo::of(&status, fakes::MACHINE, &production());
 
+        // The account holds a license the other devices use.
+        assert!(info.has_paid);
         let Some(EntitlementProblemTag::DeviceLimitReached { devices }) = info.problem else {
             panic!("not the device limit: {:?}", info.problem);
         };

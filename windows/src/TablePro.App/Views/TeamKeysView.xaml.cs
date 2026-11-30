@@ -211,8 +211,27 @@ public sealed partial class TeamKeysView : UserControl
             }
         }
 
+        if (model.ToRotate.Count > 0)
+        {
+            card.Items.Add(Card("TeamKeysToRotate", Strings.Get("TeamToRotateTitle"), Strings.Get("TeamToRotateExplain"), null));
+            foreach (var credential in model.ToRotate)
+            {
+                card.Items.Add(Card(
+                    "TeamKeysToRotateItem",
+                    credential.ConnectionName ?? TeamCopyName(model.Team.Id, credential) ?? Strings.Get("TeamToRotateUnnamed"),
+                    TeamText.SecretName(credential.Field),
+                    null));
+            }
+        }
+
         TeamsHost.Children.Add(card);
     }
+
+    // A team's copy is named by that team's library, which this computer never saves; another team's copy of the same
+    // connection keeps its id and may carry another name.
+    private string? TeamCopyName(string team, CredentialToRotate credential) => _workbench.TeamLibrary.Connections
+        .FirstOrDefault(row => row.Team == team
+            && string.Equals(row.Id, credential.ParentId, StringComparison.OrdinalIgnoreCase))?.Name;
 
     private static string Describe(TeamKeysModel model)
     {
@@ -248,7 +267,7 @@ public sealed partial class TeamKeysView : UserControl
                 ActionButton("TeamKeysCreate", "TeamCreateKeys", model.CreateKeysAsync),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner =>
                 ActionButton("TeamKeysRestart", "TeamStartOver", () => TeamDialogs.RestartAsync(this, _workbench, model)),
-            TeamKeyStatus.AwaitingConfirmation =>
+            TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin =>
                 ActionButton("TeamKeysShowWords", "TeamShowMyWordsButton", () => TeamDialogs.OwnWordsAsync(this, _workbench)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
                 ActionButton("TeamKeysRotate", "TeamRotate", () => RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),
