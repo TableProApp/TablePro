@@ -371,8 +371,11 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if let browse = CassandraBrowseStatement.parse(query) {
             return try await runBrowse(browse, consistency: consistency)
         }
+        // Begun before the wait for the connection, so a Stop during that wait reaches the statement.
+        let cancellation = activeBrowse.begin()
+        defer { activeBrowse.end(cancellation) }
         let rawResult = try await connectionActor.executePrepared(
-            query, parameters: parameters, consistency: consistency
+            query, parameters: parameters, consistency: consistency, cancellation: cancellation
         )
         if let refusal = CassandraRowWriter.unappliedWriteRefusal(
             statement: query, columns: rawResult.columns, rows: rawResult.rows

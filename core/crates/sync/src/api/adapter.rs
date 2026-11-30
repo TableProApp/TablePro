@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use serde_json::Value;
 use tablepro_records::Kind;
@@ -34,6 +36,16 @@ pub trait RecordAdapter: Send + Sync {
     // Every record the store holds of this kind in `scope` as wire fields, the ids it holds but cannot read, and for a
     // create-once kind the tombstones it keeps until they are pushed. A team library kind has one set per team.
     async fn records(&self, scope: ScopeName) -> Result<LocalRecords, AdapterError>;
+
+    // What `records` holds of these ids. A store too large to read whole for a pass that names a few records, as the
+    // history, reads them by id (0105).
+    async fn records_named(&self, scope: ScopeName, ids: &HashSet<String>) -> Result<LocalRecords, AdapterError> {
+        let mut local = self.records(scope).await?;
+        local.records.retain(|record| ids.contains(&record.record_id));
+        local.unreadable.retain(|id| ids.contains(id));
+        local.tombstones.retain(|id| ids.contains(id));
+        Ok(local)
+    }
 
     // Writes what a pull of `scope` settled, in one store write, and answers the identity after it.
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError>;
@@ -100,7 +112,8 @@ pub trait HostSettings: Send + Sync {
     fn kind(&self) -> Kind;
 
     // Every category the host holds a value for. One its platform's registry does not name, such as a newer build's,
-    // comes back as it was applied, unchanged, so the diff never reads its absence as a deletion (0066, Rules).
+    // comes back as it was applied, unchanged, so the diff never reads its absence as a deletion (0066, Rules). One the
+    // host holds and cannot read comes back with no document, and the others still sync (0105).
     async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError>;
 
     // None removes the category's synced document, as a deleted theme.
@@ -110,5 +123,5 @@ pub trait HostSettings: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsDocument {
     pub category: String,
-    pub document: Value,
+    pub document: Option<Value>,
 }

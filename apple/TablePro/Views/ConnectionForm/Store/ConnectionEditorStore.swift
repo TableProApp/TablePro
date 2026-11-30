@@ -82,7 +82,8 @@ final class ConnectionEditorStore: ObservableObject {
     // Made once per presentation: the sheet saves, retries and leases Test Source's user under this id.
     @Published var credentialProfileToSave: CredentialProfile?
     @Published var saveError: ConnectionEditorSaveError?
-    @Published var isPublishingTeamCopy = false
+    // A quit waits on it, so a Save it asked for finishes before the app goes.
+    @Published var teamPublish: Task<TeamLibraryPublishOutcome, Never>?
     @Published var deleteError: ConnectionEditorDeleteError?
 
     @Published var cloudflaredDetection: BinaryDetection = .notChecked
@@ -122,6 +123,11 @@ final class ConnectionEditorStore: ObservableObject {
     weak var undoManager: UndoManager?
     var dismissAction: (() -> Void)?
     var connectAction: (DatabaseConnection) -> Void = { ConnectionEditorStore.connectToDatabase($0) }
+    var presentTeamPublishOutcome: (TeamLibraryPublishOutcome) async -> Void = { outcome in
+        await TeamLibraryPublishing.present(outcome) {
+            WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
+        }
+    }
 
     var storage: ConnectionStorage { services.connectionStorage }
 
@@ -286,6 +292,8 @@ final class ConnectionEditorStore: ObservableObject {
             }
         )
     }
+
+    var isPublishingTeamCopy: Bool { teamPublish != nil }
 
     var canSave: Bool { !isRecordMissing && !isPublishingTeamCopy && firstBlockingIssue == nil }
 

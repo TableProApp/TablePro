@@ -231,5 +231,5 @@ public sealed class ConnectionProjectTests : IDisposable
         new(null, name, "sqlite", string.Empty, 0, path, string.Empty, TlsSettings.Disabled);
 
     private static HistoryRun Ran(string sql, DateTimeOffset at) =>
-        new(sql, at, TimeSpan.FromMilliseconds(12), 3, HistoryOutcome.Succeeded.Instance);
+        new(sql, at, TimeSpan.FromMilliseconds(12), 3, HistoryOutcome.Succeeded.Instance, null);
 }

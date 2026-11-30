@@ -302,6 +302,10 @@ pub struct ConnectionRecord {
     // The place among its group's connections. A save keeps the stored place; a library write stores this one.
     #[uniffi(default = 0)]
     pub order: u32,
+    // Kept on this device and off every sync. None on a save keeps the stored flag, off for a new connection; read back
+    // as None, so a record saved again never undoes a change made since, and `LibrarySnapshot::local_only` lists them.
+    #[uniffi(default = None)]
+    pub local_only: Option<bool>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.
@@ -392,6 +396,8 @@ pub struct LibrarySnapshot {
     pub projects: Vec<ProjectRecord>,
     // The project the lists are narrowed to; None for all connections, also when the id asked for names no project.
     pub scope: Option<String>,
+    // The listed connections kept on this device, off every sync.
+    pub local_only: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -858,6 +864,24 @@ impl ConnectionLibrary {
         .await
     }
 
+    // Behind the writes' hold: a save whose secret is refused puts its connection back, flag and all.
+    pub async fn set_local_only(&self, ids: Vec<String>, local_only: bool) -> Result<(), CoreError> {
+        let ids = parse_ids(&ids)?;
+        let _held = self.hold_writes().await;
+        self.blocking(move |store| {
+            for id in ids {
+                if store
+                    .update_blocking(id, |saved| saved.device.local_only = local_only)?
+                    .is_none()
+                {
+                    return Err(StorageError::ConnectionNotFound { id }.into());
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
     // A top-level group is made in `project_id`; a subgroup follows its top-level group, whatever is passed.
     pub async fn create_group(
         &self,
@@ -1192,6 +1216,12 @@ fn snapshot_of(whole: &ConnectionList, project: Option<Uuid>) -> LibrarySnapshot
             .collect(),
         projects: whole.projects_in_order().into_iter().map(ProjectRecord::from).collect(),
         scope: scope.map(|id| id.to_string()),
+        local_only: list
+            .connections
+            .iter()
+            .filter(|saved| saved.device.local_only)
+            .map(|saved| saved.id.to_string())
+            .collect(),
     }
 }
 
@@ -1289,6 +1319,9 @@ pub(crate) fn apply(
     }
     if icon.is_some() {
         saved.icon = icon;
+    }
+    if let Some(local_only) = record.local_only {
+        saved.device.local_only = local_only;
     }
 }
 
@@ -1617,6 +1650,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             project_id: saved.project_id.map(|id| id.to_string()),
             icon: saved.icon.as_ref().map(LibraryIconRecord::from),
             order: saved.order,
+            local_only: None,
         }
     }
 }

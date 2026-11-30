@@ -29,6 +29,8 @@ internal struct AccountState: Equatable, Sendable {
     var sessionID: String?
     // Why the last sign-in ended when the person did not end it; nil once signed in again.
     var signedOutBy: AccountSignOutCause?
+    // The core's answer, which losing the network, a lapsed plan or the device limit cannot undo.
+    var hasPaid = false
 }
 
 // Whether the person in front of the app has paid, which losing the network cannot undo.
@@ -84,15 +86,7 @@ internal final class FeatureAccess: ObservableObject {
         state.features[feature] ?? (state.isSignedIn ? .refreshFailed : .signedOut)
     }
 
-    // A lapsed entitlement still names its licenses: someone offline past expiry has still paid. A company server's
-    // people are covered by its organization's license.
     nonisolated static func resolveSupportAudience(state: AccountState) -> SupportAudience {
-        if !state.server.isProduction {
-            return .supporter
-        }
-        if let entitlement = state.entitlement, !entitlement.licenses.isEmpty {
-            return .supporter
-        }
-        return .prospect
+        state.hasPaid ? .supporter : .prospect
     }
 }

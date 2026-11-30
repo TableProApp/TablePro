@@ -1674,9 +1674,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -5655,6 +5655,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7633,6 +7639,7 @@ dependencies = [
  "jsonwebtoken",
  "oauth2",
  "reqwest",
+ "rustix",
  "secrecy",
  "serde",
  "serde_json",
@@ -7644,6 +7651,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8058,6 +8066,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "proptest",
+ "qrcode",
  "rustls",
  "secrecy",
  "serde",
@@ -8076,13 +8085,18 @@ dependencies = [
  "gio",
  "glib",
  "oo7",
+ "rustix",
  "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-account",
  "tablepro-core",
  "tablepro-foreign-import",
  "tablepro-storage",
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
+ "tracing",
  "uuid",
  "zeroize",
 ]
@@ -8241,6 +8255,7 @@ dependencies = [
  "aws-lc-rs",
  "chrono",
  "hex",
+ "httpdate",
  "reqwest",
  "secrecy",
  "serde",
@@ -8363,7 +8378,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

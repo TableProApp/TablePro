@@ -644,7 +644,7 @@ pub(super) fn connect_editor(
                 editor.undo();
             }
         });
-        toasts.add_toast(toast);
+        crate::ui::add_page_toast(&toasts, toast);
     });
 }
 

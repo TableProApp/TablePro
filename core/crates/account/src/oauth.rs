@@ -14,6 +14,7 @@ use url::Url;
 
 use crate::account_error::AccountError;
 use crate::account_settings::{AppClient, DeviceDescription, Endpoints};
+use crate::install_id::InstallId;
 use crate::machine_id::MachineId;
 
 const SCOPES: [&str; 4] = ["openid", "email", "offline_access", "app"];
@@ -140,10 +141,12 @@ impl OAuth {
         &self,
         key: &SecretString,
         machine_id: &MachineId,
+        install_id: Option<&InstallId>,
         device: &DeviceDescription,
     ) -> Result<Tokens, AccountError> {
         let scope = SCOPES.join(" ");
-        let form = [
+        let platform = self.app.platform.to_string();
+        let mut form = vec![
             ("grant_type", TOKEN_EXCHANGE),
             ("client_id", self.app.client_id),
             ("subject_token", key.expose_secret()),
@@ -151,10 +154,13 @@ impl OAuth {
             ("scope", &scope),
             ("machine_id", machine_id.as_str()),
             ("machine_name", &device.name),
-            ("platform", &self.app.platform.to_string()),
+            ("platform", &platform),
             ("app_version", &device.app_version),
             ("os_version", &device.os_version),
         ];
+        if let Some(install_id) = install_id {
+            form.push(("install_id", install_id.as_str()));
+        }
         let response = self
             .http
             .post(&self.token)

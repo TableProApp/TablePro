@@ -8,14 +8,18 @@ internal struct QuitPlan {
     internal let work: [RunningWork]
 }
 
-// The termination notification comes after AppKit is told yes, too late to cancel a quit.
+// The termination notification comes after AppKit is told yes, too late to cancel a quit. So every question is asked
+// here, after applicationShouldTerminate returned .terminateLater: a Save that takes a while ends before the quit goes on.
 @MainActor
 internal enum QuitApproval {
     internal static func approve(
         registry: RunningWorkRegistry = .shared,
-        relaunchApproved: Bool = AppRelauncher.shared.hasApprovedRunningWork
-    ) -> QuitPlan? {
-        // A relaunch asked every question and committed before it quit; the work it approved stopping stops now.
+        relaunchApproved: Bool = AppRelauncher.shared.hasApprovedRunningWork,
+        approveEditors: @MainActor () async -> Bool = { await ConnectionEditorWindowController.prepareToTerminate() }
+    ) async -> QuitPlan? {
+        // The connection editors first: their Cancel keeps the app open before anything else is asked or stopped.
+        guard await approveEditors() else { return nil }
+        // A relaunch asked every other question and committed before it quit; the work it approved stopping stops now.
         guard !relaunchApproved else {
             return QuitPlan(commits: [], work: registry.items(in: .app))
         }

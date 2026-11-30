@@ -7,7 +7,7 @@
 // device, as the Mac's sync boundary keeps it; one with no connection is in every connection and syncs.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -18,6 +18,7 @@ use tablepro_storage::saved_queries::SavedQuery;
 use tablepro_storage::{SavedQueryDatabase, SavedQueryFolder, SavedQueryWrite, StorageError};
 use uuid::Uuid;
 
+use super::library::stale;
 use super::settings::ConnectionStanding;
 use crate::api::adapter::{LocalChange, LocalRecord, LocalRecords, RecordAdapter, StoreStamp};
 use crate::api::error::AdapterError;
@@ -191,7 +192,7 @@ pub fn folder_from(record_id: &str, fields: &Value, now: SystemTime) -> Result<S
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Held {
     Queries,
     Folders,
@@ -202,6 +203,9 @@ pub struct SavedQueryAdapter {
     held: Held,
     // None while the connections' standing is not known: a record of a connection then waits.
     connections: Option<Arc<dyn ConnectionStanding>>,
+    // The store's digest as each kind's last read found it, which that kind's pull write names, so an edit made after
+    // the read is never written over. A write of one kind moves on every read that saw the store it wrote over.
+    reads: Arc<Mutex<HashMap<Held, String>>>,
 }
 
 impl SavedQueryAdapter {
@@ -210,6 +214,7 @@ impl SavedQueryAdapter {
         database: &SavedQueryDatabase,
         connections: Option<Arc<dyn ConnectionStanding>>,
     ) -> Vec<Arc<dyn RecordAdapter>> {
+        let reads = Arc::new(Mutex::new(HashMap::new()));
         [Held::Queries, Held::Folders]
             .into_iter()
             .map(|held| {
@@ -217,9 +222,25 @@ impl SavedQueryAdapter {
                     database: database.clone(),
                     held,
                     connections: connections.clone(),
+                    reads: Arc::clone(&reads),
                 }) as Arc<dyn RecordAdapter>
             })
             .collect()
+    }
+
+    fn reads(&self) -> MutexGuard<'_, HashMap<Held, String>> {
+        self.reads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // The store this kind's write landed on: each read that saw the store it was written over now sees this one.
+    fn wrote(&self, over: Option<&str>, settled: String) {
+        let mut reads = self.reads();
+        for read in reads.values_mut() {
+            if over == Some(read.as_str()) {
+                read.clone_from(&settled);
+            }
+        }
+        reads.insert(self.held, settled);
     }
 
     fn standing(&self, connection: Option<Uuid>) -> Standing {
@@ -278,6 +299,7 @@ impl RecordAdapter for SavedQueryAdapter {
             return Ok(LocalRecords::default());
         }
         let contents = self.database.saved_queries().contents().await.map_err(store_error)?;
+        self.reads().insert(self.held, contents.digest.clone());
         let records = match self.held {
             Held::Queries => contents
                 .queries
@@ -317,10 +339,17 @@ impl RecordAdapter for SavedQueryAdapter {
             Held::Folders => Vec::new(),
         };
         let write = self.write(changes, &held)?;
-        store.write(&write).await.map_err(|error| match error {
+        let expected = self.reads().get(&self.held).cloned();
+        let written = match &expected {
+            Some(expected) => store.write_over(expected, &write).await,
+            None => store.write(&write).await,
+        };
+        let settled = written.map_err(|error| match error {
             StorageError::EmptyName | StorageError::TooLarge { .. } => unreadable("a copy the store refuses"),
+            StorageError::ImportOutdated => stale(SAVED_QUERY_STORE),
             other => store_error(other),
         })?;
+        self.wrote(expected.as_deref(), settled.digest);
         self.identity().await
     }
 

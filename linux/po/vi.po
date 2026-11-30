@@ -6020,6 +6020,7 @@ msgid "Values"
 msgstr "Các giá trị"
 
 #: crates/app/src/ui/history_dialog/connection_filter.rs
+#: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "All Connections"
 msgstr "Tất cả kết nối"
 
@@ -7695,14 +7696,6 @@ msgstr ""
 "TablePro trên thiết bị đó sẽ đăng xuất vào lần kiểm tra tiếp theo và máy "
 "tính này sẽ dùng suất giấy phép của thiết bị đó."
 
-#: crates/app/src/ui/preferences_dialog/editor_page.rs
-msgid "Could not create the snippets folder"
-msgstr "Không tạo được thư mục đoạn mã"
-
-#: crates/app/src/ui/preferences_dialog/editor_page.rs
-msgid "Could not open the folder in Files"
-msgstr "Không mở được thư mục trong Tệp"
-
 #: crates/app/src/ui/preferences_dialog/history_group.rs
 #, rust-format
 msgid "Query history and saved queries cannot be used. {reason}"
@@ -8343,6 +8336,54 @@ msgstr ""
 "TablePro từ chối mọi lệnh ghi trước khi gửi; máy chủ không có chế độ chỉ "
 "đọc. Hãy dùng người dùng ACL chỉ có quyền đọc để bảo đảm."
 
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "Keyword cannot contain spaces"
+msgstr "Từ khóa không được chứa khoảng trắng"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "This keyword is already in use"
+msgstr "Từ khóa này đã được sử dụng"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#, rust-format
+msgid "Shadows the SQL keyword “{keyword}”"
+msgstr "Trùng với từ khóa SQL “{keyword}”"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_queries_dialog/mod.rs
+msgid "The keyword could not be set."
+msgstr "Không đặt được từ khóa."
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#, rust-format
+msgid "A keyword is one word of at most {count} visible character"
+msgid_plural "A keyword is one word of at most {count} visible characters"
+msgstr[0] "Từ khóa là một từ gồm tối đa {count} ký tự hiển thị"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "Set Keyword"
+msgstr "Đặt từ khóa"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#, rust-format
+msgid ""
+"Type the keyword in the SQL editor to write this query. After keyword "
+"expansion, Tab moves through fields such as {field}, and {marker} marks "
+"where the cursor ends up."
+msgstr ""
+"Gõ từ khóa trong trình soạn thảo SQL để viết truy vấn này. Sau khi từ khóa "
+"được mở rộng, Tab di chuyển qua các trường như {field}, và {marker} đánh dấu "
+"nơi con trỏ dừng lại."
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: data/resources/ui/saved-query-row.ui
+msgid "Keyword"
+msgstr "Từ khóa"
+
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+msgid "Set"
+msgstr "Đặt"
+
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "The saved query could not be renamed."
 msgstr "Không đổi tên được truy vấn đã lưu."
@@ -8389,6 +8430,7 @@ msgstr "Tên đó đã được một truy vấn đã lưu khác dùng."
 msgid "That name is too long."
 msgstr "Tên đó quá dài."
 
+#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 #: crates/app/src/ui/workspace/workspace_shell.rs
 msgid "That saved query was deleted elsewhere."
@@ -8397,6 +8439,10 @@ msgstr "Truy vấn đã lưu đó đã bị xóa ở nơi khác."
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "Re_name…"
 msgstr "Đổ_i tên…"
+
+#: crates/app/src/ui/saved_queries_dialog/mod.rs
+msgid "Set _Keyword…"
+msgstr "Đặt từ _khóa…"
 
 #: crates/app/src/ui/session_window/connect_failure_details.rs
 msgid "Locate File…"
@@ -13563,26 +13609,6 @@ msgid "Normal, insert and visual modes, and commands such as :w and :q"
 msgstr "Các chế độ normal, insert, visual và các lệnh như :w, :q"
 
 #: data/resources/ui/preferences-editor-page.ui
-msgid "Snippets"
-msgstr "Đoạn mã"
-
-#: data/resources/ui/preferences-editor-page.ui
-msgid ""
-"Statements you write often, offered in completion beside the built-in ones. "
-"A file added to the folder or changed is read right away."
-msgstr ""
-"Các câu lệnh bạn thường viết, được gợi ý hoàn thành cùng các câu lệnh có "
-"sẵn. Tệp được thêm vào thư mục hoặc thay đổi sẽ được đọc ngay."
-
-#: data/resources/ui/preferences-editor-page.ui
-msgid "Snippets folder"
-msgstr "Thư mục đoạn mã"
-
-#: data/resources/ui/preferences-editor-page.ui
-msgid "Open Folder"
-msgstr "Mở thư mục"
-
-#: data/resources/ui/preferences-editor-page.ui
 msgid "Running Queries"
 msgstr "Chạy truy vấn"
 
@@ -14157,6 +14183,12 @@ msgstr "Đã xem hướng dẫn thiết lập"
 msgid "Whether the setup guide has ended once, by its last step, Skip or leaving it. While false, the first window of a launch opens it over a library with no saved connection."
 msgstr "Hướng dẫn thiết lập đã kết thúc ít nhất một lần chưa, qua bước cuối, Bỏ qua hoặc rời khỏi nó. Khi còn false, cửa sổ đầu tiên của mỗi lần mở ứng dụng sẽ mở hướng dẫn nếu chưa có kết nối nào được lưu."
 
+msgid "Snippets moved to saved queries"
+msgstr "Đã chuyển đoạn mã sang truy vấn đã lưu"
+
+msgid "Whether the files of the snippets folder have been copied into saved queries, which happens once. The files stay where they are."
+msgstr "Các tệp trong thư mục đoạn mã đã được sao chép vào truy vấn đã lưu chưa, việc này chỉ diễn ra một lần. Các tệp vẫn ở nguyên chỗ cũ."
+
 msgid "_Setup Guide"
 msgstr "_Hướng dẫn thiết lập"
 
@@ -14327,3 +14359,365 @@ msgstr "Đã tìm thấy trên máy tính này: {apps}"
 #, rust-format
 msgid "{names} and {last}"
 msgstr "{names} và {last}"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+#, rust-format
+msgid "Sign In to {host}"
+msgstr "Đăng nhập vào {host}"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Your organization’s TablePro server."
+msgstr "Máy chủ TablePro của tổ chức bạn."
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Company Server"
+msgstr "Máy chủ công ty"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Sign in to your organization’s own TablePro server."
+msgstr "Đăng nhập vào máy chủ TablePro riêng của tổ chức bạn."
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Use a Company Server…"
+msgstr "Dùng máy chủ công ty…"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Use TablePro’s Server Instead"
+msgstr "Dùng máy chủ của TablePro"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Account Server"
+msgstr "Máy chủ tài khoản"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+#, rust-format
+msgid "{host}, set by your organization"
+msgstr "{host}, do tổ chức bạn thiết lập"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Use a Company Server"
+msgstr "Dùng máy chủ công ty"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Enter the address of your organization’s TablePro server. Your administrator has it."
+msgstr "Nhập địa chỉ máy chủ TablePro của tổ chức bạn. Quản trị viên của bạn có địa chỉ này."
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Server address"
+msgstr "Địa chỉ máy chủ"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Verified"
+msgstr "Đã xác minh"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+#, rust-format
+msgid "Expired. Everything works until {date}"
+msgstr "Đã hết hạn. Mọi thứ vẫn hoạt động đến {date}"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Expired"
+msgstr "Đã hết hạn"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Organization Policy Unreadable"
+msgstr "Không đọc được chính sách của tổ chức"
+
+#: crates/app/src/ui/preferences_dialog/account_server.rs
+msgid "Your organization’s policy for TablePro could not be read, so TablePro signs in nowhere until an administrator fixes it."
+msgstr "Không đọc được chính sách TablePro của tổ chức bạn, nên TablePro không đăng nhập vào đâu cho đến khi quản trị viên sửa lại."
+
+#: crates/app/src/ui/preferences_dialog/account_page.rs
+msgid "Not verified yet"
+msgstr "Chưa xác minh"
+
+#: crates/app/src/ui/preferences_dialog/account_page.rs
+msgid "Server License"
+msgstr "Giấy phép máy chủ"
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "This is not a server address."
+msgstr "Đây không phải là địa chỉ máy chủ."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "A company server’s address starts with https://."
+msgstr "Địa chỉ máy chủ công ty bắt đầu bằng https://."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "No TablePro server answers at this address."
+msgstr "Không có máy chủ TablePro nào trả lời ở địa chỉ này."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "The server’s answer does not match the address you entered."
+msgstr "Câu trả lời của máy chủ không khớp với địa chỉ bạn nhập."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "Your organization manages which server TablePro signs in to."
+msgstr "Tổ chức của bạn quản lý máy chủ mà TablePro đăng nhập vào."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "Your organization’s TablePro server does not offer this."
+msgstr "Máy chủ TablePro của tổ chức bạn không hỗ trợ việc này."
+
+#: crates/app/src/ui/preferences_dialog/general_page.rs
+msgid "Turned off by your organization"
+msgstr "Đã bị tổ chức của bạn tắt"
+
+#: crates/app/src/ui/preferences_dialog/account_page.rs
+msgid "Your organization’s account page opens once TablePro reaches your organization’s server."
+msgstr "Trang tài khoản của tổ chức bạn sẽ mở khi TablePro kết nối được tới máy chủ của tổ chức bạn."
+
+#: crates/app/src/application/support_dialog.rs
+msgid "TablePro takes no funding, sells no data, and has no investors to answer to. Licenses are the whole business model."
+msgstr "TablePro không gọi vốn, không bán dữ liệu và không phải trả lời nhà đầu tư nào. Giấy phép là toàn bộ nguồn thu."
+
+#: crates/app/src/application/support_dialog.rs
+msgid "The app stays free, all of it, at work too. If TablePro saves you time, please buy a license. It is a request, not a condition, and it pays for the next release."
+msgstr "App vẫn miễn phí, đủ mọi tính năng, kể cả khi dùng cho công việc. Nếu TablePro giúp bạn tiết kiệm thời gian, mong bạn mua một giấy phép. Đây là lời nhờ, không phải điều kiện, và nó trả cho bản phát hành tiếp theo."
+
+#: crates/app/src/application/support_dialog.rs
+msgid "Thanks. Your license is what pays for the next release."
+msgstr "Cảm ơn bạn. Giấy phép của bạn chính là thứ trả cho bản phát hành tiếp theo."
+
+#: crates/app/src/application/support_dialog.rs
+msgid "TablePro takes no funding and sells no data. If you want to do more, sponsorship goes to the same place."
+msgstr "TablePro không gọi vốn và không bán dữ liệu. Nếu bạn muốn ủng hộ thêm, tiền tài trợ cũng đi vào cùng một chỗ."
+
+#: crates/app/src/application/support_dialog.rs
+msgid "Support TablePro"
+msgstr "Ủng hộ TablePro"
+
+#: crates/app/src/application/support_dialog.rs
+msgid "Sponsor on GitHub"
+msgstr "Tài trợ trên GitHub"
+
+#: crates/app/src/ui/connect_dialog/tls_section.rs
+msgid "Encrypted. The certificate must come from a trusted authority; its name is not checked."
+msgstr "Có mã hóa. Chứng chỉ phải do một CA tin cậy cấp; tên trong chứng chỉ không được kiểm tra."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "This change needs you to confirm it is you. Confirm in the browser, then try again."
+msgstr "Thay đổi này cần bạn xác nhận đúng là bạn. Hãy xác nhận trong trình duyệt rồi thử lại."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "The browser confirmed another account. Sign in there with the account signed in here, then try again."
+msgstr "Trình duyệt đã xác nhận một tài khoản khác. Hãy đăng nhập ở đó bằng tài khoản đang đăng nhập ở đây rồi thử lại."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "The confirmation in the browser timed out before it was finished. Try again."
+msgstr "Việc xác nhận trong trình duyệt đã hết thời gian trước khi xong. Hãy thử lại."
+
+#: crates/app/src/ui/error_text/account.rs
+msgid "Your account has end-to-end keys, so a device is removed from TablePro on a Mac or Windows computer that holds them."
+msgstr "Tài khoản của bạn có khóa end-to-end, nên việc gỡ một thiết bị phải làm trong TablePro trên máy Mac hoặc Windows đang giữ các khóa đó."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid "This connection opens a database file on the SSH host, which only TablePro for macOS can do."
+msgstr "Kết nối này mở một file cơ sở dữ liệu trên máy chủ SSH, việc mà chỉ TablePro cho macOS làm được."
+
+#: crates/app/src/ui/error_text/saved_connection.rs
+#: crates/app/src/ui/session_window/connections.rs
+msgid "The project was deleted."
+msgstr "Dự án đã bị xóa."
+
+#: crates/app/src/ui/error_text/saved_connection.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
+#, rust-format
+msgid "A project named “{name}” already exists."
+msgstr "Đã có một dự án tên “{name}”."
+
+#: crates/app/src/ui/error_text/saved_connection.rs
+msgid "That project already exists."
+msgstr "Dự án đó đã tồn tại."
+
+#: crates/app/src/ui/error_text/saved_connection.rs
+msgid "A connection in a group follows its group’s project. Move the group instead."
+msgstr "Kết nối trong một nhóm thuộc dự án của nhóm đó. Hãy di chuyển cả nhóm."
+
+#: crates/app/src/ui/error_text/saved_connection.rs
+msgid "A subgroup follows the project of the group it is in."
+msgstr "Nhóm con thuộc dự án của nhóm chứa nó."
+
+#: crates/app/src/ui/error_text/ssh.rs
+#, rust-format
+msgid "the jump host {host} signs in with a key of its own, which this app cannot pass to a jump host"
+msgstr "máy chủ trung gian {host} đăng nhập bằng khóa riêng, mà app này không chuyển được cho máy chủ trung gian"
+
+#: crates/app/src/ui/history_dialog/connection_filter.rs
+#, rust-format
+msgid "All in {project}"
+msgstr "Tất cả trong {project}"
+
+#: crates/app/src/ui/import_preview.rs
+msgid "Connects over TLS without checking the server's name"
+msgstr "Kết nối qua TLS mà không kiểm tra tên máy chủ"
+
+#: crates/app/src/ui/picker/connection_menu.rs
+#: crates/app/src/ui/picker/group_menu.rs
+msgid "Move to Pro_ject"
+msgstr "Chuyển vào _dự án"
+
+#: crates/app/src/ui/picker/connection_menu.rs
+msgid "_No Project"
+msgstr "_Không có dự án"
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
+msgid "New Project"
+msgstr "Dự án mới"
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+msgid "No Projects"
+msgstr "Chưa có dự án"
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+msgid "A project shows only its own connections, with their history and saved queries. All Connections shows every one."
+msgstr "Một dự án chỉ hiện các kết nối của nó, cùng lịch sử và truy vấn đã lưu của chúng. Tất cả kết nối hiện mọi kết nối."
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+msgid "Manage Projects"
+msgstr "Quản lý dự án"
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+msgid "Delete Project"
+msgstr "Xóa dự án"
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+#, rust-format
+msgid "Delete “{project}”?"
+msgstr "Xóa “{project}”?"
+
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+msgid "Its connections and groups are kept. They stay in All Connections."
+msgstr "Các kết nối và nhóm của nó vẫn được giữ và vẫn nằm trong Tất cả kết nối."
+
+#: crates/app/src/ui/projects/project_menu.rs data/resources/gtk/menus.ui
+msgid "_New Project…"
+msgstr "Dự án _mới…"
+
+#: crates/app/src/ui/projects/project_menu.rs data/resources/gtk/menus.ui
+msgid "_Manage Projects…"
+msgstr "_Quản lý dự án…"
+
+#: crates/app/src/ui/projects/project_name_dialog.rs
+msgid "Rename Project"
+msgstr "Đổi tên dự án"
+
+#: crates/app/src/ui/projects/project_name_dialog.rs
+msgid "A project name cannot contain control characters."
+msgstr "Tên dự án không được chứa ký tự điều khiển."
+
+#: crates/app/src/ui/safe_mode.rs
+msgid "Confirm Everything"
+msgstr "Xác nhận tất cả"
+
+#: crates/app/src/ui/safe_mode.rs
+msgid "Safe Mode (Full)"
+msgstr "Chế độ an toàn (đầy đủ)"
+
+#: crates/app/src/ui/safe_mode.rs
+msgid "Confirm _Everything"
+msgstr "Xác nhận _tất cả"
+
+#: crates/app/src/ui/safe_mode.rs
+msgid "Safe Mode (_Full)"
+msgstr "Chế độ an toàn (_đầy đủ)"
+
+#: crates/app/src/ui/session_window/connections.rs
+#, rust-format
+msgid "The project could not be created. {reason}"
+msgstr "Không tạo được dự án. {reason}"
+
+#: crates/app/src/ui/session_window/connections.rs
+#, rust-format
+msgid "The project could not be renamed. {reason}"
+msgstr "Không đổi tên được dự án. {reason}"
+
+#: crates/app/src/ui/session_window/connections.rs
+#, rust-format
+msgid "The project could not be deleted. {reason}"
+msgstr "Không xóa được dự án. {reason}"
+
+#: crates/app/src/ui/session_window/connections.rs
+#, rust-format
+msgid "The project could not be changed. {reason}"
+msgstr "Không đổi được dự án. {reason}"
+
+#: crates/app/src/ui/session_window/connections.rs
+msgid "The project could not be switched."
+msgstr "Không chuyển được dự án."
+
+#: crates/app/src/ui/session_window/connections.rs
+msgid "Imported the projects and groups in that file."
+msgstr "Đã nhập các dự án và nhóm trong file đó."
+
+#: crates/app/src/ui/session_window/launch_notice.rs
+msgid "If TablePro saves you time, please buy a license"
+msgstr "Nếu TablePro giúp bạn tiết kiệm thời gian, mong bạn mua một giấy phép"
+
+#: crates/app/src/ui/session_window/picker_page.rs
+#: data/resources/ui/picker-page.ui
+msgid "Switch Project"
+msgstr "Chuyển dự án"
+
+#: crates/app/src/ui/welcome_view.rs
+#, rust-format
+msgid "No Connections in {project}"
+msgstr "Không có kết nối nào trong {project}"
+
+#: crates/app/src/ui/welcome_view.rs
+#, rust-format
+msgid "No Results in {project}"
+msgstr "Không có kết quả trong {project}"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Queries finished"
+msgstr "Số truy vấn đã chạy xong"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "How many queries finished without an error, which with usage-days decides when TablePro first asks about a license. It never leaves this computer."
+msgstr "Số truy vấn đã chạy xong mà không lỗi. Cùng với usage-days, giá trị này quyết định khi nào TablePro hỏi về giấy phép lần đầu. Nó không bao giờ rời khỏi máy tính này."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Days of the license asks"
+msgstr "Các ngày đã hỏi về giấy phép"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "The local days TablePro asked whether you would buy a license, as YYYY-MM-DD, oldest first, the last four only. license-ask-day keeps the latest."
+msgstr "Các ngày (theo giờ trên máy) TablePro đã hỏi bạn có muốn mua giấy phép không, dạng YYYY-MM-DD, cũ nhất trước, chỉ giữ bốn lần gần nhất. license-ask-day giữ lần mới nhất."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Days of use at the last license ask"
+msgstr "Số ngày sử dụng ở lần hỏi giấy phép gần nhất"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "The value of usage-days when TablePro last asked about a license, so the second ask waits for more days of use."
+msgstr "Giá trị của usage-days lúc TablePro hỏi về giấy phép lần gần nhất, để lần hỏi sau chờ thêm ngày sử dụng."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Active project"
+msgstr "Dự án đang dùng"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Id of the project whose connections the lists show. Empty shows all connections, as an id no project has does."
+msgstr "Id của dự án mà các danh sách đang hiện kết nối. Để trống thì hiện tất cả kết nối, giống một id không thuộc dự án nào."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "TablePro works fully without an account or a license. A license covers 3 devices at a time, Mac or Linux. After a week of using TablePro without one, a message in the window asks you to buy one, at most four times a year."
+msgstr "TablePro chạy đầy đủ mà không cần tài khoản hay giấy phép. Một giấy phép dùng cho 3 thiết bị cùng lúc, Mac hoặc Linux. Sau một tuần dùng TablePro mà chưa có giấy phép, một thông báo trong cửa sổ sẽ nhờ bạn mua, tối đa bốn lần một năm."
+
+#: data/resources/gtk/menus.ui
+msgid "Pro_ject"
+msgstr "_Dự án"
+
+#: data/resources/gtk/menus.ui
+msgid "Support _TablePro"
+msgstr "Ủng hộ _TablePro"
+
+#: data/resources/ui/welcome-view.ui
+msgid "Search All Connections"
+msgstr "Tìm trong tất cả kết nối"
+
+#: data/resources/ui/welcome-view.ui
+msgid "Add a connection, or move one here from All Connections."
+msgstr "Thêm một kết nối, hoặc chuyển một kết nối từ Tất cả kết nối vào đây."

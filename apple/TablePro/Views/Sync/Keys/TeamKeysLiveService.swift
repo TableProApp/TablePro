@@ -103,7 +103,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
                     version: $0.version,
                     canReconfirm: $0.canReconfirm
                 )
-            }
+            },
+            soleConfirmer: info.soleConfirmer
         )
     }
 }

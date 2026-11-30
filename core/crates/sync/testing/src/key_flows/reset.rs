@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::{ResetId, random_uuid};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::{
-    CancelWith, DraftId, KeyApplied, KeyArrival, KeyNoticeKind, KeyState, PendingReset, RecoveryKeyDraft, ResetFlows,
-    ResetKind, ResetState, TypedBack,
+    CancelWith, DraftId, KeyApplied, KeyArrival, KeyNoticeKind, KeyState, LockCause, PendingReset, RecoveryKeyDraft,
+    ResetActivated, ResetFlows, ResetKind, ResetState, TypedBack,
 };
 use tablepro_sync::api::transport::{RejectedCode, StepUpChallenge, TransportError};
 
@@ -39,24 +39,45 @@ fn settle(model: &mut Model) {
     }
 }
 
-// Kind 2 comes from an approved device; kind 3 from a sign-in whose device is not, stepped up; one pending at most.
+// Kind 2 comes from an approved device; kind 3 from one that needs approval or that a rotation left out, stepped up;
+// any other lock refuses as itself; one pending at most. Each of these is the device's own refusal (0106).
 fn may_propose(model: &Model, kind: ResetKind) -> Result<(), SyncError> {
-    let approved = matches!(model.key_state, KeyState::Approved { .. });
-    match kind {
-        ResetKind::KeepScopeKeys if !approved => return Err(rejected(RejectedCode::BadStatement)),
-        ResetKind::StartEmpty if approved => return Err(rejected(RejectedCode::BadStatement)),
-        ResetKind::StartEmpty if !model.step_up_fresh => {
-            return Err(SyncError::Transport(TransportError::StepUpRequired(StepUpChallenge {
-                acr_values: vec!["urn:tablepro:acr:passkey".to_owned()],
-                max_age_secs: 300,
-            })));
-        }
-        _ => {}
-    }
     if pending(model).is_some() {
-        return Err(rejected(RejectedCode::BadStatement));
+        return Err(SyncError::NotAllowed {
+            what: "propose a reset while one is pending",
+        });
     }
-    Ok(())
+    match (kind, &model.key_state) {
+        (ResetKind::KeepScopeKeys, KeyState::Approved { .. }) => Ok(()),
+        (
+            ResetKind::StartEmpty,
+            KeyState::NeedsApproval { .. }
+            | KeyState::Locked {
+                cause: LockCause::LeftOutOfRotation,
+            },
+        ) => {
+            if model.step_up_fresh {
+                Ok(())
+            } else {
+                Err(SyncError::Transport(TransportError::StepUpRequired(StepUpChallenge {
+                    acr_values: vec!["urn:tablepro:acr:passkey".to_owned()],
+                    max_age_secs: 300,
+                })))
+            }
+        }
+        (
+            _,
+            KeyState::Locked {
+                cause: LockCause::LeftOutOfRotation,
+            },
+        ) => Err(SyncError::NotAllowed {
+            what: "propose a reset of that kind from this device",
+        }),
+        (_, KeyState::Locked { cause }) => Err(SyncError::Locked { cause: *cause }),
+        _ => Err(SyncError::NotAllowed {
+            what: "propose a reset of that kind from this device",
+        }),
+    }
 }
 
 fn pending(model: &Model) -> Option<&PendingReset> {
@@ -145,7 +166,7 @@ impl ResetFlows for FakeKeyFlows {
         Ok(())
     }
 
-    async fn activate_reset(&self, reset: ResetId) -> Result<(), SyncError> {
+    async fn activate_reset(&self, reset: ResetId) -> Result<ResetActivated, SyncError> {
         let mut model = self.lock();
         settle(&mut model);
         let held = model.reset.clone().filter(|held| held.reset == reset);
@@ -178,7 +199,8 @@ impl ResetFlows for FakeKeyFlows {
             team.holder = false;
             team.rotation_due = true;
         }
-        self.approve(&mut model)
+        self.approve(&mut model)?;
+        Ok(ResetActivated::default())
     }
 
     async fn apply_reset_objects(&self, arrival: KeyArrival) -> Result<KeyApplied, SyncError> {

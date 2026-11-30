@@ -78,6 +78,8 @@ internal final class ResetKeysModel: ObservableObject {
     @Published var pendingActivation: PendingResetInfo?
     @Published var pendingCancel: PendingResetInfo?
     @Published var failure: AccountActionFailure?
+    // A finished reset whose new certificate some teams have not taken yet.
+    @Published var teamsWaiting: AccountActionFailure?
 
     let service: any ResetKeysService
     let stepUp: StepUpRetry
@@ -139,15 +141,26 @@ internal final class ResetKeysModel: ObservableObject {
         pendingActivation = nil
         pendingCancel = nil
         failure = nil
+        teamsWaiting = nil
     }
 
-    // Kind 2 keeps the scope keys and starts from an approved device; kind 3 starts empty from a sign-in whose device is
-    // not approved, a locked one included.
+    // Kind 2 keeps the scope keys and starts from an approved device; kind 3 starts empty from one waiting for
+    // approval or one a key change left out. Any other lock refuses both (core ADR 0106).
     var offeredKind: ResetKindTag? {
         switch keyState {
         case .approved: .keepScopeKeys
-        case .needsApproval, .locked: .startEmpty
-        case .noDeviceStore, .unknown, .notIncluded, .noKeys, nil: nil
+        case .needsApproval, .locked(cause: .leftOutOfRotation): .startEmpty
+        case .locked, .noDeviceStore, .unknown, .notIncluded, .noKeys, nil: nil
+        }
+    }
+
+    // A lock this sign-in can't reset from, which a new sign-in clears. A reset made on another device is approved
+    // from that device instead.
+    var resetsAfterSigningOut: Bool {
+        guard case .locked(let cause) = keyState else { return false }
+        switch cause {
+        case .deviceRemoved, .accountEnded, .unanchored, .personalStopped: return true
+        case .leftOutOfRotation, .ownAccountReset: return false
         }
     }
 
@@ -212,9 +225,48 @@ internal final class ResetKeysModel: ObservableObject {
     }
 
     func activate(_ reset: PendingResetInfo) async {
-        await perform(.activating, failureTitle: String(localized: "Couldn't Finish the Reset")) { [service] in
-            try await service.activateReset(reset: reset.reset)
+        let started = account
+        var waiting: [TeamWaitingInfo] = []
+        let finished = await perform(.activating, failureTitle: String(localized: "Couldn't Finish the Reset")) { [service] in
+            waiting = try await service.activateReset(reset: reset.reset).teamsWaiting
         }
+        // The account may have changed while the page read again after the call.
+        if finished, started == account, !waiting.isEmpty {
+            teamsWaiting = AccountActionFailure(
+                title: String(localized: "Your Keys Were Reset"),
+                message: Self.waitingText(waiting)
+            )
+        }
+    }
+
+    static func waitingText(_ waiting: [TeamWaitingInfo]) -> String {
+        let name = { (team: TeamWaitingInfo) in team.teamName ?? String(localized: "A team") }
+        let seatless = waiting.filter { $0.code == "sync.seat_required" }.map(name)
+        let later = waiting.filter { $0.code != "sync.seat_required" }.map(name)
+        var lines: [String] = []
+        if !seatless.isEmpty {
+            lines.append(String(
+                format: String(
+                    localized: "%@ didn't get your new keys because you don't have a seat there. Ask an owner for one, and TablePro sends them once you do."
+                ),
+                seatless.formatted(.list(type: .and))
+            ))
+        }
+        if !later.isEmpty {
+            lines.append(String(
+                format: String(localized: "%@ didn't get your new keys yet. TablePro sends them the next time it syncs."),
+                later.formatted(.list(type: .and))
+            ))
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    // A refusal of a reset because of this Mac's lock says what to do: sign out, then sign in again.
+    static func proposalFailureText(_ error: any Error) -> String? {
+        if case .Failed(let info)? = error as? CoreError, case .locked? = info.sync {
+            return String(localized: "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them.")
+        }
+        return TeamKeysFailureText.message(error)
     }
 
     func proposeAgain(_ reset: String) async {
@@ -270,6 +322,8 @@ internal final class ResetProposalModel: ObservableObject {
     @Published var typed = ["", ""]
     @Published private(set) var failure: String?
     @Published private(set) var proposed: PendingResetInfo?
+    // The teams that would have no one to confirm this account after the reset (core ADR 0106).
+    @Published private(set) var teamsOnlyYouConfirm: [String] = []
     private(set) var draft: RecoveryKeyDraftInfo?
     // Set when the sheet closes, so a draft that arrives after that is discarded as it lands.
     private var isClosed = false
@@ -296,6 +350,26 @@ internal final class ResetProposalModel: ObservableObject {
         phase == .typeBack && typed.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
+    // A warning only: the reset goes ahead whatever this reads, so a failed read shows nothing.
+    func readTeams() async {
+        do {
+            teamsOnlyYouConfirm = try await service.teamsOnlyYouConfirm().map { $0.teamName ?? String(localized: "A team") }
+        } catch {
+            Self.logger.error("Could not read the teams only this account confirms: \(error.publicLogShape, privacy: .public)")
+        }
+    }
+
+    var teamsWarning: String? {
+        guard !teamsOnlyYouConfirm.isEmpty else { return nil }
+        return String(
+            format: String(localized: """
+                You're the only owner or admin of %@, and others there hold the team key. Make another holder an admin \
+                first, so they can confirm you after the reset.
+                """),
+            teamsOnlyYouConfirm.formatted(.list(type: .and))
+        )
+    }
+
     func begin() async {
         guard phase == .explain else { return }
         phase = .preparing
@@ -311,7 +385,7 @@ internal final class ResetProposalModel: ObservableObject {
             draft = made
             phase = .showKey
         } catch {
-            failure = TeamKeysFailureText.message(error)
+            failure = ResetKeysModel.proposalFailureText(error)
             phase = .explain
         }
     }
@@ -365,7 +439,7 @@ internal final class ResetProposalModel: ObservableObject {
                 await discard(draft)
                 return
             }
-            failure = TeamKeysFailureText.message(error)
+            failure = ResetKeysModel.proposalFailureText(error)
             phase = .typeBack
         }
     }

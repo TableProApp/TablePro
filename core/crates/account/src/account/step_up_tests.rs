@@ -302,7 +302,19 @@ fn closed(_: &Url) -> Result<Url, WebAuthenticationError> {
     Err(WebAuthenticationError::Canceled)
 }
 
-fn mac(dir: &Path, endpoints: Endpoints, keyring: Arc<Keyring>, authenticator: Arc<Authenticator>) -> Account {
+// A page the person leaves open without confirming, until the browser wait runs out.
+struct Unfinished;
+
+#[async_trait]
+impl WebAuthenticator for Unfinished {
+    async fn authenticate(&self, _: &Url, _: &str) -> Result<Url, WebAuthenticationError> {
+        // Every call before the page has answered, so the paused clock goes straight to the end of the browser wait.
+        tokio::time::pause();
+        std::future::pending().await
+    }
+}
+
+fn mac(dir: &Path, endpoints: Endpoints, keyring: Arc<Keyring>, authenticator: Arc<dyn WebAuthenticator>) -> Account {
     let settings = AccountSettings {
         client: AppClient::MACOS,
         ..stub_settings(dir, endpoints)
@@ -318,7 +330,7 @@ fn mac(dir: &Path, endpoints: Endpoints, keyring: Arc<Keyring>, authenticator: A
 // Signed in on this machine with a kept entitlement, as a launch restores it.
 async fn restored_mac(
     server: &Arc<Server>,
-    authenticator: Arc<Authenticator>,
+    authenticator: Arc<dyn WebAuthenticator>,
 ) -> (tempfile::TempDir, Arc<Keyring>, Account) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     keep(dir.path(), Some(entitlement(Utc::now()))).await;
@@ -374,6 +386,8 @@ async fn a_challenged_call_steps_up_in_the_browser_registers_the_new_family_and_
             &format!("DELETE /v2/devices/{LOST_DEVICE} old"),
             "token code",
             "POST /oauth/revoke -",
+            // Whether the server takes an install ID, read once a run before the device registers (core ADR 0097).
+            "GET /.well-known/oauth-protected-resource -",
             "POST /v2/devices stepped",
             "token stepped-refresh",
             &format!("DELETE /v2/devices/{LOST_DEVICE} stepped"),
@@ -472,6 +486,25 @@ async fn a_step_up_closed_in_the_browser_changes_nothing() {
     let closed = remove_lost_device(&account).await;
 
     assert!(matches!(closed, Err(AccountError::SignInCanceled)), "{closed:?}");
+    assert!(server.revoked().is_empty());
+    assert_eq!(held(&keyring).await.as_deref(), Some("old-refresh+"));
+    assert_eq!(stored(dir.path()).await.device_id.as_deref(), Some(DEVICE));
+}
+
+// Pausing the clock needs the current-thread runtime.
+#[tokio::test]
+async fn a_step_up_left_unfinished_in_the_browser_times_out_as_a_step_up_and_changes_nothing() {
+    let server = Server::new(SAAS_CHALLENGE);
+    let (dir, keyring, account) = restored_mac(&server, Arc::new(Unfinished)).await;
+
+    let timed_out = remove_lost_device(&account).await;
+
+    assert!(matches!(timed_out, Err(AccountError::StepUpTimedOut)), "{timed_out:?}");
+    assert_eq!(AccountError::StepUpTimedOut.code(), "account.step_up_timed_out");
+    assert_eq!(
+        server.log(),
+        ["token old-refresh", &format!("DELETE /v2/devices/{LOST_DEVICE} old"),]
+    );
     assert!(server.revoked().is_empty());
     assert_eq!(held(&keyring).await.as_deref(), Some("old-refresh+"));
     assert_eq!(stored(dir.path()).await.device_id.as_deref(), Some(DEVICE));

@@ -17,7 +17,8 @@ use crate::host::HostSecretError;
 #[async_trait]
 pub trait HostSettings: Send + Sync {
     // Every category that holds a value, each as one JSON document. A category the platform's registry does not name,
-    // such as one a newer build wrote, comes back as it was applied, unchanged (core ADR 0066).
+    // such as one a newer build wrote, comes back as it was applied, unchanged (core ADR 0066). One the app holds and
+    // cannot read comes back with no document, so the others still sync (core ADR 0105).
     async fn categories(&self) -> Result<Vec<SettingsCategoryArg>, HostSecretError>;
 
     // None removes the category, as a deleted theme. Returns once the write is on disk: the engine commits the base
@@ -28,7 +29,7 @@ pub trait HostSettings: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SettingsCategoryArg {
     pub category: String,
-    pub document: String,
+    pub document: Option<String>,
 }
 
 // Keychain items that never sync: `ThisDeviceOnly` for keys, `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` for
@@ -46,6 +47,11 @@ pub trait HostDeviceStore: Send + Sync {
     // Windows always do. A Linux session answers false only when no Secret Service provider exists; a locked keyring
     // is present and answers Locked. Asked once as sync opens.
     fn present(&self) -> bool;
+
+    // Every item of the keys' class the store holds for the origin and account, read from the store's own listing:
+    // the device keys of any row, the account keys of any `av`, the reset keys of any reset
+    // (`tablepro_sync::api::HostDeviceStore::account_items`). A name the host cannot read as one is left out.
+    fn account_items(&self, origin: String, account: String) -> Result<Vec<DeviceItemTag>, HostSecretError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -123,6 +129,46 @@ impl DeviceItemTag {
         }
     }
 
+    // The key item a host's listing names, None for a name that is not one: an anchor item, or parts that do not
+    // read as an origin, account, row, `av` or reset.
+    pub(crate) fn key_item(self) -> Option<sync::DeviceItem> {
+        use sync::DeviceItem;
+        use tablepro_keys::encoding::{AccountId, Origin, ResetId, Version};
+        let owner =
+            |origin: &str, account: &str| Some((Origin::parse(origin).ok()?, AccountId::from_wire(account).ok()?));
+        match self {
+            Self::DeviceKeys {
+                origin,
+                account,
+                device_row,
+            } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::DeviceKeys {
+                    origin,
+                    account,
+                    device_row: sync::DeviceRowId(device_row),
+                })
+            }
+            Self::AccountKeys { origin, account, av } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::AccountKeys {
+                    origin,
+                    account,
+                    av: Version::new(av).ok()?,
+                })
+            }
+            Self::ResetKeys { origin, account, reset } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::ResetKeys {
+                    origin,
+                    account,
+                    reset: ResetId::from_wire(&reset).ok()?,
+                })
+            }
+            Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => None,
+        }
+    }
+
     pub fn class(&self) -> DeviceItemClassTag {
         match self {
             Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } => DeviceItemClassTag::Keys,
@@ -151,12 +197,12 @@ pub(crate) fn device_item_target(prefix: &str, item: &sync::DeviceItem) -> Strin
             origin,
             account,
             device_row,
-        } => format!("{prefix}/sync/device-keys/{origin}/{account}/{device_row}"),
+        } => format!("{}{device_row}", key_stem(prefix, DEVICE_KEYS, &origin, &account)),
         DeviceItemTag::AccountKeys { origin, account, av } => {
-            format!("{prefix}/sync/account-keys/{origin}/{account}/av-{av}")
+            format!("{}av-{av}", key_stem(prefix, ACCOUNT_KEYS, &origin, &account))
         }
         DeviceItemTag::ResetKeys { origin, account, reset } => {
-            format!("{prefix}/sync/reset-keys/{origin}/{account}/{reset}")
+            format!("{}{reset}", key_stem(prefix, RESET_KEYS, &origin, &account))
         }
         DeviceItemTag::StateMacKey { state } => format!("{prefix}/sync/state-mac/{state}"),
         DeviceItemTag::AnchorRoot { state } => format!("{prefix}/sync/anchor-root/{state}"),
@@ -166,6 +212,72 @@ pub(crate) fn device_item_target(prefix: &str, item: &sync::DeviceItem) -> Strin
             part,
         } => format!("{prefix}/sync/anchor-checkpoint/{state}/{checkpoint}/part-{part}"),
     }
+}
+
+const DEVICE_KEYS: &str = "device-keys";
+const ACCOUNT_KEYS: &str = "account-keys";
+const RESET_KEYS: &str = "reset-keys";
+
+fn key_stem(prefix: &str, kind: &str, origin: &str, account: &str) -> String {
+    format!("{prefix}/sync/{kind}/{origin}/{account}/")
+}
+
+// The prefix filters that list one account's key items where the core keeps them itself: each kind's stem and `*`, as
+// Credential Manager's `CredEnumerateW` takes a filter.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(dead_code, reason = "only Windows keeps its device items in the core")
+)]
+pub(crate) fn account_item_filters(
+    prefix: &str,
+    origin: &tablepro_keys::encoding::Origin,
+    account: tablepro_keys::encoding::AccountId,
+) -> Vec<String> {
+    [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS]
+        .iter()
+        .map(|kind| format!("{}*", key_stem(prefix, kind, origin.as_str(), &account.to_wire())))
+        .collect()
+}
+
+// The key item of the account a listed target names, as `device_item_target` wrote it. A later part of a split item,
+// another account's item or a name it never wrote is None.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(dead_code, reason = "only Windows keeps its device items in the core")
+)]
+pub(crate) fn account_item_of_target(
+    prefix: &str,
+    origin: &tablepro_keys::encoding::Origin,
+    account: tablepro_keys::encoding::AccountId,
+    target: &str,
+) -> Option<sync::DeviceItem> {
+    let (origin_text, account_text) = (origin.as_str().to_owned(), account.to_wire());
+    let (kind, rest) = [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS].iter().find_map(|kind| {
+        target
+            .strip_prefix(&key_stem(prefix, kind, &origin_text, &account_text))
+            .map(|rest| (*kind, rest))
+    })?;
+    if rest.is_empty() || rest.contains('/') {
+        return None;
+    }
+    let tag = match kind {
+        DEVICE_KEYS => DeviceItemTag::DeviceKeys {
+            origin: origin_text,
+            account: account_text,
+            device_row: rest.to_owned(),
+        },
+        ACCOUNT_KEYS => DeviceItemTag::AccountKeys {
+            origin: origin_text,
+            account: account_text,
+            av: rest.strip_prefix("av-")?.parse().ok()?,
+        },
+        _ => DeviceItemTag::ResetKeys {
+            origin: origin_text,
+            account: account_text,
+            reset: rest.to_owned(),
+        },
+    };
+    tag.key_item()
 }
 
 // What the platform's secret store said, as the engine reads a device store's failure.
@@ -248,6 +360,26 @@ impl sync::HostDeviceStore for HostDeviceStoreBridge {
         deleted.map_err(store_error)
     }
 
+    async fn account_items(
+        &self,
+        origin: &tablepro_keys::encoding::Origin,
+        account: tablepro_keys::encoding::AccountId,
+    ) -> Result<Vec<sync::DeviceItem>, DeviceStoreError> {
+        let host = Arc::clone(&self.host);
+        let (origin_text, account_text) = (origin.as_str().to_owned(), account.to_wire());
+        let listed = self
+            .tasks
+            .spawn_blocking_task(move || host.account_items(origin_text, account_text))
+            .await
+            .map_err(failed)?
+            .map_err(store_error)?;
+        Ok(listed
+            .into_iter()
+            .filter_map(DeviceItemTag::key_item)
+            .filter(|item| item.owner() == Some((origin, account)))
+            .collect())
+    }
+
     fn present(&self) -> bool {
         self.present
     }
@@ -257,6 +389,17 @@ impl sync::HostDeviceStore for HostDeviceStoreBridge {
 pub(crate) struct HostSettingsBridge {
     pub(crate) host: Arc<dyn HostSettings>,
     pub(crate) kind: Kind,
+}
+
+// A theme's or a column layout's category names what the person made, so the log names its family only.
+fn named(kind: Kind, category: &str) -> &'static str {
+    let known = tablepro_records::settings::registry(kind).and_then(|registry| registry.category(category));
+    match known.map(|known| known.id) {
+        Some(tablepro_records::settings::CategoryId::Named(name)) => name,
+        Some(tablepro_records::settings::CategoryId::Theme) => "a theme",
+        Some(tablepro_records::settings::CategoryId::ColumnLayout) => "a column layout",
+        None => "a category this build does not name",
+    }
 }
 
 fn host_error(failure: impl std::fmt::Display) -> AdapterError {
@@ -271,20 +414,25 @@ impl sync::HostSettings for HostSettingsBridge {
         self.kind
     }
 
+    // A document that is no JSON is held as one the app cannot read, so it fails no other category.
     async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError> {
-        self.host
-            .categories()
-            .await
-            .map_err(host_error)?
+        let categories = self.host.categories().await.map_err(host_error)?;
+        Ok(categories
             .into_iter()
             .map(|category| {
-                let document = serde_json::from_str(&category.document).map_err(host_error)?;
-                Ok(SettingsDocument {
+                let document = category.document.and_then(|text| serde_json::from_str(&text).ok());
+                if document.is_none() {
+                    tracing::warn!(
+                        category = named(self.kind, &category.category),
+                        "a settings category the app cannot read is held"
+                    );
+                }
+                SettingsDocument {
                     category: category.category,
                     document,
-                })
+                }
             })
-            .collect()
+            .collect())
     }
 
     async fn apply(&self, category: String, document: Option<serde_json::Value>) -> Result<(), AdapterError> {
@@ -321,6 +469,12 @@ mod tests {
         }
 
         fn delete(&self, _: DeviceItemTag) -> Result<(), HostSecretError> {
+            Err(HostSecretError::Unavailable {
+                detail: "no secret service".to_owned(),
+            })
+        }
+
+        fn account_items(&self, _: String, _: String) -> Result<Vec<DeviceItemTag>, HostSecretError> {
             Err(HostSecretError::Unavailable {
                 detail: "no secret service".to_owned(),
             })
@@ -370,10 +524,20 @@ mod tests {
     #[async_trait]
     impl HostSettings for Settings {
         async fn categories(&self) -> Result<Vec<SettingsCategoryArg>, HostSecretError> {
-            Ok(vec![SettingsCategoryArg {
-                category: "general".to_owned(),
-                document: r#"{"language":"en"}"#.to_owned(),
-            }])
+            Ok(vec![
+                SettingsCategoryArg {
+                    category: "general".to_owned(),
+                    document: Some(r#"{"language":"en"}"#.to_owned()),
+                },
+                SettingsCategoryArg {
+                    category: "tabs".to_owned(),
+                    document: None,
+                },
+                SettingsCategoryArg {
+                    category: "editor".to_owned(),
+                    document: Some("not json".to_owned()),
+                },
+            ])
         }
 
         async fn apply(&self, category: String, document: Option<String>) -> Result<(), HostSecretError> {
@@ -400,7 +564,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(read[0].document.to_string(), r#"{"language":"en"}"#);
+        assert_eq!(
+            read[0].document.as_ref().map(ToString::to_string).as_deref(),
+            Some(r#"{"language":"en"}"#)
+        );
+        assert_eq!((read[1].document.as_ref(), read[2].document.as_ref()), (None, None));
         assert_eq!(
             *host.on_disk.lock().unwrap(),
             vec![
@@ -459,6 +627,59 @@ mod tests {
                 .all(|byte| byte.is_ascii_digit())),
             "a target ending in a number reads as a part of another: {targets:?}"
         );
+    }
+
+    // Credential Manager lists an account's key items by the three prefixes, and each target it gives back reads as the
+    // item that wrote it; a later part of a split item and another account's are no item.
+    #[test]
+    fn each_key_item_s_target_reads_back_as_that_item_and_nothing_else_does() {
+        let origin = Origin::parse("https://api.tablepro.app").unwrap();
+        let account = AccountId(Uuid::from_u128(1));
+        let other = AccountId(Uuid::from_u128(2));
+        let items = [
+            DeviceItem::DeviceKeys {
+                origin: origin.clone(),
+                account,
+                device_row: tablepro_sync::api::DeviceRowId("dev_01".to_owned()),
+            },
+            DeviceItem::AccountKeys {
+                origin: origin.clone(),
+                account,
+                av: Version::new(12).unwrap(),
+            },
+            DeviceItem::ResetKeys {
+                origin: origin.clone(),
+                account,
+                reset: tablepro_keys::encoding::ResetId(Uuid::from_u128(3)),
+            },
+        ];
+        let filters = account_item_filters("TablePro", &origin, account);
+
+        for item in &items {
+            let target = device_item_target("TablePro", item);
+            assert_eq!(
+                account_item_of_target("TablePro", &origin, account, &target).as_ref(),
+                Some(item)
+            );
+            assert_eq!(
+                filters
+                    .iter()
+                    .filter(|filter| target.starts_with(filter.trim_end_matches('*')))
+                    .count(),
+                1,
+                "{target}"
+            );
+            let part = crate::credential_parts::part_target(&target, 1);
+            assert_eq!(account_item_of_target("TablePro", &origin, account, &part), None);
+            assert_eq!(account_item_of_target("TablePro", &origin, other, &target), None);
+        }
+        let anchor = device_item_target(
+            "TablePro",
+            &DeviceItem::AnchorRoot {
+                state: StateName("ab".repeat(32)),
+            },
+        );
+        assert_eq!(account_item_of_target("TablePro", &origin, account, &anchor), None);
     }
 
     #[test]

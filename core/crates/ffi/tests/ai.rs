@@ -154,6 +154,7 @@ fn record(path: &Path, ai_policy: Option<AiPolicyTag>) -> ConnectionRecord {
         project_id: None,
         icon: None,
         order: 0,
+        local_only: None,
     }
 }
 

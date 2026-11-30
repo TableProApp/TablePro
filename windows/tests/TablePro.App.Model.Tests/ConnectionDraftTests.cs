@@ -43,6 +43,7 @@ public sealed class ConnectionDraftTests
             Tags = [Guid.NewGuid()],
             AiPolicy = AiPolicy.Never,
             ExternalAccess = ExternalAccess.Blocked,
+            LocalOnly = true,
             Ssh = before.Ssh! with { JumpHosts = ["jump"] },
         };
 
@@ -54,6 +55,33 @@ public sealed class ConnectionDraftTests
         var otherJump = before with { Ssh = before.Ssh! with { JumpHosts = ["other"] } };
         Assert.True(ConnectionDraft.ChangesConnect(before, otherJump));
         Assert.True(ConnectionDraft.ChangesConnect(before, before with { Ssh = null }));
+    }
+
+    [Fact]
+    public void LocalOnlyGoesWithASaveOnlyOnceTheFormChangedItSoAListExclusionStands()
+    {
+        var saved = new SavedConnection(
+            Guid.NewGuid(), "shop", "postgres", "db", 5432, "app", "user", TlsSettings.Disabled) { LocalOnly = true };
+        var draft = ConnectionDraft.From(saved, Postgres);
+        var fresh = ConnectionDraft.New(Postgres);
+        fresh.Host = "db";
+
+        Assert.True(draft.LocalOnly);
+        Assert.Null(draft.ToConnection().LocalOnly);
+        Assert.Null(fresh.ToConnection().LocalOnly);
+
+        draft.LocalOnly = false;
+        fresh.LocalOnly = true;
+        Assert.False(draft.ToConnection().LocalOnly);
+        Assert.True(fresh.ToConnection().LocalOnly);
+    }
+
+    [Fact]
+    public void LocalOnlyIsOfferedWhileTableProSyncSyncsAndNeverForATeamsCopy()
+    {
+        Assert.True(ConnectionDraft.OffersLocalOnly(SyncProvider.TableProSync, teamCopy: false));
+        Assert.False(ConnectionDraft.OffersLocalOnly(SyncProvider.TableProSync, teamCopy: true));
+        Assert.False(ConnectionDraft.OffersLocalOnly(SyncProvider.Off, teamCopy: false));
     }
 
     [Fact]

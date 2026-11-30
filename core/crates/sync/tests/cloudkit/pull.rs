@@ -555,3 +555,32 @@ async fn a_new_long_id_record_is_stored_under_the_category_it_names() {
     assert!(rig.store(Kind::MacosSettings).holds(&category));
     assert!(!rig.store(Kind::MacosSettings).holds(&wire));
 }
+
+// A deletion the zone sent stays for a later move until the zone holds the record again, whether or not this build can
+// read the copy it then sends (0086).
+#[tokio::test]
+async fn a_deletion_the_zone_sent_stays_until_the_zone_holds_the_record_again() {
+    let rig = Rig::new().await;
+    let favourite = tablepro_records::record_id::favourite_table(uuid::Uuid::nil(), Some("shop"), None, "orders").id;
+    let table = |name: &str| json!({"connection_id": A, "database": "shop", "name": name});
+    rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod"}));
+    rig.save_elsewhere(Kind::FavouriteTable, &favourite, &table("orders"));
+    rig.fetch().await.unwrap();
+    rig.delete_elsewhere(Kind::Connection, A);
+    rig.delete_elsewhere(Kind::FavouriteTable, &favourite);
+    rig.fetch().await.unwrap();
+    let sent = (
+        rig.zone_deletion(Kind::Connection, A).await,
+        rig.zone_deletion(Kind::FavouriteTable, &favourite).await,
+    );
+
+    rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod again"}));
+    rig.save_elsewhere(Kind::FavouriteTable, &favourite, &table(""));
+    rig.fetch().await.unwrap();
+
+    assert!(sent.0.is_some() && sent.1.is_some(), "{sent:?}");
+    assert!(rig.zone_deletion(Kind::Connection, A).await.is_none());
+    assert!(rig.zone_deletion(Kind::FavouriteTable, &favourite).await.is_none());
+    assert!(rig.store(Kind::Connection).fields(A).is_some());
+    assert!(rig.held(Kind::FavouriteTable, &favourite).await.is_some());
+}

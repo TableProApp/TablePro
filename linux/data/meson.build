@@ -104,6 +104,11 @@ if get_option('flatpak')
   )
 endif
 
+# Where Flatpak mounts the app.tablepro.TablePro.Policy extension; /app is read-only at run time.
+if get_option('flatpak')
+  install_emptydir(get_option('sysconfdir') / 'tablepro')
+endif
+
 if get_option('flatpak') and get_option('kerberos')
   install_data(
     meson.project_source_root() / 'build-aux' / 'flatpak' / 'krb5.conf',

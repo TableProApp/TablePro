@@ -20,27 +20,85 @@ public enum TeamItemKind
 // The id the team stores, byte for byte; the core matches it without case.
 public sealed record TeamItemRef(TeamItemKind Kind, string Id);
 
-// FieldsJson is a folder's and a query's JSON object as /v2 keeps them; a connection comes as the core's record instead.
-// UpdatedBy is who last changed it as the server names them to this account, null until a pull names anyone.
+// FieldsJson is a folder's and a query's JSON object as /v2 keeps them; a connection comes as the core's record instead,
+// null for a copy the core refuses to read. UpdatedBy is who last changed it as the server names them to this account,
+// null until a pull names anyone.
 public sealed record TeamItem(
     TeamItemKind Kind,
     string Id,
     string FieldsJson,
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt,
-    SavedConnection? Connection = null);
+    TeamConnectionCopy? Connection = null);
+
+// A team's copy of a connection, which this computer never saves: the settings it shows, and the core's record of it
+// that a connect, an edit and the check of what it uses here are made from.
+public sealed class TeamConnectionCopy
+{
+    private readonly string _fields;
+    private string? _destination;
+
+    internal TeamConnectionCopy(Native.LibraryConnectionRecord record, string fieldsJson)
+    {
+        Record = record;
+        Connection = Mapping.Connection(record.Connection);
+        _fields = fieldsJson;
+    }
+
+    public SavedConnection Connection { get; }
+
+    // Where the copy signs in, as the team's secrets are sealed for it: two copies with the same text send a secret to
+    // the same place.
+    public string Destination => _destination ??= CoreCall.Run(() => Native.CoreMethods.TeamCopyDestination(_fields));
+
+    internal Native.LibraryConnectionRecord Record { get; }
+}
+
+// A use of this computer a row from another account would make (core shared_row_local_uses), asked about once per
+// destination before its first connect.
+public abstract record LocalUse
+{
+    private LocalUse()
+    {
+    }
+
+    public sealed record SshAgent(string Host, int Port) : LocalUse;
+
+    public sealed record SshKeyFile(string Host, int Port, string Path) : LocalUse;
+
+    // The keys ssh finds itself, as a copy naming no key file uses them.
+    public sealed record SshDefaultKeys(string Host, int Port) : LocalUse;
+
+    public sealed record SshProfile(string Id) : LocalUse;
+
+    // A database file or a server's socket on this computer.
+    public sealed record File(string Path) : LocalUse;
+}
+
+// A secret of a team connection an edit sets, or clears with a null or empty value; the team keeps every other.
+public sealed record TeamSecretChange(SecretKind Kind, string? Value)
+{
+    // A record's ToString prints every property, and this one holds a password.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Kind = ").Append(Kind).Append(", Value = [REDACTED]");
+        return true;
+    }
+}
 
 // Who Team Library belongs to on this sign-in: the API's origin and the account. Every Team Library call names the
 // owner it means, so a call started for one account is refused on the next one's engine.
 public sealed record TeamLibraryOwner(string ApiOrigin, string AccountId);
 
-// Role is null until the first scopes answer this run; a team's name comes from the profile.
+// Role is null until the first scopes answer this run; a team's name comes from the profile. SyncsPasswords is false
+// while the team's password sync is off, so a publish carries no password.
 public sealed record TeamLibraryTeam(
     string TeamId,
     string? Name,
     TeamRole? Role,
     bool CanWrite,
-    IReadOnlyList<TeamItem> Items);
+    IReadOnlyList<TeamItem> Items,
+    bool SyncsPasswords = true);
 
 public sealed record TeamFolderEdit(string Id, string Name, string? ParentId, long SortOrder);
 
@@ -54,8 +112,9 @@ public sealed record TeamQueryEdit(
     long SortOrder);
 
 // After the pass a publish starts: Edits 0 when the team already held everything as sent. Conflicts wait for Keep mine
-// or Keep theirs; Unsent stay on this device, with the pass's error code.
-public sealed record TeamPublish(int Edits, int Conflicts, int Unsent, string? Problem);
+// or Keep theirs; Unsent stay on this device, with the pass's error code. SecretsLeftOut says why the connections went
+// up without their passwords (sync.team_library.passwords_off, .not_confirmed, .rotation_due or .passwords_role).
+public sealed record TeamPublish(int Edits, int Conflicts, int Unsent, string? Problem, string? SecretsLeftOut = null);
 
 public enum UnsentTeamEditState
 {
@@ -145,7 +204,22 @@ public sealed record TeamKeys(
     bool RotationDue,
     bool Holder,
     IReadOnlyList<MemberKeys> Members,
-    IReadOnlyList<StoppedDevice> Stopped);
+    IReadOnlyList<StoppedDevice> Stopped)
+{
+    // This account is the team's only owner or admin while another member holds the key (core ADR 0106).
+    public bool SoleConfirmer { get; init; }
+}
+
+// A secret a member or device that left could read before it left, to change on the server it signs in to (core
+// readable_by_removed). Field is core ADR 0056's name for it; the connection's name and engine are this computer's, null
+// for a team's copy, which ParentId names.
+public sealed record CredentialToRotate(
+    string Envelope,
+    string ParentKind,
+    string ParentId,
+    string? ConnectionName,
+    string? EngineId,
+    string Field);
 
 // A team restart this device holds until the person compares the restarting owner's words (core ADR 0064).
 public sealed record HeldRestart(string Team, long Version, string Signer, string SignerIdentityKey, KeyFingerprint Words);
@@ -174,6 +248,63 @@ public sealed partial class TableProSync
             .. (await CoreCall.RunAsync(() => _service.TeamScopeStatus(expected)).ConfigureAwait(false))
                 .Select(Mapping.TeamStatus),
         ];
+    }
+
+    // The saved connections named, as the library holds them; the core builds each one's copy and seals the passwords
+    // it signs in with for the team, unless the publish reports why it left them out.
+    public async Task<TeamPublish> PublishTeamConnectionsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        ConnectionLibrary library,
+        IReadOnlyList<Guid> connectionIds)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(connectionIds);
+        var records = await library.RecordsAsync([.. connectionIds]).ConfigureAwait(false);
+        return Mapping.Publish(await CoreCall.RunAsync(
+            () => _service.PublishTeamConnections(expected, teamId, records)).ConfigureAwait(false));
+    }
+
+    // An owner's, admin's or editor's edit of the team's copy, which this computer never saves. Changes names only the
+    // secrets the person set or cleared; the team keeps every other (core ADR 0080).
+    public async Task<TeamPublish> PublishTeamConnectionEditAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamConnectionCopy copy,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        ArgumentNullException.ThrowIfNull(copy);
+        ArgumentNullException.ThrowIfNull(edited);
+        ArgumentNullException.ThrowIfNull(changes);
+        var record = Mapping.Edited(copy.Record, edited);
+        Native.TeamSecretChangeArg[] args =
+        [
+            .. changes.Select(change => new Native.TeamSecretChangeArg(
+                Mapping.TeamSecretKind(change.Kind),
+                string.IsNullOrEmpty(change.Value) ? null : change.Value)),
+        ];
+        return Mapping.Publish(await CoreCall.RunAsync(
+            () => _service.PublishTeamConnectionEdit(expected, teamId, record, args)).ConfigureAwait(false));
+    }
+
+    // What the team keeps for its connection, opened only for where the team's copy points now; a kind left out is asked
+    // for at the connect.
+    public async Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        string connectionId)
+    {
+        var expected = Owner(owner);
+        ArgumentException.ThrowIfNullOrEmpty(teamId);
+        ArgumentException.ThrowIfNullOrEmpty(connectionId);
+        var secrets = await CoreCall.RunAsync(() => _service.TeamConnectionSecrets(expected, teamId, connectionId))
+            .ConfigureAwait(false);
+        return Mapping.TeamSecrets(secrets);
     }
 
     // Every saved query and folder this device holds: the core removes what it published before and no longer holds.
@@ -299,6 +430,23 @@ public sealed partial class TableProSync
         ArgumentException.ThrowIfNullOrEmpty(team);
         ArgumentException.ThrowIfNullOrEmpty(signerIdentityKey);
         return CoreCall.RunAsync(() => _service.AcceptTeamRestart(team, signerIdentityKey));
+    }
+
+    // The team's secrets someone who left could read, for Credentials to rotate.
+    public async Task<IReadOnlyList<CredentialToRotate>> GetCredentialsToRotateAsync(string team)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(team);
+        return
+        [
+            .. (await CoreCall.RunAsync(() => _service.CredentialsToRotate(team)).ConfigureAwait(false))
+                .Select(credential => new CredentialToRotate(
+                    credential.Envelope,
+                    credential.ParentKind,
+                    credential.ParentId,
+                    credential.ConnectionName,
+                    credential.ConnectionDriver,
+                    credential.Field)),
+        ];
     }
 
     // This account's words, which a teammate compares when confirming it.

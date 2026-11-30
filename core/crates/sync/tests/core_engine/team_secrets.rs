@@ -7,11 +7,13 @@ use std::sync::Arc;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, TeamId};
+use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::key_flows::TeamFlows;
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::state::{Row, RowRange, Table};
 use tablepro_sync::api::team_library::{
     SecretsLeftOut, TeamConnection, TeamItemRef, TeamLibraryControl, TeamSecret, TeamSecrets,
 };
@@ -384,8 +386,9 @@ async fn an_editor_not_yet_confirmed_publishes_the_connection_without_its_secret
     assert!(stored(&world, "password").is_none());
 }
 
+// A publish that has no value for a kind is no clear: the team's envelope of it stays (0101).
 #[tokio::test]
-async fn a_kind_left_out_loses_its_envelope_keep_changes_none_and_a_removal_takes_them_all() {
+async fn a_kind_left_out_keeps_its_envelope_keep_changes_none_and_a_removal_takes_them_all() {
     let world = world().await;
     let both = TeamSecrets::Set(vec![
         secret(SecretKind::Password, "s3cret"),
@@ -412,6 +415,7 @@ async fn a_kind_left_out_loses_its_envelope_keep_changes_none_and_a_removal_take
         .await
         .unwrap();
     let password = stored(&world, "password").unwrap();
+    let tunnel_after_narrowing = stored(&world, "ssh_password");
     let kept = world
         .owner
         .sync
@@ -433,13 +437,267 @@ async fn a_kind_left_out_loses_its_envelope_keep_changes_none_and_a_removal_take
         .unwrap();
 
     assert!(tunnel_sealed);
-    assert_eq!(narrowed.edits, 1, "{narrowed:?}");
+    assert_eq!(narrowed.edits, 0, "{narrowed:?}");
+    assert!(tunnel_after_narrowing.is_some());
     assert_eq!(kept.edits, 0, "{kept:?}");
     assert_eq!(password_after_keep, Some(password));
-    assert_eq!(removed.edits, 2, "{removed:?}");
+    assert_eq!(removed.edits, 3, "{removed:?}");
     assert!(stored(&world, "password").is_none());
     assert!(stored(&world, "ssh_password").is_none());
     assert!(held_envelopes(&world.owner, world.team).is_empty());
+}
+
+// A saved connection whose password this device never stored publishes with no value for it: the team's stays, and a
+// move seals it again for the new port.
+#[tokio::test]
+async fn a_publish_with_no_value_for_a_secret_keeps_the_team_s_and_seals_it_again_for_a_move() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    let sealed = stored(&world, "password").unwrap();
+
+    let again = world
+        .owner
+        .sync
+        .publish_team_connections(
+            world.team,
+            vec![connection(settings(5432), TeamSecrets::Set(Vec::new()))],
+        )
+        .await
+        .unwrap();
+    let after_again = stored(&world, "password");
+    let moved = world
+        .owner
+        .sync
+        .publish_team_connections(
+            world.team,
+            vec![connection(settings(5433), TeamSecrets::Set(Vec::new()))],
+        )
+        .await
+        .unwrap();
+    pulled(&world.viewer).await;
+
+    assert_eq!(again.edits, 0, "{again:?}");
+    assert_eq!(after_again, Some(sealed));
+    assert_eq!(
+        (moved.edits, moved.unsent, moved.secrets_left_out),
+        (2, 0, None),
+        "{moved:?}"
+    );
+    assert_eq!(
+        secrets(&world.viewer, world.team).await,
+        vec![(SecretKind::Password, "s3cret".to_owned())]
+    );
+}
+
+// The editor's seat goes for one pass and comes back. What it held of the team went with the seat, its envelopes'
+// rows included, so the snapshot it starts over from never reads the team's passwords as deleted here.
+#[tokio::test]
+async fn an_editor_whose_seat_goes_and_comes_back_leaves_the_team_s_passwords_in_place() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    let editor = world.editor.keys.account();
+
+    world.server.set_role(world.team, editor, None);
+    world.editor.pass().await;
+    let held_while_out = held_envelopes(&world.editor, world.team);
+    world.server.set_role(world.team, editor, Some(Role::Editor));
+    world.server.set_rotation_due(world.team, false);
+    pulled(&world.editor).await;
+    world.editor.pass().await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert!(held_while_out.is_empty());
+    assert!(stored(&world, "password").is_some());
+    assert_eq!(secrets(&world.editor, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+// The team's base rows of one kind in the device's state file.
+async fn team_bases(device: &Device, team: TeamId, kind: &str) -> usize {
+    let scope = tablepro_sync::api::ids::ScopeName::Team(team);
+    let rows = device
+        .state
+        .begin()
+        .await
+        .unwrap()
+        .scan(&RowRange::Scope(Table::Bases, scope))
+        .await
+        .unwrap();
+    rows.iter()
+        .filter(|row| matches!(row, Row::Base(base) if base.key.kind.as_str() == kind))
+        .count()
+}
+
+// Sign Out's verified delete takes the team's sealed copies out of the state file with the library records, and the
+// next pass, once the connection it brings back is approved here, fills them in from the team without a deletion.
+#[tokio::test]
+async fn the_team_library_delete_takes_the_envelope_rows_and_a_pass_after_it_keeps_the_team_s_password() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    let before = team_bases(&world.owner, world.team, "secret_envelope").await;
+
+    world.owner.sync.delete_team_library_data().await.unwrap();
+    let after = team_bases(&world.owner, world.team, "secret_envelope").await;
+    pulled(&world.owner).await;
+
+    assert_eq!(before, 1);
+    assert_eq!(after, 0);
+    assert!(stored(&world, "password").is_some());
+    assert_eq!(
+        secrets(&world.owner, world.team).await,
+        vec![(SecretKind::Password, "s3cret".to_owned())]
+    );
+}
+
+async fn to_rotate(device: &Device, team: TeamId) -> Vec<EnvelopeId> {
+    device
+        .sync
+        .credentials_to_rotate(tablepro_sync::api::ids::ScopeName::Team(team))
+        .await
+        .unwrap()
+}
+
+// The viewer held version 1 and read the password under it. Once it is removed, the password stays on the list while
+// the team keeps that value, sealed again under version 2 by an edit's move and by a publish's, and leaves it once a new
+// value reaches the team, not while it waits here. Every member that reads the envelope agrees.
+#[tokio::test]
+async fn a_password_a_removed_member_read_stays_to_rotate_through_a_new_seal_until_its_value_changes() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    pulled(&world.viewer).await;
+    let password = EnvelopeId::parse(&envelope_id("password")).unwrap();
+
+    world.server.set_role(world.team, world.viewer.keys.account(), None);
+    world.owner.pass().await;
+    world.server.set_rotation_due(world.team, false);
+    world.editor.pass().await;
+    let after_removal = to_rotate(&world.owner, world.team).await;
+    world
+        .editor
+        .sync
+        .publish_team_connections(world.team, vec![edit(settings(5433), Vec::new(), Vec::new())])
+        .await
+        .unwrap();
+    pulled(&world.owner).await;
+    let resealed = stored(&world, "password").unwrap();
+    let after_move = (
+        to_rotate(&world.owner, world.team).await,
+        to_rotate(&world.editor, world.team).await,
+    );
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5434, "s3cret")])
+        .await
+        .unwrap();
+    let after_republish = to_rotate(&world.owner, world.team).await;
+    published_offline(
+        &world.owner,
+        world.team,
+        edit(settings(5434), vec![secret(SecretKind::Password, "n3w")], Vec::new()),
+    )
+    .await;
+    let while_unsent = to_rotate(&world.owner, world.team).await;
+    world.owner.pass().await;
+    pulled(&world.editor).await;
+
+    assert_eq!(after_removal, vec![password.clone()]);
+    assert_eq!(resealed["kv"], 2);
+    assert_eq!(after_move, (vec![password.clone()], vec![password.clone()]));
+    assert_eq!(after_republish, vec![password.clone()]);
+    assert_eq!(while_unsent, vec![password]);
+    assert!(to_rotate(&world.owner, world.team).await.is_empty());
+    assert!(to_rotate(&world.editor, world.team).await.is_empty());
+}
+
+// After Keep Theirs turned the owner's port down, the owner edits the team's copy back to that port and types a new
+// password: an edit is the person's own, so both go up.
+#[tokio::test]
+async fn an_edit_after_keep_theirs_that_matches_the_declined_copy_goes_up_with_its_password() {
+    let world = world().await;
+    moved_on_both_sides(&world).await;
+    decide(&world.owner, ConflictChoice::KeepTheirs).await;
+
+    let edited = world
+        .owner
+        .sync
+        .publish_team_connections(
+            world.team,
+            vec![edit(
+                settings(6000),
+                vec![secret(SecretKind::Password, "typed")],
+                Vec::new(),
+            )],
+        )
+        .await
+        .unwrap();
+    pulled(&world.viewer).await;
+
+    assert_eq!((edited.edits, edited.unsent), (2, 0), "{edited:?}");
+    assert_eq!(port(&world), Some(json!(6000)));
+    assert_eq!(
+        secrets(&world.viewer, world.team).await,
+        vec![(SecretKind::Password, "typed".to_owned())]
+    );
+}
+
+// The owner cleared the password while offline and the editor renamed the connection meanwhile. Keep Mine keeps the
+// owner's side whole, the cleared password included.
+#[tokio::test]
+async fn keep_mine_keeps_a_password_this_device_cleared() {
+    let world = world().await;
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    published_offline(
+        &world.owner,
+        world.team,
+        edit(named(5432, "Owner's"), Vec::new(), vec![SecretKind::Password]),
+    )
+    .await;
+    world
+        .editor
+        .sync
+        .publish_team_connections(world.team, vec![connection(named(5432, "Editor's"), TeamSecrets::Keep)])
+        .await
+        .unwrap();
+    world.owner.pass().await;
+    let while_open = stored(&world, "password");
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    assert!(while_open.is_some());
+    assert!(stored(&world, "password").is_none());
+    assert!(held_envelopes(&world.owner, world.team).is_empty());
+    assert!(secrets(&world.viewer, world.team).await.is_empty());
 }
 
 // The owner's publish stays on its device while the server answers nothing, as a paused sync leaves it.
@@ -798,4 +1056,96 @@ async fn keep_mine_keeps_the_team_s_password_when_only_it_fits_the_copy() {
     assert_eq!(port(&world), Some(json!(7000)));
     assert_eq!(secrets(&world.owner, world.team).await, expected);
     assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+// The owner renamed the connection offline, which leaves its password as the team holds it, and the editor removed it
+// meanwhile.
+async fn renamed_while_removed(world: &World) {
+    world
+        .owner
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+    pulled(&world.editor).await;
+    published_offline(
+        &world.owner,
+        world.team,
+        connection(named(5432, "Owner's"), TeamSecrets::Keep),
+    )
+    .await;
+    world
+        .editor
+        .sync
+        .remove_team_items(
+            world.team,
+            vec![TeamItemRef {
+                kind: TeamLibraryKind::Connection,
+                id: connection_id(),
+            }],
+        )
+        .await
+        .unwrap();
+    world.owner.pass().await;
+}
+
+// The pulled deletion takes the password the rename left as it was, as the team did, and Keep Mine brings the
+// connection back with it.
+#[tokio::test]
+async fn keep_mine_against_a_deletion_brings_the_connection_back_with_its_password() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+    let held = held_envelopes(&world.owner, world.team);
+    let while_open = stored(&world, "password");
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    let expected = vec![(SecretKind::Password, "s3cret".to_owned())];
+    assert!(held.is_empty(), "{held:?}");
+    assert!(while_open.is_none());
+    assert_eq!(port(&world), Some(json!(5432)));
+    let current = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    assert_eq!(stored(&world, "password").unwrap()["kv"], current.get());
+    assert_eq!(secrets(&world.owner, world.team).await, expected);
+    assert_eq!(secrets(&world.viewer, world.team).await, expected);
+}
+
+// Keep Theirs takes the deletion whole: the password the conflict held back goes with the connection.
+#[tokio::test]
+async fn keep_theirs_against_a_deletion_takes_the_password_with_the_connection() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+
+    decide(&world.owner, ConflictChoice::KeepTheirs).await;
+
+    let connection = world
+        .server
+        .stored(ScopeOwner::Team(world.team), "library_connection", &connection_id());
+    assert!(connection.is_some_and(|record| record.deleted.is_some()));
+    assert!(stored(&world, "password").is_none());
+    assert!(held_envelopes(&world.owner, world.team).is_empty());
+    assert!(world.owner.sync.unsent_team_edits().await.unwrap().is_empty());
+}
+
+// A team rotation while the choice waits: Keep Mine sends the password sealed under the version the key moved on to.
+#[tokio::test]
+async fn keep_mine_after_a_rotation_seals_the_kept_password_under_the_current_version() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+    let before = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    world.server.set_rotation_due(world.team, true);
+    world.owner.pass().await;
+    world.server.set_rotation_due(world.team, false);
+
+    decide(&world.owner, ConflictChoice::KeepMine).await;
+    pulled(&world.viewer).await;
+
+    let current = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    assert!(current.get() > before.get(), "{before:?} {current:?}");
+    assert_eq!(stored(&world, "password").unwrap()["kv"], current.get());
+    assert_eq!(
+        secrets(&world.viewer, world.team).await,
+        vec![(SecretKind::Password, "s3cret".to_owned())]
+    );
 }

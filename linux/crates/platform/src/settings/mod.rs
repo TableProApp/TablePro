@@ -8,7 +8,7 @@ use std::cell::OnceCell;
 use std::path::Path;
 use std::time::Duration;
 
-use gio::prelude::SettingsExt;
+use gio::prelude::{SettingsExt, SettingsExtManual};
 use tablepro_core::AiProvider;
 use tablepro_core::export::{CsvDecimal, CsvDelimiter, CsvLineBreak, CsvOptions, CsvQuote};
 use uuid::Uuid;
@@ -322,6 +322,14 @@ impl AppSettings {
         self.set_boolean(keys::SETUP_GUIDE_SEEN, seen)
     }
 
+    pub fn snippets_moved(&self) -> bool {
+        self.settings.boolean(keys::SNIPPETS_MOVED)
+    }
+
+    pub fn set_snippets_moved(&self, moved: bool) -> Result<(), SettingsError> {
+        self.set_boolean(keys::SNIPPETS_MOVED, moved)
+    }
+
     pub fn share_usage_data(&self) -> bool {
         self.settings.boolean(keys::SHARE_USAGE_DATA)
     }
@@ -338,22 +346,48 @@ impl AppSettings {
         self.settings.string(keys::LAST_USAGE_DAY).into()
     }
 
-    // Counts `day` once, however often it is recorded.
-    pub fn record_usage_day(&self, day: &str) -> Result<(), SettingsError> {
-        if self.last_usage_day() == day {
-            return Ok(());
-        }
-        self.set_string(keys::LAST_USAGE_DAY, day)?;
-        self.set_uint(keys::USAGE_DAYS, self.usage_days().saturating_add(1))
+    // The app counts the days by the core's rule (tablepro_account::support::SupportAskState); the count and the
+    // day it last grew are written together.
+    pub fn set_usage_days(&self, count: u32, last_day: &str) -> Result<(), SettingsError> {
+        self.set_string(keys::LAST_USAGE_DAY, last_day)?;
+        self.set_uint(keys::USAGE_DAYS, count)
     }
 
     pub fn license_ask_day(&self) -> String {
         self.settings.string(keys::LICENSE_ASK_DAY).into()
     }
 
-    // Recorded as it shows, so quitting while it shows still counts as an ask.
-    pub fn set_license_asked(&self, day: &str) -> Result<(), SettingsError> {
-        self.set_string(keys::LICENSE_ASK_DAY, day)
+    pub fn completed_queries(&self) -> u32 {
+        self.settings.uint(keys::COMPLETED_QUERIES)
+    }
+
+    pub fn set_completed_queries(&self, count: u32) -> Result<(), SettingsError> {
+        self.set_uint(keys::COMPLETED_QUERIES, count)
+    }
+
+    pub fn license_ask_days(&self) -> Vec<String> {
+        self.settings
+            .strv(keys::LICENSE_ASK_DAYS)
+            .into_iter()
+            .map(String::from)
+            .collect()
+    }
+
+    pub fn license_ask_usage_days(&self) -> u32 {
+        self.settings.uint(keys::LICENSE_ASK_USAGE_DAYS)
+    }
+
+    // The asks as the app keeps them, with license-ask-day set to the latest so a release that knows only that key
+    // still waits from it. Recorded as it shows, so quitting while it shows still counts as an ask.
+    pub fn set_license_asks(&self, days: &[String], usage_days_at_last: u32) -> Result<(), SettingsError> {
+        self.settings
+            .set_strv(keys::LICENSE_ASK_DAYS, days)
+            .map_err(|source| SettingsError::Write {
+                key: keys::LICENSE_ASK_DAYS,
+                source,
+            })?;
+        self.set_uint(keys::LICENSE_ASK_USAGE_DAYS, usage_days_at_last)?;
+        self.set_string(keys::LICENSE_ASK_DAY, days.last().map_or("", String::as_str))
     }
 
     /// Whether the MCP server runs. Off until the user turns it on.

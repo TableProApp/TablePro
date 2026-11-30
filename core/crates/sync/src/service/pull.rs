@@ -8,12 +8,13 @@ use std::sync::Arc;
 use tablepro_keys::encoding::Version;
 use tablepro_records::Kind;
 use tablepro_records::move_marker::{self, MoveMarker};
+use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
 use tablepro_records::schema::readable;
 
 use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
 use super::refill::Cut;
 use super::scopes::refresh;
-use super::team_library::{colliding_ids, library_kind};
+use super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::{PassCtx, ServiceSync, begin};
 use crate::adapters::approval::{self, Split};
 use crate::adapters::categories::DeviceCategories;
@@ -30,7 +31,7 @@ use crate::api::state::{
 use crate::api::transport::{DeletedReason, Proof, PullRequest, PulledPage, PulledRecord, TransportError};
 use crate::engine::{Judgement, base_of, settle, settle_moved};
 use crate::moves::Arrival;
-use tablepro_storage::TeamLibraryKind;
+use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 
 struct Pull {
     scope: ScopeName,
@@ -101,6 +102,7 @@ impl Pull {
             (Some(cut), Some(base)) if base.tag != record.tag && cut.lost(base) && !cut.written_after(base, record) => {
                 Judgement::LocalWins
             }
+            (_, Some(_)) if self.arrival.as_deref().is_some_and(Arrival::contests) => Judgement::Contest,
             _ => Judgement::Merge,
         }
     }
@@ -246,6 +248,7 @@ impl ServiceSync {
         info: &ScopeInfo,
     ) -> Result<(), SyncError> {
         let scope = info.scope;
+        self.read_rejoined(scope).await?;
         let adapters = self.adapters.in_scope(scope);
         let stored = self.scope_row(scope).await?;
         let mut row = stored.clone().unwrap_or_else(|| ScopeRow::new(scope));
@@ -345,6 +348,12 @@ impl ServiceSync {
         } else if pull.new_waits {
             waited.remove(&scope);
         }
+        ctx.awaiting_copies.retain(|key| {
+            key.scope != scope
+                || !pull
+                    .seen
+                    .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
+        });
         self.read_roster(info, caught_up).await;
         Ok(())
     }
@@ -358,11 +367,18 @@ impl ServiceSync {
     ) -> Result<Option<CaughtUp>, SyncError> {
         for _ in 0..MAX_PAGES {
             self.check_stop()?;
-            // A history snapshot asks for no more than its window still takes.
-            let limit = pull
+            // A history snapshot asks for no more than its window still takes, and never for more than a page holds:
+            // a window of 10,000 entries is many pages, and the server refuses a larger `limit` (0051, Limits).
+            let page = ctx.body.limits.page_records.max(1);
+            let window = pull
                 .window
                 .filter(|_| pull.older)
-                .map(|left| u32::try_from(left.max(1)).unwrap_or(u32::MAX));
+                .map(|left| u32::try_from(left.max(1)).unwrap_or(u32::MAX).min(page));
+            let link = self.transfers.page_limit().map(|link| link.min(page));
+            let limit = match (window, link) {
+                (Some(window), Some(link)) => Some(window.min(link)),
+                (window, link) => window.or(link),
+            };
             let request = PullRequest {
                 scope: pull.scope,
                 cursor: pull.cursor.clone(),
@@ -375,6 +391,10 @@ impl ServiceSync {
                     row.cursor = None;
                     self.commit_page(PageWrites::default(), Some(row)).await?;
                     return Err(TransportError::CursorExpired.into());
+                }
+                Err(error @ TransportError::Network { .. }) => {
+                    self.transfers.pull_cut(&ctx.body.limits);
+                    return Err(error.into());
                 }
                 other => other?,
             };
@@ -773,6 +793,10 @@ impl ServiceSync {
             if judgement == Judgement::PullWins && kept_copy && pull.categories.syncs(kind) {
                 judgement = Judgement::Merge;
             }
+            // An open conflict waits for the person in a personal record too, whatever pass brings it (0104).
+            if judgement == Judgement::Merge && inputs.conflicts.contains_key(&key) {
+                judgement = Judgement::Contest;
+            }
             let stored = local.and_then(|local| local.records.get(&key.record_id));
             if !pull.categories.syncs(kind) {
                 Self::while_off(&key, kind, judgement, base, stored, &record, writes);
@@ -793,13 +817,15 @@ impl ServiceSync {
                 kept_copy_base(&key, deferred)
             });
             let base = match (&refill, judgement) {
-                (Some(refill), Judgement::Merge) => refill.as_ref(),
+                (Some(refill), Judgement::Merge | Judgement::Contest) => refill.as_ref(),
                 _ => base,
             };
             self.settle_one(
                 pull, &inputs, key, kind, index, judgement, base, stored, record, marker, writes,
             );
         }
+        self.keep_envelopes_against_deletion(pull.scope, adapters, &locals, writes)
+            .await?;
         // A conflict is kept before the store takes the server's side of it, so a crash between the two never loses
         // the device's side (0044, Conflict rules).
         if !writes.conflicts.is_empty() {
@@ -813,6 +839,68 @@ impl ServiceSync {
         }
         self.write_store(pull, adapters, writes).await?;
         tell_writers(pull.scope, adapters, writers).await
+    }
+
+    // A pulled deletion of the envelopes of a team connection this device keeps against a teammate's deletion: the store
+    // lets them go as the team did, and their copies wait in the Team Library's own record for Keep Mine to send back.
+    // Only the store's copies go up, so a teammate's later copy is never overwritten by one this device kept (0085).
+    async fn keep_envelopes_against_deletion(
+        &self,
+        scope: ScopeName,
+        adapters: &[Arc<dyn RecordAdapter>],
+        locals: &HashMap<usize, LocalIndex>,
+        writes: &PageWrites,
+    ) -> Result<(), SyncError> {
+        let deleted: Vec<(&LocalIndex, &str)> = writes
+            .store
+            .iter()
+            .filter(|(index, _, _)| {
+                adapters
+                    .get(*index)
+                    .is_some_and(|adapter| adapter.kind() == Kind::SecretEnvelope)
+            })
+            .filter_map(|(index, _, change)| match change {
+                LocalChange::Delete { record_id } => Some((locals.get(index)?, record_id.as_str())),
+                LocalChange::Put { .. } => None,
+            })
+            .collect();
+        if !matches!(scope, ScopeName::Team(_)) || deleted.is_empty() {
+            return Ok(());
+        }
+        let connections = RowRange::ScopeKind(Table::Conflicts, scope, KindName::of(Kind::LibraryConnection));
+        let mut open: HashMap<RecordKey, ConflictRow> = HashMap::new();
+        for row in begin(&self.state).await?.scan(&connections).await? {
+            if let Row::Conflict(row) = row {
+                open.insert(row.key.clone(), row);
+            }
+        }
+        for key in &writes.resolved {
+            open.remove(key);
+        }
+        for row in &writes.conflicts {
+            open.insert(row.key.clone(), row.clone());
+        }
+        let contested: Vec<&str> = open
+            .values()
+            .filter(|row| row.key.kind == KindName::of(Kind::LibraryConnection) && against_deletion(row))
+            .map(|row| row.key.record_id.as_str())
+            .collect();
+        let kept: Vec<TeamLibraryEnvelope> = deleted
+            .into_iter()
+            .filter(|(_, id)| {
+                parse_envelope_id(id).is_some_and(|(parent, connection, _)| {
+                    parent == Kind::LibraryConnection
+                        && contested.iter().any(|held| library_ids_match(held, connection))
+                })
+            })
+            .filter_map(|(local, id)| {
+                local.records.get(id).map(|record| TeamLibraryEnvelope {
+                    id: id.to_owned(),
+                    fields: record.fields.clone(),
+                })
+            })
+            .collect();
+        self.keep_against_deletion(scope, kept).await
     }
 
     // What a kind turned off takes from a refill without touching its store: a base the restore lost, which the
@@ -843,7 +931,7 @@ impl ServiceSync {
                     ..record.clone()
                 },
             }),
-            Judgement::Merge => {}
+            Judgement::Merge | Judgement::Contest => {}
         }
     }
 
@@ -873,13 +961,13 @@ impl ServiceSync {
             None => (base.cloned(), stored.cloned()),
         };
         // The merge reads the device's side as it would go up: with what the store cannot hold, and with what waits
-        // for the person or was refused at the base's value, except the members an open conflict holds the device's
-        // own values of.
+        // for the person or was refused at the base's value while the store keeps the value the row held back, except
+        // the members an open conflict holds the device's own values of.
         let contested: Vec<String> = open.map(conflict::contested).unwrap_or_default();
         let under_contest = |field: &str| conflict::contests(&contested, field);
         let held_members: BTreeSet<String> = rows
             .iter()
-            .filter(|row| row.decision != ApprovalDecision::Approved && !under_contest(&row.field))
+            .filter(|row| approval::holds_back(row, stored.map(|stored| &stored.fields)) && !under_contest(&row.field))
             .map(|row| row.field.clone())
             .collect();
         let mine_side = mine.as_ref().map(|mine| mine.fields.clone());
@@ -888,21 +976,19 @@ impl ServiceSync {
             fields: local_view(kind, pull.scope, &mine.fields, base_fields, &held_members),
             ..mine
         });
-        let mut settled = match (marker, stored) {
-            (Some(marker), Some(_)) => settle_moved(&key, kind, &marker, mine.as_ref(), &record),
-            // Gone from the zone since another device moved it: deleted on iCloud, unless its content changed here
-            // since (0054, Deletions made on a device still on iCloud). One this device's CloudKit base names that its
-            // store no longer holds is this device's own deletion, which a move with no zone listing still reads.
-            (Some(marker), None)
-                if !awaiting
-                    && pull.arrival.as_deref().is_some_and(|arrival| {
-                        !arrival.kept_here(&key) && (arrival.gone(&key) || arrival.deleted_here(&key))
-                    }) =>
-            {
-                settle_moved(&key, kind, &marker, None, &record)
+        let arrival = pull.arrival.as_deref();
+        // A deletion meets the marker only when made on iCloud (0054, Deletions made on a device still on iCloud).
+        let meets = stored.is_some() || (!awaiting && arrival.is_some_and(|arrival| arrival.deleted_on_icloud(&key)));
+        // With no zone listing, this device's own CloudKit copy stands in when the marker names another (0104).
+        let own_base = |marker: &MoveMarker| arrival.is_some_and(|arrival| arrival.meets_own_base(&key, marker));
+        let stored_side = stored.and(mine.as_ref());
+        let mut settled = match marker {
+            Some(marker) if meets && own_base(&marker) => {
+                settle(&key, kind, Judgement::Merge, base_view.as_ref(), stored_side, &record)
             }
-            (Some(_), None) => settle(&key, kind, judgement, None, None, &record),
-            (None, _) => settle(&key, kind, judgement, base_view.as_ref(), mine.as_ref(), &record),
+            Some(marker) if meets => settle_moved(&key, kind, &marker, stored_side, &record),
+            Some(_) => settle(&key, kind, judgement, None, None, &record),
+            None => settle(&key, kind, judgement, base_view.as_ref(), mine.as_ref(), &record),
         };
         // The row keeps the device's own values in the members it contests, never the merge's view of them, so Keep
         // Mine writes nothing the device did not hold; the members the merge did not contest stay as the merge read
@@ -932,6 +1018,7 @@ impl ServiceSync {
         match (&settled.kept, &settled.store) {
             (Some(fields), _) => {
                 let mut split = approval::split_under(kind, &key, stored_fields, fields, rows, &left_open);
+                approval::taken(&mut split, rows, stored_fields, record.fields.as_ref());
                 if let Some(server) = record.fields.as_ref() {
                     unsettled::settle(kind, &mut split.fields, server);
                 }
@@ -960,7 +1047,10 @@ impl ServiceSync {
             (None, _) if record.deleted.is_some() && stored.is_none() => {
                 writes.approvals.push((key.clone(), cleared(rows)));
             }
-            (None, _) => {}
+            (None, _) => writes.approvals.push((
+                key.clone(),
+                approval::taken_alone(rows, stored_fields, record.fields.as_ref()),
+            )),
         }
         if open.is_some() && settled.base.is_some() && settled.conflict.is_none() {
             writes.resolved.push(key.clone());
@@ -1355,18 +1445,29 @@ fn next_cursor(pull: &mut Pull, page: &PulledPage) -> Option<Cursor> {
     page.cursor.clone().or_else(|| pull.cursor.clone())
 }
 
+// What each store holds of the page's records. A team library kind reads every id, which a collision is judged
+// against; the others read the page's ids only, so a history snapshot reads each entry once, not the whole history on
+// every page (0105).
 async fn local_indexes(
     scope: ScopeName,
     adapters: &[Arc<dyn RecordAdapter>],
     records: &[PulledRecord],
 ) -> Result<HashMap<usize, LocalIndex>, SyncError> {
-    let kinds: HashSet<Kind> = records.iter().filter_map(|record| record.kind.known()).collect();
+    let mut ids: HashMap<Kind, HashSet<String>> = HashMap::new();
+    for record in records {
+        if let Some(kind) = record.kind.known() {
+            ids.entry(kind).or_default().insert(record.record_id.clone());
+        }
+    }
     let mut indexes = HashMap::new();
     for (index, adapter) in adapters.iter().enumerate() {
-        if !kinds.contains(&adapter.kind()) {
+        let Some(named) = ids.get(&adapter.kind()) else {
             continue;
-        }
-        let local = adapter.records(scope).await?;
+        };
+        let local = match library_kind(adapter.kind()) {
+            Some(_) => adapter.records(scope).await?,
+            None => adapter.records_named(scope, named).await?,
+        };
         indexes.insert(
             index,
             LocalIndex {

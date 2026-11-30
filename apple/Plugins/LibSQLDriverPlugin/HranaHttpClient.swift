@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProHTTP
 import TableProPluginKit
 
 // MARK: - Hrana Protocol Types
@@ -270,7 +271,7 @@ final class HranaHttpClient: @unchecked Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: tracker)
+            (data, response) = try await session.data(for: request, delegate: tracker, startGate: tracker.startGate)
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         }
@@ -339,6 +340,7 @@ final class HranaHttpClient: @unchecked Sendable {
 }
 
 private final class HranaTaskTracker: PluginRedirectRefusingDelegate, @unchecked Sendable {
+    let startGate = RequestStartGate()
     private weak var client: HranaHttpClient?
     private let lock = NSLock()
     private var task: URLSessionTask?
@@ -348,6 +350,7 @@ private final class HranaTaskTracker: PluginRedirectRefusingDelegate, @unchecked
     }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        startGate.adopt(task)
         lock.withLock { self.task = task }
         client?.register(task)
     }

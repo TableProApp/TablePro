@@ -86,46 +86,59 @@ internal final class LocalCredentialConsent {
     }
 
     internal func confirm(_ connection: DatabaseConnection) async -> Bool {
-        (try? await approve(connection, trigger: .request)) != nil
+        do {
+            _ = try await approve(connection, trigger: .request)
+            return true
+        } catch {
+            return false
+        }
     }
 
-    internal func check(_ connection: DatabaseConnection, trigger: ConnectTrigger) async throws {
+    // A shared row's SSH tunnel dials the chain this returns, the one its approval named, and nothing it reads later.
+    @discardableResult
+    internal func check(_ connection: DatabaseConnection, trigger: ConnectTrigger) async throws -> ResolvedSSHChain? {
         try await approve(connection, trigger: trigger)
     }
 
     // Asked again when the uses changed while the question was open, such as a profile edit, so what is approved is
     // what the person read.
-    private func approve(_ connection: DatabaseConnection, trigger: ConnectTrigger) async throws {
-        var uses = await sharedRowUses(of: connection)
-        while !isApproved(connection, uses: uses) {
+    private func approve(_ connection: DatabaseConnection, trigger: ConnectTrigger) async throws -> ResolvedSSHChain? {
+        var resolved = await sharedRowUses(of: connection)
+        while !isApproved(connection, uses: resolved.uses) {
             guard trigger == .request else { throw LocalCredentialConsentError.needsPerson }
-            switch await ask(Self.question(for: connection, uses: uses)) {
+            switch await ask(Self.question(for: connection, uses: resolved.uses)) {
             case .approved:
                 let current = await sharedRowUses(of: connection)
-                guard Set(current) == Set(uses) else {
-                    uses = current
-                    continue
+                // The chain too: a profile that moved to another server can leave the uses as they were.
+                if Set(current.uses) == Set(resolved.uses), current.chain == resolved.chain {
+                    approvals.approve(connection, extra: Self.items(resolved.uses))
                 }
-                approvals.approve(connection, extra: Self.items(uses))
+                resolved = current
             case .declined:
                 throw LocalCredentialConsentError.declined
             case .unanswered:
                 throw LocalCredentialConsentError.unanswered
             }
         }
+        return resolved.chain
     }
 
-    private func sharedRowUses(of connection: DatabaseConnection) async -> [SharedRowLocalUse] {
-        guard connection.isSharedRow else { return [] }
+    private func sharedRowUses(
+        of connection: DatabaseConnection
+    ) async -> (uses: [SharedRowLocalUse], chain: ResolvedSSHChain?) {
+        guard connection.isSharedRow else { return ([], nil) }
         let config = SSHProfileStorage.shared.refreshingLinkedProfile(connection).resolvedSSHConfig
-        var ssh: [SharedRowLocalUse] = []
+        var chain: ResolvedSSHChain?
         if connection.opensSharedSSHTunnel {
             let document = await sshDocument()
-            ssh = await Task.detached { DatabaseConnection.sshUses(config, document: document) }.value
+            chain = await ResolvedSSHChain.resolving(config, document: document)
         }
-        let uses = connection.sharedRowLocalUses(sshUses: ssh)
+        let uses = connection.sharedRowLocalUses(
+            sshUses: chain.map(DatabaseConnection.sshUses) ?? [],
+            sshServer: chain.map(DatabaseConnection.sshServer)
+        )
         resolvedUses[connection.id] = uses
-        return uses
+        return (uses, chain)
     }
 
     private func isApproved(_ connection: DatabaseConnection, uses: [SharedRowLocalUse]) -> Bool {
@@ -180,8 +193,8 @@ internal final class LocalCredentialConsent {
             labeled(SSHAuthMethod.sshAgent.displayName, socket.isEmpty ? server : "\(socket), \(server)")
         case .key(let path, let server):
             labeled(SSHAuthMethod.privateKey.displayName, path.isEmpty ? server : "\(path), \(server)")
-        case .profile(let id):
-            labeled(String(localized: "SSH Profile"), SSHProfileStorage.shared.profile(for: id)?.name ?? id.uuidString)
+        case .profile(let id, let server):
+            labeled(String(localized: "SSH Profile"), "\(SSHProfileStorage.shared.profile(for: id)?.name ?? id.uuidString), \(server)")
         case .file(let path):
             labeled(String(localized: "Database File"), path)
         }
@@ -202,14 +215,15 @@ internal enum SharedRowLocalUse: Hashable, Sendable {
     // An empty socket is the one `SSH_AUTH_SOCK` names.
     case agent(socket: String, server: String)
     case key(path: String, server: String)
-    case profile(UUID)
+    // The server the profile's password, passphrase or code signs in to, so a moved HostName asks again.
+    case profile(UUID, server: String)
     case file(path: String)
 
     var approvalItem: String {
         switch self {
         case .agent(let socket, let server): "ssh.agent=" + socket + "@" + server
         case .key(let path, let server): "ssh.key=" + path + "@" + server
-        case .profile(let id): "ssh.profile=" + id.uuidString
+        case .profile(let id, let server): "ssh.profile=" + id.uuidString + "@" + server
         case .file(let path): "file=" + path
         }
     }
@@ -225,15 +239,16 @@ extension DatabaseConnection {
         isSharedRow && SSHProfileStorage.shared.refreshingLinkedProfile(self).resolvedSSHConfig.enabled
     }
 
-    // `sshUses` are the tunnel's, which `sshUses(_:document:)` resolves off the main actor.
+    // `sshUses` and `sshServer` are the tunnel's, from `sshUses(_:)` and `sshServer(_:)`; without them the server is
+    // the one the row names.
     @MainActor
-    func sharedRowLocalUses(sshUses: [SharedRowLocalUse]) -> [SharedRowLocalUse] {
+    func sharedRowLocalUses(sshUses: [SharedRowLocalUse], sshServer: String? = nil) -> [SharedRowLocalUse] {
         guard isSharedRow else { return [] }
         let routed = SSHProfileStorage.shared.refreshingLinkedProfile(self)
         let config = routed.resolvedSSHConfig
         var uses = config.enabled ? sshUses : []
         if config.enabled, case .profile(let id, _) = routed.sshTunnelMode {
-            uses.append(.profile(id))
+            uses.append(.profile(id, server: sshServer ?? Self.server(config.host, config.port ?? 22)))
         }
         uses += routed.localFileUses(tunnel: config)
         var seen: Set<SharedRowLocalUse> = []
@@ -244,6 +259,14 @@ extension DatabaseConnection {
         "\(host):\(port)"
     }
 
+    // The SSH server the tunnel ends at, as `~/.ssh/config` resolved it.
+    nonisolated static func sshServer(_ resolved: ResolvedSSHChain) -> String {
+        guard case .success(let chain) = resolved.resolution else {
+            return server(resolved.config.host, resolved.config.port ?? 22)
+        }
+        return server(chain.primary.host, chain.primary.port)
+    }
+
     // The keys `LibSSH2TunnelFactory.effectiveKeyPaths` offers: the named ones, else ssh's defaults unless the config
     // allows only named identities.
     private static func keyPaths(_ target: ResolvedSSHTarget) -> [String] {
@@ -252,12 +275,10 @@ extension DatabaseConnection {
     }
 
     // As `LibSSH2TunnelFactory.buildAuthenticator` and `buildJumpAuthenticator` sign in, to the servers `~/.ssh/config`
-    // resolves. It may run `Match exec` or look a name up, so it runs off the main actor. A chain that does not resolve
-    // fails at the connect, so it is asked about as the row names it.
-    nonisolated static func sshUses(_ config: SSHConfiguration, document: SSHConfigDocument) -> [SharedRowLocalUse] {
-        guard let chain = try? LibSSH2TunnelFactory.resolveChainConfiguration(config: config, document: document) else {
-            return namedSSHUses(config)
-        }
+    // resolved. A chain that does not resolve fails at the connect, so it is asked about as the row names it.
+    nonisolated static func sshUses(_ resolved: ResolvedSSHChain) -> [SharedRowLocalUse] {
+        let config = resolved.config
+        guard case .success(let chain) = resolved.resolution else { return namedSSHUses(config) }
         let primary = server(chain.primary.host, chain.primary.port)
         var uses: [SharedRowLocalUse] = []
         switch config.authMethod {

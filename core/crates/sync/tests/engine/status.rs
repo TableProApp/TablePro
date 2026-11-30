@@ -4,10 +4,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use tablepro_keys::encoding::KeyDeviceId;
+use tablepro_keys::encoding::{KeyDeviceId, RequestId};
 use tablepro_records::Kind;
 use tablepro_sync::api::control::{SyncControl, SyncPhase};
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
+use tablepro_sync::api::key_flows::ApprovalRequest;
 use tablepro_sync::api::state::{Opened, Row, Standing, StandingRow, StateFiles};
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync::engine::EngineEvents;
@@ -167,6 +168,75 @@ async fn another_device_joining_the_account_reaches_the_app_as_a_key_change() {
 
     assert_eq!(unchanged, first);
     assert_eq!(joined, first + 1);
+}
+
+fn request(n: u128) -> ApprovalRequest {
+    ApprovalRequest {
+        request: RequestId(Uuid::from_u128(n)),
+        device: None,
+        device_name: Some("Windows PC".to_owned()),
+        platform: Some("windows".to_owned()),
+        requested_at_us: 1_000_000,
+        expires_at_us: 601_000_000,
+    }
+}
+
+// An approved device learned of another one asking for the account's keys only while its keys page was on screen.
+#[tokio::test]
+async fn a_request_waiting_for_approval_reaches_the_app_as_a_key_change_and_so_does_its_end() {
+    let server = FakeServer::new();
+    let heard = Arc::new(Heard::default());
+    let keys = Arc::new(KeyLog::default());
+    let device = DeviceBuilder::new(&server, ROW)
+        .keys(Arc::clone(&keys))
+        .events(Arc::clone(&heard) as Arc<dyn EngineEvents>)
+        .build()
+        .await;
+
+    device.sync().await;
+    let none = heard.keys.load(Ordering::SeqCst);
+    keys.set_requests(&[request(1)]);
+    device.sync().await;
+    let asked = heard.keys.load(Ordering::SeqCst);
+    device.sync().await;
+    let still = heard.keys.load(Ordering::SeqCst);
+    keys.set_requests(&[request(1), request(2)]);
+    device.sync().await;
+    let another = heard.keys.load(Ordering::SeqCst);
+    keys.set_requests(&[]);
+    device.sync().await;
+    let ended = heard.keys.load(Ordering::SeqCst);
+
+    assert_eq!(asked, none + 1);
+    assert_eq!(still, asked);
+    assert_eq!(another, asked + 1);
+    assert_eq!(ended, another + 1);
+}
+
+// A launch's first pass that finds a request waiting tells the app, which heard nothing of it before.
+#[tokio::test]
+async fn a_request_the_first_pass_finds_reaches_the_app_and_none_found_says_nothing() {
+    let server = FakeServer::new();
+    let quiet = Arc::new(Heard::default());
+    let told = Arc::new(Heard::default());
+    let keys = Arc::new(KeyLog::default());
+    let empty = DeviceBuilder::new(&server, ROW)
+        .keys(Arc::new(KeyLog::default()))
+        .events(Arc::clone(&quiet) as Arc<dyn EngineEvents>)
+        .build()
+        .await;
+    keys.set_requests(&[request(1)]);
+    let waiting = DeviceBuilder::new(&server, "dev_pc")
+        .keys(Arc::clone(&keys))
+        .events(Arc::clone(&told) as Arc<dyn EngineEvents>)
+        .build()
+        .await;
+    empty.sync().await;
+    let baseline = quiet.keys.load(Ordering::SeqCst);
+
+    waiting.sync().await;
+
+    assert_eq!(told.keys.load(Ordering::SeqCst), baseline + 1);
 }
 
 // E2E F21: through an outage the status said Syncing for as long as each retry waited out its timeout.

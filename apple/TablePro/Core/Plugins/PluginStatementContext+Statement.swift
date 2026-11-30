@@ -29,6 +29,20 @@ extension PluginStatementContext {
         return context
     }
 
+    // What every host entry that hands a driver a statement the user wrote marks it with.
+    var asUserStatement: PluginStatementContext {
+        var context = self
+        context.isUserStatement = true
+        return context
+    }
+
+    // What the host marks its own cleanup with, so a Stop that reaches the driver late never aborts it.
+    static var hostCleanup: PluginStatementContext {
+        var context = PluginStatementContext()
+        context.isHostCleanup = true
+        return context
+    }
+
     // At Read-Only a session holding a transaction runs a read in it, outside the read-only mode, when the read calls
     // only built-in functions.
     mutating func readFunctionCalls(in query: String, databaseType: DatabaseType) {

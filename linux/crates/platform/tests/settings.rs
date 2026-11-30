@@ -60,6 +60,9 @@ async fn defaults_match_schema() -> TestResult {
     assert_eq!(fixture.settings.usage_days(), 0);
     assert!(fixture.settings.share_usage_data());
     assert_eq!(fixture.settings.license_ask_day(), "");
+    assert_eq!(fixture.settings.completed_queries(), 0);
+    assert!(fixture.settings.license_ask_days().is_empty());
+    assert_eq!(fixture.settings.license_ask_usage_days(), 0);
     Ok(())
 }
 
@@ -92,17 +95,25 @@ async fn usage_data_turns_off_and_on_again() -> TestResult {
 }
 
 #[glib::async_test]
-async fn a_day_of_use_counts_once() -> TestResult {
+async fn the_days_of_use_and_the_asks_keep_what_was_written() -> TestResult {
     let fixture = Fixture::new()?;
 
-    fixture.settings.record_usage_day("2026-11-05")?;
-    fixture.settings.record_usage_day("2026-11-05")?;
-    fixture.settings.record_usage_day("2026-11-06")?;
-    fixture.settings.set_license_asked("2026-11-06")?;
+    fixture.settings.set_usage_days(1, "2026-11-05")?;
+    fixture.settings.set_usage_days(2, "2026-11-06")?;
+    fixture.settings.set_completed_queries(12)?;
+    let asked = ["2026-11-06".to_owned(), "2026-11-20".to_owned()];
+    fixture.settings.set_license_asks(&asked, 2)?;
 
     assert_eq!(fixture.settings.usage_days(), 2);
     assert_eq!(fixture.settings.last_usage_day(), "2026-11-06");
-    assert_eq!(fixture.settings.license_ask_day(), "2026-11-06");
+    assert_eq!(fixture.settings.completed_queries(), 12);
+    assert_eq!(fixture.settings.license_ask_days(), asked);
+    assert_eq!(fixture.settings.license_ask_usage_days(), 2);
+    assert_eq!(
+        fixture.settings.license_ask_day(),
+        "2026-11-20",
+        "the previous release reads the latest ask"
+    );
     Ok(())
 }
 

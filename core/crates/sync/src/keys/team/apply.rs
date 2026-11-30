@@ -262,13 +262,10 @@ impl KeyService {
         })
     }
 
-    // A stale file's rebuild ended in `txn`: the team takes the wraps its pulls kept while the rebuild took none, as
-    // an arrival with nothing new would judge them. The events are told once `txn` committed.
-    pub(crate) async fn judge_rebuilt_team(
-        &self,
-        txn: &mut dyn StateTxn,
-        team: TeamId,
-    ) -> Result<TeamJudged, SyncError> {
+    // The team judged in `txn` on what it holds, as an arrival with nothing new would judge it: after a stale file's
+    // rebuild, which took no wrap meanwhile, or once the person accepted a member's new key, which objects signed under
+    // it waited for. The events are told once `txn` committed.
+    pub(crate) async fn judge_team(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamJudged, SyncError> {
         let mut book = self.load_team(txn, team).await?;
         let before = book.row().cloned();
         let mut cache = FactsCache::default();
@@ -634,7 +631,7 @@ impl KeyService {
         if pending.iter().any(|row| {
             matches!(
                 row,
-                Row::KeyPending(pending) if matches!(pending.flow, PendingFlow::AccountRotation { .. })
+                Row::KeyPending(pending) if matches!(pending.flow, PendingFlow::AccountRotation { .. } | PendingFlow::OwedTeamSteps { .. })
                     && crate::keys::rotation::rotation_still_rotates(&pending.state, team)
             )
         }) {

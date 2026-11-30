@@ -48,12 +48,13 @@ internal enum LibSSH2TunnelFactory {
     // Dials, verifies and signs in on every hop, then hands the authenticated chain to a session the tunnels on
     // this route share. The blocking steps run on the attempt's own queue.
     static func createSharedSession(
-        config: SSHConfiguration,
+        chain resolvedChain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         deadline: ConnectionDeadline,
         label: String
     ) async throws -> LibSSH2SharedSession {
         _ = initialized
+        let config = resolvedChain.config
         let endpoint = timeoutEndpoint(host: config.host, port: config.port ?? 22)
         let attempt = SSHConnectionAttempt(deadline: deadline, endpoint: endpoint)
         let watchdog = attempt.startWatchdog()
@@ -64,7 +65,7 @@ internal enum LibSSH2TunnelFactory {
 
         return try await withTaskCancellationHandler {
             let chain = try await buildAuthenticatedChain(
-                config: config,
+                chain: resolvedChain,
                 credentials: credentials,
                 queueLabel: "com.TablePro.ssh.hop.\(label)",
                 deadline: deadline,
@@ -97,6 +98,7 @@ internal enum LibSSH2TunnelFactory {
     ) async throws {
         _ = initialized
         let endpoint = timeoutEndpoint(host: config.host, port: config.port ?? 22)
+        let resolvedChain = await ResolvedSSHChain.current(config)
         let attempt = SSHConnectionAttempt(deadline: deadline, endpoint: endpoint)
         let watchdog = attempt.startWatchdog()
         defer {
@@ -106,7 +108,7 @@ internal enum LibSSH2TunnelFactory {
 
         try await withTaskCancellationHandler {
             let chain = try await buildAuthenticatedChain(
-                config: config,
+                chain: resolvedChain,
                 credentials: credentials,
                 queueLabel: "com.TablePro.ssh.test-hop",
                 deadline: deadline,
@@ -143,7 +145,7 @@ internal enum LibSSH2TunnelFactory {
     /// ends rather than recursing until the stack runs out.
     private static let maxJumpChainDepth = 10
 
-    internal struct ResolvedJump {
+    internal struct ResolvedJump: Sendable {
         let target: ResolvedSSHTarget
         // The form's jump host this hop is; nil for a hop only `~/.ssh/config` names, which signs
         // in through the agent like ssh does.
@@ -174,8 +176,9 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
+    // Signs in to the hops `chain` resolved, never reading `~/.ssh/config` again.
     internal static func buildAuthenticatedChain(
-        config: SSHConfiguration,
+        chain: ResolvedSSHChain,
         credentials: SSHTunnelCredentials,
         queueLabel: String,
         deadline: ConnectionDeadline,
@@ -183,12 +186,11 @@ internal enum LibSSH2TunnelFactory {
     ) async throws -> AuthenticatedChain {
         _ = initialized
 
+        let config = chain.config
         let configuredEndpoint = timeoutEndpoint(host: config.host, port: config.port ?? 22)
         try attempt.prepare(for: configuredEndpoint)
 
-        let document = await SSHConfigCache.shared.current()
-        try attempt.check(for: configuredEndpoint)
-        let resolved = try resolveChainConfiguration(config: config, document: document)
+        let resolved = try chain.resolution.get()
         let resolvedPrimary = resolved.primary
         let resolvedJumps = resolved.jumps.map(\.target)
 
@@ -374,7 +376,7 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    internal struct ResolvedChainConfiguration {
+    internal struct ResolvedChainConfiguration: Sendable {
         let primary: ResolvedSSHTarget
         let jumps: [ResolvedJump]
 
@@ -427,7 +429,7 @@ internal enum LibSSH2TunnelFactory {
         config: SSHConfiguration,
         document: SSHConfigDocument,
         env: ResolverEnvironment = .live
-    ) throws -> ResolvedChainConfiguration {
+    ) throws(SSHTunnelError) -> ResolvedChainConfiguration {
         let primary = SSHConfigResolver.resolve(config, document: document, env: env)
         let formJumps = config.jumpHosts
         let jumps = resolveJumpChain(

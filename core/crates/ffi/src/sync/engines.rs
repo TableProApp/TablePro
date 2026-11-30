@@ -102,8 +102,9 @@ pub(crate) struct Hosts {
 }
 
 impl Hosts {
-    // The adapters over this Core's stores and the app's settings.
-    fn adapters(&self, provider: Provider) -> Vec<Arc<dyn RecordAdapter>> {
+    // The adapters over this Core's stores and the app's settings. `state` is the file the engine keeps standing in,
+    // which the history reads for the connections this device kept off sync.
+    fn adapters(&self, provider: Provider, state: Option<&Arc<dyn StateStore>>) -> Vec<Arc<dyn RecordAdapter>> {
         let mut adapters: Vec<Arc<dyn RecordAdapter>> = self
             .settings
             .iter()
@@ -126,7 +127,11 @@ impl Hosts {
             adapters.extend(SavedQueryAdapter::all(saved, self.standing.clone()));
         }
         if let (Some(history), Some(standing)) = (&self.history, &self.standing) {
-            adapters.push(Arc::new(HistoryAdapter::new(history.clone(), Arc::clone(standing))));
+            let adapter = HistoryAdapter::new(history.clone(), Arc::clone(standing));
+            adapters.push(Arc::new(match state {
+                Some(state) => adapter.recording(Arc::clone(state)),
+                None => adapter,
+            }));
         }
         adapters
     }
@@ -165,7 +170,8 @@ pub(crate) struct IcloudEngine {
     pub(crate) sync: Arc<CloudKitSync>,
     pub(crate) journal: Journal,
     stop: StopSignal,
-    _scheduler: SchedulerHandle,
+    // Taken when the app closes the service.
+    scheduler: Mutex<Option<SchedulerHandle>>,
     _stores: Option<Listening>,
 }
 
@@ -184,7 +190,7 @@ impl IcloudEngine {
         let sync = CloudKitSync::new(CloudKitParts {
             transport,
             files: Arc::clone(&hosts.files),
-            adapters: hosts.adapters(Provider::ICloud),
+            adapters: hosts.adapters(Provider::ICloud, None),
             categories: icloud_categories(categories),
             clock: Arc::new(SystemClock),
             stop: stop.clone(),
@@ -209,7 +215,7 @@ impl IcloudEngine {
             sync,
             journal,
             stop,
-            _scheduler: scheduler,
+            scheduler: Mutex::new(Some(scheduler)),
             _stores: stores,
         }
     }
@@ -219,6 +225,19 @@ impl IcloudEngine {
     // The person turned sync off: no pass runs until the app opens sync again.
     pub(crate) fn stop(&self) {
         self.stop.stop();
+    }
+
+    // The app is done with the service: the scheduler and its pass end, then the engine lets go of its state file.
+    pub(crate) fn close(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        self.stop.stop();
+        let scheduler = lock(&self.scheduler).take();
+        let sync = Arc::clone(&self.sync);
+        async move {
+            if let Some(scheduler) = scheduler {
+                scheduler.end().await;
+            }
+            sync.close().await;
+        }
     }
 }
 
@@ -236,7 +255,8 @@ pub(crate) struct ServiceEngine {
     pub(crate) binding: Option<Binding>,
     pub(crate) seen_rows: super::names::SeenRows,
     stop: StopSignal,
-    _scheduler: SchedulerHandle,
+    // Taken when the app closes the service.
+    scheduler: Mutex<Option<SchedulerHandle>>,
     _stores: Option<Listening>,
 }
 
@@ -286,8 +306,9 @@ fn another_sign_in(previous: &StateIdentity, origin: &Origin, account: AccountId
 impl ServiceEngine {
     // Called on the runtime: it opens the sign-in's state file, and the scheduler's task needs the runtime. A sign-in
     // to another account or server than `last` named counts what that file held unsent, for the Move my data or Start
-    // empty prompt, and lets the file go, as iCloud does with the last account's file (0054, Another account or
-    // server). A new row of the same account takes over the file its last row left (0081).
+    // empty prompt, erases the keys that sign-in left here (0056, Erasing), and lets the file go, as iCloud does with
+    // the last account's file (0054, Another account or server). A new row of the same account takes over the file its
+    // last row left (0081).
     pub(crate) async fn start(
         hosts: &Hosts,
         link: ServiceLink,
@@ -313,8 +334,9 @@ impl ServiceEngine {
         let follows = match &previous {
             Some(previous) => {
                 let old = hosts.files.open(previous.clone()).await?;
-                let adapters = Adapters::new(hosts.adapters(Provider::TableproSync));
+                let adapters = Adapters::new(hosts.adapters(Provider::TableproSync, Some(&old)));
                 let unsent = tablepro_sync::service::unsent_changes(&old, &adapters).await?;
+                tablepro_sync::keys::erase_left_sign_in(&old, previous, &hosts.device_store, &link.transport).await?;
                 drop(old);
                 Some(unsent)
             }
@@ -339,7 +361,7 @@ impl ServiceEngine {
             hooks: Arc::clone(&hooks) as _,
             clock: Arc::new(tablepro_sync::keys::SystemClock),
         }));
-        let mut adapters = hosts.adapters(Provider::TableproSync);
+        let mut adapters = hosts.adapters(Provider::TableproSync, Some(&state));
         adapters.extend(hosts.envelopes(&keys, &state));
         adapters.extend(team_library.iter().flat_map(TeamLibraryAdapter::all));
         // After the connections, so a connection's write goes up before its secrets'.
@@ -392,7 +414,7 @@ impl ServiceEngine {
             binding,
             seen_rows: super::names::SeenRows::default(),
             stop,
-            _scheduler: scheduler,
+            scheduler: Mutex::new(Some(scheduler)),
             _stores: stores,
         })
     }
@@ -402,6 +424,17 @@ impl ServiceEngine {
     // The values no longer allow the server it is bound to: no pass runs and none in flight commits more (0055).
     pub(crate) fn stop(&self) {
         self.stop.stop();
+    }
+
+    // The app is done with the service: no pass runs from now on, and this returns once none does. Calls that are no
+    // pass still run.
+    async fn close(&self) {
+        self.stop.stop();
+        let scheduler = lock(&self.scheduler).take();
+        if let Some(scheduler) = scheduler {
+            scheduler.end().await;
+        }
+        self.sync.idle().await;
     }
 }
 
@@ -467,7 +500,14 @@ pub(crate) struct ServiceSlot {
     personal_forbidden: std::sync::atomic::AtomicBool,
     // And no move on a later engine brings it back while they say so.
     policy_forbids: std::sync::atomic::AtomicBool,
+    // The app closed the service: no engine starts again.
+    closed: std::sync::atomic::AtomicBool,
 }
+
+// What a call that needs an engine to start answers once the app closed the service.
+pub(crate) const CLOSED: SyncError = SyncError::NotAllowed {
+    what: "start sync on a service the app closed",
+};
 
 // An anchor the device store could not settle, as while it is locked, is no pass's to retry (0066) but a start's.
 fn passes(error: &SyncError) -> bool {
@@ -503,6 +543,25 @@ impl ServiceSlot {
             history_window: Mutex::new(None),
             personal_forbidden: std::sync::atomic::AtomicBool::new(false),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
+            closed: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    // The app is done with the service. A start in flight lands first, then the engine runs no pass and none starts
+    // again. It stays for the calls the app still makes, as Team Library's delete after a sign-out, and its state file
+    // goes with the service.
+    pub(crate) async fn close(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        *lock(&self.waiting) = None;
+        let starting = self.starting.lock().await;
+        let held = self.now();
+        drop(starting);
+        if let Ok(engine) = held {
+            engine.close().await;
         }
     }
 
@@ -527,6 +586,7 @@ impl ServiceSlot {
     pub(crate) async fn engine(&self) -> Result<Arc<ServiceEngine>, SyncError> {
         let failed = match self.now() {
             Ok(engine) => return Ok(engine),
+            Err(_) if self.is_closed() => return Err(CLOSED),
             Err(error) => error,
         };
         if self.waits_for_file() {
@@ -538,6 +598,10 @@ impl ServiceSlot {
         let _starting = self.starting.lock().await;
         if let Ok(engine) = self.now() {
             return Ok(engine);
+        }
+        // A close that came while this waited for the lock starts nothing.
+        if self.is_closed() {
+            return Err(CLOSED);
         }
         let categories = lock(&self.categories).clone();
         let started = match service_link(Some(&restart.account)).await {
@@ -554,7 +618,7 @@ impl ServiceSlot {
             Ok(_) => Err(TransportError::SignedOut.into()),
             Err(error) => Err(error),
         };
-        self.adopt(started)
+        self.adopt(started).await
     }
 
     // A call waits a moment for the closing service to let go of the file.
@@ -575,6 +639,9 @@ impl ServiceSlot {
         let _starting = self.starting.lock().await;
         if let Ok(engine) = self.now() {
             return Ok(engine);
+        }
+        if self.is_closed() {
+            return Err(CLOSED);
         }
         let Some(waiting) = lock(&self.waiting).clone() else {
             return self.now();
@@ -599,7 +666,7 @@ impl ServiceSlot {
         if !busy(&started) {
             *lock(&self.waiting) = None;
         }
-        self.adopt(started)
+        self.adopt(started).await
     }
 
     // With no call to wait on it, the engine starts once the file is free, and the app hears the new status.
@@ -631,7 +698,14 @@ impl ServiceSlot {
         }
     }
 
-    fn adopt(&self, started: Result<ServiceEngine, SyncError>) -> Result<Arc<ServiceEngine>, SyncError> {
+    // Called with `starting` held, so a close waits for an engine it refuses to end first.
+    async fn adopt(&self, started: Result<ServiceEngine, SyncError>) -> Result<Arc<ServiceEngine>, SyncError> {
+        if self.is_closed() {
+            if let Ok(engine) = started {
+                engine.close().await;
+            }
+            return Err(CLOSED);
+        }
         let started = started.map(Arc::new);
         if let Ok(engine) = &started {
             engine.sync.set_history_window(*lock(&self.history_window));

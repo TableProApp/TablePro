@@ -144,7 +144,18 @@ extension OraclePlugin: PluginDiagnosticProvider {
         case .throughTunnel:
             return [
                 String(localized: "Enter the host and port of the redirect target below as this connection's host and port, and keep the tunnel."),
+                String(localized: "Or use an SSH tunnel or a SOCKS proxy, which follow the redirect through the same tunnel."),
                 String(localized: "Or connect without the tunnel if this device reaches the redirect target directly.")
+            ]
+        case .forwardFailed:
+            return [
+                String(localized: "Check that the SSH server or SOCKS proxy can resolve and reach the redirect target below. RAC node addresses often resolve only on the server's network."),
+                String(localized: "Or enter the host and port of the redirect target below as this connection's host and port, and keep the tunnel.")
+            ]
+        case .needsHostName:
+            return [
+                String(localized: "Set SSL Mode to Verify CA in the connection's SSL settings."),
+                String(localized: "Or ask the DBA to have the listener redirect to host names, not IP addresses.")
             ]
         case .unreachable:
             return [

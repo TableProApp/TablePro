@@ -143,6 +143,7 @@ impl KeyService {
             match self.push_genesis(&candidates).await {
                 // Refused whole: nothing of it applied, and it is gone.
                 Err(SyncError::Rejected { .. }) => {}
+                Ok(GenesisOutcome::Created) => return Err(SyncError::EarlierChangeApplied),
                 Ok(_) => {
                     return Err(SyncError::NotAllowed {
                         what: "start keys on an account that has them",
@@ -244,11 +245,41 @@ impl KeyService {
                 .await?;
         }
         txn.commit().await?;
-        let outcome = self.push_genesis(&objects).await;
-        if !matches!(outcome, Err(SyncError::Transport(_))) {
-            self.drafts().remove(draft);
+        match self.push_genesis(&objects).await {
+            // Unanswered, now or on an earlier try, it may have applied: a pass sends the same objects again until the
+            // server answers, and so does a retry of this draft (0102).
+            Err(error @ SyncError::Transport(_)) if candidates.is_some() || super::approval::unanswered(&error) => {
+                self.hooks().pass_soon();
+                Ok(GenesisOutcome::Queued)
+            }
+            // A first push refused outright applied nothing, so nothing of it may go up later, after a Cancel. The
+            // draft stays, so the person can try again with the same key.
+            Err(error @ SyncError::Transport(_)) => {
+                self.discard_losing_genesis(&objects).await?;
+                Err(error)
+            }
+            outcome => {
+                self.drafts().remove(draft);
+                outcome
+            }
         }
-        outcome
+    }
+
+    // A pass's part of a genesis whose push went unanswered: its candidates again, while no certificate the server
+    // served stands at `av` 1. One that did apply comes back with the pull, which adopts it (0102).
+    pub(crate) async fn send_queued_genesis(&self) -> Result<(), SyncError> {
+        let _serial = self.serialized().await;
+        let candidates = {
+            let mut txn = self.begin().await?;
+            if self.account_has_keys(txn.as_mut()).await? {
+                return Ok(());
+            }
+            match self.genesis_candidates(txn.as_mut()).await? {
+                Some(candidates) => candidates,
+                None => return Ok(()),
+            }
+        };
+        self.push_genesis(&candidates).await.map(|_| ())
     }
 
     // Pushes this device's genesis objects as one change set, and settles what the answer says: adopted, given way

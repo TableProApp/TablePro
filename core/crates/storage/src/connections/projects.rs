@@ -167,6 +167,73 @@ impl ConnectionsDocument {
         }
     }
 
+    // A sync pull that deletes a group leaves the members no record carries, Local only connections and samples, at
+    // the top after the connections there, in the project the group gave them: what the device that deleted it did
+    // for the members it sent, its subgroups' included (core ADR 0085). A subgroup whose deletion comes in a later
+    // write no longer leads to the project then, so its members go with the first deletion above them. A synced
+    // member's own record places it, so nothing goes up that this device did not edit.
+    pub(super) fn keep_place_of_unsynced(&mut self, before: &ConnectionsDocument) {
+        let parents: HashMap<Uuid, Option<Uuid>> =
+            self.groups.iter().map(|group| (group.id, group.parent_id)).collect();
+        let removed: HashSet<Uuid> = before
+            .groups
+            .iter()
+            .map(|group| group.id)
+            .filter(|id| !parents.contains_key(id))
+            .collect();
+        if removed.is_empty() {
+            return;
+        }
+        let under_removed = |group: Uuid| {
+            let mut seen = HashSet::new();
+            let mut at = Some(group);
+            while let Some(id) = at.filter(|id| seen.insert(*id)) {
+                if removed.contains(&id) {
+                    return true;
+                }
+                at = parents.get(&id).copied().flatten();
+            }
+            false
+        };
+        let mut freed: Vec<(u32, Uuid)> = self
+            .connections
+            .iter()
+            .filter(|connection| connection.device.local_only || connection.device.is_sample)
+            .filter(|connection| connection.group_id.is_some_and(&under_removed))
+            .map(|connection| (connection.order, connection.id))
+            .collect();
+        if freed.is_empty() {
+            return;
+        }
+        freed.sort_unstable();
+        let was = before.membership();
+        let projects: HashMap<Uuid, Option<Uuid>> = before
+            .connections
+            .iter()
+            .map(|connection| (connection.id, was.of_connection(connection)))
+            .collect();
+        let after = self
+            .connections
+            .iter()
+            .filter(|connection| connection.group_id.is_none())
+            .map(|connection| connection.order.saturating_add(1))
+            .max()
+            .unwrap_or(0);
+        let places: HashMap<Uuid, u32> = freed
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (_, id))| (id, after.saturating_add(u32::try_from(rank).unwrap_or(u32::MAX))))
+            .collect();
+        for connection in self.connections.iter_mut() {
+            let Some(order) = places.get(&connection.id) else {
+                continue;
+            };
+            connection.project_id = projects.get(&connection.id).copied().flatten();
+            connection.group_id = None;
+            connection.order = *order;
+        }
+    }
+
     // A pull that deletes a group leaves its members at the top with no project of their own, so
     // they keep the one the group gave them. Nothing else a pull brings is settled here.
     pub(super) fn keep_membership_of_released(&mut self, before: &ConnectionsDocument) {

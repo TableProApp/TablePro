@@ -974,6 +974,51 @@ fn export_shown_result_offers_nothing_without_rows() {
     assert_eq!(offers.count(), 0);
 }
 
+// A run records where it went: the session's own database until the tab is moved, then the one it was moved to.
+#[gtk4::test]
+fn a_run_records_the_connections_database_and_after_a_pick_the_one_picked() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let paths = tablepro_storage::StoragePaths::under(root.path(), "tablepro-test", "app.tablepro.TablePro.Devel");
+    let database = |name: &str, is_default: bool| tablepro_core::meta::SchemaInfo {
+        name: name.to_owned(),
+        is_default,
+        is_system: false,
+    };
+    let harness = scoped_editor_keeping(
+        mysql_dialect(),
+        &["shop"],
+        answering(),
+        |script, _| {
+            script.list_databases.always(FakeReply::ok(vec![
+                database("analytics", false),
+                database("shop", true),
+            ]));
+        },
+        |tasks| {
+            let preferences = HistoryPreferences {
+                retention_days: tokio::sync::watch::channel(30).1,
+                save: tokio::sync::watch::channel(true).1,
+            };
+            Some(HistoryService::start(paths, preferences, tasks))
+        },
+    );
+    let button = harness.editor.imp().scope_button.get();
+    wait_until(WAIT, || button.is_visible()).expect("the database menu");
+
+    run_and_wait(&harness);
+    wait_until(WAIT, || recorded_entries(&harness).len() == 1).expect("the first run recorded");
+    pick_database(&harness, "analytics");
+    run_and_wait(&harness);
+    wait_until(WAIT, || recorded_entries(&harness).len() == 2).expect("both runs recorded");
+
+    let mut databases: Vec<Option<String>> = recorded_entries(&harness)
+        .into_iter()
+        .map(|entry| entry.details.database)
+        .collect();
+    databases.sort();
+    assert_eq!(databases, [Some("analytics".to_owned()), Some("shop".to_owned())]);
+}
+
 #[gtk4::test]
 fn history_records_none_for_capped_result() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -2748,6 +2793,17 @@ fn scoped_editor_with(
     runs: Replies<FakeRun>,
     setup: impl FnOnce(&mut ConnectionScript, &mut tablepro_session::connect::ConnectRequest),
 ) -> Harness {
+    scoped_editor_keeping(dialect, schemas, runs, setup, |_| None)
+}
+
+// As `scoped_editor_with`, on a session in "shop", with the history `history` gives.
+fn scoped_editor_keeping(
+    dialect: Arc<dyn tablepro_core::dialect::SqlDialect>,
+    schemas: &[&str],
+    runs: Replies<FakeRun>,
+    setup: impl FnOnce(&mut ConnectionScript, &mut tablepro_session::connect::ConnectRequest),
+    history: impl FnOnce(&Tasks) -> Option<HistoryService>,
+) -> Harness {
     crate::register_test_resources();
     let runtime = crate::test_support::test_runtime();
     let fake = Arc::new(FakeEditorSession::new(runs));
@@ -2786,10 +2842,11 @@ fn scoped_editor_with(
     let active = ActiveSession::new();
     active.replace(session);
     let settings = MemorySettings::new();
+    let history = history(&runtime.tasks());
     let editor = SqlEditor::new(SqlEditorInit {
         initial_query: Some("SELECT 1".to_owned()),
         settings: settings.get().clone(),
-        history: None,
+        history: history.clone(),
         tasks: runtime.tasks(),
         session: active.clone(),
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
@@ -2799,7 +2856,7 @@ fn scoped_editor_with(
     Harness {
         editor,
         fake,
-        history: None,
+        history,
         active,
         settings,
         runtime,

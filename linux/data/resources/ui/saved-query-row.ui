@@ -34,6 +34,17 @@
       </object>
     </child>
     <child>
+      <object class="GtkLabel" id="keyword_label">
+        <property name="valign">center</property>
+        <property name="visible">false</property>
+        <property name="tooltip-text" translatable="yes">Keyword</property>
+        <style>
+          <class name="dim-label"/>
+          <class name="monospace"/>
+        </style>
+      </object>
+    </child>
+    <child>
       <object class="GtkMenuButton" id="menu_button">
         <property name="icon-name">view-more-symbolic</property>
         <property name="valign">center</property>

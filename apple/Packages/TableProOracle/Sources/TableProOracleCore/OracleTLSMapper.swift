@@ -41,7 +41,7 @@ public enum OracleTLSMapper {
         return name
     }
 
-    private static func isIPAddress(_ name: String) -> Bool {
+    static func isIPAddress(_ name: String) -> Bool {
         var ipv4 = in_addr()
         var ipv6 = in6_addr()
         return inet_pton(AF_INET, name, &ipv4) == 1 || inet_pton(AF_INET6, name, &ipv6) == 1

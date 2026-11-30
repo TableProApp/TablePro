@@ -253,11 +253,13 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         { [self] query in try await self.execute(query: query) }
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         let rules = SQLiteStatementRules(context)
-        guard rules != .unrestricted else { return try await execute(query: query) }
-        let bound = Self.bound(rowCap: nil, context: context, rules: rules)
-        return Self.queryResult(try await backend.executeQuery(query, parameters: nil, rules: rules, bound: bound))
+        let bound = rules == .unrestricted ? nil : Self.bound(rowCap: nil, context: context, rules: rules)
+        return Self.queryResult(try await backend.executeQuery(
+            query, parameters: nil, rules: rules, bound: bound, isUserStatement: context.isUserStatement
+        ))
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -270,9 +272,10 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         let rules = SQLiteStatementRules(context)
-        guard rules != .unrestricted else { return try await executeParameterized(query: query, parameters: parameters) }
-        let bound = Self.bound(rowCap: nil, context: context, rules: rules)
-        return Self.queryResult(try await backend.executeQuery(query, parameters: parameters, rules: rules, bound: bound))
+        let bound = rules == .unrestricted ? nil : Self.bound(rowCap: nil, context: context, rules: rules)
+        return Self.queryResult(try await backend.executeQuery(
+            query, parameters: parameters, rules: rules, bound: bound, isUserStatement: true
+        ))
     }
 
     // Only a read-only run stops at the byte limit: stopping a write would cancel what the caller approved.
@@ -375,10 +378,15 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
             if let cap = rowCap, cap > 0, let bounded = try await executeBoundedQuery(query: query, rowCap: cap) {
                 return bounded
             }
-            return Self.capped(try await execute(query: query), to: rowCap)
+            let raw = try await backend.executeQuery(
+                query, parameters: nil, rules: .unrestricted, bound: nil, isUserStatement: true
+            )
+            return Self.capped(Self.queryResult(raw), to: rowCap)
         }
         let bound = SQLiteReadBound.ifSet(rowCap: Self.returnsRows(query) ? rowCap : nil, byteLimit: nil)
-        let raw = try await backend.executeQuery(query, parameters: parameters, rules: .unrestricted, bound: bound)
+        let raw = try await backend.executeQuery(
+            query, parameters: parameters, rules: .unrestricted, bound: bound, isUserStatement: true
+        )
         return Self.capped(Self.queryResult(raw), to: rowCap)
     }
 
@@ -395,7 +403,9 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         }
         let bound = Self.bound(rowCap: Self.returnsRows(query) ? rowCap : nil, context: context, rules: rules)
-        let raw = try await backend.executeQuery(query, parameters: parameters, rules: rules, bound: bound)
+        let raw = try await backend.executeQuery(
+            query, parameters: parameters, rules: rules, bound: bound, isUserStatement: true
+        )
         return Self.capped(Self.queryResult(raw), to: rowCap)
     }
 
@@ -414,7 +424,9 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         guard Self.returnsRows(query) else { return nil }
         let bound = SQLiteReadBound(rowCap: rowCap, byteLimit: context.resultByteLimit)
-        return Self.queryResult(try await backend.executeQuery(query, parameters: nil, rules: rules, bound: bound))
+        return Self.queryResult(try await backend.executeQuery(
+            query, parameters: nil, rules: rules, bound: bound, isUserStatement: true
+        ))
     }
 
     private static func capped(_ raw: PluginQueryResult, to rowCap: Int?) -> PluginQueryResult {

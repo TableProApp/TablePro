@@ -195,4 +195,63 @@ struct AccountRecoveryKeyFlowTests {
         #expect(!flow.hasKey)
         #expect(flows.calls(named: "discardKeyDraft").isEmpty)
     }
+
+    // A replace that failed on the network and was then cancelled still applied later, with nothing said (0102).
+    @Test("A replace whose push went unanswered keeps the new key on screen until the sheet closes")
+    func queuedReplaceKeepsTheKey() async throws {
+        let flows = FakeAccountKeyFlows()
+        flows.replaceOutcome = .queued
+        let flow = Self.flow(.replace, flows)
+        flow.currentKey = FakeAccountKeyFlows.recoveryKey
+        await flow.advance()
+        await flow.advance()
+        flow.typed = Self.groups([0, 13])
+
+        await flow.advance()
+
+        #expect(flow.step == .queued)
+        #expect(flow.keyText == FakeAccountKeyFlows.recoveryKey)
+        #expect(flow.typed == ["", ""])
+        #expect(flow.canCancel)
+        flow.discard()
+        #expect(flow.groups.isEmpty)
+        try await waitUntil { !flows.calls(named: "discardKeyDraft").isEmpty }
+    }
+
+    @Test("A setup whose push went unanswered keeps the key on screen")
+    func queuedSetUpKeepsTheKey() async {
+        let flows = FakeAccountKeyFlows()
+        flows.genesisOutcome = .queued
+        let flow = Self.flow(.setUp, flows)
+        await flow.start()
+        await flow.advance()
+        flow.typed = Self.groups([2, 10])
+
+        await flow.advance()
+
+        #expect(flow.step == .queued)
+        #expect(flow.groups.count == 14)
+    }
+
+    @Test("Cancel waits while the push is out, since the push may apply whatever the sheet does")
+    func cancelWaitsForThePush() async throws {
+        let flows = FakeAccountKeyFlows()
+        let gate = AsyncGate()
+        flows.finishReplaceGate = gate
+        let flow = Self.flow(.replace, flows)
+        flow.currentKey = FakeAccountKeyFlows.recoveryKey
+        await flow.advance()
+        await flow.advance()
+        flow.typed = Self.groups([0, 13])
+        #expect(flow.canCancel)
+
+        let finishing = Task { await flow.advance() }
+        await gate.arrived(1)
+
+        #expect(!flow.canCancel)
+        await gate.open()
+        await finishing.value
+        #expect(flow.canCancel)
+        #expect(flow.step == .done)
+    }
 }

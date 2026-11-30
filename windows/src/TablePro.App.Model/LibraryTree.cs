@@ -9,6 +9,8 @@ public enum LibraryNodeKind
     AllConnections,
     Group,
     Connection,
+    TeamLibrary,
+    TeamConnection,
 }
 
 // A connection can show in several sections, so a row's identity is its section plus its id.
@@ -34,11 +36,14 @@ public sealed class LibraryNode
 
     public ConnectionGroup? Group { get; init; }
 
+    // A team's copy, which the library does not hold: it opens from the team and takes none of the library's edits.
+    public TeamConnectionRow? TeamConnection { get; init; }
+
     public IReadOnlyList<ConnectionTag> Tags { get; init; } = [];
 
     public List<LibraryNode> Children { get; } = [];
 
-    public string Key => $"{Section}/{Kind}/{Id}";
+    public string Key => TeamConnection is { } row ? $"{Section}/{Kind}/{row.Team}/{row.Id}" : $"{Section}/{Kind}/{Id}";
 }
 
 // First is the key of the first row Reveal opened, for the page to scroll to.
@@ -49,12 +54,15 @@ public static class LibraryTree
     public const string FavoritesSection = "favorites";
     public const string RecentSection = "recent";
     public const string ConnectionsSection = "connections";
+    public const string TeamSection = "team";
 
-    // Sections in the macOS order; a search drops Favorites and Recent and keeps only the groups holding a match.
+    // Sections in the macOS order, Team Library's copies last; a search drops Favorites and Recent and keeps only the
+    // groups holding a match.
     public static IReadOnlyList<LibraryNode> Build(
         LibrarySnapshot snapshot,
         string? query,
-        Func<string, string> engineName)
+        Func<string, string> engineName,
+        IReadOnlyList<TeamConnectionRow>? team = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(engineName);
@@ -112,6 +120,23 @@ public static class LibraryTree
         if (all.Children.Count > 0 || words.Count == 0)
         {
             roots.Add(all);
+        }
+
+        var shared = new LibraryNode(LibraryNodeKind.TeamLibrary, TeamSection, null, string.Empty);
+        foreach (var row in team ?? [])
+        {
+            if (ConnectionSearch.Matches(row.Connection, null, engineName(row.Connection.EngineId), words))
+            {
+                shared.Children.Add(new LibraryNode(LibraryNodeKind.TeamConnection, TeamSection, null, row.Name)
+                {
+                    TeamConnection = row,
+                });
+            }
+        }
+
+        if (shared.Children.Count > 0)
+        {
+            roots.Add(shared);
         }
 
         return roots;

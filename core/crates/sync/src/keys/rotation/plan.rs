@@ -46,7 +46,7 @@ impl Built {
     }
 }
 
-// R gives the account's IK; another R is a key whose certificate does not verify.
+// R gives the account's IK; another R, another account's or one a replace retired, gives another.
 pub(crate) fn check_recovery_key(
     service: &KeyService,
     recovery: &RecoveryKey,
@@ -54,7 +54,7 @@ pub(crate) fn check_recovery_key(
 ) -> Result<tablepro_keys::keys::Ed25519Seed, SyncError> {
     let seed = recovery.identity_seed(service.origin(), service.account())?;
     if seed.public()? != *ik {
-        return Err(KeysError::Signature.into());
+        return Err(SyncError::WrongRecoveryKey);
     }
     Ok(seed)
 }

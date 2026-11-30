@@ -221,6 +221,27 @@ struct TeamLibraryTests {
         #expect(engine.deletes == 0)
     }
 
+    @Test("Without Team Library, the personal conflicts TablePro Sync holds still show, so the person can decide them")
+    func personalConflictsShowWithoutTeamLibrary() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [])
+        engine.set([TeamConflictFixture.conflict("c1", kind: "connection", scope: "personal")])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        await fixture.account.server.set { $0.features = [] }
+        _ = await fixture.account.services.refreshEntitlement()
+        fixture.library.start()
+
+        await fixture.library.refresh()
+
+        #expect(fixture.library.content == .empty)
+        #expect(fixture.library.conflicts.conflicts.map { $0.record.scope } == ["personal"])
+
+        // Signed out, the engine answers no read, so only the sign-out itself can end what shows.
+        engine.failReads(with: TeamConflictFixture.failure("sync.signed_out"))
+        await fixture.account.services.signOut()
+
+        try await waitUntil { fixture.library.conflicts.conflicts.isEmpty }
+    }
+
     @Test("A read that answers after the sign-in ended shows nothing of it")
     func lateReadShowsNothing() async throws {
         let engine = FakeTeamLibraryEngine()

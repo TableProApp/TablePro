@@ -36,6 +36,35 @@ struct TeamLibraryFieldConflictSheetTests {
         ])
     }
 
+    @Test("A personal record both sides changed while this Mac's sync was off names this Mac and its other devices, never a team")
+    func personalConflictNamesNoTeam() {
+        let both = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "connection",
+                scope: "personal",
+                fields: ["name"],
+                mine: ["name": "Prod (mine)"],
+                theirs: ["name": "Prod (theirs)"]
+            ),
+            teamName: nil
+        )
+        let deletedElsewhere = Presentation(
+            conflict: TeamConflictFixture.conflict("c2", kind: "connection", scope: "personal", theirs: nil),
+            teamName: nil
+        )
+        let team = Presentation(conflict: TeamConflictFixture.conflict(), teamName: "Acme")
+
+        #expect(both.personal)
+        #expect(both.shape == .bothChanged)
+        #expect(both.message.contains(String(localized: "other devices")))
+        #expect(!both.message.contains(String(localized: "your team")))
+        #expect(deletedElsewhere.shape == .teamDeleted)
+        #expect(deletedElsewhere.title.contains(String(localized: "other devices")))
+        #expect(!team.personal)
+        #expect(team.message.contains("Acme"))
+    }
+
     @Test("Numbers, switches, nested settings, missing values and a field a newer build wrote each read plainly")
     func connectionValuesReadPlainly() {
         let presentation = Presentation(

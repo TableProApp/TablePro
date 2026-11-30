@@ -1,6 +1,6 @@
 # 0029: TablePro Sync in Settings
 
-- **Status**: Accepted
+- **Status**: Accepted; the settings superseded by 0043; the review of changes waiting for approval amended by 0046, the provider under a managed policy and the grace notice by 0035
 - **Date**: 2026-11-28
 
 ## Context
@@ -10,7 +10,7 @@ The core's sync engine runs TablePro Sync and iCloud over the core's stores ([co
 ## Decision
 
 - **Interop.** `TableProCore.OpenSyncAsync(SyncConfiguration, TableProAccount?)` gives a `TableProSync`: its status, the server's scopes, the key state, the categories, the history window, the provider choice, the upload's plan and the prompt for another account. `ReadChangesAsync` wakes once for a burst of the core's signals and says whether the status or the keys changed. A refused call's `CoreError.Sync` carries the step-up challenge, the retry delay, the server's code for a refused change or the lock's cause.
-- **One host.** `SyncHost` in `TablePro.App.Model` holds the app's one service. It opens at launch on a PC on TablePro Sync, once the account has read what this PC holds, and on first use otherwise. It follows the sign-in session (`AccountStatus.SessionId`): a sign-in, a sign-out or another account closes it, and one that was open or wanted opens again. A provider change opens it again with the new provider, as the core asks; turning Off while an open runs drops that open, and a switch changed during an open reaches the service once it lands.
+- **One host.** `SyncHost` in `TablePro.App.Model` holds the app's one service. It opens at launch, once the account has read what this PC holds, for every signed-in account whatever the provider, as the macOS app does: off TablePro Sync the core runs the team scopes alone, so team changes and approvals arrive with no page open (Dat, 2026-11-30). Signed out, only a PC on TablePro Sync opens it at launch, and others on first use. It follows the sign-in session (`AccountStatus.SessionId`): a sign-in, a sign-out or another account closes it, and one that was open or wanted opens again. A provider change opens it again with the new provider, as the core asks; turning Off while an open runs drops that open, and a switch changed during an open reaches the service once it lands.
 - **Settings.** `AppSettings.Sync` holds the provider, the switches and the sign-in whose state file the core used last, which goes back to the core at the next open so another account waits for Move my data or Start empty. The provider changes only once the core side of a choice returned.
 - **The first upload.** Choosing TablePro Sync asks the plan gate for `service_sync` (0023), then a ContentDialog reads the core's plan: the items that go up, the passwords sealed for it and what stays here. Upload is bound to the sign-in the dialog opened under, waits until this PC holds the account's keys, and is refused while the server keeps no personal data. An upload a restart cut short goes on as the service opens, and the app keeps TablePro Sync once the core says everything arrived.
 - **Off.** Turning off is kept at once; the core stops personal sync and the team scopes and key objects go on.
@@ -31,6 +31,6 @@ The core's sync engine runs TablePro Sync and iCloud over the core's stores ([co
 
 - Until the keys pages land, the upload dialog says what the account's keys need and offers Check again.
 - History syncs only through TablePro Sync, with the history this PC keeps as its window.
-- Changes waiting for approval (core #4668) show as "N changes need approval" with no action, apart from this PC's own approval in the key state. The review of those changes is a follow-up.
-- `OpenSync` passes no `HostSyncedSecrets` yet, so the core sends each connection's secrets as envelopes (core #4665). A Windows `HostSyncedSecrets` for profile secrets is a follow-up.
+- Changes waiting for approval (core #4668) show as "N changes need approval", apart from this PC's own approval in the key state, with Review beside them ([0046](0046-reviewing-changes-that-wait-for-approval.md)).
+- `OpenSync` passes no `HostSyncedSecrets`: the core sends each connection's secrets as envelopes from Credential Manager (core #4665), and keeps the SSH and credential profiles' secrets there itself ([core 0088](../../../core/docs/decisions/0088-windows-keeps-profile-secrets-in-credential-manager.md)). A profile another device deleted hands its settings and secrets to the connections here still linked to it before its items go ([core 0111](../../../core/docs/decisions/0111-a-pulled-profile-deletion-reaches-linked-connections-where-the-core-keeps-profile-secrets.md)).
 - The UI tests run signed out: the section shows Off, and choosing TablePro Sync shows the plan gate.
