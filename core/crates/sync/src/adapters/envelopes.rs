@@ -298,6 +298,21 @@ impl EnvelopeAdapter {
         lock(&self.sealed).remove(record_id);
     }
 
+    // The parent kind's records as this device's store holds them now, read once per write.
+    async fn parents_read<'r>(
+        &self,
+        parent: Kind,
+        read: &'r mut HashMap<Kind, LocalRecords>,
+    ) -> Result<Option<&'r LocalRecords>, AdapterError> {
+        let Some(adapter) = self.parent(parent) else {
+            return Ok(None);
+        };
+        if let Entry::Vacant(slot) = read.entry(parent) {
+            slot.insert(adapter.records(ScopeName::Personal).await?);
+        }
+        Ok(read.get(&parent))
+    }
+
     // The parent's fields and standing as this device's store holds them now.
     async fn parent_record(
         &self,
@@ -305,13 +320,7 @@ impl EnvelopeAdapter {
         parent_id: &str,
         read: &mut HashMap<Kind, LocalRecords>,
     ) -> Result<Option<LocalRecord>, AdapterError> {
-        let Some(adapter) = self.parent(parent) else {
-            return Ok(None);
-        };
-        if let Entry::Vacant(slot) = read.entry(parent) {
-            slot.insert(adapter.records(ScopeName::Personal).await?);
-        }
-        Ok(read.get(&parent).and_then(|records| {
+        Ok(self.parents_read(parent, read).await?.and_then(|records| {
             records
                 .records
                 .iter()
@@ -377,8 +386,10 @@ impl EnvelopeAdapter {
         Ok(())
     }
 
-    // The person removed the secret on another device, or its record.
-    async fn remove(&self, record_id: &str) -> Result<(), AdapterError> {
+    // The person removed the secret on another device, or its record. A profile's record goes first in the same pull,
+    // and its secrets stay for the app, which hands them to each connection here still using the profile before it
+    // deletes them, as the device that deleted the profile did for its own (0107).
+    async fn remove(&self, record_id: &str, read: &mut HashMap<Kind, LocalRecords>) -> Result<(), AdapterError> {
         self.forget(record_id);
         let Some((parent, parent_id, secret)) = parse_envelope_id(record_id) else {
             return Ok(());
@@ -386,6 +397,15 @@ impl EnvelopeAdapter {
         let Some(id) = parse_uuid(parent_id).filter(|_| self.keeps(parent, &secret)) else {
             return Ok(());
         };
+        if matches!(parent, Kind::SshProfile | Kind::CredentialProfile) {
+            let held = self.parents_read(parent, read).await?.is_some_and(|records| {
+                records.records.iter().any(|record| record.record_id == parent_id)
+                    || records.unreadable.iter().any(|unreadable| unreadable == parent_id)
+            });
+            if !held {
+                return Ok(());
+            }
+        }
         let reference = SecretRef {
             parent,
             parent_id: id,
@@ -528,7 +548,7 @@ impl RecordAdapter for EnvelopeAdapter {
         for change in changes {
             match change {
                 LocalChange::Put { record_id, fields } => self.take(&record_id, &fields, &mut read).await?,
-                LocalChange::Delete { record_id } => self.remove(&record_id).await?,
+                LocalChange::Delete { record_id } => self.remove(&record_id, &mut read).await?,
             }
         }
         Ok(STAMP)

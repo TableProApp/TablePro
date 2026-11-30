@@ -306,8 +306,9 @@ fn another_sign_in(previous: &StateIdentity, origin: &Origin, account: AccountId
 impl ServiceEngine {
     // Called on the runtime: it opens the sign-in's state file, and the scheduler's task needs the runtime. A sign-in
     // to another account or server than `last` named counts what that file held unsent, for the Move my data or Start
-    // empty prompt, and lets the file go, as iCloud does with the last account's file (0054, Another account or
-    // server). A new row of the same account takes over the file its last row left (0081).
+    // empty prompt, erases the keys that sign-in left here (0056, Erasing), and lets the file go, as iCloud does with
+    // the last account's file (0054, Another account or server). A new row of the same account takes over the file its
+    // last row left (0081).
     pub(crate) async fn start(
         hosts: &Hosts,
         link: ServiceLink,
@@ -335,6 +336,7 @@ impl ServiceEngine {
                 let old = hosts.files.open(previous.clone()).await?;
                 let adapters = Adapters::new(hosts.adapters(Provider::TableproSync, Some(&old)));
                 let unsent = tablepro_sync::service::unsent_changes(&old, &adapters).await?;
+                tablepro_sync::keys::erase_left_sign_in(&old, previous, &hosts.device_store, &link.transport).await?;
                 drop(old);
                 Some(unsent)
             }
