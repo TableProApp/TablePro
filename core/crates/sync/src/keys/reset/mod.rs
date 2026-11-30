@@ -21,7 +21,7 @@ use self::record::{HOLD_US, ResetRecord};
 use self::steps::proposal_digest;
 use super::account_genesis::ShownKey;
 use super::approval::{Pushed, pushed};
-use super::{HeldDeviceKeys, KeyService, ResetKeys, create_change};
+use super::{HeldDeviceKeys, KeyService, ResetKeys, create_change, lock};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
@@ -30,6 +30,12 @@ use crate::api::key_flows::{
 };
 use crate::api::state::{Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
+
+// A lost kind 3 proposal's ask for a step-up: the personal epoch it was raised in, and whether the person dismissed it.
+pub(super) struct StepUpAsk {
+    pub(super) epoch: Option<crate::api::ids::EpochId>,
+    pub(super) dismissed: bool,
+}
 
 // R' as shown, with the two of its 14 groups the person types back before anything is pushed.
 struct ResetDraft {
@@ -257,7 +263,7 @@ impl ResetFlows for KeyService {
                             Err(error @ SyncError::Transport(TransportError::StepUpRequired(_)))
                                 if record.kind == ResetKind::StartEmpty =>
                             {
-                                self.awaits_step_up(reset)?;
+                                self.awaits_step_up(reset).await?;
                                 return Err(error);
                             }
                             other => other?,
@@ -622,17 +628,35 @@ impl KeyService {
         Ok(())
     }
 
-    // Raised once: the notice stays until the person dismisses it or the proposal goes up.
-    fn awaits_step_up(&self, reset: ResetId) -> Result<(), SyncError> {
+    // Raised once per restore that lost the proposal: the notice stays until the person dismisses it or the proposal
+    // goes up, and one the person dismissed comes back only when another restore moves the epoch (0106).
+    async fn awaits_step_up(&self, reset: ResetId) -> Result<(), SyncError> {
+        let epoch = {
+            let mut txn = self.begin().await?;
+            personal_epoch(txn.as_mut()).await?
+        };
         let kind = KeyNoticeKind::ResetWaitsForStepUp { reset };
-        if !self.held_notices().iter().any(|notice| notice.kind == kind) {
-            self.raise_notice(kind)?;
+        // Held while the notice is judged and raised, so a dismissal lands wholly before or after it.
+        let mut asks = lock(&self.step_up_asks);
+        if self.held_notices().iter().any(|notice| notice.kind == kind)
+            || asks.get(&reset).is_some_and(|ask| ask.dismissed && ask.epoch == epoch)
+        {
+            return Ok(());
         }
+        asks.insert(
+            reset,
+            StepUpAsk {
+                epoch,
+                dismissed: false,
+            },
+        );
+        self.raise_notice(kind)?;
         Ok(())
     }
 
     // The proposal went up again, so nothing asks the person to confirm it's them any more.
     fn step_up_no_longer_awaited(&self, reset: ResetId) {
+        lock(&self.step_up_asks).remove(&reset);
         let kind = KeyNoticeKind::ResetWaitsForStepUp { reset };
         for notice in self.held_notices() {
             if notice.kind == kind {
