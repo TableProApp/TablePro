@@ -56,7 +56,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private KeyboardShortcutsView? _keyboard;
     private AccountKeysView? _keys;
     private TeamKeysView? _teamKeys;
-    private SyncApprovalsView? _approvals;
+    private SyncApprovalsView? _approvalsPage;
     private OpenConnection? _front;
 
     // The connection whose cue the title bar shows, painted again when the theme changes.
@@ -760,7 +760,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             return;
         }
 
-        var page = _approvals ??= new SyncApprovalsView(_workbench, LeaveSyncApprovals);
+        var page = _approvalsPage ??= new SyncApprovalsView(_workbench, LeaveSyncApprovals);
         page.Refresh();
         Show(page);
     }
@@ -1261,7 +1261,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             : ReferenceEquals(page, _keyboard)
                 || ReferenceEquals(page, _keys)
                 || ReferenceEquals(page, _teamKeys)
-                || ReferenceEquals(page, _approvals)
+                || ReferenceEquals(page, _approvalsPage)
                 || (!Rail.IsPaneVisible && ReferenceEquals(page, _settings));
         UpdateCommands();
     }

@@ -360,19 +360,22 @@ impl Account {
     // company server never sees one.
     pub async fn use_license_key(&self, key: &SecretString) -> Result<(), AccountError> {
         let attempt = self.inner.attempts.fetch_add(1, Ordering::SeqCst) + 1;
-        let server = {
+        let (server, install) = {
             let mut session = self.inner.session.lock().await;
             session.waited(Call::LicenseKey)?;
-            self.connection(&mut session, false).await?
+            let server = self.connection(&mut session, false).await?;
+            if server.is_company() {
+                return Err(ServerError::Unsupported("a license key").into());
+            }
+            // The exchange registers the device, so it names the row this install's registration will find.
+            let install = self.takes_install_ids(&mut session).await?;
+            (server, install.then(|| self.inner.settings.install_id.clone()))
         };
-        if server.is_company() {
-            return Err(ServerError::Unsupported("a license key").into());
-        }
         let settings = &self.inner.settings;
         let exchanged = server
             .connection()?
             .oauth
-            .exchange_license_key(key, &settings.machine_id, &settings.device)
+            .exchange_license_key(key, &settings.machine_id, install.as_ref(), &settings.device)
             .await;
         let tokens = self.inner.session.lock().await.answered(Call::LicenseKey, exchanged)?;
         tracing::info!("exchanged a license key for a sign-in");
