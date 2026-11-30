@@ -234,6 +234,39 @@ fn scope_refusal(error: &SyncError) -> Option<&'static str> {
 
 const ROUNDS: usize = 3;
 
+// Every personal row but the key objects', the batch in flight and where the pull stood.
+async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
+    let scope = ScopeName::Personal;
+    for table in [
+        Table::Bases,
+        Table::Held,
+        Table::Deferred,
+        Table::Approvals,
+        Table::Conflicts,
+    ] {
+        for row in txn.scan(&RowRange::Scope(table, scope)).await? {
+            let key = match &row {
+                Row::Base(row) => &row.key,
+                Row::Held(row) => &row.key,
+                Row::Deferred(row) => &row.key,
+                Row::Approval(row) => &row.key,
+                Row::Conflict(row) => &row.key,
+                _ => continue,
+            };
+            if !key.kind.is_key() {
+                txn.delete(&row.key()).await?;
+            }
+        }
+    }
+    txn.delete(&RowKey::Outbox(scope)).await?;
+    if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
+        row.cursor = None;
+        row.read_kinds.clear();
+        txn.put(Row::Scope(row)).await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn begin(state: &Arc<dyn StateStore>) -> Result<Box<dyn StateTxn>, SyncError> {
     state.begin().await.map_err(SyncError::from)
 }
@@ -536,16 +569,19 @@ impl ServiceSync {
         // lock, so it lands before this check or stops the pass after it.
         fence.check().await?;
         let from = arrival.from();
-        let open = matches!(
-            self.move_row().await?,
-            Some(MoveRow {
-                target: Provider::Service,
-                phase: MovePhase::Open,
-                ..
-            })
-        );
-        // A move back that went through rests personal data here; a new arrival starts over from it.
-        if !open {
+        let held = self.move_row().await?.filter(|row| row.target == Provider::Service);
+        // One that went through while this one waited for the session leaves nothing to bring: letting go of its bases
+        // would meet the stores again as a new arrival, and a first upload would take the server's copy over edits made
+        // since.
+        if held.is_some_and(|row| row.phase == MovePhase::Done) {
+            return Ok(PassReport::default());
+        }
+        let open = held.is_some();
+        // A move back that went through rests personal data here; a new arrival starts over from it. A return after
+        // Off keeps what the file agreed and only holds the arrival open.
+        if !open && arrival.contests() {
+            self.hold_arrival_open(fence).await?;
+        } else if !open {
             self.let_go_of_personal(matches!(arrival, Arrival::FirstUpload), from, fence)
                 .await?;
         }
@@ -671,9 +707,32 @@ impl ServiceSync {
             phase: MovePhase::Done,
         }))
         .await?;
+        // What this file agreed of personal data now says nothing of the stores iCloud fills, so TablePro Sync chosen
+        // later starts over, never goes on from it (0104).
+        drop_personal_rows(txn.as_mut()).await?;
         let _held = fence.hold().await?;
         self.check_stop()?;
         txn.commit().await?;
+        Ok(())
+    }
+
+    // The person keeps personal data here over a move back this file holds open: its row goes and personal sync is on
+    // again. A finished one is the app's to take up, and a file with no move back is left as it is.
+    pub(crate) async fn stay_over_move_back(&self, fence: &MoveFence<'_>) -> Result<(), SyncError> {
+        if !self
+            .move_row()
+            .await?
+            .is_some_and(|row| row.target == Provider::ICloud && row.phase == MovePhase::Open)
+        {
+            return Ok(());
+        }
+        let mut txn = begin(&self.state).await?;
+        txn.delete(&RowKey::Move).await?;
+        let held = fence.hold().await?;
+        self.check_stop()?;
+        txn.commit().await?;
+        drop(held);
+        self.set_mode(ServiceMode::Personal).await;
         Ok(())
     }
 
@@ -743,6 +802,39 @@ impl ServiceSync {
         Ok(plan)
     }
 
+    // The file kept this sign-in's personal bases while personal data rested, with no move back since and no restore
+    // under it: TablePro Sync chosen again goes on from them rather than as a first upload (0104).
+    pub(crate) async fn keeps_personal_bases(&self) -> Result<bool, SyncError> {
+        if self.state.opened().sync_tables == crate::api::state::SyncTrust::Refill || self.awaits_account_choice() {
+            return Ok(false);
+        }
+        if self.move_row().await?.is_some_and(|row| row.target == Provider::ICloud) {
+            return Ok(false);
+        }
+        let rows = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Bases, ScopeName::Personal))
+            .await?;
+        Ok(rows
+            .iter()
+            .any(|row| matches!(row, Row::Base(base) if !base.key.kind.is_key())))
+    }
+
+    // A return after Off holds its arrival open as a first upload does, from no provider, with every row it kept.
+    async fn hold_arrival_open(&self, fence: &MoveFence<'_>) -> Result<(), SyncError> {
+        let mut txn = begin(&self.state).await?;
+        txn.put(Row::Move(MoveRow {
+            from: None,
+            target: Provider::Service,
+            phase: MovePhase::Open,
+        }))
+        .await?;
+        let _held = fence.hold().await?;
+        self.check_stop()?;
+        txn.commit().await?;
+        Ok(())
+    }
+
     // Every personal row but the key objects': bases, held records, refill copies, waiting values and the batch in
     // flight, so nothing an earlier spell on TablePro Sync agreed stands in for the copy the arrival meets. A first
     // upload refills, in the same commit, each kind that lives in the personal scope alone (0066, Per-kind refills),
@@ -774,33 +866,7 @@ impl ServiceSync {
                 .await?;
             }
         }
-        for table in [
-            Table::Bases,
-            Table::Held,
-            Table::Deferred,
-            Table::Approvals,
-            Table::Conflicts,
-        ] {
-            for row in txn.scan(&RowRange::Scope(table, scope)).await? {
-                let key = match &row {
-                    Row::Base(row) => &row.key,
-                    Row::Held(row) => &row.key,
-                    Row::Deferred(row) => &row.key,
-                    Row::Approval(row) => &row.key,
-                    Row::Conflict(row) => &row.key,
-                    _ => continue,
-                };
-                if !key.kind.is_key() {
-                    txn.delete(&row.key()).await?;
-                }
-            }
-        }
-        txn.delete(&RowKey::Outbox(scope)).await?;
-        if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
-            row.cursor = None;
-            row.read_kinds.clear();
-            txn.put(Row::Scope(row)).await?;
-        }
+        drop_personal_rows(txn.as_mut()).await?;
         let _held = fence.hold().await?;
         self.check_stop()?;
         txn.commit().await?;

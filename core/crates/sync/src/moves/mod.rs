@@ -239,8 +239,10 @@ impl Mover {
     }
 
     // A device on no provider turning TablePro Sync on (0055, choices): no base to merge against, so the server's copy
-    // wins and what it lacks goes up as a create. An iCloud state file left from before goes, since its bases no
-    // longer say anything of the device's records.
+    // wins and what it lacks goes up as a create. A device that was on TablePro Sync before, whose file kept its
+    // personal bases while it was off, goes on from them instead: what only one side changed merges, and a field both
+    // changed waits for the person (0104). An iCloud state file left from before goes, since its bases no longer say
+    // anything of the device's records.
     pub async fn first_upload(&self) -> Result<(), SyncError> {
         let _moving = self.parts.service.moving().await;
         self.upload_first().await
@@ -259,11 +261,12 @@ impl Mover {
             self.parts.files.delete(icloud_file(account)).await?;
         }
         drop(held);
-        self.parts
-            .service
-            .run_arrival(Arrival::FirstUpload, &policy)
-            .await
-            .map(|_| ())
+        let arrival = if self.parts.service.keeps_personal_bases().await? {
+            Arrival::Resume
+        } else {
+            Arrival::FirstUpload
+        };
+        self.parts.service.run_arrival(arrival, &policy).await.map(|_| ())
     }
 
     // How many iCloud records the move back deletes, which the person confirms first.
@@ -371,6 +374,20 @@ impl Mover {
             txn.commit().await?;
         }
         Ok(())
+    }
+
+    // The person stays on TablePro Sync over a move back this device started that stopped short: personal data syncs
+    // here again. What it deleted on iCloud stays deleted there, as the person confirmed, and the iCloud file is left as
+    // the move left it.
+    pub async fn stay_on_service(&self) -> Result<(), SyncError> {
+        let _moving = self.parts.service.moving().await;
+        if self.parts.icloud.is_some() {
+            return Err(SyncError::NotAllowed {
+                what: "stay on TablePro Sync while iCloud is the provider",
+            });
+        }
+        let policy = self.policy(Provider::Service);
+        self.parts.service.stay_over_move_back(&policy).await
     }
 
     // The zone a move left stays until the person deletes it, with this device's iCloud state file.

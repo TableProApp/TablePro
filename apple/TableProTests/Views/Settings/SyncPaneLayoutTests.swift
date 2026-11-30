@@ -39,7 +39,8 @@ struct SyncPaneLayoutTests {
         engine: SyncStatusInfo? = nil,
         serverLicense: AccountServerLicense? = nil,
         waitingApprovals: Int = 0,
-        waitingConflicts: Int = 0
+        waitingConflicts: Int = 0,
+        unfinishedMoveBack: Bool = false
     ) -> SyncPaneLayout {
         SyncPaneLayout(SyncPaneInputs(
             provider: provider,
@@ -50,7 +51,8 @@ struct SyncPaneLayoutTests {
             engine: engine,
             serverLicense: serverLicense,
             waitingApprovals: waitingApprovals,
-            waitingConflicts: waitingConflicts
+            waitingConflicts: waitingConflicts,
+            unfinishedMoveBack: unfinishedMoveBack
         ))
     }
 
@@ -362,6 +364,42 @@ struct SyncPaneLayoutTests {
         #expect(layout.managedNote == .forced(.tableproSync))
         #expect(layout.options == [.off, .tableproSync])
         #expect(layout.isPickerLocked)
+    }
+
+    @Test("A forced TablePro Sync keeps a Mac on iCloud there, stopped, until the person reviews the move from it")
+    func forcedServiceAwaitsTheMoveFromICloud() {
+        let disabled = SyncStatus.disabled(.managedPolicy)
+        let layout = Self.layout(provider: .iCloud, choices: Self.choices([.tableproSync]), status: disabled)
+        let signedOut = Self.layout(
+            provider: .iCloud,
+            choices: Self.choices([.tableproSync]),
+            service: .signedOut,
+            status: disabled
+        )
+
+        #expect(layout.serviceNotice == .awaitsMove)
+        #expect(layout.iCloudNotice == nil)
+        #expect(!layout.showsICloudStatus)
+        #expect(layout.licenseGate == nil)
+        #expect(layout.options == [.iCloud, .tableproSync])
+        #expect(layout.isPickerLocked)
+        #expect(signedOut.serviceNotice == nil)
+        #expect(signedOut.licenseGate == .serviceSync)
+    }
+
+    @Test("A move back that stopped short is stated at the top in place of the service notices, on TablePro Sync only")
+    func unfinishedMoveBack() {
+        let unfinished = Self.layout(
+            provider: .tableproSync,
+            choices: Self.choices([.icloud]),
+            engine: Self.engine(.tableproSync),
+            unfinishedMoveBack: true
+        )
+        let onICloud = Self.layout(provider: .iCloud, unfinishedMoveBack: true)
+
+        #expect(unfinished.showsUnfinishedMoveBack)
+        #expect(unfinished.serviceNotice == nil)
+        #expect(!onICloud.showsUnfinishedMoveBack)
     }
 
     @Test("A forced iCloud on a Mac on TablePro Sync asks for the move back")

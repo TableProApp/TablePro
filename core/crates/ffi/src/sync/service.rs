@@ -645,7 +645,8 @@ impl SyncService {
         .await
     }
 
-    // Only team records meet in a conflict, so they are TablePro Sync's; with no sign-in there are none.
+    // Team records meet in a conflict, and so do personal ones both sides changed while this device was off (0104). All
+    // are TablePro Sync's, so with no sign-in there are none.
     pub async fn conflicts(&self) -> Result<Vec<TeamConflictInfo>, CoreError> {
         self.on_route(move |route| async move {
             let conflicts = match route.teams().await? {

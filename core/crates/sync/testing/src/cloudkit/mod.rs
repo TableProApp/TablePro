@@ -1,7 +1,7 @@
 // A CloudKit private database as 0054 describes it, one zone per iCloud account: saves guarded by system fields as
 // `.ifServerRecordUnchanged` does, `serverRecordChanged` with the server's copy, `unknownItem`, deletions without a
-// change tag, change tokens that page and expire, `limitExceeded`, a zone the person removed, and an account switch
-// that saves nothing to either account.
+// change tag, change tokens that page and expire, `limitExceeded` on a fetch or a save of too many items, a zone the
+// person removed, and an account switch that saves nothing to either account.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -43,6 +43,8 @@ struct State {
     page_size: usize,
     max_batch: usize,
     max_batch_bytes: usize,
+    // A fetch by name takes at most this many names, and at most `max_batch`.
+    max_fetch: usize,
 }
 
 #[derive(Debug)]
@@ -63,6 +65,7 @@ impl FakeCloudKit {
                 page_size: 200,
                 max_batch: 400,
                 max_batch_bytes: 2 << 20,
+                max_fetch: usize::MAX,
             }),
         }
     }
@@ -109,6 +112,11 @@ impl FakeCloudKit {
         state.page_size = page_size.max(1);
         state.max_batch = max_batch;
         state.max_batch_bytes = max_batch_bytes;
+    }
+
+    // A fetch by name of more names than this answers `limitExceeded`, below the limit a save or deletion meets.
+    pub fn set_fetch_limit(&self, max_fetch: usize) {
+        self.lock().max_fetch = max_fetch;
     }
 
     // Another device's save, outside this device's calls.
@@ -367,6 +375,9 @@ impl CloudKitTransport for FakeCloudKit {
         names: Vec<String>,
     ) -> Result<Vec<CloudKitFetched>, CloudKitFailure> {
         let mut state = self.begin(&account)?;
+        if names.len() > state.max_batch.min(state.max_fetch) {
+            return Err(CloudKitFailure::LimitExceeded);
+        }
         let zone = zone(&mut state, &account)?;
         Ok(names
             .into_iter()

@@ -23,6 +23,7 @@ nonisolated protocol SyncMoveEngine: AnyObject, Sendable {
     func planNewIdentity() async throws -> NewIdentityPlanInfo
     func chooseForNewIdentity(choice: NewIdentityChoiceTag, account: String) async throws
     func deleteIcloudZone() async throws
+    func openMove() async throws -> OpenMoveInfo?
 }
 
 extension SyncService: SyncMoveEngine {}

@@ -25,6 +25,7 @@ use crate::api::state::{
     StateTxn, Table,
 };
 use crate::api::transport::{DeletedReason, PulledRecord};
+use crate::cloudkit::NamedCalls;
 
 fn pulled(key: &RecordKey, tag: Vec<u8>, deleted: bool) -> PulledRecord {
     PulledRecord {
@@ -94,9 +95,6 @@ pub(super) enum ZoneCopy {
     Gone,
 }
 
-// Under the 400 items per operation that CloudKit's `limitExceeded` documentation gives as its guideline.
-const NAMES_PER_CALL: usize = 200;
-
 // Each tombstone's record the cache lacks, fetched by name, so its deletion goes up on the zone's copy as its base and
 // a full fetch reads that copy as deleted here rather than as new. A name CloudKit does not answer fails the import,
 // which the next pass runs again: a deletion with no base would come back as a new record. A removed zone holds none
@@ -122,14 +120,12 @@ pub(super) async fn uncached(
     }
     let mut zone: BTreeMap<RecordKey, ZoneCopy> = BTreeMap::new();
     let names: Vec<String> = asked.keys().cloned().collect();
-    let mut calls: Vec<Vec<String>> = names.chunks(NAMES_PER_CALL).rev().map(<[String]>::to_vec).collect();
-    while let Some(call) = calls.pop() {
+    let mut calls = NamedCalls::new(&names);
+    while let Some(call) = calls.next() {
         let answers = match transport.fetch_records(account.to_owned(), call.clone()).await {
             Ok(answers) => answers,
             Err(CloudKitFailure::LimitExceeded) if call.len() > 1 => {
-                let (first, second) = call.split_at(call.len() / 2);
-                calls.push(second.to_vec());
-                calls.push(first.to_vec());
+                calls.halve(call);
                 continue;
             }
             Err(CloudKitFailure::ZoneNotFound | CloudKitFailure::ZoneDeletedByUser) => return Ok(BTreeMap::new()),
