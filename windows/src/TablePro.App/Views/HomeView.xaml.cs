@@ -689,7 +689,7 @@ public sealed partial class HomeView : UserControl
         ConnectionSearch.Describe(row.Connection, isFileEngine: false));
 
     // One item per team the account writes to, as macOS's Publish to Team Library submenu lists them.
-    private MenuFlyoutSubItem? PublishMenu(IReadOnlyList<SavedConnection> targets)
+    private MenuFlyoutSubItem? PublishMenu(List<SavedConnection> targets)
     {
         if (!_workbench.TeamLibraryAvailable || _workbench.TeamLibrary.WritableTeams is not { Count: > 0 } teams)
         {
