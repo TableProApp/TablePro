@@ -585,7 +585,12 @@ public static class SyncApprovalItems
         var parsed = Parse(json);
         if (path is ["additional_fields", _])
         {
-            return EntryValue(parsed) is { Length: > 0 } entry ? new ApprovalValue.Text(Visible(entry)) : Word(ApprovalWord.NotSet);
+            return EntryValue(parsed) switch
+            {
+                { Length: > 0 } entry => new ApprovalValue.Text(Visible(entry)),
+                { } => Word(ApprovalWord.Empty),
+                null => Word(ApprovalWord.NotSet),
+            };
         }
 
         var key = context.Kind == ApprovalRecordKind.Settings ? path[^1] : string.Join('/', path);
@@ -600,9 +605,10 @@ public static class SyncApprovalItems
             { ValueKind: JsonValueKind.True } => Word(ApprovalWord.On),
             { ValueKind: JsonValueKind.False } => Word(ApprovalWord.Off),
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
+            // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
                 ? TextValue(given, key, context)
-                : Word(ApprovalWord.NotSet),
+                : Word(ApprovalWord.Empty),
             { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
@@ -797,8 +803,7 @@ public static class SyncApprovalItems
 
     private static ApprovalValue.Word Word(ApprovalWord word) => new(word);
 
-    // The same JSON, member order aside, or no value on either side; never by the words shown, which can read alike for
-    // two values, such as two profiles from another device.
+    // The same JSON, member order aside, never the same words: two profiles read alike, and an empty host is not none.
     private static bool Unchanged(string? current, string? pulled, IReadOnlyList<string> path)
     {
         if (string.Equals(current, pulled, StringComparison.Ordinal))
@@ -817,25 +822,20 @@ public static class SyncApprovalItems
             (a, b) = (EntryOf(a), EntryOf(b));
         }
 
-        if (NoValue(a) && NoValue(b))
+        // A null member is one the record does not hold, as a merge patch reads it.
+        return (Held(a), Held(b)) switch
         {
-            return true;
-        }
-
-        return a is { } left && b is { } right && string.Equals(Sorted(left), Sorted(right), StringComparison.Ordinal);
+            ({ } left, { } right) => string.Equals(Sorted(left), Sorted(right), StringComparison.Ordinal),
+            (null, null) => true,
+            _ => false,
+        };
     }
 
     // A driver field compares by the value its {"id", "value"} entry holds.
     private static JsonElement? EntryOf(JsonElement? value) =>
         value is { ValueKind: JsonValueKind.Object } entry && entry.TryGetProperty("value", out var inner) ? inner : value;
 
-    private static bool NoValue(JsonElement? value) => value switch
-    {
-        null => true,
-        { ValueKind: JsonValueKind.Null } => true,
-        { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: 0 },
-        _ => false,
-    };
+    private static JsonElement? Held(JsonElement? value) => value is { ValueKind: JsonValueKind.Null } ? null : value;
 
     // A driver field arrives as its {"id", "value"} entry; an older shape may send the bare value.
     private static string? EntryValue(JsonElement? value) => value switch

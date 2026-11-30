@@ -223,7 +223,7 @@ public sealed class SyncApprovalItemsTests
         var row = Assert.Single(item.Rows);
         Assert.Null(row.Label);
         Assert.Equal("authSource", row.Key);
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.NotSet), row.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Empty), row.From);
         Assert.Equal(new ApprovalValue.Text("admin"), row.To);
     }
 
@@ -234,13 +234,27 @@ public sealed class SyncApprovalItemsTests
         var item = Item(Record(
             Local.Id.ToString()!,
             newRecord: false,
-            Field("/host", "\"\"", "null"),
+            Field("/host", "\"db.local\"", "\"db.local\""),
+            Field("/database", null, "null"),
             Field("/port", "5432", "5432"),
             Field("/ssh_config/enabled", "true", "true"),
             Field("/ssh_config/jump_hosts", hosts, hosts),
             Field("/username", "\"app\"", "\"admin\"")));
 
         Assert.Equal([ApprovalLabel.UserName], item.Rows.Select(row => row.Label));
+    }
+
+    [Fact]
+    public void AnEmptyValueAndNoValueShowApart()
+    {
+        var item = Item(Record(
+            Local.Id.ToString()!,
+            newRecord: false,
+            Field("/host", "\"\"", null)));
+
+        var row = Row(item, ApprovalLabel.Host);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Empty), row.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.NotSet), row.To);
     }
 
     [Fact]
