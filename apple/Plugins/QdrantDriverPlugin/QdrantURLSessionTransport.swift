@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import TableProHTTP
 import TableProPluginKit
 import TableProQdrantClient
 import TableProQdrantCore
@@ -108,7 +109,9 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
         let delegate = QdrantTaskDelegate(transport: self, tls: tls)
         defer { delegate.finish() }
         do {
-            let (data, response) = try await session.data(for: urlRequest, delegate: delegate)
+            let (data, response) = try await session.data(
+                for: urlRequest, delegate: delegate, startGate: delegate.startGate
+            )
             guard let http = response as? HTTPURLResponse else {
                 throw QdrantError.transport(String(localized: "Qdrant answered with something other than HTTP."))
             }
@@ -137,6 +140,7 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
 private final class QdrantTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private weak var transport: URLSessionQdrantTransport?
     private let tls: QdrantTLS
+    let startGate = RequestStartGate()
     private let lock = NSLock()
     private var task: URLSessionTask?
     private var refusalMessage: String?
@@ -149,6 +153,7 @@ private final class QdrantTaskDelegate: NSObject, URLSessionTaskDelegate, @unche
     var refusal: String? { lock.withLock { refusalMessage } }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        startGate.adopt(task)
         lock.withLock { self.task = task }
         transport?.register(task)
     }
