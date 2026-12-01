@@ -44,7 +44,7 @@ struct SyncStatusRow: View {
                     HStack(spacing: 8) {
                         if let review {
                             Button(String(localized: "Review…"), action: review)
-                                .accessibilityHint(Text("Shows the changes from your other devices that wait for your approval"))
+                                .accessibilityHint(Text("Shows the Team Library changes that wait for your approval"))
                                 .accessibilityIdentifier("settings-sync-review-approvals")
                         }
                         if let resolve {

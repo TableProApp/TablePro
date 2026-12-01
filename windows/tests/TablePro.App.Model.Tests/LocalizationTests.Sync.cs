@@ -74,7 +74,6 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<ApprovalWord>().Select(word => "SyncApprovalWord_" + word))
             .Concat(Enum.GetValues<ApprovalRecordKind>().SelectMany(kind =>
                 new[] { "SyncApprovalNew_" + kind, "SyncApprovalChanged_" + kind }))
-            .Concat(Enum.GetValues<ApprovalIntro>().Select(intro => "SyncApprovalsIntro_" + intro))
             .Concat(Enum.GetValues<ApprovalFailureKind>().Select(kind => "SyncApprovalFailure_" + kind))
             .Concat(["SyncApprovalDontApplyHint", "SyncApprovalDontApplyNewHint"]);
 

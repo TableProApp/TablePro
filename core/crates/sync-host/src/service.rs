@@ -132,8 +132,8 @@ impl From<SyncStatus> for HostStatus {
     }
 }
 
-// What the team scopes hold is the person's to see too, and a value waiting there asks for them as a personal one
-// does, whatever the personal provider is.
+// What the team scopes hold is the person's to see too, and a value waiting there asks for them, whatever the personal
+// provider is.
 pub(crate) fn with_teams(mut status: HostStatus, teams: Option<&SyncStatus>) -> HostStatus {
     if let Some(teams) = teams {
         status.waiting_approvals = status.waiting_approvals.saturating_add(teams.waiting_approvals);

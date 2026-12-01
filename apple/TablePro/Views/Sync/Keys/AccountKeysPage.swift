@@ -60,7 +60,10 @@ internal struct AccountKeysPage: View {
                     symbol: "lock",
                     title: String(localized: "Not included in your plan"),
                     message: String(
-                        localized: "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys."
+                        localized: """
+                            End-to-end encryption protects everything TablePro Sync carries and Team Library's passwords. \
+                            Your plan includes neither, so this Mac needs no keys.
+                            """
                     )
                 )
             }

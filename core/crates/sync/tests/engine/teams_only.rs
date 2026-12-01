@@ -8,7 +8,7 @@ use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::control::SyncControl;
-use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::ArrivalOrder;
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{Row, RowKey, RowRange, Table};
@@ -250,51 +250,6 @@ async fn a_spell_of_teams_only_keeps_the_agreed_copies_so_both_sides_edits_merge
     let merged = json!({"name": "Prod 2", "icon_name": "server", "sort_order": 1});
     assert_eq!(mini.connections.get(&id(1)), Some(merged.clone()));
     assert_eq!(stored(&server, "connection", &id(1)), Some(merged));
-}
-
-// A value pulled while TablePro Sync held personal data waits for that provider: while personal data rests, the person
-// is not asked about it and cannot apply it.
-#[tokio::test]
-async fn a_personal_approval_rests_unlisted_and_undecided_while_teams_only() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
-    mac.connections
-        .put(&id(1), json!({"name": "Prod", "host": "db.example.com"}));
-    mac.sync().await;
-    mini.sync().await;
-    let waiting = mini.waiting().await;
-    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, id(1));
-
-    mini.sync.set_mode(ServiceMode::TeamsOnly).await;
-    let resting = mini.waiting().await;
-    let seen = waiting.first().map_or([0; 32], |approval| approval.digest);
-    let decided = mini
-        .sync
-        .decide_approval(key.clone(), "/host".to_owned(), seen, true)
-        .await;
-    let held = mini.sync.held_records().await.unwrap();
-    mini.sync().await;
-    let status = mini.sync.status();
-    mini.sync.set_mode(ServiceMode::Personal).await;
-
-    assert!(!waiting.is_empty());
-    assert!(resting.is_empty(), "{resting:?}");
-    assert_eq!(decided.unwrap_err().code(), "sync.not_allowed");
-    assert!(held.is_empty(), "{held:?}");
-    assert_eq!((status.waiting_approvals, status.held), (0, 0));
-    assert_eq!(mini.waiting().await, waiting);
-    assert_eq!(mini.connections.get(&id(1)), None);
-    assert!(
-        mini.rows(RowRange::ScopeKind(
-            Table::Held,
-            ScopeName::Personal,
-            KindName::of(Kind::Connection)
-        ))
-        .await
-        .iter()
-        .any(|row| matches!(row, Row::Held(held) if held.key == key))
-    );
 }
 
 // Personal sync stops at once: the pass in flight writes nothing personal more and sends nothing more, and an answer

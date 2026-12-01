@@ -8,11 +8,7 @@ namespace TablePro.App.Model;
 
 public enum ApprovalRecordKind
 {
-    Connection,
     TeamConnection,
-    SshProfile,
-    CredentialProfile,
-    Settings,
     Other,
 }
 
@@ -59,9 +55,6 @@ public enum ApprovalLabel
     AiAssistant,
     AiRules,
     AiToolsAlwaysAllowed,
-    Password,
-    AiProvider,
-    AiServerAddress,
 }
 
 // A value in the words the connection form shows it in.
@@ -93,19 +86,6 @@ public enum ApprovalWord
     TlsVerifyFull,
     AuthPassword,
     AuthWindows,
-    PasswordPrompt,
-    PasswordStored,
-    PasswordPgpass,
-    AiProviderAnthropic,
-    AiProviderOpenAI,
-    AiProviderCompatible,
-}
-
-public enum ApprovalIntro
-{
-    Personal,
-    Team,
-    Both,
 }
 
 public abstract record ApprovalValue
@@ -144,72 +124,40 @@ public sealed record ApprovalItem(
     string? Title,
     ApprovalRecordKind Kind,
     bool IsNew,
-    bool IsTeam,
     IReadOnlyList<ApprovalRow> Rows);
 
-// What the app knows about the values a record names. Engine takes the record's type, which is each linked engine's
-// display name (tablepro-records, DRIVER_TYPES), or this PC's engine id; null for an engine this build does not hold.
-public sealed record ApprovalLookup(
-    Func<string, DatabaseEngine?> Engine,
-    Func<string, SavedConnection?> Connection)
+// Engine takes a record's type: a linked engine's display name (tablepro-records, DRIVER_TYPES) or this PC's engine id.
+public sealed record ApprovalLookup(Func<string, DatabaseEngine?> Engine)
 {
-    public static ApprovalLookup None { get; } = new(_ => null, _ => null);
+    public static ApprovalLookup None { get; } = new(_ => null);
 }
 
-// The records waiting for the person in the connection form's words, as the macOS app's SyncApprovalPresentation
-// lays them out, with the rows the form here shows (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md).
-// Windows connects through the core, so every field the core applies to the engine shows.
+// Only Team Library changes wait (core ADR 0114). Windows connects through the core, so every field it applies shows.
 public static class SyncApprovalItems
 {
     private const int NameLimit = 80;
-    private const string WindowsSettings = "windows_settings";
 
+    // Every member of a connection, so one a newer build adds to a team's copy still reads in the form's place.
     private static readonly string[] Order =
     [
         "type", "host", "port", "database", "username", "auth_mode", "credential_profile_id", "credential_reference",
         "redis_database", "network_options", "additional_fields", "ssh_profile_id", "ssh_config", "ssh_route",
         "ssl_config", "safe_mode_level", "startup_commands", "external_access", "ai_policy", "ai_rules",
-        "ai_always_allowed_tools", "auth_method", "private_key_path", "agent_socket_path", "jump_hosts",
-        "password_mode", "options",
+        "ai_always_allowed_tools",
     ];
 
     public static IReadOnlyList<ApprovalItem> Items(IReadOnlyList<RecordApproval> records, ApprovalLookup lookup)
     {
         ArgumentNullException.ThrowIfNull(records);
         ArgumentNullException.ThrowIfNull(lookup);
-        // Names of the records waiting beside each other, so a profile that arrives with its connection reads by name.
-        var pending = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var record in records)
-        {
-            if (record.Name is { } name)
-            {
-                pending.TryAdd(record.Record.RecordId.ToLowerInvariant(), name);
-            }
-        }
-
-        return [.. records.Select(record => Item(record, lookup, pending))];
+        return [.. records.Select(record => Item(record, lookup))];
     }
 
-    // Who made the changes listed: this person's other devices for their library, teammates for Team Library.
-    public static ApprovalIntro Intro(bool personal, bool team) => (personal, team) switch
-    {
-        (true, false) => ApprovalIntro.Personal,
-        (false, true) => ApprovalIntro.Team,
-        _ => ApprovalIntro.Both,
-    };
+    public static ApprovalRecordKind KindOf(string kind) => kind == "library_connection"
+        ? ApprovalRecordKind.TeamConnection
+        : ApprovalRecordKind.Other;
 
-    public static ApprovalRecordKind KindOf(string kind) => kind switch
-    {
-        "connection" => ApprovalRecordKind.Connection,
-        "library_connection" => ApprovalRecordKind.TeamConnection,
-        "ssh_profile" => ApprovalRecordKind.SshProfile,
-        "credential_profile" => ApprovalRecordKind.CredentialProfile,
-        _ when kind.EndsWith("_settings", StringComparison.Ordinal) => ApprovalRecordKind.Settings,
-        _ => ApprovalRecordKind.Other,
-    };
-
-    // A JSON Pointer (RFC 6901), in the personal kinds' snake case: the team library keeps camel case keys, and a
-    // driver field's id stays as written.
+    // A JSON Pointer (RFC 6901) in snake case: Team Library keeps camel case, and a driver field's id stays as typed.
     public static IReadOnlyList<string> PathOf(string field, string kind)
     {
         ArgumentNullException.ThrowIfNull(field);
@@ -258,23 +206,18 @@ public static class SyncApprovalItems
         return shown.ToString();
     }
 
-    private static ApprovalItem Item(RecordApproval record, ApprovalLookup lookup, IReadOnlyDictionary<string, string> pending)
+    private static ApprovalItem Item(RecordApproval record, ApprovalLookup lookup)
     {
         var kind = record.Record.Kind;
         var recordKind = KindOf(kind);
-        var isConnection = recordKind is ApprovalRecordKind.Connection or ApprovalRecordKind.TeamConnection;
-        // This PC's copy of a personal connection with every pulled value laid over it; a team copy has only the pulled.
-        var state = recordKind == ApprovalRecordKind.Connection && !record.NewRecord
-            && lookup.Connection(record.Record.RecordId) is { } local
-            ? ConnectionState.Of(local)
-            : new ConnectionState();
+        var isConnection = recordKind == ApprovalRecordKind.TeamConnection;
+        var state = new ConnectionState();
         foreach (var field in record.Fields)
         {
             state.Apply(PathOf(field.Field, kind), Parse(field.Pulled));
         }
 
         var engine = isConnection && state.Type is { } type ? lookup.Engine(type) : null;
-        var context = new Context(recordKind, kind, state, engine, pending);
         var rows = new List<ApprovalRow>();
         foreach (var field in record.Fields)
         {
@@ -291,22 +234,16 @@ public static class SyncApprovalItems
                 continue;
             }
 
-            var (label, key) = LabelOf(path, context);
+            var (label, key) = LabelOf(path, engine);
             rows.Add(new ApprovalRow(
                 field.Field,
                 label,
                 key,
-                record.NewRecord ? null : ValueOf(field.Current, path, context),
-                ValueOf(field.Pulled, path, context)));
+                record.NewRecord ? null : ValueOf(field.Current, path),
+                ValueOf(field.Pulled, path)));
         }
 
-        return new ApprovalItem(
-            record,
-            Title(record.Name),
-            recordKind,
-            record.NewRecord,
-            record.Record.Scope.StartsWith("team", StringComparison.Ordinal),
-            Distinct(Ordered(rows, kind), kind));
+        return new ApprovalItem(record, Title(record.Name), recordKind, record.NewRecord, Distinct(Ordered(rows, kind), kind));
     }
 
     private static string? Title(string? name) =>
@@ -314,14 +251,7 @@ public static class SyncApprovalItems
 
     private static string Cut(string shown) => shown.Length > NameLimit ? shown[..NameLimit] + "..." : shown;
 
-    private sealed record Context(
-        ApprovalRecordKind Kind,
-        string Type,
-        ConnectionState State,
-        DatabaseEngine? Engine,
-        IReadOnlyDictionary<string, string> Pending);
-
-    // The settings of a connection that decide which of its rows the form shows: this PC's copy, then the pull's values.
+    // The settings of a connection that decide which of its rows the form shows, from the pulled values.
     private sealed class ConnectionState
     {
         public string? Type { get; set; }
@@ -334,15 +264,6 @@ public static class SyncApprovalItems
         public TlsMode? Tls { get; set; }
 
         public bool? Integrated { get; set; }
-
-        public static ConnectionState Of(SavedConnection connection) => new()
-        {
-            Type = connection.EngineId,
-            SshEnabled = connection.Ssh is not null,
-            SshAuth = connection.Ssh?.Auth,
-            Tls = connection.Tls.Mode,
-            Integrated = connection.IntegratedAuth,
-        };
 
         public void Apply(IReadOnlyList<string> path, JsonElement? value)
         {
@@ -428,55 +349,8 @@ public static class SyncApprovalItems
         };
     }
 
-    private static (ApprovalLabel? Label, string Key) LabelOf(IReadOnlyList<string> path, Context context)
-    {
-        var verbatim = Visible(string.Join('.', path));
-        var label = context.Kind switch
-        {
-            ApprovalRecordKind.Settings => SettingsLabel(path, context.Type),
-            ApprovalRecordKind.SshProfile => SshProfileLabel(path[0]),
-            ApprovalRecordKind.CredentialProfile => path[0] switch
-            {
-                "username" => ApprovalLabel.UserName,
-                "password_mode" => ApprovalLabel.Password,
-                _ => (ApprovalLabel?)null,
-            },
-            _ => ConnectionLabel(path, context.Engine),
-        };
-        if (context.Kind == ApprovalRecordKind.Settings)
-        {
-            verbatim = Visible(path.Count > 1 && path[0] == "options" ? path[1] : path[0]);
-        }
-        else if (path is ["additional_fields", var id])
-        {
-            verbatim = Visible(id);
-        }
-
-        return (label, verbatim);
-    }
-
-    // The Settings rows of this app's options that wait (core records settings/windows.rs); any other keeps its key.
-    private static ApprovalLabel? SettingsLabel(IReadOnlyList<string> path, string type) =>
-        type == WindowsSettings && path is ["options", var option]
-            ? option switch
-            {
-                "aiProvider" => ApprovalLabel.AiProvider,
-                "compatibleAddress" => ApprovalLabel.AiServerAddress,
-                _ => null,
-            }
-            : null;
-
-    private static ApprovalLabel? SshProfileLabel(string key) => key switch
-    {
-        "host" => ApprovalLabel.Host,
-        "port" => ApprovalLabel.Port,
-        "username" => ApprovalLabel.UserName,
-        "auth_method" => ApprovalLabel.Authentication,
-        "private_key_path" => ApprovalLabel.PrivateKey,
-        "agent_socket_path" => ApprovalLabel.AgentSocket,
-        "jump_hosts" => ApprovalLabel.JumpHosts,
-        _ => null,
-    };
+    private static (ApprovalLabel? Label, string Key) LabelOf(IReadOnlyList<string> path, DatabaseEngine? engine) =>
+        (ConnectionLabel(path, engine), Visible(path is ["additional_fields", var id] ? id : string.Join('.', path)));
 
     private static ApprovalLabel? ConnectionLabel(IReadOnlyList<string> path, DatabaseEngine? engine)
     {
@@ -580,7 +454,7 @@ public static class SyncApprovalItems
         };
     }
 
-    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path, Context context)
+    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path)
     {
         var parsed = Parse(json);
         if (path is ["additional_fields", _])
@@ -593,12 +467,7 @@ public static class SyncApprovalItems
             };
         }
 
-        var key = context.Kind == ApprovalRecordKind.Settings ? path[^1] : string.Join('/', path);
-        if (context.Type == WindowsSettings && key == "aiProvider")
-        {
-            return ProviderWord(parsed);
-        }
-
+        var key = string.Join('/', path);
         return parsed switch
         {
             null or { ValueKind: JsonValueKind.Null } => Word(ApprovalWord.NotSet),
@@ -607,14 +476,14 @@ public static class SyncApprovalItems
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
             // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
-                ? TextValue(given, key, context)
+                ? TextValue(given, key)
                 : Word(ApprovalWord.Empty),
             { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
     }
 
-    private static ApprovalValue TextValue(string text, string key, Context context)
+    private static ApprovalValue TextValue(string text, string key)
     {
         ApprovalWord? word = key switch
         {
@@ -634,19 +503,12 @@ public static class SyncApprovalItems
                 "readWrite" => ApprovalWord.ExternalReadWrite,
                 _ => null,
             },
-            "ssh_config/auth_method" or "auth_method" => SshWord(SshMethod(text)),
+            "ssh_config/auth_method" => SshWord(SshMethod(text)),
             "ssl_config/mode" => TlsWord(TlsModeOf(text)),
             "auth_mode" => text switch
             {
                 "password" => ApprovalWord.AuthPassword,
                 "kerberos" => ApprovalWord.AuthWindows,
-                _ => null,
-            },
-            "password_mode" => text switch
-            {
-                "prompt" => ApprovalWord.PasswordPrompt,
-                "stored" => ApprovalWord.PasswordStored,
-                "pgpass" => ApprovalWord.PasswordPgpass,
                 _ => null,
             },
             _ => null,
@@ -659,25 +521,9 @@ public static class SyncApprovalItems
         return key switch
         {
             "startup_commands" or "ai_rules" => new ApprovalValue.Code(Visible(text, keepLineBreaks: true)),
-            // This app shows no profiles, so one reads by name only when it waits beside the connection.
-            "ssh_profile_id" or "credential_profile_id" => context.Pending.TryGetValue(text.ToLowerInvariant(), out var name)
-                ? new ApprovalValue.Text(Cut(Visible(name)))
-                : Word(ApprovalWord.ProfileFromAnotherDevice),
+            // A team syncs no profiles, so the profile is another device's.
+            "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),
             _ => new ApprovalValue.Text(Visible(text)),
-        };
-    }
-
-    // No provider is Settings' Off; a name this build does not know shows as sent.
-    private static ApprovalValue ProviderWord(JsonElement? value)
-    {
-        var name = value is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
-        return name switch
-        {
-            null => Word(ApprovalWord.Off),
-            nameof(AiProvider.Anthropic) => Word(ApprovalWord.AiProviderAnthropic),
-            nameof(AiProvider.OpenAI) => Word(ApprovalWord.AiProviderOpenAI),
-            nameof(AiProvider.OpenAICompatible) => Word(ApprovalWord.AiProviderCompatible),
-            _ => new ApprovalValue.Text(Visible(name)),
         };
     }
 
@@ -756,15 +602,13 @@ public static class SyncApprovalItems
     // Every member but the item's own id, known ones first, so a change to any of them shows.
     private static List<ApprovalMember> Members(JsonElement item, string key)
     {
-        (string Key, ApprovalLabel Label)[] known = key is "ssh_config/jump_hosts" or "jump_hosts"
+        (string Key, ApprovalLabel Label)[] known = key == "ssh_config/jump_hosts"
             ?
             [
                 ("username", ApprovalLabel.UserName),
                 ("host", ApprovalLabel.Host),
                 ("port", ApprovalLabel.Port),
-                ("auth_method", ApprovalLabel.Authentication),
                 ("authMethod", ApprovalLabel.Authentication),
-                ("private_key_path", ApprovalLabel.PrivateKey),
                 ("privateKeyPath", ApprovalLabel.PrivateKey),
             ]
             : [];
@@ -793,7 +637,7 @@ public static class SyncApprovalItems
         JsonValueKind.True => Word(ApprovalWord.On),
         JsonValueKind.False => Word(ApprovalWord.Off),
         JsonValueKind.Number => new ApprovalValue.Text(value.GetRawText()),
-        JsonValueKind.String when key is "auth_method" or "authMethod" && SshWord(SshMethod(value.GetString())) is { } word =>
+        JsonValueKind.String when key == "authMethod" && SshWord(SshMethod(value.GetString())) is { } word =>
             Word(word),
         JsonValueKind.String => value.GetString() is { Length: > 0 } text
             ? new ApprovalValue.Text(Visible(text))

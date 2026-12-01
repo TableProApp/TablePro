@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::KeyPurpose;
 use tablepro_records::Kind;
 
-use crate::adapters::approval::{self, Queue};
+use crate::adapters::approval::{self, Earlier, Queue};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::conflict::Conflicts;
 use crate::api::adapter::StoreStamp;
@@ -952,6 +952,7 @@ impl ServiceSync {
         self.refill_stale_file(session).await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
+        self.queue().settle_personal(Earlier::Drop).await?;
         self.queue().finish_decided().await?;
         let body = self.poll_scopes(session).await?;
         if self.retrying.swap(false, Ordering::SeqCst) {

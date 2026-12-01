@@ -158,7 +158,7 @@ struct WelcomeActionsPanel: View {
         }
     }
 
-    // Changes another device made wait for the person whatever the provider; the link opens them here, never on its own.
+    // Team Library changes wait for the person; the link opens them here, never on its own.
     @ViewBuilder
     private var approvalsLine: some View {
         if approvals.waiting > 0 {
@@ -166,7 +166,7 @@ struct WelcomeActionsPanel: View {
                 reviewsApprovals = true
             }
             .buttonStyle(.link)
-            .help(String(localized: "Your other devices changed connections or settings. Review them before they apply on this Mac."))
+            .help(String(localized: "Your team changed Team Library connections. Review the changes before they apply on this Mac."))
             .accessibilityIdentifier("welcome-sync-approvals-line")
         }
     }

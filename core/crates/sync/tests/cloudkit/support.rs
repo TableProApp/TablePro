@@ -9,9 +9,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tablepro_records::Kind;
 use tablepro_records::cloudkit::{CloudFields, CloudValue, from_wire, record_name, record_type_of, to_wire};
-use tablepro_sync::adapters::approval::Queue;
 use tablepro_sync::api::cloudkit::{CloudKitField, CloudKitTransport, CloudKitValue};
-use tablepro_sync::api::control::PendingApproval;
 use tablepro_sync::api::ids::{ChangeTag, KindName};
 use tablepro_sync::api::legacy::LegacyMirror;
 use tablepro_sync::api::state::{
@@ -25,7 +23,7 @@ use tablepro_sync::api::{
 };
 use tablepro_sync::cloudkit::fetch::{Categories, FetchReport, Fetcher, Rebased, ServerChanged};
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync, PushReport, Pusher, Waits};
-use tablepro_sync::engine::{Adapters, Clock, Journal, StopSignal};
+use tablepro_sync::engine::{Clock, Journal, StopSignal};
 use tablepro_sync_testing::{FakeCloudKit, FakeLegacyMirror, MemoryStateFiles};
 use uuid::Uuid;
 
@@ -597,42 +595,11 @@ impl Rig {
         }
     }
 
-    // What waits for the person, one value per field, as the app's approval sheet lists them record by record.
-    pub async fn waiting(&self) -> Vec<PendingApproval> {
-        let adapters = Adapters::new(self.adapters());
-        let queue = Queue {
-            state: &self.state,
-            adapters: &adapters,
-            fence: &StopSignal::new(),
-        };
-        queue
-            .waiting()
-            .await
-            .unwrap()
-            .into_iter()
-            .flat_map(|record| record.fields)
-            .collect()
-    }
-
-    // The person approves every record the queue holds, each whole.
-    pub async fn approve_everything(&self) {
-        let adapters = Adapters::new(self.adapters());
-        let queue = Queue {
-            state: &self.state,
-            adapters: &adapters,
-            fence: &StopSignal::new(),
-        };
-        for record in queue.waiting().await.unwrap() {
-            queue.decide_record(&record.key, record.digest, true).await.unwrap();
-        }
-    }
-
-    // The approval queue's hold on a pulled value.
-    pub async fn hold_for_approval(&self, kind: Kind, id: &str) {
-        let mut txn = self.state.begin().await.unwrap();
-        txn.put(Row::Held(HeldRow {
+    // A record held by id, with no copy of it.
+    pub async fn hold(&self, kind: Kind, id: &str, reason: HeldReason) {
+        self.put_rows(vec![Row::Held(HeldRow {
             key: key(kind, id),
-            reason: HeldReason::AwaitingApproval,
+            reason,
             record: PulledRecord {
                 kind: KindName::of(kind),
                 record_id: id.to_owned(),
@@ -642,10 +609,21 @@ impl Rig {
                 deleted: None,
                 service: None,
             },
-        }))
-        .await
-        .unwrap();
+        })])
+        .await;
+    }
+
+    pub async fn put_rows(&self, rows: Vec<Row>) {
+        let mut txn = self.state.begin().await.unwrap();
+        for row in rows {
+            txn.put(row).await.unwrap();
+        }
         txn.commit().await.unwrap();
+    }
+
+    pub async fn rows(&self, table: Table) -> Vec<Row> {
+        let mut txn = self.state.begin().await.unwrap();
+        txn.scan(&RowRange::Table(table)).await.unwrap()
     }
 
     pub async fn deferred(&self, kind: Kind, id: &str) -> Option<DeferredRow> {
