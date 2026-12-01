@@ -175,17 +175,27 @@ async fn a_pass_that_changed_nothing_writes_nothing() {
     assert_eq!(mirror.writes(), 2);
 }
 
-// Rows a build before 0114 left that cannot settle yet stay for a later pass. A waiting value holds nothing back from
-// the previous stable, and a record held whole whose store refused it goes to the previous stable as a change held by
-// id, which it fetches and applies.
+// Rows a build before 0114 left whose store refuses them stay for a later pass. The previous stable fetches and applies
+// each such record as a change held by id, and never sends the device's old value over the one that waited.
 #[tokio::test]
-async fn rows_an_earlier_build_left_that_cannot_settle_yet_hold_nothing_back_from_the_previous_stable() {
+async fn rows_an_earlier_build_left_that_cannot_land_yet_go_to_the_previous_stable_as_held_changes() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"}));
     rig.save_elsewhere(Kind::Connection, B, &json!({"name": "new", "host": "db.example.com"}));
     let mirror = mirror();
     let sync = rig.sync_mirrored(&mirror);
     sync.run_pass(PassReason::Launch).await.unwrap();
+    rig.save_elsewhere(
+        Kind::Connection,
+        A,
+        &json!({"name": "prod", "host": "elsewhere.example.com"}),
+    );
+    sync.run_pass(PassReason::Poll).await.unwrap();
+    // As the earlier build left it: the store kept its own host while the pulled one waited.
+    rig.store(Kind::Connection).put(
+        A,
+        projected(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"})),
+    );
     let base = rig.base(Kind::Connection, B).await.unwrap();
     rig.put_rows(vec![
         Row::Approval(ApprovalRow {
@@ -211,9 +221,10 @@ async fn rows_an_earlier_build_left_that_cannot_settle_yet_hold_nothing_back_fro
         }),
     ])
     .await;
-    rig.store(Kind::Connection).make_unreadable(A);
     rig.store(Kind::Connection).remove(B);
-    rig.store(Kind::Connection).refuse_next_write();
+    for id in [A, B] {
+        rig.store(Kind::Connection).refuse_value(id, true);
+    }
 
     sync.run_pass(PassReason::Poll).await.unwrap();
     let held = mirror.metadata();
@@ -223,7 +234,11 @@ async fn rows_an_earlier_build_left_that_cannot_settle_yet_hold_nothing_back_fro
         rig.held(Kind::Connection, B).await.map(|row| row.reason),
         Some(HeldReason::AwaitingApproval)
     );
-    assert_eq!(held.changes_held_for_unreadable, [name(Kind::Connection, B)]);
+    assert_eq!(
+        held.changes_held_for_unreadable,
+        [name(Kind::Connection, A), name(Kind::Connection, B)]
+    );
+    assert!(held.dirty.is_empty());
     assert!(held.tombstones.is_empty());
     assert!(held.readable_record_types.iter().any(|read| read == "Connection"));
 }

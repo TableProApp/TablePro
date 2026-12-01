@@ -181,7 +181,7 @@ fn unwritable(kind: Kind, record: &LocalRecord) -> &'static str {
 }
 
 // The diff's copy and the save's both take the base's value in each member the approval queue still holds back.
-fn at_base(
+pub(in crate::cloudkit) fn at_base(
     kind: &KindName,
     waiting: &approval::Held,
     bases: &[BaseRow],
