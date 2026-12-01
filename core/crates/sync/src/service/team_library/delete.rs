@@ -2,6 +2,9 @@
 // in this state file, each read back to show it went. This state database marks the owner first and clears its own
 // mark last, so a delete a crash or a failure cut off keeps Team Library off here, after a restart too, until it
 // finishes; another database's mark stays for its own rows (K8t leftover: one marker per state database).
+//
+// A stop holds back passes, not this: Sign Out deletes through the service of the sign-in that ended, which the app
+// closes as the sign-out lands.
 
 use std::sync::atomic::Ordering;
 
@@ -30,6 +33,7 @@ const LIBRARY_TABLES: [Table; 8] = [
 const STORE: &str = "team_library.json";
 
 fn failed(error: &SyncError) -> SyncError {
+    tracing::warn!(code = error.code(), "the team library delete stopped short");
     TeamLibraryError::DeleteFailed {
         detail: error.to_string(),
     }
@@ -113,7 +117,6 @@ impl ServiceSync {
     // Every library record of `only`, or of every team scope, and with all of them the store's stamp, so the store's
     // next copy refills from the team. Read back before it answers.
     pub(super) async fn drop_library_rows(&self, only: &[ScopeName]) -> Result<(), SyncError> {
-        self.check_stop()?;
         let mut txn = begin(&self.state).await?;
         for table in LIBRARY_TABLES {
             for row in txn.scan(&RowRange::Table(table)).await? {
