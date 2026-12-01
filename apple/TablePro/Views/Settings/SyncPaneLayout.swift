@@ -14,7 +14,7 @@ struct SyncPaneInputs {
     var offersICloudDataDeletion = false
     // The scopes TablePro Sync read last, with the server's switches.
     var scopes: [ScopeStatusInfo] = []
-    // Records whose pulled values wait for the person, on any provider, Team Library's included.
+    // Team Library records whose pulled values wait for the person.
     var waitingApprovals = 0
     // Team Library records this Mac and the team both changed, which wait for the person to keep one side.
     var waitingConflicts = 0

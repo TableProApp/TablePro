@@ -1066,6 +1066,14 @@ struct ProviderMovesTests {
         ))
     }
 
+    // Core ADR 0114, Capability.
+    @Test("A server without sealed records asks for its update")
+    func serverTooOldAsksForAnUpdate() {
+        #expect(ProviderMoves.message(forCode: "sync.server_too_old") == String(
+            localized: "The server needs an update before it can sync this Mac's library. Your data stays on this Mac."
+        ))
+    }
+
     // E2E F33: approval can't help a removed Mac, so its words are its own.
     @Test("A removed Mac is told it was removed, not to ask for approval")
     func removedMacHasItsOwnWords() {
