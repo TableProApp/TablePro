@@ -1,6 +1,6 @@
 # 0061: The records crate settles six record rules the ADRs left open
 
-- **Status**: Accepted; amends 0044, 0051, 0054 and 0056; driver names on the wire amended by 0075; Windows and Linux settings (item 6) amended by 0091
+- **Status**: Accepted; amends 0044, 0051, 0054 and 0056; driver names on the wire amended by 0075; Windows and Linux settings (item 6) amended by 0091; the approval of item 2's AI options and item 4's credential profile link in the personal scope amended by 0114
 - **Date**: 2026-11-26
 
 ## Context

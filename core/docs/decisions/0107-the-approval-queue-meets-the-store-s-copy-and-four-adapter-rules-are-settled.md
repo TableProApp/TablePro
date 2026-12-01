@@ -1,6 +1,6 @@
 # 0107: The approval queue meets the store's copy, and four other adapter rules are settled
 
-- **Status**: Accepted; amends 0051, 0054, 0056 and 0076; the handover where the Core keeps profile secrets amended by 0111
+- **Status**: Accepted; amends 0051, 0054, 0056 and 0076; the handover where the Core keeps profile secrets amended by 0111; a record held whole and a Local only record's waiting values in the personal scope amended by 0114
 - **Date**: 2026-11-30
 
 ## Context
