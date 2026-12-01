@@ -8,8 +8,8 @@ import TableProPluginKit
 import TableProRedisCore
 import TableProSSHConfig
 
-// The settings of a connection that decide which of its rows the connection form shows: this Mac's copy, with each
-// value the pull brings laid over it. Nil is a setting neither side says, which hides nothing.
+// The settings of a Team Library connection that decide which of its rows the connection form shows, as the pull
+// brings them. Nil is a setting the pull does not say, which hides nothing.
 internal struct SyncApprovalConnectionState: Equatable {
     var type: String?
     var sshEnabled: Bool?
@@ -17,16 +17,6 @@ internal struct SyncApprovalConnectionState: Equatable {
     var sshProfileId: String?
     var sslMode: String?
     var additionalFields: [String: String] = [:]
-
-    @MainActor
-    init(_ connection: DatabaseConnection) {
-        type = connection.type.rawValue
-        sshEnabled = connection.sshConfig.enabled
-        sshAuthMethod = connection.sshConfig.authMethod.rawValue
-        sshProfileId = connection.sshProfileId?.uuidString
-        sslMode = connection.sslConfig.mode.rawValue
-        additionalFields = connection.additionalFields
-    }
 
     init(
         type: String? = nil,
@@ -44,7 +34,7 @@ internal struct SyncApprovalConnectionState: Equatable {
         self.additionalFields = additionalFields
     }
 
-    // `path` is a member in the personal kinds' snake case, `value` its pulled JSON, already parsed.
+    // `path` is a member as `SyncApprovalPresentation.path(of:)` gives it, `value` its pulled JSON, already parsed.
     mutating func apply(_ path: [String], _ value: Any?) {
         let text = value as? String
         switch path {
@@ -90,21 +80,14 @@ internal enum SyncApprovalVisibility {
             return traits.showsBuiltInDatabaseField
         case "username":
             return network && !traits.fields.hidesUsername(forValues: state.additionalFields)
-        // Which credentials a connection sends, whatever its driver: a profile's secure fields reach file and API
-        // drivers too.
-        case "credential_profile_id", "credential_reference":
-            return true
         case "redis_database":
             return traits.field(RedisDatabaseIndex.fieldName) != nil
         case "ssh_config":
             return sshShows(sub, state: state, traits: traits, sshProfileResolves: sshProfileResolves)
-        case "ssh_profile_id", "ssh_route":
+        case "ssh_profile_id":
             return sshApplies(traits) && state.sshEnabled != false
         case "ssl_config":
             return sslShows(sub, state: state, traits: traits)
-        // The core keeps these for the apps that connect through it; the Mac's form has no row for them.
-        case "auth_mode", "network_options":
-            return false
         case "additional_fields":
             guard let id = sub, let field = traits.field(id) else { return true }
             return !controllersKnown(field, traits: traits, values: state.additionalFields)
@@ -178,9 +161,6 @@ internal enum SyncApprovalVisibility {
             return traits.ssl.supportsPerConnectionCertificatePaths && (mode == nil || mode == .verifyCa || mode == .verifyIdentity)
         case "client_certificate_path", "client_key_path":
             return traits.ssl.supportsPerConnectionCertificatePaths && mode != .disabled
-        // Only the core reads a TLS server name; the Mac's form has none.
-        case "server_name":
-            return false
         default:
             return true
         }

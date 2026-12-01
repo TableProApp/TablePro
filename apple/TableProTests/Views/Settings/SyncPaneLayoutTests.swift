@@ -327,6 +327,16 @@ struct SyncPaneLayoutTests {
         }
     }
 
+    // Core ADR 0114, Capability: a server that lists no `sealed_records` takes none of this Mac's library.
+    @Test("A server too old for this Mac's library says it needs an update, never that sync failed")
+    func serverTooOldAsksForAnUpdate() {
+        let layout = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, problem: "sync.server_too_old"))
+
+        #expect(layout.serviceStatus == .unavailable)
+        #expect(layout.serviceProblem == ProviderMoves.message(forCode: "sync.server_too_old"))
+        #expect(layout.serviceProblem != ProviderMoves.message(forCode: "sync.unimplemented"))
+    }
+
     @Test("The prompt for another account says how many changes here were never uploaded")
     func newIdentityMessageCountsUnsent() {
         let plain = SyncNewIdentityNotice.message(nil)

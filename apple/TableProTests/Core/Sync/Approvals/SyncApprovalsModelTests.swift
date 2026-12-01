@@ -40,6 +40,19 @@ struct SyncApprovalsModelTests {
         #expect(model.records == records)
     }
 
+    @Test("A personal row an earlier build left is never offered, so only Team Library records can be approved")
+    func personalRowsAreNotListed() async {
+        let team = SyncApprovalFixture.changedConnection()
+        let engine = FakeSyncApprovalEngine([SyncApprovalFixture.personalConnection(), team])
+        let model = Self.model(engine)
+
+        await model.refresh()
+
+        #expect(model.records == [team])
+        await model.approveAll(model.records)
+        #expect(engine.decided == ["\(SyncApprovalFixture.changedID) approve"])
+    }
+
     @Test("Nothing waiting reads no list, and an engine not open yet shows nothing")
     func nothingWaitingReadsNothing() async {
         let engine = FakeSyncApprovalEngine()
