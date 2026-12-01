@@ -27,7 +27,7 @@ This is the guide for work under `windows/`. The root `AGENTS.md` holds the rule
 - `src/TablePro.App.Model`: the app's settings and session files, the library tree, the connection form's fields, the object folders, the tab and connection lifecycles over small session, editor and run interfaces, and a table tab's pending edits. Plain `net10.0`, so `tests/TablePro.App.Model.Tests` runs anywhere.
 - `tests/TablePro.App.UITests`: UI Automation tests (FlaUI) that launch the built app with a data folder of their own, and the installed MSIX once `TABLEPRO_PACKAGE` names its family.
 - `ci/live-servers.ps1`: starts one server the `Live/` interop tests reach on the x64 runner, for `windows.yml`.
-- `ci/desktop.ps1`: readies a hosted runner's desktop for UI work (privacy settings window, WSL console, display size, window dragging), for `windows.yml`, `release-windows.yml` and the grid gate.
+- `ci/desktop.ps1`: readies a hosted runner's desktop for UI work (privacy settings window and the Start menu it leaves open, WSL console, display size, window dragging), for `windows.yml`, `release-windows.yml` and the grid gate.
 - `ci/winget-manifest.py`: writes a release's winget manifest, for `release-windows.yml`.
 - `ci/appinstaller.py`: a release's package version and channel, its App Installer file and the channel files on updates.tablepro.app, for `release-windows.yml` (`docs/decisions/0020-app-installer-updates.md`). Its tests run in CI's Lint job.
 - `scripts/engine-glyphs.py`: writes `src/TablePro.App/Resources/EngineGlyphs.xaml` from the macOS app's engine artwork. Run it after that artwork changes or an engine is added.
