@@ -102,7 +102,7 @@ extension AIChatViewModel {
             statement: attachment.statement,
             scope: attachment.scope,
             databaseType: connection.type,
-            serverVersion: services.databaseManager.driver(for: connection.id)?.serverVersion,
+            server: services.databaseManager.driver(for: connection.id)?.serverIdentity,
             explainPlan: attachment.explainPlan
         )
         return await QueryContextBuilder(metadata: queryContextMetadata).build(input)

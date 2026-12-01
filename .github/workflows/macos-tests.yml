@@ -15,7 +15,8 @@ jobs:
   macos:
     name: macOS Tests
     runs-on: xcode-27
-    # A warm run takes about 105 minutes. A Cargo.lock change misses the Rust cache and adds about 20 minutes to rebuild the core.
+    # Runs of 25 November to 1 December: build for testing 25 to 58 minutes, the Unit plan 9 to 22, the UI plan 12 to 23,
+    # every plugin and the ABI check up to 16.
     timeout-minutes: 150
     env:
       NSUnbufferedIO: "YES"
@@ -35,6 +36,8 @@ jobs:
 
       - uses: ./.github/actions/prepare-build
         id: prepare
+        with:
+          core-lto: false
 
       - name: Resolve Swift packages
         run: |

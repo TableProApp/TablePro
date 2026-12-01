@@ -23,9 +23,11 @@ protocol DatabaseDriver: AnyObject, Sendable {
 
     var hasLostConnection: Bool { get }
 
-    /// Server version string (e.g., "8.0.35" for MySQL)
-    /// Optional - not all drivers may implement this
+    // The raw string the server reported, which version checks parse. What people read is `serverIdentity`.
     var serverVersion: String? { get }
+
+    // Nil until a connect succeeded.
+    var serverIdentity: PluginServerIdentity? { get }
 
     /// The warning the server sent with the last login that succeeded. See
     /// `PluginDatabaseDriver.connectionWarning`.
@@ -553,9 +555,9 @@ protocol DatabaseReporting: DatabaseDriver {
 
 /// Default implementation for common operations
 extension DatabaseDriver {
-    /// Default implementation returns nil
-    /// Override in drivers that support version querying
     var serverVersion: String? { nil }
+
+    var serverIdentity: PluginServerIdentity? { nil }
 
     var connectionWarning: String? { nil }
 

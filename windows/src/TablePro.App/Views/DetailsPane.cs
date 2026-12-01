@@ -417,9 +417,17 @@ internal sealed partial class DetailsPane : UserControl
         _tablePanel.Children.Add(Figure("DetailsIndexSize", Size(info.IndexBytes), "DetailsIndexSizeValue"));
         _tablePanel.Children.Add(Figure("DetailsTotalSize", Size(info.TotalBytes), "DetailsTotalSizeValue"));
         _tablePanel.Children.Add(Figure("DetailsComment", info.Comment ?? none, "DetailsCommentValue"));
+        if (_model.Server is { } server)
+        {
+            var shown = server.Version is { } version
+                ? Strings.Format("DetailsServerVersion", server.Product, version)
+                : server.Product;
+            var label = server.Kind == ServerKind.Library ? "DetailsLibrary" : "DetailsServer";
+            _tablePanel.Children.Add(Figure(label, shown, "DetailsServerValue", server.Report));
+        }
     }
 
-    private static StackPanel Figure(string label, string value, string automationId)
+    private static StackPanel Figure(string label, string value, string automationId, string? toolTip = null)
     {
         var title = new TextBlock
         {
@@ -427,6 +435,7 @@ internal sealed partial class DetailsPane : UserControl
             Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
         };
         var text = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        ToolTipService.SetToolTip(text, toolTip);
         AutomationProperties.SetAutomationId(text, automationId);
         AutomationProperties.SetName(text, Strings.Format("JoinLabelValue", title.Text, value));
         var figure = new StackPanel { Spacing = 2 };

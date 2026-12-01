@@ -4,6 +4,8 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class SyncApprovalItemsTests
 {
+    private const string Team = "team_01h455vb4pex5vsknk084sn02q";
+
     private static readonly DatabaseEngine Postgres = new("postgres", "PostgreSQL", DataModel.Relational, 5432, [])
     {
         SupportedTlsModes = [TlsMode.Disable, TlsMode.Prefer, TlsMode.Require, TlsMode.VerifyCa, TlsMode.VerifyFull],
@@ -18,31 +20,21 @@ public sealed class SyncApprovalItemsTests
 
     private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite"]);
 
-    private static readonly SavedConnection Local = new(
-        Guid.Parse("11111111-1111-1111-1111-111111111111"),
-        "Orders",
-        "postgres",
-        "db.local",
-        5432,
-        "orders",
-        "app",
-        new TlsSettings(TlsMode.Require));
-
     private static readonly ApprovalLookup Lookup = new(
         type => new[] { Postgres, SqlServer, Sqlite }.FirstOrDefault(engine =>
             string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
-        id => string.Equals(id, Local.Id.ToString(), StringComparison.OrdinalIgnoreCase) ? Local : null);
+            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
+
+    private static readonly FieldApproval StillPostgres = Field("/type", "\"PostgreSQL\"", "\"PostgreSQL\"");
 
     [Fact]
-    public void AChangedConnectionShowsEachValueFromThisPcsToThePulledOne()
+    public void AChangedTeamConnectionShowsEachValueFromThisPcsToThePulledOne()
     {
-        var item = Item(Record(Local.Id.ToString()!, newRecord: false, Field("/host", "\"db.local\"", "\"db.other\"")));
+        var item = Item(Record("shop", newRecord: false, Field("/host", "\"db.local\"", "\"db.other\"")));
 
         Assert.Equal("Orders", item.Title);
-        Assert.Equal(ApprovalRecordKind.Connection, item.Kind);
+        Assert.Equal(ApprovalRecordKind.TeamConnection, item.Kind);
         Assert.False(item.IsNew);
-        Assert.False(item.IsTeam);
         var row = Assert.Single(item.Rows);
         Assert.Equal(ApprovalLabel.Host, row.Label);
         Assert.Equal(new ApprovalValue.Text("db.local"), row.From);
@@ -58,8 +50,8 @@ public sealed class SyncApprovalItemsTests
             Field("/type", null, "\"PostgreSQL\""),
             Field("/host", null, "\"db.new\""),
             Field("/username", null, "\"\""),
-            Field("/ssh_config/enabled", null, "false"),
-            Field("/startup_commands", null, "null")));
+            Field("/sshConfig/enabled", null, "false"),
+            Field("/sshProfileId", null, "null")));
 
         Assert.True(item.IsNew);
         Assert.Equal([ApprovalLabel.Type, ApprovalLabel.Host], item.Rows.Select(row => row.Label));
@@ -67,19 +59,40 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void ATeamCopyNamesItsFieldsInTheConnectionsWordsAndShowsInTheTeamSection()
+    public void ATeamCopysCamelCaseKeysReadInTheConnectionsWords()
     {
         var item = Item(Record(
             "team-row",
             newRecord: false,
-            "team_alpha",
-            "library_connection",
-            Field("/type", "\"PostgreSQL\"", "\"PostgreSQL\""),
-            Field("/sshConfig/host", "\"bastion\"", "\"jump\"")));
+            StillPostgres,
+            Field("/sshConfig/enabled", "true", "true"),
+            Field("/sshConfig/host", "\"bastion\"", "\"jump\""),
+            Field("/sslConfig/caCertificatePath", "\"a.pem\"", "\"b.pem\"")));
 
-        Assert.True(item.IsTeam);
-        Assert.Equal(ApprovalRecordKind.TeamConnection, item.Kind);
-        Assert.Contains(item.Rows, row => row.Label == ApprovalLabel.SshHost && row.To == new ApprovalValue.Text("jump"));
+        Assert.Equal([ApprovalLabel.SshHost, ApprovalLabel.CaCertificate], item.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Text("jump"), Row(item, ApprovalLabel.SshHost).To);
+    }
+
+    [Theory]
+    [InlineData("library_connection", ApprovalRecordKind.TeamConnection)]
+    [InlineData("library_query", ApprovalRecordKind.Other)]
+    [InlineData("library_folder", ApprovalRecordKind.Other)]
+    [InlineData("connection", ApprovalRecordKind.Other)]
+    [InlineData("ssh_profile", ApprovalRecordKind.Other)]
+    [InlineData("windows_settings", ApprovalRecordKind.Other)]
+    public void OnlyATeamConnectionReadsAsAConnection(string kind, ApprovalRecordKind expected) =>
+        Assert.Equal(expected, SyncApprovalItems.KindOf(kind));
+
+    [Fact]
+    public void AMemberNoSchemaNamesShowsByItsKey()
+    {
+        var item = Item(Record("q", newRecord: false, Team, "library_query", Field("/newer", "1", "2")));
+
+        Assert.Equal(ApprovalRecordKind.Other, item.Kind);
+        var row = Assert.Single(item.Rows);
+        Assert.Null(row.Label);
+        Assert.Equal("newer", row.Key);
+        Assert.Equal(new ApprovalValue.Text("2"), row.To);
     }
 
     [Fact]
@@ -91,8 +104,8 @@ public sealed class SyncApprovalItemsTests
             Field("/type", "\"SQLite\"", "\"SQLite\""),
             Field("/host", "\"a\"", "\"b\""),
             Field("/database", "\"C:\\\\a.db\"", "\"C:\\\\b.db\""),
-            Field("/ssh_config/host", "\"a\"", "\"b\""),
-            Field("/ssl_config/mode", "\"Disabled\"", "\"Required\"")));
+            Field("/sshConfig/host", "\"a\"", "\"b\""),
+            Field("/sslConfig/mode", "\"Disabled\"", "\"Required\"")));
 
         var row = Assert.Single(item.Rows, row => row.Label != ApprovalLabel.Type);
         Assert.Equal(ApprovalLabel.File, row.Label);
@@ -106,13 +119,9 @@ public sealed class SyncApprovalItemsTests
             "mssql",
             newRecord: false,
             Field("/type", "\"SQL Server\"", "\"SQL Server\""),
-            Field("/auth_mode", "\"password\"", "\"kerberos\""),
+            Field("/authMode", "\"password\"", "\"kerberos\""),
             Field("/username", "\"sa\"", "\"admin\"")));
-        var postgres = Item(Record(
-            "pg",
-            newRecord: false,
-            Field("/type", "\"PostgreSQL\"", "\"PostgreSQL\""),
-            Field("/auth_mode", "\"password\"", "\"kerberos\"")));
+        var postgres = Item(Record("pg", newRecord: false, StillPostgres, Field("/authMode", "\"password\"", "\"kerberos\"")));
 
         var auth = Assert.Single(sqlServer.Rows, row => row.Label == ApprovalLabel.Authentication);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthPassword), auth.From);
@@ -125,17 +134,19 @@ public sealed class SyncApprovalItemsTests
     public void TheTlsRowsFollowTheModeAsTheFormDoes()
     {
         var off = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/ssl_config/mode", "\"Required\"", "\"Disabled\""),
-            Field("/ssl_config/ca_certificate_path", null, "\"ca.pem\""),
-            Field("/ssl_config/client_certificate_path", null, "\"client.pem\"")));
+            StillPostgres,
+            Field("/sslConfig/mode", "\"Required\"", "\"Disabled\""),
+            Field("/sslConfig/caCertificatePath", null, "\"ca.pem\""),
+            Field("/sslConfig/clientCertificatePath", null, "\"client.pem\"")));
         var verifying = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/ssl_config/mode", "\"Required\"", "\"Verify Identity\""),
-            Field("/ssl_config/ca_certificate_path", null, "\"ca.pem\""),
-            Field("/ssl_config/server_name", null, "\"db.internal\"")));
+            StillPostgres,
+            Field("/sslConfig/mode", "\"Required\"", "\"Verify Identity\""),
+            Field("/sslConfig/caCertificatePath", null, "\"ca.pem\""),
+            Field("/sslConfig/serverName", null, "\"db.internal\"")));
 
         var mode = Assert.Single(off.Rows);
         Assert.Equal(ApprovalLabel.Encryption, mode.Label);
@@ -153,8 +164,8 @@ public sealed class SyncApprovalItemsTests
             "other",
             newRecord: false,
             Field("/type", "\"Oracle\"", "\"Oracle\""),
-            Field("/ssh_config/remote_file_path", null, "\"/srv/a.db\""),
-            Field("/network_options/replica_set", null, "\"rs0\"")));
+            Field("/sshConfig/remoteFilePath", null, "\"/srv/a.db\""),
+            Field("/networkOptions/replicaSet", null, "\"rs0\"")));
 
         Assert.Contains(item.Rows, row => row.Label == ApprovalLabel.RemoteFile);
         Assert.Contains(item.Rows, row => row.Label == ApprovalLabel.ReplicaSet);
@@ -164,10 +175,11 @@ public sealed class SyncApprovalItemsTests
     public void ARemoteFileIsNeverThisPcsForAnEngineItHolds()
     {
         var item = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/ssh_config/enabled", "false", "true"),
-            Field("/ssh_config/remote_file_path", null, "\"/srv/a.db\"")));
+            StillPostgres,
+            Field("/sshConfig/enabled", "false", "true"),
+            Field("/sshConfig/remoteFilePath", null, "\"/srv/a.db\"")));
 
         Assert.Equal([ApprovalLabel.SshTunnel], item.Rows.Select(row => row.Label));
     }
@@ -176,13 +188,14 @@ public sealed class SyncApprovalItemsTests
     public void ChoicesReadInTheFormsWords()
     {
         var item = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/safe_mode_level", "\"silent\"", "\"safeModeFull\""),
-            Field("/ai_policy", "\"never\"", "\"alwaysAllow\""),
-            Field("/external_access", "\"blocked\"", "\"readWrite\""),
-            Field("/ssh_config/enabled", "true", "true"),
-            Field("/ssh_config/auth_method", "\"privateKey\"", "\"SSH Agent\"")));
+            StillPostgres,
+            Field("/safeModeLevel", "\"silent\"", "\"safeModeFull\""),
+            Field("/aiPolicy", "\"never\"", "\"alwaysAllow\""),
+            Field("/externalAccess", "\"blocked\"", "\"readWrite\""),
+            Field("/sshConfig/enabled", "false", "true"),
+            Field("/sshConfig/authMethod", "\"privateKey\"", "\"SSH Agent\"")));
 
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.SafeModeOff), Row(item, ApprovalLabel.SafeMode).From);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.SafeModeReadOnly), Row(item, ApprovalLabel.SafeMode).To);
@@ -194,30 +207,111 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void ADriverFieldReadsByItsIdAndValue()
+    public void ADriverFieldDoesNotShowForAnEngineThisPcConnectsToThroughTheCore()
+    {
+        var onlyDriverFields = Item(Record(
+            "shop",
+            newRecord: false,
+            StillPostgres,
+            Field("/additionalFields/usePgpass", "{\"id\":\"usePgpass\",\"value\":\"false\"}", null),
+            Field("/additionalFields/promptForPassword", "{\"id\":\"promptForPassword\",\"value\":\"\"}", null)));
+        var withHost = Item(Record(
+            "shop",
+            newRecord: false,
+            StillPostgres,
+            Field("/additionalFields/awsAuth", null, "{\"id\":\"awsAuth\",\"value\":\"profile\"}"),
+            Field("/host", "\"db.local\"", "\"db.other\"")));
+
+        Assert.Empty(onlyDriverFields.Rows);
+        Assert.Equal([ApprovalLabel.Host], withHost.Rows.Select(row => row.Label));
+    }
+
+    [Fact]
+    public void ADriverFieldReadsByItsIdAndValueForAnEngineThisBuildDoesNotHold()
     {
         var item = Item(Record(
-            Local.Id.ToString()!,
+            "other",
             newRecord: false,
-            Field("/additional_fields/authSource", "{\"id\":\"authSource\",\"value\":\"\"}", "{\"id\":\"authSource\",\"value\":\"admin\"}")));
+            Field("/type", "\"Oracle\"", "\"Oracle\""),
+            Field("/additionalFields/authSource", "{\"id\":\"authSource\",\"value\":\"\"}", "{\"id\":\"authSource\",\"value\":\"admin\"}")));
 
         var row = Assert.Single(item.Rows);
         Assert.Null(row.Label);
         Assert.Equal("authSource", row.Key);
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.NotSet), row.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Empty), row.From);
         Assert.Equal(new ApprovalValue.Text("admin"), row.To);
     }
 
     [Fact]
-    public void CommandsShowWholeAndAHiddenCharacterShowsItsCodePoint()
+    public void AValueThatReadsTheSameOnBothSidesDoesNotShow()
+    {
+        var hosts = "[{\"id\":\"h1\",\"host\":\"bastion\",\"port\":22}]";
+        var item = Item(Record(
+            "shop",
+            newRecord: false,
+            Field("/host", "\"db.local\"", "\"db.local\""),
+            Field("/database", null, "null"),
+            Field("/port", "5432", "5432"),
+            Field("/sshConfig/enabled", "true", "true"),
+            Field("/sshConfig/jumpHosts", hosts, hosts),
+            Field("/username", "\"app\"", "\"admin\"")));
+
+        Assert.Equal([ApprovalLabel.UserName], item.Rows.Select(row => row.Label));
+    }
+
+    [Fact]
+    public void AnEmptyValueAndNoValueShowApart()
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/host", "\"\"", null)));
+
+        var row = Row(item, ApprovalLabel.Host);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Empty), row.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.NotSet), row.To);
+    }
+
+    [Fact]
+    public void ValuesThatOnlyReadAlikeStillShow()
     {
         var item = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/startup_commands", null, "\"SET a = 1;\\nSET b = 2;\""),
-            Field("/username", "\"app\"", "\"ad\\u202Emin\"")));
+            Field("/username", "\"ad<U+202E>min\"", "\"ad\\u202Emin\""),
+            Field("/sshConfig/enabled", "true", "true"),
+            Field("/sshProfileId", "\"AAAAAAAA-0000-0000-0000-000000000001\"", "\"AAAAAAAA-0000-0000-0000-000000000002\"")));
 
-        Assert.Equal(new ApprovalValue.Code("SET a = 1;\nSET b = 2;"), Row(item, ApprovalLabel.StartupCommands).To);
+        Assert.Equal([ApprovalLabel.UserName, ApprovalLabel.SshProfile], item.Rows.Select(row => row.Label));
+        Assert.Equal(Row(item, ApprovalLabel.UserName).From, Row(item, ApprovalLabel.UserName).To);
+        Assert.Equal(Row(item, ApprovalLabel.SshProfile).From, Row(item, ApprovalLabel.SshProfile).To);
+    }
+
+    [Fact]
+    public void AProfileIsAnotherDevicesSinceATeamSyncsNone()
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: true,
+            Field("/sshConfig/enabled", null, "true"),
+            Field("/sshProfileId", null, "\"AAAAAAAA-0000-0000-0000-000000000001\"")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.ProfileFromAnotherDevice), Row(item, ApprovalLabel.SshProfile).To);
+    }
+
+    [Fact]
+    public void AnObjectShowsWholeWithItsMembersInKeyOrder()
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: true,
+            Field("/sslConfig", null, "{\"mode\":\"Required\",\"caCertificatePath\":\"C:/ca.pem\"}")));
+
+        Assert.Equal(new ApprovalValue.Code("{\"caCertificatePath\":\"C:/ca.pem\",\"mode\":\"Required\"}"), Row(item, ApprovalLabel.Tls).To);
+    }
+
+    [Fact]
+    public void AHiddenCharacterShowsItsCodePoint()
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/username", "\"app\"", "\"ad\\u202Emin\"")));
+
         Assert.Equal(new ApprovalValue.Text("ad<U+202E>min"), Row(item, ApprovalLabel.UserName).To);
     }
 
@@ -225,13 +319,13 @@ public sealed class SyncApprovalItemsTests
     public void JumpHostsShowEveryMemberButTheirIdOneLineEach()
     {
         var item = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/ssh_config/enabled", "true", "true"),
+            Field("/sshConfig/enabled", "true", "true"),
             Field(
-                "/ssh_config/jump_hosts",
+                "/sshConfig/jumpHosts",
                 "[]",
-                "[{\"id\":\"h1\",\"host\":\"bastion\",\"port\":22,\"username\":\"ops\",\"zone\":\"eu\"}]")));
+                "[{\"id\":\"h1\",\"host\":\"bastion\",\"port\":22,\"username\":\"ops\",\"authMethod\":\"SSH Agent\",\"zone\":\"eu\"}]")));
 
         var row = Row(item, ApprovalLabel.JumpHosts);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.None), row.From);
@@ -241,32 +335,10 @@ public sealed class SyncApprovalItemsTests
                 new ApprovalMember(ApprovalLabel.UserName, "username", new ApprovalValue.Text("ops")),
                 new ApprovalMember(ApprovalLabel.Host, "host", new ApprovalValue.Text("bastion")),
                 new ApprovalMember(ApprovalLabel.Port, "port", new ApprovalValue.Text("22")),
+                new ApprovalMember(ApprovalLabel.Authentication, "authMethod", new ApprovalValue.Word(ApprovalWord.SshAgent)),
                 new ApprovalMember(null, "zone", new ApprovalValue.Text("eu")),
             ],
             line);
-    }
-
-    [Fact]
-    public void AProfileReadsByNameOnlyWhenItWaitsBesideTheConnection()
-    {
-        var profile = "AAAAAAAA-0000-0000-0000-000000000001";
-        var items = SyncApprovalItems.Items(
-            [
-                Record(
-                    "conn",
-                    newRecord: false,
-                    Field("/ssh_config/enabled", "true", "true"),
-                    Field("/ssh_profile_id", null, $"\"{profile}\""),
-                    Field("/credential_profile_id", null, "\"BBBBBBBB-0000-0000-0000-000000000002\"")),
-                Record(profile.ToLowerInvariant(), newRecord: true, "personal", "ssh_profile", name: "Bastion", Field("/host", null, "\"b\"")),
-            ],
-            Lookup);
-
-        Assert.Equal(new ApprovalValue.Text("Bastion"), Row(items[0], ApprovalLabel.SshProfile).To);
-        Assert.Equal(
-            new ApprovalValue.Word(ApprovalWord.ProfileFromAnotherDevice),
-            Row(items[0], ApprovalLabel.CredentialProfile).To);
-        Assert.Equal(ApprovalRecordKind.SshProfile, items[1].Kind);
     }
 
     [Fact]
@@ -276,8 +348,8 @@ public sealed class SyncApprovalItemsTests
             "other",
             newRecord: false,
             Field("/type", "\"Oracle\"", "\"Oracle\""),
-            Field("/ssh_config/totp", "1", "2"),
-            Field("/ssh_config/enabled", "false", "true")));
+            Field("/sshConfig/totp", "1", "2"),
+            Field("/sshConfig/enabled", "false", "true")));
 
         Assert.Equal(["totp", "enabled"], item.Rows.Where(row => row.Label == ApprovalLabel.SshTunnel).Select(row => row.Member));
     }
@@ -286,9 +358,9 @@ public sealed class SyncApprovalItemsTests
     public void RowsGoDestinationFirstAsTheFormOrdersThem()
     {
         var item = Item(Record(
-            Local.Id.ToString()!,
+            "shop",
             newRecord: false,
-            Field("/ai_policy", "\"never\"", "\"askEachTime\""),
+            Field("/aiPolicy", "\"never\"", "\"askEachTime\""),
             Field("/port", "5432", "6432"),
             Field("/host", "\"a\"", "\"b\"")));
 
@@ -305,14 +377,6 @@ public sealed class SyncApprovalItemsTests
         Assert.Null(unnamed.Title);
     }
 
-    [Theory]
-    [InlineData(true, false, ApprovalIntro.Personal)]
-    [InlineData(false, true, ApprovalIntro.Team)]
-    [InlineData(true, true, ApprovalIntro.Both)]
-    [InlineData(false, false, ApprovalIntro.Both)]
-    public void TheIntroNamesWhoMadeTheChanges(bool personal, bool team, ApprovalIntro expected) =>
-        Assert.Equal(expected, SyncApprovalItems.Intro(personal, team));
-
     private static ApprovalItem Item(RecordApproval record) => Assert.Single(SyncApprovalItems.Items([record], Lookup));
 
     private static ApprovalRow Row(ApprovalItem item, ApprovalLabel label) => Assert.Single(item.Rows, row => row.Label == label);
@@ -320,7 +384,7 @@ public sealed class SyncApprovalItemsTests
     private static FieldApproval Field(string field, string? current, string? pulled) => new(field, current, pulled, "f");
 
     private static RecordApproval Record(string id, bool newRecord, params FieldApproval[] fields) =>
-        Record(id, newRecord, "personal", "connection", "Orders", fields);
+        Record(id, newRecord, Team, "library_connection", "Orders", fields);
 
     private static RecordApproval Record(
         string id,
@@ -331,7 +395,7 @@ public sealed class SyncApprovalItemsTests
         Record(id, newRecord, scope, kind, "Orders", fields);
 
     private static RecordApproval Record(string id, bool newRecord, string name) =>
-        Record(id, newRecord, "personal", "connection", name, []);
+        Record(id, newRecord, Team, "library_connection", name, []);
 
     private static RecordApproval Record(
         string id,

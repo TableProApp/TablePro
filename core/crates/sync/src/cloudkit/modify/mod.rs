@@ -632,7 +632,7 @@ impl<'p> Pusher<'p> {
         pending: Pending,
         kept: &BTreeMap<String, LocalRecord>,
     ) -> Result<Item, (RecordKey, &'static str)> {
-        let Pending { key, base, op } = pending;
+        let Pending { key, base, op, .. } = pending;
         let Some(name) = record_name(kind, &key.record_id) else {
             return Err((key, "records.bad_record_name"));
         };

@@ -10,17 +10,19 @@ use serde_json::{Value, json};
 use tablepro_records::Kind;
 use tablepro_records::cloudkit::{CloudFields, from_wire, record_name, record_type_of, to_wire};
 use tablepro_records::move_marker::MEMBER;
-use tablepro_records::record_id::shortened;
+use tablepro_records::record_id::{column_layout_category, shortened};
+use tablepro_sync::adapters::settings::{ConnectionStanding, SettingsAdapter};
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::cloudkit::{
     CloudKitAccount, CloudKitChanges, CloudKitFailure, CloudKitFetched, CloudKitOutcome, CloudKitRecord,
     CloudKitTransport, CloudKitValue,
 };
-use tablepro_sync::api::control::{MovePlan, PassReason, SyncControl};
-use tablepro_sync::api::ids::{RecordKey, ScopeName};
+use tablepro_sync::api::control::{MovePlan, PassReason, SyncCategories, SyncControl};
+use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
 use tablepro_sync::api::state::{
-    KeyTrust, MovePhase, Opened, Row, RowKey, RowRange, StateFiles, StateIdentity, SyncTrust, Table,
+    KeyTrust, MovePhase, Opened, Row, RowKey, RowRange, Standing, StateFiles, StateIdentity, SyncTrust, Table,
 };
+use tablepro_sync::api::{AdapterError, HostSettings, SettingsDocument};
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{Clock, Journal, StopSignal};
@@ -29,13 +31,14 @@ use tablepro_sync::service::ServiceMode;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeCloudKit, FakeServer, MemoryStateFiles};
 use tokio::sync::Notify;
+use uuid::Uuid;
 
-use super::harness::{Device, DeviceBuilder, TestClock, id, personal};
+use super::harness::{Device, DeviceBuilder, MemoryAdapter, StoreFile, TestClock, id, stored_personal};
 
-const USER: &str = "_icloud_user";
+pub(super) const USER: &str = "_icloud_user";
 
 // What iCloud carries of a connection, which is what both engines then agree on.
-fn carried(n: u8, name: &str, sort_order: i64) -> Value {
+pub(super) fn carried(n: u8, name: &str, sort_order: i64) -> Value {
     let id = id(n);
     let wire = json!({"name": name, "icon_name": "database", "sort_order": sort_order});
     let fields: CloudFields = from_wire(Kind::Connection, &id, &wire, 1_700_000_000_000)
@@ -53,7 +56,7 @@ fn carried(n: u8, name: &str, sort_order: i64) -> Value {
     .fields
 }
 
-fn with(mut fields: Value, member: &str, value: Value) -> Value {
+pub(super) fn with(mut fields: Value, member: &str, value: Value) -> Value {
     fields[member] = value;
     fields
 }
@@ -66,28 +69,36 @@ fn icloud_file() -> StateIdentity {
 
 // The service's live copy, None once it is a tombstone or was never there.
 fn live(server: &FakeServer, n: u8) -> Option<Value> {
-    server
-        .stored(personal(), "connection", &id(n))
-        .and_then(|record| record.fields)
+    stored_personal(server, "connection", &id(n)).and_then(|record| record.fields)
 }
 
-fn in_zone(cloud: &FakeCloudKit, n: u8) -> bool {
+pub(super) fn in_zone(cloud: &FakeCloudKit, n: u8) -> bool {
     cloud
         .record(USER, &record_name(Kind::Connection, &id(n)).unwrap())
         .is_some()
 }
 
-struct Apple {
-    device: Device,
+pub(super) struct Apple {
+    pub(super) device: Device,
     icloud: Arc<CloudKitSync>,
-    files: Arc<MemoryStateFiles>,
+    pub(super) files: Arc<MemoryStateFiles>,
     cloud: Arc<FakeCloudKit>,
 }
 
 impl Apple {
     // A device whose personal provider is iCloud: the service carries only its teams and key objects.
-    async fn on_icloud(server: &Arc<FakeServer>, cloud: &Arc<FakeCloudKit>, row: &str) -> Self {
-        let device = DeviceBuilder::new(server, row).teams_only().build().await;
+    pub(super) async fn on_icloud(server: &Arc<FakeServer>, cloud: &Arc<FakeCloudKit>, row: &str) -> Self {
+        Self::on_icloud_with(server, cloud, row, |device| device).await
+    }
+
+    // As `on_icloud`, with the stores `with` adds beside the connections.
+    async fn on_icloud_with(
+        server: &Arc<FakeServer>,
+        cloud: &Arc<FakeCloudKit>,
+        row: &str,
+        with: impl FnOnce(DeviceBuilder) -> DeviceBuilder,
+    ) -> Self {
+        let device = with(DeviceBuilder::new(server, row).teams_only()).build().await;
         let files = Arc::new(MemoryStateFiles::new());
         let icloud = Self::engine(&device, cloud, &files, None);
         Self {
@@ -98,7 +109,7 @@ impl Apple {
         }
     }
 
-    fn engine(
+    pub(super) fn engine(
         device: &Device,
         cloud: &Arc<FakeCloudKit>,
         files: &Arc<MemoryStateFiles>,
@@ -126,12 +137,12 @@ impl Apple {
         }))
     }
 
-    async fn icloud_pass(&self) {
+    pub(super) async fn icloud_pass(&self) {
         self.icloud.run_pass(PassReason::Person).await.unwrap();
     }
 
     // iCloud is the provider while `on_icloud` holds, and TablePro Sync once a move went through.
-    fn mover(&self, on_icloud: bool) -> Mover {
+    pub(super) fn mover(&self, on_icloud: bool) -> Mover {
         self.mover_on(on_icloud.then(|| Arc::clone(&self.icloud)))
     }
 
@@ -198,17 +209,17 @@ impl Apple {
         })
     }
 
-    fn put(&self, n: u8, fields: Value) {
+    pub(super) fn put(&self, n: u8, fields: Value) {
         self.device.connections.put(&id(n), fields);
     }
 
-    fn get(&self, n: u8) -> Option<Value> {
+    pub(super) fn get(&self, n: u8) -> Option<Value> {
         self.device.connections.get(&id(n))
     }
 }
 
 // The device already on TablePro Sync, caught up.
-async fn on_the_service(server: &Arc<FakeServer>) -> Device {
+pub(super) async fn on_the_service(server: &Arc<FakeServer>) -> Device {
     let web = Device::new(server, "dev_web").await;
     web.sync().await;
     web
@@ -232,8 +243,7 @@ async fn deletions_made_on_icloud_after_another_device_moved_reach_the_service_w
     pad.icloud_pass().await;
 
     mac.mover(true).move_to_service().await.unwrap();
-    let marked = server
-        .stored(personal(), "connection", &id(1))
+    let marked = stored_personal(&server, "connection", &id(1))
         .and_then(|record| record.fields)
         .and_then(|fields| fields.get(MEMBER).cloned());
     let kept_here = mac.get(1);
@@ -850,13 +860,101 @@ async fn local_only_records_stay_behind_and_the_plan_counts_them() {
         plan,
         MovePlan {
             records: 1,
-            staying_behind: 1,
+            local_connections: 1,
+            turned_off: 0,
             secrets_to_seal: 0,
         }
     );
     assert!(live(&server, 1).is_some());
     assert_eq!(live(&server, 2), None);
     assert!(mac.icloud.stop_signal().is_stopped());
+}
+
+// The Mac's column layouts, one settings category per table opened.
+#[derive(Default)]
+struct Layouts(std::sync::Mutex<Vec<SettingsDocument>>);
+
+#[async_trait]
+impl HostSettings for Layouts {
+    fn kind(&self) -> Kind {
+        Kind::MacosSettings
+    }
+
+    async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    async fn apply(&self, _: String, _: Option<Value>) -> Result<(), AdapterError> {
+        Ok(())
+    }
+}
+
+// Connection 1 syncs and 2 is Local only; this Mac holds no other.
+struct Standings;
+
+impl ConnectionStanding for Standings {
+    fn standing(&self, connection: Uuid) -> Standing {
+        match connection {
+            _ if connection == uuid(1) => Standing::Syncs,
+            _ if connection == uuid(2) => Standing::LocalOnly,
+            _ => Standing::Unknown,
+        }
+    }
+}
+
+fn uuid(n: u8) -> Uuid {
+    Uuid::parse_str(&id(n)).unwrap()
+}
+
+// The sheet names what stays as Local only and sample connections and what a category turned off holds back. The
+// layouts of a connection this Mac no longer holds, and the records of one that stays, are neither (0.89.0-beta.4:
+// "1782 items stay on this Mac" with every category on).
+#[tokio::test]
+async fn the_plan_counts_what_stays_by_the_names_the_sheet_gives_it() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let layouts = Arc::new(Layouts::default());
+    for (connection, table) in [(1, "users"), (2, "users"), (9, "a"), (9, "b"), (9, "c")] {
+        layouts.0.lock().unwrap().push(SettingsDocument {
+            category: column_layout_category(uuid(connection), Some("db"), None, table),
+            document: Some(json!({"columnWidths": {"id": 40}})),
+        });
+    }
+    let settings = SettingsAdapter::new(layouts, Some(Arc::new(Standings) as Arc<dyn ConnectionStanding>));
+    let queries = MemoryAdapter::new(Kind::SavedQuery, "saved_queries", StoreFile::new());
+    queries.put(&id(20), json!({"name": "Mine"}));
+    queries.put(&id(21), json!({"name": "Also mine"}));
+    queries.put_local_only(&id(22), json!({"name": "Of the Local only connection"}));
+    let mac = Apple::on_icloud_with(&server, &cloud, "dev_mac", |device| {
+        device
+            .extra_adapter(Arc::new(settings))
+            .adapter(ScopeName::Personal, Arc::clone(&queries))
+    })
+    .await;
+    mac.put(1, carried(1, "Synced", 1));
+    mac.device
+        .connections
+        .put_local_only(&id(2), carried(2, "Here only", 2));
+    mac.device
+        .sync
+        .set_categories(SyncCategories {
+            off: vec![KindName::of(Kind::SavedQuery)],
+            passwords: true,
+        })
+        .await
+        .unwrap();
+
+    let plan = mac.mover(true).plan_move_to_service().await.unwrap();
+
+    assert_eq!(
+        plan,
+        MovePlan {
+            records: 2,
+            local_connections: 1,
+            turned_off: 2,
+            secrets_to_seal: 0,
+        }
+    );
 }
 
 // Back to iCloud: a record the person deleted on the service goes from the zone once the person confirmed the count;
@@ -955,11 +1053,10 @@ async fn a_first_upload_from_off_takes_the_server_s_copy_and_sends_what_the_serv
     assert_eq!(mac.device.sync.mode(), ServiceMode::Personal);
 }
 
-// 0054's upgrade rule: what a device brings into the service counts as approved on it. A first upload from Off asks
-// nothing for the values the device holds, sends what the server lacks without asking, and a value the server holds
-// otherwise waits beside the device's own.
+// 0114: a first upload from Off asks nothing. It sends what the server lacks, and a host the server holds otherwise
+// lands as the server's copy, with nothing waiting for the person.
 #[tokio::test]
-async fn a_first_upload_from_off_asks_only_about_values_the_device_does_not_hold() {
+async fn a_first_upload_from_off_asks_nothing_about_the_values_either_side_holds() {
     let server = FakeServer::new();
     let cloud = Arc::new(FakeCloudKit::signed_in(USER));
     let web = on_the_service(&server).await;
@@ -975,35 +1072,19 @@ async fn a_first_upload_from_off_asks_only_about_values_the_device_does_not_hold
     mac.icloud.stop_signal().stop();
 
     mac.mover(false).first_upload().await.unwrap();
-    let asked: Vec<(String, String, Option<Value>, Value)> = mac
-        .device
-        .waiting()
-        .await
-        .into_iter()
-        .map(|value| (value.key.record_id, value.field, value.current, value.pulled))
-        .collect();
 
-    assert_eq!(
-        asked,
-        [(
-            id(3),
-            "/host".to_owned(),
-            Some(json!("mine.example.com")),
-            json!("theirs.example.com")
-        )]
-    );
+    assert!(mac.device.waiting().await.is_empty());
     assert_eq!(mac.get(1), Some(at(carried(1, "Prod", 1), "db.example.com")));
-    assert_eq!(
-        mac.get(3).map(|fields| fields["host"].clone()),
-        Some(json!("mine.example.com"))
-    );
     assert_eq!(
         live(&server, 2).map(|fields| fields["host"].clone()),
         Some(json!("mine.example.com"))
     );
     assert_eq!(
-        live(&server, 3).map(|fields| fields["host"].clone()),
-        Some(json!("theirs.example.com"))
+        (
+            mac.get(3).map(|fields| fields["host"].clone()),
+            live(&server, 3).map(|fields| fields["host"].clone())
+        ),
+        (Some(json!("theirs.example.com")), Some(json!("theirs.example.com")))
     );
 }
 

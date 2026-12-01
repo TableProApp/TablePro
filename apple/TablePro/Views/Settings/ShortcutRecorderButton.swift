@@ -132,6 +132,8 @@ final class ShortcutRecorderButton: NSButton {
 struct ShortcutRecorderField: NSViewRepresentable {
     let action: ShortcutAction
     let key: BoundKey?
+    // Never read: the title reads the layout, and SwiftUI calls updateNSView only when an input changes.
+    let layoutID: String
     let isArmed: Bool
     let heldModifiers: NSEvent.ModifierFlags
     let session: ShortcutRecordingSession

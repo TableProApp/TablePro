@@ -113,7 +113,7 @@ extension DatabaseManager {
             result = ConnectionTestResult(
                 succeeded: succeeded,
                 warning: driver.connectionWarning,
-                serverVersion: driver.serverVersion
+                server: driver.serverIdentity
             )
         } catch {
             let reportedError = await Self.preferredTunnelFailure(replacing: error) {

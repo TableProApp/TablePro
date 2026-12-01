@@ -50,7 +50,6 @@ struct DashboardToolbarView: View {
             .buttonStyle(.borderless)
             .help(String(localized: "Refresh Now"))
             .accessibilityLabel(String(localized: "Refresh Now"))
-            .disabled(status.isRefreshing)
 
             Spacer()
 

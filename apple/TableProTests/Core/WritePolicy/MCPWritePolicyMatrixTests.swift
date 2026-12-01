@@ -38,16 +38,42 @@ extension GlobalStateSuites {
 
         @Test("An MCP write is refused, asks, or runs as the matrix says", arguments: MCPWritePath.allCases)
         func everyCell(path: MCPWritePath) async {
-            var mismatches: [String] = []
-            for cell in MCPWriteCell.all {
-                mismatches += await check(path, cell)
+            // One connection per call, so the declined call meets nothing the approved one changed.
+            let connections = MCPWriteCell.all.map { cell in
+                (approving: Self.connection(path, cell), declining: Self.connection(path, cell))
+            }
+            let saved = Self.isLive(path) ? connections.flatMap { [$0.approving, $0.declining] } : []
+            let mismatches = await WritePolicyRig.saving(saved) {
+                var found: [String] = []
+                for (cell, pair) in zip(MCPWriteCell.all, connections) {
+                    found += await check(path, cell, approving: pair.approving, declining: pair.declining)
+                }
+                return found
             }
             #expect(mismatches.isEmpty, "\(path.toolName):\n\(mismatches.joined(separator: "\n"))")
         }
 
-        private func check(_ path: MCPWritePath, _ cell: MCPWriteCell) async -> [String] {
+        private static func isLive(_ path: MCPWritePath) -> Bool {
+            path.reach == .statement || path.reach == .session
+        }
+
+        private static func connection(_ path: MCPWritePath, _ cell: MCPWriteCell) -> DatabaseConnection {
+            WritePolicyRig.connection(
+                type: path.databaseType,
+                externalAccess: cell.externalAccess,
+                aiPolicy: cell.aiPolicy,
+                safeMode: cell.safeMode
+            )
+        }
+
+        private func check(
+            _ path: MCPWritePath,
+            _ cell: MCPWriteCell,
+            approving: DatabaseConnection,
+            declining: DatabaseConnection
+        ) async -> [String] {
             let expected = MCPWritePath.expected(path, cell)
-            let approved = await call(path, cell, answer: .approveAll)
+            let approved = await call(path, cell, connection: approving, answer: .approveAll)
             var mismatches: [String] = []
             let label = "\(cell), expected \(expected)"
             if approved.unexpected {
@@ -91,7 +117,7 @@ extension GlobalStateSuites {
             }
 
             guard let first = prompts.first else { return mismatches }
-            let declined = await call(path, cell, answer: .refuseAll)
+            let declined = await call(path, cell, connection: declining, answer: .refuseAll)
             mismatches += refusalMismatches(path, declined, label: "\(label), first prompt declined")
             if declined.prompts != [first] {
                 mismatches.append("\(label), first prompt declined: asked \(declined.prompts)")
@@ -117,19 +143,11 @@ extension GlobalStateSuites {
         private func call(
             _ path: MCPWritePath,
             _ cell: MCPWriteCell,
+            connection: DatabaseConnection,
             answer: WritePolicyPrompts.Answer
         ) async -> Observation {
             let prompts = WritePolicyPrompts(answer)
-            let rig = WritePolicyRig(
-                connection: WritePolicyRig.connection(
-                    type: path.databaseType,
-                    externalAccess: cell.externalAccess,
-                    aiPolicy: cell.aiPolicy,
-                    safeMode: cell.safeMode
-                ),
-                prompts: prompts,
-                live: path.reach == .statement || path.reach == .session
-            )
+            let rig = WritePolicyRig(connection: connection, prompts: prompts, live: Self.isLive(path))
             defer { rig.tearDown() }
             let tabOwner = path.reach == .tab ? Self.coordinatorWithOneTab(for: rig.connection) : nil
             defer { tabOwner?.teardown() }

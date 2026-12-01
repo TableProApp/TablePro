@@ -7,6 +7,7 @@ import Foundation
 @testable import TablePro
 import TableProPluginKit
 import Testing
+import UniformTypeIdentifiers
 
 struct DashboardTileDisplayTests {
     private func columns(_ types: [(String, ColumnType)]) -> [ResultChartColumn] {
@@ -63,11 +64,14 @@ struct DashboardTileDisplayTests {
 
     @Test("A table keeps the first rows, counts the rest, and spells out NULL and bytes")
     func tableCells() {
-        let rows: [[PluginCellValue]] = (0 ..< 8).map { index in [.text("row \(index)"), .null, .bytes(Data(count: 2_048))] }
+        let rows: [[PluginCellValue]] = (0 ..< DashboardTileTable.maximumRowCount + 3).map { index in
+            [.text("row \(index)"), .null, .bytes(Data(count: 2_048))]
+        }
         let table = DashboardTileTable(columns: ["name", "note", "payload"], rows: rows, nullDisplay: "NULL")
 
         #expect(table.rows.count == DashboardTileTable.maximumRowCount)
-        #expect(table.hiddenRowCount == 3)
+        #expect(table.totalRowCount == DashboardTileTable.maximumRowCount + 3)
+        #expect(!table.isComplete)
         #expect(table.rows[0][0] == "row 0")
         #expect(table.rows[0][1] == "NULL")
         #expect(table.rows[0][2] == ByteCountFormatter.string(fromByteCount: 2_048, countStyle: .binary))
@@ -78,6 +82,40 @@ struct DashboardTileDisplayTests {
         let text = DashboardTileTable.text(.text("a\nb" + String(repeating: "x", count: 500)), nullDisplay: "NULL")
         #expect(!text.contains("\n"))
         #expect(text.count == DashboardTileTable.maximumCellLength + 1)
+    }
+
+    @Test("A table that kept every row of a finished fetch is complete")
+    func completeTable() {
+        let rows: [[PluginCellValue]] = [[.text("a")], [.text("b")]]
+        #expect(DashboardTileTable(columns: ["name"], rows: rows, nullDisplay: "NULL").isComplete)
+        #expect(!DashboardTileTable(columns: ["name"], rows: rows, isTruncated: true, nullDisplay: "NULL").isComplete)
+    }
+
+    @Test("Every kind of line break in a cell becomes one space", arguments: ["a\nb", "a\r\nb", "a\rb", "a\u{2028}b", "a\u{85}b"])
+    func lineBreaks(_ value: String) {
+        #expect(DashboardTileTable.text(.text(value), nullDisplay: "NULL") == "a b")
+    }
+
+    @Test("A layout saved before tile sizes, or holding a size this build does not know, loads every tile Small")
+    func sizeDecodes() throws {
+        let json = #"""
+        {"tiles":[
+        {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","favoriteId":"6F9619FF-8B86-D011-B42D-00C04FC964FE","interval":60},
+        {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FD","favoriteId":"6F9619FF-8B86-D011-B42D-00C04FC964FC","size":"huge"},
+        {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FB","favoriteId":"6F9619FF-8B86-D011-B42D-00C04FC964FA","size":3},
+        {"id":"6F9619FF-8B86-D011-B42D-00C04FC964F9","favoriteId":"6F9619FF-8B86-D011-B42D-00C04FC964F8","size":"large"}
+        ]}
+        """#
+        let layout = try JSONDecoder().decode(ServerDashboardTileLayout.self, from: Data(json.utf8))
+        #expect(layout.tiles.map { $0.size } == [.small, .small, .small, .large])
+        #expect(layout.tiles.first?.interval == .oneMinute)
+    }
+
+    @Test("The app declares the type a dragged tile carries")
+    func dragTypeIsDeclared() {
+        let declared = Bundle.main.object(forInfoDictionaryKey: "UTExportedTypeDeclarations") as? [[String: Any]] ?? []
+        let identifiers = declared.compactMap { $0["UTTypeIdentifier"] as? String }
+        #expect(identifiers.contains(UTType.tableProDashboardTile.identifier))
     }
 
     @Test("A saved interval from a newer build falls back to the dashboard's")

@@ -1,18 +1,19 @@
-// The device's secrets as TablePro Sync seals and writes them (core ADR 0044, Secrets; 0056, Envelopes and history):
-// each kind the app names through the app, which writes a pulled one as this device's own item, and a connection's
-// password, SSH password and key passphrase it does not name through this Core's own secret store.
+// The app's side of the device's secrets (core ADR 0044, Secrets; 0056, Envelopes and history): the kinds the app
+// keeps itself, which the core's `CoreSecrets` reaches through these calls, and this Core's own secret store for the
+// rest.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use secrecy::SecretString;
-use tablepro_core::credentials::{SecretError, SecretKind as StoredKind, SecretLookup, SecretVault};
+use tablepro_core::credentials::SecretVault;
 use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
 use tablepro_session::runtime::Tasks;
-use tablepro_storage::{ConnectionStore, english_secret_label};
+use tablepro_storage::ConnectionStore;
 use tablepro_sync::api::AdapterError;
-use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
+use tablepro_sync::api::secrets::SecretRef;
+use tablepro_sync_host::secrets::{CoreSecrets, KeptSecrets, store_error, unkept};
 
 use crate::host::HostSecretError;
 use crate::library::LibraryWrites;
@@ -60,72 +61,6 @@ fn tag_of(parent: Kind) -> Option<SyncedSecretParentTag> {
     PARENTS.iter().find(|(kind, _)| *kind == parent).map(|(_, tag)| *tag)
 }
 
-// The connection secrets this Core's own store keeps.
-fn stored_kind(parent: Kind, secret: &SecretKind) -> Option<StoredKind> {
-    match (parent, secret) {
-        (Kind::Connection, SecretKind::Password) => Some(StoredKind::DatabasePassword),
-        (Kind::Connection, SecretKind::SshPassword) => Some(StoredKind::SshPassword),
-        (Kind::Connection, SecretKind::SshKeyPassphrase) => Some(StoredKind::SshPassphrase),
-        _ => None,
-    }
-}
-
-const STORE: &str = "secrets";
-
-fn store_error(error: impl std::fmt::Display) -> AdapterError {
-    AdapterError::Store {
-        store: STORE.to_owned(),
-        detail: error.to_string(),
-    }
-}
-
-fn unkept() -> AdapterError {
-    store_error("a secret this device does not keep")
-}
-
-fn secret_error(error: &SecretError) -> AdapterError {
-    AdapterError::Store {
-        store: STORE.to_owned(),
-        detail: error.to_string(),
-    }
-}
-
-// The host's secrets under the engine's trait, with the kinds it said it keeps.
-struct HostKept {
-    host: Arc<dyn HostSyncedSecrets>,
-    kinds: Vec<(Kind, Vec<SecretKind>)>,
-}
-
-impl HostKept {
-    fn new(host: Arc<dyn HostSyncedSecrets>) -> Self {
-        let kinds = PARENTS
-            .iter()
-            .map(|(parent, tag)| {
-                // A kind named twice would list its envelope twice, and the server refuses a push that names a
-                // record twice.
-                let mut kinds: Vec<SecretKind> = Vec::new();
-                for secret in host
-                    .kinds(*tag)
-                    .iter()
-                    .filter_map(|name| SecretKind::parse(*parent, name))
-                {
-                    if !kinds.contains(&secret) {
-                        kinds.push(secret);
-                    }
-                }
-                (*parent, kinds)
-            })
-            .collect();
-        Self { host, kinds }
-    }
-
-    fn keeps(&self, parent: Kind, secret: &SecretKind) -> bool {
-        self.kinds
-            .iter()
-            .any(|(kind, kinds)| *kind == parent && kinds.contains(secret))
-    }
-}
-
 fn reference(secret: &SecretRef) -> Option<SyncedSecretRef> {
     Some(SyncedSecretRef {
         parent: tag_of(secret.parent)?,
@@ -134,42 +69,13 @@ fn reference(secret: &SecretRef) -> Option<SyncedSecretRef> {
     })
 }
 
-pub(crate) struct CoreSecrets {
-    vault: Arc<dyn SecretVault>,
-    store: ConnectionStore,
-    // The lock a library write holds while it saves a record and its secrets, which `hold` takes.
-    writes: LibraryWrites,
-    host: Option<HostKept>,
+// The app's calls under the core's trait, each on a blocking thread.
+struct HostKept {
+    host: Arc<dyn HostSyncedSecrets>,
     tasks: Tasks,
 }
 
-impl CoreSecrets {
-    pub(crate) fn new(
-        vault: Arc<dyn SecretVault>,
-        store: ConnectionStore,
-        writes: LibraryWrites,
-        host: Option<Arc<dyn HostSyncedSecrets>>,
-        tasks: Tasks,
-    ) -> Self {
-        Self {
-            vault,
-            store,
-            writes,
-            host: host.map(HostKept::new),
-            tasks,
-        }
-    }
-
-    // The app's calls for a kind it named.
-    fn host_for(&self, secret: &SecretRef) -> Option<(Arc<dyn HostSyncedSecrets>, SyncedSecretRef)> {
-        match (&self.host, reference(secret)) {
-            (Some(kept), Some(named)) if kept.keeps(secret.parent, &secret.secret) => {
-                Some((Arc::clone(&kept.host), named))
-            }
-            _ => None,
-        }
-    }
-
+impl HostKept {
     async fn on_host<T: Send + 'static>(
         &self,
         call: impl FnOnce() -> Result<T, HostSecretError> + Send + 'static,
@@ -181,97 +87,55 @@ impl CoreSecrets {
             .map_err(store_error)
     }
 
-    // The label the library gives the same item, so a pulled password reads in the store as one saved here does.
-    async fn label(&self, secret: &SecretRef, kind: StoredKind) -> Result<String, AdapterError> {
-        let store = self.store.clone();
-        let id = secret.parent_id;
-        let list = self
-            .tasks
-            .spawn_blocking_task(move || store.list_blocking())
-            .await
-            .map_err(store_error)?
-            .map_err(store_error)?;
-        let target = list
-            .connections
-            .iter()
-            .find(|saved| saved.id == id)
-            .map(|saved| saved.secret_target(kind))
-            .unwrap_or_default();
-        Ok(english_secret_label(kind, &target))
+    fn named(&self, secret: &SecretRef) -> Result<(Arc<dyn HostSyncedSecrets>, SyncedSecretRef), AdapterError> {
+        Ok((Arc::clone(&self.host), reference(secret).ok_or_else(unkept)?))
     }
 }
 
 #[async_trait]
-impl DeviceSecrets for CoreSecrets {
+impl KeptSecrets for HostKept {
     fn kinds(&self, parent: Kind) -> Vec<SecretKind> {
-        let mut kinds: Vec<SecretKind> = self
-            .host
+        let Some(tag) = tag_of(parent) else {
+            return Vec::new();
+        };
+        self.host
+            .kinds(tag)
             .iter()
-            .flat_map(|kept| kept.kinds.iter())
-            .filter(|(kind, _)| *kind == parent)
-            .flat_map(|(_, kinds)| kinds.iter().cloned())
-            .collect();
-        if parent == Kind::Connection {
-            for secret in [
-                SecretKind::Password,
-                SecretKind::SshPassword,
-                SecretKind::SshKeyPassphrase,
-            ] {
-                if !kinds.contains(&secret) {
-                    kinds.push(secret);
-                }
-            }
-        }
-        kinds
-    }
-
-    async fn hold(&self) -> Box<dyn Send> {
-        Box::new(Arc::clone(&self.writes).lock_owned().await)
+            .filter_map(|name| SecretKind::parse(parent, name))
+            .collect()
     }
 
     async fn load(&self, secret: &SecretRef) -> Result<Option<SecretString>, AdapterError> {
-        if let Some((host, named)) = self.host_for(secret) {
-            return self.on_host(move || host.load(named)).await;
-        }
-        if let Some(kind) = stored_kind(secret.parent, &secret.secret) {
-            return match self.vault.load(secret.parent_id, kind).await {
-                Ok(SecretLookup::Found(value)) => Ok(Some(value)),
-                Ok(SecretLookup::NotStored) => Ok(None),
-                Err(error) => Err(secret_error(&error)),
-            };
-        }
-        Err(unkept())
+        let (host, named) = self.named(secret)?;
+        self.on_host(move || host.load(named)).await
     }
 
     async fn store(&self, secret: &SecretRef, value: &SecretString) -> Result<(), AdapterError> {
-        if let Some((host, named)) = self.host_for(secret) {
-            let value = value.clone();
-            return self.on_host(move || host.store(named, value)).await;
-        }
-        if let Some(kind) = stored_kind(secret.parent, &secret.secret) {
-            let label = self.label(secret, kind).await?;
-            return self
-                .vault
-                .store(secret.parent_id, kind, value, &label)
-                .await
-                .map_err(|error| secret_error(&error));
-        }
-        Err(unkept())
+        let ((host, named), value) = (self.named(secret)?, value.clone());
+        self.on_host(move || host.store(named, value)).await
     }
 
     async fn delete(&self, secret: &SecretRef) -> Result<(), AdapterError> {
-        if let Some((host, named)) = self.host_for(secret) {
-            return self.on_host(move || host.delete(named)).await;
-        }
-        if let Some(kind) = stored_kind(secret.parent, &secret.secret) {
-            return self
-                .vault
-                .delete_kind(secret.parent_id, kind)
-                .await
-                .map_err(|error| secret_error(&error));
-        }
-        Err(unkept())
+        let (host, named) = self.named(secret)?;
+        self.on_host(move || host.delete(named)).await
     }
+}
+
+// The device's secrets over this Core's vault, and over the app for the kinds `host` names.
+pub(crate) fn core_secrets(
+    vault: Arc<dyn SecretVault>,
+    store: ConnectionStore,
+    writes: LibraryWrites,
+    host: Option<Arc<dyn HostSyncedSecrets>>,
+    tasks: Tasks,
+) -> CoreSecrets {
+    let host = host.map(|host| {
+        Arc::new(HostKept {
+            host,
+            tasks: tasks.clone(),
+        }) as Arc<dyn KeptSecrets>
+    });
+    CoreSecrets::new(vault, store, writes, host, tasks)
 }
 
 #[cfg(test)]

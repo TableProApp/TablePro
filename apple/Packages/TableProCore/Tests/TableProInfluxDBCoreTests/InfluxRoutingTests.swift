@@ -126,6 +126,11 @@ struct InfluxRoutingTests {
         #expect(info == InfluxServerInfo(generation: .v2, version: "v2.9.1"))
     }
 
+    @Test func theReleaseDropsTheLeadingVTwoPointXWrites() {
+        #expect(InfluxServerInfo(generation: .v2, version: "v2.9.1").release == "2.9.1")
+        #expect(InfluxServerInfo(generation: .v3, version: "3.12.2").release == "3.12.2")
+    }
+
     @Test(arguments: [nil, ""] as [String?])
     func withoutAVersionHeaderThePingBodyNamesTheServer(header: String?) throws {
         let info = try InfluxServerInfo(versionHeader: header, pingBody: pingBody)

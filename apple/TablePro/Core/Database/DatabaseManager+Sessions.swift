@@ -530,6 +530,7 @@ extension DatabaseManager {
                     session.browseSchema = schema
                 }
             }
+            showBrowsedCatalog(connectionId)
             if persist, browsesSchemas {
                 appSettingsStorage.saveLastSchema(schema, for: connectionId)
             }
@@ -816,6 +817,11 @@ extension DatabaseManager {
         }
         updateSession(connectionId) { session in
             session.browseSchema = schema
+        }
+        // Only a by-schema catalog is keyed by its schema; elsewhere the switch moves nothing the sidebar shows.
+        if let type = session(for: connectionId)?.connection.type,
+           pluginManager.databaseGroupingStrategy(for: type) == .bySchema {
+            showBrowsedCatalog(connectionId)
         }
         appSettingsStorage.saveLastSchema(schema, for: connectionId)
         AppEvents.shared.currentSchemaChanged.send(connectionId)

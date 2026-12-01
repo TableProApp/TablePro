@@ -8,6 +8,7 @@ mod push;
 mod refill;
 mod reread;
 mod scopes;
+pub(crate) mod sealed;
 mod team_library;
 mod transfers;
 
@@ -23,7 +24,7 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::KeyPurpose;
 use tablepro_records::Kind;
 
-use crate::adapters::approval::{self, Queue};
+use crate::adapters::approval::{self, Earlier, Queue};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::conflict::Conflicts;
 use crate::api::adapter::StoreStamp;
@@ -151,6 +152,8 @@ pub struct PassReport {
     pub queued_in: HashMap<ScopeName, usize>,
     // What held the push of the own scopes back.
     pub push_wait: Option<crate::api::state::PushWait>,
+    // The server lists no `sealed_records`, so the personal scope synced its key objects only.
+    pub unsealed_server: bool,
 }
 
 // One store as the pass found it: its identity at the start, and the kinds that still owe a refill.
@@ -193,6 +196,12 @@ struct PassCtx {
     sealed_prints: HashMap<RecordKey, [u8; 32]>,
     // Records a push conflict named a stored copy of that no pull since brought.
     awaiting_copies: HashSet<RecordKey>,
+    // How personal records are sealed and opened this pass; None while they neither go up nor come down (0114).
+    sealing: Option<Arc<sealed::Sealing>>,
+    // The server lists no `sealed_records`: no personal data goes either way.
+    unsealed_server: bool,
+    // What each sealed write of this pass sent, until its answer writes the base and the floor.
+    sealed_sent: HashMap<RecordKey, sealed::SentPlain>,
     // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
     cut_off: Vec<(ScopeName, SyncError)>,
     report: PassReport,
@@ -207,12 +216,15 @@ impl PassCtx {
         self.stores.get(store).is_some_and(|seen| seen.marked)
     }
 
-    // What a scope takes and sends this pass: in teams-only mode the personal scope keeps to its key objects.
+    // What a scope takes and sends this pass: in teams-only mode, and with a server that seals nothing, the personal
+    // scope keeps to its key objects; a device that cannot seal yet takes and sends no personal record (0114).
     fn categories_in(&self, scope: ScopeName) -> DeviceCategories {
-        if carries_personal(self.mode, scope) {
-            self.categories.clone()
-        } else {
+        if !carries_personal(self.mode, scope) || (scope == ScopeName::Personal && self.unsealed_server) {
             DeviceCategories::keys_only()
+        } else if scope == ScopeName::Personal && self.sealing.is_none() {
+            self.categories.clone().without_personal_data()
+        } else {
+            self.categories.clone()
         }
     }
 }
@@ -234,7 +246,7 @@ fn scope_refusal(error: &SyncError) -> Option<&'static str> {
 
 const ROUNDS: usize = 3;
 
-// Every personal row but the key objects', the batch in flight and where the pull stood.
+// Every personal row but the key objects', the floors of sealed records, the batch in flight and where the pull stood.
 async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     let scope = ScopeName::Personal;
     for table in [
@@ -243,6 +255,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
         Table::Deferred,
         Table::Approvals,
         Table::Conflicts,
+        Table::SealedFloors,
     ] {
         for row in txn.scan(&RowRange::Scope(table, scope)).await? {
             let key = match &row {
@@ -251,6 +264,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
                 Row::Deferred(row) => &row.key,
                 Row::Approval(row) => &row.key,
                 Row::Conflict(row) => &row.key,
+                Row::SealedFloor(row) => &row.key,
                 _ => continue,
             };
             if !key.kind.is_key() {
@@ -780,24 +794,26 @@ impl ServiceSync {
     // What a move of personal data here takes and what stays on the device (0054, Moving between providers).
     pub(crate) async fn personal_plan(&self) -> Result<MovePlan, SyncError> {
         let categories = self.categories();
-        let mut plan = MovePlan {
-            records: 0,
-            staying_behind: 0,
-            secrets_to_seal: 0,
-        };
+        let mut plan = MovePlan::default();
         for adapter in self.adapters.in_scope(ScopeName::Personal) {
             let kind = adapter.kind();
+            let on = categories.syncs(kind);
             let local = adapter.records(ScopeName::Personal).await?;
             // Before the keys exist nothing is sealed yet, so the secrets the move will seal read as held.
-            if kind == Kind::SecretEnvelope && categories.syncs(kind) {
-                plan.secrets_to_seal += u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
+            if kind == Kind::SecretEnvelope {
+                let held = u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
+                match on {
+                    true => plan.secrets_to_seal += held,
+                    false => plan.turned_off += held,
+                }
             }
             for record in local.records {
-                let goes = record.standing == Standing::Syncs && categories.syncs(kind);
-                match (goes, kind) {
-                    (true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
-                    (true, _) => plan.records += 1,
-                    (false, _) => plan.staying_behind += 1,
+                match (record.standing, on, kind) {
+                    (Standing::Syncs, true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
+                    (Standing::Syncs, true, _) => plan.records += 1,
+                    (Standing::Syncs, false, _) => plan.turned_off += 1,
+                    (Standing::LocalOnly, _, Kind::Connection) => plan.local_connections += 1,
+                    (Standing::LocalOnly | Standing::Unknown, _, _) => {}
                 }
             }
         }
@@ -938,6 +954,7 @@ impl ServiceSync {
         self.refill_stale_file(session).await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
+        self.queue().settle_personal(Earlier::Drop).await?;
         self.queue().finish_decided().await?;
         let body = self.poll_scopes(session).await?;
         if self.retrying.swap(false, Ordering::SeqCst) {
@@ -965,10 +982,15 @@ impl ServiceSync {
             categories: self.categories(),
             sealed_prints: HashMap::new(),
             awaiting_copies: HashSet::new(),
+            sealing: None,
+            unsealed_server: false,
+            sealed_sent: HashMap::new(),
             cut_off: Vec::new(),
             report: PassReport::default(),
         };
         self.read_key_state(&mut ctx).await?;
+        self.read_sealing(&mut ctx).await?;
+        ctx.report.unsealed_server = ctx.unsealed_server;
         let scopes = self.reachable(&ctx);
         self.read_stores(&mut ctx, &scopes).await?;
         // Each scope as the newest scopes body says, which a re-read after an expired cursor may have replaced.
@@ -1378,8 +1400,13 @@ impl ServiceSync {
         match outcome {
             Ok(report) => {
                 status.last_synced_ms = Some(now);
-                // A record the store refused is held, never dropped silently: the pass that held it says so.
-                status.problem = (!report.store_refused.is_empty()).then_some(crate::api::error::UNREADABLE);
+                // A record the store refused is held, never dropped silently: the pass that held it says so. A server
+                // that seals no personal record syncs none, and the app says it needs an update (0114, Capability).
+                status.problem = if report.unsealed_server {
+                    Some(TransportError::ServerTooOld.code())
+                } else {
+                    (!report.store_refused.is_empty()).then_some(crate::api::error::UNREADABLE)
+                };
                 if !journal_only {
                     status.queued_changes = queued;
                 }

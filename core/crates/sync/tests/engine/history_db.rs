@@ -24,7 +24,7 @@ use tablepro_sync_testing::service::ScopeOwner;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use super::harness::{ACCOUNT, Device, DeviceBuilder, account, identity, personal, write};
+use super::harness::{ACCOUNT, Device, DeviceBuilder, account, identity, stored_personal, write};
 
 const SHOP: &str = "6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44";
 const SCRATCH: &str = "E6C12C96-3CBD-4A0E-9F41-E36B47F35D84";
@@ -167,9 +167,7 @@ async fn held(stores: &Stores, id: Uuid) -> Option<SavedQuery> {
 }
 
 fn on_server(server: &FakeServer, id: Uuid) -> Option<Value> {
-    server
-        .stored(personal(), "saved_query", &wire_id(id))
-        .and_then(|record| record.fields)
+    stored_personal(server, "saved_query", &wire_id(id)).and_then(|record| record.fields)
 }
 
 #[tokio::test]
@@ -227,8 +225,7 @@ async fn two_devices_converge_on_saved_queries_and_folders_held_in_the_core_stor
         assert_eq!(contents.queries[0].folder_id, None);
     }
     assert!(
-        server
-            .stored(personal(), "saved_query_folder", REPORTS)
+        stored_personal(&server, "saved_query_folder", REPORTS)
             .unwrap()
             .deleted
             .is_some()

@@ -8,6 +8,7 @@
 import Foundation
 import os
 import Security
+import TableProElasticsearchCore
 import TableProPluginKit
 
 internal enum ElasticsearchError: Error, LocalizedError {
@@ -73,6 +74,7 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
     private var _session: URLSession?
     private var _currentTask: URLSessionDataTask?
     private var _serverVersion: String?
+    private var _serverRelease: ElasticsearchServerRelease?
     private let queryTimeout = HttpQueryTimeoutBox()
 
     private let nodes: [ElasticsearchNode]
@@ -88,6 +90,7 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.TablePro", category: "ElasticsearchConnection")
 
     var serverVersion: String? { lock.withLock { _serverVersion } }
+    var serverRelease: ElasticsearchServerRelease? { lock.withLock { _serverRelease } }
 
     init(config: DriverConnectionConfig) throws {
         self.config = config
@@ -170,10 +173,13 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
             guard info.statusCode == 200 else {
                 throw mapError(info, fallback: "Connection check failed")
             }
-            let number = ((info.json as? [String: Any])?["version"] as? [String: Any])?["number"] as? String
+            let versionInfo = (info.json as? [String: Any])?["version"] as? [String: Any]
+            let number = versionInfo?["number"] as? String
+            let release = ElasticsearchServerRelease(versionInfo: versionInfo)
             lock.withLock {
                 _activeNode = index
                 if let number { _serverVersion = number }
+                _serverRelease = release
             }
             return
         }

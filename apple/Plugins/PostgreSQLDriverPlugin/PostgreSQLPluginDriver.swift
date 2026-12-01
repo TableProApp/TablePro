@@ -28,6 +28,21 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
         return sessionFacts.withLock { $0.resolvedServerVersion(reported: reported) }
     }
 
+    // In the class body so KingbaseES, whose `server_version` is the PostgreSQL release it is built on, names its own.
+    var serverIdentity: PluginServerIdentity? {
+        Self.identity(serverVersionSetting: core.serverVersionSetting, serverVersion: core.serverVersion)
+    }
+
+    static func identity(serverVersionSetting: String?, serverVersion: String?) -> PluginServerIdentity? {
+        guard let reported = serverVersionSetting ?? serverVersion else { return nil }
+        let version = PostgreSQLServerRelease.version(fromSetting: reported)
+        return PluginServerIdentity(
+            product: "PostgreSQL",
+            version: version,
+            report: reported == version ? nil : reported
+        )
+    }
+
     var versionedCapabilities: PostgreSQLCapabilities {
         PostgreSQLCapabilities(serverVersion: serverVersionNumber)
     }
@@ -441,7 +456,7 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             totalSize: totalSize,
             rowCount: rowCount,
             comment: comment?.isEmpty == true ? nil : comment,
-            engine: "PostgreSQL"
+            engine: row[safe: 5]?.asText?.nilIfEmpty
         )
     }
 

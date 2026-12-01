@@ -46,7 +46,9 @@ enum MenuItemFactory {
         return item
     }
 
+    // The equivalent is already what the current layout types for the bound key; AppKit's remap would show and match a different key.
     static func apply(shortcut: ShortcutAction, keyboard: KeyboardSettings, to item: NSMenuItem) {
+        item.allowsAutomaticKeyEquivalentLocalization = false
         guard let resolved = keyboard.menuKeyEquivalent(for: shortcut) else {
             item.keyEquivalent = ""
             item.keyEquivalentModifierMask = []

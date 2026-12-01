@@ -90,6 +90,16 @@ pub(super) fn negative(
     ])
 }
 
+// A client refusal from a later ADR, which names no row of 0056's negative table.
+pub(super) fn refused(name: &str, op: &str, input: Vec<(&str, JsonValue)>, client: &str) -> JsonValue {
+    obj(vec![
+        ("name", s(name)),
+        ("op", s(op)),
+        ("input", obj(input)),
+        ("error", s(client)),
+    ])
+}
+
 pub(super) fn file(area: &str, about: &str, groups: Vec<(&str, JsonValue)>) -> JsonValue {
     let mut members = vec![
         ("area", s(area)),

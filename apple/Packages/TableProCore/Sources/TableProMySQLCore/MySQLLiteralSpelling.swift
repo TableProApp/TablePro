@@ -80,10 +80,8 @@ public enum MySQLLiteralSpelling: Equatable, Sendable {
         return String(output)
     }
 
-    /// What a single-quoted literal spelled with backslash escapes reads as, and where it ends, or
-    /// nil when it never closes. `\%` and `\_` keep their backslash, as the server keeps them
-    /// outside a pattern, and any other escaped character stands for itself.
-    private static func backslashLiteral(
+    // `\%` and `\_` keep their backslash, as the server keeps them outside a pattern.
+    static func backslashLiteral(
         in scalars: [Unicode.Scalar],
         openingAt start: Int
     ) -> (value: String, end: Int)? {

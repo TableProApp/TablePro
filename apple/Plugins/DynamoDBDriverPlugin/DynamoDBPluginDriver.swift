@@ -34,6 +34,11 @@ final class DynamoDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return client.endpoint.isLocal ? "DynamoDB Local" : "DynamoDB \(client.endpoint.signingRegion)"
     }
 
+    var serverIdentity: PluginServerIdentity? {
+        guard let client else { return nil }
+        return PluginServerIdentity(product: client.endpoint.isLocal ? "DynamoDB Local" : "Amazon DynamoDB")
+    }
+
     var capabilities: PluginCapabilities { [.parameterizedQueries, .cancelQuery, .columnDefaultMarks] }
     var supportsTransactions: Bool { false }
     var parameterStyle: ParameterStyle { .questionMark }

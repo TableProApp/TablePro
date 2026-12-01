@@ -682,7 +682,11 @@ final class MainContentCoordinator: ObservableObject {
                     if let schema = self.services.databaseManager.session(for: self.connectionId)?.browseSchema {
                         self.toolbarState.currentSchema = schema
                     }
-                    await self.refreshTables()
+                    if self.keepsShownCatalog() {
+                        self.pruneStaleSidebarState()
+                    } else {
+                        await self.refreshTables()
+                    }
                 }
             }
 

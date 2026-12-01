@@ -329,6 +329,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     // file outside `folder`, because the folder's SQL is untrusted. Nothing runs on this connection.
     func importExportedDatabase(from folder: URL, into file: URL) async throws
     var serverVersion: String? { get }
+    // What the inspector, the connection test and the assistant show. Read on the main thread, so it returns what
+    // `connect()` already read and never asks the server.
+    var serverIdentity: PluginServerIdentity? { get }
     /// The warning the server sent with a login that succeeded, in the server's own words, such as an Oracle
     /// password in its grace period, or `nil` when there was none. The app reads it once `connect()` returns.
     var connectionWarning: String? { get }
@@ -1100,6 +1103,8 @@ public extension PluginDatabaseDriver {
     }
 
     var serverVersion: String? { nil }
+
+    var serverIdentity: PluginServerIdentity? { nil }
 
     var connectionWarning: String? { nil }
 

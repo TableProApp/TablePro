@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use tablepro_records::cloudkit::record_type_of;
 
 use super::{PushReport, Pusher, Waits, zone};
-use crate::adapters::approval::{self, Queue, Tally};
+use crate::adapters::approval::{self, Earlier, Queue, Tally};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::LocalChange;
 use crate::api::adapter::RecordAdapter;
@@ -587,10 +587,10 @@ impl CloudKitSync {
         };
         let (state, switched_from) = self.open(session, &account).await?;
         self.check_legacy(session, state.as_ref(), &account).await?;
-        // A record new to the device that the person approved whole, which a crash kept out of its store, goes in first.
+        // What an earlier build kept waiting lands before anything reads the stores (0114, Approvals).
         self.stop.check()?;
         let adapters = Adapters::new(self.adapters.clone());
-        self.queue(&state, &adapters).finish_decided().await?;
+        self.queue(&state, &adapters).settle_personal(Earlier::Land).await?;
         let mut report = CloudKitReport {
             account: account.clone(),
             switched_from,

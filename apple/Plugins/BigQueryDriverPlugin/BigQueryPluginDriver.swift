@@ -56,6 +56,10 @@ internal final class BigQueryPluginDriver: PluginDatabaseDriver, @unchecked Send
         lock.withLock { _serverVersion }
     }
 
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { _connection == nil ? nil : PluginServerIdentity(product: Self.serverVersionName) }
+    }
+
     var supportsSchemas: Bool { true }
 
     var currentSchema: String? {

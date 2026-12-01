@@ -14,7 +14,8 @@ use crate::api::device_store::DeviceStoreError;
 use crate::api::error::SyncError;
 use crate::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
-    KeyNotice, KeyState, NoticeId, OpenedEnvelope, RecoveryKeyDraft, RotationDraft, SignOutOutcome, TypedBack,
+    KeyNotice, KeyState, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds, RecordToOpen, RecordToSeal,
+    RecoveryKeyDraft, RotationDraft, SealedOut, SignOutOutcome, TypedBack,
 };
 use crate::api::scopes::SignInMethod;
 use crate::api::transport::DpopKey;
@@ -134,6 +135,22 @@ impl AccountFlows for KeyService {
 
     async fn personal_envelope_version(&self) -> Result<Option<Version>, SyncError> {
         self.personal_writing_version().await
+    }
+
+    async fn record_ids(&self) -> Result<Option<RecordIds>, SyncError> {
+        KeyService::record_ids(self).await
+    }
+
+    async fn seal_personal_records(
+        &self,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        self.seal_records(kv, records).await
+    }
+
+    async fn open_personal_records(&self, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        self.open_records(records).await
     }
 
     async fn seal_history_entry(&self, entry: HistoryId, plaintext: Value) -> Result<Value, SyncError> {

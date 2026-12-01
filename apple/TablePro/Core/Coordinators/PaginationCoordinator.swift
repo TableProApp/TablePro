@@ -436,8 +436,8 @@ final class PaginationCoordinator: ObservableObject {
                     parent.tabManager.mutate(at: idx) { tab in
                         tab.execution.executionTime = result.executionTime
                         tab.schemaVersion += 1
-                        tab.pagination.resetLoadMore()
-                        tab.display.activeResultSet?.isTruncated = false
+                        tab.pagination.followRead(isTruncated: result.isTruncated)
+                        tab.display.activeResultSet?.isTruncated = result.isTruncated
                         tab.display.replaceActiveServerOutput(result.serverOutput)
                     }
                     parent.toolbarState.recordQueryTiming(result.resolvedTiming, for: tabId)

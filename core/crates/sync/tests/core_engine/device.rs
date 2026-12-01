@@ -117,6 +117,16 @@ pub struct Device {
     pub row: DeviceRowId,
     // The Team Library store, when the device runs Team Library.
     pub store: Option<TeamLibraryStore>,
+    account: AccountId,
+    mode: ServiceMode,
+    device_store: Arc<FakeDeviceStore>,
+}
+
+// What a restart keeps: the state file, the device store and the device's client.
+struct Kept {
+    state: Arc<dyn StateStore>,
+    device_store: Arc<FakeDeviceStore>,
+    wire: Arc<Wire>,
 }
 
 // A sign-in that never ends.
@@ -130,12 +140,12 @@ impl SignInGuard for Held {
 
 impl Device {
     pub async fn new(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
-        Self::build(server, account, row, None, ServiceMode::Personal).await
+        Self::build(server, account, row, None, ServiceMode::Personal, None).await
     }
 
     // A device whose personal provider is iCloud or Off, as a Mac on iCloud runs TablePro Sync for teams and keys.
     pub async fn teams_only(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
-        Self::build(server, account, row, None, ServiceMode::TeamsOnly).await
+        Self::build(server, account, row, None, ServiceMode::TeamsOnly, None).await
     }
 
     // A device with Team Library attached over its store under `dir`, as the apps open it.
@@ -153,7 +163,7 @@ impl Device {
                 account_id: account.to_wire(),
             },
         );
-        let device = Self::build(server, account, row, Some(store.clone()), ServiceMode::Personal).await;
+        let device = Self::build(server, account, row, Some(store.clone()), ServiceMode::Personal, None).await;
         device
             .sync
             .attach_team_library(store, Arc::new(Held), TeamLibraryPolicy::none())
@@ -168,18 +178,25 @@ impl Device {
         row: &str,
         store: Option<TeamLibraryStore>,
         mode: ServiceMode,
+        kept: Option<Kept>,
     ) -> Self {
         let row = DeviceRowId(row.to_owned());
-        let state = MemoryStateFiles::new()
-            .open(StateIdentity::Service {
-                origin: origin(),
-                sign_in: "sign-in".to_owned(),
-                account,
-                device_row: row.clone(),
-            })
-            .await
-            .unwrap();
-        let transport = Arc::new(Wire::new(server.client(account, row.clone())));
+        let (state, device_store, transport) = match kept {
+            Some(kept) => (kept.state, kept.device_store, kept.wire),
+            None => (
+                MemoryStateFiles::new()
+                    .open(StateIdentity::Service {
+                        origin: origin(),
+                        sign_in: "sign-in".to_owned(),
+                        account,
+                        device_row: row.clone(),
+                    })
+                    .await
+                    .unwrap(),
+                Arc::new(FakeDeviceStore::new()),
+                Arc::new(Wire::new(server.client(account, row.clone()))),
+            ),
+        };
         let wake = Wake::new();
         let hooks = Arc::new(EngineHooks::new(wake.clone(), None));
         let keys = Arc::new(KeyService::new(KeyServiceParts {
@@ -187,7 +204,7 @@ impl Device {
             account,
             device_row: row.clone(),
             state: Arc::clone(&state),
-            device_store: Arc::new(FakeDeviceStore::new()),
+            device_store: Arc::clone(&device_store) as _,
             transport: Arc::clone(&transport) as Arc<dyn ServiceTransport>,
             hooks: Arc::clone(&hooks) as Arc<dyn KeyHooks>,
             clock: Arc::new(ServerClock(Arc::clone(server))),
@@ -222,11 +239,50 @@ impl Device {
             wire: transport,
             row,
             store,
+            account,
+            mode,
+            device_store,
         }
+    }
+
+    // The app quit and started again: the state file and the device store stay, and what the flows held in memory goes.
+    pub async fn restarted(self) -> Self {
+        let Self {
+            keys,
+            sync,
+            state,
+            server,
+            wire,
+            row,
+            store,
+            account,
+            mode,
+            device_store,
+        } = self;
+        drop(sync);
+        drop(keys);
+        let kept = Kept {
+            state,
+            device_store,
+            wire,
+        };
+        let device = Self::build(&server, account, &row.0, store.clone(), mode, Some(kept)).await;
+        if let Some(store) = store {
+            device
+                .sync
+                .attach_team_library(store, Arc::new(Held), TeamLibraryPolicy::none())
+                .await
+                .unwrap();
+        }
+        device
     }
 
     pub async fn pass(&self) -> PassReport {
         self.sync.run_pass(PassReason::Person).await.unwrap()
+    }
+
+    pub async fn try_pass(&self) -> Result<PassReport, tablepro_sync::api::error::SyncError> {
+        self.sync.run_pass(PassReason::Person).await
     }
 
     // Genesis as the person runs it after a first pass, then the approval the server records for the row. Returns R.

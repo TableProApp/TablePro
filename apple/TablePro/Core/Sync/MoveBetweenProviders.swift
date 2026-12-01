@@ -695,6 +695,9 @@ extension ProviderMoves {
             return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "sync.changed":
             return String(localized: "This changed while you were deciding. Look again, then choose.")
+        // A server without sealed records takes none of this Mac's library (core ADR 0114, Capability).
+        case "sync.server_too_old":
+            return String(localized: "The server needs an update before it can sync this Mac's library. Your data stays on this Mac.")
         // Kept as it is for the newer build (core ADR 0105).
         case "sync.state.newer_format":
             return String(localized: "A newer version of TablePro last used this Mac's sync data. Update TablePro to sync again.")

@@ -239,6 +239,17 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
 
     var serverVersion: String? { lock.withLock { _serverVersion } }
 
+    var serverIdentity: PluginServerIdentity? {
+        serverVersion.map(Self.identity(versionText:))
+    }
+
+    // `version()` is four numbers, which a vendor build can follow with its own name: "23.8.11.29.altinitystable".
+    static func identity(versionText: String) -> PluginServerIdentity {
+        let version = ClickHouseServerVersion(versionText).map { $0.components.map(String.init).joined(separator: ".") }
+        let reported = versionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return PluginServerIdentity(product: "ClickHouse", version: version, report: reported == version ? nil : reported)
+    }
+
     var serverProfile: ClickHouseServerProfile {
         get { lock.withLock { _serverProfile } }
         set { lock.withLock { _serverProfile = newValue } }

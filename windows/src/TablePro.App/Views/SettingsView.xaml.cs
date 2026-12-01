@@ -19,6 +19,11 @@ public sealed partial class SettingsView : UserControl
 
     private readonly Workbench _workbench;
     private readonly IShell _shell;
+    // SettingsExpander.Items is a plain List its ItemsRepeater never watches, so a change after the first layout
+    // never showed; these say each change.
+    private readonly ExpanderItems _planFeatures = [];
+    private readonly ExpanderItems _devices = [];
+    private readonly ExpanderItems _mcpClients = [];
     private bool _loading;
     private bool _accountBusy;
     private CoreError? _accountError;
@@ -29,6 +34,9 @@ public sealed partial class SettingsView : UserControl
         _workbench = workbench;
         _shell = shell;
         InitializeComponent();
+        PlanFeaturesExpander.ItemsSource = _planFeatures;
+        DevicesExpander.ItemsSource = _devices;
+        McpClientsExpander.ItemsSource = _mcpClients;
         VersionText.Text = Strings.Format("VersionText", AppStorage.Version);
         DataFolderCard.Description = workbench.Folder;
         ShowLicenseLinks();
@@ -802,7 +810,7 @@ public sealed partial class SettingsView : UserControl
     private async void OnDevicesExpanded(object? sender, EventArgs e)
     {
         var generation = ++_devicesGeneration;
-        DevicesExpander.Items.Clear();
+        _devices.Clear();
         DevicesProgress.IsActive = true;
         DevicesProgress.Visibility = Visibility.Visible;
         try
@@ -820,12 +828,12 @@ public sealed partial class SettingsView : UserControl
 
             foreach (var device in AccountDevices.Ordered(devices))
             {
-                DevicesExpander.Items.Add(DeviceCard(device));
+                _devices.Add(DeviceCard(device));
             }
         }
         catch (TableProException exception) when (generation == _devicesGeneration)
         {
-            DevicesExpander.Items.Add(new SettingsCard { Header = Strings.Error(exception.Error) });
+            _devices.Add(new SettingsCard { Header = Strings.Error(exception.Error) });
         }
         finally
         {
@@ -893,7 +901,7 @@ public sealed partial class SettingsView : UserControl
             await RunAccountAsync(async current =>
             {
                 await current.RemoveDeviceAsync(device.Id);
-                DevicesExpander.Items.Remove(card);
+                _devices.Remove(card);
             });
             if (_accountError is { } refused)
             {

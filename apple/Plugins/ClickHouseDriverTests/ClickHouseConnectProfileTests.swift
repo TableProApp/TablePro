@@ -70,6 +70,18 @@ struct ClickHouseConnectProfileTests {
         #expect(driver.serverVersion == "23.8.8.20")
     }
 
+    @Test("Connected, the driver names ClickHouse and the release version() answered")
+    func connectedIdentity() async throws {
+        let server = ClickHouseStubServer { Self.answer($0, version: "25.8.1.1", settings: ClickHouseURLSetting.allCases) }
+        let driver = server.unconnectedDriver()
+        #expect(driver.serverIdentity == nil)
+
+        try await driver.connect()
+        defer { driver.disconnect() }
+
+        #expect(driver.serverIdentity == PluginServerIdentity(product: "ClickHouse", version: "25.8.1.1", kind: .server))
+    }
+
     @Test("Connected to 25.8, the write-exception setting goes out")
     func server258() async throws {
         let server = ClickHouseStubServer { Self.answer($0, version: "25.8.33.6", settings: ClickHouseURLSetting.allCases) }

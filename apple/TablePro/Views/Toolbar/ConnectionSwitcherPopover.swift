@@ -231,7 +231,8 @@ struct ConnectionSwitcherPopover: View {
 
                 ConnectionActivityFooter(
                     connection: currentConnection,
-                    status: currentConnectionId.flatMap { statuses[$0] } ?? .notConnected
+                    status: currentConnectionId.flatMap { statuses[$0] } ?? .notConnected,
+                    server: currentConnectionId.flatMap(server(of:))
                 )
 
                 Divider()
@@ -437,7 +438,11 @@ struct ConnectionSwitcherPopover: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .help(connection.type.displayName)
+        .help(server(of: connection.id)?.text ?? connection.type.displayName)
+    }
+
+    private func server(of connectionId: UUID) -> ServerIdentityPresentation? {
+        activeSessions[connectionId]?.driver?.serverIdentity.map(ServerIdentityPresentation.init)
     }
 
     // MARK: - Selection

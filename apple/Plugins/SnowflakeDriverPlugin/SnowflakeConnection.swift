@@ -68,12 +68,12 @@ final class SnowflakeConnection: @unchecked Sendable {
         config.additionalFields["connectionId"] ?? ""
     }
 
-    private var _serverVersion: String?
+    private var _currentVersion: String?
 
-    // Read once per shared session: every pooled driver reports the same server.
-    var serverVersion: String? {
-        get { lock.withLock { _serverVersion } }
-        set { lock.withLock { _serverVersion = newValue } }
+    // CURRENT_VERSION(), read once per shared session: every pooled driver reports the same server.
+    var currentVersion: String? {
+        get { lock.withLock { _currentVersion } }
+        set { lock.withLock { _currentVersion = newValue } }
     }
 
     /// Statements the connection issues for itself, such as the connect-time `USE` calls, belong to

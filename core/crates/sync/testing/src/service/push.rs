@@ -16,7 +16,7 @@ use tablepro_sync::api::transport::{
 };
 use uuid::Uuid;
 
-use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord};
+use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, sealed};
 
 const MAX_CHANGES: usize = 500;
 const MAX_CHANGE_SET: usize = 10_000;
@@ -206,7 +206,13 @@ impl FakeClient {
                 data.records
                     .get(&(change.kind.as_str().to_owned(), change.record_id.clone()))
             })
-            .cloned();
+            .cloned()
+            // A live plaintext row an older build left is no record to a sealed write (0114, Rows that are not sealed).
+            .filter(|record| {
+                !sealed::is_personal_data(owner, &record.kind)
+                    || record.deleted.is_some()
+                    || record.fields.as_ref().is_some_and(sealed::is_sealed_body)
+            });
         if change.kind.is_key() {
             return self.judge_key(state, owner, change, stored, bind);
         }
@@ -250,7 +256,8 @@ impl FakeClient {
             Some(known) if reserved => record_id::check(known, &change.record_id).is_ok(),
             _ => record_id::well_formed(&change.record_id),
         };
-        if !id_fits {
+        let personal_data = sealed::is_personal_data(owner, &change.kind);
+        if !id_fits || (personal_data && !sealed::is_wire_id(&change.record_id)) {
             return Err(RejectedCode::BadRecordId);
         }
         if !kinds::admits(owner.scope().records_scope(), kind) {
@@ -262,6 +269,10 @@ impl FakeClient {
             && let Err(refusal) = limits::check(&merge_patch::without_nulls(patch))
         {
             return Err(RejectedCode::parse(refusal.code()));
+        }
+        // A personal record is deleted by a sealed write, and only a client that asks for sealed records writes one.
+        if personal_data && (!self.sealed_header || change.op == ChangeOp::Delete) {
+            return Err(RejectedCode::SealedRequired);
         }
         check_case(state, owner, change)
     }
@@ -617,20 +628,29 @@ fn ring_signer(state: &State, owner: ScopeOwner, change: &Change, bind: &Binding
     })
 }
 
-// The newest version of a scope key, from the version records the scope holds: `<owner>/<purpose>/<version>`.
+// The newest version of a scope key, from the version records the scope holds: `<owner>/<purpose>/<version>`. An
+// account whose scope holds none has the personal version a test set, if any.
 fn current_version(state: &State, owner: ScopeOwner, purpose: &str) -> Option<u32> {
-    state
-        .scopes
-        .get(&owner)?
-        .records
-        .values()
-        .filter(|record| record.kind.as_str() == "key.version")
-        .filter_map(|record| {
-            let mut parts = record.record_id.rsplitn(3, '/');
-            let version = parts.next()?.parse::<u32>().ok()?;
-            (parts.next()? == purpose).then_some(version)
-        })
-        .max()
+    let held = state.scopes.get(&owner).and_then(|data| {
+        data.records
+            .values()
+            .filter(|record| record.kind.as_str() == "key.version")
+            .filter_map(|record| {
+                let mut parts = record.record_id.rsplitn(3, '/');
+                let version = parts.next()?.parse::<u32>().ok()?;
+                (parts.next()? == purpose).then_some(version)
+            })
+            .max()
+    });
+    match (held, owner) {
+        (Some(version), _) => Some(version),
+        (None, ScopeOwner::Personal(account)) if purpose == "personal" => state
+            .personal_versions
+            .get(&account)
+            .copied()
+            .filter(|version| *version > 0),
+        _ => None,
+    }
 }
 
 // An envelope or history entry only under its scope key's current version, and a team envelope not while the team is
@@ -645,6 +665,12 @@ fn check_sealed(state: &State, owner: ScopeOwner, kind: &str, fields: &Value) ->
             (ScopeOwner::Team(team), "team")
         }
         ("history_entry", ScopeOwner::History(account)) => (ScopeOwner::Personal(account), "history"),
+        (kind, ScopeOwner::Personal(account)) if kinds::is_personal_data(kind) => {
+            if !sealed::is_sealed_body(fields) {
+                return Err(RejectedCode::SealedRequired);
+            }
+            (ScopeOwner::Personal(account), "personal")
+        }
         _ => return Ok(()),
     };
     let Some(kv) = fields.get("kv").and_then(Value::as_u64) else {

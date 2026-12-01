@@ -218,6 +218,12 @@ internal static partial class Mapping
         info.IndexBytes is { } index ? Count(index) : null,
         info.TotalBytes is { } total ? Count(total) : null);
 
+    public static ServerIdentity Server(Native.ServerIdentity server) => new(
+        server.Product,
+        server.Version,
+        server.Report,
+        server.Kind == Native.ServerKind.Library ? ServerKind.Library : ServerKind.Server);
+
     public static ObjectSource Source(Native.ObjectSource source) =>
         new(source.Sql, source.Database, source.OpensInEditor);
 

@@ -108,7 +108,7 @@ impl SqliteConnection {
                 return Err(error);
             }
         };
-        let server_info = ServerInfo::new(
+        let server_info = ServerInfo::library(
             "SQLite",
             version.to_string(),
             version.major,

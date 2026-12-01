@@ -18,7 +18,7 @@ extension MySQLPluginDriver {
     func fetchForeignKeys(table: String, schema: String?) async throws -> [PluginForeignKeyInfo] {
         guard flavor.hasMySQLObjectCatalogs else { return [] }
         let database = effectiveSchema(schema)
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         let omittedAction = MySQLServerVersion.omittedForeignKeyAction(
             banner: identity.banner,
             flavor: identity.flavor

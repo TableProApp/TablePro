@@ -10,6 +10,7 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let lock = NSLock()
     private var _client: TrinoStatementClient?
     private var _serverVersion: String?
+    private var _reportedVersion: String?
     private var _heartbeat = TrinoHeartbeat.repeatLastPage
     private var _columnTypes: [String: [String: String]] = [:]
 
@@ -46,6 +47,18 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var supportsTransactions: Bool { false }
     var currentSchema: String? { session.schema }
     var serverVersion: String? { lock.withLock { _serverVersion } }
+
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock {
+            guard _serverVersion != nil else { return nil }
+            let release = _reportedVersion.flatMap(TrinoServerFlavor.release(fromVersion:))
+            return PluginServerIdentity(
+                product: flavor.productName,
+                version: release,
+                report: _reportedVersion == release ? nil : _reportedVersion
+            )
+        }
+    }
 
     var client: TrinoStatementClient? {
         lock.withLock { _client }
@@ -90,6 +103,7 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         if case .text(let version)? = versionResult?.rows.first?.first {
             lock.withLock {
                 _serverVersion = "\(product) \(version)"
+                _reportedVersion = version
                 _heartbeat = TrinoHeartbeat(flavor: flavor, version: version)
             }
         } else {

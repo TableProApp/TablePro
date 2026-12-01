@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 
 // The focused responder resolves a combo (Cmd-[ pages the grid and outdents the editor), so two actions conflict only when their contexts can be active at once.
@@ -457,7 +458,11 @@ extension ShortcutAction {
 
 extension ShortcutAction {
     // Owned by the embedded editor and not rebindable; listed so an editor-context binding never shadows one.
-    static let editorBuiltIns: [(key: BoundKey, name: String)] = [
+    static var editorBuiltIns: [(key: BoundKey, name: String)] {
+        ShortcutLayoutTables.current.editorBuiltIns
+    }
+
+    fileprivate static let editorBuiltInSpecs: [(key: BoundKey.Spec, name: String)] = [
         (.character("/", command: true), String(localized: "Toggle Comment")),
         (.character("[", command: true), String(localized: "Outdent")),
         (.character("]", command: true), String(localized: "Indent")),
@@ -489,8 +494,12 @@ extension ShortcutAction {
     ]
 
     // Hardcoded by a menu builder: AppKit blanks the loser when two items share a combo, so no action may take one. A new menu-builder key goes here too.
-    static let reservedAppShortcuts: [(key: BoundKey, name: String)] = {
-        var shortcuts: [(key: BoundKey, name: String)] = [
+    static var reservedAppShortcuts: [(key: BoundKey, name: String)] {
+        ShortcutLayoutTables.current.reserved
+    }
+
+    fileprivate static let reservedAppShortcutSpecs: [(key: BoundKey.Spec, name: String)] = {
+        var shortcuts: [(key: BoundKey.Spec, name: String)] = [
             (.character("=", command: true), String(localized: "Zoom In")),
             (.character("-", command: true), String(localized: "Zoom Out")),
             (.character(",", command: true), String(localized: "Settings…")),
@@ -712,8 +721,12 @@ struct KeyboardSettings: Codable, Equatable {
         return "\(label) (\(key.displayString))"
     }
 
+    static var defaultShortcuts: [ShortcutAction: BoundKey] {
+        ShortcutLayoutTables.current.defaults
+    }
+
     // Commit and Roll Back Transaction ship unbound: they are infrequent, and a stray Roll Back discards work.
-    static let defaultShortcuts: [ShortcutAction: BoundKey] = [
+    fileprivate static let defaultShortcutSpecs: [ShortcutAction: BoundKey.Spec] = [
         // Connections
         .newConnection: .character("n", command: true),
         .openDatabase: .character("k", command: true),
@@ -819,6 +832,33 @@ struct KeyboardSettings: Codable, Equatable {
         .debugStepInto: .special(.f7),
         .debugStepOut: .special(.f8)
     ]
+}
+
+// A default names a character, and the key that types it moves with the layout: a table built for US turns Undo into ⌘Y on German.
+struct ShortcutLayoutTables: Sendable {
+    let layoutID: String
+    let defaults: [ShortcutAction: BoundKey]
+    let reserved: [(key: BoundKey, name: String)]
+    let editorBuiltIns: [(key: BoundKey, name: String)]
+
+    init(layout: KeyboardLayout.Snapshot) {
+        layoutID = layout.id
+        defaults = KeyboardSettings.defaultShortcutSpecs.mapValues { $0.resolved(on: layout) }
+        reserved = ShortcutAction.reservedAppShortcutSpecs.map { (key: $0.key.resolved(on: layout), name: $0.name) }
+        editorBuiltIns = ShortcutAction.editorBuiltInSpecs.map { (key: $0.key.resolved(on: layout), name: $0.name) }
+    }
+
+    private static let cache = OSAllocatedUnfairLock<ShortcutLayoutTables?>(initialState: nil)
+
+    static var current: ShortcutLayoutTables {
+        let layoutID = KeyboardLayout.currentID
+        if let cached = cache.withLock({ $0 }), cached.layoutID == layoutID {
+            return cached
+        }
+        let built = ShortcutLayoutTables(layout: KeyboardLayout.current)
+        cache.withLock { $0 = built }
+        return built
+    }
 }
 
 // The pre-keyCode stored shape, read only to migrate.
