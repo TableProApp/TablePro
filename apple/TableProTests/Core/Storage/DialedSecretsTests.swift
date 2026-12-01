@@ -60,6 +60,17 @@ private final class HookedKeychain: KeychainStoring, @unchecked Sendable {
     }
 }
 
+// The test's storage, for a hook that runs on the reading thread and hops to the main actor to write.
+private struct MainActorBox<Value>: @unchecked Sendable {
+    let value: Value
+
+    func onMain(_ body: @MainActor (Value) -> Void) {
+        DispatchQueue.main.sync {
+            MainActor.assumeIsolated { body(value) }
+        }
+    }
+}
+
 @MainActor
 struct DialedSecretsTests {
     private let keychain = HookedKeychain()
@@ -143,6 +154,41 @@ struct DialedSecretsTests {
 
         #expect(password.isEmpty)
         #expect(keychain.base.localValue(forKey: passwordKey(connection.id)) == "moved")
+    }
+
+    @Test("A write to another connection while the Keychain is read keeps the secret")
+    func unrelatedWriteDuringTheReadKeepsTheSecret() async throws {
+        let connection = savedConnection()
+        var other = savedConnection(host: "other.example.com")
+        other.host = "elsewhere.example.com"
+        let moved = other
+        let storage = MainActorBox(value: connections)
+        keychain.duringRead(of: passwordKey(connection.id)) {
+            storage.onMain { $0.updateConnection(moved) }
+        }
+
+        let password = try await signIn(connection)
+
+        #expect(password == "before")
+        #expect(connections.loadConnection(id: other.id)?.host == "elsewhere.example.com")
+    }
+
+    @Test("A destination saved here while the Keychain is read drops the secret")
+    func destinationSavedDuringTheReadDropsTheSecret() async throws {
+        let connection = savedConnection()
+        var moved = connection
+        moved.port = 6_543
+        let saved = moved
+        let storage = MainActorBox(value: connections)
+        keychain.duringRead(of: passwordKey(connection.id)) {
+            storage.onMain { $0.updateConnection(saved) }
+        }
+
+        let password = try await DialedSecrets.$source.withValue(connection) {
+            try await signIn(connection)
+        }
+
+        #expect(password.isEmpty)
     }
 
     @Test("A session dialing where the library no longer points reads no stored password")

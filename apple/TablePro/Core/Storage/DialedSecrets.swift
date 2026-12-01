@@ -70,22 +70,25 @@ enum DialedSecrets {
             guard let current = storage.loadConnection(id: connectionId) else { return [:] }
             stored = current
         }
-        let parents = parents(of: stored)
-        let landed = landings.latest(parents)
-        let revision = library.revision
-        let dialed = source.flatMap { $0.id == connectionId ? $0 : nil } ?? stored
+        let owners = parents(of: stored)
+        let landed = landings.latest(owners)
         // Both through the SSH profile as it stands, which is where the dial goes; a session's pinned route refuses a
         // profile that moved under it.
         let profiles = SSHProfileStorage(connectionStorage: storage)
-        guard landed <= library.landingsRead,
-              Destination(profiles.refreshingLinkedProfile(dialed)) == Destination(profiles.refreshingLinkedProfile(stored))
-        else {
+        let destination = Destination(profiles.refreshingLinkedProfile(stored))
+        let dialed = source.flatMap { $0.id == connectionId ? $0 : nil } ?? stored
+        guard landed <= library.landingsRead, Destination(profiles.refreshingLinkedProfile(dialed)) == destination else {
             logger.info("A stored secret was not read: the connection points elsewhere than this connect dials")
             return [:]
         }
         let found = await DeferredSecretRead.run(reads)
-        guard library.current() != nil, library.revision == revision, landings.latest(parents) == landed else {
-            logger.info("A stored secret was dropped: the library or a secret changed while it was read")
+        // Only this connection and its profiles count: a write to another record during the read changes nothing here.
+        guard landings.latest(owners) == landed,
+              let after = storage.loadConnection(id: connectionId),
+              parents(of: after) == owners,
+              Destination(profiles.refreshingLinkedProfile(after)) == destination
+        else {
+            logger.info("A stored secret was dropped: the connection or a secret of it changed while it was read")
             return [:]
         }
         return found
