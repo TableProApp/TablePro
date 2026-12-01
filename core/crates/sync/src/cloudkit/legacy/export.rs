@@ -7,7 +7,10 @@
 //   marks as the host holds them.
 // - A record type this engine has no adapter for is the Swift engine's still: its marks and sets stay as the host holds
 //   them, and the readable types leave it out, so the previous stable reads it whole again.
-// - Nothing waits for the person on iCloud (0114, Approvals), so the previous stable gets what the engine applied.
+// - Nothing waits for the person on iCloud (0114, Approvals), so the previous stable gets what the engine applied. A row
+//   a build before 0114 left that has not settled yet is a change held by id, which the previous stable fetches and
+//   applies as this build lands it, and the diff leaves its value out, so the previous stable never sends the device's
+//   old value over it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -21,9 +24,10 @@ use tablepro_records::settings::owner;
 use uuid::Uuid;
 
 use super::super::fetch::{Categories, SCOPE, stored_id};
-use super::super::modify::Pusher;
+use super::super::modify::{Pusher, at_base};
 use super::import;
 use super::seen::Frame;
+use crate::adapters::approval;
 use crate::api::adapter::RecordAdapter;
 use crate::api::cloudkit::{CloudKitField, CloudKitRecord, CloudKitValue};
 use crate::api::error::SyncError;
@@ -168,6 +172,7 @@ struct Rows {
     held: BTreeMap<RecordKey, (HeldReason, bool)>,
     deferred: Vec<RecordKey>,
     standing: Vec<LegacyStanding>,
+    waiting: approval::Held,
 }
 
 async fn rows(state: &dyn StateStore) -> Result<Rows, SyncError> {
@@ -211,6 +216,7 @@ async fn rows(state: &dyn StateStore) -> Result<Rows, SyncError> {
             });
         }
     }
+    rows.waiting = approval::held_members(txn.as_mut(), SCOPE).await?;
     Ok(rows)
 }
 
@@ -230,8 +236,9 @@ async fn diffed(
 ) -> Result<Marks, SyncError> {
     let name = KindName::of(kind);
     let stored = adapter.records(SCOPE).await?;
-    let (local, kept, _) = Pusher::carried_copies(kind, stored);
+    let (mut local, mut kept, _) = Pusher::carried_copies(kind, stored);
     let bases = rows.bases.get(&kind).cloned().unwrap_or_default();
+    at_base(&name, &rows.waiting, &bases, &mut local, &mut kept);
     let skip: HashSet<String> = rows
         .held
         .keys()
@@ -376,8 +383,6 @@ impl Builder<'_> {
             let Some(name) = record_name(kind, &key.record_id) else {
                 continue;
             };
-            // A record an earlier build held whole that has not landed yet is a change the previous stable fetches
-            // and applies, as this build lands it.
             match (reason, deleted) {
                 (
                     HeldReason::Unreadable
@@ -398,6 +403,15 @@ impl Builder<'_> {
                     self.out.changes_held_for_unreadable.push(name);
                 }
                 (HeldReason::AwaitingDeviceApproval | HeldReason::Collides | HeldReason::AwaitingStore, _) => {}
+            }
+        }
+        for (kind, id) in rows.waiting.records() {
+            if let Some(name) = kind
+                .known()
+                .filter(|kind| adapters.contains_key(kind))
+                .and_then(|kind| record_name(kind, id))
+            {
+                self.out.changes_held_for_unreadable.push(name);
             }
         }
         for key in &rows.deferred {
