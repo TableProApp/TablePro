@@ -276,7 +276,13 @@ impl Core {
                 .find(|saved| saved.id == id)
                 .cloned()
                 .ok_or_else(|| CoreError::failed("storage.connection_not_found", format!("no connection {id}")))?;
-            let credentials = Arc::new(Prefilled::new(&saved, vault.clone(), secrets));
+            let dialed = Arc::new(DialedVault {
+                inner: vault.clone(),
+                store: store.clone(),
+                tasks: tasks.clone(),
+                read: saved.clone(),
+            });
+            let credentials = Arc::new(Prefilled::new(&saved, dialed, secrets));
             let pending = log_in(
                 &saved,
                 database.as_deref(),
@@ -578,6 +584,79 @@ fn system_secrets(_tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
     ))
 }
 
+// A stored secret goes only where this connect dials: one found once the connection points elsewhere than when the
+// connect read it, as after a pull moved it and its new envelope landed, is no secret, and the person is asked (core
+// ADR 0114, A pulled destination does not take a stored secret).
+struct DialedVault {
+    inner: Arc<dyn SecretVault>,
+    store: ConnectionStore,
+    tasks: Tasks,
+    read: SavedConnection,
+}
+
+impl DialedVault {
+    async fn still_dialed(&self) -> bool {
+        let store = self.store.clone();
+        let read = self.read.clone();
+        let listed = self.tasks.spawn_blocking_task(move || store.list_blocking()).await;
+        match listed {
+            Ok(Ok(list)) => list
+                .connections
+                .iter()
+                .find(|now| now.id == read.id)
+                .is_some_and(|now| same_destination(&read, now)),
+            _ => false,
+        }
+    }
+}
+
+// What 0056 seals a connection's secret for: where the connection dials and as whom.
+fn same_destination(read: &SavedConnection, now: &SavedConnection) -> bool {
+    read.driver_id == now.driver_id
+        && read.host == now.host
+        && read.port == now.port
+        && read.database == now.database
+        && read.username == now.username
+        && read.tls == now.tls
+        && read.auth_mode == now.auth_mode
+        && read.ssh == now.ssh
+        && read.options == now.options
+        && read.details.ssh_profile_id == now.details.ssh_profile_id
+        && read.details.ssh_route == now.details.ssh_route
+        && read.details.credential_profile_id == now.details.credential_profile_id
+        && read.details.credential_reference == now.details.credential_reference
+        && read.details.redis_database == now.details.redis_database
+        && read.details.additional_fields == now.details.additional_fields
+}
+
+#[async_trait::async_trait]
+impl SecretVault for DialedVault {
+    async fn store(&self, id: Uuid, kind: SecretKind, secret: &SecretString, label: &str) -> Result<(), SecretError> {
+        self.inner.store(id, kind, secret, label).await
+    }
+
+    async fn load(&self, id: Uuid, kind: SecretKind) -> Result<SecretLookup, SecretError> {
+        let found = self.inner.load(id, kind).await?;
+        if matches!(found, SecretLookup::Found(_)) && !self.still_dialed().await {
+            tracing::debug!("a stored secret is not given to a connect that read another destination");
+            return Ok(SecretLookup::NotStored);
+        }
+        Ok(found)
+    }
+
+    async fn relabel(&self, id: Uuid, kind: SecretKind, label: &str) -> Result<(), SecretError> {
+        self.inner.relabel(id, kind, label).await
+    }
+
+    async fn delete_kind(&self, id: Uuid, kind: SecretKind) -> Result<(), SecretError> {
+        self.inner.delete_kind(id, kind).await
+    }
+
+    async fn delete_connection(&self, id: Uuid) -> Result<(), SecretError> {
+        self.inner.delete_connection(id).await
+    }
+}
+
 // Secrets the form or a prompt holds go into the request first; the rest come from the vault.
 struct Prefilled {
     typed: Arc<Mutex<Vec<(SecretKind, SecretString)>>>,
@@ -874,6 +953,54 @@ mod tests {
         async fn delete_item(&self, _: SecretItem) -> Result<(), SecretError> {
             Ok(())
         }
+    }
+
+    // A pull moves the connection and its new password lands between the connect's read of the connection and its read
+    // of the password: the connect gets no password and asks (core ADR 0114).
+    #[tokio::test]
+    async fn a_connect_that_read_a_destination_a_pull_then_moved_gets_no_stored_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&storage_paths(dir.path()));
+        let mut read = blank(Uuid::new_v4());
+        read.host = "db.internal".to_owned();
+        store.upsert_blocking(read.clone()).unwrap();
+        let inner = Arc::new(Vault::default());
+        inner
+            .store(
+                read.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("for db.internal"),
+                "",
+            )
+            .await
+            .unwrap();
+        let dialed = DialedVault {
+            inner: inner.clone(),
+            store: store.clone(),
+            tasks: runtime::tasks().unwrap(),
+            read: read.clone(),
+        };
+
+        let before = dialed.load(read.id, SecretKind::DatabasePassword).await.unwrap();
+        let mut moved = read.clone();
+        moved.host = "db.elsewhere".to_owned();
+        store.upsert_blocking(moved).unwrap();
+        inner
+            .store(
+                read.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("for db.elsewhere"),
+                "",
+            )
+            .await
+            .unwrap();
+        let after = dialed.load(read.id, SecretKind::DatabasePassword).await.unwrap();
+
+        assert_eq!(
+            before.found().map(|secret| secret.expose_secret().to_owned()),
+            Some("for db.internal".to_owned())
+        );
+        assert!(matches!(after, SecretLookup::NotStored));
     }
 
     #[tokio::test]

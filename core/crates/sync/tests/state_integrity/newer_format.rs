@@ -170,6 +170,19 @@ async fn a_table_of_no_newer_build_is_refused() {
     assert_eq!(disk.files.open(identity()).await.err(), Some(StateError::Integrity));
 }
 
+// 0114: a build before sealing is format 3 and opens a newer file only when it names a reader of 1 to 3. This build's
+// file names 4, so that build refuses it by name, before it could drop the floors or send a record in the clear.
+#[tokio::test]
+async fn a_build_before_sealing_is_no_reader_of_this_build_s_file() {
+    let disk = Disk::new();
+    drop(disk.open().await);
+
+    let reader = scalar(&disk, &identity(), "PRAGMA user_version").await;
+
+    assert_eq!((SCHEMA_VERSION, OLDEST_READER), (4, 4));
+    assert!(!(1..=3).contains(&reader));
+}
+
 #[tokio::test]
 async fn a_file_this_build_writes_names_its_oldest_reader() {
     let disk = Disk::new();

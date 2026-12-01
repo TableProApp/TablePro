@@ -1,6 +1,7 @@
 // End-to-end keys for TablePro Sync, suite `tp1` (core ADR 0056): the encodings, the key objects
-// and their checks, wraps, envelopes, history entries, the device approval transcript, fingerprints
-// and DPoP proofs. No I/O: the flows, the state file and the transport build on it.
+// and their checks, wraps, envelopes, history entries, sealed records (ADR 0114), the device
+// approval transcript, fingerprints and DPoP proofs. No I/O: the flows, the state file and the
+// transport build on it.
 
 pub mod b64;
 pub mod base32;
@@ -16,6 +17,7 @@ pub mod fingerprint;
 pub mod json;
 pub mod keys;
 pub mod padding;
+pub mod record;
 pub mod record_id;
 pub mod recovery;
 pub mod sas;

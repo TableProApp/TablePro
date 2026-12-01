@@ -17,6 +17,8 @@ pub struct Pending {
     pub key: RecordKey,
     pub base: Option<BaseRow>,
     pub op: PendingOp,
+    // The id TablePro Sync's wire names a sealed personal record by; the key keeps its local id (0114).
+    pub wire_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +31,7 @@ impl Pending {
     pub fn change(&self) -> Change {
         Change {
             kind: self.key.kind.clone(),
-            record_id: self.key.record_id.clone(),
+            record_id: self.wire_id.clone().unwrap_or_else(|| self.key.record_id.clone()),
             base: self.base.as_ref().map(|base| base.tag.clone()),
             op: match &self.op {
                 PendingOp::Write { fields, patch } => ChangeOp::Write {
@@ -77,6 +79,7 @@ pub fn diff(scope: ScopeName, kind: Kind, local: &LocalRecords, bases: &[BaseRow
                 key: key(&record.record_id),
                 base: base.cloned(),
                 op,
+                wire_id: None,
             });
         }
     }
@@ -97,6 +100,7 @@ pub fn diff(scope: ScopeName, kind: Kind, local: &LocalRecords, bases: &[BaseRow
             key: key(record_id),
             base: Some(base.clone()),
             op: PendingOp::Delete,
+            wire_id: None,
         });
     }
     for record_id in &local.tombstones {
@@ -109,6 +113,7 @@ pub fn diff(scope: ScopeName, kind: Kind, local: &LocalRecords, bases: &[BaseRow
                 key: key(record_id),
                 base: None,
                 op: PendingOp::Delete,
+                wire_id: None,
             }),
             Some(base) if base.deleted.is_some() => diffed.acknowledged.push(key(record_id)),
             Some(_) => {}

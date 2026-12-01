@@ -36,6 +36,8 @@ const DEVICE_PAGES: usize = 10;
 const DPOP: &str = "DPoP";
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 const IF_KEY_DEVICE: &str = "If-Key-Device";
+// Every `/v2/sync` call asks for personal records sealed (0114, Clients ask for sealed records).
+const SEALED_RECORDS: &str = "TablePro-Sealed-Records";
 const KEY_DEVICE: &str = "Key-Device";
 
 // A page or a push keeps going while its bytes move, so a slow link still syncs and a stalled one fails: its answer
@@ -226,6 +228,9 @@ impl HttpTransport {
         }
         for (name, value) in &call.headers {
             request = request.header(*name, value);
+        }
+        if call.path.starts_with("/sync/") || call.path == "/sync" {
+            request = request.header(SEALED_RECORDS, "1");
         }
         if let Some(key) = call.proof {
             let nonce = self.nonce().clone();

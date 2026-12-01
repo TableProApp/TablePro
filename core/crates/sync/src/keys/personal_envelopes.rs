@@ -21,7 +21,7 @@ use crate::api::state::{KeyEnvelopeRow, KeyVersionState, Row, RowKey, StateTxn};
 
 impl KeyService {
     // A stale or unanchored file handles no secret.
-    fn check_trusted(&self) -> Result<(), SyncError> {
+    pub(super) fn check_trusted(&self) -> Result<(), SyncError> {
         if self.is_unanchored() {
             return Err(SyncError::Locked {
                 cause: LockCause::Unanchored,
@@ -38,7 +38,11 @@ impl KeyService {
     // The version a device writes personal secrets or history under, refused while it is stopped or ended, and while
     // a newer account version it verified waits for the rest of its change set: then the newest version of the key is
     // one this device cannot open yet (0056, Writing).
-    async fn writing_version(&self, txn: &mut dyn StateTxn, purpose: KeyPurpose) -> Result<Version, SyncError> {
+    pub(super) async fn writing_version(
+        &self,
+        txn: &mut dyn StateTxn,
+        purpose: KeyPurpose,
+    ) -> Result<Version, SyncError> {
         self.check_trusted()?;
         match self.state_of_keys(txn).await? {
             KeyState::Approved { .. } => {}

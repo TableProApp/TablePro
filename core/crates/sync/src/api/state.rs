@@ -196,6 +196,13 @@ pub enum Table {
     // Per settings record Start empty left on the device: the digest of the copy it held then, which goes up only once
     // the person edits it here.
     LeftBehind,
+    // 0114: per sealed personal record, the revision and copy this device last took or wrote, the ancestor its merges
+    // use. The tables a format after 2 added go last in name order, as the file's digest takes them.
+    SealedFloors,
+    // 0114: per wire id this device computed or opened, the record it names.
+    SealedIds,
+    // 0114: per scope, the epoch its sealed records started over in.
+    SealedMarks,
     // Per record key: a deletion the iCloud zone sent this device, kept until the zone holds the record again.
     ZoneDeletions,
     KeyObjects,
@@ -209,7 +216,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const SYNC: [Self; 17] = [
+    pub const SYNC: [Self; 20] = [
         Self::Binding,
         Self::Scopes,
         Self::Stores,
@@ -226,6 +233,9 @@ impl Table {
         Self::LegacyMirror,
         Self::Moves,
         Self::LeftBehind,
+        Self::SealedFloors,
+        Self::SealedIds,
+        Self::SealedMarks,
         Self::ZoneDeletions,
     ];
 
@@ -259,6 +269,9 @@ impl Table {
             Self::Moves => "moves",
             Self::LeftBehind => "left_behind",
             Self::ZoneDeletions => "zone_deletions",
+            Self::SealedFloors => "sealed_floors",
+            Self::SealedIds => "sealed_ids",
+            Self::SealedMarks => "sealed_marks",
             Self::KeyObjects => "key_objects",
             Self::KeyPins => "key_pins",
             Self::KeyDevicePins => "key_device_pins",
@@ -540,6 +553,50 @@ pub struct ZoneDeletionRow {
     pub key: RecordKey,
 }
 
+// A sealed write that went up with no answer yet: its revision and the SHA-256 of its plaintext (0114, Writing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentRecord {
+    pub kv: Version,
+    pub rv: Version,
+    pub digest: [u8; 32],
+}
+
+// The device's last authenticated copy of a sealed personal record, by its local id: the copy it last took or wrote,
+// and a write of it in flight (0114, The floor and the mark).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SealedFloorRow {
+    pub key: RecordKey,
+    // None while the only thing known of the record is a write that went up with no answer yet.
+    pub copy: Option<FloorCopy>,
+    pub sent: Option<SentRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FloorCopy {
+    pub kv: Version,
+    pub rv: Version,
+    // The copy is this device's own applied write.
+    pub wrote: bool,
+    pub deleted: bool,
+    // The opened fields of the last live copy, its move marker included, which a deletion keeps.
+    pub fields: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedIdRow {
+    pub wire_id: String,
+    pub kind: KindName,
+    pub local_id: String,
+    // The PK version the id key was derived from.
+    pub root: Version,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SealedMarkRow {
+    pub scope: ScopeName,
+    pub epoch: EpochId,
+}
+
 // The one row of `moves`. `from` is None for a first upload from no provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoveRow {
@@ -809,6 +866,9 @@ pub enum Row {
     Move(MoveRow),
     LeftBehind(LeftBehindRow),
     ZoneDeletion(ZoneDeletionRow),
+    SealedFloor(SealedFloorRow),
+    SealedId(SealedIdRow),
+    SealedMark(SealedMarkRow),
     KeyObject(KeyObjectRow),
     KeyPin(KeyPinRow),
     KeyDevicePin(KeyDevicePinRow),
@@ -838,6 +898,9 @@ pub enum RowKey {
     Move,
     LeftBehind(RecordKey),
     ZoneDeletion(RecordKey),
+    SealedFloor(RecordKey),
+    SealedId(String),
+    SealedMark(ScopeName),
     KeyObject(ScopeName, KindName, String),
     KeyPin(AccountId),
     KeyDevicePin(KeyDeviceId),
@@ -868,6 +931,9 @@ impl Row {
             Self::Move(_) => RowKey::Move,
             Self::LeftBehind(row) => RowKey::LeftBehind(row.key.clone()),
             Self::ZoneDeletion(row) => RowKey::ZoneDeletion(row.key.clone()),
+            Self::SealedFloor(row) => RowKey::SealedFloor(row.key.clone()),
+            Self::SealedId(row) => RowKey::SealedId(row.wire_id.clone()),
+            Self::SealedMark(row) => RowKey::SealedMark(row.scope),
             Self::KeyObject(row) => RowKey::KeyObject(row.scope, row.kind.clone(), row.record_id.clone()),
             Self::KeyPin(row) => RowKey::KeyPin(row.account),
             Self::KeyDevicePin(row) => RowKey::KeyDevicePin(row.key_device),
@@ -914,6 +980,9 @@ impl RowKey {
             Self::Move => Table::Moves,
             Self::LeftBehind(_) => Table::LeftBehind,
             Self::ZoneDeletion(_) => Table::ZoneDeletions,
+            Self::SealedFloor(_) => Table::SealedFloors,
+            Self::SealedId(_) => Table::SealedIds,
+            Self::SealedMark(_) => Table::SealedMarks,
             Self::KeyObject(..) => Table::KeyObjects,
             Self::KeyPin(_) => Table::KeyPins,
             Self::KeyDevicePin(_) => Table::KeyDevicePins,
@@ -931,8 +1000,10 @@ impl RowKey {
         let mut out = Vec::new();
         match self {
             Self::Binding | Self::Move => {}
-            Self::Scope(scope) | Self::Outbox(scope) => column(&mut out, scope.wire().as_bytes()),
-            Self::Store(text) | Self::LegacyMirror(text) | Self::DeletedHistory(text) => {
+            Self::Scope(scope) | Self::Outbox(scope) | Self::SealedMark(scope) => {
+                column(&mut out, scope.wire().as_bytes());
+            }
+            Self::Store(text) | Self::LegacyMirror(text) | Self::DeletedHistory(text) | Self::SealedId(text) => {
                 column(&mut out, text.as_bytes());
             }
             Self::StoresKind(store, kind) => {
@@ -947,6 +1018,7 @@ impl RowKey {
             | Self::Refused(key)
             | Self::LeftBehind(key)
             | Self::ZoneDeletion(key)
+            | Self::SealedFloor(key)
             | Self::Conflict(key) => {
                 record_columns(&mut out, key);
             }

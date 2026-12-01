@@ -19,7 +19,9 @@ use tablepro_sync_testing::service::ScopeOwner;
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
-use super::harness::{Device, DeviceBuilder, KeyLog, MemoryAdapter, StoreFile, account, id, open_on_disk, personal};
+use super::harness::{
+    Device, DeviceBuilder, KeyLog, MemoryAdapter, StoreFile, account, id, open_on_disk, stored_personal,
+};
 
 fn team() -> TeamId {
     TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00B4))
@@ -246,7 +248,7 @@ async fn personal_rows_an_earlier_build_left_go_and_nothing_they_held_lands() {
     assert!(held(&mini).await.is_empty());
     assert_eq!(mini.connections.get(&id(1)), Some(at("Prod", "db.internal")));
     assert_eq!(mini.connections.get(&id(2)), None);
-    let left = server.stored(personal(), "connection", &id(2)).unwrap();
+    let left = stored_personal(&server, "connection", &id(2)).unwrap();
     assert_eq!(left.deleted, None);
     assert_eq!(left.fields, Some(at("Stage", "stage.example.com")));
     assert_eq!((status.waiting_approvals, status.phase), (0, SyncPhase::Idle));

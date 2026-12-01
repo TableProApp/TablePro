@@ -72,8 +72,10 @@ async fn an_envelope_seals_under_the_current_version_and_opens_with_its_destinat
     assert_eq!(row.kv, Version::FIRST);
 }
 
+// A destination that differs from the one sealed holds the secret back, and the connect asks (0114, A pulled
+// destination does not take a stored secret).
 #[tokio::test]
-async fn a_rewritten_destination_is_the_approval_case() {
+async fn a_rewritten_destination_holds_the_secret_back() {
     let (_server, device, _) = approved().await;
     let id = connection();
     let fields = device

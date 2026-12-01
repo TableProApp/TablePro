@@ -59,6 +59,21 @@ pub trait RecordAdapter: Send + Sync {
         let _ = (scope, writers);
         Ok(())
     }
+
+    // A pulled copy of a record whose secrets this store keeps is about to land with `fields`: each synced secret sealed
+    // for where the copy no longer points leaves the store first, and one sealed for where it points again comes back
+    // from its envelope. An error holds the record, as a store refusal does (0114, A pulled destination does not take
+    // a stored secret).
+    async fn parent_landing(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        record_id: &str,
+        fields: &Value,
+    ) -> Result<(), AdapterError> {
+        let _ = (scope, kind, record_id, fields);
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

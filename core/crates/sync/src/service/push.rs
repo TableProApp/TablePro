@@ -2,6 +2,8 @@
 // each batch's key kept in the outbox before it is sent so a retry after a lost answer is the same request, and each
 // answer written to the bases in one commit with the outbox cleared.
 
+mod seal;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::Value;
@@ -12,12 +14,14 @@ use tablepro_records::record_id::{library_ids_match, parse_envelope_id, parse_uu
 use uuid::Uuid;
 
 use super::scopes::kind_off;
+use super::sealed::{Sealing, SentPlain};
 use super::team_library::{colliding_ids, library_kind};
 use super::{PassCtx, ServiceSync, begin};
 use crate::adapters::{approval, envelopes, local_view};
 use crate::api::adapter::LocalRecords;
 use crate::api::error::SyncError;
 use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, KindName, RecordKey, ScopeName};
+use crate::api::key_flows::RecordBody;
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{
     BaseRow, DeletedHistoryRow, OutboxRow, RefusedRow, Row, RowKey, RowRange, ScopeRow, Standing, StandingRow, Table,
@@ -44,6 +48,8 @@ struct Answer {
     // Each write taken, with the base it was diffed against.
     written: Vec<(RecordKey, Value, Option<Value>)>,
     refusals: Refusals,
+    // Each sealed write applied, whose floor moves to it in the same commit.
+    sealed: Vec<(RecordKey, SentPlain)>,
 }
 
 // The `refused` rows a diff or an answer writes and removes.
@@ -408,14 +414,27 @@ impl ServiceSync {
         let mut out = Vec::new();
         let mut pruned = Vec::new();
         let mut refusals = Refusals::forgetting(lapsed);
+        // The version personal records are written under now; none goes up from a device that cannot seal (0114).
+        let writing = match &ctx.sealing {
+            Some(_) if scope == ScopeName::Personal => self.keys.personal_envelope_version().await?,
+            _ => None,
+        };
+        let held_stale = match &ctx.sealing {
+            Some(_) if scope == ScopeName::Personal => {
+                super::sealed::held_stale(begin(&self.state).await?.as_mut(), scope).await?
+            }
+            _ => HashSet::new(),
+        };
         let kept_off = self.kept_off(scope).await?;
         let left = self.left_behind(scope).await?;
         let mut left_drops = Vec::new();
         for adapter in self.adapters.in_scope(scope) {
             let kind = adapter.kind();
+            let sealed = super::sealed::is_sealed(scope, &KindName::of(kind));
             if kind_off(row.policies, scope, kind)
                 || !categories.syncs(kind)
                 || (kind == Kind::SecretEnvelope && !self.seals(ctx, row))
+                || (sealed && (ctx.sealing.is_none() || writing.is_none()))
             {
                 continue;
             }
@@ -436,14 +455,29 @@ impl ServiceSync {
                 ),
                 None => (adapter.records(scope).await?, self.bases_in(scope, kind).await?),
             };
-            let local = going_up(kind, scope, records, &bases, &held);
-            let mut diffed = diff(
-                scope,
-                kind,
-                &local,
-                &bases,
-                skip.get(&KindName::of(kind)).unwrap_or(&none),
-            );
+            let floors = match (&ctx.sealing, sealed) {
+                (Some(_), true) => {
+                    super::sealed::floors(begin(&self.state).await?.as_mut(), scope, &KindName::of(kind)).await?
+                }
+                _ => HashMap::new(),
+            };
+            let local = going_up(kind, scope, seal::carry_floors(kind, records, &floors), &bases, &held);
+            let skipped = skip.get(&KindName::of(kind)).unwrap_or(&none);
+            let mut diffed = diff(scope, kind, &local, &bases, skipped);
+            if let (Some(sealing), Some(kv), true) = (&ctx.sealing, writing, sealed) {
+                seal::drop_unvouched(&mut diffed.pending, &floors, kv);
+                let reseals = seal::reseals(
+                    sealing,
+                    &diffed.pending,
+                    &local,
+                    &bases,
+                    &floors,
+                    &held_stale,
+                    skipped,
+                    kv,
+                )?;
+                diffed.pending.extend(reseals);
+            }
             forget_kept_off(&mut diffed, kind, &kept_off);
             let kept_back = hold_kept_off(&mut diffed, kind, &kept_off);
             left_drops.extend(hold_left_behind(&mut diffed, &bases, &left));
@@ -471,7 +505,10 @@ impl ServiceSync {
                 .pending
                 .into_iter()
                 .filter(|pending| {
-                    let print = fingerprint(&pending.change());
+                    let print = match writing.filter(|_| sealed) {
+                        Some(kv) => seal::sealed_print(pending, kv),
+                        None => fingerprint(&pending.change()),
+                    };
                     let held = refused.get(&pending.key).filter(|held| held.digest == print);
                     if held.is_some() {
                         standing.insert(pending.key.clone());
@@ -491,6 +528,8 @@ impl ServiceSync {
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
             if kind == Kind::HistoryEntry {
                 out.extend(self.sealed(ctx, pending).await?);
+            } else if let (Some(kv), true) = (writing, sealed) {
+                out.extend(self.seal_records(ctx, pending, &floors, kv).await?);
             } else {
                 out.extend(pending);
             }
@@ -573,7 +612,12 @@ impl ServiceSync {
                 continue;
             }
             let bases = self.bases_in(scope, kind).await?;
-            let local = going_up(kind, scope, adapter.records(scope).await?, &bases, &held);
+            let mut floors = HashMap::new();
+            if super::sealed::is_sealed(scope, &KindName::of(kind)) {
+                floors = super::sealed::floors(begin(&self.state).await?.as_mut(), scope, &KindName::of(kind)).await?;
+            }
+            let records = seal::carry_floors(kind, adapter.records(scope).await?, &floors);
+            let local = going_up(kind, scope, records, &bases, &held);
             let mut diffed = diff(
                 scope,
                 kind,
@@ -581,6 +625,8 @@ impl ServiceSync {
                 &bases,
                 skip.get(&KindName::of(kind)).unwrap_or(&none),
             );
+            // A copy the floor already holds is no change of the person's: it goes up only as a write-back.
+            seal::drop_floor_copies(&mut diffed.pending, &floors);
             forget_kept_off(&mut diffed, kind, &kept_off);
             hold_kept_off(&mut diffed, kind, &kept_off);
             hold_left_behind(&mut diffed, &bases, &left);
@@ -856,8 +902,18 @@ impl ServiceSync {
         let proof = self.push_proof(scope, &changes).await?;
         let digest = request_digest(epoch, &changes);
         let retention_ms = i64::try_from(ctx.body.idempotency_retention_secs.saturating_mul(1_000)).unwrap_or(i64::MAX);
+        let sent: Vec<(RecordKey, SentPlain)> = batch
+            .iter()
+            .filter_map(|pending| {
+                ctx.sealed_sent
+                    .get(&pending.key)
+                    .map(|sent| (pending.key.clone(), sent.clone()))
+            })
+            .collect();
         for fresh in [false, true] {
-            let key = self.outbox_key(scope, digest, retention_ms, fresh).await?;
+            let key = self
+                .outbox_key(scope, digest, retention_ms, fresh, ctx.sealing.as_deref(), &sent)
+                .await?;
             self.check_stop()?;
             // A team's edits go out only under the sign-in they were made in, and none once a delete of them began.
             if let Some(refused) = matches!(scope, ScopeName::Team(_))
@@ -895,6 +951,8 @@ impl ServiceSync {
         digest: [u8; 32],
         retention_ms: i64,
         fresh: bool,
+        sealing: Option<&Sealing>,
+        sent: &[(RecordKey, SentPlain)],
     ) -> Result<IdempotencyKey, SyncError> {
         let now = self.clock.now_ms();
         let mut txn = begin(&self.state).await?;
@@ -914,6 +972,15 @@ impl ServiceSync {
         });
         let key = row.idempotency_key.clone();
         txn.put(Row::Outbox(row)).await?;
+        // Each sealed write's floor records it as sent, with its wire id, in the commit that writes the outbox row, so a
+        // pull after a lost answer knows the copy for this device's own (0114, Writing).
+        for (record, plain) in sent {
+            let held = super::sealed::floor(txn.as_mut(), record).await?;
+            txn.put(Row::SealedFloor(seal::sent_floor(record, held, plain))).await?;
+            if let Some(sealing) = sealing {
+                txn.put(Row::SealedId(sealing.id_row(record, &plain.wire_id))).await?;
+            }
+        }
         self.check_stop()?;
         txn.commit().await?;
         Ok(key)
@@ -960,6 +1027,7 @@ impl ServiceSync {
         let mut refusals = Refusals::default();
         let mut conflicts = false;
         let mut tombstones: HashMap<Kind, Vec<String>> = HashMap::new();
+        let mut sealed = Vec::new();
         let applied: Vec<bool> = outcomes
             .iter()
             .map(|outcome| matches!(outcome, ChangeOutcome::Applied { .. }))
@@ -995,6 +1063,14 @@ impl ServiceSync {
                         }),
                         (PendingOp::Delete, None) => drops.push(pending.key.clone()),
                     }
+                    // A sealed write's base holds its plaintext, never the sealed body, and a sealed deletion's base is
+                    // a tombstone, as the diff reads one (0114, Writing).
+                    if let Some(sent) = ctx.sealed_sent.get(&pending.key) {
+                        if let Some(base) = puts.last_mut().filter(|base| base.key == pending.key) {
+                            seal::applied_base(base, sent);
+                        }
+                        sealed.push((pending.key.clone(), sent.clone()));
+                    }
                     if let (Some(kind), PendingOp::Delete) = (kind.filter(|kind| kind.is_create_once()), &pending.op) {
                         tombstones.entry(kind).or_default().push(pending.key.record_id.clone());
                     }
@@ -1029,11 +1105,30 @@ impl ServiceSync {
             }
         }
         let deleted_history = tombstones.get(&Kind::HistoryEntry).cloned().unwrap_or_default();
+        let sealed_deletion = |key: &RecordKey| {
+            ctx.sealed_sent
+                .get(key)
+                .is_some_and(|sent| sent.body == RecordBody::Deleted)
+        };
         let gone: Vec<RecordKey> = batch
             .iter()
             .zip(&applied)
-            .filter(|(pending, applied)| **applied && pending.op == PendingOp::Delete)
+            .filter(|(pending, applied)| {
+                **applied && (pending.op == PendingOp::Delete || sealed_deletion(&pending.key))
+            })
             .map(|(pending, _)| pending.key.clone())
+            .collect();
+        // What the person set went up as plaintext sealed whole; a sealed deletion set no value.
+        let written = taken_writes(batch, &applied)
+            .into_iter()
+            .filter_map(|(key, fields, base)| match ctx.sealed_sent.get(&key) {
+                Some(SentPlain {
+                    body: RecordBody::Fields(plain),
+                    ..
+                }) => Some((key, super::sealed::store_fields(plain), base)),
+                Some(_) => None,
+                None => Some((key, fields, base)),
+            })
             .collect();
         self.commit_answer(
             scope,
@@ -1042,8 +1137,9 @@ impl ServiceSync {
                 drops,
                 deleted_history,
                 gone,
-                written: taken_writes(batch, &applied),
+                written,
                 refusals,
+                sealed,
             },
         )
         .await?;
@@ -1059,6 +1155,7 @@ impl ServiceSync {
             gone,
             written,
             refusals,
+            sealed,
         } = answer;
         self.check_stop()?;
         let mut txn = begin(&self.state).await?;
@@ -1081,6 +1178,14 @@ impl ServiceSync {
         }
         for key in drops {
             txn.delete(&RowKey::Base(key)).await?;
+        }
+        // The floor moves to this device's own write, and a copy held for the record is dropped (0114, Reading).
+        for (key, sent) in sealed {
+            let held = super::sealed::floor(txn.as_mut(), &key).await?;
+            txn.put(Row::SealedFloor(seal::applied_floor(&key, held, &sent)))
+                .await?;
+            let wire = RecordKey::new(key.scope, key.kind.clone(), sent.wire_id.clone());
+            txn.delete(&RowKey::Held(wire)).await?;
         }
         // The answer and what the server refused land together, so a refusal outlives a restart (0066, `refused`).
         for row in refusals.puts {

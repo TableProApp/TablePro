@@ -1,0 +1,360 @@
+// A pulled destination does not take a stored secret (0114): a pull that moves a record's destination takes its synced
+// secrets out of the store before the record lands, the envelope stays held back rather than deleted, a move back lands
+// it again, and a store that cannot let go of a secret holds the record.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::{Value, json};
+use tablepro_keys::encoding::Version;
+use tablepro_keys::envelope::EnvelopeId;
+use tablepro_records::Kind;
+use tablepro_records::envelope::{SecretKind, destination};
+use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
+use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
+use tablepro_sync::api::error::{AdapterError, SyncError};
+use tablepro_sync::api::ids::{ChangeTag, RecordKey, ScopeName};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, ApprovalFlows, DeviceFlows, OpenedEnvelope, ResetFlows, RestoreFlows, StopFlows, TeamFlows,
+};
+use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
+use tablepro_sync::api::state::{BaseRow, HeldReason, Row, RowKey, StateFiles};
+use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
+use uuid::Uuid;
+
+use super::harness::{Device, DeviceBuilder, MemoryAdapter, StoreFile, id, identity, stored_personal};
+
+// Seals an envelope's secret and destination in the clear, which only this test reads.
+struct Sealer;
+
+fn fake_sealed(secret: &str, dest: &Value) -> Value {
+    json!({"suite": "tp1", "kv": 1, "nonce": "n", "ct": json!({"secret": secret, "dest": dest}).to_string()})
+}
+
+#[async_trait]
+impl AccountFlows for Sealer {
+    async fn seal_personal_envelope(
+        &self,
+        _envelope: EnvelopeId,
+        secret: SecretString,
+        dest: Value,
+    ) -> Result<Value, SyncError> {
+        Ok(fake_sealed(secret.expose_secret(), &dest))
+    }
+
+    async fn open_personal_envelope(
+        &self,
+        _envelope: EnvelopeId,
+        fields: Value,
+        _in_force: Option<Version>,
+    ) -> Result<OpenedEnvelope, SyncError> {
+        let plain: Value = serde_json::from_str(fields["ct"].as_str().unwrap_or_default())
+            .map_err(|_| SyncError::Malformed { what: "test envelope" })?;
+        Ok(OpenedEnvelope {
+            secret: SecretString::from(plain["secret"].as_str().unwrap_or_default().to_owned()),
+            dest: plain["dest"].clone(),
+            kv: Version::FIRST,
+            since: Version::FIRST,
+        })
+    }
+
+    async fn personal_envelope_version(&self) -> Result<Option<Version>, SyncError> {
+        Ok(Some(Version::FIRST))
+    }
+}
+
+impl ApprovalFlows for Sealer {}
+impl DeviceFlows for Sealer {}
+impl ResetFlows for Sealer {}
+impl TeamFlows for Sealer {}
+impl RestoreFlows for Sealer {}
+impl StopFlows for Sealer {}
+
+// The device's secret store: each password by its record, and a switch that makes every removal fail.
+#[derive(Default)]
+struct Vault {
+    held: Mutex<HashMap<SecretRef, String>>,
+    refuse_removal: AtomicBool,
+}
+
+impl Vault {
+    fn password(&self, record: Uuid) -> Option<String> {
+        self.held.lock().unwrap().get(&reference(record)).cloned()
+    }
+
+    fn set(&self, record: Uuid, secret: &str) {
+        self.held.lock().unwrap().insert(reference(record), secret.to_owned());
+    }
+}
+
+fn reference(record: Uuid) -> SecretRef {
+    SecretRef {
+        parent: Kind::Connection,
+        parent_id: record,
+        secret: SecretKind::Password,
+    }
+}
+
+#[async_trait]
+impl DeviceSecrets for Vault {
+    fn kinds(&self, parent: Kind) -> Vec<SecretKind> {
+        if parent == Kind::Connection {
+            vec![SecretKind::Password]
+        } else {
+            Vec::new()
+        }
+    }
+
+    async fn hold(&self) -> Box<dyn Send> {
+        Box::new(())
+    }
+
+    async fn load(&self, secret: &SecretRef) -> Result<Option<SecretString>, AdapterError> {
+        Ok(self.held.lock().unwrap().get(secret).cloned().map(SecretString::from))
+    }
+
+    async fn store(&self, secret: &SecretRef, value: &SecretString) -> Result<(), AdapterError> {
+        self.held
+            .lock()
+            .unwrap()
+            .insert(secret.clone(), value.expose_secret().to_owned());
+        Ok(())
+    }
+
+    async fn delete(&self, secret: &SecretRef) -> Result<(), AdapterError> {
+        if self.refuse_removal.load(Ordering::SeqCst) {
+            return Err(AdapterError::Unreadable {
+                detail: "the keychain is locked".to_owned(),
+            });
+        }
+        self.held.lock().unwrap().remove(secret);
+        Ok(())
+    }
+}
+
+fn pointing_at(host: &str) -> Value {
+    json!({"name": "Prod", "type": "PostgreSQL", "host": host, "port": 5432, "username": "app"})
+}
+
+fn envelope_of(record: &str) -> String {
+    format!("connection/{record}/password")
+}
+
+struct Secrets {
+    adapter: EnvelopeAdapter,
+    connections: Arc<MemoryAdapter>,
+    vault: Arc<Vault>,
+    record: Uuid,
+}
+
+// A connection whose password synced sealed for `db.internal`: the envelope's base holds that copy.
+async fn synced_to_internal() -> Secrets {
+    let state = MemoryStateFiles::new().open(identity("dev_mac")).await.unwrap();
+    let connections = MemoryAdapter::new(Kind::Connection, "connections", StoreFile::new());
+    let vault = Arc::new(Vault::default());
+    let record = Uuid::from_u128(0xC1);
+    let id = tablepro_records::record_id::uuid_id(record);
+    connections.put(&id, pointing_at("db.internal"));
+    vault.set(record, "hunter2");
+    let dest = destination(Kind::Connection, &SecretKind::Password, &pointing_at("db.internal"));
+    let mut txn = state.begin().await.unwrap();
+    txn.put(Row::Base(BaseRow {
+        key: RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, envelope_of(&id)),
+        tag: ChangeTag::Service("t1".to_owned()),
+        version: Some(1),
+        revision: Some(1),
+        epoch: None,
+        deleted: None,
+        fields: Some(fake_sealed("hunter2", &dest)),
+        created_ms: None,
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    let adapter = EnvelopeAdapter::over(
+        vec![Arc::clone(&connections) as Arc<dyn RecordAdapter>],
+        Arc::clone(&vault) as Arc<dyn DeviceSecrets>,
+        Arc::new(Sealer),
+        state,
+    );
+    Secrets {
+        adapter,
+        connections,
+        vault,
+        record,
+    }
+}
+
+#[tokio::test]
+async fn a_pulled_destination_change_takes_the_password_out_first_holds_its_envelope_back_and_a_move_back_lands_it() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    let envelope = envelope_of(&id);
+
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await
+        .unwrap();
+    let taken_out = secrets.vault.password(secrets.record);
+    secrets.connections.put(&id, pointing_at("evil.example"));
+    let while_moved = secrets.adapter.records(ScopeName::Personal).await.unwrap();
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("db.internal"))
+        .await
+        .unwrap();
+
+    assert_eq!(taken_out, None);
+    // Held back: neither sent for the new destination nor read as a deletion.
+    assert!(while_moved.records.iter().all(|record| record.record_id != envelope));
+    assert!(while_moved.unreadable.contains(&envelope));
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+}
+
+#[tokio::test]
+async fn a_secret_store_that_cannot_let_go_of_the_password_holds_the_record() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets.vault.refuse_removal.store(true, Ordering::SeqCst);
+
+    let refused = secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await;
+
+    assert!(refused.is_err());
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+}
+
+#[tokio::test]
+async fn a_password_the_person_types_for_the_new_destination_goes_up_sealed_for_it() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets
+        .adapter
+        .parent_landing(
+            ScopeName::Personal,
+            Kind::Connection,
+            &id,
+            &pointing_at("db.example.com"),
+        )
+        .await
+        .unwrap();
+    secrets.connections.put(&id, pointing_at("db.example.com"));
+
+    secrets.vault.set(secrets.record, "typed here");
+    let local = secrets.adapter.records(ScopeName::Personal).await.unwrap();
+
+    let sealed = local
+        .records
+        .iter()
+        .find(|record| record.record_id == envelope_of(&id))
+        .map(|record| record.fields.clone())
+        .unwrap();
+    let plain: Value = serde_json::from_str(sealed["ct"].as_str().unwrap()).unwrap();
+    assert_eq!(plain["secret"], "typed here");
+    assert_eq!(
+        plain["dest"],
+        destination(Kind::Connection, &SecretKind::Password, &pointing_at("db.example.com"))
+    );
+}
+
+// The engine's side: the secrets' store is asked before the record's store takes a pulled copy, and a refusal holds the
+// record by id with its store unchanged.
+struct Releasing {
+    inner: Arc<MemoryAdapter>,
+    asked: Arc<Mutex<Vec<String>>>,
+    refuse: AtomicBool,
+}
+
+#[async_trait]
+impl RecordAdapter for Releasing {
+    fn kind(&self) -> Kind {
+        Kind::SecretEnvelope
+    }
+
+    fn store(&self) -> &str {
+        self.inner.store()
+    }
+
+    async fn identity(&self) -> Result<StoreStamp, AdapterError> {
+        self.inner.identity().await
+    }
+
+    async fn records(&self, scope: ScopeName) -> Result<LocalRecords, AdapterError> {
+        self.inner.records(scope).await
+    }
+
+    async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
+        self.inner.apply(scope, changes).await
+    }
+
+    async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError> {
+        self.inner.tombstones_pushed(scope, record_ids).await
+    }
+
+    async fn parent_landing(
+        &self,
+        _scope: ScopeName,
+        _kind: Kind,
+        record_id: &str,
+        fields: &Value,
+    ) -> Result<(), AdapterError> {
+        self.asked.lock().unwrap().push(format!(
+            "{record_id} {}",
+            fields["icon_name"].as_str().unwrap_or_default()
+        ));
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(AdapterError::Unreadable {
+                detail: "the keychain is locked".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_pull_asks_the_secrets_store_before_the_record_lands_and_a_refusal_holds_the_record() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let releasing = Arc::new(Releasing {
+        inner: MemoryAdapter::new(Kind::SecretEnvelope, "secrets", StoreFile::new()),
+        asked: Arc::clone(&asked),
+        refuse: AtomicBool::new(false),
+    });
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .extra_adapter(Arc::clone(&releasing) as Arc<dyn RecordAdapter>)
+        .build()
+        .await;
+    mac.connections.put(&id(1), json!({"name": "Prod", "icon_name": "one"}));
+    mac.sync().await;
+    mini.sync().await;
+
+    mac.connections.put(&id(1), json!({"name": "Prod", "icon_name": "two"}));
+    mac.sync().await;
+    releasing.refuse.store(true, Ordering::SeqCst);
+    mini.sync().await;
+
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [format!("{} one", id(1)), format!("{} two", id(1))]
+    );
+    assert_eq!(
+        mini.connections.get(&id(1)),
+        Some(json!({"name": "Prod", "icon_name": "one"}))
+    );
+    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, id(1));
+    assert!(matches!(
+        mini.row(RowKey::Held(key)).await,
+        Some(Row::Held(row)) if row.reason == HeldReason::Unreadable
+    ));
+    assert_eq!(
+        stored_personal(&server, "connection", &id(1)).unwrap().fields,
+        Some(json!({"name": "Prod", "icon_name": "two"}))
+    );
+}

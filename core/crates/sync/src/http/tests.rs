@@ -204,6 +204,7 @@ async fn a_pull_keeps_each_record_s_field_text_as_the_server_sent_it() {
     assert_eq!(sent.method, "GET");
     assert_eq!(sent.target, "/v2/sync/scopes/personal/changes?cursor=c1&limit=100");
     assert_eq!(sent.header("authorization"), Some("Bearer access-1"));
+    assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
     assert_eq!(claims["htm"], "GET");
     assert_eq!(claims["htu"], format!("{api}/sync/scopes/personal/changes"));
     assert_eq!(claims["ath"], b64::encode(&Sha256::digest(TOKEN.as_bytes())));
@@ -238,6 +239,7 @@ async fn an_empty_page_is_caught_up_and_a_team_read_carries_no_proof() {
     let sent = log.lock().unwrap()[0].clone();
     assert_eq!(sent.target, format!("/v2/sync/scopes/{TEAM}/changes"));
     assert_eq!(sent.header("dpop"), None);
+    assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -285,6 +287,7 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
     let sent = log.lock().unwrap()[0].clone();
     let body: Value = serde_json::from_str(&sent.body).unwrap();
     assert_eq!(sent.method, "POST");
+    assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
     assert_eq!(
         sent.header("idempotency-key"),
         Some("6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44")

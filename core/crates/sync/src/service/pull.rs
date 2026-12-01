@@ -1,6 +1,8 @@
 // A scope's pull (0051, Pull; 0054, A pass): pages from the cursor, each written to the stores, then the bases, then
-// the cursor with the key version in force at it, so a crash replays a page with no effect. A snapshot's key objects
-// and envelopes wait until it is caught up; it commits its cursor only then.
+// the cursor with the key version in force at it, so a crash replays a page with no effect. A snapshot's key objects,
+// envelopes and sealed personal records wait until it is caught up; it commits its cursor only then.
+
+mod opened;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -14,6 +16,7 @@ use tablepro_records::schema::readable;
 use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
 use super::refill::Cut;
 use super::scopes::refresh;
+use super::sealed::{Place, Sealing, is_sealed};
 use super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::{PassCtx, ServiceSync, begin};
 use crate::adapters::approval::{self, Split};
@@ -26,7 +29,7 @@ use crate::api::key_flows::{ArrivalOrder, CaughtUp};
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{
     ApprovalDecision, ApprovalRow, BaseRow, ConflictRow, DeferredRow, DeletedHistoryRow, HeldReason, HeldRow, Row,
-    RowKey, RowRange, ScopeRow, Standing, Table,
+    RowKey, RowRange, ScopeRow, SealedFloorRow, Standing, Table,
 };
 use crate::api::transport::{DeletedReason, Proof, PullRequest, PulledPage, PulledRecord, TransportError};
 use crate::engine::{Judgement, base_of, settle, settle_moved};
@@ -65,8 +68,17 @@ struct Pull {
     categories: DeviceCategories,
     // Personal data arriving this pass, in the personal scope only.
     arrival: Option<Arc<Arrival>>,
-    // The sealed copy of each history entry this pull opened, which a hold keeps instead of the plaintext.
+    // The sealed copy of each history entry and personal record this pull opened, which a hold keeps instead of the
+    // plaintext.
     sealed: HashMap<RecordKey, PulledRecord>,
+    // How the personal scope's records open this pull; None leaves them unread (0114).
+    sealing: Option<Arc<Sealing>>,
+    // A snapshot's sealed personal records, opened once its key objects applied.
+    held_sealed: Vec<PulledRecord>,
+    // Each personal record taken this pull, merged against its floor's copy rather than its base (0114, Reading).
+    sealed_settle: HashMap<RecordKey, Option<BaseRow>>,
+    // The floor each copy taken moves to, written only with the base its settle writes.
+    sealed_floors: HashMap<RecordKey, SealedFloorRow>,
 }
 
 // A server that never lets a pull catch up, or a snapshot too large to keep, ends the pass instead of the device.
@@ -88,6 +100,8 @@ impl Pull {
         }
         if family(self.scope, &record.kind).is_some() {
             self.held_keys.push(record);
+        } else if is_sealed(self.scope, &record.kind) {
+            self.held_sealed.push(record);
         } else {
             self.held_envelopes.push(record);
         }
@@ -128,6 +142,8 @@ pub(super) struct PageWrites {
     pub(super) refused: Vec<RecordKey>,
     // The refills this commit ends, as their `stores_kinds` marks.
     refilled: Vec<RowKey>,
+    // Each sealed personal record's floor, written with its base (0114, The floor and the mark).
+    floors: Vec<SealedFloorRow>,
 }
 
 impl PageWrites {
@@ -144,6 +160,7 @@ impl PageWrites {
             && self.undeferred.is_empty()
             && self.rows.is_empty()
             && self.refilled.is_empty()
+            && self.floors.is_empty()
     }
 
     // The store refused the record's value: it is held by id with the server's copy, as a record this build cannot
@@ -157,6 +174,8 @@ impl PageWrites {
         self.approvals.retain(|(approved, _)| *approved != key);
         self.undeferred.retain(|undeferred| *undeferred != key);
         self.held.retain(|held| held.key != key);
+        // The device did not take the copy, so its floor stays where it was.
+        self.floors.retain(|floor| floor.key != key);
         // A history entry is held sealed. One whose sealed copy is gone keeps only its id, so no plaintext rests in the
         // state file, and the server serves the sealed copy again.
         let record = if key.kind.known() == Some(Kind::HistoryEntry) && record.fields_json.is_none() {
@@ -220,6 +239,13 @@ fn kept_copy_base(key: &RecordKey, deferred: &PulledRecord) -> Option<BaseRow> {
     })
 }
 
+// A sealed copy held under its wire id did not open or did not count, which only the server serving another changes; one
+// only its store refused is held under its local id and goes again (0114, Reading).
+fn held_under_wire_id(pull: &Pull, row: &HeldRow) -> bool {
+    is_sealed(pull.scope, &row.key.kind)
+        && (pull.sealing.is_none() || tablepro_keys::record::is_wire_id(&row.key.record_id))
+}
+
 // A live envelope held only because its store refused it: the keys judged it before the store saw it, and they hold
 // every one they refuse as unreadable (`envelope_opens`).
 fn taken_by_keys(row: &HeldRow) -> bool {
@@ -248,6 +274,9 @@ impl ServiceSync {
         info: &ScopeInfo,
     ) -> Result<(), SyncError> {
         let scope = info.scope;
+        if scope == ScopeName::Personal {
+            self.start_over_if_due(ctx).await?;
+        }
         self.read_rejoined(scope).await?;
         let adapters = self.adapters.in_scope(scope);
         let stored = self.scope_row(scope).await?;
@@ -276,18 +305,17 @@ impl ServiceSync {
             .collect();
         let can_open = ctx.keys_ready;
         let rebuilding = self.keys.rebuilding();
-        let sealed = match scope {
-            ScopeName::History => Kind::HistoryEntry,
-            ScopeName::Personal | ScopeName::Team(_) => Kind::SecretEnvelope,
-        };
-        // Envelopes kept while the device could not check them are read again in a snapshot once it can, which
-        // serves each one's current copy after the key objects (0051, Pull). Once a snapshot judged them, only a change
-        // of the keys reads them again, so one under a key this account was never given refills nothing. While their
-        // kind is off nothing reads them, and turning it on reads them again.
+        let sealing = ctx.sealing.clone().filter(|_| scope == ScopeName::Personal);
+        // Envelopes and sealed records kept while the device could not check them are read again in a snapshot once it
+        // can, which serves each one's current copy after the key objects (0051, Pull). Once a snapshot judged them,
+        // only a change of the keys reads them again, so one under a key this account was never given refills nothing.
+        // While their kind is off nothing reads them, and turning it on reads them again.
         let waiting = can_open
-            && categories.syncs(sealed)
             && self.holds_scope_key(scope).await?
-            && !self.waiting_envelopes(scope).await?.is_empty()
+            && !self
+                .waiting_envelopes(scope, &categories, sealing.is_some())
+                .await?
+                .is_empty()
             && waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
         // A build that reads a kind the last pull did not fetches again what it held for it (0054, Rules).
         // A kind this device turned off is not read, so turning it on reads it again the same way.
@@ -324,6 +352,10 @@ impl ServiceSync {
             categories,
             arrival,
             sealed: HashMap::new(),
+            sealing,
+            held_sealed: Vec::new(),
+            sealed_settle: HashMap::new(),
+            sealed_floors: HashMap::new(),
         };
         refresh(&mut row, info);
         if row.epoch.is_none() {
@@ -340,7 +372,11 @@ impl ServiceSync {
         let caught_up = self.pull_pages(ctx, &mut pull, &adapters, &mut row).await?;
         if pull.snapshot {
             self.finish_snapshot(ctx, &mut pull, &adapters, &mut row, info).await?;
-            if self.waiting_envelopes(scope).await?.is_empty() {
+            if self
+                .waiting_envelopes(scope, &pull.categories, pull.sealing.is_some())
+                .await?
+                .is_empty()
+            {
                 waited.remove(&scope);
             } else {
                 waited.insert(scope, key_mark(&self.state, scope, can_open, rebuilding).await?);
@@ -468,7 +504,8 @@ impl ServiceSync {
                                 || taken_by_keys(&row)
                                 || !matches!(kind, Kind::SecretEnvelope | Kind::HistoryEntry))
                                 && adapters.iter().any(|adapter| adapter.kind() == kind)
-                        }) =>
+                        })
+                        && !held_under_wire_id(pull, &row) =>
                 {
                     Some(row)
                 }
@@ -572,9 +609,29 @@ impl ServiceSync {
         let mut writes = PageWrites::default();
         let mut run: Option<(Family, Vec<PulledRecord>)> = None;
         let mut to_settle = Vec::new();
+        // Sealed personal records in order since the last run of key objects, each judged at its place.
+        let mut sealed: Vec<(PulledRecord, Place)> = Vec::new();
         for mut record in records {
             pull.seen
                 .insert((record.kind.as_str().to_owned(), record.record_id.clone()));
+            // A personal record is read only sealed, and only by a pull that can open it (0114). A kind turned off is read
+            // only by a refill, as any kind is.
+            if is_sealed(pull.scope, &record.kind) {
+                let off = record.kind.known().filter(|kind| !pull.categories.syncs(*kind));
+                if pull.sealing.is_none()
+                    || off.is_some_and(|kind| pull.cut.is_none() && !pull.pull_wins.contains(&kind))
+                    || (record.kind.known().is_none() && !pull.categories.keeps_unknown(&record.kind))
+                {
+                    continue;
+                }
+                self.flush_run(pull, run.take()).await?;
+                if pull.snapshot {
+                    pull.keep(record)?;
+                } else {
+                    sealed.push((record, Place::Delta(pull.in_force)));
+                }
+                continue;
+            }
             let key = RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone());
             // No store, base or patch ever holds a move marker; only an arriving move reads it (0051, Move markers).
             let marker = record.fields.as_mut().and_then(move_marker::strip);
@@ -607,6 +664,11 @@ impl ServiceSync {
                 continue;
             }
             if let Some(next) = family(pull.scope, &record.kind) {
+                // The records before a run of key objects are judged under the keys held at their place.
+                if !sealed.is_empty() {
+                    self.take_sealed(pull, adapters, std::mem::take(&mut sealed), &mut writes, &mut to_settle)
+                        .await?;
+                }
                 // What the server holds now, which a push-back after a restore judges by (0051, After a restore).
                 // With its fields, so a different record at the id never reads as this device's copy.
                 writes.bases.push(base_of(&key, false, &record));
@@ -663,6 +725,9 @@ impl ServiceSync {
             }
             to_settle.push(record);
         }
+        // The sealed records left came after the last run of key objects, which already applied.
+        self.take_sealed(pull, adapters, sealed, &mut writes, &mut to_settle)
+            .await?;
         self.flush_run(pull, run.take()).await?;
         self.settle_all(pull, adapters, to_settle, &mut writes).await?;
         Ok(writes)
@@ -731,12 +796,16 @@ impl ServiceSync {
 
     async fn settle_all(
         &self,
-        pull: &Pull,
+        pull: &mut Pull,
         adapters: &[Arc<dyn RecordAdapter>],
         records: Vec<PulledRecord>,
         writes: &mut PageWrites,
     ) -> Result<(), SyncError> {
         if records.is_empty() {
+            // A store in refill may still take the floor's copy of a record no copy counted for (0114).
+            if !writes.store.is_empty() {
+                self.write_store(pull, adapters, writes).await?;
+            }
             return Ok(());
         }
         let keys: Vec<RecordKey> = records
@@ -782,8 +851,17 @@ impl ServiceSync {
             let arrival = pull.arrival.as_deref().filter(|_| stored_base.is_none());
             let moved = arrival.and_then(|arrival| arrival.icloud_base(&key));
             let marker = arrival.and_then(|arrival| arrival.marker(&key));
-            let base = stored_base.or(moved.as_ref());
+            let mut base = stored_base.or(moved.as_ref());
             let mut judgement = pull.judge(kind, &key, base, &record);
+            // A sealed copy merges against the floor's copy, and the floor, not the epoch's cut, decides what counts.
+            if let Some(floor) = pull.sealed_settle.get(&key) {
+                if let Some(ancestor) = floor {
+                    base = Some(ancestor);
+                }
+                if judgement == Judgement::LocalWins {
+                    judgement = Judgement::Merge;
+                }
+            }
             // A copy a refill kept while the kind was off stands for the store the restore left: once the kind is on,
             // its refill merges against that copy, so what was edited since goes up (0066, `deferred`).
             let kept_copy = inputs
@@ -823,6 +901,12 @@ impl ServiceSync {
             self.settle_one(
                 pull, &inputs, key, kind, index, judgement, base, stored, record, marker, writes,
             );
+        }
+        // A sealed copy's floor moves with the base its settle wrote, and not for a copy the device kept off.
+        for base in &writes.bases {
+            if let Some(floor) = pull.sealed_floors.remove(&base.key) {
+                writes.floors.push(floor);
+            }
         }
         self.keep_envelopes_against_deletion(pull.scope, adapters, &locals, writes)
             .await?;
@@ -1147,10 +1231,17 @@ impl ServiceSync {
                 .get(*index)
                 .is_some_and(|adapter| adapter.kind() == Kind::SecretEnvelope)
         });
+        let secrets = adapters
+            .iter()
+            .find(|adapter| adapter.kind() == Kind::SecretEnvelope)
+            .cloned();
         for (index, changes) in grouped {
             if let Some(adapter) = adapters.get(index) {
+                let (changes, released) = self
+                    .release_secrets(scope, adapter.kind(), secrets.as_deref(), changes)
+                    .await?;
                 let applied = apply_keeping(adapter.as_ref(), scope, changes, || self.check_stop()).await?;
-                for record in applied.refused {
+                for record in released.into_iter().chain(applied.refused) {
                     let key = RecordKey::new(scope, record.kind.clone(), record.record_id.clone());
                     // Only the sealed copy of this very record stands in for it; a tombstone carries no plaintext.
                     let record = match pull.sealed.get(&key) {
@@ -1164,6 +1255,38 @@ impl ServiceSync {
             }
         }
         Ok(())
+    }
+
+    // Before a record lands with another destination, the store lets go of the secrets synced for the old one; a record
+    // whose secrets it could not let go of does not land, and comes back to be held (0114, A pulled destination does
+    // not take a stored secret).
+    async fn release_secrets(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        secrets: Option<&dyn RecordAdapter>,
+        changes: Vec<(PulledRecord, LocalChange)>,
+    ) -> Result<(Vec<(PulledRecord, LocalChange)>, Vec<PulledRecord>), SyncError> {
+        let Some(secrets) = secrets.filter(|_| scope == ScopeName::Personal && kind != Kind::SecretEnvelope) else {
+            return Ok((changes, Vec::new()));
+        };
+        let mut kept = Vec::with_capacity(changes.len());
+        let mut released = Vec::new();
+        for (record, change) in changes {
+            if let LocalChange::Put { record_id, fields } = &change {
+                self.check_stop()?;
+                if let Err(error) = secrets.parent_landing(scope, kind, record_id, fields).await {
+                    tracing::debug!(
+                        code = error.code(),
+                        "a record waits until its old secrets leave the store"
+                    );
+                    released.push(record);
+                    continue;
+                }
+            }
+            kept.push((record, change));
+        }
+        Ok((kept, released))
     }
 
     pub(super) async fn commit_page(&self, writes: PageWrites, row: Option<&ScopeRow>) -> Result<(), SyncError> {
@@ -1198,6 +1321,9 @@ impl ServiceSync {
         }
         for row in writes.rows {
             txn.put(row).await?;
+        }
+        for floor in writes.floors {
+            txn.put(Row::SealedFloor(floor)).await?;
         }
         for key in writes.refilled {
             txn.delete(&key).await?;
@@ -1241,6 +1367,17 @@ impl ServiceSync {
                 Opens::Waits => writes.held.push(held(HeldReason::AwaitingDeviceApproval, key, record)),
             }
         }
+        let sealed: Vec<(PulledRecord, Place)> = std::mem::take(&mut pull.held_sealed)
+            .into_iter()
+            .map(|record| (record, Place::Snapshot))
+            .collect();
+        self.take_sealed(pull, adapters, sealed, &mut writes, &mut opened)
+            .await?;
+        // Before approval a personal pull serves key objects only: it settles no base, store or epoch.
+        let whole = pull.scope != ScopeName::Personal || info.approved == Some(true);
+        if whole {
+            self.refill_from_floors(pull, adapters, &mut writes).await?;
+        }
         self.settle_all(pull, adapters, opened, &mut writes).await?;
         ctx.report.store_refused.extend(writes.refused.iter().cloned());
         let before = row.clone();
@@ -1251,8 +1388,6 @@ impl ServiceSync {
         if pull.older_read {
             row.older_cursor.clone_from(&pull.older_cursor);
         }
-        // Before approval a personal pull serves key objects only: it settles no base, store or epoch.
-        let whole = pull.scope != ScopeName::Personal || info.approved == Some(true);
         // A refill that kept envelopes it could not check is not done for them: their store and the epoch wait for a
         // pass that can, so that pass refills them by the same rule. Only a device that could check none leaves it
         // open; envelopes that wait for a team's key are held by id, and the store settles, so its other copies stop
@@ -1277,13 +1412,14 @@ impl ServiceSync {
             // In a history snapshot that stopped at its window this also lets go of older entries kept for the keys;
             // paging back serves them again and opens them then.
             if pull.can_open {
-                writes
-                    .unheld
-                    .extend(self.waiting_envelopes(pull.scope).await?.into_iter().filter(|key| {
-                        !pull
-                            .seen
-                            .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
-                    }));
+                let waiting = self
+                    .waiting_envelopes(pull.scope, &pull.categories, pull.sealing.is_some())
+                    .await?;
+                writes.unheld.extend(waiting.into_iter().filter(|key| {
+                    !pull
+                        .seen
+                        .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
+                }));
             }
             writes.undeferred.extend(self.deferred_unseen(pull).await?);
             if row.refill {
@@ -1353,6 +1489,10 @@ impl ServiceSync {
             categories: self.categories(),
             arrival: None,
             sealed: HashMap::new(),
+            sealing: None,
+            held_sealed: Vec::new(),
+            sealed_settle: HashMap::new(),
+            sealed_floors: HashMap::new(),
         };
         row.older_cursor = page.cursor.clone().filter(|_| !page.records.is_empty());
         let writes = self.take_page(&mut pull, &adapters, page.records).await?;
@@ -1382,21 +1522,31 @@ impl ServiceSync {
             .collect())
     }
 
-    // Envelopes, and in the history scope entries, kept until the keys could open them.
-    async fn waiting_envelopes(&self, scope: ScopeName) -> Result<Vec<RecordKey>, SyncError> {
+    // Envelopes, in the history scope entries, and with `records` the sealed personal records, kept until the keys
+    // could open them. A kind turned off waits for nothing.
+    async fn waiting_envelopes(
+        &self,
+        scope: ScopeName,
+        categories: &DeviceCategories,
+        records: bool,
+    ) -> Result<Vec<RecordKey>, SyncError> {
         let sealed = match scope {
             ScopeName::History => Kind::HistoryEntry,
             ScopeName::Personal | ScopeName::Team(_) => Kind::SecretEnvelope,
         };
         let rows = begin(&self.state)
             .await?
-            .scan(&RowRange::ScopeKind(Table::Held, scope, KindName::of(sealed)))
+            .scan(&RowRange::Scope(Table::Held, scope))
             .await?;
         Ok(rows
             .into_iter()
             .filter_map(|row| match row {
                 Row::Held(row) if row.reason == HeldReason::AwaitingDeviceApproval => Some(row.key),
                 _ => None,
+            })
+            .filter(|key| {
+                (key.kind == KindName::of(sealed) && categories.syncs(sealed))
+                    || (records && is_sealed(scope, &key.kind))
             })
             .collect())
     }
@@ -1412,6 +1562,8 @@ impl ServiceSync {
                 Row::Base(base) if !base.key.kind.is_key() => Some(base.key),
                 _ => None,
             })
+            // A pull that reads no sealed record sees none of them, and leaves their bases as they are.
+            .filter(|key| pull.sealing.is_some() || !is_sealed(key.scope, &key.kind))
             .filter(|key| {
                 !pull
                     .seen

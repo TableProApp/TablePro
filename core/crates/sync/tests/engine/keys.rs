@@ -94,6 +94,7 @@ async fn a_delta_page_applies_key_objects_in_order_and_each_envelope_under_the_v
     let keys = Arc::new(KeyLog::default());
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -128,6 +129,7 @@ async fn after_a_pushed_rotation_and_a_restart_the_replay_uses_the_version_store
     let server = FakeServer::new();
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -144,6 +146,7 @@ async fn after_a_pushed_rotation_and_a_restart_the_replay_uses_the_version_store
 
     let keys = Arc::new(KeyLog::default());
     let restarted = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .state(state)
         .seed(seed)
         .connections(connections.0, connections.1)
@@ -172,6 +175,7 @@ async fn a_snapshot_applies_its_key_objects_as_one_set_once_caught_up_and_its_en
     let keys = Arc::new(KeyLog::default());
     let secrets = envelopes();
     let mini = DeviceBuilder::new(&server, "dev_mini")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -202,6 +206,7 @@ async fn a_team_roster_is_read_once_its_pull_is_caught_up() {
     server.add_team(team, &[(account(), Role::Owner), (member, Role::Member)]);
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -227,6 +232,7 @@ async fn a_new_epoch_pushes_key_objects_back_first_and_a_final_refusal_holds_the
     let keys = Arc::new(KeyLog::default());
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -274,6 +280,7 @@ async fn a_push_back_cut_short_runs_again_before_anything_else_goes_up() {
     let server = FakeServer::new();
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -314,6 +321,7 @@ async fn an_expired_cursor_behind_a_new_epoch_refills() {
     let server = FakeServer::new();
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -338,6 +346,7 @@ async fn a_team_envelope_waits_while_the_team_is_due_a_rotation() {
     server.add_team(team, &[(account(), Role::Owner)]);
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Team(team), Arc::clone(&secrets))
         .build()
         .await;
@@ -385,6 +394,7 @@ async fn a_team_envelope_pulled_before_approval_is_taken_once_the_device_is_appr
     let secrets = envelopes();
     let keys = Arc::new(KeyLog::waiting_for_approval());
     let mini = DeviceBuilder::new(&server, "dev_mini")
+        .personal_key_unserved()
         .unapproved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Team(team), Arc::clone(&secrets))
@@ -442,6 +452,7 @@ async fn a_refill_that_kept_envelopes_unchecked_refills_them_once_the_device_can
     secrets.put(&envelope, json!({"suite": "tp1", "kv": 1, "nonce": "old", "ct": "old"}));
     let keys = Arc::new(KeyLog::waiting_for_approval());
     let mini = DeviceBuilder::new(&server, "dev_mini")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Team(team), Arc::clone(&secrets))
         .build()
@@ -470,6 +481,7 @@ async fn envelopes_held_while_the_key_tables_rebuild_are_read_again_once_the_reb
     let keys = Arc::new(KeyLog::rebuilding());
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
@@ -528,6 +540,7 @@ async fn an_envelope_the_policy_refused_goes_up_once_password_sync_is_on_again()
     let server = FakeServer::new();
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -571,6 +584,7 @@ async fn the_envelope_of_a_connection_kept_on_the_device_is_not_deleted_on_the_s
     let server = FakeServer::new();
     let secrets = envelopes();
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -598,10 +612,12 @@ async fn an_envelope_pulled_while_the_store_cannot_read_its_copy_lands_once_it_c
     let server = FakeServer::new();
     let (mac_secrets, other_secrets) = (envelopes(), envelopes());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&mac_secrets))
         .build()
         .await;
     let other = DeviceBuilder::new(&server, "dev_other")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&other_secrets))
         .build()
         .await;
@@ -634,6 +650,7 @@ async fn an_envelope_store_seen_for_the_first_time_holds_a_refused_envelope_as_w
     let server = FakeServer::new();
     let other_secrets = envelopes();
     let other = DeviceBuilder::new(&server, "dev_other")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&other_secrets))
         .build()
         .await;
@@ -644,6 +661,7 @@ async fn an_envelope_store_seen_for_the_first_time_holds_a_refused_envelope_as_w
     secrets.without_identity();
     secrets.refuse_value(&envelope_id(1), true);
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .adapter(ScopeName::Personal, Arc::clone(&secrets))
         .build()
         .await;
@@ -667,6 +685,7 @@ async fn a_key_flow_the_network_failed_ends_the_pass_once_its_records_went_up() 
     let server = FakeServer::new();
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
@@ -703,6 +722,7 @@ async fn a_pass_whose_push_fails_keeps_the_longer_wait_a_key_flow_was_told() {
     let server = FakeServer::new();
     let keys = Arc::new(KeyLog::default());
     let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
         .keys(Arc::clone(&keys))
         .build()
         .await;
