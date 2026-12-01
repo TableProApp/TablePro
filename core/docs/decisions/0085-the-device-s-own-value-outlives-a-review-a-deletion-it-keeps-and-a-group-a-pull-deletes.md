@@ -1,6 +1,6 @@
 # 0085: The device's own value outlives a review, a deletion it keeps and a group a pull deletes
 
-- **Status**: Accepted; amends 0044, 0054, 0067, 0071, 0079 and 0080
+- **Status**: Accepted; amends 0044, 0054, 0067, 0071, 0079 and 0080; a review row on iCloud and in the personal scope amended by 0114
 - **Date**: 2026-11-29
 
 ## Context
