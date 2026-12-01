@@ -270,19 +270,32 @@ impl EnvelopeAdapter {
             .collect())
     }
 
-    async fn mark_landing(&self, marks: &Marks) -> Result<(), AdapterError> {
+    // A mark that already says where its record pointed keeps it until it is settled: a later landing that takes
+    // nothing out has nothing newer to say.
+    async fn mark_landing(&self, marks: &Marks) -> Result<Marks, AdapterError> {
         if marks.is_empty() {
-            return Ok(());
+            return Ok(Marks::new());
         }
         let mut txn = self.state.begin().await.map_err(state_error)?;
+        let mut kept = Marks::new();
         for (envelope_id, held) in marks {
+            let open = match txn
+                .get(&RowKey::Held(landing_key(envelope_id)))
+                .await
+                .map_err(state_error)?
+            {
+                Some(Row::Held(row)) => landing_of(&row).and_then(|(_, held)| held),
+                _ => None,
+            };
+            let held = held.clone().or(open);
             txn.put(Row::Held(landing_row(envelope_id, held.as_ref())))
                 .await
                 .map_err(state_error)?;
+            kept.insert(envelope_id.clone(), held);
         }
         txn.commit().await.map_err(state_error)?;
-        lock(&self.marking).extend(marks.clone());
-        Ok(())
+        lock(&self.marking).extend(kept.clone());
+        Ok(kept)
     }
 
     async fn unmark_landing(&self, envelope_ids: &[String]) -> Result<(), AdapterError> {
@@ -909,7 +922,7 @@ impl RecordAdapter for EnvelopeAdapter {
             .iter()
             .map(|(_, envelope_id, held, value)| (envelope_id.clone(), held.clone().filter(|_| value.is_some())))
             .collect();
-        self.mark_landing(&marked).await?;
+        let marked = self.mark_landing(&marked).await?;
         for (reference, envelope_id, held, value) in plan {
             let Some(value) = value else {
                 continue;

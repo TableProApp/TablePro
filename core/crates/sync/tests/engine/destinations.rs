@@ -511,6 +511,34 @@ async fn a_crash_puts_the_password_back_where_a_destination_changed_here_points(
 }
 
 #[tokio::test]
+async fn a_later_landing_that_takes_nothing_keeps_where_an_open_landing_found_the_record() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    // Pointed elsewhere here, with the synced password, when a pull took it out and the run ended before the record
+    // landed.
+    secrets.connections.put(&id, pointing_at("db.moved"));
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await
+        .unwrap();
+    let restarted = secrets.restarted();
+
+    // A move back to where the envelope was sealed for, which the record's store refuses.
+    restarted
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("db.internal"))
+        .await
+        .unwrap();
+    restarted
+        .parent_landed(ScopeName::Personal, Kind::Connection, &id)
+        .await
+        .unwrap();
+
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+    assert!(!secrets.state_holds(&envelope_of(&id)).await);
+}
+
+#[tokio::test]
 async fn a_landing_mark_stays_while_its_record_cannot_be_read() {
     let secrets = synced_to_internal().await;
     let id = tablepro_records::record_id::uuid_id(secrets.record);

@@ -24,8 +24,7 @@ use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, KindName, RecordKey, S
 use crate::api::key_flows::RecordBody;
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{
-    BaseRow, DeletedHistoryRow, HeldReason, OutboxRow, RefusedRow, Row, RowKey, RowRange, ScopeRow, Standing,
-    StandingRow, Table,
+    BaseRow, DeletedHistoryRow, OutboxRow, RefusedRow, Row, RowKey, RowRange, ScopeRow, Standing, StandingRow, Table,
 };
 use crate::api::transport::{
     Change, ChangeOp, ChangeOutcome, DeletedReason, Proof, PushBatch, RejectedCode, TransportError,
@@ -796,16 +795,15 @@ impl ServiceSync {
             let mut txn = begin(&self.state).await?;
             for table in [Table::Held, Table::Conflicts] {
                 for row in txn.scan(&RowRange::Scope(table, scope)).await? {
-                    // A record a store in refill refused keeps its secrets' envelopes back too: the restored store may
-                    // bind a secret to a destination it was never sealed for (0114, A store in refill).
-                    let (key, keeps_envelopes) = match row {
-                        Row::Held(row) => (row.key, row.reason == HeldReason::RefusedInRefill),
-                        Row::Conflict(row) => (row.key, true),
+                    let key = match row {
+                        Row::Held(row) => row.key,
+                        Row::Conflict(row) => row.key,
                         _ => continue,
                     };
                     if table == Table::Conflicts && key.kind == KindName::of(Kind::LibraryConnection) {
                         contested.push(key.record_id.clone());
-                    } else if let (true, ScopeName::Personal, Some(kind)) = (keeps_envelopes, scope, key.kind.known()) {
+                    } else if let (Table::Conflicts, ScopeName::Personal, Some(kind)) = (table, scope, key.kind.known())
+                    {
                         owners.push((kind, key.record_id.clone()));
                     }
                     skip.entry(key.kind).or_default().insert(key.record_id);
