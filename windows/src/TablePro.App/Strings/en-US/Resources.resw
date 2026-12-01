@@ -3074,6 +3074,14 @@ New fingerprint: {2}</value>
     <value>{0} needs a paid plan</value>
     <comment>{0} is the name of a feature.</comment>
   </data>
+  <data name="LicenseNeedsNamedPlan" xml:space="preserve">
+    <value>{0} needs a {1} plan</value>
+    <comment>{0} is the name of a feature, {1} the name of a plan, such as Pro or Team.</comment>
+  </data>
+  <data name="LicenseNotInPlan" xml:space="preserve">
+    <value>{0} isn't included in your plan</value>
+    <comment>{0} is the name of a feature.</comment>
+  </data>
   <data name="LicenseDeviceLimitMessage" xml:space="preserve">
     <value>Remove a device in Settings to use your plan on this computer.</value>
   </data>
@@ -3091,6 +3099,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="LicenseUpgrade" xml:space="preserve">
     <value>Upgrade plan</value>
+  </data>
+  <data name="LicenseUpgradeTo" xml:space="preserve">
+    <value>Upgrade to {0}</value>
+    <comment>{0} is the name of a plan, such as Pro or Team.</comment>
   </data>
   <data name="LicenseOpenAccountSettings" xml:space="preserve">
     <value>Open account settings</value>

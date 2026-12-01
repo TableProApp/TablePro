@@ -265,7 +265,7 @@ public sealed partial class SettingsView
             return;
         }
 
-        var action = new Button { Content = LicenseText.Action(notice.Action) };
+        var action = new Button { Content = LicenseText.Action(notice, notice.Action) };
         AutomationProperties.SetAutomationId(action, "SyncGateAction");
         action.Click += async (_, _) => await PerformGateActionAsync(notice.Action).ConfigureAwait(true);
         SyncGateBar.Title = LicenseText.Title(notice, PlanFeatures.ServiceSync);
