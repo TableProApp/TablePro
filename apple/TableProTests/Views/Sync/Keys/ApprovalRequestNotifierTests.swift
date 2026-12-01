@@ -250,6 +250,46 @@ struct ApprovalRequestNotifierTests {
         #expect(fixture.prompter.prompted == ["request-1"])
     }
 
+    @Test("A request waiting on macOS's unanswered permission prompt prompts once TablePro comes to the front")
+    func unansweredPermissionLeavesTheRequestForTheFront() async throws {
+        let fixture = NotifierFixture()
+        fixture.presenter.status = .notDetermined
+        fixture.presenter.holdsPermissionPrompt = true
+        fixture.approved([Self.request("request-1")])
+        let notifier = fixture.notifier()
+        notifier.start()
+        fixture.keys.keyChanges.send()
+        try await waitUntil { fixture.presenter.permissionRequests == 1 }
+
+        fixture.frontmost = true
+        fixture.activations.send()
+        try await waitUntil(timeout: .seconds(3)) { fixture.prompter.prompted == ["request-1"] }
+        fixture.presenter.answerPermission()
+        await notifier.read()
+
+        #expect(fixture.presenter.posted.isEmpty)
+        #expect(fixture.presenter.permissionRequests == 1)
+    }
+
+    @Test("Notifications allowed on the permission prompt post the request that waited, while TablePro stays away")
+    func allowedPermissionPostsWhatWaited() async throws {
+        let fixture = NotifierFixture()
+        fixture.presenter.status = .notDetermined
+        fixture.presenter.holdsPermissionPrompt = true
+        fixture.approved([Self.request("request-1")])
+        let notifier = fixture.notifier()
+        notifier.start()
+        fixture.keys.keyChanges.send()
+        try await waitUntil { fixture.presenter.permissionRequests == 1 }
+
+        fixture.presenter.answerPermission()
+
+        try await waitUntil { fixture.presenter.posted.count == 1 }
+        await notifier.read()
+        #expect(fixture.presenter.posted.map { $0.identifier } == [ApprovalRequestNotifier.identifier(for: "request-1")])
+        #expect(fixture.prompter.prompted.isEmpty)
+    }
+
     @Test("A request the End-to-End Encryption page shows is seen there and told nowhere else")
     func pageOnScreenTellsNothing() async {
         let fixture = NotifierFixture()
