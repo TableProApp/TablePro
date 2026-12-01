@@ -60,6 +60,8 @@ public enum ApprovalLabel
     AiRules,
     AiToolsAlwaysAllowed,
     Password,
+    AiProvider,
+    AiServerAddress,
 }
 
 // A value in the words the connection form shows it in.
@@ -94,6 +96,9 @@ public enum ApprovalWord
     PasswordPrompt,
     PasswordStored,
     PasswordPgpass,
+    AiProviderAnthropic,
+    AiProviderOpenAI,
+    AiProviderCompatible,
 }
 
 public enum ApprovalIntro
@@ -157,6 +162,7 @@ public sealed record ApprovalLookup(
 public static class SyncApprovalItems
 {
     private const int NameLimit = 80;
+    private const string WindowsSettings = "windows_settings";
 
     private static readonly string[] Order =
     [
@@ -268,7 +274,7 @@ public static class SyncApprovalItems
         }
 
         var engine = isConnection && state.Type is { } type ? lookup.Engine(type) : null;
-        var context = new Context(recordKind, state, engine, pending);
+        var context = new Context(recordKind, kind, state, engine, pending);
         var rows = new List<ApprovalRow>();
         foreach (var field in record.Fields)
         {
@@ -276,6 +282,11 @@ public static class SyncApprovalItems
             if (path.Count == 0
                 || (record.NewRecord && !SetsSomething(field.Pulled, path))
                 || (isConnection && !Shows(path, state, engine)))
+            {
+                continue;
+            }
+
+            if (!record.NewRecord && Unchanged(field.Current, field.Pulled, path))
             {
                 continue;
             }
@@ -305,6 +316,7 @@ public static class SyncApprovalItems
 
     private sealed record Context(
         ApprovalRecordKind Kind,
+        string Type,
         ConnectionState State,
         DatabaseEngine? Engine,
         IReadOnlyDictionary<string, string> Pending);
@@ -376,6 +388,8 @@ public static class SyncApprovalItems
             "ssh_config" => network && SshShows(sub, state),
             "ssh_profile_id" or "ssh_route" => network && state.SshEnabled != false,
             "ssl_config" => network && SslShows(sub, state, engine),
+            // The macOS drivers' own fields: the core's drivers read none of them.
+            "additional_fields" => false,
             _ => true,
         };
     }
@@ -419,7 +433,7 @@ public static class SyncApprovalItems
         var verbatim = Visible(string.Join('.', path));
         var label = context.Kind switch
         {
-            ApprovalRecordKind.Settings => null,
+            ApprovalRecordKind.Settings => SettingsLabel(path, context.Type),
             ApprovalRecordKind.SshProfile => SshProfileLabel(path[0]),
             ApprovalRecordKind.CredentialProfile => path[0] switch
             {
@@ -440,6 +454,17 @@ public static class SyncApprovalItems
 
         return (label, verbatim);
     }
+
+    // The Settings rows of this app's options that wait (core records settings/windows.rs); any other keeps its key.
+    private static ApprovalLabel? SettingsLabel(IReadOnlyList<string> path, string type) =>
+        type == WindowsSettings && path is ["options", var option]
+            ? option switch
+            {
+                "aiProvider" => ApprovalLabel.AiProvider,
+                "compatibleAddress" => ApprovalLabel.AiServerAddress,
+                _ => null,
+            }
+            : null;
 
     private static ApprovalLabel? SshProfileLabel(string key) => key switch
     {
@@ -560,19 +585,30 @@ public static class SyncApprovalItems
         var parsed = Parse(json);
         if (path is ["additional_fields", _])
         {
-            return EntryValue(parsed) is { Length: > 0 } entry ? new ApprovalValue.Text(Visible(entry)) : Word(ApprovalWord.NotSet);
+            return EntryValue(parsed) switch
+            {
+                { Length: > 0 } entry => new ApprovalValue.Text(Visible(entry)),
+                { } => Word(ApprovalWord.Empty),
+                null => Word(ApprovalWord.NotSet),
+            };
         }
 
         var key = context.Kind == ApprovalRecordKind.Settings ? path[^1] : string.Join('/', path);
+        if (context.Type == WindowsSettings && key == "aiProvider")
+        {
+            return ProviderWord(parsed);
+        }
+
         return parsed switch
         {
             null or { ValueKind: JsonValueKind.Null } => Word(ApprovalWord.NotSet),
             { ValueKind: JsonValueKind.True } => Word(ApprovalWord.On),
             { ValueKind: JsonValueKind.False } => Word(ApprovalWord.Off),
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
+            // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
                 ? TextValue(given, key, context)
-                : Word(ApprovalWord.NotSet),
+                : Word(ApprovalWord.Empty),
             { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
@@ -628,6 +664,20 @@ public static class SyncApprovalItems
                 ? new ApprovalValue.Text(Cut(Visible(name)))
                 : Word(ApprovalWord.ProfileFromAnotherDevice),
             _ => new ApprovalValue.Text(Visible(text)),
+        };
+    }
+
+    // No provider is Settings' Off; a name this build does not know shows as sent.
+    private static ApprovalValue ProviderWord(JsonElement? value)
+    {
+        var name = value is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+        return name switch
+        {
+            null => Word(ApprovalWord.Off),
+            nameof(AiProvider.Anthropic) => Word(ApprovalWord.AiProviderAnthropic),
+            nameof(AiProvider.OpenAI) => Word(ApprovalWord.AiProviderOpenAI),
+            nameof(AiProvider.OpenAICompatible) => Word(ApprovalWord.AiProviderCompatible),
+            _ => new ApprovalValue.Text(Visible(name)),
         };
     }
 
@@ -752,6 +802,40 @@ public static class SyncApprovalItems
     };
 
     private static ApprovalValue.Word Word(ApprovalWord word) => new(word);
+
+    // The same JSON, member order aside, never the same words: two profiles read alike, and an empty host is not none.
+    private static bool Unchanged(string? current, string? pulled, IReadOnlyList<string> path)
+    {
+        if (string.Equals(current, pulled, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var (a, b) = (Parse(current), Parse(pulled));
+        if ((current is not null && a is null) || (pulled is not null && b is null))
+        {
+            return false;
+        }
+
+        if (path is ["additional_fields", _])
+        {
+            (a, b) = (EntryOf(a), EntryOf(b));
+        }
+
+        // A null member is one the record does not hold, as a merge patch reads it.
+        return (Held(a), Held(b)) switch
+        {
+            ({ } left, { } right) => string.Equals(Sorted(left), Sorted(right), StringComparison.Ordinal),
+            (null, null) => true,
+            _ => false,
+        };
+    }
+
+    // A driver field compares by the value its {"id", "value"} entry holds.
+    private static JsonElement? EntryOf(JsonElement? value) =>
+        value is { ValueKind: JsonValueKind.Object } entry && entry.TryGetProperty("value", out var inner) ? inner : value;
+
+    private static JsonElement? Held(JsonElement? value) => value is { ValueKind: JsonValueKind.Null } ? null : value;
 
     // A driver field arrives as its {"id", "value"} entry; an older shape may send the bare value.
     private static string? EntryValue(JsonElement? value) => value switch
