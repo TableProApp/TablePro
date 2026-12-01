@@ -47,6 +47,12 @@ fn as_member(value: &Value) -> Option<Value> {
     (!value.is_null()).then(|| value.clone())
 }
 
+// Only a team's values ask the person (0114, Approvals). A personal row is one a build before it left, which the next
+// pass settles, or a later one when the store cannot be read: no review lists, counts or decides it meanwhile.
+fn asks(key: &RecordKey) -> bool {
+    matches!(key.scope, ScopeName::Team(_))
+}
+
 // Whether the row still holds its member back in `copy`, the store's copy of the record: a waiting or refused row whose
 // member the store keeps at the value the row held back. One a build before 0085 wrote holds whatever the store holds.
 pub fn holds_back(row: &ApprovalRow, copy: Option<&Value>) -> bool {
@@ -440,7 +446,7 @@ pub struct Tally {
 pub fn tally<'a>(rows: impl Iterator<Item = &'a ApprovalRow>) -> Tally {
     let mut records = BTreeSet::new();
     let mut hasher = Sha256::new();
-    for row in rows.filter(|row| row.decision.is_waiting()) {
+    for row in rows.filter(|row| row.decision.is_waiting() && asks(&row.key)) {
         for part in [
             row.key.scope.to_string().as_str(),
             row.key.kind.as_str(),
@@ -584,7 +590,7 @@ impl Queue<'_> {
         let mut grouped: BTreeMap<RecordKey, Vec<ApprovalRow>> = BTreeMap::new();
         for row in rows {
             let Row::Approval(row) = row else { continue };
-            if row.decision.is_waiting() {
+            if row.decision.is_waiting() && asks(&row.key) {
                 grouped.entry(row.key.clone()).or_default().push(row);
             }
         }
@@ -632,6 +638,9 @@ impl Queue<'_> {
     // `seen` names the value the person was shown. A pull that changed it since leaves nothing decided, and the person
     // is asked about the new value (0066, Rules).
     pub async fn decide(&self, key: &RecordKey, field: &str, seen: [u8; 32], approve: bool) -> Result<(), SyncError> {
+        if !asks(key) {
+            return Err(SyncError::Unknown { what: "approval" });
+        }
         let mut txn = self.state.begin().await?;
         let Some(Row::Approval(row)) = txn.get(&RowKey::Approval(key.clone(), field.to_owned())).await? else {
             return Err(SyncError::Unknown { what: "approval" });
@@ -645,6 +654,9 @@ impl Queue<'_> {
 
     // Every value of the record that waits, as `waiting` listed them under `seen`.
     pub async fn decide_record(&self, key: &RecordKey, seen: [u8; 32], approve: bool) -> Result<(), SyncError> {
+        if !asks(key) {
+            return Err(SyncError::Unknown { what: "approval" });
+        }
         let mut txn = self.state.begin().await?;
         let rows: Vec<ApprovalRow> = rows_of(txn.as_mut(), key)
             .await?
