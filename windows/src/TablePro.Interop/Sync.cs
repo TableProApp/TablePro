@@ -59,8 +59,9 @@ public sealed record SyncScopeStatus(
     bool? PasswordSync,
     bool? HistorySync);
 
-// What the first upload sends, what stays on this device, and the passwords sealed for it.
-public sealed record SyncUploadPlan(long Records, long StayingBehind, long SecretsToSeal);
+// What the first upload sends, what stays on this device, and the passwords sealed for it. LocalConnections are the
+// Local only and sample connections; TurnedOff is what a category turned off holds back, passwords included.
+public sealed record SyncUploadPlan(long Records, long LocalConnections, long TurnedOff, long SecretsToSeal);
 
 // The answer names Account back, so one given for an account signed out meanwhile is refused with sync.changed.
 public sealed record NewIdentityPlan(long Unsent, string Account);

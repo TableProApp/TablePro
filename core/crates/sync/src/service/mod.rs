@@ -794,24 +794,26 @@ impl ServiceSync {
     // What a move of personal data here takes and what stays on the device (0054, Moving between providers).
     pub(crate) async fn personal_plan(&self) -> Result<MovePlan, SyncError> {
         let categories = self.categories();
-        let mut plan = MovePlan {
-            records: 0,
-            staying_behind: 0,
-            secrets_to_seal: 0,
-        };
+        let mut plan = MovePlan::default();
         for adapter in self.adapters.in_scope(ScopeName::Personal) {
             let kind = adapter.kind();
+            let on = categories.syncs(kind);
             let local = adapter.records(ScopeName::Personal).await?;
             // Before the keys exist nothing is sealed yet, so the secrets the move will seal read as held.
-            if kind == Kind::SecretEnvelope && categories.syncs(kind) {
-                plan.secrets_to_seal += u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
+            if kind == Kind::SecretEnvelope {
+                let held = u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
+                match on {
+                    true => plan.secrets_to_seal += held,
+                    false => plan.turned_off += held,
+                }
             }
             for record in local.records {
-                let goes = record.standing == Standing::Syncs && categories.syncs(kind);
-                match (goes, kind) {
-                    (true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
-                    (true, _) => plan.records += 1,
-                    (false, _) => plan.staying_behind += 1,
+                match (record.standing, on, kind) {
+                    (Standing::Syncs, true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
+                    (Standing::Syncs, true, _) => plan.records += 1,
+                    (Standing::Syncs, false, _) => plan.turned_off += 1,
+                    (Standing::LocalOnly, _, Kind::Connection) => plan.local_connections += 1,
+                    (Standing::LocalOnly | Standing::Unknown, _, _) => {}
                 }
             }
         }

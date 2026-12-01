@@ -158,8 +158,11 @@ struct SyncMoveSheet: View {
                 if plan.secretsToSeal > 0 {
                     Text(verbatim: Self.secretsLine(plan.secretsToSeal))
                 }
-                if plan.stayingBehind > 0 {
-                    Text(verbatim: Self.stayingBehindLine(plan.stayingBehind))
+                if plan.localConnections > 0 {
+                    Text(verbatim: Self.localConnectionsLine(plan.localConnections))
+                }
+                if plan.turnedOff > 0 {
+                    Text(verbatim: Self.turnedOffLine(plan.turnedOff))
                 }
             }
             .foregroundStyle(.secondary)
@@ -322,13 +325,16 @@ struct SyncMoveSheet: View {
             )
     }
 
-    private static func stayingBehindLine(_ count: UInt64) -> String {
+    private static func localConnectionsLine(_ count: UInt64) -> String {
         count == 1
-            ? String(localized: "1 item stays on this Mac: a Local only or sample connection, or a category you turned off.")
-            : String(
-                format: String(localized: "%lld items stay on this Mac: Local only and sample connections, and categories you turned off."),
-                Int64(clamping: count)
-            )
+            ? String(localized: "1 Local only or sample connection stays on this Mac.")
+            : String(format: String(localized: "%lld Local only and sample connections stay on this Mac."), Int64(clamping: count))
+    }
+
+    private static func turnedOffLine(_ count: UInt64) -> String {
+        count == 1
+            ? String(localized: "1 item in a category you turned off stays on this Mac.")
+            : String(format: String(localized: "%lld items in categories you turned off stay on this Mac."), Int64(clamping: count))
     }
 
     // Recovery key setup and device approval come before the first upload (core ADR 0055, PersonalSyncProvider).

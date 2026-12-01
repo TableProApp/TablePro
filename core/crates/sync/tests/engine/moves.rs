@@ -10,17 +10,19 @@ use serde_json::{Value, json};
 use tablepro_records::Kind;
 use tablepro_records::cloudkit::{CloudFields, from_wire, record_name, record_type_of, to_wire};
 use tablepro_records::move_marker::MEMBER;
-use tablepro_records::record_id::shortened;
+use tablepro_records::record_id::{column_layout_category, shortened};
+use tablepro_sync::adapters::settings::{ConnectionStanding, SettingsAdapter};
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::cloudkit::{
     CloudKitAccount, CloudKitChanges, CloudKitFailure, CloudKitFetched, CloudKitOutcome, CloudKitRecord,
     CloudKitTransport, CloudKitValue,
 };
-use tablepro_sync::api::control::{MovePlan, PassReason, SyncControl};
-use tablepro_sync::api::ids::{RecordKey, ScopeName};
+use tablepro_sync::api::control::{MovePlan, PassReason, SyncCategories, SyncControl};
+use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
 use tablepro_sync::api::state::{
-    KeyTrust, MovePhase, Opened, Row, RowKey, RowRange, StateFiles, StateIdentity, SyncTrust, Table,
+    KeyTrust, MovePhase, Opened, Row, RowKey, RowRange, Standing, StateFiles, StateIdentity, SyncTrust, Table,
 };
+use tablepro_sync::api::{AdapterError, HostSettings, SettingsDocument};
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{Clock, Journal, StopSignal};
@@ -29,8 +31,9 @@ use tablepro_sync::service::ServiceMode;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeCloudKit, FakeServer, MemoryStateFiles};
 use tokio::sync::Notify;
+use uuid::Uuid;
 
-use super::harness::{Device, DeviceBuilder, TestClock, id, stored_personal};
+use super::harness::{Device, DeviceBuilder, MemoryAdapter, StoreFile, TestClock, id, stored_personal};
 
 pub(super) const USER: &str = "_icloud_user";
 
@@ -85,7 +88,17 @@ pub(super) struct Apple {
 impl Apple {
     // A device whose personal provider is iCloud: the service carries only its teams and key objects.
     pub(super) async fn on_icloud(server: &Arc<FakeServer>, cloud: &Arc<FakeCloudKit>, row: &str) -> Self {
-        let device = DeviceBuilder::new(server, row).teams_only().build().await;
+        Self::on_icloud_with(server, cloud, row, |device| device).await
+    }
+
+    // As `on_icloud`, with the stores `with` adds beside the connections.
+    async fn on_icloud_with(
+        server: &Arc<FakeServer>,
+        cloud: &Arc<FakeCloudKit>,
+        row: &str,
+        with: impl FnOnce(DeviceBuilder) -> DeviceBuilder,
+    ) -> Self {
+        let device = with(DeviceBuilder::new(server, row).teams_only()).build().await;
         let files = Arc::new(MemoryStateFiles::new());
         let icloud = Self::engine(&device, cloud, &files, None);
         Self {
@@ -847,13 +860,101 @@ async fn local_only_records_stay_behind_and_the_plan_counts_them() {
         plan,
         MovePlan {
             records: 1,
-            staying_behind: 1,
+            local_connections: 1,
+            turned_off: 0,
             secrets_to_seal: 0,
         }
     );
     assert!(live(&server, 1).is_some());
     assert_eq!(live(&server, 2), None);
     assert!(mac.icloud.stop_signal().is_stopped());
+}
+
+// The Mac's column layouts, one settings category per table opened.
+#[derive(Default)]
+struct Layouts(std::sync::Mutex<Vec<SettingsDocument>>);
+
+#[async_trait]
+impl HostSettings for Layouts {
+    fn kind(&self) -> Kind {
+        Kind::MacosSettings
+    }
+
+    async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    async fn apply(&self, _: String, _: Option<Value>) -> Result<(), AdapterError> {
+        Ok(())
+    }
+}
+
+// Connection 1 syncs and 2 is Local only; this Mac holds no other.
+struct Standings;
+
+impl ConnectionStanding for Standings {
+    fn standing(&self, connection: Uuid) -> Standing {
+        match connection {
+            _ if connection == uuid(1) => Standing::Syncs,
+            _ if connection == uuid(2) => Standing::LocalOnly,
+            _ => Standing::Unknown,
+        }
+    }
+}
+
+fn uuid(n: u8) -> Uuid {
+    Uuid::parse_str(&id(n)).unwrap()
+}
+
+// The sheet names what stays as Local only and sample connections and what a category turned off holds back. The
+// layouts of a connection this Mac no longer holds, and the records of one that stays, are neither (0.89.0-beta.4:
+// "1782 items stay on this Mac" with every category on).
+#[tokio::test]
+async fn the_plan_counts_what_stays_by_the_names_the_sheet_gives_it() {
+    let server = FakeServer::new();
+    let cloud = Arc::new(FakeCloudKit::signed_in(USER));
+    let layouts = Arc::new(Layouts::default());
+    for (connection, table) in [(1, "users"), (2, "users"), (9, "a"), (9, "b"), (9, "c")] {
+        layouts.0.lock().unwrap().push(SettingsDocument {
+            category: column_layout_category(uuid(connection), Some("db"), None, table),
+            document: Some(json!({"columnWidths": {"id": 40}})),
+        });
+    }
+    let settings = SettingsAdapter::new(layouts, Some(Arc::new(Standings) as Arc<dyn ConnectionStanding>));
+    let queries = MemoryAdapter::new(Kind::SavedQuery, "saved_queries", StoreFile::new());
+    queries.put(&id(20), json!({"name": "Mine"}));
+    queries.put(&id(21), json!({"name": "Also mine"}));
+    queries.put_local_only(&id(22), json!({"name": "Of the Local only connection"}));
+    let mac = Apple::on_icloud_with(&server, &cloud, "dev_mac", |device| {
+        device
+            .extra_adapter(Arc::new(settings))
+            .adapter(ScopeName::Personal, Arc::clone(&queries))
+    })
+    .await;
+    mac.put(1, carried(1, "Synced", 1));
+    mac.device
+        .connections
+        .put_local_only(&id(2), carried(2, "Here only", 2));
+    mac.device
+        .sync
+        .set_categories(SyncCategories {
+            off: vec![KindName::of(Kind::SavedQuery)],
+            passwords: true,
+        })
+        .await
+        .unwrap();
+
+    let plan = mac.mover(true).plan_move_to_service().await.unwrap();
+
+    assert_eq!(
+        plan,
+        MovePlan {
+            records: 2,
+            local_connections: 1,
+            turned_off: 2,
+            secrets_to_seal: 0,
+        }
+    );
 }
 
 // Back to iCloud: a record the person deleted on the service goes from the zone once the person confirmed the count;

@@ -216,7 +216,10 @@ pub struct SyncRecordRef {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MovePlanInfo {
     pub records: u64,
-    pub staying_behind: u64,
+    // Local only and sample connections.
+    pub local_connections: u64,
+    // What a category this device turned off holds back, passwords included.
+    pub turned_off: u64,
     pub secrets_to_seal: u64,
 }
 
