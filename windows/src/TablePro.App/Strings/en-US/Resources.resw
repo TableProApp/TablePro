@@ -7858,7 +7858,7 @@ New fingerprint: {2}</value>
     <value>End-to-end encryption</value>
   </data>
   <data name="AccountKeysIntro.Text" xml:space="preserve">
-    <value>Your connections, saved queries, settings, passwords and query history are sealed on this computer with your account's keys before they sync. Each device holds the keys once another device approves it or you use your recovery key.</value>
+    <value>TablePro Sync seals your connections, saved queries, settings, passwords and query history on this computer with your account's keys before they sync. Team Library seals only its passwords, with each team's key. Each device holds the keys once another device approves it or you use your recovery key.</value>
   </data>
   <data name="KeysResetHeader.Text" xml:space="preserve">
     <value>Reset</value>
