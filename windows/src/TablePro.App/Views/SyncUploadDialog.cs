@@ -179,9 +179,15 @@ internal static class SyncUploadDialog
             counts.Children.Add(Line(Strings.Plural("SyncUploadSecrets", plan.SecretsToSeal, plan.SecretsToSeal)));
         }
 
-        if (plan.StayingBehind > 0)
+        if (plan.LocalConnections > 0)
         {
-            counts.Children.Add(Line(Strings.Plural("SyncUploadStaying", plan.StayingBehind, plan.StayingBehind)));
+            var line = Strings.Plural("SyncUploadLocalConnections", plan.LocalConnections, plan.LocalConnections);
+            counts.Children.Add(Line(line));
+        }
+
+        if (plan.TurnedOff > 0)
+        {
+            counts.Children.Add(Line(Strings.Plural("SyncUploadTurnedOff", plan.TurnedOff, plan.TurnedOff)));
         }
 
         counts.Visibility = Visibility.Visible;

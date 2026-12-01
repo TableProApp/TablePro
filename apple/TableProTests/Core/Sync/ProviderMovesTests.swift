@@ -139,7 +139,7 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
     }
 
     func planMoveToService() async throws -> MovePlanInfo {
-        MovePlanInfo(records: 12, stayingBehind: 2, secretsToSeal: 3)
+        MovePlanInfo(records: 12, localConnections: 2, turnedOff: 1, secretsToSeal: 3)
     }
 
     func moveToService() async throws {
@@ -1138,7 +1138,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
     func flushLegacyMarks() async throws {}
     func close() async throws {}
     func keyState() async throws -> KeyStateInfo { .approved(av: 1, keyDevice: "DEVICE") }
-    func planMoveToService() async throws -> MovePlanInfo { MovePlanInfo(records: 1, stayingBehind: 0, secretsToSeal: 0) }
+    func planMoveToService() async throws -> MovePlanInfo { MovePlanInfo(records: 1, localConnections: 0, turnedOff: 0, secretsToSeal: 0) }
     func moveToService() async throws { record("move to service") }
     func moveToServiceWithoutIcloud() async throws { record("move to service without iCloud") }
     func planMoveToIcloud() async throws -> MoveBackPlanInfo { MoveBackPlanInfo(icloudDeletions: 0) }

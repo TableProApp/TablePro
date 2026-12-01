@@ -135,7 +135,8 @@ impl From<MovePlan> for MovePlanInfo {
     fn from(plan: MovePlan) -> Self {
         Self {
             records: plan.records,
-            staying_behind: plan.staying_behind,
+            local_connections: plan.local_connections,
+            turned_off: plan.turned_off,
             secrets_to_seal: plan.secrets_to_seal,
         }
     }

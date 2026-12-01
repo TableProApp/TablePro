@@ -34490,7 +34490,8 @@ class FfiConverterTypeMoveBackPlanInfo: FfiConverterRustBuffer<MoveBackPlanInfo>
 
 internal record MovePlanInfo (
     ulong Records, 
-    ulong StayingBehind, 
+    ulong LocalConnections, 
+    ulong TurnedOff, 
     ulong SecretsToSeal
 ) {
 }
@@ -34501,7 +34502,8 @@ class FfiConverterTypeMovePlanInfo: FfiConverterRustBuffer<MovePlanInfo> {
     public override MovePlanInfo Read(BigEndianStream stream) {
         return new MovePlanInfo(
             Records: FfiConverterUInt64.INSTANCE.Read(stream),
-            StayingBehind: FfiConverterUInt64.INSTANCE.Read(stream),
+            LocalConnections: FfiConverterUInt64.INSTANCE.Read(stream),
+            TurnedOff: FfiConverterUInt64.INSTANCE.Read(stream),
             SecretsToSeal: FfiConverterUInt64.INSTANCE.Read(stream)
         );
     }
@@ -34509,13 +34511,15 @@ class FfiConverterTypeMovePlanInfo: FfiConverterRustBuffer<MovePlanInfo> {
     public override int AllocationSize(MovePlanInfo value) {
         return 0
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Records)
-            + FfiConverterUInt64.INSTANCE.AllocationSize(value.StayingBehind)
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.LocalConnections)
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.TurnedOff)
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.SecretsToSeal);
     }
 
     public override void Write(MovePlanInfo value, BigEndianStream stream) {
             FfiConverterUInt64.INSTANCE.Write(value.Records, stream);
-            FfiConverterUInt64.INSTANCE.Write(value.StayingBehind, stream);
+            FfiConverterUInt64.INSTANCE.Write(value.LocalConnections, stream);
+            FfiConverterUInt64.INSTANCE.Write(value.TurnedOff, stream);
             FfiConverterUInt64.INSTANCE.Write(value.SecretsToSeal, stream);
     }
 }

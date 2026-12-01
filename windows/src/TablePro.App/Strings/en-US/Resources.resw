@@ -7542,11 +7542,17 @@ New fingerprint: {2}</value>
   <data name="SyncUploadSecrets_other" xml:space="preserve">
     <value>{0:N0} passwords are encrypted for TablePro Sync, and this computer keeps its own copy of each.</value>
   </data>
-  <data name="SyncUploadStaying_one" xml:space="preserve">
-    <value>{0:N0} item stays on this computer: a Local only or sample connection, or a category you turned off.</value>
+  <data name="SyncUploadLocalConnections_one" xml:space="preserve">
+    <value>{0:N0} Local only or sample connection stays on this computer.</value>
   </data>
-  <data name="SyncUploadStaying_other" xml:space="preserve">
-    <value>{0:N0} items stay on this computer: Local only and sample connections, and categories you turned off.</value>
+  <data name="SyncUploadLocalConnections_other" xml:space="preserve">
+    <value>{0:N0} Local only and sample connections stay on this computer.</value>
+  </data>
+  <data name="SyncUploadTurnedOff_one" xml:space="preserve">
+    <value>{0:N0} item in a category you turned off stays on this computer.</value>
+  </data>
+  <data name="SyncUploadTurnedOff_other" xml:space="preserve">
+    <value>{0:N0} items in categories you turned off stay on this computer.</value>
   </data>
   <data name="PlanFeature_service_sync" xml:space="preserve">
     <value>TablePro Sync</value>

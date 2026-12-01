@@ -230,11 +230,15 @@ impl SyncStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+// What stays is counted by the names the move sheet gives it. A record of a connection that stays, and one whose
+// connection this device does not hold, is in neither count: it goes nowhere either way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MovePlan {
     pub records: u64,
-    // Local only and sample connections, and categories this device has turned off.
-    pub staying_behind: u64,
+    // Local only and sample connections.
+    pub local_connections: u64,
+    // What a category this device turned off holds back, passwords included: records that would go with it on.
+    pub turned_off: u64,
     pub secrets_to_seal: u64,
 }
 
