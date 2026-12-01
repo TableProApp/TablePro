@@ -51,6 +51,7 @@ internal final class ApprovalRequestNotifier {
     // Bumped when the account signs in or out, so a read still out for the old one tells nothing.
     private var generation = 0
     private var changes: Set<AnyCancellable> = []
+    private var askedForPermission = false
 
     internal init(
         environment: @escaping @MainActor () -> AccountKeysEnvironment = { .live },
@@ -167,7 +168,7 @@ internal final class ApprovalRequestNotifier {
     // A request whose prompt waits behind another's is told once that one is answered.
     private func announce(_ requests: [ApprovalRequestInfo], started: Int) async {
         for request in requests where !told.contains(request.request) {
-            // A post waits on the permission prompt: the account or the request may have changed meanwhile.
+            // A post is a turn away: the account or the request may have changed meanwhile.
             guard started == generation else { return }
             let id = request.request
             guard isOpen(id) else { continue }
@@ -181,7 +182,7 @@ internal final class ApprovalRequestNotifier {
                 continue
             }
             told.remove(id)
-            // TablePro came to the front while macOS asked for permission: the prompt tells it now.
+            // TablePro came to the front meanwhile: the prompt tells it now.
             if started == generation, isOpen(id), tellInFront(request) {
                 told.insert(id)
             }
@@ -211,12 +212,9 @@ internal final class ApprovalRequestNotifier {
 
     // False when nothing showed, so the prompt tells it once TablePro comes to the front.
     private func post(_ request: ApprovalRequestInfo, started: Int) async -> Bool {
-        guard await authorization.ensureAuthorized() else { return false }
-        // The permission prompt can take minutes, and the read that would see the request end waits behind this one:
-        // the list is read again, so a request that ended or expired meanwhile is not told. One the person can now
-        // see, or with notifications turned off, waits for the page or the prompt.
-        guard started == generation, isOpen(request.request), await stillListed(request.request) else { return true }
-        guard started == generation, settings().isEnabled, !isFrontmost(), !showsRequests() else { return false }
+        guard await mayPost() else { return false }
+        guard started == generation, isOpen(request.request), settings().isEnabled, !isFrontmost(), !showsRequests()
+        else { return false }
         do {
             try await presenter.post(Self.notification(for: request))
         } catch {
@@ -231,12 +229,18 @@ internal final class ApprovalRequestNotifier {
         return true
     }
 
-    private func stillListed(_ request: String) async -> Bool {
-        do {
-            return try await environment.flows().approvalRequests().contains { $0.request == request }
-        } catch {
-            return false
+    // macOS's permission prompt waits on the person, and a read held on it would hold every read after it, the one
+    // coming to the front asks for included. So it is asked once in a task of its own, and the answer reads again.
+    private func mayPost() async -> Bool {
+        let status = await authorization.refresh()
+        if status == .notDetermined, !askedForPermission {
+            askedForPermission = true
+            Task { [weak self, authorization] in
+                _ = await authorization.ensureAuthorized()
+                await self?.read()
+            }
         }
+        return status == .authorized
     }
 
     private func seedDelivered() async {

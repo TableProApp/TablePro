@@ -21,12 +21,23 @@ final class RecordingNotificationPresenter: UserNotificationPresenting {
 
     // Runs while macOS's permission prompt is up.
     var onPermissionRequest: (@MainActor () -> Void)?
+    // Set, the prompt stays up until `answerPermission` runs, as one the person has not answered.
+    var holdsPermissionPrompt = false
+    private var permissionAnswer: CheckedContinuation<Void, Never>?
 
     func requestAuthorization(options: UNAuthorizationOptions) async -> Bool {
         permissionRequests += 1
         onPermissionRequest?()
+        if holdsPermissionPrompt {
+            await withCheckedContinuation { permissionAnswer = $0 }
+        }
         status = .authorized
         return true
+    }
+
+    func answerPermission() {
+        permissionAnswer?.resume()
+        permissionAnswer = nil
     }
 
     func setCategories(_ categories: Set<UNNotificationCategory>) {}
