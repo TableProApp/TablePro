@@ -97,6 +97,7 @@ impl ServiceSync {
                 continue;
             }
             self.forget_scope(scope).await?;
+            self.check_stop()?;
             self.drop_library_rows(&[scope]).await?;
             let team = scope.wire();
             self.store_call(move |store| store.remove_team_blocking(&team)).await?;
