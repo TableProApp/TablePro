@@ -976,13 +976,32 @@ impl Queue<'_> {
     }
 
     // Lands what waited on iCloud, the store first, as Approve does: a crash before the state commits leaves rows that
-    // the next pass finds already in the store. Returns the records whose rows can go.
+    // the next pass finds already in the store. Each write lands on the copy read just before it, so a store that checks
+    // its writes against its last read still refuses one the person's own edit made stale. Returns the records whose
+    // rows can go.
     async fn land_personal(&self, left: &Left) -> Result<Vec<RecordKey>, SyncError> {
-        let keys: BTreeSet<RecordKey> = left.rows.keys().chain(left.held.keys()).cloned().collect();
+        let keys: BTreeSet<&RecordKey> = left.rows.keys().chain(left.held.keys()).collect();
         let mut settled = Vec::new();
-        for (key, copy) in self.copies(&keys).await {
-            let rows = left.rows.get(&key).map_or(&[][..], Vec::as_slice);
-            let held = left.held.get(&key);
+        for key in keys {
+            let rows = left.rows.get(key).map_or(&[][..], Vec::as_slice);
+            let held = left.held.get(key);
+            // No store of this kind on this device: a record held whole stays held.
+            let Some(adapter) = self.adapter(key) else {
+                if held.is_none() {
+                    settled.push(key.clone());
+                }
+                continue;
+            };
+            let copy = match adapter.records(key.scope).await {
+                Ok(records) => StoreCopy::of(&records, &key.record_id),
+                Err(error) => {
+                    tracing::debug!(
+                        code = error.code(),
+                        "a store the queue reads before a pass did not read"
+                    );
+                    continue;
+                }
+            };
             let landed = match copy {
                 copy if copy.kept_here() => None,
                 StoreCopy::Unreadable => continue,
@@ -1002,17 +1021,17 @@ impl Queue<'_> {
                     }
                     (landed != fields).then_some(landed)
                 }
-                // A record held whole lands whole, refused or not: its base came with it, so it cannot stay out.
-                StoreCopy::Gone => match (held.and_then(|held| held.record.fields.as_ref()), key.kind.known()) {
-                    (Some(pulled), Some(kind)) => Some(split(kind, &key, None, pulled, &[]).fields),
-                    _ => None,
+                StoreCopy::Gone => match held {
+                    // A record held whole lands whole, refused or not: its base came with it, so it cannot stay out.
+                    Some(held) => match (held.record.fields.as_ref(), key.kind.known()) {
+                        (Some(pulled), Some(kind)) => Some(split(kind, key, None, pulled, &[]).fields),
+                        // Its last copy did not read: the fetch reads it again and lands it as new to the device.
+                        _ => continue,
+                    },
+                    None => None,
                 },
             };
             if let Some(fields) = landed {
-                // No store of this kind on this device: the record stays held.
-                let Some(adapter) = self.adapter(&key) else {
-                    continue;
-                };
                 self.fence.check()?;
                 let put = LocalChange::Put {
                     record_id: key.record_id.clone(),
@@ -1026,7 +1045,7 @@ impl Queue<'_> {
                     continue;
                 }
             }
-            settled.push(key);
+            settled.push(key.clone());
         }
         Ok(settled)
     }

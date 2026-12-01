@@ -376,20 +376,28 @@ impl Builder<'_> {
             let Some(name) = record_name(kind, &key.record_id) else {
                 continue;
             };
+            // A record an earlier build held whole that has not landed yet is a change the previous stable fetches
+            // and applies, as this build lands it.
             match (reason, deleted) {
-                (HeldReason::Unreadable | HeldReason::UnknownKind | HeldReason::RefusedInRefill, true) => {
+                (
+                    HeldReason::Unreadable
+                    | HeldReason::UnknownKind
+                    | HeldReason::RefusedInRefill
+                    | HeldReason::AwaitingApproval,
+                    true,
+                ) => {
                     self.out.deletions_held_for_unreadable.push(name);
                 }
-                (HeldReason::Unreadable | HeldReason::UnknownKind | HeldReason::RefusedInRefill, false) => {
+                (
+                    HeldReason::Unreadable
+                    | HeldReason::UnknownKind
+                    | HeldReason::RefusedInRefill
+                    | HeldReason::AwaitingApproval,
+                    false,
+                ) => {
                     self.out.changes_held_for_unreadable.push(name);
                 }
-                (
-                    HeldReason::AwaitingApproval
-                    | HeldReason::AwaitingDeviceApproval
-                    | HeldReason::Collides
-                    | HeldReason::AwaitingStore,
-                    _,
-                ) => {}
+                (HeldReason::AwaitingDeviceApproval | HeldReason::Collides | HeldReason::AwaitingStore, _) => {}
             }
         }
         for key in &rows.deferred {

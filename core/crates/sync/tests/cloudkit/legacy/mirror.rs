@@ -8,7 +8,7 @@ use tablepro_records::record_id::{favourite_table, uuid_id};
 use tablepro_sync::api::RecordAdapter;
 use tablepro_sync::api::cloudkit::CloudKitValue;
 use tablepro_sync::api::control::PassReason;
-use tablepro_sync::api::ids::{ChangeTag, KindName};
+use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::legacy::LegacyMirror;
 use tablepro_sync::api::state::{ApprovalDecision, ApprovalRow, HeldReason, HeldRow, Row, Standing, StateFiles, Table};
 use tablepro_sync::api::transport::PulledRecord;
@@ -175,25 +175,18 @@ async fn a_pass_that_changed_nothing_writes_nothing() {
     assert_eq!(mirror.writes(), 2);
 }
 
-// Rows a build before 0114 left on a record the store cannot read now stay for a later pass, and still hold nothing
-// back from the previous stable.
+// Rows a build before 0114 left that cannot settle yet stay for a later pass. A waiting value holds nothing back from
+// the previous stable, and a record held whole whose store refused it goes to the previous stable as a change held by
+// id, which it fetches and applies.
 #[tokio::test]
-async fn rows_an_earlier_build_left_hold_nothing_back_from_the_previous_stable() {
+async fn rows_an_earlier_build_left_that_cannot_settle_yet_hold_nothing_back_from_the_previous_stable() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"}));
     rig.save_elsewhere(Kind::Connection, B, &json!({"name": "new", "host": "db.example.com"}));
     let mirror = mirror();
     let sync = rig.sync_mirrored(&mirror);
     sync.run_pass(PassReason::Launch).await.unwrap();
-    let pulled = |id: &str| PulledRecord {
-        kind: KindName::of(Kind::Connection),
-        record_id: id.to_owned(),
-        tag: ChangeTag::CloudKit(Vec::new()),
-        fields: Some(json!({"name": "new", "host": "db.example.com"})),
-        fields_json: None,
-        deleted: None,
-        service: None,
-    };
+    let base = rig.base(Kind::Connection, B).await.unwrap();
     rig.put_rows(vec![
         Row::Approval(ApprovalRow {
             key: key(Kind::Connection, A),
@@ -206,18 +199,32 @@ async fn rows_an_earlier_build_left_hold_nothing_back_from_the_previous_stable()
         Row::Held(HeldRow {
             key: key(Kind::Connection, B),
             reason: HeldReason::AwaitingApproval,
-            record: pulled(B),
+            record: PulledRecord {
+                kind: KindName::of(Kind::Connection),
+                record_id: B.to_owned(),
+                tag: base.tag,
+                fields: base.fields,
+                fields_json: None,
+                deleted: None,
+                service: None,
+            },
         }),
     ])
     .await;
     rig.store(Kind::Connection).make_unreadable(A);
-    rig.store(Kind::Connection).make_unreadable(B);
+    rig.store(Kind::Connection).remove(B);
+    rig.store(Kind::Connection).refuse_next_write();
 
     sync.run_pass(PassReason::Poll).await.unwrap();
     let held = mirror.metadata();
 
     assert_eq!(rig.rows(Table::Approvals).await.len(), 1);
-    assert!(held.changes_held_for_unreadable.is_empty());
+    assert_eq!(
+        rig.held(Kind::Connection, B).await.map(|row| row.reason),
+        Some(HeldReason::AwaitingApproval)
+    );
+    assert_eq!(held.changes_held_for_unreadable, [name(Kind::Connection, B)]);
+    assert!(held.tombstones.is_empty());
     assert!(held.readable_record_types.iter().any(|read| read == "Connection"));
 }
 
