@@ -47,7 +47,7 @@ fn query(name: &str) -> Value {
 }
 
 fn stored(server: &FakeServer, kind: &str, record: &str) -> Option<Value> {
-    stored_personal(&server, kind, record).and_then(|record| record.fields)
+    stored_personal(server, kind, record).and_then(|record| record.fields)
 }
 
 fn applied(outcomes: &[ChangeOutcome]) {

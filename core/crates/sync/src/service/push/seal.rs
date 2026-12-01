@@ -19,7 +19,7 @@ use crate::api::adapter::LocalRecords;
 use crate::api::error::SyncError;
 use crate::api::ids::RecordKey;
 use crate::api::key_flows::{RecordBody, RecordToSeal};
-use crate::api::state::{BaseRow, FloorCopy, SealedFloorRow};
+use crate::api::state::{BaseRow, FloorCopy, SealedFloorRow, Standing};
 use crate::engine::{Pending, PendingOp};
 
 // The store's copy with what the store cannot hold put back from the floor's last live fields, a deletion's included,
@@ -78,7 +78,11 @@ pub(super) fn drop_floor_copies(pending: &mut Vec<Pending>, floors: &HashMap<Str
 }
 
 // The copies this device wrote under an older key version go up again under the newest, unless a copy refused for its
-// key version or its revision is held for the record (0114, Re-sealing).
+// key version or its revision is held for the record, or the record stays on the device (0114, Re-sealing).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what the diff read of one kind, and the floors"
+)]
 pub(super) fn reseals(
     sealing: &Sealing,
     pending: &[Pending],
@@ -103,6 +107,7 @@ pub(super) fn reseals(
         let base = bases.iter().find(|base| base.key.record_id == id).cloned();
         let stored = local.records.iter().find(|record| record.record_id == id);
         let op = match (copy.deleted, stored) {
+            (false, Some(stored)) if stored.standing != Standing::Syncs => continue,
             (false, Some(stored)) => PendingOp::Write {
                 fields: stored.fields.clone(),
                 patch: stored.fields.clone(),

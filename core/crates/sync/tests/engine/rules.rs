@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::harness::{ACCOUNT, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, id, stored_personal, write};
 
 fn stored(server: &FakeServer, kind: &str, record: &str) -> Option<Value> {
-    stored_personal(&server, kind, record).and_then(|record| record.fields)
+    stored_personal(server, kind, record).and_then(|record| record.fields)
 }
 
 fn key(record: &str) -> RecordKey {

@@ -167,7 +167,7 @@ async fn held(stores: &Stores, id: Uuid) -> Option<SavedQuery> {
 }
 
 fn on_server(server: &FakeServer, id: Uuid) -> Option<Value> {
-    stored_personal(&server, "saved_query", &wire_id(id)).and_then(|record| record.fields)
+    stored_personal(server, "saved_query", &wire_id(id)).and_then(|record| record.fields)
 }
 
 #[tokio::test]

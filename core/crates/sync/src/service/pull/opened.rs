@@ -201,14 +201,18 @@ impl ServiceSync {
             writes.rows.push(Row::SealedId(id_row));
         }
         // A copy without what a store needs to hold it is one this build cannot read (0054, Rules for both providers).
+        let floor = sealed::floor(txn, &local).await?;
+        let copy = floor.as_ref().and_then(|floor| floor.copy.clone());
         if let (Some(kind), RecordBody::Fields(fields)) = (record.kind.known(), &opened.body)
             && !readable(kind, &local.record_id, &store_fields(fields))
         {
+            // A store in refill still takes the floor's copy, so no restored value goes up as an edit.
+            if refills(pull, &local) {
+                floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
+            }
             writes.held.push(held(HeldReason::Unreadable, wire, record));
             return Ok(());
         }
-        let floor = sealed::floor(txn, &local).await?;
-        let copy = floor.as_ref().and_then(|floor| floor.copy.clone());
         let stored_base = match txn.get(&RowKey::Base(local.clone())).await? {
             Some(Row::Base(base)) => Some(base),
             _ => None,
@@ -315,6 +319,10 @@ impl ServiceSync {
         pull.seen
             .insert((local.kind.as_str().to_owned(), local.record_id.clone()));
         let copy = sealed::floor(txn, &local).await?.and_then(|floor| floor.copy);
+        // A tombstone counts for nothing in a store in refill: it takes the floor's copy.
+        if refills(pull, &local) {
+            floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
+        }
         // A policy reaches the rows a sealed deletion left too: the device's copy is that deletion, which stays a
         // deletion the person made.
         if record.deleted == Some(DeletedReason::Policy) && copy.as_ref().is_some_and(|copy| copy.deleted) {
@@ -347,9 +355,6 @@ impl ServiceSync {
             .is_some_and(|(copy, newest)| sealed::vouches(copy, newest));
         if copy.is_some() {
             writes.bases.push(kept_base(&local, &record, copy.as_ref(), write_back));
-        }
-        if refills(pull, &local) {
-            floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
         }
         Ok(())
     }

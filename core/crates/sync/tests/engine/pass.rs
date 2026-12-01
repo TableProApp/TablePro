@@ -20,7 +20,7 @@ use super::harness::{
 };
 
 fn stored(server: &FakeServer, record: &str) -> Option<Value> {
-    stored_personal(&server, "connection", record).and_then(|record| record.fields)
+    stored_personal(server, "connection", record).and_then(|record| record.fields)
 }
 
 // The service takes a history entry only under the newest HK version it holds.

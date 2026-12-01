@@ -66,7 +66,7 @@ fn icloud_file() -> StateIdentity {
 
 // The service's live copy, None once it is a tombstone or was never there.
 fn live(server: &FakeServer, n: u8) -> Option<Value> {
-    stored_personal(&server, "connection", &id(n)).and_then(|record| record.fields)
+    stored_personal(server, "connection", &id(n)).and_then(|record| record.fields)
 }
 
 pub(super) fn in_zone(cloud: &FakeCloudKit, n: u8) -> bool {
