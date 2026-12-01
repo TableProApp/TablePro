@@ -202,7 +202,13 @@ impl ServiceSync {
         self.stop.check()?;
         let mut txn = begin(&self.state).await?;
         for scope in OWN {
-            for table in [Table::Bases, Table::PendingBases, Table::Deferred, Table::Refused] {
+            for table in [
+                Table::Bases,
+                Table::PendingBases,
+                Table::Deferred,
+                Table::Refused,
+                Table::SealedFloors,
+            ] {
                 for row in txn.scan(&RowRange::Scope(table, scope)).await? {
                     txn.delete(&row.key()).await?;
                 }

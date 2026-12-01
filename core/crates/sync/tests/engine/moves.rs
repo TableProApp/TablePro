@@ -30,12 +30,12 @@ use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeCloudKit, FakeServer, MemoryStateFiles};
 use tokio::sync::Notify;
 
-use super::harness::{Device, DeviceBuilder, TestClock, id, personal};
+use super::harness::{Device, DeviceBuilder, TestClock, id, stored_personal};
 
-const USER: &str = "_icloud_user";
+pub(super) const USER: &str = "_icloud_user";
 
 // What iCloud carries of a connection, which is what both engines then agree on.
-fn carried(n: u8, name: &str, sort_order: i64) -> Value {
+pub(super) fn carried(n: u8, name: &str, sort_order: i64) -> Value {
     let id = id(n);
     let wire = json!({"name": name, "icon_name": "database", "sort_order": sort_order});
     let fields: CloudFields = from_wire(Kind::Connection, &id, &wire, 1_700_000_000_000)
@@ -53,7 +53,7 @@ fn carried(n: u8, name: &str, sort_order: i64) -> Value {
     .fields
 }
 
-fn with(mut fields: Value, member: &str, value: Value) -> Value {
+pub(super) fn with(mut fields: Value, member: &str, value: Value) -> Value {
     fields[member] = value;
     fields
 }
@@ -66,27 +66,25 @@ fn icloud_file() -> StateIdentity {
 
 // The service's live copy, None once it is a tombstone or was never there.
 fn live(server: &FakeServer, n: u8) -> Option<Value> {
-    server
-        .stored(personal(), "connection", &id(n))
-        .and_then(|record| record.fields)
+    stored_personal(&server, "connection", &id(n)).and_then(|record| record.fields)
 }
 
-fn in_zone(cloud: &FakeCloudKit, n: u8) -> bool {
+pub(super) fn in_zone(cloud: &FakeCloudKit, n: u8) -> bool {
     cloud
         .record(USER, &record_name(Kind::Connection, &id(n)).unwrap())
         .is_some()
 }
 
-struct Apple {
-    device: Device,
+pub(super) struct Apple {
+    pub(super) device: Device,
     icloud: Arc<CloudKitSync>,
-    files: Arc<MemoryStateFiles>,
+    pub(super) files: Arc<MemoryStateFiles>,
     cloud: Arc<FakeCloudKit>,
 }
 
 impl Apple {
     // A device whose personal provider is iCloud: the service carries only its teams and key objects.
-    async fn on_icloud(server: &Arc<FakeServer>, cloud: &Arc<FakeCloudKit>, row: &str) -> Self {
+    pub(super) async fn on_icloud(server: &Arc<FakeServer>, cloud: &Arc<FakeCloudKit>, row: &str) -> Self {
         let device = DeviceBuilder::new(server, row).teams_only().build().await;
         let files = Arc::new(MemoryStateFiles::new());
         let icloud = Self::engine(&device, cloud, &files, None);
@@ -98,7 +96,7 @@ impl Apple {
         }
     }
 
-    fn engine(
+    pub(super) fn engine(
         device: &Device,
         cloud: &Arc<FakeCloudKit>,
         files: &Arc<MemoryStateFiles>,
@@ -126,12 +124,12 @@ impl Apple {
         }))
     }
 
-    async fn icloud_pass(&self) {
+    pub(super) async fn icloud_pass(&self) {
         self.icloud.run_pass(PassReason::Person).await.unwrap();
     }
 
     // iCloud is the provider while `on_icloud` holds, and TablePro Sync once a move went through.
-    fn mover(&self, on_icloud: bool) -> Mover {
+    pub(super) fn mover(&self, on_icloud: bool) -> Mover {
         self.mover_on(on_icloud.then(|| Arc::clone(&self.icloud)))
     }
 
@@ -198,17 +196,17 @@ impl Apple {
         })
     }
 
-    fn put(&self, n: u8, fields: Value) {
+    pub(super) fn put(&self, n: u8, fields: Value) {
         self.device.connections.put(&id(n), fields);
     }
 
-    fn get(&self, n: u8) -> Option<Value> {
+    pub(super) fn get(&self, n: u8) -> Option<Value> {
         self.device.connections.get(&id(n))
     }
 }
 
 // The device already on TablePro Sync, caught up.
-async fn on_the_service(server: &Arc<FakeServer>) -> Device {
+pub(super) async fn on_the_service(server: &Arc<FakeServer>) -> Device {
     let web = Device::new(server, "dev_web").await;
     web.sync().await;
     web
@@ -232,8 +230,7 @@ async fn deletions_made_on_icloud_after_another_device_moved_reach_the_service_w
     pad.icloud_pass().await;
 
     mac.mover(true).move_to_service().await.unwrap();
-    let marked = server
-        .stored(personal(), "connection", &id(1))
+    let marked = stored_personal(&server, "connection", &id(1))
         .and_then(|record| record.fields)
         .and_then(|fields| fields.get(MEMBER).cloned());
     let kept_here = mac.get(1);

@@ -18,8 +18,8 @@ use tablepro_sync_testing::FakeServer;
 use uuid::Uuid;
 
 use super::harness::{
-    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, MemoryAdapter, StoreFile, account, connection, id, personal,
-    write,
+    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, MemoryAdapter, StoreFile, account, connection, id,
+    stored_personal, write,
 };
 
 fn team() -> TeamId {
@@ -47,7 +47,7 @@ fn query(name: &str) -> Value {
 }
 
 fn stored(server: &FakeServer, kind: &str, record: &str) -> Option<Value> {
-    server.stored(personal(), kind, record).and_then(|record| record.fields)
+    stored_personal(&server, kind, record).and_then(|record| record.fields)
 }
 
 fn applied(outcomes: &[ChangeOutcome]) {
@@ -85,14 +85,11 @@ async fn writer(server: &Arc<FakeServer>) -> (Device, Arc<MemoryAdapter>) {
         )
         .await,
     );
-    // A kind a newer build syncs, which this build holds by id when personal data is its own.
-    applied(
-        &mac.push_raw(
-            ScopeName::Personal,
-            vec![write("newer_kind", "n1", None, json!({"name": "Later"}))],
-        )
-        .await,
-    );
+    // A kind a newer build syncs, sealed as every personal record, which this build holds by id when personal data is
+    // its own.
+    applied(&[mac
+        .push_sealed("newer_kind", "n1", Some(json!({"name": "Later"})))
+        .await]);
     let team_version = format!("{}/team/1", tablepro_keys::encoding::uuid_to_wire(team().0));
     applied(
         &mac.push_raw(

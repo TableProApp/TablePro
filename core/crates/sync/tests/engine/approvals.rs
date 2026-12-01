@@ -13,16 +13,14 @@ use tablepro_sync::api::state::{HeldReason, Row, RowRange, Table};
 use tablepro_sync::engine::EngineEvents;
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer};
 
-use super::harness::{Device, DeviceBuilder, KeyLog, MemoryAdapter, StoreFile, id, open_on_disk, personal};
+use super::harness::{Device, DeviceBuilder, KeyLog, MemoryAdapter, StoreFile, id, open_on_disk, stored_personal};
 
 fn key(record: &str) -> RecordKey {
     RecordKey::new(ScopeName::Personal, Kind::Connection, record)
 }
 
 fn stored(server: &FakeServer, record: &str) -> Option<Value> {
-    server
-        .stored(personal(), "connection", record)
-        .and_then(|record| record.fields)
+    stored_personal(&server, "connection", record).and_then(|record| record.fields)
 }
 
 fn prod() -> Value {

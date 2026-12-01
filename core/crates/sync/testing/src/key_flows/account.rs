@@ -14,8 +14,8 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
-    KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, RecoveryKeyDraft, ReviewedDevice,
-    RotationDraft, SignOutOutcome, TypedBack,
+    KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds,
+    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, SealedOut, SignOutOutcome, TypedBack,
 };
 use tablepro_sync::api::transport::DpopKey;
 use uuid::Uuid;
@@ -358,6 +358,34 @@ impl AccountFlows for FakeKeyFlows {
         Ok(Some(version(model.av)?))
     }
 
+    // PK at each version up to `av`, drawn from the account, as TestPersonalKeys seals them.
+    async fn record_ids(&self) -> Result<Option<RecordIds>, SyncError> {
+        let model = self.lock();
+        require_approved(&model, "name a personal record")?;
+        Ok(Some(self.personal_keys(&model)?.record_ids()))
+    }
+
+    async fn seal_personal_records(
+        &self,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        let model = self.lock();
+        require_approved(&model, "seal a personal record")?;
+        if kv != version(model.av)? {
+            return Err(SyncError::NotAllowed {
+                what: "seal a record under a version it is not written under now",
+            });
+        }
+        self.personal_keys(&model)?.seal(kv, &records)
+    }
+
+    async fn open_personal_records(&self, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        let model = self.lock();
+        require_approved(&model, "open a personal record")?;
+        Ok(self.personal_keys(&model)?.open(&records))
+    }
+
     async fn seal_history_entry(&self, entry: HistoryId, plaintext: Value) -> Result<Value, SyncError> {
         let model = self.lock();
         require_approved(&model, "seal a history entry")?;
@@ -392,6 +420,14 @@ impl AccountFlows for FakeKeyFlows {
         let mut seed = [0_u8; 32];
         seed[..16].copy_from_slice(model.key_device.0.as_bytes());
         Ok(Some(DpopKey(std::sync::Arc::new(Ed25519Seed::from_bytes(seed)))))
+    }
+}
+
+impl FakeKeyFlows {
+    fn personal_keys(&self, model: &Model) -> Result<crate::TestPersonalKeys, SyncError> {
+        let mut keys = crate::TestPersonalKeys::new(self.origin.clone(), self.account);
+        keys.newest = version(model.av.max(1))?;
+        Ok(keys)
     }
 }
 

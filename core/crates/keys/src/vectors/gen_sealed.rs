@@ -13,7 +13,7 @@ use crate::keys::{Ed25519Public, ScopeKey};
 use crate::padding;
 use crate::trust::{PinHow, RECORD_LIMIT, TrustPin, TrustPlaintext, TrustVersion, trust_wrap_record_len};
 
-const PADDING_SIZES: [usize; 16] = [
+pub(super) const PADDING_SIZES: [usize; 16] = [
     63, 64, 127, 128, 255, 256, 511, 512, 1023, 1024, 2047, 2048, 4095, 4096, 8191, 8192,
 ];
 

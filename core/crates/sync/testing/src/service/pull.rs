@@ -8,6 +8,7 @@ use tablepro_sync::api::transport::{PullRequest, PulledPage, PulledRecord, Servi
 use uuid::Uuid;
 
 use super::push::{expires_at, held_until};
+use super::sealed;
 use super::{Approval, CursorPhase, CursorState, FakeClient, ScopeData, ScopeOwner, State, StoredRecord};
 
 pub const PAGE_RECORDS: usize = 500;
@@ -27,6 +28,9 @@ impl FakeClient {
             (_, Approval::Approved) => false,
         };
         let owner = ScopeOwner::of(request.scope, self.account);
+        // An approved personal pull without the header serves no personal data kind (0114, Clients ask for sealed
+        // records).
+        let unsealed = request.scope == ScopeName::Personal && !pre_approval && !self.sealed_header;
         let Some(data) = state.scopes.get(&owner).cloned() else {
             return Ok(PulledPage {
                 records: Vec::new(),
@@ -51,12 +55,13 @@ impl FakeClient {
                 mark: data.horizon(),
                 after: None,
             },
-            Some(cursor) => self.resume(&state, owner, cursor, pre_approval, &data)?,
+            Some(cursor) => self.resume(&state, owner, cursor, pre_approval, unsealed, &data)?,
         };
         let page = Page {
             owner,
             epoch: state.epoch(),
             pre_approval,
+            unsealed,
             limit,
         };
         let mut read = page.read(&self.server, &data, phase);
@@ -78,6 +83,7 @@ impl FakeClient {
         owner: ScopeOwner,
         cursor: &Cursor,
         pre_approval: bool,
+        unsealed: bool,
         data: &ScopeData,
     ) -> Result<CursorPhase, TransportError> {
         let Cursor::Service(text) = cursor else {
@@ -89,7 +95,8 @@ impl FakeClient {
         };
         let past_horizon = matches!(held.phase, CursorPhase::Delta { after } if after > data.horizon());
         let approved_since = held.pre_approval && !pre_approval;
-        if held.owner != owner || held.epoch != state.epoch() || past_horizon || approved_since {
+        let sealed_since = held.unsealed && !unsealed;
+        if held.owner != owner || held.epoch != state.epoch() || past_horizon || approved_since || sealed_since {
             return Err(TransportError::CursorExpired);
         }
         Ok(held.phase)
@@ -100,12 +107,28 @@ struct Page {
     owner: ScopeOwner,
     epoch: tablepro_sync::api::ids::EpochId,
     pre_approval: bool,
+    unsealed: bool,
     limit: usize,
 }
 
 impl Page {
+    // Before approval key objects only; without the header no personal data kind; with it no live personal data row
+    // whose fields are not a sealed body, so a plaintext row an older build left never reaches this build.
+    fn visible(&self, record: &StoredRecord) -> bool {
+        if self.pre_approval {
+            return record.kind.is_key();
+        }
+        if !sealed::is_personal_data(self.owner, &record.kind) {
+            return true;
+        }
+        if self.unsealed {
+            return false;
+        }
+        record.deleted.is_some() || record.fields.as_ref().is_some_and(sealed::is_sealed_body)
+    }
+
     fn read(&self, server: &super::FakeServer, data: &ScopeData, phase: CursorPhase) -> PulledPage {
-        let visible = |record: &&StoredRecord| !self.pre_approval || record.kind.is_key();
+        let visible = |record: &&StoredRecord| self.visible(record);
         match phase {
             CursorPhase::Snapshot { mark, after } => {
                 let rest: Vec<&StoredRecord> = data
@@ -228,6 +251,7 @@ impl Page {
                 epoch: self.epoch,
                 phase,
                 pre_approval: self.pre_approval,
+                unsealed: self.unsealed,
             },
         );
         Cursor::Service(text)

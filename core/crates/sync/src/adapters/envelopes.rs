@@ -511,12 +511,25 @@ impl RecordAdapter for EnvelopeAdapter {
                             continue;
                         }
                     };
+                    let dest = destination(parent, secret, &record.fields);
                     let Some(held) = held else {
-                        // Removed here: its envelope goes, as the diff reads a base with no record.
-                        listed.remove(&record_id);
+                        // Held back while its record points elsewhere than it was sealed for, which is no deletion
+                        // (0114, A pulled destination does not take a stored secret). Removed here otherwise: its
+                        // envelope goes, as the diff reads a base with no record.
+                        let sealed_for = match base {
+                            Some(base) => self.known(&envelope, &record_id, base).await,
+                            None => None,
+                        };
+                        if sealed_for.is_some_and(|known| known.dest != dest) {
+                            out.unreadable.push(record_id);
+                        } else {
+                            listed.remove(&record_id);
+                        }
                         continue;
                     };
-                    let dest = destination(parent, secret, &record.fields);
+                    // A pull that moves the destination takes the secret out first (`parent_landing`), so a secret held
+                    // for another destination than its envelope's is one the person set here, or a destination they
+                    // changed here: it is sealed for where the record points now.
                     match self.current(&envelope, &record_id, &held, &dest, base, version).await {
                         Some(fields) => out.records.push(LocalRecord {
                             record_id,
@@ -555,6 +568,79 @@ impl RecordAdapter for EnvelopeAdapter {
     }
 
     async fn tombstones_pushed(&self, _scope: ScopeName, _record_ids: Vec<String>) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    // A pull that moves a record's destination takes its synced secrets out of the store before the record lands, so
+    // no moment shows the new destination with the old secret; one that moves it back to where an envelope was sealed
+    // for lands that secret again (0114, A pulled destination does not take a stored secret).
+    async fn parent_landing(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        record_id: &str,
+        fields: &Value,
+    ) -> Result<(), AdapterError> {
+        if scope != ScopeName::Personal || !PARENTS.contains(&kind) {
+            return Ok(());
+        }
+        let (Some(parent_id), Some(adapter)) = (parse_uuid(record_id), self.parent(kind)) else {
+            return Ok(());
+        };
+        let _held = self.secrets.hold().await;
+        let named = HashSet::from([record_id.to_owned()]);
+        let current = adapter
+            .records_named(scope, &named)
+            .await?
+            .records
+            .into_iter()
+            .find(|record| record.record_id == record_id);
+        let bases = self.bases().await?;
+        for secret in self.secrets.kinds(kind) {
+            let Some(envelope) = envelope_of(kind, record_id, &secret) else {
+                continue;
+            };
+            let envelope_id = envelope.to_wire();
+            // A secret that never synced stays with its record, as on 0.88.
+            let Some(base) = bases.get(&envelope_id) else {
+                continue;
+            };
+            let landing = destination(kind, &secret, fields);
+            let reference = SecretRef {
+                parent: kind,
+                parent_id,
+                secret: secret.clone(),
+            };
+            let moves = current
+                .as_ref()
+                .is_some_and(|current| destination(kind, &secret, &current.fields) != landing);
+            if moves {
+                self.secrets
+                    .delete(&reference)
+                    .await
+                    .map_err(|error| unreadable(error.code()))?;
+                lock(&self.sealed).remove(&envelope_id);
+            }
+            let sealed_for = self.known(&envelope, &envelope_id, base).await;
+            if sealed_for.is_some_and(|known| known.dest == landing)
+                && self
+                    .secrets
+                    .load(&reference)
+                    .await
+                    .map_err(|error| unreadable(error.code()))?
+                    .is_none()
+            {
+                let opened = self
+                    .keys
+                    .open_personal_envelope(envelope, base.clone(), None)
+                    .await
+                    .map_err(|error: SyncError| unreadable(error.code()))?;
+                self.secrets
+                    .store(&reference, &opened.secret)
+                    .await
+                    .map_err(|error| unreadable(error.code()))?;
+            }
+        }
         Ok(())
     }
 }

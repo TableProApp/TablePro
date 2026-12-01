@@ -21,10 +21,10 @@ use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use uuid::Uuid;
 
-use super::harness::{ACCOUNT, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, id, personal, write};
+use super::harness::{ACCOUNT, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, id, stored_personal, write};
 
 fn stored(server: &FakeServer, kind: &str, record: &str) -> Option<Value> {
-    server.stored(personal(), kind, record).and_then(|record| record.fields)
+    stored_personal(&server, kind, record).and_then(|record| record.fields)
 }
 
 fn key(record: &str) -> RecordKey {
@@ -406,7 +406,18 @@ async fn a_value_the_store_refuses_is_held_and_the_pass_goes_on() {
         panic!("the refused record is not held");
     };
     assert_eq!(held.reason, HeldReason::RefusedInRefill);
-    assert_eq!(held.record.fields, Some(json!({"name": "Prod"})));
+    // Held sealed, as the server served it.
+    let opened = super::harness::personal_keys(1, 1)
+        .read(
+            "connection",
+            &held.record.record_id,
+            held.record.fields.as_ref().unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        opened.body,
+        tablepro_sync::api::key_flows::RecordBody::Fields(json!({"name": "Prod"}))
+    );
     assert_eq!(later, Some(json!({"name": "Stage 2"})));
     assert_eq!(still, Some("sync.adapter.unreadable"));
     assert_eq!(mini.connections.get(&id(1)), Some(json!({"name": "Prod"})));
@@ -946,14 +957,10 @@ async fn a_member_the_store_has_no_place_for_is_kept_on_the_server_through_an_ed
         .extra_adapter(store)
         .build()
         .await;
-    mac.push_raw(
-        ScopeName::Personal,
-        vec![write(
-            "group",
-            &id(1),
-            None,
-            json!({"name": "Prod", "sort_order": 1, "schema_version": 3, "future": {"x": 1}}),
-        )],
+    mac.push_sealed(
+        "group",
+        &id(1),
+        Some(json!({"name": "Prod", "sort_order": 1, "schema_version": 3, "future": {"x": 1}})),
     )
     .await;
 
@@ -1150,7 +1157,7 @@ async fn a_held_record_awaiting_approval_is_not_deleted_by_the_diff() {
 
     let held = mini.rows(RowRange::Table(Table::Held)).await;
     assert!(matches!(&held[..], [Row::Held(row)] if row.reason == HeldReason::AwaitingApproval));
-    assert_eq!(server.stored(personal(), "connection", &id(1)).unwrap().deleted, None);
+    assert_eq!(stored_personal(&server, "connection", &id(1)).unwrap().deleted, None);
 }
 
 // The hook a pull that settles inside one state transaction calls, as the CloudKit fetch does, before it plans the
@@ -1229,7 +1236,7 @@ async fn a_record_the_person_deletes_here_leaves_nothing_to_approve() {
     assert_eq!(waiting, 1);
     assert!(mini.rows(RowRange::Table(Table::Approvals)).await.is_empty());
     assert_eq!(
-        server.stored(personal(), "connection", &id(1)).unwrap().deleted,
+        stored_personal(&server, "connection", &id(1)).unwrap().deleted,
         Some(DeletedReason::User)
     );
 }
@@ -1250,7 +1257,7 @@ async fn a_snapshot_that_serves_a_waiting_record_again_keeps_it_waiting() {
 
     let held = mini.rows(RowRange::Table(Table::Held)).await;
     assert!(matches!(&held[..], [Row::Held(row)] if row.reason == HeldReason::AwaitingApproval));
-    assert_eq!(server.stored(personal(), "connection", &id(1)).unwrap().deleted, None);
+    assert_eq!(stored_personal(&server, "connection", &id(1)).unwrap().deleted, None);
 }
 
 #[tokio::test]
@@ -1270,7 +1277,7 @@ async fn a_record_waiting_whole_stays_held_through_a_placement_edit_and_a_refusa
     mini.decide(key(&id(1)), "/host", false).await.unwrap();
     mini.sync().await;
 
-    let stored = server.stored(personal(), "connection", &id(1)).unwrap();
+    let stored = stored_personal(&server, "connection", &id(1)).unwrap();
     assert_eq!(stored.deleted, None);
     assert_eq!(
         stored.fields,

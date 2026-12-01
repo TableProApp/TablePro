@@ -363,8 +363,8 @@ async fn a_file_of_a_newer_schema_is_refused_and_kept() {
     assert_eq!(disk.raw(&identity(), Table::Binding, &RowKey::Binding).await, newer);
 }
 
-// A beta build's file: it opens fresh in schema 3, sealed again under its anchor, its own tables' rows kept and no
-// deletion of the zone's read into it.
+// A beta build's file: it opens fresh in this schema, sealed again under its anchor, its own tables' rows kept, no
+// deletion of the zone's read into it and no floor or mark, so its personal scope starts over (0114).
 #[tokio::test]
 async fn a_schema_2_file_opens_fresh_in_this_schema_with_its_rows() {
     for (file, identity) in [("service", identity()), ("icloud", icloud())] {
@@ -376,6 +376,9 @@ async fn a_schema_2_file_opens_fresh_in_this_schema_with_its_rows() {
         assert_eq!(binding_of(&state).await.0, SCHEMA_VERSION, "{file}");
         assert!(get(&state, RowKey::Move).await.is_some(), "{file}");
         assert!(table(&state, Table::ZoneDeletions).await.is_empty(), "{file}");
+        for sealed in [Table::SealedFloors, Table::SealedIds, Table::SealedMarks] {
+            assert!(table(&state, sealed).await.is_empty(), "{file}");
+        }
         drop(state);
         let state = disk.open_as(&identity).await;
         assert_eq!(state.opened(), &Opened::FRESH, "{file}");

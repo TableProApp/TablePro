@@ -52,7 +52,11 @@ impl FakeClient {
             scopes,
             limits: ServerLimits::ADR_0051,
             server_version: "fake".to_owned(),
-            capabilities: Vec::new(),
+            capabilities: if state.sealed_records {
+                vec!["sealed_records".to_owned()]
+            } else {
+                Vec::new()
+            },
             idempotency_retention_secs: 86_400,
             poll_interval_secs: 60,
         }

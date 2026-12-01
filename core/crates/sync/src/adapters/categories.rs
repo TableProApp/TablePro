@@ -62,6 +62,19 @@ impl DeviceCategories {
         }
     }
 
+    // Every personal data kind off, known or not: a device that cannot seal or open them yet takes and sends none, and
+    // reads them again once it can (0114).
+    #[must_use]
+    pub fn without_personal_data(mut self) -> Self {
+        self.off.extend(
+            Kind::ALL
+                .into_iter()
+                .filter(|kind| tablepro_records::kind::is_personal_data(kind.as_str())),
+        );
+        self.unknown = false;
+        self
+    }
+
     // Whether a record of a kind this build does not know is kept. A key object always is.
     pub fn keeps_unknown(&self, kind: &KindName) -> bool {
         self.unknown || kind.is_key()

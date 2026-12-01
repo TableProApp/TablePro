@@ -22,7 +22,7 @@ use tablepro_sync_testing::FakeServer;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::harness::{Device, DeviceBuilder, personal, write};
+use super::harness::{Device, DeviceBuilder, stored_personal};
 
 struct Library {
     _dir: TempDir,
@@ -268,22 +268,17 @@ async fn a_local_only_connection_and_its_folders_never_reach_the_server() {
     mac.sync().await;
 
     let id = uuid_id(Uuid::from_u128(CONNECTION));
-    assert!(server.stored(personal(), "connection", &id).is_none());
+    assert!(stored_personal(&server, "connection", &id).is_none());
     assert!(
-        server
-            .stored(
-                personal(),
-                "group",
-                &uuid_id(mac_library.store.list_blocking().unwrap().groups[0].id)
-            )
-            .is_some()
+        stored_personal(
+            &server,
+            "group",
+            &uuid_id(mac_library.store.list_blocking().unwrap().groups[0].id)
+        )
+        .is_some()
     );
     let folders = mac_library.history.table_folders().contents().await.unwrap();
-    assert!(
-        server
-            .stored(personal(), Kind::TableFolder.as_str(), &uuid_id(folders.folders[0].id))
-            .is_none()
-    );
+    assert!(stored_personal(&server, Kind::TableFolder.as_str(), &uuid_id(folders.folders[0].id)).is_none());
 }
 
 #[tokio::test]
@@ -307,8 +302,7 @@ async fn a_required_an_earlier_ios_build_wrote_sends_nothing_over_the_preferred_
         .unwrap();
     let pushed = ios.sync().await.pushed;
 
-    let stored: Value = server
-        .stored(personal(), "connection", &uuid_id(Uuid::from_u128(CONNECTION)))
+    let stored: Value = stored_personal(&server, "connection", &uuid_id(Uuid::from_u128(CONNECTION)))
         .unwrap()
         .fields
         .unwrap();
@@ -479,23 +473,20 @@ async fn a_folder_no_store_can_hold_is_held_by_id_and_never_deleted() {
     let folder = uuid_id(Uuid::from_u128(9));
     let item = tablepro_records::record_id::table_folder_item(Uuid::from_u128(CONNECTION), "shop", None, "orders");
     other
-        .push_raw(
-            ScopeName::Personal,
-            vec![
-                write(
-                    "table_folder",
-                    &folder,
-                    None,
-                    json!({"name": "Billing", "database": "shop"}),
-                ),
-                write(
-                    "table_folder_item",
-                    &item,
-                    None,
-                    json!({"connection_id": uuid_id(Uuid::from_u128(CONNECTION)), "database": "shop",
-                        "name": "invoices", "folder_id": folder}),
-                ),
-            ],
+        .push_sealed(
+            "table_folder",
+            &folder,
+            Some(json!({"name": "Billing", "database": "shop"})),
+        )
+        .await;
+    other
+        .push_sealed(
+            "table_folder_item",
+            &item,
+            Some(
+                json!({"connection_id": uuid_id(Uuid::from_u128(CONNECTION)), "database": "shop",
+                "name": "invoices", "folder_id": folder}),
+            ),
         )
         .await;
 
@@ -505,15 +496,13 @@ async fn a_folder_no_store_can_hold_is_held_by_id_and_never_deleted() {
     let folders = mac_library.history.table_folders().contents().await.unwrap();
     assert!(folders.folders.is_empty() && folders.items.is_empty());
     assert!(
-        server
-            .stored(personal(), "table_folder", &folder)
+        stored_personal(&server, "table_folder", &folder)
             .unwrap()
             .deleted
             .is_none()
     );
     assert!(
-        server
-            .stored(personal(), "table_folder_item", &item)
+        stored_personal(&server, "table_folder_item", &item)
             .unwrap()
             .deleted
             .is_none()

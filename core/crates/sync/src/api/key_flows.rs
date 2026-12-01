@@ -11,10 +11,11 @@ use tablepro_keys::KeysError;
 use tablepro_keys::encoding::{AccountId, HistoryId, KeyDeviceId, RequestId, ResetId, TeamId, Version};
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_keys::keys::Ed25519Public;
+use tablepro_keys::record::RecordIdKey;
 use uuid::Uuid;
 
 use super::error::SyncError;
-use super::ids::{DeviceRowId, EpochId, ScopeName};
+use super::ids::{DeviceRowId, EpochId, KindName, ScopeName};
 use super::scopes::{Role, ScopeInfo, SignInMethod, StopReport, TeamMember};
 use super::state::{KeyVersionState, PendingFlow, StoppedCause};
 use super::transport::{Change, ChangeOutcome, DpopKey, PulledPage, PulledRecord};
@@ -170,6 +171,30 @@ pub trait AccountFlows: Send + Sync {
     // held (0044, Removing a device).
     async fn personal_envelope_version(&self) -> Result<Option<Version>, SyncError> {
         unimplemented("keys.personal_envelope_version")
+    }
+
+    // The key that names sealed personal records on TablePro Sync's wire, from the root of the PK chain this device holds
+    // (0114, Record ids on the wire). None while the device holds no PK.
+    async fn record_ids(&self) -> Result<Option<RecordIds>, SyncError> {
+        unimplemented("keys.record_ids")
+    }
+
+    // Personal records sealed whole under PK at `kv`, which must be the version they are written under now
+    // (`personal_envelope_version`), each with the digest of its plaintext (0114, Writing).
+    async fn seal_personal_records(
+        &self,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        let _ = (kv, records);
+        unimplemented("keys.seal_personal_records")
+    }
+
+    // Each pulled copy opened under PK at its own `kv`, through the rings for an older one, its `id` checked against its
+    // wire id; one result per copy, in order. The floor and the order are the engine's to judge (0114, Reading).
+    async fn open_personal_records(&self, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        let _ = records;
+        unimplemented("keys.open_personal_records")
     }
 
     // A history entry encrypted at push time under the newest HK version.
@@ -737,6 +762,65 @@ pub struct KeyApplied {
 pub struct RefusedObject {
     pub record_id: String,
     pub error: KeysError,
+}
+
+// NK and the PK version it came from.
+#[derive(Debug, Clone)]
+pub struct RecordIds {
+    pub root: Version,
+    pub key: std::sync::Arc<RecordIdKey>,
+}
+
+impl RecordIds {
+    pub fn wire_id(&self, kind: &KindName, local_id: &str) -> Result<String, SyncError> {
+        Ok(self.key.wire_id(kind.as_str(), local_id)?)
+    }
+}
+
+// A sealed record's plaintext body: the record's fields, its move marker included, or a deletion.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecordBody {
+    Fields(Value),
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordToSeal {
+    pub kind: KindName,
+    pub wire_id: String,
+    pub local_id: String,
+    pub rv: Version,
+    pub body: RecordBody,
+}
+
+// The sealed body that goes in `fields`, and the SHA-256 of the plaintext it seals.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SealedOut {
+    pub fields: Value,
+    pub digest: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordToOpen {
+    pub kind: KindName,
+    pub wire_id: String,
+    pub fields: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenedRecord {
+    pub kv: Version,
+    pub rv: Version,
+    pub local_id: String,
+    pub body: RecordBody,
+    pub digest: [u8; 32],
+}
+
+#[derive(Debug)]
+pub struct OpenedRecords {
+    // The newest PK version the device holds as it opened them.
+    pub newest: Version,
+    pub records: Vec<Result<OpenedRecord, SyncError>>,
 }
 
 #[derive(Debug, Clone)]
