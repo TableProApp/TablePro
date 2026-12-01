@@ -398,6 +398,23 @@ struct DashboardTileBoardTests {
         #expect(fixture.makeBoard().tiles.map { $0.id } == [ids[0], ids[2], ids[1]])
     }
 
+    @Test("A tile's size is kept across launches, and changing it runs nothing and keeps the result")
+    func sizePersists() async throws {
+        let saved = favorite()
+        let fixture = try Fixture(favorites: [saved])
+        let board = fixture.makeBoard()
+        board.add(favoriteId: saved.id)
+        let tile = try #require(board.tiles.first)
+        try await waitUntil { board.state(for: tile.id).display != nil }
+
+        board.setSize(.large, for: tile.id)
+
+        #expect(board.tiles.first?.size == .large)
+        #expect(fixture.executed == [Self.queued])
+        #expect(board.state(for: tile.id).display == .value("12"))
+        #expect(fixture.makeBoard().tiles.first?.size == .large)
+    }
+
     @Test("A saved query already on the dashboard is not added twice")
     func noDuplicateTiles() async throws {
         let saved = favorite()

@@ -8,14 +8,14 @@ import Foundation
 import Testing
 
 struct ServerDashboardTileStorageTests {
-    @Test("Tiles are kept per connection, in order, with their intervals")
+    @Test("Tiles are kept per connection, in order, with their intervals and sizes")
     func roundTrip() throws {
         let suite = try EphemeralDefaults()
         let defaults = suite.defaults
         let storage = ServerDashboardTileStorage(defaults: { defaults })
         let connection = UUID()
         let layout = ServerDashboardTileLayout(tiles: [
-            DashboardTile(favoriteId: UUID(), interval: .fiveMinutes),
+            DashboardTile(favoriteId: UUID(), interval: .fiveMinutes, size: .extraLarge),
             DashboardTile(favoriteId: UUID()),
         ])
 
