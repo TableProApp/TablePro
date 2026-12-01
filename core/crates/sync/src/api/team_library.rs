@@ -236,6 +236,8 @@ pub enum SecretsLeftOut {
     RotationDue,
     // The account's role writes no team envelope.
     Role,
+    // The sign-in came from a license key, which writes no envelope: the account's own sign-in is needed (0112).
+    InteractiveSignInRequired,
 }
 
 impl SecretsLeftOut {
@@ -245,6 +247,7 @@ impl SecretsLeftOut {
             Self::NotConfirmed => "sync.team_library.not_confirmed",
             Self::RotationDue => "sync.team_library.rotation_due",
             Self::Role => "sync.team_library.passwords_role",
+            Self::InteractiveSignInRequired => "sync.team_library.interactive_sign_in_required",
         }
     }
 }

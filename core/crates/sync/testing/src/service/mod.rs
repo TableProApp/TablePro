@@ -163,6 +163,8 @@ pub(crate) struct State {
     pub(crate) lapsed: bool,
     // Accounts whose plan gives neither service_sync nor a team_library seat.
     pub(crate) keyless_plans: HashSet<AccountId>,
+    // Device rows whose sign-in came from a license key.
+    pub(crate) license_key_rows: HashSet<DeviceRowId>,
     // Each device row's sign-in with a fresh step-up, and the account each row belongs to.
     pub(crate) stepped_up: HashSet<DeviceRowId>,
     pub(crate) rows: HashMap<DeviceRowId, AccountId>,
@@ -228,6 +230,7 @@ impl FakeServer {
             policies: Policies::default(),
             lapsed: false,
             keyless_plans: HashSet::new(),
+            license_key_rows: HashSet::new(),
             stepped_up: HashSet::new(),
             rows: HashMap::new(),
             fail_next: Vec::new(),
@@ -376,6 +379,16 @@ impl FakeServer {
             state.keyless_plans.remove(&account);
         } else {
             state.keyless_plans.insert(account);
+        }
+    }
+
+    // The row's sign-in came from a license key: its scopes body lists no personal or history scope.
+    pub fn set_license_key_sign_in(&self, device_row: &DeviceRowId, license_key: bool) {
+        let mut state = self.lock();
+        if license_key {
+            state.license_key_rows.insert(device_row.clone());
+        } else {
+            state.license_key_rows.remove(device_row);
         }
     }
 

@@ -202,7 +202,11 @@ struct SyncSettingsView: View {
             }
         case .tableproSync:
             guard featureAccess.isAvailable(.serviceSync) else {
-                LicenseGateAlert.present(for: .serviceSync, in: NSApp.keyWindow)
+                // After the account's own sign-in replaces a license key's, the move the person chose opens.
+                LicenseGateAlert.present(for: .serviceSync, in: NSApp.keyWindow) {
+                    guard featureAccess.isAvailable(.serviceSync), sheet == nil else { return }
+                    sheet = moveToService
+                }
                 return
             }
             sheet = moveToService

@@ -27,6 +27,8 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
     struct State {
         var provider: SyncProviderTag?
         var keys: KeyStateInfo = .approved(av: 1, keyDevice: "DEVICE")
+        // What a key pass reads, as one the server answers with the account's keys.
+        var keysAfterPass: KeyStateInfo?
         var scopes: [ScopeStatusInfo] = []
         var moveFails = false
         // What choosing TablePro Sync throws, as the core's move does when its last iCloud pass fails.
@@ -94,6 +96,15 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
 
     func syncNow(why: PassReasonTag) async throws {
         log.append("\(name) syncNow")
+    }
+
+    func syncKeysNow() async throws {
+        log.append("\(name) syncKeysNow")
+        update { state in
+            if let after = state.keysAfterPass {
+                state.keys = after
+            }
+        }
     }
 
     // TablePro Sync chosen is the core's move from iCloud, or its first upload from Off.
@@ -350,7 +361,9 @@ struct ProviderMovesTests {
 
     @Test("Without the account's keys nothing changes and nothing goes up")
     func needsKeysChangesNothing() async throws {
-        let states: [KeyStateInfo] = [.noKeys, .needsApproval(request: nil), .locked(cause: .deviceRemoved), .noDeviceStore]
+        let states: [KeyStateInfo] = [
+            .noKeys, .needsApproval(request: nil), .locked(cause: .deviceRemoved), .noDeviceStore, .interactiveSignInRequired
+        ]
         for keys in states {
             let fixture = Fixture(provider: .iCloud)
             fixture.prepare = { $0.update { $0.keys = keys } }
@@ -361,6 +374,19 @@ struct ProviderMovesTests {
             #expect(fixture.log.all == ["icloud keyState"])
             #expect(fixture.provider == .iCloud)
         }
+    }
+
+    // A service a sign-in just opened again has read no key kinds, and Check Again would have waited on its pass.
+    @Test("A key state not read yet takes one key pass before the move asks for anything")
+    func unreadKeysTakeOneKeyPass() async throws {
+        let fixture = Fixture(provider: .iCloud)
+        fixture.prepare = { $0.update { $0.keys = .unknown; $0.keysAfterPass = .noKeys } }
+
+        let outcome = try await fixture.moves.moveToService(confirmedUnder: nil)
+
+        #expect(outcome == .needsKeys(.noKeys))
+        #expect(fixture.log.all == ["icloud keyState", "icloud syncKeysNow", "icloud keyState"])
+        #expect(fixture.provider == .iCloud)
     }
 
     @Test("A move that fails keeps the stored provider, so Try Again runs on the same service")
@@ -1001,6 +1027,14 @@ struct ProviderMovesTests {
 
     // MARK: - Words
 
+    @Test("A license key's refusal asks for the account's own sign-in, never to sign in again")
+    func licenseKeyRefusalIsItsOwn() {
+        let message = ProviderMoves.message(forCode: "sync.interactive_sign_in_required")
+
+        #expect(message.contains("license key"))
+        #expect(message != ProviderMoves.message(forCode: "sync.signed_out"))
+    }
+
     @Test("The engine's codes map to words that never name the engine", arguments: [
         "sync.network", "sync.locked", "sync.license_expired", "sync.signed_out", "sync.unimplemented"
     ])
@@ -1085,6 +1119,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
 
     func scopeStatuses() -> [ScopeStatusInfo] { [] }
     func syncNow(why: PassReasonTag) async throws { record("sync") }
+    func syncKeysNow() async throws { record("sync keys") }
     func chooseProvider(provider: SyncProviderTag) async throws { record("choose \(provider)", provider: provider) }
     func setCategories(categories: SyncCategoriesArg) async throws {}
     func recordHostChanges(kind: String, written: [String], deleted: [String]) async throws {}

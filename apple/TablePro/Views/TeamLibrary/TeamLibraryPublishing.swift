@@ -66,6 +66,8 @@ internal enum TeamLibraryPublishing {
             return String(localized: "The team's key is being replaced, so passwords wait. Publish again in a moment.")
         case .role:
             return String(localized: "Your role in this team doesn't share passwords.")
+        case .licenseKeySignIn:
+            return String(localized: "This Mac signed in with a license key, so passwords stay here. Sign in to your TablePro account in Settings > Account, then publish again.")
         }
     }
 
@@ -79,6 +81,8 @@ internal enum TeamLibraryPublishing {
             return String(localized: "The team library had a problem on its side.")
         case .signedOut:
             return String(localized: "Sign in again to sync the team library.")
+        case .licenseKeySignIn:
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case .unreadable:
             return String(localized: "Your account no longer has a seat in this team's library.")
         case .writeForbidden:

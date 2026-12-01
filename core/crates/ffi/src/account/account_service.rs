@@ -315,6 +315,21 @@ impl AccountService {
         .await
     }
 
+    // The sign-in page for the account signed in, whose tokens replace this sign-in's for the same account only, as a
+    // step-up's do: the way a license key's sign-in becomes an interactive one (core ADR 0112). Another account in the
+    // browser is `account.step_up_other_account`, its tokens revoked. The cancel ends only the wait for the browser.
+    pub async fn renew_sign_in(&self, cancel: Option<Arc<CancelToken>>) -> Result<(), CoreError> {
+        let account = self.account.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            account
+                .renew_sign_in(async move { cancel.cancelled().await })
+                .await
+                .map_err(CoreError::from)
+        })
+        .await
+    }
+
     // Signs out here even when the server could not be told, which the error then says.
     pub async fn sign_out(&self) -> Result<(), CoreError> {
         let account = self.account.clone();

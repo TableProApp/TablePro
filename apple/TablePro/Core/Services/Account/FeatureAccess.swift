@@ -27,6 +27,8 @@ internal struct AccountState: Equatable, Sendable {
     var isRestored = false
     // The core's id of the sign-in; what the app keeps for a sign-in goes with it.
     var sessionID: String?
+    // Nil signed out, and after a launch until the first refresh says it.
+    var signInMethod: AccountSignInMethod?
     // Why the last sign-in ended when the person did not end it; nil once signed in again.
     var signedOutBy: AccountSignOutCause?
     // The core's answer, which losing the network, a lapsed plan or the device limit cannot undo.
@@ -82,8 +84,14 @@ internal final class FeatureAccess: ObservableObject {
         state.entitlement.flatMap { $0.isValid(at: now()) ? $0 : nil }
     }
 
+    // TablePro Sync's server lists a license key's sign-in no personal scope and takes no key from it, whatever the plan
+    // includes (core/docs/decisions/0112-a-license-key-s-sign-in-says-so-and-the-account-sign-in-replaces-it.md).
     nonisolated static func resolve(_ feature: ProFeature, state: AccountState) -> ProFeatureAccess {
-        state.features[feature] ?? (state.isSignedIn ? .refreshFailed : .signedOut)
+        let access = state.features[feature] ?? (state.isSignedIn ? .refreshFailed : .signedOut)
+        if feature == .serviceSync, access == .available, state.signInMethod == .licenseKey {
+            return .interactiveSignInRequired
+        }
+        return access
     }
 
     nonisolated static func resolveSupportAudience(state: AccountState) -> SupportAudience {

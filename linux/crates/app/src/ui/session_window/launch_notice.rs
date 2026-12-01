@@ -545,6 +545,7 @@ mod tests {
             problem: None,
             remembered: true,
             session_id: None,
+            method: None,
         })));
         wait_until(WAIT, || toast_on_screen(&test.window, ASK).is_none()).expect("the ask taken down");
         let said_before = said(&test.window, ASK);

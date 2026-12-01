@@ -23,6 +23,7 @@ mod profile;
 mod server;
 mod share;
 mod share_link;
+mod sign_in_method;
 pub mod support;
 mod token_vault;
 
@@ -52,6 +53,7 @@ pub use share::{
     ShareRequest, ShareTeam, SharedLink, sent_share_password,
 };
 pub use share_link::{is_share_token, share_token_from_link};
+pub use sign_in_method::SignInMethod;
 pub use tablepro_cloud_api::StepUpChallenge;
 pub use token_vault::{RefreshTokenVault, RefreshTokenVaults, SingleVault};
 pub use url::Url;

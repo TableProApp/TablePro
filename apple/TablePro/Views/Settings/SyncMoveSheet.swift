@@ -27,6 +27,7 @@ struct SyncMoveSheet: View {
     @State private var keysSheet: SyncMoveKeysStep?
     // Why the move goes on without its last iCloud pass, once the sheet said so; nil while the pass is to run.
     @State private var skipsLastICloudPass: ICloudUnavailable?
+    @State private var isSigningIn = false
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "SyncMoveSheet")
 
@@ -65,6 +66,8 @@ struct SyncMoveSheet: View {
             keysSheetContent(keysStep)
         }
         .onReceive(AccountServices.shared.events.receive(on: DispatchQueue.main)) { _ in
+            // The account's own sign-in over a license key's keeps the session, and the move goes on under it.
+            guard FeatureAccess.shared.state.sessionID != session || !FeatureAccess.shared.state.isSignedIn else { return }
             keysSheet = nil
             dismiss()
         }
@@ -82,7 +85,7 @@ struct SyncMoveSheet: View {
             AccountDeviceApprovalSheet(openRequest: request) { result in
                 keysFinished(SyncMoveKeysNext.after(result))
             }
-        case .openEncryptionSettings, .checkAgain:
+        case .openEncryptionSettings, .signIn, .checkAgain:
             EmptyView()
         }
     }
@@ -240,12 +243,34 @@ struct SyncMoveSheet: View {
                 WindowOpener.shared.openSettings(SettingsLocation(page: .accountEncryption))
             }
             .keyboardShortcut(.defaultAction)
+        case .signIn:
+            if isSigningIn {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Signing in"))
+            }
+
+            Button(LicenseNoticeAction.renewSignIn.title) {
+                Task { await signInAndMove() }
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(isSigningIn)
+            .accessibilityIdentifier("settings-sync-move-sign-in")
         case .checkAgain:
             Button(String(localized: "Check Again")) {
                 Task { await move() }
             }
             .keyboardShortcut(.defaultAction)
         }
+    }
+
+    // The account's own sign-in replaces the license key's, then the move runs again on what it now reads.
+    private func signInAndMove() async {
+        isSigningIn = true
+        let renewed = await AccountSignInRenewal.run()
+        isSigningIn = false
+        guard renewed else { return }
+        await move()
     }
 
     private func loadPlan() async {
@@ -320,6 +345,8 @@ struct SyncMoveSheet: View {
             String(localized: "TablePro Sync is still reading your account's keys. Check again in a moment.")
         case .notIncluded:
             String(localized: "Your plan doesn't include TablePro Sync.")
+        case .interactiveSignInRequired:
+            String(localized: "This Mac signed in with a license key. Sign in to your TablePro account to use TablePro Sync. This Mac keeps its data.")
         case .noKeys, .approved:
             String(localized: "Set up a recovery key for your account before this Mac uploads, then check again.")
         }

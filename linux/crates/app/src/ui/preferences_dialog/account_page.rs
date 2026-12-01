@@ -1444,6 +1444,7 @@ mod tests {
             problem: None,
             remembered: true,
             session_id: None,
+            method: None,
         }))
     }
 
@@ -1821,6 +1822,7 @@ mod tests {
             problem: Some(EntitlementProblem::DeviceLimitReached(holders.clone())),
             remembered: true,
             session_id: None,
+            method: None,
         })));
         let window = OwnedWindow::presented(adw::Window::builder().default_width(900).default_height(700).build());
         window.set_content(Some(&harness.page));
@@ -1880,6 +1882,7 @@ mod tests {
                 problem: Some(problem),
                 remembered: true,
                 session_id: None,
+                method: None,
             })));
             harness
                 .page

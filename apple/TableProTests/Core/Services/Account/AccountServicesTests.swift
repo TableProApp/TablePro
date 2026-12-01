@@ -256,6 +256,84 @@ struct AccountServicesTests {
         #expect(fixture.keychain.readStringResult(forKey: StoredLicenseKey.keychainKey) == .found(FakeAccountServer.validKey))
     }
 
+    // E2E 0.89.0-beta.4: a Mac signed in by its key was told its plan doesn't include TablePro Sync, and had no way to
+    // sign in with the account short of Sign Out.
+    @Test("The account's own sign-in replaces a license key's: same session, TablePro Sync open, the key set aside")
+    func renewingALicenseKeySignIn() async throws {
+        let fixture = try AccountFixture()
+        await fixture.server.set { $0.features = ["icloud_sync", "service_sync"] }
+        fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
+        fixture.backend.refuseKeychain()
+        #expect(await fixture.services.migrateLegacyKeyIfNeeded() == .migrated)
+        let session = fixture.access.state.sessionID
+        #expect(fixture.access.state.signInMethod == .licenseKey)
+        #expect(fixture.access.check(.serviceSync) == .interactiveSignInRequired)
+        #expect(fixture.services.hasLicenseKeyToExchange)
+        var events: [AccountEvent] = []
+        let subscription = fixture.services.events.sink { events.append($0) }
+        defer { subscription.cancel() }
+
+        try await fixture.services.renewSignIn(using: FakeAuthenticator(server: fixture.server))
+
+        #expect(fixture.backend.renewalCount == 1)
+        #expect(fixture.access.state.signInMethod == .interactive)
+        #expect(fixture.access.state.sessionID == session)
+        #expect(fixture.access.check(.serviceSync) == .available)
+        #expect(events == [.signedIn(accountID: "acct_test", method: .interactive)])
+        #expect(!fixture.services.hasLicenseKeyToExchange)
+        #expect(fixture.services.storedLicenseKey == FakeAccountServer.validKey)
+    }
+
+    @Test("A renewal the browser gave to another account changes nothing and announces nothing")
+    func refusedRenewalKeepsTheLicenseKeySignIn() async throws {
+        let fixture = try AccountFixture()
+        await fixture.server.set { $0.features = ["icloud_sync", "service_sync"] }
+        _ = try await fixture.services.useLicenseKey(FakeAccountServer.validKey)
+        fixture.backend.failRenewal(with: .server(status: 403, code: "step_up_other_account"))
+        var events: [AccountEvent] = []
+        let subscription = fixture.services.events.sink { events.append($0) }
+        defer { subscription.cancel() }
+
+        await #expect(throws: AccountError.server(status: 403, code: "step_up_other_account")) {
+            try await fixture.services.renewSignIn(using: FakeAuthenticator(server: fixture.server))
+        }
+
+        #expect(fixture.access.state.signInMethod == .licenseKey)
+        #expect(fixture.access.check(.serviceSync) == .interactiveSignInRequired)
+        #expect(events.isEmpty)
+    }
+
+    @Test("Signed out there is no sign-in to renew")
+    func renewalSignedOut() async throws {
+        let fixture = try AccountFixture()
+
+        await #expect(throws: AccountError.signedOut) {
+            try await fixture.services.renewSignIn(using: FakeAuthenticator(server: fixture.server))
+        }
+        #expect(fixture.backend.renewalCount == 0)
+    }
+
+    // A stored key's exchange that ran while the browser was open took the sign-in's place, and the app announced an
+    // interactive sign-in for it.
+    @Test("A stored key's exchange waits while the person signs in with the account")
+    func storedKeyWaitsForTheAccountSignIn() async throws {
+        let fixture = try AccountFixture()
+        fixture.storeLegacyLicense(key: FakeAccountServer.validKey)
+        let gate = AsyncGate()
+        let signingIn = Task {
+            try await fixture.services.signIn(using: GatedAuthenticator(server: fixture.server, gate: gate))
+        }
+        await gate.arrived(1)
+
+        let migration = await fixture.services.migrateLegacyKeyIfNeeded()
+        await gate.open()
+        try await signingIn.value
+
+        #expect(migration == .retryLater(.canceled))
+        #expect(fixture.access.state.signInMethod == .interactive)
+        #expect(fixture.hasLegacyLicense)
+    }
+
     @Test("A stored key the network kept from its exchange is tried again an hour later")
     func migrationRetriesHourly() async throws {
         let fixture = try AccountFixture()
@@ -509,6 +587,17 @@ struct AccountServicesTests {
 }
 
 @MainActor
+// Answers once the test opens the gate, as a person who takes a while in the browser.
+private struct GatedAuthenticator: WebAuthenticating {
+    let server: FakeAccountServer
+    let gate: AsyncGate
+
+    func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
+        await gate.wait()
+        return try await FakeAuthenticator(server: server).authenticate(url: url, callbackScheme: callbackScheme)
+    }
+}
+
 private struct CancelingAuthenticator: WebAuthenticating {
     func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
         throw .canceled

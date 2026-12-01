@@ -86,6 +86,9 @@ internal struct AccountSettingsContent: Equatable {
     static let expiryWarning: TimeInterval = 3 * 24 * 60 * 60
 
     let identity: Identity
+    // The sign-in came from this Mac's license key: TablePro Sync, end-to-end keys and team management need the
+    // account's own sign-in, which replaces it (core ADR 0112).
+    let signedInWithLicenseKey: Bool
     // The server removed this Mac's row, which ended its sign-in (core ADR 0056, A locked device).
     let removedFromAccount: Bool
     let notices: [Notice]
@@ -127,6 +130,7 @@ internal struct AccountSettingsContent: Equatable {
 
         return AccountSettingsContent(
             identity: identity(state: state, profile: profile),
+            signedInWithLicenseKey: state.isSignedIn && state.signInMethod == .licenseKey,
             removedFromAccount: !state.isSignedIn && entitlement == nil && state.signedOutBy == .deviceRevoked,
             notices: notices(state: state, plans: plans, isDeviceLimit: isDeviceLimit, now: now),
             showsPlan: showsPlan,

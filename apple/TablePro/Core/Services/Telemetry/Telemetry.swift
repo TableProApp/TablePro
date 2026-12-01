@@ -272,6 +272,7 @@ internal final class Telemetry {
         case .notIncluded: "not_included"
         case .expired: "expired"
         case .refreshFailed: "refresh_failed"
+        case .interactiveSignInRequired: "interactive_sign_in_required"
         }
     }
 }

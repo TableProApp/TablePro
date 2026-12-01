@@ -19,7 +19,7 @@ use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
-use crate::api::scopes::ScopesAnswer;
+use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
     ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
     Transport, TransportError,
@@ -490,6 +490,7 @@ impl ServiceTransport for HttpTransport {
                 Ok(ScopesAnswer::Body {
                     body: Box::new(wire::scopes(parsed).map_err(|_| errors::malformed(status))?),
                     etag,
+                    served_to: SignInMethod::of_access_token(&token),
                 })
             }
             status => Err(self.refused(&token, status, &headers, &body).await),

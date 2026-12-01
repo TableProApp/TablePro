@@ -121,6 +121,21 @@ struct AccountSettingsContentTests {
         #expect(!Self.make(AccountState()).removedFromAccount)
     }
 
+    // E2E 0.89.0-beta.4: nothing on the pane said the Mac signed in with its license key, or offered the account's own.
+    @Test("A license key's sign-in says so on the pane, and only once a token said it")
+    func signedInWithALicenseKey() {
+        let keyed = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signInMethod: .licenseKey))
+        let interactive = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signInMethod: .interactive))
+        let unread = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement()))
+        let signedOut = Self.make(AccountState(signInMethod: .licenseKey))
+
+        #expect(keyed.signedInWithLicenseKey)
+        #expect(keyed.identity == .account(name: "Ada", email: "ada@m16.example", isSignedIn: true))
+        #expect(!interactive.signedInWithLicenseKey)
+        #expect(!unread.signedInWithLicenseKey)
+        #expect(!signedOut.signedInWithLicenseKey)
+    }
+
     @Test("A lifetime starter-tier license reads as Pro with a Lifetime status, owned personally, with the personal billing page")
     func starterLifetime() throws {
         let content = Self.make(AccountState(
