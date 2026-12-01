@@ -39,7 +39,7 @@ extension MySQLPluginDriver {
     }
 
     private var accountStatements: MySQLAccountStatements {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         return MySQLAccountStatements(
             syntax: MySQLServerVersion.accountSyntax(banner: identity.banner, flavor: identity.flavor),
             account: { self.grantAccount($0) },

@@ -41,7 +41,7 @@ nonisolated extension SQLitePluginDriver {
         var metadata: [String: PluginTableMetadata] = [:]
         for row in result.rows {
             guard let name = row[safe: 0]?.asText else { continue }
-            metadata[name] = PluginTableMetadata(tableName: name, engine: "SQLite")
+            metadata[name] = PluginTableMetadata(tableName: name)
         }
         return metadata
     }

@@ -101,7 +101,7 @@ extension SpannerPluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: dialect == .postgreSQL ? "PostgreSQL" : "GoogleSQL")
+        PluginTableMetadata(tableName: table)
     }
 
     private func settingsDatabaseId() throws -> String {

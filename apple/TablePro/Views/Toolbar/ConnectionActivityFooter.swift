@@ -6,27 +6,28 @@
 import SwiftUI
 import TableProConnectionLibrary
 
-/// What the connection the window is on is carrying, under the list of connections it could switch
-/// to. Totals first with the rate parenthetical beside the direction it belongs to, which is the
-/// shape Safari's downloads popover uses: a total stays true whatever the sampling interval is, and
-/// a rate that is only shown while something moves never reads as a broken connection.
-///
-/// The sampling runs on this view's own `task`, so nothing computes a rate while the popover is
-/// closed. The counters underneath keep running, but they are one increment on a byte count the
-/// transport already had in hand.
+// What the connection the window is on is carrying, under the list of connections it could switch
+// to. Totals first with the rate parenthetical beside the direction it belongs to, which is the
+// shape Safari's downloads popover uses: a total stays true whatever the sampling interval is, and
+// a rate that is only shown while something moves never reads as a broken connection.
+//
+// The sampling runs on this view's own `task`, so nothing computes a rate while the popover is
+// closed. The counters underneath keep running, but they are one increment on a byte count the
+// transport already had in hand.
 struct ConnectionActivityFooter: View {
     let connection: DatabaseConnection?
     // While it dials, redials or is lost, the state replaces the byte figures, which would read as live traffic.
     var status: ConnectionDisplayStatus = .connected
+    var server: ServerIdentityPresentation?
 
     @State private var sampler = TransportRateSampler()
     @State private var activity: ConnectionTransportActivity?
 
     private static let sampleInterval = Duration.seconds(1)
 
-    /// The sampling task hangs off an `if`/`else`, never a `Group`: a modifier on a `Group` is
-    /// applied to each of its children, so an empty one carries the task nowhere and the first
-    /// reading is never taken.
+    // The sampling task hangs off an `if`/`else`, never a `Group`: a modifier on a `Group` is
+    // applied to each of its children, so an empty one carries the task nowhere and the first
+    // reading is never taken.
     var body: some View {
         content
             .task(id: connection?.id) {
@@ -37,13 +38,37 @@ struct ConnectionActivityFooter: View {
     @ViewBuilder
     private var content: some View {
         let presentation = ConnectionStatusPresentation(status)
-        if let activity, let title = presentation.title {
-            statusRow(activity, presentation: presentation, title: title)
-        } else if let activity {
-            row(activity)
-        } else {
+        if activity == nil, server == nil {
             Color.clear.frame(height: 0)
+        } else {
+            VStack(spacing: 4) {
+                if let server {
+                    serverRow(server)
+                }
+                if let activity, let title = presentation.title {
+                    statusRow(activity, presentation: presentation, title: title)
+                } else if let activity {
+                    row(activity)
+                }
+            }
+            .font(.caption)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
         }
+    }
+
+    private func serverRow(_ server: ServerIdentityPresentation) -> some View {
+        HStack(spacing: 8) {
+            Text(server.title)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(server.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("connection-activity-server")
+        }
+        .help(server.help ?? server.text)
     }
 
     private func statusRow(
@@ -68,9 +93,6 @@ struct ConnectionActivityFooter: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(presentation.accessibilityStatus)
         }
-        .font(.caption)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
         .help(presentation.help ?? title)
     }
 
@@ -98,14 +120,11 @@ struct ConnectionActivityFooter: View {
                 )
             }
         }
-        .font(.caption)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
         .help(helpText(activity))
     }
 
-    /// Tabular figures, so a rate that changes every second does not shuffle the text beside it.
-    /// Postico shipped that same fix for its elapsed-time readout.
+    // Tabular figures, so a rate that changes every second does not shuffle the text beside it.
+    // Postico shipped that same fix for its elapsed-time readout.
     private func direction(symbol: String, label: String, bytes: UInt64, bytesPerSecond: Double?) -> some View {
         HStack(spacing: 3) {
             Image(systemName: symbol)
@@ -140,8 +159,8 @@ struct ConnectionActivityFooter: View {
         sampler = TransportRateSampler()
         publish(resolve(connection, totals: totals(of: connection), rate: nil))
 
-        /// A transport whose bytes the app never sees has one reading and no second one to take,
-        /// so the loop would wake every second to resolve the same row forever.
+        // A transport whose bytes the app never sees has one reading and no second one to take,
+        // so the loop would wake every second to resolve the same row forever.
         guard connection.activeTunnelKind?.carriesMeasuredBytes == true else { return }
 
         while !Task.isCancelled {
@@ -154,8 +173,8 @@ struct ConnectionActivityFooter: View {
         }
     }
 
-    /// An idle transport resolves to the same row every second, and writing it back rebuilds the
-    /// footer each time for no change on screen.
+    // An idle transport resolves to the same row every second, and writing it back rebuilds the
+    // footer each time for no change on screen.
     private func publish(_ next: ConnectionTransportActivity) {
         guard next != activity else { return }
         activity = next

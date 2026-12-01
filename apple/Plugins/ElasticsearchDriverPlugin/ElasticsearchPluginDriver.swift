@@ -8,6 +8,7 @@
 import Foundation
 import os
 import TableProDocumentPath
+import TableProElasticsearchCore
 import TableProPluginKit
 
 internal final class ElasticsearchPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
@@ -28,13 +29,13 @@ internal final class ElasticsearchPluginDriver: PluginDatabaseDriver, @unchecked
 
     var serverVersion: String? { connection?.serverVersion }
 
+    var serverIdentity: PluginServerIdentity? {
+        guard let release = connection?.serverRelease else { return nil }
+        return PluginServerIdentity(product: release.product, version: release.version, report: release.report)
+    }
+
     var supportsCaseInsensitiveSearch: Bool {
-        guard let version = serverVersion else { return true }
-        let parts = version.split(separator: ".").compactMap { Int($0) }
-        guard let major = parts.first else { return true }
-        if major >= 8 { return true }
-        if major == 7 { return (parts.count >= 2 ? parts[1] : 0) >= 10 }
-        return false
+        connection?.serverRelease?.supportsCaseInsensitiveQueries ?? true
     }
 
     var supportsTransactions: Bool { false }
@@ -173,8 +174,7 @@ internal final class ElasticsearchPluginDriver: PluginDatabaseDriver, @unchecked
         return PluginTableMetadata(
             tableName: table,
             rowCount: info?.docsCount.map(Int64.init),
-            comment: info?.storeSize.map { String(format: String(localized: "Size: %@"), $0) },
-            engine: "Elasticsearch"
+            comment: info?.storeSize.map { String(format: String(localized: "Size: %@"), $0) }
         )
     }
 

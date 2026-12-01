@@ -52,11 +52,7 @@ enum QueryContextRenderer {
     }
 
     static func header(_ snapshot: QueryContextSnapshot) -> String {
-        var engine = snapshot.engineName
-        if let version = snapshot.serverVersion, !version.isEmpty {
-            engine += " \(version)"
-        }
-        var lines = ["## Query context", "- Engine: \(engine)"]
+        var lines = ["## Query context", "- Engine: \(snapshot.engineName)"]
         if let database = snapshot.databaseName {
             lines.append("- Database: \(database)")
         }

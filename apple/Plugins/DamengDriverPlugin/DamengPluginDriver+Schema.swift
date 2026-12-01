@@ -353,8 +353,7 @@ extension DamengPluginDriver {
             tableName: table,
             avgRowLength: row[safe: 1]?.asText.flatMap(Int64.init),
             rowCount: row[safe: 0]?.asText.flatMap(Int64.init),
-            comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText),
-            engine: "DM8"
+            comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText)
         )
     }
 

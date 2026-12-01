@@ -40,6 +40,9 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     var serverVersion: String? { lock.withLock { _serverVersion } }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { connection == nil ? nil : PluginServerIdentity(product: "Memcached", version: _serverVersion) }
+    }
     var supportsTransactions: Bool { false }
     var capabilities: PluginCapabilities { [.columnDefaultMarks] }
 
@@ -466,7 +469,7 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
         let count = try await stat("curr_items").flatMap { Int64($0) }
-        return PluginTableMetadata(tableName: table, rowCount: count, comment: listingComment, engine: "Memcached")
+        return PluginTableMetadata(tableName: table, rowCount: count, comment: listingComment)
     }
 
     // MARK: - Grid

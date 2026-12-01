@@ -11,6 +11,7 @@ struct StructureTablePropertiesView: View {
     @ObservedObject var session: StructureEditingSession
     @ObservedObject var changeManager: StructureChangeManager
     let tableMetadata: TableMetadata?
+    var server: ServerIdentityPresentation?
 
     // A session-bound table belongs to one connection's session, so its definition is not this window's to change.
     private var isReadOnly: Bool {
@@ -20,7 +21,7 @@ struct StructureTablePropertiesView: View {
     var body: some View {
         let offersComment = session.offersTableComment
         let offersOptions = session.offersTableOptionsTab
-        if !offersComment, !offersOptions, tableMetadata == nil {
+        if !offersComment, !offersOptions, tableMetadata == nil, server == nil {
             UnavailableStateView(
                 String(localized: "No Selection"),
                 systemImage: TrailingPaneSurface.inspector.symbolName,
@@ -40,7 +41,9 @@ struct StructureTablePropertiesView: View {
                         )
                     }
                     if let tableMetadata {
-                        TableInfoSections(metadata: tableMetadata, includesComment: false)
+                        TableInfoSections(metadata: tableMetadata, includesComment: false, server: server)
+                    } else if let server {
+                        InspectorServerSection(server: server)
                     }
                 }
                 .padding(.horizontal, InspectorMetrics.horizontalInset)

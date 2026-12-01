@@ -111,6 +111,7 @@ extension DamengPluginDriver {
             timeoutMilliseconds: connectTimeout.reconnectMilliseconds
         )
         textEscaping = await detectTextEscaping()
+        await readServerRelease()
         guard let schema, !schema.isEmpty else { return }
         try await applySchema(schema)
     }

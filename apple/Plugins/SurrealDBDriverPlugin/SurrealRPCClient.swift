@@ -54,7 +54,15 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
     private var connectDeadline: PluginConnectDeadline?
     private var trustRefusal: SSLHandshakeError?
 
-    public private(set) var serverVersion: String?
+    private var _serverVersion: String?
+
+    public var serverVersion: String? {
+        lock.withLock { _serverVersion }
+    }
+
+    public var isStarted: Bool {
+        lock.withLock { session != nil }
+    }
 
     public init(config: SurrealDBConnectionConfig) {
         self.config = config
@@ -180,7 +188,7 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
         let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "surreal-version")
         let raw = header ?? Self.plainText(data)
         let version = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        lock.withLock { serverVersion = version }
+        lock.withLock { _serverVersion = version }
 
         guard SurrealServerVersion.isSupported(version) else {
             throw SurrealDBError.unsupportedServerVersion(version)

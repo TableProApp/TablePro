@@ -15,6 +15,7 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let lock = NSLock()
     private var _connection: SnowflakeConnection?
     private var _serverVersion: String?
+    private var _currentVersion: String?
     private var resolvedSchemaCache: [String: String] = [:]
     private var columnTypeCache: [String: [String: String]] = [:]
 
@@ -55,6 +56,10 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
     var serverVersion: String? { lock.withLock { _serverVersion } }
+
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { _serverVersion == nil ? nil : PluginServerIdentity(product: "Snowflake", version: _currentVersion) }
+    }
     var currentSchema: String? { connection?.currentSchema }
     var parameterStyle: ParameterStyle { .questionMark }
     var requiresBackslashEscapingInLiterals: Bool { true }
@@ -91,15 +96,20 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         lock.withLock { _connection = conn }
 
-        if let known = conn.serverVersion {
-            lock.withLock { _serverVersion = known }
+        if let known = conn.currentVersion {
+            lock.withLock {
+                _currentVersion = known
+                _serverVersion = "Snowflake \(known)"
+            }
             return
         }
         if let result = try? await conn.query("SELECT CURRENT_VERSION()", owner: queryOwner),
            let first = result.rows.first?.first, case .text(let version) = first {
-            let serverVersion = "Snowflake \(version)"
-            conn.serverVersion = serverVersion
-            lock.withLock { _serverVersion = serverVersion }
+            conn.currentVersion = version
+            lock.withLock {
+                _currentVersion = version
+                _serverVersion = "Snowflake \(version)"
+            }
         } else {
             lock.withLock { _serverVersion = "Snowflake" }
         }

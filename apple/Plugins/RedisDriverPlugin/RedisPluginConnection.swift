@@ -79,7 +79,7 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
     private let cancellationGate = PluginQueryCancellationGate()
     private var _isConnected: Bool = false
     private var _isShuttingDown: Bool = false
-    private var _cachedServerVersion: String?
+    private var _cachedServerRelease: RedisServerRelease?
     private var _connectServerInfo: String?
     private var _database: RedisSessionDatabase
     private var _footprint = RedisSessionFootprint()
@@ -160,16 +160,18 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
                     reportingStage: report,
                     readsServerInfo: true
                 )
-                let versionString = serverInfo.flatMap(RedisServerInfo.version(from:))
+                let release = serverInfo.map(RedisServerInfo.release(from:))
 
                 stateLock.lock()
-                _cachedServerVersion = versionString
+                _cachedServerRelease = release
                 _connectServerInfo = serverInfo
                 _isConnected = true
                 _database = RedisSessionDatabase(database)
                 stateLock.unlock()
 
-                logger.info("Provisionally connected to Redis \(versionString ?? "unknown")")
+                logger.info(
+                    "Provisionally connected to \(release?.product ?? "Redis") \(release?.version ?? "unknown")"
+                )
             } catch {
                 freeContextSync()
                 throw error
@@ -200,7 +202,7 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
         connectWatchdogGeneration &+= 1
         #endif
         _isConnected = false
-        _cachedServerVersion = nil
+        _cachedServerRelease = nil
         _connectServerInfo = nil
         _database = RedisSessionDatabase(database)
         _footprint = RedisSessionFootprint()
@@ -237,10 +239,10 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
 
     // MARK: - Server Information
 
-    func serverVersion() -> String? {
+    func serverRelease() -> RedisServerRelease? {
         stateLock.lock()
         defer { stateLock.unlock() }
-        return _cachedServerVersion
+        return _cachedServerRelease
     }
 
     var connectServerInfo: String? {
@@ -732,13 +734,18 @@ private extension RedisPluginConnection {
         let targetDatabase = currentDatabase()
         logger.warning("Redis connection lost; reconnecting to \(self.host):\(self.port), database \(targetDatabase)")
         freeContextSync()
-        try openContextSync(
+        // The server is read again: a failover can land on another build.
+        let serverInfo = try openContextSync(
             selectDatabase: targetDatabase,
-            deadline: RedisConnectDeadline(timeout: connectTimeout)
+            deadline: RedisConnectDeadline(timeout: connectTimeout),
+            readsServerInfo: true
         )
         try finishConnectingSync()
         stateLock.lock()
         _isConnected = true
+        if let serverInfo {
+            _cachedServerRelease = RedisServerInfo.release(from: serverInfo)
+        }
         stateLock.unlock()
     }
 

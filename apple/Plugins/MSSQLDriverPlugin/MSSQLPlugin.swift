@@ -319,6 +319,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var freeTDSConn: FreeTDSConnection?
     var currentSchemaName: String
     private var _serverVersion: String?
+    // Written by `connect()` and read on the main thread.
+    private let identityState = OSAllocatedUnfairLock<PluginServerIdentity?>(initialState: nil)
     let principalState = OSAllocatedUnfairLock(initialState: MSSQLPrincipalState())
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "MSSQLPluginDriver")
@@ -333,6 +335,7 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     var currentSchema: String? { currentSchemaName }
     var serverVersion: String? { _serverVersion }
+    var serverIdentity: PluginServerIdentity? { identityState.withLock { $0 } }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
 
@@ -460,9 +463,29 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             currentSchemaName = formSchema
         }
 
-        if let result = try? await executeInternal("SELECT @@VERSION"),
-           let versionStr = result.rows.first?.first?.asText {
-            _serverVersion = MSSQLServerBanner.displayText(from: versionStr)
+        await readServerProduct()
+    }
+
+    // A server that refuses SERVERPROPERTY still answers `@@VERSION`, which the version gates need.
+    private func readServerProduct() async {
+        let row: [PluginCellValue]
+        if let product = try? await executeInternal(MSSQLServerProduct.query).rows.first {
+            row = product
+        } else if let banner = try? await executeInternal("SELECT @@VERSION").rows.first {
+            row = banner
+        } else {
+            return
+        }
+        guard let banner = row.first?.asText else { return }
+        let reported = MSSQLServerBanner.displayText(from: banner)
+        _serverVersion = reported
+        let version = MSSQLServerProduct.version(productVersion: row[safe: 1]?.asText, banner: banner)
+        identityState.withLock {
+            $0 = PluginServerIdentity(
+                product: MSSQLServerProduct.name(engineEdition: row[safe: 2]?.asText),
+                version: version,
+                report: reported == version ? nil : reported
+            )
         }
     }
 

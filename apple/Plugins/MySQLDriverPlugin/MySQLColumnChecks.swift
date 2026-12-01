@@ -254,7 +254,7 @@ internal extension MySQLPluginDriver {
         knownClauses: [String]? = nil
     ) async throws -> [String: String] {
         if knownClauses?.isEmpty == true { return [:] }
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         guard identity.flavor.isMariaDB,
               MySQLCheckConstraints.source(banner: identity.banner, flavor: identity.flavor) == .informationSchema,
               catalogVisibility.visibility(of: effectiveSchema(schema)) != .blind

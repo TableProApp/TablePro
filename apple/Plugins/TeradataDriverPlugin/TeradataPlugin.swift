@@ -131,11 +131,19 @@ final class TeradataPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     let config: DriverConnectionConfig
     var connection: TeradataAsyncConnection?
     var currentDatabaseName: String?
-    private var _serverVersion: String?
+    // DBC.DBCInfoV's VERSION, written by `connect()` and read on the main thread.
+    private let reportedVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     static let logger = Logger(subsystem: "com.TablePro", category: "TeradataPluginDriver")
 
-    var serverVersion: String? { _serverVersion }
+    var serverVersion: String? { reportedVersion.withLock { $0 } }
+
+    // An account the catalog view is closed to still connects, with no version to show.
+    var serverIdentity: PluginServerIdentity? {
+        guard connection != nil else { return nil }
+        let version = serverVersion?.trimmingCharacters(in: .whitespaces)
+        return PluginServerIdentity(product: "Teradata", version: version)
+    }
     var hasLostConnection: Bool { connection?.hasLostConnection ?? false }
     var supportsSchemas: Bool { false }
     var supportsTransactions: Bool { true }
@@ -187,7 +195,7 @@ final class TeradataPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                     "SELECT InfoData FROM DBC.DBCInfoV WHERE InfoKey = 'VERSION'"
                 )
                 if case .text(let version)? = result.rows.first?.first {
-                    _serverVersion = version
+                    reportedVersion.withLock { $0 = version }
                 }
             } catch where TeradataVersionProbe.mayIgnore(error) {
                 Self.logger.debug("DBCInfoV VERSION is unavailable to this account")

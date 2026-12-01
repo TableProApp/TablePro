@@ -197,6 +197,9 @@ final class FakeMSSQLPluginDriver: PluginDriverStub, @unchecked Sendable {
 
     var connectionWarning: String? { reportedWarning.withLock { $0 } }
     var serverVersion: String? { connectedServerVersion.withLock { $0 } }
+    var serverIdentity: PluginServerIdentity? {
+        connectedServerVersion.withLock { $0 }.map { PluginServerIdentity(product: "SQL Server", version: $0) }
+    }
 
     private let connectionId: String
 

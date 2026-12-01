@@ -108,6 +108,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
         var pendingServerOutput = OracleServerOutputPending()
         var close = OracleCloseRecord()
         var serverRelease: OracleServerRelease?
+        var serverReleaseNumber: String?
         var loginWarning: String?
         // Read before a session's first statement and again after one that can change them, never mid-stream.
         var sessionZones: OracleSessionTimeZones?
@@ -126,6 +127,11 @@ public final class OracleCoreConnection: @unchecked Sendable {
     /// channel, because the redial that replaces the channel reaches the same server.
     public var serverRelease: OracleServerRelease? {
         state.withLock { $0.serverRelease }
+    }
+
+    // The full release from the same reply, "19.22.0.0.0". V$VERSION's BANNER says 19.0.0.0.0 on every 19c update.
+    public var serverReleaseNumber: String? {
+        state.withLock { $0.serverReleaseNumber }
     }
 
     /// The warning the server attached to the last login that succeeded, such as ORA-28002 for a password in
@@ -226,6 +232,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
                 current.isConnected = true
                 current.hasEverConnected = true
                 current.serverRelease = release
+                current.serverReleaseNumber = connection.serverVersion.description
                 current.loginWarning = connection.loginWarning?.message
                 current.sessionZones = nil
                 current.timeZoneRegions = nil

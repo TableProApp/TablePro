@@ -11,6 +11,7 @@ internal final class SpannerPluginDriver: PluginDatabaseDriver, @unchecked Senda
     private let lock = NSLock()
     private var connectedExecutor: SpannerExecutor?
     private var connectedDialect: SpannerDialect = .googleSQL
+    private var connectedToEmulator = false
     private var browsedSchema: String?
     private var queryTimeoutSeconds = HttpQueryTimeout.bootstrapSeconds
     private var userOperations: [UUID: @Sendable () -> Void] = [:]
@@ -52,6 +53,17 @@ internal final class SpannerPluginDriver: PluginDatabaseDriver, @unchecked Senda
         }
     }
 
+    // Spanner has no release a client can read. The dialect is part of what the database is: the assistant writes
+    // GoogleSQL or PostgreSQL by it.
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock {
+            guard connectedExecutor != nil else { return nil }
+            let product = connectedToEmulator ? "Cloud Spanner Emulator" : "Google Cloud Spanner"
+            let dialect = connectedDialect == .postgreSQL ? "PostgreSQL" : "GoogleSQL"
+            return PluginServerIdentity(product: "\(product) (\(dialect) dialect)")
+        }
+    }
+
     var supportsSchemas: Bool { true }
 
     var supportsTransactions: Bool { true }
@@ -89,6 +101,7 @@ internal final class SpannerPluginDriver: PluginDatabaseDriver, @unchecked Senda
             lock.withLock {
                 connectedExecutor = executor
                 connectedDialect = dialect
+                connectedToEmulator = settings.authMethod == .emulator
                 browsedSchema = SpannerSchemaName.presentedName(dialect.defaultSchema, dialect: dialect)
             }
         } catch {

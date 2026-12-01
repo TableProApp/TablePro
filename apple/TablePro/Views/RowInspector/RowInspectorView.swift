@@ -27,6 +27,11 @@ internal struct RowInspectorView: View {
         self.connection = connection
     }
 
+    // Read on every render, so a driver that reconnected to another build shows it with the next refresh.
+    private var server: ServerIdentityPresentation? {
+        DatabaseManager.shared.driver(for: connection.id)?.serverIdentity.map(ServerIdentityPresentation.init)
+    }
+
     private var context: RowInspectorContext { state.context }
 
     var body: some View {
@@ -40,7 +45,7 @@ internal struct RowInspectorView: View {
                 menuSection(section)
             }
             if let structure = context.structure {
-                StructureInspectorView(source: structure, tableMetadata: context.tableMetadata)
+                StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
             } else {
                 InspectorSubjectView(subject: context.subject)
                 content
@@ -97,7 +102,15 @@ internal struct RowInspectorView: View {
                 }
             }
         } else if let metadata = context.tableMetadata {
-            TableInfoView(metadata: metadata)
+            TableInfoView(metadata: metadata, server: server)
+        } else if let server {
+            VStack(spacing: 0) {
+                InspectorServerSection(server: server)
+                    .padding(.horizontal, InspectorMetrics.horizontalInset)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                emptyState
+            }
         } else {
             emptyState
         }

@@ -90,6 +90,30 @@ struct RedisServerInfoTests {
         #expect(RedisServerInfo.version(from: clusterInfo) == "8.10.1")
     }
 
+    @Test("Redis names itself by its redis_version")
+    func redisRelease() {
+        #expect(RedisServerInfo.release(from: clusterInfo)
+            == RedisServerRelease(product: "Redis", version: "8.10.1", redisVersion: "8.10.1"))
+    }
+
+    @Test("Valkey names itself by valkey_version and keeps the Redis release it is compatible with for the checks")
+    func valkeyRelease() {
+        let info = "# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:8.1.0\r\nredis_mode:standalone\r\n"
+        #expect(RedisServerInfo.release(from: info)
+            == RedisServerRelease(product: "Valkey", version: "8.1.0", redisVersion: "7.2.4"))
+    }
+
+    @Test("Without both Valkey lines the server is taken for Redis")
+    func partialValkeyLinesReadAsRedis() {
+        let nameOnly = "# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\n"
+        let versionOnly = "# Server\r\nredis_version:7.2.4\r\nvalkey_version:8.1.0\r\n"
+        let redis = RedisServerRelease(product: "Redis", version: "7.2.4", redisVersion: "7.2.4")
+        #expect(RedisServerInfo.release(from: nameOnly) == redis)
+        #expect(RedisServerInfo.release(from: versionOnly) == redis)
+        #expect(RedisServerInfo.release(from: "# Server\r\n")
+            == RedisServerRelease(product: "Redis", version: nil, redisVersion: nil))
+    }
+
     @Test("Reads the server mode, which is how a mode mismatch is spotted")
     func readsMode() {
         #expect(RedisServerInfo.mode(from: clusterInfo) == .cluster)
