@@ -260,13 +260,12 @@ internal static class KeyDialogs
             : new ApprovalFlow(guard.FlowsAsync, Delay, picked);
         var other = picked is null ? string.Empty : KeysText.DeviceName(picked.DeviceName);
         var result = KeyDialogResult.Closed;
-        var timeLeft = new TextBlock { Style = Caption() };
-        AutomationProperties.SetAutomationId(timeLeft, "ApprovalTimeLeft");
+        // Each layout makes its own countdown: a UIElement has one parent, and the last layout may still hold the old one.
+        TextBlock? timeLeft = null;
 
         void Render()
         {
-            // The countdown moves from the last layout to this one.
-            (timeLeft.Parent as Panel)?.Children.Remove(timeLeft);
+            timeLeft = null;
             var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
             dialog.Title = KeysText.ApprovalTitle(flow, other);
             if (KeysText.ApprovalMessage(flow, other) is { Length: > 0 } message)
@@ -294,11 +293,11 @@ internal static class KeyDialogs
                         ApprovalStep.Confirmed => "KeysWaitingForConfirm",
                         _ => "KeysWorking",
                     })));
-                    body.Children.Add(timeLeft);
+                    body.Children.Add(timeLeft = TimeLeft());
                     break;
                 case ApprovalStep.Compare:
                     body.Children.Add(Words(flow.Words));
-                    body.Children.Add(timeLeft);
+                    body.Children.Add(timeLeft = TimeLeft());
                     dialog.PrimaryButtonText = Strings.Get("KeysWordsMatch");
                     dialog.SecondaryButtonText = Strings.Get("KeysWordsDiffer");
                     break;
@@ -320,9 +319,15 @@ internal static class KeyDialogs
             ShowTimeLeft();
         }
 
-        void ShowTimeLeft() => timeLeft.Text = flow.ExpiresAt is { } expires
-            ? KeysText.TimeLeft(expires, DateTimeOffset.Now)
-            : string.Empty;
+        void ShowTimeLeft()
+        {
+            if (timeLeft is not null)
+            {
+                timeLeft.Text = flow.ExpiresAt is { } expires
+                    ? KeysText.TimeLeft(expires, DateTimeOffset.Now)
+                    : string.Empty;
+            }
+        }
 
         var clock = owner.DispatcherQueue.CreateTimer();
         clock.Interval = TimeSpan.FromSeconds(1);
@@ -841,6 +846,13 @@ internal static class KeyDialogs
         new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
 
     private static Style Caption() => (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+
+    private static TextBlock TimeLeft()
+    {
+        var text = new TextBlock { Style = Caption() };
+        AutomationProperties.SetAutomationId(text, "ApprovalTimeLeft");
+        return text;
+    }
 
     internal static StackPanel Working(string text)
     {

@@ -12670,6 +12670,9 @@
     "%lld items go up." : {
 
     },
+    "%lld items in categories you turned off stay on this Mac." : {
+
+    },
     "%lld items stay on this Mac: Local only and sample connections, and categories you turned off." : {
 
     },
@@ -12695,6 +12698,9 @@
           }
         }
       }
+    },
+    "%lld Local only and sample connections stay on this Mac." : {
+
     },
     "%lld mapped" : {
       "localizations" : {
@@ -15693,6 +15699,9 @@
     "1 item goes up." : {
 
     },
+    "1 item in a category you turned off stays on this Mac." : {
+
+    },
     "1 item stays on this Mac: a Local only or sample connection, or a category you turned off." : {
 
     },
@@ -15708,6 +15717,9 @@
           }
         }
       }
+    },
+    "1 Local only or sample connection stays on this Mac." : {
+
     },
     "1 match" : {
       "localizations" : {
@@ -91148,6 +91160,9 @@
           }
         }
       }
+    },
+    "Extra Large" : {
+
     },
     "Eye" : {
       "extractionState" : "manual",

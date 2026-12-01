@@ -112,7 +112,7 @@ internal extension MySQLPluginDriver {
         database: String,
         keepsSpellingsApart: Bool = false
     ) async throws -> [String: [PluginForeignKeyInfo]] {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         let omittedAction = MySQLServerVersion.omittedForeignKeyAction(
             banner: identity.banner,
             flavor: identity.flavor

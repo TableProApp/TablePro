@@ -14,6 +14,7 @@
 #[expect(dead_code, reason = "the shared harness carries helpers only the account tests use")]
 mod harness;
 
+mod approval;
 mod device;
 mod key_state;
 mod push_back;

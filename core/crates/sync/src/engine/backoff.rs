@@ -70,6 +70,14 @@ pub fn retry_after_ms(error: &SyncError) -> Option<u64> {
     }
 }
 
+// The request failed in the network, so no answer named a wait or refused anything.
+pub fn offline(error: &SyncError) -> bool {
+    matches!(
+        error,
+        SyncError::Transport(TransportError::Network { .. }) | SyncError::CloudKit(CloudKitFailure::Network)
+    )
+}
+
 // A failure a later pass can get past by itself; any other waits for the person, the account or a new trigger.
 pub fn retryable(error: &SyncError) -> bool {
     match error {

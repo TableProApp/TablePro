@@ -773,6 +773,92 @@ struct DataGridTextEditorPopoverTests {
         #expect(last.ending == .commit(.down))
     }
 
+    // 640 units wrap at the popover's 320 pt minimum width, with no line break anywhere.
+    private static let wrappedParagraph = String(repeating: "some cell value ", count: 40)
+
+    @Test("Up and Down move through a wrapped paragraph's visual lines and leave only from its first or last")
+    func arrowsFollowVisualLines() {
+        let length = (Self.wrappedParagraph as NSString).length
+        let upAtStart = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0)))
+        let downAtStart = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0)))
+        let upInside = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length / 2, length: 0)))
+        let downInside = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length / 2, length: 0)))
+        let downAtEnd = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length, length: 0)))
+        let upAtEnd = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length, length: 0)))
+
+        #expect(upAtStart.ending == .commit(.up))
+        #expect(!downAtStart.handled)
+        #expect(!upInside.handled)
+        #expect(!downInside.handled)
+        #expect(downAtEnd.ending == .commit(.down))
+        #expect(!upAtEnd.handled)
+    }
+
+    @Test("A fully selected wrapped value leaves on the first press; a selection inside it stays")
+    func selectionOverWrappedParagraph() {
+        let length = (Self.wrappedParagraph as NSString).length
+        let down = send(#selector(NSResponder.moveDown(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: length)))
+        let up = send(#selector(NSResponder.moveUp(_:)), to: makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: length)))
+        let inside = send(
+            #selector(NSResponder.moveDown(_:)),
+            to: makePopover(Self.wrappedParagraph, selection: NSRange(location: length / 2, length: 4))
+        )
+
+        #expect(down.ending == .commit(.down))
+        #expect(up.ending == .commit(.up))
+        #expect(!inside.handled)
+    }
+
+    // The start of the second visual line is also the end of the first: drawn on line one when upstream.
+    @Test("At a soft line break the caret's affinity decides whether Up leaves")
+    func softBreakFollowsAffinity() throws {
+        let popover = makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0))
+        let layoutManager = try #require(popover.textView.textLayoutManager)
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        let fragment = try #require(layoutManager.textLayoutFragment(for: layoutManager.documentRange.location))
+        let lines = fragment.textLineFragments
+        try #require(lines.count > 2)
+        let secondLine = lines[1].characterRange.location
+
+        popover.textView.setSelectedRange(NSRange(location: secondLine, length: 0), affinity: .upstream, stillSelecting: false)
+        let upstream = send(#selector(NSResponder.moveUp(_:)), to: popover)
+        let downstreamPopover = makePopover(Self.wrappedParagraph, selection: NSRange(location: 0, length: 0))
+        downstreamPopover.textView.setSelectedRange(NSRange(location: secondLine, length: 0), affinity: .downstream, stillSelecting: false)
+        let downstream = send(#selector(NSResponder.moveUp(_:)), to: downstreamPopover)
+
+        #expect(upstream.ending == .commit(.up))
+        #expect(!downstream.handled)
+    }
+
+    @Test("A paragraph past the wrap limit is one line, so both arrows leave from inside it")
+    func unwrappedParagraphLeavesFromAnywhere() {
+        let long = String(repeating: "some cell value ", count: DataGridTextEditorPopover.wrapLimit / 16 + 1)
+        let middle = NSRange(location: (long as NSString).length / 2, length: 0)
+        let up = send(#selector(NSResponder.moveUp(_:)), to: makePopover(long, selection: middle))
+        let down = send(#selector(NSResponder.moveDown(_:)), to: makePopover(long, selection: middle))
+
+        #expect(up.ending == .commit(.up))
+        #expect(down.ending == .commit(.down))
+    }
+
+    // Without a window `show` skips the popover itself and still sets the selection.
+    private func openedSelection(_ value: String, isEditable: Bool) -> NSRange {
+        let popover = DataGridTextEditorPopover(text: value, isEditable: isEditable, cellWidth: 120, scope: .live)
+        popover.show(relativeTo: .zero, of: NSView(), selection: nil)
+        return popover.textView.selectedRange()
+    }
+
+    @Test("A short value opens selected; a long one, and any value in the viewer, open with the caret at the start")
+    func openingSelection() {
+        let short = "some cell value"
+        let long = String(repeating: "some cell value ", count: DataGridTextEditorPopover.selectAllLimit / 16 + 1)
+
+        #expect(openedSelection(short, isEditable: true) == NSRange(location: 0, length: (short as NSString).length))
+        #expect(openedSelection(long, isEditable: true) == NSRange(location: 0, length: 0))
+        #expect(openedSelection(long, isEditable: false) == NSRange(location: 0, length: 0))
+        #expect(openedSelection(Self.wrappedParagraph, isEditable: false) == NSRange(location: 0, length: 0))
+    }
+
     @Test("A selection-extending arrow is left to the text view")
     func extendingArrowIsLeftAlone() {
         let result = send(#selector(NSResponder.moveDownAndModifySelection(_:)), to: makePopover("alpha", selection: NSRange(location: 0, length: 0)))
@@ -844,7 +930,7 @@ struct DataGridTextEditorPopoverTests {
 
     // MARK: - Layout
 
-    // Wrapping lays a paragraph out whole before the popover appears (#2381), so only a value under the limit wraps.
+    // An edit lays a wrapped paragraph out again whole (#4442), so only a value under the limit wraps.
     @Test("A value under the limit wraps to the popover's width; one past it scrolls sideways")
     func wrapsUnderTheLimit() throws {
         let short = NSTextView(usingTextLayoutManager: true)

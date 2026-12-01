@@ -34,7 +34,21 @@ impl MySqlFlavour {
             .map(|part| part.parse::<u32>().unwrap_or(0));
         let mut next = || parts.next().unwrap_or(0);
         let (major, minor, patch) = (next(), next(), next());
-        ServerInfo::new(self.product(), version, major, minor, patch)
+        ServerInfo::new(self.product(), version, major, minor, patch).with_release(release_of(version))
+    }
+}
+
+/// `VERSION()` may carry a build or packaging suffix after the release, as
+/// in `10.11.6-MariaDB-0+deb12u1-log`.
+fn release_of(version: &str) -> &str {
+    let release = version
+        .split(|character: char| !character.is_ascii_digit() && character != '.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('.');
+    match release {
+        "" => version,
+        release => release,
     }
 }
 
@@ -59,5 +73,21 @@ mod tests {
             (info.product.as_str(), info.major, info.minor, info.patch),
             ("MySQL", 8, 0, 40)
         );
+    }
+
+    #[test]
+    fn the_release_leaves_out_the_build_suffix() {
+        let info = MySqlFlavour::MariaDb.server_info("10.11.6-MariaDB-0+deb12u1-log");
+        assert_eq!(info.release, "10.11.6");
+        assert_eq!(info.report(), Some("10.11.6-MariaDB-0+deb12u1-log"));
+
+        let info = MySqlFlavour::MySql.server_info("8.0.40-0ubuntu0.24.04.1");
+        assert_eq!(info.release, "8.0.40");
+
+        let info = MySqlFlavour::MySql.server_info("8.4.3");
+        assert_eq!(info.release, "8.4.3");
+        assert_eq!(info.report(), None);
+
+        assert_eq!(MySqlFlavour::MySql.server_info("").release, "");
     }
 }

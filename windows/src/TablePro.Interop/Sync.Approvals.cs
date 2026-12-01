@@ -13,7 +13,7 @@ public sealed record RecordApproval(
 
 public sealed partial class TableProSync
 {
-    // The personal provider's records first, then the team scopes'.
+    // Team scopes' records only: a change in the personal scope applies on pull (core ADR 0114).
     public async Task<IReadOnlyList<RecordApproval>> GetApprovalsAsync() =>
         [.. (await CoreCall.RunAsync(() => _service.Approvals()).ConfigureAwait(false)).Select(Mapping.Approval)];
 

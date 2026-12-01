@@ -138,6 +138,17 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
     // The file it opened, as the connection names it, so the host can tell a caller naming it from one naming another.
     var currentDatabase: String? { config.database }
     var serverVersion: String? { backend.resolvedServerVersion }
+
+    // A local file runs on the SQLite inside TablePro; the agent's runs on the server.
+    var serverIdentity: PluginServerIdentity? {
+        guard let version = backend.resolvedServerVersion else { return nil }
+        return PluginServerIdentity(
+            product: "SQLite",
+            version: version,
+            kind: backend is SQLiteLocalBackend ? .library : .server
+        )
+    }
+
     var supportsSchemas: Bool { false }
     var supportsTransactions: Bool { true }
 
@@ -577,11 +588,7 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
             return Int64(firstCell.asText ?? "0")
         }()
 
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: rowCount,
-            engine: "SQLite"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: rowCount)
     }
 
     func fetchDatabases() async throws -> [String] {

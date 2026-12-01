@@ -55,7 +55,7 @@ protocol RedisCommandChannel: AnyObject, Sendable {
     func disconnect()
     func cancelCurrentQuery()
 
-    func serverVersion() -> String?
+    func serverRelease() -> RedisServerRelease?
     /// The `INFO server` reply the connect read for the version, so the mode check reads it again only from a
     /// channel that did not keep one.
     var connectServerInfo: String? { get }
@@ -97,6 +97,8 @@ protocol RedisCommandChannel: AnyObject, Sendable {
 
 extension RedisCommandChannel {
     func pubSubConnection() -> RedisPluginConnection? { nil }
+
+    func serverVersion() -> String? { serverRelease()?.redisVersion }
 
     var connectServerInfo: String? { nil }
     var supportsDatabaseSelection: Bool { true }

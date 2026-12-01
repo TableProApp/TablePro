@@ -10,7 +10,13 @@ import TableProPluginKit
 
 nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
-    private(set) var mongoConnection: MongoDBConnection?
+    private let connectionLock = NSLock()
+    private var _mongoConnection: MongoDBConnection?
+    // The main thread reads the server identity through it while a connect or disconnect swaps it.
+    private(set) var mongoConnection: MongoDBConnection? {
+        get { connectionLock.withLock { _mongoConnection } }
+        set { connectionLock.withLock { _mongoConnection = newValue } }
+    }
     private var scriptRuntime: MongoScriptRuntime?
     private let statementTickets = PluginStatementTickets()
     private(set) var currentDb: String
@@ -29,6 +35,11 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
     private static let logger = Logger(subsystem: "com.TablePro", category: "MongoDBPluginDriver")
 
     var serverVersion: String? { mongoConnection?.serverVersion() }
+    // The cached buildInfo only: `serverVersion` asks the server again when the connect could not read it.
+    var serverIdentity: PluginServerIdentity? {
+        guard let connection = mongoConnection else { return nil }
+        return PluginServerIdentity(product: "MongoDB", version: connection.knownServerVersion)
+    }
     var currentSchema: String? { nil }
     var supportsTransactions: Bool { false }
     func beginTransaction() async throws {}
@@ -647,7 +658,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
 
                 return PluginTableMetadata(
                     tableName: table, dataSize: storageSize, indexSize: totalIndexSize,
-                    totalSize: totalSize, rowCount: count, comment: nil, engine: "MongoDB"
+                    totalSize: totalSize, rowCount: count, comment: nil
                 )
             }
         } catch {
@@ -656,7 +667,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
 
         return PluginTableMetadata(
             tableName: table, dataSize: nil, indexSize: nil,
-            totalSize: nil, rowCount: nil, comment: nil, engine: "MongoDB"
+            totalSize: nil, rowCount: nil, comment: nil
         )
     }
 

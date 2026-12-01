@@ -6,8 +6,9 @@
 import SwiftUI
 import TableProFFI
 
-// The changes another device made that wait for the person on this Mac (core ADR 0044, Fields a pull applies only with
-// approval). A List, so a new Mac pulling a whole library builds only the rows on screen. Return approves nothing.
+// The Team Library changes that wait for the person on this Mac (core ADR 0044, Fields a pull applies only with
+// approval; 0114: only a team's). A List, so a new Mac pulling a whole library builds only the rows on screen. Return
+// approves nothing.
 internal struct SyncApprovalReviewSheet: View {
     @ObservedObject var model: SyncApprovalsModel
     var lookup: SyncApprovalLookup = .live
@@ -18,15 +19,13 @@ internal struct SyncApprovalReviewSheet: View {
 
     var body: some View {
         let items = SyncApprovalPresentation.items(model.records, lookup: lookup)
-        let personal = items.filter { !$0.isTeam }
-        let team = items.filter(\.isTeam)
 
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Changes Waiting for Your Approval")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text(SyncApprovalPresentation.intro(personal: !personal.isEmpty, team: !team.isEmpty))
+                Text(SyncApprovalPresentation.intro)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("sync-approvals-intro")
@@ -36,14 +35,9 @@ internal struct SyncApprovalReviewSheet: View {
             Divider()
 
             List {
-                if !personal.isEmpty {
-                    Section(String(localized: "Your Library")) {
-                        rows(personal)
-                    }
-                }
-                if !team.isEmpty {
+                if !items.isEmpty {
                     Section(String(localized: "Team Library")) {
-                        rows(team)
+                        rows(items)
                     }
                 }
             }

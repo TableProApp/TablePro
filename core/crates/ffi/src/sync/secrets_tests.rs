@@ -9,18 +9,18 @@ use tablepro_core::credentials::{SecretKind as StoredKind, SecretLookup};
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_session::runtime::Tasks;
 use tablepro_sync::api::{DeviceRowId, HostDeviceStore, StateFiles};
+use tablepro_sync_host::engines::ServiceLink;
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use super::super::engines::ServiceLink;
 use super::super::keys::{KeyStateInfo, SessionPhaseTag};
 use super::super::open::OpenParts;
 use super::super::profile_handover::ProfileHandover;
 use super::super::service::{
     HeldReasonTag, PassReasonTag, SyncCategoriesArg, SyncConfig, SyncListener, SyncPlatformTag, SyncService,
 };
-use super::{CoreSecrets, HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef};
+use super::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, core_secrets};
 use crate::account::SyncProviderTag;
 use crate::core_handle::Core;
 use crate::host::{
@@ -235,7 +235,7 @@ impl Mac {
                 tasks.clone(),
             )
         });
-        let secrets = Arc::new(CoreSecrets::new(
+        let secrets = Arc::new(core_secrets(
             core.vault(),
             store.clone(),
             core.writes(),
@@ -299,7 +299,7 @@ impl Mac {
 
     // The server takes this Mac's device key as approved, as the real one does once the approval change set lands.
     async fn server_approves(&self, server: &FakeServer) {
-        let engine = self.service.service.now().unwrap();
+        let engine = self.service.host.slot().now().unwrap();
         let held = engine.keys.device_keys().await.unwrap();
         let dsk = held.current.unwrap().dsk.public().unwrap().0;
         server.approve(&self.row, dsk);
@@ -367,17 +367,6 @@ impl Mac {
             .choose_provider(SyncProviderTag::TableproSync)
             .await
             .unwrap();
-        self.pass().await;
-    }
-
-    // What waits for the person on this Mac, each record approved whole.
-    async fn approve_all(&self) {
-        for approval in self.service.approvals().await.unwrap() {
-            self.service
-                .decide_record_approval(approval.record, approval.digest, true)
-                .await
-                .unwrap();
-        }
         self.pass().await;
     }
 
@@ -465,10 +454,8 @@ async fn a_password_saved_on_one_mac_opens_on_the_next_one_and_never_reaches_the
     let sealed = stored_envelope(&server, account, &connection).expect("the envelope went up");
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    let before_approval = second.vault_password(&connection).await;
+    let opened = second.vault_password(&connection).await;
     let held = second.service.held_records().await.unwrap();
-    second.approve_all().await;
-    let after_approval = second.vault_password(&connection).await;
     second.pass().await;
     let unchanged = stored_envelope(&server, account, &connection);
 
@@ -476,14 +463,12 @@ async fn a_password_saved_on_one_mac_opens_on_the_next_one_and_never_reaches_the
     for member in ["suite", "kv", "nonce", "ct"] {
         assert!(sealed.get(member).is_some(), "{member}: {sealed}");
     }
-    // A new connection waits for the person, and its password with it.
-    assert_eq!(before_approval, None);
+    // A new connection lands with its password, with nothing for the person to approve (0114, Approvals).
+    assert_eq!(opened.as_deref(), Some("hunter2"));
     assert!(
-        held.iter()
-            .any(|held| held.record.kind == "secret_envelope" && held.reason == HeldReasonTag::AwaitingApproval),
+        held.iter().all(|held| held.reason != HeldReasonTag::AwaitingApproval),
         "{held:?}"
     );
-    assert_eq!(after_approval.as_deref(), Some("hunter2"));
     assert_eq!(
         second.keychain.password(&connection.to_lowercase()).as_deref(),
         Some("hunter2")
@@ -505,7 +490,7 @@ async fn a_password_changed_on_either_mac_reaches_the_other_and_a_removed_one_is
     first.first_upload(&server).await;
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    second.approve_all().await;
+    second.pass().await;
 
     second.save_password(&connection, "correct horse").await;
     second.pass().await;
@@ -531,7 +516,7 @@ async fn a_new_recovery_key_seals_every_password_again_under_the_new_key_and_bot
     let recovery = first.first_upload(&server).await;
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    second.approve_all().await;
+    second.pass().await;
     let before = stored_envelope(&server, account, &connection).unwrap();
 
     let draft = first.service.begin_replace_recovery_key(recovery).await.unwrap();
@@ -642,7 +627,7 @@ async fn a_profile_s_secret_goes_through_the_app_and_a_connection_s_through_this
         "dev_01k8d6wpggfd68tbhz818p4ww4",
     )
     .await;
-    let secrets = CoreSecrets::new(
+    let secrets = core_secrets(
         mac.core.vault(),
         mac.core.connection_store().unwrap(),
         mac.core.writes(),
@@ -783,7 +768,7 @@ async fn a_connection_secret_the_app_names_goes_through_the_app_and_never_this_c
     )
     .await;
     let host = EverySecret::default();
-    let secrets = CoreSecrets::new(
+    let secrets = core_secrets(
         mac.core.vault(),
         mac.core.connection_store().unwrap(),
         mac.core.writes(),
@@ -900,7 +885,7 @@ async fn a_pulled_profile_deletion_leaves_its_password_for_the_app_to_hand_over(
     first.first_upload(&server).await;
     let second = Mac::open(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5").await;
     second.approved_by(&first, &server).await;
-    second.approve_all().await;
+    second.pass().await;
     let landed = (second.profile_password(kept), second.profile_password(deleted));
 
     first.set_profile_password(kept, None);
@@ -1097,7 +1082,7 @@ async fn a_pulled_ssh_profile_deletion_hands_its_tunnel_and_secrets_to_a_linked_
     mac.first_upload(&server).await;
     let pc = Mac::open_as(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5", Keeper::Core).await;
     pc.approved_by(&mac, &server).await;
-    pc.approve_all().await;
+    pc.pass().await;
     let landed = (
         pc.profile_secret(profile, "ssh_password"),
         pc.connection(&connection).await.details.ssh_profile_id,
@@ -1157,7 +1142,7 @@ async fn a_pulled_credential_profile_deletion_hands_its_user_and_password_to_a_l
     mac.first_upload(&server).await;
     let pc = Mac::open_as(&tasks, &server, account, "dev_01k8d6wpggfd68tbhz818p4ww5", Keeper::Core).await;
     pc.approved_by(&mac, &server).await;
-    pc.approve_all().await;
+    pc.pass().await;
     let landed = (
         pc.profile_secret(deleted, "password"),
         pc.vault_password(&prompted).await,

@@ -364,6 +364,36 @@
       }
     },
     {
+      "name": "tablepro/v1/record-key",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/record-key"
+      },
+      "output": {
+        "prefix_hex": "000000167461626c6570726f2f76312f7265636f72642d6b657900000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/record",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/record"
+      },
+      "output": {
+        "prefix_hex": "000000127461626c6570726f2f76312f7265636f726400000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/record-id",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/record-id"
+      },
+      "output": {
+        "prefix_hex": "000000157461626c6570726f2f76312f7265636f72642d696400000003747031"
+      }
+    },
+    {
       "name": "tablepro/v1/sas-commit",
       "op": "label",
       "input": {

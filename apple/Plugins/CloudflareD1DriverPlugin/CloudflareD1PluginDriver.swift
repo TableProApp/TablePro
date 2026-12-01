@@ -40,6 +40,11 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         return _serverVersion
     }
 
+    // D1 has no release a client can read: the API's `version` names the backend, such as "production".
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { httpClient == nil ? nil : PluginServerIdentity(product: "Cloudflare D1") }
+    }
+
     /// The name of the database the client points at, set at connect and by every switch, whether the connection
     /// named it or gave its UUID.
     ///
@@ -494,11 +499,7 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
             return Int64(countStr.asText ?? "0")
         }()
 
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: rowCount,
-            engine: "Cloudflare D1"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: rowCount)
     }
 
     // MARK: - Database Operations

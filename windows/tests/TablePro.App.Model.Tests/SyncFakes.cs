@@ -25,7 +25,7 @@ internal sealed class FakeSyncEngine : ISyncEngine
     // What GetKeyStateAsync answers; Keys is the key flows ISyncEngine hands out.
     public KeyState KeysState { get; set; } = new KeyState.Approved(1, "D");
 
-    public SyncUploadPlan Plan { get; set; } = new(12, 2, 3);
+    public SyncUploadPlan Plan { get; set; } = new(12, 2, 1, 3);
 
     public bool? OpenUpload { get; set; }
 
@@ -75,6 +75,8 @@ internal sealed class FakeSyncEngine : ISyncEngine
         Note($"pass {why}");
         return PassFails is { } error ? Task.FromException(new TableProException(error)) : Task.CompletedTask;
     }
+
+    public void Wake(SyncPassReason why) => Note($"wake {why}");
 
     public Task SetCategoriesAsync(SyncCategories categories)
     {

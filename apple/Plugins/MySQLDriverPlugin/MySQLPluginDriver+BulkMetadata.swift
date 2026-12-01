@@ -40,7 +40,7 @@ extension MySQLPluginDriver {
 
     private func catalogIndexes(database: String) async throws -> [String: [PluginIndexInfo]] {
         let escapedDb = mysqlEscapeStringLiteral(database)
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         let expression = MySQLFunctionalKeyParts.catalogReportsExpressions(
             banner: identity.banner, flavor: identity.flavor
         ) ? "EXPRESSION" : "NULL"

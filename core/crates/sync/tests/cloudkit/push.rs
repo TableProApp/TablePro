@@ -11,7 +11,7 @@ use tablepro_sync::api::SyncError;
 use tablepro_sync::api::cloudkit::{CloudKitFailure, CloudKitOutcome};
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::ids::ChangeTag;
-use tablepro_sync::api::state::Standing;
+use tablepro_sync::api::state::{HeldReason, Standing};
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{Pusher, Waits};
 use tablepro_sync::engine::{Clock, JournalEntry, StopSignal};
@@ -22,7 +22,6 @@ use crate::support::{A, B, C, D, KINDS, Rig, USER, name, projected};
 async fn synced(rig: &Rig, kind: Kind, id: &str, wire: &serde_json::Value) {
     rig.save_elsewhere(kind, id, wire);
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
 }
 
 fn tag_of(rig: &Rig, kind: Kind, id: &str) -> ChangeTag {
@@ -79,7 +78,7 @@ async fn local_only_records_held_records_and_categories_that_are_off_send_nothin
     );
     rig.store(Kind::Connection)
         .put(B, projected(Kind::Connection, B, &json!({"name": "edited"})));
-    rig.hold_for_approval(Kind::Connection, B).await;
+    rig.hold(Kind::Connection, B, HeldReason::Unreadable).await;
     rig.turn_off(Kind::Group);
     rig.store(Kind::Group)
         .put(C, projected(Kind::Group, C, &json!({"name": "Work"})));

@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Carbon.HIToolbox
 @testable import TablePro
 import TableProPluginKit
 import Testing
@@ -382,6 +383,46 @@ struct MainMenuShortcutCoverageTests {
         let item = flatten(menu).first { $0.identifier == MenuItemFactory.identifier(for: .exportResults) }
         #expect(item?.keyEquivalent == "r")
         #expect(item?.keyEquivalentModifierMask == [.command, .shift, .option])
+    }
+}
+
+extension GlobalStateSuites {
+    @MainActor
+    struct KeyboardLayoutMenuTests {
+        // Swaps the process-wide layout through the entry the input source observer calls, never by posting its distributed notification.
+        @Test(
+            "After a switch to German a recorded key shows the letter it types there, and Undo keeps Z",
+            .enabled("Needs the German layout installed") {
+                await InstalledKeyboardLayout.isInstalled(InstalledKeyboardLayout.german)
+            }
+        )
+        func layoutSwitchReachesTheMenu() throws {
+            let german = try #require(InstalledKeyboardLayout.source(InstalledKeyboardLayout.german))
+            let selected = try #require(KeyboardLayout.selectedInputSource())
+            defer { KeyboardLayout.select(selected) }
+
+            let menu = buildMenu()
+            var keyboard = KeyboardSettings()
+            keyboard.setShortcut(
+                BoundKey(keyCode: KeyCode.z.rawValue, command: true, option: true, control: true),
+                for: .commitTransaction
+            )
+            KeyboardLayout.select(german)
+            MainMenuBuilder.syncKeyEquivalents(keyboard: keyboard, actions: nil, to: menu)
+
+            let items = flatten(menu)
+            let commit = try #require(items.first { $0.identifier == MenuItemFactory.identifier(for: .commitTransaction) })
+            #expect(commit.keyEquivalent == "y")
+            #expect(commit.keyEquivalentModifierMask == [.command, .option, .control])
+            #expect(!commit.allowsAutomaticKeyEquivalentLocalization)
+
+            let undo = try #require(items.first { $0.identifier == MenuItemFactory.identifier(for: .undo) })
+            #expect(undo.keyEquivalent == "z")
+            #expect(undo.keyEquivalentModifierMask == .command)
+            #expect(!undo.allowsAutomaticKeyEquivalentLocalization)
+            #expect(KeyboardSettings.defaultShortcuts[.undo] == BoundKey(keyCode: KeyCode.y.rawValue, command: true))
+            #expect(!KeyboardLayout.select(german))
+        }
     }
 }
 

@@ -196,7 +196,17 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     private(set) var core: OracleCoreConnection?
     // Read by statement generation on any thread while a connect or a schema switch writes it.
     private let sessionSchema = OSAllocatedUnfairLock<String?>(initialState: nil)
-    private var _serverVersion: String?
+    // V$VERSION's BANNER, written by `connect()` and read on the main thread.
+    private let banner = OSAllocatedUnfairLock<String?>(initialState: nil)
+    // Set when a connect finishes and cleared by a disconnect, so a half-gone session never names a partial server.
+    // The connection is kept rather than its release: a reconnect after a drop can land on another build.
+    private let shownServer = OSAllocatedUnfairLock<ShownServer?>(initialState: nil)
+
+    private struct ShownServer: Sendable {
+        let connection: OracleCoreConnection
+        let banner: String?
+        let bannerRelease: String?
+    }
     let principalState = OSAllocatedUnfairLock(initialState: OraclePrincipalState())
     #if !os(iOS)
     // The routine debugger runs on the Mac only.
@@ -206,7 +216,19 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     private static let logger = Logger(subsystem: "com.TablePro", category: "OraclePluginDriver")
 
     var currentSchema: String? { sessionSchema.withLock { $0 } }
-    var serverVersion: String? { _serverVersion }
+    var serverVersion: String? { banner.withLock { $0 } }
+
+    // The banner's own number is 19.0.0.0.0 on every 19c update; the login reply carries the one installed.
+    var serverIdentity: PluginServerIdentity? {
+        guard let shown = shownServer.withLock({ $0 }) else { return nil }
+        let release = shown.connection.serverReleaseNumber
+        return PluginServerIdentity(
+            product: "Oracle Database",
+            version: release,
+            report: release == shown.bannerRelease ? shown.banner : nil
+        )
+    }
+
     var connectionWarning: String? { core?.loginWarning }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
@@ -291,9 +313,15 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                 on: connection,
                 deadline: deadline
             ), let versionStr = result.rows.first?.first?.stringValue {
-                _serverVersion = String(versionStr.prefix(60))
+                banner.withLock { $0 = OracleServerBanner.text(from: versionStr) }
             }
             try connection.finishConnecting(before: deadline)
+            let shown = ShownServer(
+                connection: connection,
+                banner: banner.withLock { $0 },
+                bannerRelease: connection.serverReleaseNumber
+            )
+            shownServer.withLock { $0 = shown }
         } catch let error as OracleCoreError {
             if !connection.isConnected {
                 self.core = nil
@@ -344,6 +372,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func disconnect() {
+        shownServer.withLock { $0 = nil }
         core?.disconnect()
         core = nil
     }

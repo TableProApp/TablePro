@@ -23,10 +23,10 @@ public sealed partial class SettingsView
     // Each row asks the gate, so Included means what a gated feature would find: a lapsed plan is not included.
     private void ShowPlanFeatures(AccountPanel panel)
     {
-        PlanFeaturesExpander.Items.Clear();
+        _planFeatures.Clear();
         foreach (var feature in PlanFeatures.OnWindows)
         {
-            PlanFeaturesExpander.Items.Add(FeatureCard(feature.Code, _workbench.Gate(feature.Code) is null));
+            _planFeatures.Add(FeatureCard(feature.Code, _workbench.Gate(feature.Code) is null));
         }
 
         PlanFeaturesExpander.Visibility = PlanFeatures.OnWindows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

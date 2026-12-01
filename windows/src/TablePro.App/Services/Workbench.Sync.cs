@@ -130,12 +130,12 @@ internal sealed partial class Workbench
         return host;
     }
 
-    // A network that comes back has TablePro Sync try at once instead of at its next retry.
+    // A network that comes back ends a retry delay the network failure set, never one the server named.
     private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
     {
         if (e.IsAvailable)
         {
-            _syncContext?.Post(_ => _ = _sync?.NudgeAsync(SyncPassReason.NetworkBack), null);
+            _syncContext?.Post(_ => _sync?.Wake(SyncPassReason.NetworkBack), null);
         }
     }
 

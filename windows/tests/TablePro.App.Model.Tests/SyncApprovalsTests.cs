@@ -4,6 +4,8 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class SyncApprovalsTests
 {
+    private const string Team = "team_01h455vb4pex5vsknk084sn02q";
+
     private readonly FakeApprovals _engine = new();
     private readonly List<string> _notes = [];
     private int _decided;
@@ -192,14 +194,14 @@ public sealed class SyncApprovalsTests
     }
 
     [Fact]
-    public async Task ApproveAllOfAFirstPullLandsEveryConnectionAndProfileAndReloadsTheLibrary()
+    public async Task ApproveAllOfATeamsFirstPullLandsEveryRecordAndReloadsTheLibraryOnce()
     {
-        // What a Mac's library brings a new computer: connections and the profiles they sign in through.
+        // What a team's library brings a computer that joins it.
         RecordApproval[] listed =
         [
             Approval("c1"), Approval("c2"), Approval("c3"), Approval("c4"),
-            Approval("s1") with { Record = new SyncRecord("personal", "ssh_profile", "s1") },
-            Approval("p1") with { Record = new SyncRecord("personal", "credential_profile", "p1") },
+            Approval("q1") with { Record = new SyncRecord(Team, "library_query", "q1") },
+            Approval("c5", scope: "team_01h455vb4pex5vsknk084sn02r"),
         ];
         _engine.Waiting(listed);
         var model = Model();
@@ -209,7 +211,7 @@ public sealed class SyncApprovalsTests
         await model.ApproveAllAsync(listed);
 
         Assert.Equal(6, waitingBefore);
-        Assert.Equal(["c1", "c2", "c3", "c4", "s1", "p1"], _engine.Decisions.Select(decision => decision.Split(' ')[0]));
+        Assert.Equal(["c1", "c2", "c3", "c4", "q1", "c5"], _engine.Decisions.Select(decision => decision.Split(' ')[0]));
         Assert.Equal(1, _decided);
         Assert.Empty(model.Records);
         Assert.Equal(0, model.Waiting);
@@ -311,8 +313,8 @@ public sealed class SyncApprovalsTests
         Assert.Equal(new ApprovalFailure(shown.Record, ApprovalFailureKind.SaveFailed), model.Failure);
     }
 
-    private static RecordApproval Approval(string id, string digest = "d", string scope = "personal") =>
-        new(new SyncRecord(scope, "connection", id), "Connection " + id, false, digest, []);
+    private static RecordApproval Approval(string id, string digest = "d", string scope = Team) =>
+        new(new SyncRecord(scope, "library_connection", id), "Connection " + id, false, digest, []);
 
     private sealed class FakeApprovals : ISyncApprovals
     {

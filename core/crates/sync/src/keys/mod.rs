@@ -12,6 +12,7 @@ mod account_sign_out;
 mod approval;
 pub mod personal;
 mod personal_envelopes;
+mod personal_records;
 pub mod pins;
 mod pins_alerts;
 mod replaced_row;

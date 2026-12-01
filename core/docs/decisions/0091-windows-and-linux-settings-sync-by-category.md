@@ -1,6 +1,6 @@
 # 0091: Windows and Linux settings sync by category
 
-- **Status**: Accepted; amends 0061 (item 6)
+- **Status**: Accepted; amends 0061 (item 6); the approval of an AI provider and server address amended by 0114
 - **Date**: 2026-11-29
 
 ## Context

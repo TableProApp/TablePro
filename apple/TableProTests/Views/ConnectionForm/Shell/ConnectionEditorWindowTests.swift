@@ -415,9 +415,20 @@ struct ConnectionEditorWindowTests {
         #expect(ConnectionEditorPresentations.alertsSaveError(.recordMissing))
     }
 
-    @Test("A test result keeps the server version only when it signed in")
-    func testResultServerVersion() {
-        #expect(ConnectionTestResult(succeeded: true, serverVersion: "16.4").serverVersion == "16.4")
-        #expect(ConnectionTestResult(succeeded: false, serverVersion: "16.4").serverVersion == nil)
+    @Test("A test result keeps the server only when it signed in")
+    func testResultServer() {
+        let server = PluginServerIdentity(product: "PostgreSQL", version: "16.4")
+        #expect(ConnectionTestResult(succeeded: true, server: server).server == server)
+        #expect(ConnectionTestResult(succeeded: false, server: server).server == nil)
+    }
+
+    @Test("The test summary names the server once, with its version")
+    func testSummaryNamesTheServerOnce() {
+        let success = ConnectionTestSuccess(
+            serverName: ServerIdentityPresentation(PluginServerIdentity(product: "Snowflake", version: "9.3.1")).text,
+            elapsedMilliseconds: 42,
+            warning: nil
+        )
+        #expect(success.summary == "Connected to Snowflake 9.3.1 in 42 ms")
     }
 }

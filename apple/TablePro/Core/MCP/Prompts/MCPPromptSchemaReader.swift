@@ -4,7 +4,8 @@ import TableProMCP
 struct MCPPromptTarget: Sendable {
     let connection: MCPConnectionDescriptor
     let scope: DatabaseScope
-    let serverVersion: String?
+    // Bounded and checked: a server's own words never reach a prompt.
+    let server: String?
 
     var scopeDescription: String {
         scope.qualifiedDescription.isEmpty ? connection.name : scope.qualifiedDescription
@@ -98,7 +99,7 @@ struct MCPPromptSchemaReader: Sendable {
             return MCPPromptTarget(
                 connection: connection,
                 scope: scope,
-                serverVersion: await serverVersion(connectionId: connection.id)
+                server: await server(connectionId: connection.id)
             )
         } catch {
             throw Self.mapped(error)
@@ -161,7 +162,7 @@ struct MCPPromptSchemaReader: Sendable {
             statement: statement,
             scope: target.scope,
             databaseType: databaseType,
-            serverVersion: target.serverVersion,
+            server: DatabaseManager.shared.driver(for: target.scope.connectionId)?.serverIdentity,
             explainPlan: explainPlan
         )
         return await QueryContextBuilder(metadata: metadata ?? DatabaseManager.shared).build(input)
@@ -245,11 +246,10 @@ struct MCPPromptSchemaReader: Sendable {
         }
     }
 
-    private func serverVersion(connectionId: UUID) async -> String? {
-        guard let status = try? await services.connectionBridge.getConnectionStatus(connectionId: connectionId) else {
-            return nil
+    private func server(connectionId: UUID) async -> String? {
+        await MainActor.run {
+            DatabaseManager.shared.driver(for: connectionId)?.serverIdentity.map { ServerIdentityPresentation($0).promptText }
         }
-        return status["server_version"]?.stringValue
     }
 
     private static func dateFilter(forPeriod period: String) -> String? {

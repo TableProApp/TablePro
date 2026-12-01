@@ -101,7 +101,7 @@ final class RedisSentinelChannel: RedisCommandChannel, @unchecked Sendable {
         current?.cancelCurrentQuery()
     }
 
-    func serverVersion() -> String? { current?.serverVersion() }
+    func serverRelease() -> RedisServerRelease? { current?.serverRelease() }
 
     func currentDatabase() -> Int { current?.currentDatabase() ?? database }
 

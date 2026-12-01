@@ -9,11 +9,18 @@ struct DashboardTile: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let favoriteId: UUID
     var interval: DashboardTileInterval
+    var size: DashboardTileSize
 
-    init(id: UUID = UUID(), favoriteId: UUID, interval: DashboardTileInterval = .dashboard) {
+    init(
+        id: UUID = UUID(),
+        favoriteId: UUID,
+        interval: DashboardTileInterval = .dashboard,
+        size: DashboardTileSize = .small
+    ) {
         self.id = id
         self.favoriteId = favoriteId
         self.interval = interval
+        self.size = size
     }
 
     init(from decoder: Decoder) throws {
@@ -23,6 +30,41 @@ struct DashboardTile: Codable, Equatable, Identifiable, Sendable {
         // A value a newer build added must not drop the whole layout.
         let seconds = try container.decodeIfPresent(Int.self, forKey: .interval) ?? 0
         interval = DashboardTileInterval(rawValue: seconds) ?? .dashboard
+        size = (try? container.decodeIfPresent(String.self, forKey: .size)).flatMap(DashboardTileSize.init(rawValue:)) ?? .small
+    }
+}
+
+// The sizes of a Mac desktop widget, in grid cells: Small 1x1, Medium 2x1, Large 2x2, Extra Large 4x2.
+enum DashboardTileSize: String, Codable, CaseIterable, Identifiable, Sendable {
+    case small
+    case medium
+    case large
+    case extraLarge
+
+    var id: String { rawValue }
+
+    var columns: Int {
+        switch self {
+        case .small: return 1
+        case .medium, .large: return 2
+        case .extraLarge: return 4
+        }
+    }
+
+    var rows: Int {
+        switch self {
+        case .small, .medium: return 1
+        case .large, .extraLarge: return 2
+        }
+    }
+
+    var displayLabel: String {
+        switch self {
+        case .small: return String(localized: "Small")
+        case .medium: return String(localized: "Medium")
+        case .large: return String(localized: "Large")
+        case .extraLarge: return String(localized: "Extra Large")
+        }
     }
 }
 

@@ -31,6 +31,8 @@ function Set-Display([int]$Width, [int]$Height) {
 Add-Type -Namespace TpGate -Name Foreground -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 '@
 
 function Get-ForegroundProcess {
@@ -38,6 +40,31 @@ function Get-ForegroundProcess {
     [TpGate.Foreground]::GetWindowThreadProcessId([TpGate.Foreground]::GetForegroundWindow(), [ref]$owner) | Out-Null
     $p = Get-Process -Id $owner -ErrorAction SilentlyContinue
     if ($p) { "$($p.ProcessName) ($owner)" } else { "pid $owner" }
+}
+
+# Start, Search or a shell flyout on screen in front. The shell keeps its hidden surfaces as foreground windows too, so
+# a cloaked or hidden one does not count.
+function Test-ShellShowing {
+    $window = [TpGate.Foreground]::GetForegroundWindow()
+    [uint32]$owner = 0
+    [TpGate.Foreground]::GetWindowThreadProcessId($window, [ref]$owner) | Out-Null
+    $name = (Get-Process -Id $owner -ErrorAction SilentlyContinue).ProcessName
+    if ($name -notin 'SearchHost', 'StartMenuExperienceHost', 'ShellExperienceHost') { return $false }
+    $cloaked = 0
+    $read = [TpGate.Foreground]::DwmGetWindowAttribute($window, 14, [ref]$cloaked, 4)
+    [TpGate.Foreground]::IsWindowVisible($window) -and -not ($read -eq 0 -and $cloaked -ne 0)
+}
+
+# Stopping the privacy page hands the activation to the shell, which can leave Start open over the desktop, where it
+# covers the app's menus (run 46529676750). Escape closes Start, Search or a flyout, as it does for a person.
+function Close-ShellUi {
+    if (-not (Test-ShellShowing)) { return "no shell surface in front: $(Get-ForegroundProcess)" }
+    $was = Get-ForegroundProcess
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    $until = [DateTime]::UtcNow.AddSeconds(5)
+    while ((Test-ShellShowing) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+    if (Test-ShellShowing) { throw "Escape left $(Get-ForegroundProcess) showing in front" }
+    "closed $was; foreground now: $(Get-ForegroundProcess)"
 }
 
 # The Arm64 image opens "Choose privacy settings for your device" over the desktop; the policy stops it reopening.
@@ -53,6 +80,7 @@ function Clear-FirstLogon {
     }
     Start-Sleep 3
     $log += "foreground after: $(Get-ForegroundProcess)"
+    $log += Close-ShellUi
     $log -join '; '
 }
 

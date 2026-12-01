@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
@@ -18,22 +18,22 @@ use tablepro_sync::api::error::{AdapterError, StateError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, ArrivalOrder, DeviceFlows, KeyApplied, KeyArrival,
-    KeyChangeSet, KeyState, OpenedEnvelope, PushBackVerdict, ResetFlows, RestoreFlows, Roster, StopAction, StopFlows,
-    TeamFlows,
+    KeyChangeSet, KeyState, OpenedEnvelope, OpenedRecords, PushBackVerdict, RecordBody, RecordIds, RecordToOpen,
+    RecordToSeal, ResetFlows, RestoreFlows, Roster, SealedOut, StopAction, StopFlows, TeamFlows,
 };
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::state::{
     Committed, KeysSettled, Opened, Row, RowKey, RowRange, Standing, StateFiles, StateIdentity, StateStore, StateTxn,
 };
 use tablepro_sync::api::transport::{
-    Change, ChangeOp, ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
-    RowKeyDevice, ServiceTransport, Transport, TransportError,
+    Change, ChangeOp, ChangeOutcome, ClearedKeyDevice, DeletedReason, DpopKey, Proof, PullRequest, PulledPage,
+    PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, StopSignal, Wake};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
-use tablepro_sync_testing::service::ScopeOwner;
-use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
+use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
+use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles, TestPersonalKeys};
 use uuid::Uuid;
 
 pub const ACCOUNT: &str = "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8";
@@ -61,6 +61,14 @@ pub fn identity(row: &str) -> StateIdentity {
 
 pub fn personal() -> ScopeOwner {
     ScopeOwner::Personal(account())
+}
+
+// The test account's personal keys at a newest version and a root, as every device of it holds them.
+pub fn personal_keys(newest: u32, root: u32) -> TestPersonalKeys {
+    let mut keys = TestPersonalKeys::new(origin(), account());
+    keys.newest = Version::new(newest).unwrap();
+    keys.root = Version::new(root).unwrap();
+    keys
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -568,6 +576,9 @@ pub struct KeyLog {
     requests: Mutex<Vec<ApprovalRequest>>,
     // What the next resume of an account rotation's team steps fails with.
     resume_failure: Mutex<Option<SyncError>>,
+    // The newest PK version and the root of the PK chain, 1 until a test moves them (0114).
+    pk_newest: AtomicU32,
+    pk_root: AtomicU32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -594,6 +605,41 @@ impl KeyLog {
 
     pub fn approved(&self) {
         self.waiting_for_approval.store(false, Ordering::SeqCst);
+    }
+
+    // The personal keys this device holds: PK at each version up to the newest, a rotation's version record included.
+    pub fn personal(&self) -> TestPersonalKeys {
+        let applied = lock(&self.newest)
+            .get(&ScopeName::Personal.wire())
+            .copied()
+            .unwrap_or(0);
+        personal_keys(
+            self.pk_newest.load(Ordering::SeqCst).max(applied).max(1),
+            self.pk_root.load(Ordering::SeqCst).max(1),
+        )
+    }
+
+    // A rotation this device took: PK moves to its next version, from the same root.
+    pub fn rotate_personal(&self) -> u32 {
+        let next = self.pk_newest.load(Ordering::SeqCst).max(1) + 1;
+        self.pk_newest.store(next, Ordering::SeqCst);
+        next
+    }
+
+    // A kind 3 reset: PK starts over at its next version, which roots new wire ids.
+    pub fn reset_personal(&self) -> u32 {
+        let next = self.rotate_personal();
+        self.pk_root.store(next, Ordering::SeqCst);
+        next
+    }
+
+    fn can_open_records(&self) -> Result<(), SyncError> {
+        if self.waiting_for_approval.load(Ordering::SeqCst) || self.rebuilding.load(Ordering::SeqCst) {
+            return Err(SyncError::NotAllowed {
+                what: "open a personal record before holding the personal key",
+            });
+        }
+        Ok(())
     }
 
     // A stale file's key tables rebuild: the device is approved, but opens no envelope until `rebuilt`.
@@ -754,6 +800,38 @@ impl AccountFlows for KeyLog {
 
     async fn dpop_key(&self) -> Result<Option<DpopKey>, SyncError> {
         Ok(lock(&self.proof).clone())
+    }
+
+    async fn personal_envelope_version(&self) -> Result<Option<Version>, SyncError> {
+        if self.can_open_records().is_err() {
+            return Ok(None);
+        }
+        Ok(Some(self.personal().newest))
+    }
+
+    async fn record_ids(&self) -> Result<Option<RecordIds>, SyncError> {
+        self.can_open_records()?;
+        Ok(Some(self.personal().record_ids()))
+    }
+
+    async fn seal_personal_records(
+        &self,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        self.can_open_records()?;
+        let keys = self.personal();
+        if kv != keys.newest {
+            return Err(SyncError::NotAllowed {
+                what: "seal a record under a version it is not written under now",
+            });
+        }
+        keys.seal(kv, &records)
+    }
+
+    async fn open_personal_records(&self, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        self.can_open_records()?;
+        Ok(self.personal().open(&records))
     }
 
     fn rebuilding(&self) -> bool {
@@ -959,6 +1037,18 @@ pub struct DeviceBuilder {
     seed: Option<Arc<Ed25519Seed>>,
     follows: Option<u64>,
     events: Option<Arc<dyn EngineEvents>>,
+    personal_key: PersonalKey,
+}
+
+// What the server holds of the account's personal key when the first device is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PersonalKey {
+    // Version 1 with its version record, which every device's first pull applies.
+    Served,
+    // Version 1 with no record served, for a test that pushes the version records itself.
+    Unserved,
+    // None, as before genesis.
+    None,
 }
 
 impl DeviceBuilder {
@@ -977,7 +1067,20 @@ impl DeviceBuilder {
             seed: None,
             follows: None,
             events: None,
+            personal_key: PersonalKey::Served,
         }
+    }
+
+    // The account has no personal key on the server yet, as before genesis.
+    pub fn no_personal_key(mut self) -> Self {
+        self.personal_key = PersonalKey::None;
+        self
+    }
+
+    // The account's personal key at version 1 with no version record served: the test pushes the records itself.
+    pub fn personal_key_unserved(mut self) -> Self {
+        self.personal_key = PersonalKey::Unserved;
+        self
     }
 
     // What the app hears from the engine.
@@ -1026,6 +1129,19 @@ impl DeviceBuilder {
         self
     }
 
+    // `connections` holds a team's Team Library connections, where a pulled change still waits for the person (0114,
+    // Approvals). The test adds the team to the server.
+    // The personal scope serves no key object to a device whose connections are its team's, so a test of the team's
+    // pulls meets no personal cursor.
+    pub fn team_library(mut self, team: TeamId) -> Self {
+        let file = StoreFile::new();
+        let adapter = MemoryAdapter::new(Kind::LibraryConnection, "team_library", Arc::clone(&file));
+        adapter.register(ScopeName::Team(team));
+        self.connections = Some((adapter, file));
+        self.personal_key = PersonalKey::Unserved;
+        self
+    }
+
     pub fn adapter(mut self, scope: ScopeName, adapter: Arc<MemoryAdapter>) -> Self {
         self.extra.push((scope, adapter));
         self
@@ -1046,6 +1162,22 @@ impl DeviceBuilder {
         let row = DeviceRowId(self.row.clone());
         if self.approved {
             self.server.approve(&row, seed.public().unwrap().0);
+        }
+        // The account's personal key at version 1, as genesis left it: its version record puts it in force at each
+        // device's pull, so a sealed record counts there (0114, Reading).
+        match self.personal_key {
+            PersonalKey::None => self.server.forget_personal_version(account()),
+            _ if self.server.personal_version(account()).is_some() => {}
+            PersonalKey::Unserved => self.server.set_personal_version(account(), 1),
+            PersonalKey::Served => {
+                self.server.set_personal_version(account(), 1);
+                self.server.plant(
+                    personal(),
+                    Kind::KeyVersion,
+                    &format!("{ACCOUNT}/personal/1"),
+                    json!({"suite": "tp1"}),
+                );
+            }
         }
         let wire = Wire::new(self.server.client(account(), row));
         let state = match self.state {
@@ -1122,19 +1254,18 @@ impl Device {
         self.sync.decide_approval(key, field.to_owned(), seen, approve).await
     }
 
-    // Decides every value of a connection that waits, as the review listed it now.
+    // Decides every value of a record that waits, as the review listed it now.
     pub async fn decide_record(&self, record: &str, approve: bool) {
-        let key = RecordKey::new(ScopeName::Personal, Kind::Connection, record);
         let listed = self
             .sync
             .approvals()
             .await
             .unwrap()
             .into_iter()
-            .find(|listed| listed.key == key)
+            .find(|listed| listed.key.record_id == record)
             .unwrap();
         self.sync
-            .decide_record_approval(key, listed.digest, approve)
+            .decide_record_approval(listed.key, listed.digest, approve)
             .await
             .unwrap();
     }
@@ -1170,6 +1301,32 @@ impl Device {
         Proof::Dpop(DpopKey(Arc::clone(&self.seed)))
     }
 
+    // A personal record written straight through this device's sign-in, as another device of the account seals it: on
+    // the server's copy at its next revision under the server's current key version, or a deletion with no fields.
+    pub async fn push_sealed(&self, kind: &str, local_id: &str, fields: Option<Value>) -> ChangeOutcome {
+        let kv = self.server.personal_version(account()).unwrap_or(1);
+        let held = opened(&self.server, kind, local_id);
+        let rv = held.as_ref().filter(|held| held.kv == kv).map_or(1, |held| held.rv + 1);
+        let body = match fields {
+            Some(fields) => RecordBody::Fields(fields),
+            None => RecordBody::Deleted,
+        };
+        let sealed = personal_keys(kv, 1).seal_one(
+            kind,
+            local_id,
+            Version::new(kv).unwrap(),
+            Version::new(rv).unwrap(),
+            body,
+        );
+        let change = write(
+            kind,
+            &wire_id(kind, local_id),
+            held.map(|held| held.stored.change_tag()),
+            sealed,
+        );
+        self.push_raw(ScopeName::Personal, vec![change]).await.remove(0)
+    }
+
     // A write straight through this device's sign-in, as another app or flow makes it.
     pub async fn push_raw(&self, scope: ScopeName, changes: Vec<Change>) -> Vec<ChangeOutcome> {
         let batch = PushBatch {
@@ -1189,6 +1346,70 @@ impl Device {
     pub async fn row(&self, key: RowKey) -> Option<Row> {
         self.state.begin().await.unwrap().get(&key).await.unwrap()
     }
+}
+
+// What the server holds of a personal record, opened as the account's devices read it: the stored row under its wire id,
+// and the revision and body sealed in it (0114).
+#[derive(Debug, Clone)]
+pub struct ServerCopy {
+    pub stored: StoredRecord,
+    pub kv: u32,
+    pub rv: u32,
+    // None for a sealed deletion.
+    pub fields: Option<Value>,
+}
+
+// Every key version a test reaches, so a reader opens any copy the account's devices wrote.
+fn reader(root: u32) -> TestPersonalKeys {
+    personal_keys(64.max(root), root)
+}
+
+pub fn wire_id(kind: &str, local_id: &str) -> String {
+    reader(1).wire_id(kind, local_id)
+}
+
+pub fn opened_at(server: &FakeServer, root: u32, kind: &str, local_id: &str) -> Option<ServerCopy> {
+    let keys = reader(root);
+    let wire = keys.wire_id(kind, local_id);
+    let stored = server.stored(personal(), kind, &wire)?;
+    let Some(fields) = stored.fields.as_ref() else {
+        return Some(ServerCopy {
+            stored: stored.clone(),
+            kv: 0,
+            rv: 0,
+            fields: None,
+        });
+    };
+    let opened = keys.read(kind, &wire, fields)?;
+    Some(ServerCopy {
+        kv: opened.kv.get(),
+        rv: opened.rv.get(),
+        fields: match opened.body {
+            RecordBody::Fields(fields) => Some(fields),
+            RecordBody::Deleted => None,
+        },
+        stored,
+    })
+}
+
+pub fn opened(server: &FakeServer, kind: &str, local_id: &str) -> Option<ServerCopy> {
+    opened_at(server, 1, kind, local_id)
+}
+
+// The server's personal record as its owner reads it: under its local id, with its opened fields, and a sealed deletion
+// as a `user` tombstone.
+pub fn stored_personal(server: &FakeServer, kind: &str, local_id: &str) -> Option<StoredRecord> {
+    let opened = opened(server, kind, local_id)?;
+    let deleted = opened
+        .stored
+        .deleted
+        .or(opened.fields.is_none().then_some(DeletedReason::User));
+    Some(StoredRecord {
+        record_id: local_id.to_owned(),
+        fields: opened.fields,
+        deleted,
+        ..opened.stored
+    })
 }
 
 pub fn write(kind: &str, id: &str, base: Option<ChangeTag>, fields: Value) -> Change {

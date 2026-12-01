@@ -75,7 +75,7 @@ internal static partial class Mapping
         scope.HistorySync);
 
     public static SyncUploadPlan Plan(Native.MovePlanInfo plan) =>
-        new(Count(plan.Records), Count(plan.StayingBehind), Count(plan.SecretsToSeal));
+        new(Count(plan.Records), Count(plan.LocalConnections), Count(plan.TurnedOff), Count(plan.SecretsToSeal));
 
     public static KeyState Keys(Native.KeyStateInfo state) => state switch
     {

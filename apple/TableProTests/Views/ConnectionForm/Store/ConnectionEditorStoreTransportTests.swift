@@ -18,7 +18,7 @@ struct ConnectionEditorStoreTransportTests {
             store.draft, store.traits, originalTraits: store.originalTraits, store.context
         )
         let state = ConnectionTestState.succeeded(
-            ConnectionTestSuccess(typeName: store.traits.displayName, serverVersion: nil, elapsedMilliseconds: 12, warning: nil)
+            ConnectionTestSuccess(serverName: store.traits.displayName, elapsedMilliseconds: 12, warning: nil)
         )
         store.testState = state
         return state

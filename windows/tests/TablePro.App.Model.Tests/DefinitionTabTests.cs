@@ -237,6 +237,8 @@ internal sealed class DefinitionSession : ITabSession
 
     public string? Database => null;
 
+    public ServerIdentity? Server => null;
+
     public Task<ITabEditor> OpenEditorAsync(string? database, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

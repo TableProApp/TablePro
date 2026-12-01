@@ -243,7 +243,7 @@ impl KeyService {
         Ok(key)
     }
 
-    async fn verified_record_at(
+    pub(super) async fn verified_record_at(
         &self,
         txn: &mut dyn StateTxn,
         purpose: KeyPurpose,

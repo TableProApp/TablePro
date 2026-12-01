@@ -31,7 +31,13 @@ extension Array where Element == [String] {
 
 final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
-    private var redisConnection: (any RedisCommandChannel)?
+    private let channelLock = NSLock()
+    private var _redisConnection: (any RedisCommandChannel)?
+    // The main thread reads the server identity through it while a connect or disconnect swaps it.
+    private var redisConnection: (any RedisCommandChannel)? {
+        get { channelLock.withLock { _redisConnection } }
+        set { channelLock.withLock { _redisConnection = newValue } }
+    }
     // Shared by every node connection the channel opens, so a Stop holds back a command whichever node it waits for.
     private let statementTickets = PluginStatementTickets()
 
@@ -83,6 +89,11 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     var serverVersion: String? {
         redisConnection?.serverVersion()
+    }
+
+    var serverIdentity: PluginServerIdentity? {
+        guard let release = redisConnection?.serverRelease() else { return nil }
+        return PluginServerIdentity(product: release.product, version: release.version)
     }
 
     var capabilities: PluginCapabilities {
@@ -477,11 +488,7 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
 
         let keyCount = try await conn.keyCount(inDatabase: Self.databaseIndex(of: table))
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: keyCount.map(Int64.init),
-            engine: "Redis"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: keyCount.map(Int64.init))
     }
 
     func fetchDatabases() async throws -> [String] {

@@ -126,3 +126,19 @@ struct TrinoServerFlavorTests {
         #expect(TrinoTypeMapper.category(forRawType: type) == .binary)
     }
 }
+
+struct TrinoServerReleaseTests {
+    @Test("The release is what the version statement answered, without a vendor's own suffix", arguments: [
+        ("476", "476"),
+        ("0.287", "0.287"),
+        ("413-e.9", "413")
+    ])
+    func release(text: String, expected: String) {
+        #expect(TrinoServerFlavor.release(fromVersion: text) == expected)
+    }
+
+    @Test("A version with no number names no release")
+    func noRelease() {
+        #expect(TrinoServerFlavor.release(fromVersion: "unknown") == nil)
+    }
+}

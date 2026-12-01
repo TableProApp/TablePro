@@ -26,6 +26,11 @@ final class SettingsSlice<Value: Codable & Equatable & Sendable>: ObservableObje
         assign(next)
     }
 
+    // For a change outside the value that alters what views draw from it, such as a keyboard layout switch.
+    func republish() {
+        objectWillChange.send()
+    }
+
     // Attached after init, so loading a value never saves it or marks it for sync.
     func attach(_ onCommit: @escaping @MainActor (_ old: Value, _ new: Value) -> Void) {
         self.onCommit = onCommit

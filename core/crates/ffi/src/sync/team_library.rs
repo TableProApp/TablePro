@@ -5,34 +5,25 @@
 
 use std::sync::Arc;
 
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use serde_json::Value;
 use tablepro_core::DriverRegistry;
-use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
-use tablepro_storage::{
-    ChangeJournal, ConnectionListState, SavedConnection, SshProfile, StoragePaths, TeamLibraryKind, TeamLibraryOwner,
-    TeamLibraryStore,
-};
+use tablepro_storage::{SavedConnection, TeamLibraryKind, TeamLibraryOwner};
 use tablepro_sync::SyncError;
-use tablepro_sync::adapters::library::{DriverNames, LocalUse, shared_row_local_uses, team_bundle, team_connection};
-use tablepro_sync::adapters::store_journal::StoreJournal;
-use tablepro_sync::api::ids::{ScopeName, typeid_uuid};
+use tablepro_sync::adapters::library::{DriverNames, LocalUse};
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
-use tablepro_sync::api::state::StateIdentity;
 use tablepro_sync::api::team_library::{
-    FacadeBase, ImportedEdit, SignInGuard, TeamConnection, TeamFolder, TeamId, TeamItem, TeamItemRef,
-    TeamLibraryControl, TeamLibraryError, TeamLibraryImport, TeamLibraryPolicy, TeamLibraryTeam, TeamPublish,
-    TeamQuery, TeamScopeStatus, TeamSecret, TeamSecrets, UnsentState, UnsentTeamEdit,
+    FacadeBase, ImportedEdit, TeamFolder, TeamId, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryImport,
+    TeamLibraryTeam, TeamPublish, TeamQuery, TeamScopeStatus, TeamSecret, TeamSecrets, UnsentState, UnsentTeamEdit,
 };
-use tablepro_sync::service::ServiceSync;
+use tablepro_sync_host::team_library::{HostError, item_connection, team_library_owner};
 use uuid::Uuid;
 
 use super::keys::TeamRoleTag;
 use super::service::SyncService;
-use crate::account::AccountService;
 use crate::core_handle::Core;
 use crate::error::CoreError;
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
@@ -192,42 +183,25 @@ pub struct TeamLibraryOwnerArg {
     pub account_id: String,
 }
 
-// The owner a service engine's sign-in binds its Team Library to, spelled as `team_library_owner` spells one.
-fn owner_of(identity: &StateIdentity) -> Option<TeamLibraryOwner> {
-    let StateIdentity::Service { origin, account, .. } = identity else {
-        return None;
-    };
-    Some(TeamLibraryOwner {
-        origin: origin.as_str().to_owned(),
-        account_id: account.to_wire(),
-    })
-}
-
-// A call names the owner it means, which must be the engine's: the engine an account switch opens has another, so a
-// call the app started for one account never lands on the next one's library.
-fn check_owner(expected: &TeamLibraryOwnerArg, identity: &StateIdentity) -> Result<(), CoreError> {
-    let expected = team_library_owner(&expected.api_origin, &expected.account_id).ok_or_else(|| malformed("owner"))?;
-    if owner_of(identity).as_ref() != Some(&expected) {
-        return Err(SyncError::from(TeamLibraryError::OtherOwner).into());
+// The owner as the app names it; the core reads either spelling of the account.
+fn owner(arg: TeamLibraryOwnerArg) -> TeamLibraryOwner {
+    TeamLibraryOwner {
+        origin: arg.api_origin,
+        account_id: arg.account_id,
     }
-    Ok(())
 }
 
-// One spelling of each owner, so the app's and the engine's name the same store file: the API's origin, and the
-// account's UUID as the state file binds it, whether the account names it by UUID or by its `acct_` TypeID.
-pub(crate) fn team_library_owner(api_origin: &str, account_id: &str) -> Option<TeamLibraryOwner> {
-    let origin = Origin::of_url(api_origin).ok()?;
-    let account = Uuid::parse_str(account_id)
-        .ok()
-        .or_else(|| typeid_uuid("acct_", account_id))?;
-    Some(TeamLibraryOwner {
-        origin: origin.as_str().to_owned(),
-        account_id: AccountId(account).to_wire(),
-    })
+impl From<HostError> for CoreError {
+    fn from(error: HostError) -> Self {
+        match error {
+            HostError::Sync(error) => error.into(),
+            HostError::Task(detail) => Self::failed("ffi.panicked", detail),
+        }
+    }
 }
 
 fn malformed(what: &'static str) -> CoreError {
-    SyncError::from(TeamLibraryError::Malformed { what }).into()
+    tablepro_sync_host::team_library::malformed(what).into()
 }
 
 fn team(team_id: &str) -> Result<TeamId, CoreError> {
@@ -295,32 +269,8 @@ fn item_ref_info(item: TeamItemRef) -> TeamLibraryItemRef {
     }
 }
 
-// A tunnel whose host or user `ssh` would read as an option or a shell word, refused as the Mac refuses a team copy
-// (`refusedSSHDestination`): a teammate's copy never reaches `ssh` with one.
-fn refused_destination(saved: &tablepro_storage::SavedConnection) -> bool {
-    let Some(ssh) = saved.ssh.as_ref().filter(|ssh| ssh.enabled) else {
-        return false;
-    };
-    let user = |name: Option<&String>| name.filter(|name| !name.is_empty()).cloned();
-    std::iter::once((ssh.host.as_str(), ssh.port, user(ssh.username.as_ref())))
-        .chain(
-            ssh.jump_hosts
-                .iter()
-                .map(|hop| (hop.host.as_str(), hop.port, user(hop.username.as_ref()))),
-        )
-        .filter(|(host, _, _)| !host.trim().is_empty())
-        .any(|(host, port, user)| tablepro_ssh::SshDestination::new(host, port, user).is_err())
-}
-
-// A team's connection as the app shows it: the bundle read the way every platform reads it. None for one whose tunnel
-// names a destination `ssh` would misread.
 fn item_info(item: TeamItem, names: DriverNames) -> TeamLibraryItemInfo {
-    let connection = (item.item.kind == TeamLibraryKind::Connection)
-        .then(|| Uuid::parse_str(&item.item.id).ok())
-        .flatten()
-        .map(|id| team_connection(id, &item.item.fields, names))
-        .filter(|saved| !refused_destination(saved))
-        .map(|saved| LibraryConnectionRecord::from(&saved));
+    let connection = item_connection(&item, names).map(|saved| LibraryConnectionRecord::from(&saved));
     TeamLibraryItemInfo {
         kind: kind_tag(item.item.kind),
         id: item.item.id,
@@ -433,135 +383,26 @@ fn local_uses(
     file_based: Option<bool>,
     registry: &DriverRegistry,
 ) -> Result<Vec<LocalUseInfo>, CoreError> {
+    let saved = saved(record)?;
+    Ok(
+        tablepro_sync_host::team_library::local_uses(&saved, file_based, registry)
+            .into_iter()
+            .map(LocalUseInfo::from)
+            .collect(),
+    )
+}
+
+// The connection as the library holds it, whose id the app gives as a UUID in either case.
+fn saved(record: LibraryConnectionRecord) -> Result<SavedConnection, CoreError> {
     let id = entity(&record.connection.id, "connection id")?;
-    let saved = stored_connection(id, record, None)?;
-    let file_based = file_based.unwrap_or_else(|| {
-        registry
-            .get(&saved.driver_id)
-            .is_some_and(|driver| driver.capabilities().is_file_based())
-    });
-    Ok(shared_row_local_uses(&saved, file_based)
-        .into_iter()
-        .map(LocalUseInfo::from)
-        .collect())
-}
-
-// The bundle the team gets, built the one way every platform builds it; the publish strips every secret key. Its
-// secrets stay as the team has them until `secrets` names them.
-fn connection(
-    record: LibraryConnectionRecord,
-    names: DriverNames,
-    profiles: &[SshProfile],
-) -> Result<(TeamConnection, SavedConnection), CoreError> {
-    let id = entity(&record.connection.id, "connection id")?;
-    let saved = stored_connection(id, record, None)?;
-    let profile = saved
-        .details
-        .ssh_profile_id
-        .and_then(|linked| profiles.iter().find(|held| held.id == linked));
-    Ok((
-        TeamConnection {
-            id,
-            settings: team_bundle(&saved, profile, names),
-            secrets: TeamSecrets::Keep,
-        },
-        saved,
-    ))
-}
-
-// The connection as the library holds it now, when it still goes where the copy the app published goes: a copy the app
-// read before a save moved the connection keeps the team's secrets as they are, so no secret is sealed for a
-// destination it was not saved for.
-fn still_goes_where_published<'a>(
-    held: &'a [SavedConnection],
-    profiles: &[SshProfile],
-    published: &TeamConnection,
-    names: DriverNames,
-) -> Option<&'a SavedConnection> {
-    let current = held.iter().find(|saved| saved.id == published.id)?;
-    let profile = current
-        .details
-        .ssh_profile_id
-        .and_then(|linked| profiles.iter().find(|held| held.id == linked));
-    let now = team_bundle(current, profile, names);
-    // A password's destination names every member any team secret is sealed for.
-    let where_to = |fields: &Value| destination(Kind::LibraryConnection, &SecretKind::Password, fields);
-    (where_to(&now) == where_to(&published.settings)).then_some(current)
-}
-
-// The secrets a saved connection signs in with, where this device keeps them: a linked credential profile's password
-// and a linked SSH profile's secrets in place of the connection's own, as the team copy carries the profile's values.
-// None when this device reads no secrets at all, so the team's stay as they are.
-async fn saved_secrets(
-    secrets: Option<&Arc<dyn DeviceSecrets>>,
-    saved: &SavedConnection,
-    profiles: &[SshProfile],
-) -> Result<TeamSecrets, CoreError> {
-    let Some(secrets) = secrets else {
-        return Ok(TeamSecrets::Keep);
-    };
-    let ssh_profile = saved
-        .details
-        .ssh_profile_id
-        .filter(|linked| profiles.iter().any(|held| held.id == *linked));
-    let mut found = Vec::new();
-    for kind in PUBLISHED_SECRETS {
-        let (parent, parent_id) = match (&kind, saved.details.credential_profile_id, ssh_profile) {
-            (SecretKind::Password, Some(profile), _) => (Kind::CredentialProfile, profile),
-            (SecretKind::SshPassword | SecretKind::SshKeyPassphrase | SecretKind::SshTotpSecret, _, Some(profile)) => {
-                (Kind::SshProfile, profile)
-            }
-            _ => (Kind::Connection, saved.id),
-        };
-        if !secrets.kinds(parent).contains(&kind) {
-            continue;
-        }
-        let reference = SecretRef {
-            parent,
-            parent_id,
-            secret: kind.clone(),
-        };
-        let value = secrets
-            .load(&reference)
-            .await
-            .map_err(|error| CoreError::from(SyncError::from(error)))?;
-        if let Some(value) = value.filter(|value| !value.expose_secret().is_empty()) {
-            found.push(TeamSecret { kind, value });
-        }
-    }
-    Ok(TeamSecrets::Set(found))
-}
-
-// The secrets a publish reads here. A key passphrase stays: it opens a key file on this device, which a team copy does
-// not name.
-const PUBLISHED_SECRETS: [SecretKind; 3] = [SecretKind::Password, SecretKind::SshPassword, SecretKind::SshTotpSecret];
-
-// The secret kinds a team edit may name, as 0056 lists them for a team connection; a driver's own fields have none yet.
-const TEAM_SECRETS: [SecretKind; 5] = [
-    SecretKind::Password,
-    SecretKind::SslKeyPassphrase,
-    SecretKind::SshPassword,
-    SecretKind::SshKeyPassphrase,
-    SecretKind::SshTotpSecret,
-];
-
-fn team_secret_kind(kind: &str) -> Result<SecretKind, CoreError> {
-    SecretKind::parse(Kind::LibraryConnection, kind)
-        .filter(|kind| TEAM_SECRETS.contains(kind))
-        .ok_or_else(|| malformed("secret kind"))
+    stored_connection(id, record, None)
 }
 
 // An empty value is no secret, so it clears as None does.
 fn team_secret_edit(changes: Vec<TeamSecretChangeArg>) -> Result<TeamSecrets, CoreError> {
-    let (mut set, mut cleared) = (Vec::new(), Vec::new());
-    for change in changes {
-        let kind = team_secret_kind(&change.kind)?;
-        match change.value.filter(|value| !value.expose_secret().is_empty()) {
-            Some(value) => set.push(TeamSecret { kind, value }),
-            None => cleared.push(kind),
-        }
-    }
-    Ok(TeamSecrets::Edit { set, cleared })
+    Ok(tablepro_sync_host::team_library::team_secret_edit(
+        changes.into_iter().map(|change| (change.kind, change.value)),
+    )?)
 }
 
 fn team_secret_arg(secret: TeamSecret) -> TeamSecretArg {
@@ -626,10 +467,7 @@ fn import(arg: TeamLibraryImportArg) -> Result<TeamLibraryImport, CoreError> {
 }
 
 impl SyncService {
-    // Team scopes always use TablePro Sync, whatever the personal provider is (core ADR 0054, Providers), so every
-    // Team Library call reaches the service engine, which runs teams-only on an iCloud or Off device.
-    // On the engine of the owner the app means. An engine's owner never changes, and a sign-in-bound call checks that
-    // the sign-in still holds after every await, so nothing lands on another account's library.
+    // On the engine of the owner the app means (`SyncHost::on_team_library`).
     async fn on_team_library<T, F>(
         &self,
         expected_owner: TeamLibraryOwnerArg,
@@ -639,125 +477,7 @@ impl SyncService {
         T: Send + 'static,
         F: Future<Output = Result<T, SyncError>> + Send + 'static,
     {
-        let service = Arc::clone(&self.service);
-        on_runtime(&self.tasks, async move {
-            let engine = service.engine().await?;
-            check_owner(&expected_owner, engine.sync.identity())?;
-            work(Arc::clone(&engine.sync) as Arc<dyn TeamLibraryControl>)
-                .await
-                .map_err(CoreError::from)
-        })
-        .await
-    }
-
-    fn driver_names(&self) -> DriverNames {
-        super::open::driver_names(self.config.platform)
-    }
-
-    // The SSH profiles this Core's library holds, as it last read them, which a published tunnel follows.
-    fn held_profiles(&self) -> Vec<SshProfile> {
-        match self.connections.as_ref().map(|store| store.snapshot().state) {
-            Some(ConnectionListState::Ready(list)) => list.ssh_profiles.to_vec(),
-            _ => Vec::new(),
-        }
-    }
-}
-
-// What the service engine needs to run Team Library for its sign-in: where the store lives and the account whose
-// sign-in it stays bound to.
-#[derive(Clone)]
-pub(crate) struct TeamLibraryHost {
-    pub(crate) paths: StoragePaths,
-    pub(crate) account: Arc<AccountService>,
-}
-
-impl TeamLibraryHost {
-    // The owner's store, which the engine's adapters read and write, and whose writes the engines that listen to this
-    // Core's stores hear (core ADR 0060).
-    pub(crate) fn store(&self, origin: &Origin, account: AccountId, journal: &Arc<StoreJournal>) -> TeamLibraryStore {
-        let store = TeamLibraryStore::new(
-            &self.paths,
-            TeamLibraryOwner {
-                origin: origin.as_str().to_owned(),
-                account_id: account.to_wire(),
-            },
-        );
-        store.set_journal(Some(Arc::clone(journal) as Arc<dyn ChangeJournal>));
-        store
-    }
-
-    // A delete a crash cut off finishes here; until it does, Team Library stays off and the engine runs on. A publish
-    // commits only while the managed policy allows this sign-in's server, under the account's gate (core ADR 0055).
-    pub(crate) async fn attach(
-        &self,
-        sync: &ServiceSync,
-        store: TeamLibraryStore,
-        session: Option<String>,
-        origin: Origin,
-    ) {
-        let guard = SessionGuard {
-            account: Arc::clone(&self.account),
-            session,
-        };
-        let account = self.account.account.clone();
-        let policy = TeamLibraryPolicy {
-            gate: account.policy_gate(),
-            allowed: Arc::new(move || account.policy().allows_server(origin.as_str())),
-        };
-        if let Err(error) = sync.attach_team_library(store, Arc::new(guard), policy).await {
-            tracing::warn!(code = error.code(), "team library is off for this sign-in");
-        }
-    }
-}
-
-// The sign-in the engine started for, by its session id: a sign-out, another sign-in or a restore has another.
-struct SessionGuard {
-    account: Arc<AccountService>,
-    session: Option<String>,
-}
-
-impl SignInGuard for SessionGuard {
-    fn holds(&self) -> bool {
-        self.session.is_some() && self.account.status().session_id == self.session
-    }
-}
-
-async fn name_teams(control: Arc<dyn TeamLibraryControl>, account: tablepro_account::Account) {
-    name_teams_from(control, async move { account.profile().await }).await;
-}
-
-// The engine holds the state file, so the profile read, which waits on the network, holds it only weakly: a service
-// that closes meanwhile lets its file go at once, and the names read for it are dropped.
-async fn name_teams_from(
-    control: Arc<dyn TeamLibraryControl>,
-    profile: impl Future<Output = Result<tablepro_account::Profile, tablepro_account::AccountError>>,
-) {
-    let due = match control.teams_to_name().await {
-        Ok(due) if !due.is_empty() => due,
-        _ => return,
-    };
-    let held = Arc::downgrade(&control);
-    drop(control);
-    let profile = match profile.await {
-        Ok(profile) => profile,
-        Err(error) => {
-            tracing::debug!(code = error.code(), "the profile gave no team names");
-            return;
-        }
-    };
-    let Some(control) = held.upgrade() else {
-        return;
-    };
-    let names = profile
-        .teams
-        .into_iter()
-        .filter_map(|membership| match ScopeName::parse(&membership.team.id) {
-            Ok(ScopeName::Team(team)) if due.contains(&team) => Some((team, membership.team.name)),
-            _ => None,
-        })
-        .collect();
-    if let Err(error) = control.name_teams(names).await {
-        tracing::debug!(code = error.code(), "the team names were not kept");
+        self.run(self.host.on_team_library(owner(expected_owner), work)).await
     }
 }
 
@@ -768,8 +488,7 @@ impl SyncService {
     // The owner this service's TablePro Sync sign-in binds Team Library to, for the app to pass back to each call; None
     // without one.
     pub fn team_library_owner(&self) -> Option<TeamLibraryOwnerArg> {
-        let engine = self.service.now().ok()?;
-        let owner = owner_of(engine.sync.identity())?;
+        let owner = self.host.team_library_owner()?;
         Some(TeamLibraryOwnerArg {
             api_origin: owner.origin,
             account_id: owner.account_id,
@@ -782,18 +501,8 @@ impl SyncService {
         &self,
         expected_owner: TeamLibraryOwnerArg,
     ) -> Result<Vec<TeamLibraryTeamInfo>, CoreError> {
-        let account = self.account.as_ref().map(|service| service.account.clone());
-        let tasks = self.tasks.clone();
-        let names = self.driver_names();
-        let teams = self
-            .on_team_library(expected_owner, move |control| async move {
-                let teams = control.team_library().await?;
-                if let Some(account) = account {
-                    drop(tasks.spawn_task(name_teams(control, account)));
-                }
-                Ok(teams)
-            })
-            .await?;
+        let names = self.host.driver_names();
+        let teams = self.run(self.host.team_library(owner(expected_owner))).await?;
         Ok(teams.into_iter().map(|team| team_info(team, names)).collect())
     }
 
@@ -806,40 +515,8 @@ impl SyncService {
         connections: Vec<LibraryConnectionRecord>,
     ) -> Result<TeamPublishInfo, CoreError> {
         let team = team(&team_id)?;
-        let (names, profiles) = (self.driver_names(), self.held_profiles());
-        let (secrets, store, tasks) = (self.secrets.clone(), self.connections.clone(), self.tasks.clone());
-        let read: Vec<TeamConnection> = connections
-            .into_iter()
-            .map(|record| connection(record, names, &profiles).map(|(connection, _)| connection))
-            .collect::<Result<Vec<_>, _>>()?;
-        let connections = on_runtime(&self.tasks, async move {
-            let (Some(secrets), Some(store)) = (secrets, store) else {
-                return Ok(read);
-            };
-            // Held from the library read through the secrets' reads, so a save lands wholly before or after them.
-            let _held = secrets.hold().await;
-            let list = tasks
-                .spawn_blocking_task(move || store.list_blocking())
-                .await
-                .map_err(|failure| CoreError::failed("ffi.panicked", failure.to_string()))?
-                .map_err(|error| {
-                    CoreError::from(SyncError::from(tablepro_sync::api::AdapterError::Store {
-                        store: "connections.json".to_owned(),
-                        detail: error.to_string(),
-                    }))
-                })?;
-            let mut connections = Vec::new();
-            for mut connection in read {
-                if let Some(current) =
-                    still_goes_where_published(&list.connections, &list.ssh_profiles, &connection, names)
-                {
-                    connection.secrets = saved_secrets(Some(&secrets), current, &list.ssh_profiles).await?;
-                }
-                connections.push(connection);
-            }
-            Ok(connections)
-        })
-        .await?;
+        let connections = connections.into_iter().map(saved).collect::<Result<Vec<_>, _>>()?;
+        let connections = self.run(self.host.team_connections(&connections)).await?;
         let publish = self
             .on_team_library(expected_owner, move |control| async move {
                 control.publish_team_connections(team, connections).await
@@ -958,13 +635,13 @@ impl SyncService {
         changes: Vec<TeamSecretChangeArg>,
     ) -> Result<TeamPublishInfo, CoreError> {
         let team = team(&team_id)?;
-        let (names, profiles) = (self.driver_names(), self.held_profiles());
-        let (mut connection, _) = self::connection(connection, names, &profiles)?;
-        connection.secrets = team_secret_edit(changes)?;
+        let connection = saved(connection)?;
+        let secrets = team_secret_edit(changes)?;
         let publish = self
-            .on_team_library(expected_owner, move |control| async move {
-                control.publish_team_connections(team, vec![connection]).await
-            })
+            .run(
+                self.host
+                    .publish_team_connection_edit(owner(expected_owner), team, &connection, secrets),
+            )
             .await?;
         Ok(publish_info(publish))
     }
@@ -1005,18 +682,7 @@ impl Core {
             .ok_or_else(|| CoreError::failed("ffi.no_storage", "the core was started without a storage folder"))?;
         let tasks = self.tasks.clone();
         on_runtime(&self.tasks, async move {
-            tasks
-                .spawn_blocking_task(move || {
-                    tablepro_storage::delete_other_team_library_owners_blocking(&paths, keep.as_ref())
-                })
-                .await
-                .map_err(|failure| CoreError::failed("ffi.panicked", failure.to_string()))?
-                .map_err(|error| {
-                    SyncError::from(TeamLibraryError::DeleteFailed {
-                        detail: error.to_string(),
-                    })
-                    .into()
-                })
+            Ok(tablepro_sync_host::team_library::delete_other_team_library_data(&tasks, paths, keep).await?)
         })
         .await
     }
@@ -1028,100 +694,17 @@ impl Core {
     reason = "JSON in a test is written with json!; its key order means nothing here"
 )]
 mod tests {
+    use secrecy::ExposeSecret;
     use serde_json::json;
+    use tablepro_records::envelope::SecretKind;
     use tablepro_storage::TeamLibraryItem;
+    use tablepro_sync::adapters::library::team_connection;
+    use tablepro_sync_host::team_library::published;
 
     use super::*;
 
     fn wire(n: u128) -> String {
         team_id(TeamId(Uuid::from_u128(n)))
-    }
-
-    // Names what it is asked to, into a list the test keeps past the control.
-    struct Naming(Arc<std::sync::Mutex<Vec<(TeamId, String)>>>);
-
-    #[async_trait::async_trait]
-    impl TeamLibraryControl for Naming {
-        async fn teams_to_name(&self) -> Result<Vec<TeamId>, SyncError> {
-            Ok(vec![TeamId(Uuid::from_u128(5))])
-        }
-
-        async fn name_teams(&self, names: Vec<(TeamId, String)>) -> Result<(), SyncError> {
-            self.0.lock().unwrap().extend(names);
-            Ok(())
-        }
-    }
-
-    fn acme() -> tablepro_account::Profile {
-        tablepro_account::Profile {
-            id: "acct_1".to_owned(),
-            email: "owner@example.com".to_owned(),
-            name: None,
-            licenses: Vec::new(),
-            teams: vec![tablepro_account::Membership {
-                team: tablepro_account::TeamClaim {
-                    id: wire(5),
-                    name: "Acme".to_owned(),
-                },
-                role: "owner".to_owned(),
-                has_seat: true,
-            }],
-        }
-    }
-
-    // A profile read that waits until the test lets it go, and says when it started.
-    fn held_profile() -> (
-        tokio::sync::oneshot::Receiver<()>,
-        tokio::sync::oneshot::Sender<()>,
-        impl Future<Output = Result<tablepro_account::Profile, tablepro_account::AccountError>>,
-    ) {
-        let (reached, reached_rx) = tokio::sync::oneshot::channel();
-        let (go, go_rx) = tokio::sync::oneshot::channel::<()>();
-        let read = async move {
-            reached.send(()).unwrap();
-            go_rx.await.unwrap();
-            Ok(acme())
-        };
-        (reached_rx, go, read)
-    }
-
-    // A slow profile read never keeps the engine, and with it the state file, from closing.
-    #[tokio::test]
-    async fn the_profile_read_holds_no_engine_and_names_the_teams_once_back() {
-        let named = Arc::default();
-        let control = Arc::new(Naming(Arc::clone(&named)));
-        let (reached, go, read) = held_profile();
-        let naming = crate::runtime::tasks().unwrap().spawn_task(name_teams_from(
-            Arc::clone(&control) as Arc<dyn TeamLibraryControl>,
-            read,
-        ));
-
-        reached.await.unwrap();
-        let held_during_the_read = Arc::strong_count(&control);
-        go.send(()).unwrap();
-        naming.await.unwrap();
-
-        assert_eq!(held_during_the_read, 1);
-        assert_eq!(
-            *named.lock().unwrap(),
-            vec![(TeamId(Uuid::from_u128(5)), "Acme".to_owned())]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_service_closed_during_the_profile_read_keeps_no_names() {
-        let named = Arc::default();
-        let control = Arc::new(Naming(Arc::clone(&named)));
-        let (reached, go, read) = held_profile();
-        let naming = crate::runtime::tasks()
-            .unwrap()
-            .spawn_task(name_teams_from(control as Arc<dyn TeamLibraryControl>, read));
-
-        reached.await.unwrap();
-        go.send(()).unwrap();
-        naming.await.unwrap();
-
-        assert!(named.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1173,8 +756,8 @@ mod tests {
     fn a_published_connection_goes_as_the_mac_s_bundle_and_a_bad_id_is_refused() {
         let id = Uuid::from_u128(1).hyphenated().to_string().to_uppercase();
 
-        let (published, _) = connection(record(&id), DriverNames::Mac, &[]).unwrap();
-        let refused = connection(record("not a uuid"), DriverNames::Mac, &[]);
+        let published = published(&saved(record(&id)).unwrap(), DriverNames::Mac, &[]);
+        let refused = saved(record("not a uuid"));
 
         assert_eq!(published.id, Uuid::from_u128(1));
         assert_eq!(published.secrets, TeamSecrets::Keep);
@@ -1294,49 +877,6 @@ mod tests {
         assert!(item_info(item, DriverNames::Mac).connection.is_none());
     }
 
-    fn signed_in(account: u128) -> StateIdentity {
-        StateIdentity::Service {
-            origin: Origin::parse("https://api.tablepro.app").unwrap(),
-            sign_in: "sign-in".to_owned(),
-            account: AccountId(Uuid::from_u128(account)),
-            device_row: tablepro_sync::api::ids::DeviceRowId("dev_1".to_owned()),
-        }
-    }
-
-    // The owner a call names must be the engine's, in either spelling of the account; another account's is refused.
-    #[test]
-    fn a_call_for_another_owner_is_refused_and_either_spelling_of_this_one_passes() {
-        let identity = signed_in(9);
-        let owner = owner_of(&identity).unwrap();
-        let by_typeid = TeamLibraryOwnerArg {
-            api_origin: "https://api.tablepro.app/".to_owned(),
-            account_id: format!("acct_{}", wire(9).trim_start_matches("team_")),
-        };
-        let by_uuid = TeamLibraryOwnerArg {
-            api_origin: "https://api.tablepro.app".to_owned(),
-            account_id: Uuid::from_u128(9).to_string(),
-        };
-        let other = TeamLibraryOwnerArg {
-            api_origin: "https://api.tablepro.app".to_owned(),
-            account_id: Uuid::from_u128(10).to_string(),
-        };
-
-        assert_eq!(
-            Some(owner),
-            team_library_owner("https://api.tablepro.app", &Uuid::from_u128(9).to_string())
-        );
-        assert!(check_owner(&by_typeid, &identity).is_ok());
-        assert!(check_owner(&by_uuid, &identity).is_ok());
-        assert_eq!(
-            check_owner(&other, &identity).unwrap_err().code(),
-            "sync.team_library.other_owner"
-        );
-        assert_eq!(
-            check_owner(&other, &signed_in(10)).map_err(|error| error.code().to_owned()),
-            Ok(())
-        );
-    }
-
     #[test]
     fn an_import_keeps_each_edit_s_facade_base_and_a_base_without_a_version_is_refused() {
         let item = TeamLibraryItemRef {
@@ -1402,121 +942,6 @@ mod tests {
             serde_json::from_str::<Value>(&info.items[0].fields_json).unwrap(),
             json!({"name": "Shared"})
         );
-    }
-
-    #[test]
-    fn an_owner_is_spelled_one_way_whether_the_account_names_it_by_uuid_or_typeid() {
-        let uuid = Uuid::from_u128(0x0193_a1b2_c3d4_7e5f_8a9b_0c1d_2e3f_4a5b);
-        let typeid = format!("acct_{}", wire(uuid.as_u128()).trim_start_matches("team_"));
-
-        let by_uuid = team_library_owner("https://api.tablepro.app/v2", &uuid.to_string()).unwrap();
-        let by_typeid = team_library_owner("https://api.tablepro.app:443", &typeid).unwrap();
-
-        assert_eq!(by_uuid, by_typeid);
-        assert_eq!(by_uuid.origin, "https://api.tablepro.app");
-        assert_eq!(by_uuid.account_id, AccountId(uuid).to_wire());
-        assert!(team_library_owner("not a url", &typeid).is_none());
-        assert!(team_library_owner("https://api.tablepro.app", "team_x").is_none());
-    }
-
-    // The device's secrets as a test sets them, by parent, record and kind; it keeps only the kinds it is given.
-    struct Kept(Vec<(Kind, Uuid, SecretKind, &'static str)>);
-
-    #[async_trait::async_trait]
-    impl DeviceSecrets for Kept {
-        fn kinds(&self, parent: Kind) -> Vec<SecretKind> {
-            self.0
-                .iter()
-                .filter(|(kind, ..)| *kind == parent)
-                .map(|(_, _, secret, _)| secret.clone())
-                .collect()
-        }
-
-        async fn hold(&self) -> Box<dyn Send> {
-            Box::new(())
-        }
-
-        async fn load(&self, secret: &SecretRef) -> Result<Option<SecretString>, tablepro_sync::api::AdapterError> {
-            Ok(self
-                .0
-                .iter()
-                .find(|(kind, id, held, _)| *kind == secret.parent && *id == secret.parent_id && *held == secret.secret)
-                .map(|(.., value)| SecretString::from((*value).to_owned())))
-        }
-
-        async fn store(&self, _: &SecretRef, _: &SecretString) -> Result<(), tablepro_sync::api::AdapterError> {
-            Ok(())
-        }
-
-        async fn delete(&self, _: &SecretRef) -> Result<(), tablepro_sync::api::AdapterError> {
-            Ok(())
-        }
-    }
-
-    fn named(secrets: &TeamSecrets) -> Vec<(String, String)> {
-        let TeamSecrets::Set(secrets) = secrets else {
-            return Vec::new();
-        };
-        secrets
-            .iter()
-            .map(|secret| (secret.kind.to_string(), secret.value.expose_secret().to_owned()))
-            .collect()
-    }
-
-    // A connection linked to a credential profile and an SSH profile signs in with theirs, so the team gets theirs; the
-    // rest are the connection's own, and an empty one is none. A key passphrase, which opens a key file on this device,
-    // never goes.
-    #[tokio::test]
-    async fn a_saved_connection_publishes_the_secrets_it_signs_in_with_its_profiles_first() {
-        let (credential, ssh) = (Uuid::from_u128(20), Uuid::from_u128(21));
-        let mut saved = stored_connection(Uuid::from_u128(1), record(&Uuid::from_u128(1).to_string()), None).unwrap();
-        saved.details.credential_profile_id = Some(credential);
-        saved.details.ssh_profile_id = Some(ssh);
-        let profile = SshProfile {
-            id: ssh,
-            name: "Bastion".to_owned(),
-            ssh: tablepro_storage::SavedSshConfig::new("bastion", tablepro_storage::SavedSshAuth::Password),
-        };
-        let device: Arc<dyn DeviceSecrets> = Arc::new(Kept(vec![
-            (Kind::Connection, saved.id, SecretKind::Password, "own"),
-            (Kind::Connection, saved.id, SecretKind::SshPassword, "own-tunnel"),
-            (Kind::Connection, saved.id, SecretKind::SshKeyPassphrase, "own-key"),
-            (Kind::Connection, saved.id, SecretKind::SslKeyPassphrase, "own-tls-key"),
-            (Kind::Connection, saved.id, SecretKind::SshTotpSecret, ""),
-            (Kind::CredentialProfile, credential, SecretKind::Password, "profile"),
-            (Kind::SshProfile, ssh, SecretKind::SshPassword, "profile-tunnel"),
-        ]));
-
-        let linked = saved_secrets(Some(&device), &saved, std::slice::from_ref(&profile))
-            .await
-            .unwrap();
-        let profile_gone = saved_secrets(Some(&device), &saved, &[]).await.unwrap();
-        saved.details.credential_profile_id = None;
-        let own = saved_secrets(Some(&device), &saved, &[]).await.unwrap();
-        let unread = saved_secrets(None, &saved, &[]).await.unwrap();
-
-        assert_eq!(
-            named(&linked),
-            vec![
-                ("password".to_owned(), "profile".to_owned()),
-                ("ssh_password".to_owned(), "profile-tunnel".to_owned()),
-            ]
-        );
-        assert_eq!(
-            named(&profile_gone),
-            vec![
-                ("password".to_owned(), "profile".to_owned()),
-                ("ssh_password".to_owned(), "own-tunnel".to_owned()),
-            ]
-        );
-        assert_eq!(
-            named(&own),
-            vec![
-                ("password".to_owned(), "own".to_owned()),
-                ("ssh_password".to_owned(), "own-tunnel".to_owned()),
-            ]
-        );
-        assert_eq!(unread, TeamSecrets::Keep);
     }
 
     // An edit's secrets cross by their 0056 names; a name no team envelope holds is refused, and each goes back by name.
@@ -1594,26 +1019,5 @@ mod tests {
             Some("sync.team_library.passwords_off")
         );
         assert_eq!(publish_info(TeamPublish::default()).secrets_left_out, None);
-    }
-
-    // A publish seals only for the destination the library still holds: a record the app read before a save moved the
-    // connection, or one the library no longer holds, keeps the team's secrets as they are.
-    #[test]
-    fn a_published_copy_the_library_moved_since_names_no_secret() {
-        let id = Uuid::from_u128(1).to_string();
-        let held = vec![stored_connection(Uuid::from_u128(1), record(&id), None).unwrap()];
-        let (current, _) = connection(record(&id), DriverNames::Mac, &[]).unwrap();
-        let mut moved_record = record(&id);
-        "elsewhere".clone_into(&mut moved_record.connection.host);
-        let (moved, _) = connection(moved_record, DriverNames::Mac, &[]).unwrap();
-        let mut renamed_record = record(&id);
-        "Renamed".clone_into(&mut renamed_record.connection.name);
-        let (renamed, _) = connection(renamed_record, DriverNames::Mac, &[]).unwrap();
-        let (other, _) = connection(record(&Uuid::from_u128(2).to_string()), DriverNames::Mac, &[]).unwrap();
-
-        assert!(still_goes_where_published(&held, &[], &current, DriverNames::Mac).is_some());
-        assert!(still_goes_where_published(&held, &[], &renamed, DriverNames::Mac).is_some());
-        assert!(still_goes_where_published(&held, &[], &moved, DriverNames::Mac).is_none());
-        assert!(still_goes_where_published(&held, &[], &other, DriverNames::Mac).is_none());
     }
 }

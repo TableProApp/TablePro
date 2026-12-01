@@ -15,14 +15,14 @@ use tablepro_sync::api::{
     ServiceTransport, StateFiles, Transport, TransportError,
 };
 use tablepro_sync::state::SqliteStateFiles;
+use tablepro_sync_host::engines::ServiceLink;
+use tablepro_sync_host::names::{Names, Person};
 use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
-use super::engines::{ServiceLink, ServiceSlot};
 use super::keys::{
     GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, reviewed_member_info, team_keys_info,
 };
-use super::names::{Names, Person};
 use super::open::OpenParts;
 use super::service::{
     PassReasonTag, SyncCategoriesArg, SyncConfig, SyncListener, SyncPhaseTag, SyncPlatformTag, SyncService,
@@ -238,6 +238,38 @@ async fn with_sync_off_a_sign_in_still_syncs_teams_and_its_keys() {
         "sync.not_allowed",
         "personal data has no engine while sync is off"
     );
+}
+
+// Core ADR 0044, Freshness is polling: the pass a wake brings finds the new team long before the 60 s poll.
+#[tokio::test]
+async fn a_wake_runs_tablepro_sync_s_next_pass_before_the_poll() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let opened = open(&tasks, |parts| OpenParts {
+        link: Ok(link(&server, account)),
+        ..parts
+    })
+    .await;
+    opened.service.sync_now(PassReasonTag::Launch).await.unwrap();
+    let team = TeamId(Uuid::new_v4());
+    server.add_team(team, &[(account, Role::Owner)]);
+    let wire = ScopeName::Team(team).wire();
+    let listed = |service: &SyncService| service.scope_statuses().iter().any(|scope| scope.scope == wire);
+    let before = listed(&opened.service);
+
+    opened.service.wake(PassReasonTag::Foreground);
+    let mut after = false;
+    for _ in 0..100 {
+        after = listed(&opened.service);
+        if after {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    assert!(!before);
+    assert!(after, "the wake ran no pass within 5 s");
 }
 
 // A key screen's pass runs the engine that holds the keys whatever the personal provider is, and reads the server.
@@ -515,163 +547,6 @@ async fn a_second_mac_signed_in_with_sync_off_learns_by_itself_that_it_needs_app
     let keys = keys.map_err(|error| code(&error).to_owned()).unwrap();
     assert!(matches!(keys, KeyStateInfo::NeedsApproval { .. }), "{keys:?}");
     assert!(listener.keys.load(Ordering::SeqCst) > 0);
-}
-
-// The key sheets name each key device by the account's row that holds it, this Mac's by its own row; a key device no
-// row holds keeps no row, which the Mac shows as removed with its keys not changed yet, under the name of the row that
-// asked for it when this Mac approved it.
-#[test]
-fn a_key_device_takes_the_name_platform_and_row_of_the_row_that_holds_it() {
-    use tablepro_keys::encoding::KeyDeviceId;
-    use tablepro_sync::api::key_flows::AccountDevice;
-
-    let (mine, other, gone) = (
-        KeyDeviceId(Uuid::from_u128(1)),
-        KeyDeviceId(Uuid::from_u128(2)),
-        KeyDeviceId(Uuid::from_u128(3)),
-    );
-    let row = |id: &str, name: &str, key_device: Option<KeyDeviceId>| tablepro_account::Device {
-        id: id.to_owned(),
-        machine_id: "0".repeat(64),
-        platform: "macos".to_owned(),
-        name: name.to_owned(),
-        app_version: "1.0.0".to_owned(),
-        os_version: "26.1".to_owned(),
-        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
-        licensed_at: None,
-        offline_until: None,
-        key_device: key_device.map(KeyDeviceId::to_wire),
-    };
-    let rows = super::names::DeviceRows::of(vec![
-        row("dev_a", "Lab (a)", None),
-        row("dev_b", "Lab (b)", Some(other)),
-        row("dev_c", "Lab (c)", None),
-    ]);
-    let key = |key_device, device: Option<&str>, requested_by: Option<&str>| AccountDevice {
-        key_device,
-        device: device.map(|id| DeviceRowId(id.to_owned())),
-        requested_by: requested_by.map(|id| DeviceRowId(id.to_owned())),
-        name: None,
-        platform: None,
-        added_at_us: None,
-        this_device: device.is_some(),
-        compared: false,
-    };
-
-    let this = rows.name(key(mine, Some("dev_a"), None));
-    let approved = rows.name(key(other, None, Some("dev_c")));
-    let removed = rows.name(key(gone, None, None));
-    let signed_out = rows.name(key(gone, None, Some("dev_c")));
-
-    assert_eq!(this.name.as_deref(), Some("Lab (a)"));
-    assert_eq!(this.platform.as_deref(), Some("macos"));
-    assert_eq!(approved.device, Some(DeviceRowId("dev_b".to_owned())));
-    assert_eq!(approved.name.as_deref(), Some("Lab (b)"));
-    assert_eq!((removed.device, removed.name), (None, None));
-    assert_eq!(
-        (signed_out.device, signed_out.name.as_deref()),
-        (None, Some("Lab (c)")),
-        "a key device that waits to be removed is named by the row that asked for it, and keeps no row"
-    );
-}
-
-// E2E F32: g read h's row before removing it. The removal review reads the rows again with h's gone, and still names
-// h's key devices as the Devices list did: the one h held by that row, and the one from before h's sign-out by the row
-// that asked for it. Neither gets a row back, so both still read as removed.
-#[test]
-fn a_key_device_whose_row_was_removed_keeps_the_name_the_engine_read_before() {
-    use tablepro_keys::encoding::KeyDeviceId;
-    use tablepro_sync::api::key_flows::AccountDevice;
-
-    let (mine, held, before_sign_out) = (
-        KeyDeviceId(Uuid::from_u128(1)),
-        KeyDeviceId(Uuid::from_u128(2)),
-        KeyDeviceId(Uuid::from_u128(3)),
-    );
-    let row = |id: &str, name: &str, key_device: KeyDeviceId| tablepro_account::Device {
-        id: id.to_owned(),
-        machine_id: "0".repeat(64),
-        platform: "macos".to_owned(),
-        name: name.to_owned(),
-        app_version: "1.0.0".to_owned(),
-        os_version: "26.1".to_owned(),
-        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
-        licensed_at: None,
-        offline_until: None,
-        key_device: Some(key_device.to_wire()),
-    };
-    let key = |key_device, requested_by: Option<&str>| AccountDevice {
-        key_device,
-        device: None,
-        requested_by: requested_by.map(|id| DeviceRowId(id.to_owned())),
-        name: None,
-        platform: None,
-        added_at_us: None,
-        this_device: false,
-        compared: true,
-    };
-    let seen = super::names::SeenRows::default();
-    let before = seen.with(super::names::DeviceRows::of(vec![
-        row("dev_g", "Lab (g)", mine),
-        row("dev_h", "Lab (h)", held),
-    ]));
-    let listed_before = before.name(key(held, None));
-
-    let after = seen.with(super::names::DeviceRows::of(vec![row("dev_g", "Lab (g)", mine)]));
-    let held_after = after.name(key(held, None));
-    let older_after = after.name(key(before_sign_out, Some("dev_h")));
-    let unseen = super::names::SeenRows::default()
-        .with(super::names::DeviceRows::of(vec![row("dev_g", "Lab (g)", mine)]))
-        .name(key(held, None));
-
-    assert_eq!(
-        (listed_before.device.clone(), listed_before.name.as_deref()),
-        (Some(DeviceRowId("dev_h".to_owned())), Some("Lab (h)"))
-    );
-    assert_eq!((held_after.device, held_after.name.as_deref()), (None, Some("Lab (h)")));
-    assert_eq!(
-        (older_after.device, older_after.name.as_deref()),
-        (None, Some("Lab (h)"))
-    );
-    assert_eq!((unseen.device, unseen.name), (None, None));
-}
-
-// A new device's request is named by the row that wrote it, as the server serves it beside the request; its key device
-// is on no row yet. A request served with no row stays unnamed.
-#[test]
-fn an_approval_request_takes_the_name_and_platform_of_the_row_that_wrote_it() {
-    use tablepro_keys::encoding::RequestId;
-    use tablepro_sync::api::key_flows::ApprovalRequest;
-
-    let rows = super::names::DeviceRows::of(vec![tablepro_account::Device {
-        id: "dev_n".to_owned(),
-        machine_id: "0".repeat(64),
-        platform: "macos".to_owned(),
-        name: "Lab (n)".to_owned(),
-        app_version: "1.0.0".to_owned(),
-        os_version: "26.1".to_owned(),
-        last_seen_at: chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
-        licensed_at: None,
-        offline_until: None,
-        key_device: None,
-    }]);
-    let request = |device: Option<&str>| ApprovalRequest {
-        request: RequestId(Uuid::from_u128(7)),
-        device: device.map(|id| DeviceRowId(id.to_owned())),
-        device_name: None,
-        platform: None,
-        requested_at_us: 0,
-        expires_at_us: 600_000_000,
-    };
-
-    let named = rows.name_request(request(Some("dev_n")));
-    let unknown = rows.name_request(request(Some("dev_gone")));
-    let unwritten = rows.name_request(request(None));
-
-    assert_eq!(named.device_name.as_deref(), Some("Lab (n)"));
-    assert_eq!(named.platform.as_deref(), Some("macos"));
-    assert_eq!((unknown.device_name, unknown.platform), (None, None));
-    assert_eq!((unwritten.device_name, unwritten.platform), (None, None));
 }
 
 // The same account on another device row, as a second Mac signed in to it.
@@ -1022,25 +897,12 @@ fn an_own_recovery_key_replace_reads_as_the_account_s_own_and_a_teammate_s_names
     );
 }
 
-#[tokio::test]
-async fn a_start_that_failed_for_a_reason_that_stays_is_not_tried_again() {
-    let slot = ServiceSlot::new(
-        Err(tablepro_sync::api::TransportError::SignedOut.into()),
-        None,
-        None,
-        tablepro_sync::api::control::SyncCategories::default(),
-    );
-
-    let first = slot.engine().await.err().map(|error| error.code());
-    let again = slot.engine().await.err().map(|error| error.code());
-
-    assert_eq!(first, Some("sync.signed_out"));
-    assert_eq!(again, Some("sync.signed_out"));
-}
-
 #[test]
 fn a_credential_to_rotate_names_its_connection_while_the_store_holds_it() {
     use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind};
+    use tablepro_sync_host::keys::credential;
+
+    use super::keys::CredentialToRotateInfo;
 
     let kept = Uuid::from_u128(5);
     let gone = Uuid::from_u128(6);
@@ -1060,9 +922,9 @@ fn a_credential_to_rotate_names_its_connection_while_the_store_holds_it() {
     )
     .unwrap();
 
-    let named = super::keys::credential_info(&id(kept, SecretKind::Password), &names);
-    let missing = super::keys::credential_info(&id(gone, SecretKind::Plugin("token".to_owned())), &names);
-    let other = super::keys::credential_info(&profile, &names);
+    let named = CredentialToRotateInfo::from(credential(&id(kept, SecretKind::Password), &names));
+    let missing = CredentialToRotateInfo::from(credential(&id(gone, SecretKind::Plugin("token".to_owned())), &names));
+    let other = CredentialToRotateInfo::from(credential(&profile, &names));
 
     assert_eq!(named.connection_name.as_deref(), Some("Prod"));
     assert_eq!(named.connection_driver.as_deref(), Some("postgresql"));
@@ -1339,20 +1201,20 @@ async fn a_profile_that_forces_icloud_rests_personal_data_on_tablepro_sync_at_on
         ..parts
     })
     .await;
-    let before = running.service.service.now().unwrap().sync.mode();
+    let before = running.service.host.slot().now().unwrap().sync.mode();
 
     free.apply_policy(ManagedPolicyArg::Read { values: forced });
-    let mut after = running.service.service.now().unwrap().sync.mode();
+    let mut after = running.service.host.slot().now().unwrap().sync.mode();
     for _ in 0..100 {
         if after == ServiceMode::TeamsOnly {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
-        after = running.service.service.now().unwrap().sync.mode();
+        after = running.service.host.slot().now().unwrap().sync.mode();
     }
 
     assert_eq!(
-        at_open.service.service.now().unwrap().sync.mode(),
+        at_open.service.host.slot().now().unwrap().sync.mode(),
         ServiceMode::TeamsOnly
     );
     assert_eq!(before, ServiceMode::Personal);
@@ -1389,7 +1251,7 @@ async fn a_choice_on_a_restored_wait_keeps_the_engine_s_own_file() {
         .unwrap();
         txn.commit().await.unwrap();
     }
-    let kept = super::engines::identity_text(&own);
+    let kept = tablepro_sync_host::engines::identity_text(&own);
     let restored = open(&tasks, |parts| OpenParts {
         config: SyncConfig {
             service_account: kept.clone(),
@@ -1582,61 +1444,6 @@ async fn a_sign_in_to_another_account_erases_the_keys_the_last_one_left() {
     for item in &left_keys {
         assert!(!device_store.holds(item), "{item:?}");
     }
-}
-
-fn status(provider: SyncProviderTag, phase: SyncPhaseTag, waiting: u32) -> super::service::SyncStatusInfo {
-    super::service::SyncStatusInfo {
-        provider: Some(provider),
-        phase,
-        last_pass_ms: None,
-        last_synced_ms: None,
-        problem: None,
-        waiting_approvals: waiting,
-        conflicts: 0,
-        held: 0,
-        queued_changes: 0,
-    }
-}
-
-fn teams(waiting: u32, conflicts: u32, held: u32) -> tablepro_sync::api::control::SyncStatus {
-    tablepro_sync::api::control::SyncStatus {
-        waiting_approvals: waiting,
-        conflicts,
-        held,
-        ..tablepro_sync::api::control::SyncStatus::UNAVAILABLE
-    }
-}
-
-// E2E F14: the status said Up to Date while values waited. What waits in a team counts on a device whose personal data
-// is on iCloud or nowhere, and any value waiting shows in place of a resting phase.
-#[test]
-fn values_waiting_anywhere_show_as_needing_approval_in_place_of_a_resting_phase() {
-    use super::service::with_teams;
-
-    let off = with_teams(
-        status(SyncProviderTag::Off, SyncPhaseTag::Off, 0),
-        Some(&teams(1, 2, 3)),
-    );
-    let icloud = with_teams(
-        status(SyncProviderTag::Icloud, SyncPhaseTag::Idle, 1),
-        Some(&teams(2, 0, 0)),
-    );
-    let nothing = with_teams(
-        status(SyncProviderTag::Off, SyncPhaseTag::Off, 0),
-        Some(&teams(0, 0, 0)),
-    );
-    let syncing = with_teams(status(SyncProviderTag::TableproSync, SyncPhaseTag::Syncing, 4), None);
-
-    assert_eq!(
-        (off.phase, off.waiting_approvals, off.conflicts, off.held),
-        (SyncPhaseTag::NeedsApproval, 1, 2, 3)
-    );
-    assert_eq!(
-        (icloud.phase, icloud.waiting_approvals),
-        (SyncPhaseTag::NeedsApproval, 3)
-    );
-    assert_eq!(nothing.phase, SyncPhaseTag::Off);
-    assert_eq!(syncing.phase, SyncPhaseTag::Syncing);
 }
 
 #[test]
@@ -1839,7 +1646,7 @@ async fn a_finished_move_outlives_icloud_s_own_off_and_ends_as_sync_opens_off() 
     let after_off = Arc::clone(&first.service).open_move().await.unwrap();
     first.service.close().await.unwrap();
     let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
-    let waited = off.service.service.waits_for_file();
+    let waited = off.service.host.slot().waits_for_file();
     drop(first);
     let under_off = Arc::clone(&off.service).open_move().await.unwrap();
     off.service.close().await.unwrap();
@@ -1872,7 +1679,7 @@ async fn a_first_upload_asked_for_before_sync_settled_waits_for_the_old_move_to_
     let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
     first.service.close().await.unwrap();
     let off = open(&tasks, mac.parts(SyncProviderTag::Off, link(&server, account))).await;
-    let waited = off.service.service.waits_for_file();
+    let waited = off.service.host.slot().waits_for_file();
     let service = Arc::clone(&off.service);
     let upload = tasks.spawn_task(async move { service.choose_provider(SyncProviderTag::TableproSync).await });
 
@@ -2043,7 +1850,7 @@ async fn a_closed_service_runs_no_pass_and_lets_go_of_its_state_files() {
     let keys = icloud.service.key_state().await;
     drop(icloud);
     let next = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
-    let waited = next.service.service.waits_for_file();
+    let waited = next.service.host.slot().waits_for_file();
     let passed = next.service.sync_now(PassReasonTag::Person).await;
 
     assert_eq!(code(&refused), "cancelled");

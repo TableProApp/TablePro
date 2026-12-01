@@ -27,6 +27,9 @@ internal final class InfluxDBPluginDriver: PluginDatabaseDriver, @unchecked Send
     }
 
     var serverVersion: String? { lock.withLock { server?.version } }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock { server.map { PluginServerIdentity(product: "InfluxDB", version: $0.release) } }
+    }
     var supportsTransactions: Bool { false }
     var capabilities: PluginCapabilities { [.cancelQuery, .columnDefaultMarks] }
     var currentDatabase: String? { lock.withLock { database.isEmpty ? nil : database } }

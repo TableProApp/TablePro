@@ -23,6 +23,8 @@ public interface ISyncEngine : ISyncApprovals, IDisposable
 
     Task SyncNowAsync(SyncPassReason why);
 
+    void Wake(SyncPassReason why);
+
     Task SetCategoriesAsync(SyncCategories categories);
 
     // Records of `kind` a store the app keeps itself wrote, so the next pass reads them.
@@ -385,25 +387,16 @@ public sealed class SyncHost : IDisposable
         }
     }
 
-    // The app came to the front or the network came back; a failure shows in the status, so it is only logged.
-    public async Task NudgeAsync(SyncPassReason why)
+    // The app came to the front or the network came back; the core's scheduler runs the pass after any retry delay.
+    public void Wake(SyncPassReason why)
     {
-        if (_engine is not { } engine)
-        {
-            return;
-        }
-
         try
         {
-            await engine.SyncNowAsync(why).ConfigureAwait(true);
-        }
-        catch (TableProException exception)
-        {
-            _app.Note("pass", exception.Error);
+            _engine?.Wake(why);
         }
         catch (ObjectDisposedException)
         {
-            // Closed meanwhile; the service that replaced it runs its own passes.
+            // Closed meanwhile; the service that replaced it runs its own first pass.
         }
     }
 

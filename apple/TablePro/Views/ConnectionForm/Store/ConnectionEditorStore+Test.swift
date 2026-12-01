@@ -19,19 +19,13 @@ enum ConnectionTestState: Equatable {
 }
 
 struct ConnectionTestSuccess: Equatable {
-    let typeName: String
-    let serverVersion: String?
+    // "PostgreSQL 17.2", or the connection type when the server named nothing.
+    let serverName: String
     let elapsedMilliseconds: Int
     let warning: String?
 
     var summary: String {
-        if let serverVersion, !serverVersion.isEmpty {
-            return String(
-                format: String(localized: "Connected to %1$@ %2$@ in %3$lld ms"),
-                typeName, serverVersion, Int64(elapsedMilliseconds)
-            )
-        }
-        return String(format: String(localized: "Connected to %1$@ in %2$lld ms"), typeName, Int64(elapsedMilliseconds))
+        String(format: String(localized: "Connected to %1$@ in %2$lld ms"), serverName, Int64(elapsedMilliseconds))
     }
 }
 
@@ -222,8 +216,7 @@ extension ConnectionEditorStore {
                     AccessibilityAnnouncement.post(String(format: String(localized: "Connected with a warning. %@"), warning))
                 }
                 endRun(context, testId: testId, state: .succeeded(ConnectionTestSuccess(
-                    typeName: context.typeName,
-                    serverVersion: result.serverVersion,
+                    serverName: result.server.map { ServerIdentityPresentation($0).text } ?? context.typeName,
                     elapsedMilliseconds: milliseconds,
                     warning: result.warning
                 )))

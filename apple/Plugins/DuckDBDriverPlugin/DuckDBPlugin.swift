@@ -278,6 +278,25 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         return _currentDatabase
     }
     var serverVersion: String? { String(cString: duckdb_library_version()) }
+
+    // The linked library answers only for a local file or memory. Quack and MotherDuck run a server this side never
+    // asks for its release.
+    var serverIdentity: PluginServerIdentity? {
+        switch mode {
+        case .local:
+            let reported = String(cString: duckdb_library_version())
+            let version = DuckDBLibraryRelease.version(fromLibraryVersion: reported)
+            let saysMore = reported != version && reported != version.map { "v" + $0 }
+            return PluginServerIdentity(product: "DuckDB", version: version, report: saysMore ? reported : nil, kind: .library)
+        case .remote:
+            return PluginServerIdentity(product: "DuckDB")
+        case .motherDuck:
+            return PluginServerIdentity(product: "MotherDuck")
+        case nil:
+            return nil
+        }
+    }
+
     var connectionWarning: String? { stateLock.withLock { _connectionWarning } }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
@@ -1198,12 +1217,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }()
         let comment = try await catalogComment(table: table, schema: schemaName)
 
-        return PluginTableMetadata(
-            tableName: table,
-            rowCount: rowCount,
-            comment: comment,
-            engine: "DuckDB"
-        )
+        return PluginTableMetadata(tableName: table, rowCount: rowCount, comment: comment)
     }
 
     // fetchTableMetadata probes up to 100,001 rows; the comment alone is a catalog read.

@@ -638,10 +638,24 @@ actor CassandraConnectionActor {
     }
 
     func serverVersion(requestTimeoutMilliseconds: UInt32) throws -> String? {
+        try probeText(
+            "SELECT release_version FROM system.local WHERE key = 'local'",
+            requestTimeoutMilliseconds: requestTimeoutMilliseconds
+        )
+    }
+
+    // Cassandra has no `system.versions`, so the read fails there.
+    func scyllaVersion(requestTimeoutMilliseconds: UInt32) throws -> String? {
+        try probeText(
+            "SELECT version FROM system.versions WHERE key = 'local'",
+            requestTimeoutMilliseconds: requestTimeoutMilliseconds
+        )
+    }
+
+    private func probeText(_ cql: String, requestTimeoutMilliseconds: UInt32) throws -> String? {
         guard let session else {
             throw CassandraPluginError.notConnected
         }
-        let cql = "SELECT release_version FROM system.local WHERE key = 'local'"
         guard let statement = cass_statement_new(cql, 0) else {
             throw CassandraPluginError.queryFailed("Failed to create server version probe")
         }

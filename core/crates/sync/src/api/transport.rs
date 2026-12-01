@@ -272,11 +272,14 @@ pub enum RejectedCode {
     KeyVersionUnknown,
     RotationDue,
     QuotaExceeded,
+    // 0114: a personal data kind that is not a sealed body, a delete of one, or a push without
+    // `TablePro-Sealed-Records`.
+    SealedRequired,
     // A code a newer server sends that this build does not know.
     Other(String),
 }
 
-const REJECTED: [(RejectedCode, &str); 22] = [
+const REJECTED: [(RejectedCode, &str); 23] = [
     (RejectedCode::BadKind, "bad_kind"),
     (RejectedCode::BadRecordId, "bad_record_id"),
     (RejectedCode::BadValue, "bad_value"),
@@ -299,6 +302,7 @@ const REJECTED: [(RejectedCode, &str); 22] = [
     (RejectedCode::KeyVersionUnknown, "key_version_unknown"),
     (RejectedCode::RotationDue, "rotation_due"),
     (RejectedCode::QuotaExceeded, "quota_exceeded"),
+    (RejectedCode::SealedRequired, "sealed_required"),
 ];
 
 impl RejectedCode {

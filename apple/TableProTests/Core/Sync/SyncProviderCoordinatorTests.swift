@@ -23,6 +23,8 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
             queuedChanges: 0
         )
         var passes: [PassReasonTag] = []
+        // What woke the engine's scheduler, which runs the pass itself.
+        var wakes: [PassReasonTag] = []
         var providers: [SyncProviderTag] = []
         var categories: [SyncCategoriesArg] = []
         var hostChanges: [SyncHostChange] = []
@@ -64,6 +66,10 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
             return state.pass
         }
         await pass?(why)
+    }
+
+    func wake(why: PassReasonTag) {
+        update { $0.wakes.append(why) }
     }
 
     func chooseProvider(provider: SyncProviderTag) async throws {
@@ -154,6 +160,7 @@ private final class Fixture {
     private let suite: EphemeralDefaults
     let metadata: SyncMetadataStorage
     private(set) var coordinator: SyncProviderCoordinator!
+    private(set) var host: SyncEngineHost!
 
     init() throws {
         suite = try EphemeralDefaults("SyncProviderCoordinatorTests")
@@ -179,6 +186,7 @@ private final class Fixture {
                 return engine
             }
         )
+        self.host = host
         coordinator = SyncProviderCoordinator(
             host: host,
             loadSettings: { [unowned self] in
@@ -201,6 +209,10 @@ private final class Fixture {
 
     var passes: [PassReasonTag] {
         engine.read { $0.passes }
+    }
+
+    var wakes: [PassReasonTag] {
+        engine.read { $0.wakes }
     }
 
     var providers: [SyncProviderTag] {
@@ -612,8 +624,8 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.openAttempts.isEmpty)
     }
 
-    @Test("A CloudKit notice asks the engine for a pass")
-    func noticeAsksForAPass() async throws {
+    @Test("A CloudKit notice wakes the engine's scheduler, which waits out a retry delay CloudKit named")
+    func noticeWakesTheScheduler() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
         await fixture.coordinator.passesFinished()
@@ -621,7 +633,24 @@ struct SyncProviderCoordinatorTests {
         fixture.coordinator.handleRemoteNotification(Fixture.notice())
         await fixture.coordinator.passesFinished()
 
-        #expect(fixture.passes == [.launch, .cloudKitPush])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.cloudKitPush])
+    }
+
+    @Test("A pass the scheduler ran on a wake saves the CloudKit subscription once it confirmed the account")
+    func scheduledPassSavesTheSubscription() async throws {
+        let fixture = try Fixture()
+        fixture.coordinator.start()
+        await fixture.coordinator.passesFinished()
+        #expect(fixture.database.read { $0.subscriptions }.isEmpty)
+
+        _ = try await fixture.transport.modify(account: "_alice", saves: [], deletes: [])
+        try #require(fixture.listener).statusChanged()
+
+        try await waitUntil { fixture.database.read { $0.subscriptions } == [SyncPushSubscription.id] }
+        try #require(fixture.listener).statusChanged()
+        await fixture.coordinator.passesFinished()
+        #expect(fixture.database.read { $0.subscriptions } == [SyncPushSubscription.id])
     }
 
     @Test("What arrives during a pass runs once after it, as the strongest of what arrived")
@@ -641,7 +670,7 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.passes == [.launch, .person])
     }
 
-    @Test("After a pass, an activation waits out the interval and then runs once")
+    @Test("After a pass, an activation waits out the interval and then wakes the engine's scheduler once")
     func activationIsHeldForTheInterval() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
@@ -649,14 +678,65 @@ struct SyncProviderCoordinatorTests {
 
         fixture.coordinator.syncIfNeeded()
         fixture.coordinator.syncIfNeeded()
-        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes.isEmpty)
 
         await fixture.clock.waitUntilSleeping()
         fixture.clock.advance(by: SyncProviderCoordinator.activationInterval)
-        try await waitUntil { fixture.passes.count == 2 }
+        try await waitUntil { fixture.wakes.count == 1 }
         await fixture.coordinator.passesFinished()
 
-        #expect(fixture.passes == [.launch, .foreground])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.foreground])
+    }
+
+    @Test("While iCloud runs, the network's return wakes the engine's scheduler at once, during a pass too")
+    func networkReturnWakesTheEngineDuringAPass() async throws {
+        let fixture = try Fixture()
+        let gate = AsyncGate()
+        fixture.engine.update { $0.pass = { _ in await gate.wait() } }
+        fixture.coordinator.start()
+        await gate.arrived(1)
+
+        fixture.coordinator.networkReturned()
+        let duringThePass = fixture.wakes
+        await gate.open()
+        await fixture.coordinator.passesFinished()
+        fixture.coordinator.networkReturned()
+
+        #expect(duringThePass == [.networkBack])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.networkBack, .networkBack])
+    }
+
+    @Test("With iCloud off, each activation and each network return wake the open service, which has no notices")
+    func iCloudOffWakesTheOpenService() async throws {
+        let fixture = try Fixture()
+        fixture.enabled = false
+        fixture.coordinator.start()
+        _ = try await fixture.host.engine(for: .tableproSync)
+
+        fixture.coordinator.syncIfNeeded()
+        fixture.coordinator.syncIfNeeded()
+        fixture.coordinator.networkReturned()
+        await fixture.coordinator.passesFinished()
+
+        #expect(fixture.wakes == [.foreground, .foreground, .networkBack])
+        #expect(fixture.passes.isEmpty)
+        #expect(fixture.transport.isClosed)
+    }
+
+    @Test("With iCloud off and no service open, an activation opens none")
+    func iCloudOffWithNoServiceOpensNone() async throws {
+        let fixture = try Fixture()
+        fixture.enabled = false
+        fixture.coordinator.start()
+
+        fixture.coordinator.syncIfNeeded()
+        fixture.coordinator.networkReturned()
+        await fixture.coordinator.passesFinished()
+
+        #expect(fixture.openAttempts.isEmpty)
+        #expect(fixture.wakes.isEmpty)
     }
 
     @Test("A removed zone shows as such, and Upload Again asks the engine before a pass")
@@ -728,7 +808,7 @@ struct SyncProviderCoordinatorTests {
         #expect(!fixture.transport.isClosed)
     }
 
-    @Test("A store's write reaches the engine at once, offline too, and asks for one pass after a quiet spell")
+    @Test("A store's write reaches the engine at once, offline too, and wakes its scheduler once after a quiet spell")
     func journalReachesTheEngineAndDebouncesAPass() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
@@ -746,10 +826,11 @@ struct SyncProviderCoordinatorTests {
         // The activation hold after the launch pass sleeps too, for longer.
         try await waitUntil { fixture.clock.pendingSleeperCount == 2 }
         fixture.clock.advance(by: SyncProviderCoordinator.journalDebounce)
-        try await waitUntil { fixture.passes.count == 2 }
+        try await waitUntil { fixture.wakes.count == 1 }
         await fixture.coordinator.passesFinished()
 
-        #expect(fixture.passes == [.launch, .journal])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.journal])
     }
 
     @Test("With iCloud off, a store's write still reaches the engine for the previous stable, and asks for no pass")

@@ -11,18 +11,13 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Settings > Sync > Review (docs/decisions/0046-reviewing-changes-that-wait-for-approval.md): what other devices and
-// teammates changed that waits for the person here, each record with Approve and Don't apply, as the macOS app's
-// SyncApprovalReviewSheet lists them. A page swapped into the window, as the end-to-end encryption page is; once the
-// last record is decided it leads back to Settings, as the sheet closes on its own.
+// A page, not a dialog, since a team's whole library can wait at once (ADR 0046).
 public sealed partial class SyncApprovalsView : UserControl
 {
     private const string Arrow = " \u2192 ";
     private static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, Courier New");
     private readonly Workbench _workbench;
     private readonly Action _leave;
-    private IReadOnlyDictionary<string, SavedConnection> _library = new Dictionary<string, SavedConnection>();
-    private IReadOnlyList<RecordApproval>? _libraryReadFor;
     // The records on screen, never ones read since, so each digest Approve all sends matches what the person saw.
     private IReadOnlyList<RecordApproval> _shown = [];
     private bool _hadRecords;
@@ -72,11 +67,7 @@ public sealed partial class SyncApprovalsView : UserControl
     private void Render()
     {
         var model = _workbench.Approvals;
-        _ = ReadLibraryAsync(model.Records);
         var items = SyncApprovalItems.Items(model.Records, Lookup());
-        var personal = items.Where(item => !item.IsTeam).ToList();
-        var team = items.Where(item => item.IsTeam).ToList();
-        IntroText.Text = ApprovalText.Intro(SyncApprovalItems.Intro(personal.Count > 0, team.Count > 0));
         ShowStatus(model);
         ApproveAllButton.IsEnabled = items.Count > 0 && !model.IsDeciding;
         _shown = [.. items.Select(item => item.Record)];
@@ -87,8 +78,7 @@ public sealed partial class SyncApprovalsView : UserControl
             return;
         }
 
-        AddSection("SyncApprovalsYourLibrary", personal, model);
-        AddSection("SyncApprovalsTeamLibrary", team, model);
+        AddSection(items, model);
     }
 
     private void ShowStatus(SyncApprovals model)
@@ -133,16 +123,11 @@ public sealed partial class SyncApprovalsView : UserControl
         return Card("SyncApprovalsEmpty", Strings.Get("SyncApprovalsEmpty"), null);
     }
 
-    private void AddSection(string header, List<ApprovalItem> items, SyncApprovals model)
+    private void AddSection(IReadOnlyList<ApprovalItem> items, SyncApprovals model)
     {
-        if (items.Count == 0)
-        {
-            return;
-        }
-
         var title = new TextBlock
         {
-            Text = Strings.Get(header),
+            Text = Strings.Get("SyncApprovalsTeamLibrary"),
             Style = (Style)Application.Current.Resources["SettingsSectionHeaderStyle"],
             Margin = new Thickness(1, 8, 0, 4),
         };
@@ -207,6 +192,14 @@ public sealed partial class SyncApprovalsView : UserControl
         foreach (var row in item.Rows)
         {
             card.Items.Add(Field(row));
+        }
+
+        // Only values this computer never uses, or that read the same, waited, and the record still needs a decision.
+        if (item.Rows.Count == 0)
+        {
+            var nothing = new SettingsCard { Header = Strings.Get("SyncApprovalNothingShown") };
+            AutomationProperties.SetAutomationId(nothing, "SyncApprovalNothingShown");
+            card.Items.Add(nothing);
         }
 
         RecordsHost.Children.Add(card);
@@ -314,41 +307,8 @@ public sealed partial class SyncApprovalsView : UserControl
         return card;
     }
 
-    // The engine by the record's type, which names it as its display name, or by this computer's engine id.
-    private ApprovalLookup Lookup() => new(
-        type => _workbench.Engines.FirstOrDefault(engine =>
-            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
-        id => _library.GetValueOrDefault(id.ToUpperInvariant()));
-
-    // This computer's copy of each connection decides which of its rows show, so the library is read for each new list.
-    private async Task ReadLibraryAsync(IReadOnlyList<RecordApproval> records)
-    {
-        if (ReferenceEquals(records, _libraryReadFor) || records.Count == 0)
-        {
-            return;
-        }
-
-        _libraryReadFor = records;
-        LibrarySnapshot snapshot;
-        try
-        {
-            snapshot = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
-        }
-        catch (TableProException exception)
-        {
-            CrashLog.Note("approvals library", exception.Error.Code);
-            return;
-        }
-
-        if (!ReferenceEquals(records, _libraryReadFor))
-        {
-            return;
-        }
-
-        _library = snapshot.Connections
-            .Where(connection => connection.Id is not null)
-            .ToDictionary(connection => connection.Id!.Value.ToString().ToUpperInvariant(), connection => connection);
-        Render();
-    }
+    // The record's type names its engine by display name, or by this computer's engine id.
+    private ApprovalLookup Lookup() => new(type => _workbench.Engines.FirstOrDefault(engine =>
+        string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
 }

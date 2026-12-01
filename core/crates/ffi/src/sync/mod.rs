@@ -1,8 +1,7 @@
-// The sync surface the apps call (core ADRs 0054 and 0056): `SyncService` over the engine, its listener, the
-// callbacks the apps implement, and Team Library.
+// The sync surface the apps call (core ADRs 0054, 0056 and 0103): `SyncService` over `tablepro_sync_host::SyncHost`,
+// its listener, the callbacks the apps implement, and Team Library.
 
 mod cloudkit;
-mod engines;
 mod events;
 mod fingerprint_code;
 mod host;
@@ -10,7 +9,6 @@ mod key_records;
 mod keys;
 mod legacy;
 mod moves;
-mod names;
 mod open;
 mod profile_handover;
 mod secrets;

@@ -12,7 +12,7 @@ use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
 use uuid::Uuid;
 
-use super::harness::{DeviceBuilder, MemoryAdapter, StoreFile, account, id, personal};
+use super::harness::{DeviceBuilder, MemoryAdapter, StoreFile, account, id, stored_personal};
 
 fn team() -> TeamId {
     TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00BB))
@@ -35,14 +35,14 @@ async fn a_scope_the_network_cuts_off_leaves_the_other_scopes_to_pull_and_push()
 
     let cut = mac.pass().await;
     let team_copy = server.stored(ScopeOwner::of(scope, account()), "library_query", "q1");
-    let personal_copy = server.stored(personal(), "connection", &id(1));
+    let personal_copy = stored_personal(&server, "connection", &id(1));
     let again = mac.pass().await;
 
     assert_eq!(cut.unwrap_err().code(), "sync.network");
     assert!(team_copy.is_some());
     assert!(personal_copy.is_none());
     assert!(again.is_ok(), "{again:?}");
-    assert!(server.stored(personal(), "connection", &id(1)).is_some());
+    assert!(stored_personal(&server, "connection", &id(1)).is_some());
 }
 
 // Smaller pages after a pull the network cut off, and the server's own size again after a pass with no cut.
@@ -88,9 +88,9 @@ async fn a_batch_a_proxy_refuses_as_too_large_goes_in_halves_and_a_change_too_la
     let again = mac.sync().await;
 
     for n in 1..=8 {
-        assert!(server.stored(personal(), "connection", &id(n)).is_some(), "{n}");
+        assert!(stored_personal(&server, "connection", &id(n)).is_some(), "{n}");
     }
-    assert!(server.stored(personal(), "connection", &id(9)).is_none());
+    assert!(stored_personal(&server, "connection", &id(9)).is_none());
     assert!(sent.iter().all(|kinds| kinds.len() <= 5), "{sent:?}");
     assert_eq!(report.refused, vec![(key(&id(9)), "too_large".to_owned())]);
     let Some(Row::Refused(refused)) = mac.row(RowKey::Refused(key(&id(9)))).await else {

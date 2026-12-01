@@ -273,7 +273,6 @@ extension DynamoDBPluginDriver {
                 totalSize: description.sizeBytes,
                 rowCount: description.itemCount,
                 comment: DynamoDBTableDefinition.summary(description),
-                engine: "DynamoDB",
                 createTime: description.createdAt
             )
         }

@@ -21,22 +21,43 @@ use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use uuid::Uuid;
 
-use super::harness::{ACCOUNT, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, id, personal, write};
+use super::harness::{ACCOUNT, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, id, stored_personal, write};
 
 fn stored(server: &FakeServer, kind: &str, record: &str) -> Option<Value> {
-    server.stored(personal(), kind, record).and_then(|record| record.fields)
+    stored_personal(server, kind, record).and_then(|record| record.fields)
 }
 
 fn key(record: &str) -> RecordKey {
     RecordKey::new(ScopeName::Personal, Kind::Connection, record)
 }
 
+// Only a team's changes wait (0114, Approvals), so the approval queue's cases run on Team Library connections.
+fn team_server() -> Arc<FakeServer> {
+    let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
+    server
+}
+
+async fn member(server: &Arc<FakeServer>, row: &str) -> Device {
+    DeviceBuilder::new(server, row).team_library(team()).build().await
+}
+
+fn library_key(record: &str) -> RecordKey {
+    RecordKey::new(ScopeName::Team(team()), Kind::LibraryConnection, record)
+}
+
+fn library(server: &FakeServer, record: &str) -> Option<Value> {
+    server
+        .stored(ScopeOwner::Team(team()), "library_connection", record)
+        .and_then(|record| record.fields)
+}
+
 #[tokio::test]
 async fn a_connection_new_to_a_device_waits_whole_until_its_destination_is_approved() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
-    let prod = json!({"name": "Prod", "host": "db.example.com", "safe_mode_level": "readOnly"});
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
+    let prod = json!({"name": "Prod", "host": "db.example.com", "safeModeLevel": "readOnly"});
     mac.connections.put(&id(1), prod.clone());
     mac.sync().await;
 
@@ -44,7 +65,7 @@ async fn a_connection_new_to_a_device_waits_whole_until_its_destination_is_appro
     let held = mini.connections.get(&id(1));
     let waiting = mini.waiting().await;
     let status = mini.sync.status();
-    mini.decide(key(&id(1)), "/host", true).await.unwrap();
+    mini.decide(library_key(&id(1)), "/host", true).await.unwrap();
     mini.sync().await;
 
     assert_eq!(held, None);
@@ -56,20 +77,20 @@ async fn a_connection_new_to_a_device_waits_whole_until_its_destination_is_appro
     assert_eq!(mini.connections.get(&id(1)), Some(prod.clone()));
     assert!(mini.rows(RowRange::Table(Table::Held)).await.is_empty());
     assert_eq!(mini.sync.status().waiting_approvals, 0);
-    assert_eq!(stored(&server, "connection", &id(1)), Some(prod));
+    assert_eq!(library(&server, &id(1)), Some(prod));
 }
 
 // Round 2: a pull between the prompt and the answer swaps the value the answer would apply (0066, Rules).
 #[tokio::test]
 async fn an_answer_to_a_value_a_pull_changed_since_applies_nothing_and_asks_again() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.internal"}));
     mini.sync().await;
     mac.sync().await;
-    mac.decide(key(&id(1)), "/host", true).await.unwrap();
+    mac.decide(library_key(&id(1)), "/host", true).await.unwrap();
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.example.com"}));
     mini.sync().await;
@@ -82,7 +103,7 @@ async fn an_answer_to_a_value_a_pull_changed_since_applies_nothing_and_asks_agai
 
     let answered = mac
         .sync
-        .decide_approval(key(&id(1)), "/host".to_owned(), shown[0].digest, true)
+        .decide_approval(library_key(&id(1)), "/host".to_owned(), shown[0].digest, true)
         .await;
     let asked = mac.waiting().await;
 
@@ -99,9 +120,9 @@ async fn an_answer_to_a_value_a_pull_changed_since_applies_nothing_and_asks_agai
 
 #[tokio::test]
 async fn a_connection_new_to_a_device_is_not_taken_on_an_answer_to_a_host_a_pull_replaced() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mac.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.example.com"}));
     mac.sync().await;
@@ -114,7 +135,7 @@ async fn a_connection_new_to_a_device_is_not_taken_on_an_answer_to_a_host_a_pull
 
     let answered = mini
         .sync
-        .decide_approval(key(&id(1)), "/host".to_owned(), shown[0].digest, true)
+        .decide_approval(library_key(&id(1)), "/host".to_owned(), shown[0].digest, true)
         .await;
     mini.sync().await;
 
@@ -127,14 +148,14 @@ async fn a_connection_new_to_a_device_is_not_taken_on_an_answer_to_a_host_a_pull
 
 #[tokio::test]
 async fn a_pulled_host_change_waits_and_the_device_never_pushes_its_own_back_over_it() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.internal"}));
     mini.sync().await;
     mac.sync().await;
-    mac.decide(key(&id(1)), "/host", true).await.unwrap();
+    mac.decide(library_key(&id(1)), "/host", true).await.unwrap();
 
     mac.connections
         .put(&id(1), json!({"name": "Prod 2", "host": "elsewhere.example.com"}));
@@ -147,7 +168,7 @@ async fn a_pulled_host_change_waits_and_the_device_never_pushes_its_own_back_ove
 
     assert_eq!(waited, Some(json!({"name": "Prod 2", "host": "db.internal"})));
     assert_eq!(
-        stored(&server, "connection", &id(1)),
+        library(&server, &id(1)),
         Some(json!({"name": "Prod 3", "host": "elsewhere.example.com"}))
     );
     let waiting = mini.waiting().await;
@@ -157,48 +178,48 @@ async fn a_pulled_host_change_waits_and_the_device_never_pushes_its_own_back_ove
 
 #[tokio::test]
 async fn a_rejection_keeps_the_device_s_value_and_a_newer_pulled_value_asks_again() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mini.connections
-        .put(&id(1), json!({"name": "Prod", "startup_commands": "SET a = 1"}));
+        .put(&id(1), json!({"name": "Prod", "database": "shop"}));
     mini.sync().await;
     mac.sync().await;
-    mac.decide(key(&id(1)), "/startup_commands", true).await.unwrap();
+    mac.decide(library_key(&id(1)), "/database", true).await.unwrap();
     mac.connections
-        .put(&id(1), json!({"name": "Prod", "startup_commands": "DROP TABLE users"}));
+        .put(&id(1), json!({"name": "Prod", "database": "payroll"}));
     mac.sync().await;
     mini.sync().await;
 
-    mini.decide(key(&id(1)), "/startup_commands", false).await.unwrap();
+    mini.decide(library_key(&id(1)), "/database", false).await.unwrap();
     mini.sync().await;
     let kept = mini.connections.get(&id(1));
     let asked_after_rejecting = mini.waiting().await.len();
     mac.connections
-        .put(&id(1), json!({"name": "Prod", "startup_commands": "SET b = 2"}));
+        .put(&id(1), json!({"name": "Prod", "database": "reports"}));
     mac.sync().await;
     mini.sync().await;
 
-    assert_eq!(kept, Some(json!({"name": "Prod", "startup_commands": "SET a = 1"})));
+    assert_eq!(kept, Some(json!({"name": "Prod", "database": "shop"})));
     assert_eq!(asked_after_rejecting, 0);
     assert_eq!(
-        stored(&server, "connection", &id(1)),
-        Some(json!({"name": "Prod", "startup_commands": "SET b = 2"}))
+        library(&server, &id(1)),
+        Some(json!({"name": "Prod", "database": "reports"}))
     );
     let waiting = mini.waiting().await;
     assert_eq!(waiting.len(), 1);
-    assert_eq!(waiting[0].pulled, json!("SET b = 2"));
+    assert_eq!(waiting[0].pulled, json!("reports"));
 }
 
 // A pulled host waits on the mini, which keeps its own. The person then sets a host of their own there.
 async fn host_waiting_on_the_mini(server: &Arc<FakeServer>) -> (Device, Device) {
-    let mac = Device::new(server, "dev_mac").await;
-    let mini = Device::new(server, "dev_mini").await;
+    let mac = member(server, "dev_mac").await;
+    let mini = member(server, "dev_mini").await;
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.internal"}));
     mini.sync().await;
     mac.sync().await;
-    mac.decide(key(&id(1)), "/host", true).await.unwrap();
+    mac.decide(library_key(&id(1)), "/host", true).await.unwrap();
     mac.connections
         .put(&id(1), json!({"name": "Prod", "host": "elsewhere.example.com"}));
     mac.sync().await;
@@ -210,7 +231,7 @@ async fn host_waiting_on_the_mini(server: &Arc<FakeServer>) -> (Device, Device) 
 // left to ask.
 #[tokio::test]
 async fn a_host_set_while_a_pulled_one_waits_goes_up_and_ends_the_review() {
-    let server = FakeServer::new();
+    let server = team_server();
     let (mac, mini) = host_waiting_on_the_mini(&server).await;
     let waited = mini.waiting().await.len();
 
@@ -221,7 +242,7 @@ async fn a_host_set_while_a_pulled_one_waits_goes_up_and_ends_the_review() {
 
     assert_eq!(waited, 1);
     assert_eq!(
-        stored(&server, "connection", &id(1)),
+        library(&server, &id(1)),
         Some(json!({"name": "Prod", "host": "replica.internal"}))
     );
     assert!(mini.waiting().await.is_empty());
@@ -234,11 +255,11 @@ async fn a_host_set_while_a_pulled_one_waits_goes_up_and_ends_the_review() {
 // A rejection keeps the device's value to itself, never the person's next edit of it.
 #[tokio::test]
 async fn a_host_set_after_rejecting_the_pulled_one_goes_up() {
-    let server = FakeServer::new();
+    let server = team_server();
     let (_mac, mini) = host_waiting_on_the_mini(&server).await;
-    mini.decide(key(&id(1)), "/host", false).await.unwrap();
+    mini.decide(library_key(&id(1)), "/host", false).await.unwrap();
     mini.sync().await;
-    let kept_back = stored(&server, "connection", &id(1));
+    let kept_back = library(&server, &id(1));
 
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "replica.internal"}));
@@ -249,7 +270,7 @@ async fn a_host_set_after_rejecting_the_pulled_one_goes_up() {
         Some(json!({"name": "Prod", "host": "elsewhere.example.com"}))
     );
     assert_eq!(
-        stored(&server, "connection", &id(1)),
+        library(&server, &id(1)),
         Some(json!({"name": "Prod", "host": "replica.internal"}))
     );
     assert!(mini.rows(RowRange::Table(Table::Approvals)).await.is_empty());
@@ -259,19 +280,19 @@ async fn a_host_set_after_rejecting_the_pulled_one_goes_up() {
 // still goes up.
 #[tokio::test]
 async fn refusing_a_pulled_host_after_setting_another_still_sends_the_one_set() {
-    let server = FakeServer::new();
+    let server = team_server();
     let (_mac, mini) = host_waiting_on_the_mini(&server).await;
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "replica.internal"}));
     let shown = mini.waiting().await;
 
-    mini.decide(key(&id(1)), "/host", false).await.unwrap();
+    mini.decide(library_key(&id(1)), "/host", false).await.unwrap();
     mini.sync().await;
 
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].current, Some(json!("replica.internal")));
     assert_eq!(
-        stored(&server, "connection", &id(1)),
+        library(&server, &id(1)),
         Some(json!({"name": "Prod", "host": "replica.internal"}))
     );
     assert!(mini.rows(RowRange::Table(Table::Approvals)).await.is_empty());
@@ -281,7 +302,7 @@ async fn refusing_a_pulled_host_after_setting_another_still_sends_the_one_set() 
 // server holds that host, which ends it.
 #[tokio::test]
 async fn a_host_the_server_took_without_an_answer_ends_the_review_on_the_next_pull() {
-    let server = FakeServer::new();
+    let server = team_server();
     let (_mac, mini) = host_waiting_on_the_mini(&server).await;
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "replica.internal"}));
@@ -293,7 +314,7 @@ async fn a_host_the_server_took_without_an_answer_ends_the_review_on_the_next_pu
     assert!(lost.is_err());
 
     assert_eq!(
-        stored(&server, "connection", &id(1)),
+        library(&server, &id(1)),
         Some(json!({"name": "Prod", "host": "replica.internal"}))
     );
     assert!(mini.rows(RowRange::Table(Table::Approvals)).await.is_empty());
@@ -303,7 +324,7 @@ async fn a_host_the_server_took_without_an_answer_ends_the_review_on_the_next_pu
 // record shows the server holds that host, which ends it.
 #[tokio::test]
 async fn a_host_set_to_the_one_waiting_ends_the_review_once_a_pull_serves_the_record() {
-    let server = FakeServer::new();
+    let server = team_server();
     let (_mac, mini) = host_waiting_on_the_mini(&server).await;
     mini.connections
         .put(&id(1), json!({"name": "Prod", "host": "elsewhere.example.com"}));
@@ -320,22 +341,22 @@ async fn a_host_set_to_the_one_waiting_ends_the_review_once_a_pull_serves_the_re
 // The device's copy turns unreadable while a pulled value waits: no decision lands, and the row waits for the person.
 #[tokio::test]
 async fn a_decision_on_a_record_the_store_cannot_read_keeps_the_approval_waiting() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mini.connections
-        .put(&id(1), json!({"name": "Prod", "startup_commands": "SET a = 1"}));
+        .put(&id(1), json!({"name": "Prod", "database": "shop"}));
     mini.sync().await;
     mac.sync().await;
-    mac.decide(key(&id(1)), "/startup_commands", true).await.unwrap();
+    mac.decide(library_key(&id(1)), "/database", true).await.unwrap();
     mac.connections
-        .put(&id(1), json!({"name": "Prod", "startup_commands": "DROP TABLE users"}));
+        .put(&id(1), json!({"name": "Prod", "database": "payroll"}));
     mac.sync().await;
     mini.sync().await;
     mini.connections.make_unreadable(&id(1));
 
-    let rejected = mini.decide(key(&id(1)), "/startup_commands", false).await;
-    let approved = mini.decide(key(&id(1)), "/startup_commands", true).await;
+    let rejected = mini.decide(library_key(&id(1)), "/database", false).await;
+    let approved = mini.decide(library_key(&id(1)), "/database", true).await;
 
     assert_eq!(rejected.unwrap_err().code(), "sync.adapter.unreadable");
     assert_eq!(approved.unwrap_err().code(), "sync.adapter.unreadable");
@@ -347,17 +368,20 @@ async fn a_decision_on_a_record_the_store_cannot_read_keeps_the_approval_waiting
 #[tokio::test]
 async fn a_held_record_never_goes_in_over_a_copy_the_store_cannot_read() {
     use tablepro_sync::api::state::ApprovalDecision;
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mac.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.example.com"}));
     mac.sync().await;
     mini.sync().await;
     mini.connections.make_unreadable(&id(1));
 
-    let approved = mini.decide(key(&id(1)), "/host", true).await;
-    let Some(Row::Approval(mut row)) = mini.row(RowKey::Approval(key(&id(1)), "/host".to_owned())).await else {
+    let approved = mini.decide(library_key(&id(1)), "/host", true).await;
+    let Some(Row::Approval(mut row)) = mini
+        .row(RowKey::Approval(library_key(&id(1)), "/host".to_owned()))
+        .await
+    else {
         panic!("the approval row went");
     };
     row.decision = ApprovalDecision::Approved;
@@ -368,9 +392,9 @@ async fn a_held_record_never_goes_in_over_a_copy_the_store_cannot_read() {
 
     assert_eq!(approved.unwrap_err().code(), "sync.adapter.unreadable");
     assert_eq!(mini.connections.get(&id(1)), None);
-    assert!(mini.row(RowKey::Held(key(&id(1)))).await.is_some());
+    assert!(mini.row(RowKey::Held(library_key(&id(1)))).await.is_some());
     assert!(
-        mini.row(RowKey::Approval(key(&id(1)), "/host".to_owned()))
+        mini.row(RowKey::Approval(library_key(&id(1)), "/host".to_owned()))
             .await
             .is_some()
     );
@@ -406,7 +430,18 @@ async fn a_value_the_store_refuses_is_held_and_the_pass_goes_on() {
         panic!("the refused record is not held");
     };
     assert_eq!(held.reason, HeldReason::RefusedInRefill);
-    assert_eq!(held.record.fields, Some(json!({"name": "Prod"})));
+    // Held sealed, as the server served it.
+    let opened = super::harness::personal_keys(1, 1)
+        .read(
+            "connection",
+            &held.record.record_id,
+            held.record.fields.as_ref().unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        opened.body,
+        tablepro_sync::api::key_flows::RecordBody::Fields(json!({"name": "Prod"}))
+    );
     assert_eq!(later, Some(json!({"name": "Stage 2"})));
     assert_eq!(still, Some("sync.adapter.unreadable"));
     assert_eq!(mini.connections.get(&id(1)), Some(json!({"name": "Prod"})));
@@ -724,7 +759,7 @@ async fn a_value_the_device_already_holds_asks_nothing_on_its_first_pass() {
 }
 
 #[tokio::test]
-async fn the_ai_options_0061_names_wait_and_the_inert_ones_apply() {
+async fn the_ai_options_0061_names_apply_on_pull_in_the_personal_scope() {
     let server = FakeServer::new();
     let settings = |row: &str| {
         (
@@ -759,12 +794,10 @@ async fn the_ai_options_0061_names_wait_and_the_inert_ones_apply() {
     assert_eq!(
         mini_settings.get("ai"),
         Some(ai(
-            json!({"chatMode": "ask", "maxToolRoundtrips": 5, "inlineSuggestionDebounceMs": 300})
+            json!({"chatMode": "agent", "maxToolRoundtrips": 50, "inlineSuggestionDebounceMs": 300})
         ))
     );
-    let mut fields: Vec<String> = mini.waiting().await.into_iter().map(|waiting| waiting.field).collect();
-    fields.sort();
-    assert_eq!(fields, ["/options/chatMode", "/options/maxToolRoundtrips"]);
+    assert!(mini.waiting().await.is_empty());
 }
 
 fn team() -> TeamId {
@@ -946,14 +979,10 @@ async fn a_member_the_store_has_no_place_for_is_kept_on_the_server_through_an_ed
         .extra_adapter(store)
         .build()
         .await;
-    mac.push_raw(
-        ScopeName::Personal,
-        vec![write(
-            "group",
-            &id(1),
-            None,
-            json!({"name": "Prod", "sort_order": 1, "schema_version": 3, "future": {"x": 1}}),
-        )],
+    mac.push_sealed(
+        "group",
+        &id(1),
+        Some(json!({"name": "Prod", "sort_order": 1, "schema_version": 3, "future": {"x": 1}})),
     )
     .await;
 
@@ -1138,9 +1167,9 @@ async fn history_kept_through_a_policy_goes_up_again_and_a_deleted_entry_stays_d
 
 #[tokio::test]
 async fn a_held_record_awaiting_approval_is_not_deleted_by_the_diff() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mac.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.example.com"}));
     mac.sync().await;
@@ -1150,7 +1179,13 @@ async fn a_held_record_awaiting_approval_is_not_deleted_by_the_diff() {
 
     let held = mini.rows(RowRange::Table(Table::Held)).await;
     assert!(matches!(&held[..], [Row::Held(row)] if row.reason == HeldReason::AwaitingApproval));
-    assert_eq!(server.stored(personal(), "connection", &id(1)).unwrap().deleted, None);
+    assert_eq!(
+        server
+            .stored(ScopeOwner::Team(team()), "library_connection", &id(1))
+            .unwrap()
+            .deleted,
+        None
+    );
 }
 
 // The hook a pull that settles inside one state transaction calls, as the CloudKit fetch does, before it plans the
@@ -1170,8 +1205,8 @@ async fn the_approval_gate_holds_a_new_record_and_splits_a_known_one_in_the_call
 
     let new = gate(
         txn.as_mut(),
-        &key(&id(1)),
-        Kind::Connection,
+        &library_key(&id(1)),
+        Kind::LibraryConnection,
         None,
         Merged::Record(merged.clone()),
         None,
@@ -1180,8 +1215,8 @@ async fn the_approval_gate_holds_a_new_record_and_splits_a_known_one_in_the_call
     .unwrap();
     let known = gate(
         txn.as_mut(),
-        &key(&id(2)),
-        Kind::Connection,
+        &library_key(&id(2)),
+        Kind::LibraryConnection,
         Some(&json!({"name": "Prod", "host": "db"})),
         Merged::Record(merged.clone()),
         None,
@@ -1190,8 +1225,8 @@ async fn the_approval_gate_holds_a_new_record_and_splits_a_known_one_in_the_call
     .unwrap();
     let deleted = gate(
         txn.as_mut(),
-        &key(&id(2)),
-        Kind::Connection,
+        &library_key(&id(2)),
+        Kind::LibraryConnection,
         None,
         Merged::Deleted,
         None,
@@ -1206,18 +1241,18 @@ async fn the_approval_gate_holds_a_new_record_and_splits_a_known_one_in_the_call
         Gated::Apply(Merged::Record(json!({"name": "Prod 2", "host": "db"})))
     );
     assert_eq!(deleted, Gated::Apply(Merged::Deleted));
-    assert!(matches!(&rows[..], [Row::Approval(row)] if row.key == key(&id(1))));
+    assert!(matches!(&rows[..], [Row::Approval(row)] if row.key == library_key(&id(1))));
 }
 
 #[tokio::test]
 async fn a_record_the_person_deletes_here_leaves_nothing_to_approve() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mini.connections.put(&id(1), json!({"name": "Prod", "host": "a"}));
     mini.sync().await;
     mac.sync().await;
-    mac.decide(key(&id(1)), "/host", true).await.unwrap();
+    mac.decide(library_key(&id(1)), "/host", true).await.unwrap();
     mac.connections.put(&id(1), json!({"name": "Prod", "host": "b"}));
     mac.sync().await;
     mini.sync().await;
@@ -1229,16 +1264,19 @@ async fn a_record_the_person_deletes_here_leaves_nothing_to_approve() {
     assert_eq!(waiting, 1);
     assert!(mini.rows(RowRange::Table(Table::Approvals)).await.is_empty());
     assert_eq!(
-        server.stored(personal(), "connection", &id(1)).unwrap().deleted,
+        server
+            .stored(ScopeOwner::Team(team()), "library_connection", &id(1))
+            .unwrap()
+            .deleted,
         Some(DeletedReason::User)
     );
 }
 
 #[tokio::test]
 async fn a_snapshot_that_serves_a_waiting_record_again_keeps_it_waiting() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mac.connections
         .put(&id(1), json!({"name": "Prod", "host": "db.example.com"}));
     mac.sync().await;
@@ -1250,31 +1288,39 @@ async fn a_snapshot_that_serves_a_waiting_record_again_keeps_it_waiting() {
 
     let held = mini.rows(RowRange::Table(Table::Held)).await;
     assert!(matches!(&held[..], [Row::Held(row)] if row.reason == HeldReason::AwaitingApproval));
-    assert_eq!(server.stored(personal(), "connection", &id(1)).unwrap().deleted, None);
+    assert_eq!(
+        server
+            .stored(ScopeOwner::Team(team()), "library_connection", &id(1))
+            .unwrap()
+            .deleted,
+        None
+    );
 }
 
 #[tokio::test]
-async fn a_record_waiting_whole_stays_held_through_a_placement_edit_and_a_refusal() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
+async fn a_record_waiting_whole_stays_held_through_an_inert_edit_and_a_refusal() {
+    let server = team_server();
+    let mac = member(&server, "dev_mac").await;
+    let mini = member(&server, "dev_mini").await;
     mac.connections
-        .put(&id(1), json!({"name": "Prod", "host": "db", "sort_order": 1}));
+        .put(&id(1), json!({"name": "Prod", "host": "db", "color": "blue"}));
     mac.sync().await;
     mini.sync().await;
 
     mac.connections
-        .put(&id(1), json!({"name": "Prod", "host": "db", "sort_order": 7}));
+        .put(&id(1), json!({"name": "Prod", "host": "db", "color": "red"}));
     mac.sync().await;
     mini.sync().await;
-    mini.decide(key(&id(1)), "/host", false).await.unwrap();
+    mini.decide(library_key(&id(1)), "/host", false).await.unwrap();
     mini.sync().await;
 
-    let stored = server.stored(personal(), "connection", &id(1)).unwrap();
+    let stored = server
+        .stored(ScopeOwner::Team(team()), "library_connection", &id(1))
+        .unwrap();
     assert_eq!(stored.deleted, None);
     assert_eq!(
         stored.fields,
-        Some(json!({"name": "Prod", "host": "db", "sort_order": 7}))
+        Some(json!({"name": "Prod", "host": "db", "color": "red"}))
     );
     assert_eq!(mini.connections.get(&id(1)), None);
     let held = mini.rows(RowRange::Table(Table::Held)).await;
@@ -1396,33 +1442,6 @@ async fn keep_mine_against_a_deletion_sends_the_device_s_own_host_never_the_one_
         .unwrap();
     assert_eq!(revived.deleted, None);
     assert_eq!(revived.fields, Some(item("Prod renamed", "a")));
-}
-
-#[tokio::test]
-async fn a_policy_revival_sends_the_device_s_own_value_of_a_member_still_waiting() {
-    let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
-    let mini = Device::new(&server, "dev_mini").await;
-    mini.connections.put(&id(1), json!({"name": "Prod", "host": "a"}));
-    mini.sync().await;
-    mac.sync().await;
-    mac.decide(key(&id(1)), "/host", true).await.unwrap();
-    mac.connections.put(&id(1), json!({"name": "Prod", "host": "b"}));
-    mac.sync().await;
-    mini.sync().await;
-
-    server.set_policies(Policies {
-        personal_sync: false,
-        ..Policies::default()
-    });
-    mini.sync().await;
-    server.set_policies(Policies::default());
-    mini.sync().await;
-
-    assert_eq!(
-        stored(&server, "connection", &id(1)),
-        Some(json!({"name": "Prod", "host": "a"}))
-    );
 }
 
 // 0066, Per-kind refills: a restore marks each kind of the file in `stores_kinds`. One that is off keeps its mark

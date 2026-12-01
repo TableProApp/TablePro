@@ -73,11 +73,23 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public async Task AWakeReturnsAtOnceWithNoEngineToRunAndAfterAClose()
+    {
+        using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);
+
+        sync.Wake(SyncPassReason.Foreground);
+        await sync.CloseAsync();
+        sync.Wake(SyncPassReason.NetworkBack);
+
+        Assert.Equal(SyncStatus.Off, sync.Status);
+    }
+
+    [Fact]
     public async Task APcThatIsOffWithNoSignInHasNothingWaitingForApproval()
     {
         using var sync = await _core.OpenSyncAsync(new SyncConfiguration(SyncProvider.Off, Everything), account: null);
         var unknown = new RecordApproval(
-            new SyncRecord("personal", "connection", "11111111-1111-1111-1111-111111111111"),
+            new SyncRecord("team_01h455vb4pex5vsknk084sn02q", "library_connection", "11111111-1111-1111-1111-111111111111"),
             "Orders",
             NewRecord: false,
             new string('0', 64),

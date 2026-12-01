@@ -8,6 +8,7 @@ import Foundation
 @testable import TablePro
 import TableProMCP
 import TableProPluginKit
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -291,6 +292,129 @@ struct ServerDashboardViewModelTests {
         let vm = makeViewModel(databaseType: .mysql)
         vm.refreshInterval = .tenSeconds
         #expect(!vm.isPolling)
+    }
+
+    @Test("Refresh Now during a refresh runs once that one ends, every tile included")
+    func refreshNowDuringARefreshRuns() async throws {
+        let fixture = try ServerDashboardFixture(interval: .oneHour)
+        defer { fixture.tearDown() }
+        let held = AsyncGate()
+        fixture.driver.executeGate = held
+
+        fixture.viewModel.startAutoRefresh()
+        try await waitUntil { !fixture.driver.executedQueries.isEmpty }
+        let request = Task { await fixture.viewModel.refreshNow() }
+        await held.open()
+        await request.value
+
+        #expect(fixture.tileRuns == 2)
+    }
+
+    @Test("Changing the interval during a refresh starts the new cycle once that refresh ends")
+    func intervalChangeDuringARefreshRunsAtOnce() async throws {
+        let fixture = try ServerDashboardFixture(interval: .oneHour)
+        defer { fixture.tearDown() }
+        let held = AsyncGate()
+        fixture.driver.executeGate = held
+
+        fixture.viewModel.startAutoRefresh()
+        try await waitUntil { !fixture.driver.executedQueries.isEmpty }
+        fixture.viewModel.refreshInterval = .thirtySeconds
+        await held.open()
+
+        try await waitUntil { fixture.tileRuns == 1 }
+    }
+
+    @Test("Refresh Now while the pass of a cycle just turned Off finishes runs once that pass ends")
+    func refreshNowAfterTurningOffRuns() async throws {
+        let fixture = try ServerDashboardFixture(interval: .oneHour)
+        defer { fixture.tearDown() }
+        let held = AsyncGate()
+        fixture.driver.executeGate = held
+
+        fixture.viewModel.startAutoRefresh()
+        try await waitUntil { !fixture.driver.executedQueries.isEmpty }
+        fixture.viewModel.refreshInterval = .off
+        let request = Task { await fixture.viewModel.refreshNow() }
+        await held.open()
+        await request.value
+
+        #expect(fixture.tileRuns == 1)
+    }
+
+    // One cycle pass ran the tile, then Refresh Now came twice during a held pass, and the window hid before the second
+    // could run.
+    private func leaveARequestWhileHidden(_ fixture: ServerDashboardFixture, paused: Bool = false) async throws {
+        let viewModel = fixture.viewModel
+        viewModel.refreshInterval = .thirtySeconds
+        viewModel.startAutoRefresh()
+        try await waitUntil { viewModel.refreshStatus.lastRefreshDate != nil && !viewModel.refreshStatus.isRefreshing }
+        viewModel.isPaused = paused
+
+        let held = AsyncGate()
+        fixture.driver.executeGate = held
+        let ran = fixture.driver.executedQueries.count
+        let manual = Task { await viewModel.refreshNow() }
+        try await waitUntil { fixture.driver.executedQueries.count > ran }
+        let waiting = Task { await viewModel.refreshNow() }
+        viewModel.windowVisibilityChanged(false)
+        await held.open()
+        await manual.value
+        await waiting.value
+    }
+
+    @Test(
+        "A refresh asked for during one waits while the window is hidden, and runs when it shows again, paused or not",
+        arguments: [false, true]
+    )
+    func owedRefreshWaitsForTheWindow(paused: Bool) async throws {
+        let fixture = try ServerDashboardFixture(interval: .oneHour)
+        defer { fixture.tearDown() }
+        try await leaveARequestWhileHidden(fixture, paused: paused)
+        #expect(fixture.tileRuns == 2)
+
+        fixture.viewModel.windowVisibilityChanged(true)
+        try await waitUntil { fixture.tileRuns == 3 }
+    }
+
+    @Test("Leaving the dashboard as soon as it shows again drops a request left while it was hidden")
+    func owedRefreshEndsWithTheDashboard() async throws {
+        let fixture = try ServerDashboardFixture(interval: .oneHour)
+        defer { fixture.tearDown() }
+        let viewModel = fixture.viewModel
+        try await leaveARequestWhileHidden(fixture)
+
+        viewModel.windowVisibilityChanged(true)
+        viewModel.stopAutoRefresh()
+        let before = viewModel.refreshStatus.lastRefreshDate
+        viewModel.startAutoRefresh()
+        try await waitUntil { viewModel.refreshStatus.lastRefreshDate != before && !viewModel.refreshStatus.isRefreshing }
+
+        #expect(fixture.tileRuns == 2)
+    }
+
+    @Test("A cycle restarted while Refresh Now still runs waits for it, and a request made meanwhile runs after")
+    func restartedCycleWaitsForARequest() async throws {
+        let fixture = try ServerDashboardFixture(interval: .oneHour)
+        defer { fixture.tearDown() }
+        let viewModel = fixture.viewModel
+        viewModel.refreshInterval = .thirtySeconds
+        viewModel.startAutoRefresh()
+        try await waitUntil { viewModel.refreshStatus.lastRefreshDate != nil && !viewModel.refreshStatus.isRefreshing }
+
+        let held = AsyncGate()
+        fixture.driver.executeGate = held
+        let ran = fixture.driver.executedQueries.count
+        let manual = Task { await viewModel.refreshNow() }
+        try await waitUntil { fixture.driver.executedQueries.count > ran }
+        viewModel.stopAutoRefresh()
+        viewModel.startAutoRefresh()
+        let again = Task { await viewModel.refreshNow() }
+        await held.open()
+        await manual.value
+        await again.value
+
+        #expect(fixture.tileRuns == 3)
     }
 
     @Test("stopAutoRefresh clears the refreshing flag")

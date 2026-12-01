@@ -2,11 +2,13 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
+use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_sync::api::control::{HeldRecordReason, SyncControl, SyncPhase};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::LockCause;
+use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{Opened, Row, RowKey, RowRange, StateFiles, SyncTrust, Table};
 use tablepro_sync::api::transport::{DeletedReason, TransportError};
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
@@ -14,13 +16,11 @@ use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
 
 use super::harness::{
     ACCOUNT, Crashing, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, connection, id, identity,
-    open_on_disk, personal, write,
+    open_on_disk, stored_personal, write,
 };
 
 fn stored(server: &FakeServer, record: &str) -> Option<Value> {
-    server
-        .stored(personal(), "connection", record)
-        .and_then(|record| record.fields)
+    stored_personal(server, "connection", record).and_then(|record| record.fields)
 }
 
 // The service takes a history entry only under the newest HK version it holds.
@@ -59,7 +59,7 @@ async fn two_devices_converge_on_creates_edits_and_deletes() {
     assert_eq!(created, Some(connection("Prod")));
     assert_eq!(edited, Some(named("Prod 2", "db.example.com")));
     assert_eq!(mini.connections.get(&id(1)), None);
-    let tombstone = server.stored(personal(), "connection", &id(1)).unwrap();
+    let tombstone = stored_personal(&server, "connection", &id(1)).unwrap();
     assert_eq!(tombstone.deleted, Some(DeletedReason::User));
 }
 
@@ -112,7 +112,7 @@ async fn a_content_edit_revives_a_deletion_and_a_placement_edit_does_not() {
     assert_eq!(stored(&server, &id(1)), Some(named("Edited", "changed")));
     assert_eq!(mac.connections.get(&id(1)), Some(named("Edited", "changed")));
     assert_eq!(
-        server.stored(personal(), "connection", &id(2)).unwrap().deleted,
+        stored_personal(&server, "connection", &id(2)).unwrap().deleted,
         Some(DeletedReason::User)
     );
     assert_eq!(mini.connections.get(&id(2)), None);
@@ -148,7 +148,7 @@ async fn a_crash_between_the_store_write_and_the_commit_replays_with_no_effect()
     assert_eq!(mini.connections.get(&id(1)), Some(named("Prod 2", "db.example.com")));
     assert_eq!(mini.connections.applies(), 2, "the replay wrote the store again");
     assert_eq!(replay.pushed, 0);
-    assert_eq!(server.stored(personal(), "connection", &id(1)).unwrap().version, 2);
+    assert_eq!(stored_personal(&server, "connection", &id(1)).unwrap().version, 2);
 }
 
 #[tokio::test]
@@ -167,16 +167,36 @@ async fn a_lost_answer_is_settled_by_the_next_pull() {
         Err(SyncError::Transport(TransportError::Network { .. }))
     ));
     assert_eq!(next.pushed, 0);
-    assert_eq!(server.stored(personal(), "connection", &id(1)).unwrap().version, 1);
+    assert_eq!(stored_personal(&server, "connection", &id(1)).unwrap().version, 1);
     assert!(mac.rows(RowRange::Table(Table::Outbox)).await.is_empty());
+}
+
+// A team record, since a sealed personal record is sealed again under a new nonce on each try (0114, Writing).
+fn team() -> TeamId {
+    TeamId(uuid::Uuid::from_u128(0x7EA4))
+}
+
+fn report(name: &str) -> Value {
+    json!({"name": name, "query": "select 1", "sort_order": 1})
+}
+
+fn team_copy(server: &FakeServer, record: &str) -> Option<Value> {
+    server
+        .stored(ScopeOwner::Team(team()), "library_query", record)
+        .and_then(|record| record.fields)
 }
 
 #[tokio::test]
 async fn a_batch_sent_again_keeps_its_key_until_the_server_forgets_it() {
     let server = FakeServer::new();
-    let mac = Device::new(&server, "dev_mac").await;
+    server.add_team(team(), &[(account(), Role::Owner)]);
+    let queries = MemoryAdapter::new(Kind::LibraryQuery, "team_library", StoreFile::new());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .adapter(ScopeName::Team(team()), Arc::clone(&queries))
+        .build()
+        .await;
     mac.sync().await;
-    mac.connections.put(&id(1), connection("Prod"));
+    queries.put("q1", report("Report"));
 
     mac.wire.drop_next_push();
     assert!(mac.pass().await.is_err());
@@ -189,7 +209,7 @@ async fn a_batch_sent_again_keeps_its_key_until_the_server_forgets_it() {
     assert_eq!(keys.len(), 3);
     assert_eq!(keys[0], keys[1]);
     assert_ne!(keys[1], keys[2]);
-    assert_eq!(stored(&server, &id(1)), Some(connection("Prod")));
+    assert_eq!(team_copy(&server, "q1"), Some(report("Report")));
 }
 
 #[tokio::test]
@@ -197,15 +217,15 @@ async fn the_queue_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let device_store = Arc::new(FakeDeviceStore::new());
     let server = FakeServer::new();
-    let file = StoreFile::new();
-    let connections = MemoryAdapter::new(Kind::Connection, "connections", Arc::clone(&file));
+    server.add_team(team(), &[(account(), Role::Owner)]);
+    let queries = MemoryAdapter::new(Kind::LibraryQuery, "team_library", StoreFile::new());
     let mac = DeviceBuilder::new(&server, "dev_mac")
         .state(open_on_disk(dir.path(), "dev_mac", &device_store).await)
-        .connections(Arc::clone(&connections), Arc::clone(&file))
+        .adapter(ScopeName::Team(team()), Arc::clone(&queries))
         .build()
         .await;
     mac.sync().await;
-    connections.put(&id(1), connection("Offline edit"));
+    queries.put("q1", report("Offline edit"));
     mac.wire.drop_next_push();
     assert!(mac.pass().await.is_err());
     let sent = mac.wire.keys();
@@ -214,7 +234,7 @@ async fn the_queue_survives_a_restart() {
 
     let restarted = DeviceBuilder::new(&server, "dev_mac")
         .state(open_on_disk(dir.path(), "dev_mac", &device_store).await)
-        .connections(Arc::clone(&connections), file)
+        .adapter(ScopeName::Team(team()), Arc::clone(&queries))
         .seed(seed)
         .build()
         .await;
@@ -222,7 +242,10 @@ async fn the_queue_survives_a_restart() {
 
     assert_eq!(report.pushed, 1);
     assert_eq!(restarted.wire.keys(), sent);
-    assert_eq!(stored(&server, &id(1)), Some(connection("Offline edit")));
+    assert_eq!(
+        team_copy(&server, "q1"),
+        Some(json!({"name": "Offline edit", "query": "select 1", "sort_order": 1}))
+    );
 }
 
 #[tokio::test]
@@ -231,6 +254,7 @@ async fn a_refused_change_stays_on_the_device_and_is_not_sent_again() {
     let envelopes = MemoryAdapter::new(Kind::SecretEnvelope, "secrets", StoreFile::new());
     let mac = DeviceBuilder::new(&server, "dev_mac")
         .adapter(ScopeName::Personal, Arc::clone(&envelopes))
+        .no_personal_key()
         .build()
         .await;
     mac.sync().await;
@@ -268,6 +292,7 @@ async fn a_refused_change_is_not_sent_again_after_a_restart_until_it_changes() {
     let mac = DeviceBuilder::new(&server, "dev_mac")
         .state(open_on_disk(dir.path(), "dev_mac", &device_store).await)
         .adapter(ScopeName::Personal, Arc::clone(&envelopes))
+        .no_personal_key()
         .build()
         .await;
     mac.sync().await;
@@ -282,6 +307,7 @@ async fn a_refused_change_is_not_sent_again_after_a_restart_until_it_changes() {
         .state(open_on_disk(dir.path(), "dev_mac", &device_store).await)
         .adapter(ScopeName::Personal, Arc::clone(&envelopes))
         .seed(Arc::clone(&seed))
+        .no_personal_key()
         .build()
         .await;
     let held = restarted.sync.held_records().await.unwrap();
@@ -336,7 +362,7 @@ async fn a_kind_a_policy_turns_off_keeps_its_copies_and_goes_up_when_it_is_back_
 
     assert_eq!(kept, Some(connection("Prod")));
     assert_eq!(off.pushed, 0);
-    let revived = server.stored(personal(), "connection", &id(1)).unwrap();
+    let revived = stored_personal(&server, "connection", &id(1)).unwrap();
     assert_eq!(revived.deleted, None);
     assert_eq!(revived.fields, Some(connection("Edited while off")));
 }
@@ -387,6 +413,7 @@ async fn a_refused_record_its_store_cannot_read_for_a_while_is_not_sent_again() 
     let envelopes = MemoryAdapter::new(Kind::SecretEnvelope, "secrets", StoreFile::new());
     let mac = DeviceBuilder::new(&server, "dev_mac")
         .adapter(ScopeName::Personal, Arc::clone(&envelopes))
+        .no_personal_key()
         .build()
         .await;
     mac.sync().await;
@@ -472,11 +499,7 @@ async fn a_restored_store_refills_every_kind_it_holds() {
         Some(json!({"name": "Q", "query": "select 2"}))
     );
     assert_eq!(mini_folders.get(&id(2)), Some(json!({"name": "F2"})));
-    let query = |record: &str| {
-        server
-            .stored(personal(), "saved_query", record)
-            .and_then(|record| record.fields)
-    };
+    let query = |record: &str| stored_personal(&server, "saved_query", record).and_then(|record| record.fields);
     assert_eq!(query(&id(1)), Some(json!({"name": "Q", "query": "select 2"})));
     assert_eq!(query(&id(3)), Some(json!({"name": "New", "query": "select 3"})));
 }
@@ -575,11 +598,7 @@ async fn a_pull_of_a_kind_with_no_adapter_is_held_by_id() {
     let server = FakeServer::new();
     let mac = Device::new(&server, "dev_mac").await;
     mac.sync().await;
-    mac.push_raw(
-        ScopeName::Personal,
-        vec![super::harness::write("future_kind", "x1", None, json!({"a": 1}))],
-    )
-    .await;
+    mac.push_sealed("future_kind", "x1", Some(json!({"a": 1}))).await;
 
     mac.sync().await;
 

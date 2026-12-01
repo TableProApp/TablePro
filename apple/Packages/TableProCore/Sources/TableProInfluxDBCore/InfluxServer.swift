@@ -40,6 +40,11 @@ public struct InfluxServerInfo: Sendable, Equatable {
         self.version = version
     }
 
+    // 2.x writes its version as `v2.9.1`.
+    public var release: String {
+        version.hasPrefix("v") ? String(version.dropFirst()) : version
+    }
+
     // A proxy may drop the `X-Influxdb-Version` header; 3.x also names its version in the `/ping` body.
     public init(versionHeader: String?, pingBody: Data) throws {
         let candidates = [versionHeader, Self.bodyVersion(pingBody)].compactMap { $0 }

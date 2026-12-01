@@ -78,6 +78,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
     private var _isShuttingDown: Bool = false
     private var _cachedServerVersion: String?
     private var _cachedServerVersionNumber: Int32 = 0
+    private var _cachedServerVersionSetting: String?
     private var _backendProcessID: Int32 = 0
     private var _isConnectCancelled: Bool = false
     private var _lastTransactionState: LibPQTransactionState = .idle
@@ -478,6 +479,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
 
         let version = PQserverVersion(connection)
         guard version > 0 else { return }
+        let setting = PQparameterStatus(connection, "server_version").map { String(cString: $0) }
 
         let major = version / 10_000
         let displayVersion: String
@@ -493,6 +495,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
         stateLock.withLock {
             _cachedServerVersionNumber = version
             _cachedServerVersion = displayVersion
+            _cachedServerVersionSetting = setting
         }
     }
 
@@ -729,6 +732,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
         serverMessages = nil
         _cachedServerVersion = nil
         _cachedServerVersionNumber = 0
+        _cachedServerVersionSetting = nil
         stateLock.unlock()
         // The descriptor stays this connection's until the PQfinish queued below runs.
         if interruptsBlockedCall, let handle {
@@ -1159,6 +1163,11 @@ final class LibPQPluginConnection: @unchecked Sendable {
 
     func serverVersionNumber() -> Int32 {
         stateLock.withLock { _cachedServerVersionNumber }
+    }
+
+    // `server_version` as the server reported it at startup, with any packager's suffix.
+    func serverVersionSetting() -> String? {
+        stateLock.withLock { _cachedServerVersionSetting }
     }
 
     func currentDatabase() -> String {

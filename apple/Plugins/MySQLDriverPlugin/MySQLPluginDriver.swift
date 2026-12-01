@@ -17,6 +17,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // waiting for it.
     private let statementTickets = PluginStatementTickets()
     private var _serverVersion: String?
+    // What a fork reported of its own release at connect. Guarded by `sessionLock`, like `_serverVersion`.
+    private var _serverReleaseText: String?
     private var _activeDatabase: String
 
     /// The database a metadata read is scoped to. MySQL has no schema level, so this is what a
@@ -155,15 +157,21 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     var serverVersion: String? { sessionLock.withLock { _serverVersion } }
 
-    /// The banner and the flavor together, taken under one lock. `connect()` writes both in the
-    /// same block, so reading them separately can pair a new banner with the old flavor: a
-    /// `10.1.48-MariaDB` banner under `.mysql` clears an 8.0.16 floor, because 10 is above 8.
-    internal var serverIdentity: (banner: String?, flavor: MySQLServerFlavor) {
+    var serverIdentity: PluginServerIdentity? {
+        sessionLock.withLock {
+            _serverVersion.map { _flavor.serverIdentity(banner: $0, releaseText: _serverReleaseText) }
+        }
+    }
+
+    // The banner and the flavor together, taken under one lock. `connect()` writes both in the same block, so reading
+    // them separately can pair a new banner with the old flavor: a `10.1.48-MariaDB` banner under `.mysql` clears an
+    // 8.0.16 floor, because 10 is above 8.
+    internal var bannerAndFlavor: (banner: String?, flavor: MySQLServerFlavor) {
         sessionLock.withLock { (_serverVersion, _flavor) }
     }
 
     internal var catalogQuotesDefaults: Bool {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         return MySQLServerVersion.quotesColumnDefault(banner: identity.banner, flavor: identity.flavor)
     }
     var supportsSchemas: Bool { flavor.isStarRocks }
@@ -286,12 +294,15 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
         try await conn.connect(deadline: connectDeadline)
         let resolvedFlavor: MySQLServerFlavor
+        let releaseText: String?
         do {
-            resolvedFlavor = try await resolveFlavor(
+            let resolved = try await resolveFlavor(
                 on: conn,
                 variant: config.additionalFields["driverVariant"],
                 deadline: connectDeadline
             )
+            resolvedFlavor = resolved.flavor
+            releaseText = resolved.releaseText
             let killTarget = try await killTarget(
                 for: resolvedFlavor,
                 on: conn,
@@ -318,6 +329,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let banner = conn.serverVersion()
         sessionLock.withLock {
             _serverVersion = banner
+            _serverReleaseText = releaseText
             _flavor = resolvedFlavor
             isReleased = false
             isDisconnected = false
@@ -336,6 +348,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let initialFlavor = Self.initialFlavor(for: config)
         let inFlight = sessionLock.withLock { () -> Task<Void, Error>? in
             _serverVersion = nil
+            _serverReleaseText = nil
             _flavor = initialFlavor
             _schemaNamesAreCaseSensitive = nil
             _schemaNameCaseRead = nil
@@ -1385,7 +1398,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         switch operation {
         case .addIndex(let index):
             return mysqlReservedIndexNameRefusal(for: index)
@@ -1409,7 +1422,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func generateAddCheckConstraintSQL(table: String, constraint: PluginCheckConstraintDefinition) -> String? {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         guard MySQLCheckConstraints.supportsEditing(banner: identity.banner, flavor: identity.flavor) else {
             return nil
         }
@@ -1423,7 +1436,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func generateDropCheckConstraintSQL(table: String, constraintName: String) -> String? {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         guard MySQLCheckConstraints.supportsEditing(banner: identity.banner, flavor: identity.flavor),
               !constraintName.isEmpty
         else { return nil }
@@ -1615,7 +1628,7 @@ extension MySQLPluginDriver {
     }
 
     private func readOnlyScope(_ context: PluginStatementContext) -> MySQLReadOnlyTransaction.Scope? {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         guard let reason = MySQLReadOnlyTransaction.reason(for: context, flavor: identity.flavor, banner: identity.banner)
         else { return nil }
         // The lock comes from the footprint, because the status flags never show it.

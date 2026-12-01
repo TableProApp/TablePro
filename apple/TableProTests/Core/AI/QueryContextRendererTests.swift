@@ -47,7 +47,7 @@ struct QueryContextRendererTests {
     @Test("The header names the engine, version, database and schema")
     func header() {
         let text = QueryContextRenderer.render(QueryContextSnapshot(
-            engineName: "PostgreSQL", serverVersion: "16.2", databaseName: "shop", schemaName: "public"
+            engineName: "PostgreSQL 16.2", databaseName: "shop", schemaName: "public"
         ))
         #expect(text.contains("- Engine: PostgreSQL 16.2"))
         #expect(text.contains("- Database: shop"))

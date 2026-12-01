@@ -18,16 +18,7 @@ internal static class ApprovalText
     }
 
     // Segoe Fluent Icons, as the Settings cards draw theirs.
-    public static string Glyph(ApprovalRecordKind kind) => kind switch
-    {
-        ApprovalRecordKind.Connection or ApprovalRecordKind.TeamConnection => "\uE703",
-        ApprovalRecordKind.SshProfile => "\uE756",
-        ApprovalRecordKind.CredentialProfile => "\uE8D7",
-        ApprovalRecordKind.Settings => "\uE713",
-        _ => "\uE7C3",
-    };
-
-    public static string Intro(ApprovalIntro intro) => Strings.Get("SyncApprovalsIntro_" + intro);
+    public static string Glyph(ApprovalRecordKind kind) => kind == ApprovalRecordKind.TeamConnection ? "\uE703" : "\uE7C3";
 
     public static string Failure(ApprovalFailureKind kind) => Strings.Get("SyncApprovalFailure_" + kind);
 

@@ -8,7 +8,7 @@ import SwiftUI
 struct DashboardTilesView: View {
     @ObservedObject var board: DashboardTileBoard
 
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: 10, alignment: .top)]
+    @State private var columnCount = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -32,11 +32,15 @@ struct DashboardTilesView: View {
                 emptyState
             } else {
                 ScrollView(.vertical) {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                    DashboardTileGridLayout {
                         ForEach(board.tiles) { tile in
                             tileView(tile)
+                                .dashboardTileSize(tile.size)
                         }
                     }
+                    .onGeometryChange(for: Int.self) { proxy in
+                        DashboardTileGrid.columnCount(forWidth: proxy.size.width)
+                    } action: { columnCount = $0 }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
                 }
@@ -88,7 +92,9 @@ struct DashboardTilesView: View {
             state: board.state(for: tile.id),
             canMoveEarlier: index > 0,
             canMoveLater: index < board.tiles.count - 1,
+            isSingleColumn: columnCount == 1,
             actions: DashboardTileView.Actions(
+                setSize: { board.setSize($0, for: tile.id) },
                 setInterval: { board.setInterval($0, for: tile.id) },
                 moveEarlier: { board.moveEarlier(tile.id) },
                 moveLater: { board.moveLater(tile.id) },

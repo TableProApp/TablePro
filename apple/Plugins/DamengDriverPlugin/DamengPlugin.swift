@@ -114,22 +114,22 @@ final class DamengPlugin: NSObject, TableProPlugin, DriverPlugin {
 }
 
 final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
-    /// The session state a rebuilt connection has to be put back into. Guarded because a
-    /// reconnect now runs from any statement's task, not only from connect and disconnect.
+    // Guarded: a reconnect runs from any statement's task, not only from connect and disconnect.
     struct SessionState {
         var activeSchema: String?
         var textEscaping: DamengTextEscaping = .unknown
-        /// A driver that never reached the server has nothing to reconnect to, so a closed
-        /// connection there is the connect failing rather than a session to rebuild.
+        // A driver that never reached the server has nothing to reconnect to, so a closed connection there is the
+        // connect failing rather than a session to rebuild.
         var hasConnectedBefore = false
         var openTransactions = 0
+        var banner: String?
+        var serverVersionText: String?
     }
 
     let config: DriverConnectionConfig
     let connection = DamengConnection()
     let connectTimeout: DamengConnectTimeout
     private let cancellationGate = PluginQueryCancellationGate()
-    private var detectedServerVersion: String?
 
     let sessionLock = NSLock()
     var sessionState = SessionState()
@@ -168,7 +168,17 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
     var currentSchema: String? { activeSchema }
-    var serverVersion: String? { detectedServerVersion }
+    var serverVersion: String? { sessionLock.withLock { sessionState.banner } }
+
+    var serverIdentity: PluginServerIdentity? {
+        let state = sessionLock.withLock { sessionState }
+        guard state.hasConnectedBefore else { return nil }
+        return PluginServerIdentity(
+            product: "Dameng DM8",
+            version: state.serverVersionText.flatMap(DamengServerRelease.version(fromServerVersion:)),
+            report: state.serverVersionText ?? state.banner
+        )
+    }
 
     init(config: DriverConnectionConfig) {
         self.config = config
@@ -205,9 +215,19 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             disconnect()
             throw error
         }
-        detectedServerVersion = (try? await scalarText("SELECT BANNER FROM SYS.V$VERSION WHERE ROWNUM = 1"))
-            .map { String($0.prefix(60)) }
+        await readServerRelease()
         hasConnectedBefore = true
+    }
+
+    // Read again by every rebuilt session, since a failover can land on another build.
+    func readServerRelease() async {
+        let banner = try? await scalarText("SELECT BANNER FROM SYS.V$VERSION WHERE ROWNUM = 1")
+        let versionText = (try? await scalarText(DamengServerRelease.instanceQuery))?
+            .trimmingCharacters(in: .whitespaces)
+        sessionLock.withLock {
+            sessionState.banner = banner
+            sessionState.serverVersionText = versionText
+        }
     }
 
     /// Keeps the mode the previous connection established when the probe fails, because
@@ -230,7 +250,10 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         cancelReconnect()
         connection.disconnect()
         activeSchema = nil
-        detectedServerVersion = nil
+        sessionLock.withLock {
+            sessionState.banner = nil
+            sessionState.serverVersionText = nil
+        }
         textEscaping = .unknown
         hasConnectedBefore = false
     }

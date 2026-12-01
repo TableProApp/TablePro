@@ -139,7 +139,7 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
     }
 
     func planMoveToService() async throws -> MovePlanInfo {
-        MovePlanInfo(records: 12, stayingBehind: 2, secretsToSeal: 3)
+        MovePlanInfo(records: 12, localConnections: 2, turnedOff: 1, secretsToSeal: 3)
     }
 
     func moveToService() async throws {
@@ -1066,6 +1066,14 @@ struct ProviderMovesTests {
         ))
     }
 
+    // Core ADR 0114, Capability.
+    @Test("A server without sealed records asks for its update")
+    func serverTooOldAsksForAnUpdate() {
+        #expect(ProviderMoves.message(forCode: "sync.server_too_old") == String(
+            localized: "The server needs an update before it can sync this Mac's library. Your data stays on this Mac."
+        ))
+    }
+
     // E2E F33: approval can't help a removed Mac, so its words are its own.
     @Test("A removed Mac is told it was removed, not to ask for approval")
     func removedMacHasItsOwnWords() {
@@ -1119,6 +1127,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
 
     func scopeStatuses() -> [ScopeStatusInfo] { [] }
     func syncNow(why: PassReasonTag) async throws { record("sync") }
+    func wake(why: PassReasonTag) { record("wake \(why)") }
     func syncKeysNow() async throws { record("sync keys") }
     func chooseProvider(provider: SyncProviderTag) async throws { record("choose \(provider)", provider: provider) }
     func setCategories(categories: SyncCategoriesArg) async throws {}
@@ -1129,7 +1138,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
     func flushLegacyMarks() async throws {}
     func close() async throws {}
     func keyState() async throws -> KeyStateInfo { .approved(av: 1, keyDevice: "DEVICE") }
-    func planMoveToService() async throws -> MovePlanInfo { MovePlanInfo(records: 1, stayingBehind: 0, secretsToSeal: 0) }
+    func planMoveToService() async throws -> MovePlanInfo { MovePlanInfo(records: 1, localConnections: 0, turnedOff: 0, secretsToSeal: 0) }
     func moveToService() async throws { record("move to service") }
     func moveToServiceWithoutIcloud() async throws { record("move to service without iCloud") }
     func planMoveToIcloud() async throws -> MoveBackPlanInfo { MoveBackPlanInfo(icloudDeletions: 0) }
