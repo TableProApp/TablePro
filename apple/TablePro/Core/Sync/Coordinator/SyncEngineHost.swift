@@ -106,18 +106,23 @@ final class SyncEngineHost {
         }
     }
 
-    // The provider the closed service served opens again, unless a caller asked for another one after the change,
-    // which is the newer choice: a reopen that waited behind that open never replaces it.
+    // The provider the closed service served opens again, unless a caller asked for iCloud's or TablePro Sync's after
+    // the change, which is the newer choice: a reopen that waited behind that open never replaces it. A read of the
+    // account's keys or teams asks for any service, and gives way to the reopen as before.
     private func reopen(_ provider: SyncProviderTag, after asked: Int) async -> Bool {
         var asked = asked
         while true {
-            // The change let the open service go, so one open now is the reopen's or a newer choice's.
             if let opened {
-                return Self.serves(opened.provider, provider)
+                if Self.serves(opened.provider, provider) {
+                    return true
+                }
+                if opened.provider != .off {
+                    return false
+                }
             }
             let current: Opening
             if let opening {
-                if opening.index > asked, !Self.serves(opening.provider, provider) {
+                if opening.index > asked, opening.provider != .off, !Self.serves(opening.provider, provider) {
                     return false
                 }
                 current = opening
