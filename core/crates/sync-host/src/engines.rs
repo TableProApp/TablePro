@@ -1,10 +1,11 @@
-// The engines a `SyncService` runs (core ADR 0054, Providers): iCloud for personal data when the app picked it, and
+// The engines a `SyncHost` runs (core ADR 0054, Providers): iCloud for personal data when the app picked it, and
 // TablePro Sync for one sign-in, which carries personal data too when it is the personal provider and the team scopes
-// and key objects always, each over this Core's state files, with its own journal, scheduler and stop.
+// and key objects always, each over the host's state files, with its own journal, scheduler and stop.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use tablepro_account::Account;
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_records::Kind;
 use tablepro_storage::{ConnectionStore, QueryHistory, SavedQueryDatabase};
@@ -35,19 +36,20 @@ use tablepro_sync::http::{Binding, HttpTransport};
 use tablepro_sync::keys::{KeyService, KeyServiceParts};
 use tablepro_sync::service::{ServiceMode, ServiceParts, ServiceSync};
 
-use super::team_library::TeamLibraryHost;
-use crate::account::AccountService;
+use crate::names::SeenRows;
+use crate::open::HostAccount;
+use crate::team_library::TeamLibraryHost;
 
 // What the service engine runs over for one sign-in: who it is, and the `/v2/sync` transport that signs its calls.
 #[derive(Clone)]
-pub(crate) struct ServiceLink {
-    pub(crate) origin: Origin,
-    pub(crate) sign_in: String,
-    pub(crate) account: AccountId,
-    pub(crate) device_row: DeviceRowId,
-    pub(crate) transport: Arc<dyn ServiceTransport>,
+pub struct ServiceLink {
+    pub origin: Origin,
+    pub sign_in: String,
+    pub account: AccountId,
+    pub device_row: DeviceRowId,
+    pub transport: Arc<dyn ServiceTransport>,
     // The account's sign-in the transport is bound to, which the account's own calls for the same engine must still be.
-    pub(crate) binding: Option<Binding>,
+    pub binding: Option<Binding>,
 }
 
 impl ServiceLink {
@@ -57,12 +59,12 @@ impl ServiceLink {
 }
 
 // The sign-in the account holds now, which the service engine stays bound to for its life.
-pub(crate) async fn service_link(account: Option<&AccountService>) -> Result<ServiceLink, SyncError> {
-    let Some(service) = account else {
+pub async fn service_link(account: Option<&Account>) -> Result<ServiceLink, SyncError> {
+    let Some(account) = account else {
         return Err(TransportError::SignedOut.into());
     };
-    let http = service.account.http_client();
-    let transport = HttpTransport::open(Arc::new(service.account.clone()), http).await?;
+    let http = account.http_client();
+    let transport = HttpTransport::open(Arc::new(account.clone()), http).await?;
     let binding = transport.binding().clone();
     Ok(ServiceLink {
         origin: binding.origin.clone(),
@@ -74,19 +76,19 @@ pub(crate) async fn service_link(account: Option<&AccountService>) -> Result<Ser
     })
 }
 
-// The app's services and this Core's state files, which both engines share.
+// The app's services and the host's state files, which both engines share.
 #[derive(Clone)]
 pub(crate) struct Hosts {
     pub(crate) files: Arc<dyn StateFiles>,
     pub(crate) device_store: Arc<dyn HostDeviceStore>,
     pub(crate) settings: Option<Arc<dyn HostSettings>>,
     pub(crate) events: Arc<dyn EngineEvents>,
-    // This Core's connection library: connections, groups, tags and profiles, named by `names`.
+    // The host's connection library: connections, groups, tags and profiles, named by `names`.
     pub(crate) library: Option<ConnectionStore>,
     pub(crate) names: DriverNames,
     // This device's id as the host keeps it, which names the SSH routes it publishes.
     pub(crate) publisher: Option<uuid::Uuid>,
-    // This Core's query history, and the store of its saved queries, their folders, favourites and table folders.
+    // The host's query history, and the store of its saved queries, their folders, favourites and table folders.
     pub(crate) history: Option<QueryHistory>,
     pub(crate) saved_queries: Option<SavedQueryDatabase>,
     // Which connections stay on this device. Until it is known, no history syncs and nothing of a connection does
@@ -102,7 +104,7 @@ pub(crate) struct Hosts {
 }
 
 impl Hosts {
-    // The adapters over this Core's stores and the app's settings. `state` is the file the engine keeps standing in,
+    // The adapters over the host's stores and the app's settings. `state` is the file the engine keeps standing in,
     // which the history reads for the connections this device kept off sync.
     fn adapters(&self, provider: Provider, state: Option<&Arc<dyn StateStore>>) -> Vec<Arc<dyn RecordAdapter>> {
         let mut adapters: Vec<Arc<dyn RecordAdapter>> = self
@@ -248,20 +250,20 @@ impl Drop for IcloudEngine {
     }
 }
 
-pub(crate) struct ServiceEngine {
-    pub(crate) sync: Arc<ServiceSync>,
-    pub(crate) keys: Arc<KeyService>,
-    pub(crate) journal: Journal,
-    pub(crate) binding: Option<Binding>,
-    pub(crate) seen_rows: super::names::SeenRows,
+pub struct ServiceEngine {
+    pub sync: Arc<ServiceSync>,
+    pub keys: Arc<KeyService>,
+    pub journal: Journal,
+    pub binding: Option<Binding>,
+    pub seen_rows: SeenRows,
     stop: StopSignal,
     // Taken when the app closes the service.
     scheduler: Mutex<Option<SchedulerHandle>>,
     _stores: Option<Listening>,
 }
 
-// The state file a sign-in names, as text the app keeps between launches (`SyncConfig::service_account`).
-pub(crate) fn identity_text(identity: &StateIdentity) -> Option<String> {
+// The state file a sign-in names, as text the app keeps between launches (`HostConfig::service_account`).
+pub fn identity_text(identity: &StateIdentity) -> Option<String> {
     let StateIdentity::Service {
         origin,
         sign_in,
@@ -412,7 +414,7 @@ impl ServiceEngine {
             keys,
             journal,
             binding,
-            seen_rows: super::names::SeenRows::default(),
+            seen_rows: SeenRows::default(),
             stop,
             scheduler: Mutex::new(Some(scheduler)),
             _stores: stores,
@@ -449,21 +451,19 @@ impl Drop for ServiceEngine {
 // What a later start of the service engine needs, for a first start that failed for a reason that passes.
 pub(crate) struct Restart {
     pub(crate) hosts: Hosts,
-    pub(crate) account: Arc<AccountService>,
+    pub(crate) account: HostAccount,
     pub(crate) mode: ServiceMode,
     // The sign-in the account held when sync opened, which a later start must still be: another one opens sync again.
     pub(crate) session: Option<String>,
-    // The sign-in whose state file this device used last (`SyncConfig::service_account`).
+    // The sign-in whose state file this device used last (`HostConfig::service_account`).
     pub(crate) last: Option<StateIdentity>,
 }
 
-impl Restart {
-    // The account's sign-in at this moment, by its session id, which no file keeps and each sign-in renews.
-    pub(crate) fn session_of(account: &AccountService) -> Option<String> {
-        match &*account.account.status().borrow() {
-            tablepro_account::AccountStatus::SignedIn(signed_in) => signed_in.session_id.clone(),
-            tablepro_account::AccountStatus::SignedOut | tablepro_account::AccountStatus::Offline(_) => None,
-        }
+// The account's sign-in at this moment, by its session id, which no file keeps and each sign-in renews.
+pub fn session_of(account: &Account) -> Option<String> {
+    match &*account.status().borrow() {
+        tablepro_account::AccountStatus::SignedIn(signed_in) => signed_in.session_id.clone(),
+        tablepro_account::AccountStatus::SignedOut | tablepro_account::AccountStatus::Offline(_) => None,
     }
 }
 
@@ -488,7 +488,7 @@ const FILE_POLL_MAX: Duration = Duration::from_secs(5);
 // again by the next call that needs the engine, for the same sign-in only; any other failure holds until the app opens
 // sync again. A start that found the state file busy goes on by itself once the file
 // is free.
-pub(crate) struct ServiceSlot {
+pub struct ServiceSlot {
     held: Mutex<Result<Arc<ServiceEngine>, SyncError>>,
     starting: tokio::sync::Mutex<()>,
     restart: Option<Restart>,
@@ -574,16 +574,16 @@ impl ServiceSlot {
     }
 
     // The engine as it stands, with no start: for the calls that answer at once.
-    pub(crate) fn now(&self) -> Result<Arc<ServiceEngine>, SyncError> {
+    pub fn now(&self) -> Result<Arc<ServiceEngine>, SyncError> {
         lock(&self.held).clone()
     }
 
-    pub(crate) fn waits_for_file(&self) -> bool {
+    pub fn waits_for_file(&self) -> bool {
         lock(&self.waiting).is_some()
     }
 
     // On the runtime: a start that failed for a reason that passes is tried again first.
-    pub(crate) async fn engine(&self) -> Result<Arc<ServiceEngine>, SyncError> {
+    pub async fn engine(&self) -> Result<Arc<ServiceEngine>, SyncError> {
         let failed = match self.now() {
             Ok(engine) => return Ok(engine),
             Err(_) if self.is_closed() => return Err(CLOSED),
@@ -604,7 +604,7 @@ impl ServiceSlot {
             return Err(CLOSED);
         }
         let categories = lock(&self.categories).clone();
-        let started = match service_link(Some(&restart.account)).await {
+        let started = match service_link(Some(&restart.account.account)).await {
             Ok(link) if restart.session.is_some() && link.session() == restart.session.as_deref() => {
                 ServiceEngine::start(
                     &restart.hosts,
@@ -649,7 +649,7 @@ impl ServiceSlot {
         let signed_in_since = self
             .restart
             .as_ref()
-            .is_some_and(|restart| Restart::session_of(&restart.account) != restart.session);
+            .is_some_and(|restart| session_of(&restart.account.account) != restart.session);
         let started = if signed_in_since {
             Err(TransportError::SignedOut.into())
         } else {

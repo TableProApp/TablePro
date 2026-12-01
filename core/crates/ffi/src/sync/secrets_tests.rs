@@ -9,18 +9,18 @@ use tablepro_core::credentials::{SecretKind as StoredKind, SecretLookup};
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_session::runtime::Tasks;
 use tablepro_sync::api::{DeviceRowId, HostDeviceStore, StateFiles};
+use tablepro_sync_host::engines::ServiceLink;
 use tablepro_sync_testing::service::{Policies, ScopeOwner};
 use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use super::super::engines::ServiceLink;
 use super::super::keys::{KeyStateInfo, SessionPhaseTag};
 use super::super::open::OpenParts;
 use super::super::profile_handover::ProfileHandover;
 use super::super::service::{
     HeldReasonTag, PassReasonTag, SyncCategoriesArg, SyncConfig, SyncListener, SyncPlatformTag, SyncService,
 };
-use super::{CoreSecrets, HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef};
+use super::{HostSyncedSecrets, SyncedSecretParentTag, SyncedSecretRef, core_secrets};
 use crate::account::SyncProviderTag;
 use crate::core_handle::Core;
 use crate::host::{
@@ -235,7 +235,7 @@ impl Mac {
                 tasks.clone(),
             )
         });
-        let secrets = Arc::new(CoreSecrets::new(
+        let secrets = Arc::new(core_secrets(
             core.vault(),
             store.clone(),
             core.writes(),
@@ -299,7 +299,7 @@ impl Mac {
 
     // The server takes this Mac's device key as approved, as the real one does once the approval change set lands.
     async fn server_approves(&self, server: &FakeServer) {
-        let engine = self.service.service.now().unwrap();
+        let engine = self.service.host.slot().now().unwrap();
         let held = engine.keys.device_keys().await.unwrap();
         let dsk = held.current.unwrap().dsk.public().unwrap().0;
         server.approve(&self.row, dsk);
@@ -642,7 +642,7 @@ async fn a_profile_s_secret_goes_through_the_app_and_a_connection_s_through_this
         "dev_01k8d6wpggfd68tbhz818p4ww4",
     )
     .await;
-    let secrets = CoreSecrets::new(
+    let secrets = core_secrets(
         mac.core.vault(),
         mac.core.connection_store().unwrap(),
         mac.core.writes(),
@@ -783,7 +783,7 @@ async fn a_connection_secret_the_app_names_goes_through_the_app_and_never_this_c
     )
     .await;
     let host = EverySecret::default();
-    let secrets = CoreSecrets::new(
+    let secrets = core_secrets(
         mac.core.vault(),
         mac.core.connection_store().unwrap(),
         mac.core.writes(),

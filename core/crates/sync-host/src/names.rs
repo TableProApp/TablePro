@@ -12,9 +12,9 @@ use tablepro_sync::api::{DeviceRowId, ScopeName};
 use tablepro_sync::http::{Binding, SignIn};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Person {
-    pub(crate) name: Option<String>,
-    pub(crate) email: Option<String>,
+pub struct Person {
+    pub name: Option<String>,
+    pub email: Option<String>,
 }
 
 async fn still_bound(account: &Account, binding: &Binding) -> bool {
@@ -24,7 +24,7 @@ async fn still_bound(account: &Account, binding: &Binding) -> bool {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Names {
+pub struct Names {
     teams: HashMap<TeamId, String>,
     people: HashMap<(TeamId, AccountId), Person>,
 }
@@ -33,7 +33,7 @@ impl Names {
     // A read that fails leaves its names out, as a member list the server keeps from anyone but the team's owners
     // and admins, or a profile read offline. Names are read only while the account holds the sign-in the engine is
     // bound to, and are dropped when it changed during the reads, so another server never names this one's members.
-    pub(crate) async fn read(account: Option<&Account>, binding: Option<&Binding>, teams: &[TeamId]) -> Self {
+    pub async fn read(account: Option<&Account>, binding: Option<&Binding>, teams: &[TeamId]) -> Self {
         let (Some(account), Some(binding)) = (account, binding) else {
             return Self::default();
         };
@@ -85,21 +85,21 @@ impl Names {
         names
     }
 
-    pub(crate) fn team(&self, team: TeamId) -> Option<String> {
+    pub fn team(&self, team: TeamId) -> Option<String> {
         self.teams.get(&team).cloned()
     }
 
-    pub(crate) fn person(&self, team: TeamId, account: AccountId) -> Person {
+    pub fn person(&self, team: TeamId, account: AccountId) -> Person {
         self.people.get(&(team, account)).cloned().unwrap_or_default()
     }
 
-    #[cfg(test)]
-    pub(crate) fn insert_team(&mut self, team: TeamId, name: &str) {
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn insert_team(&mut self, team: TeamId, name: &str) {
         self.teams.insert(team, name.to_owned());
     }
 
-    #[cfg(test)]
-    pub(crate) fn insert_person(&mut self, team: TeamId, account: AccountId, person: Person) {
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn insert_person(&mut self, team: TeamId, account: AccountId, person: Person) {
         self.people.insert((team, account), person);
     }
 }
@@ -109,7 +109,7 @@ impl Names {
 // are, only while the account holds the engine's sign-in; a list that does not load names nothing. `gone` holds the
 // rows this engine was shown before that the list no longer has, which still name their key devices.
 #[derive(Debug, Default)]
-pub(crate) struct DeviceRows {
+pub struct DeviceRows {
     rows: Vec<Device>,
     gone: Vec<Device>,
 }
@@ -117,10 +117,10 @@ pub(crate) struct DeviceRows {
 // Every row the engine's reads listed, by id, so a key device whose row was removed since keeps the name the Devices
 // list showed it under. An engine is one sign-in's, so no name crosses to another account.
 #[derive(Debug, Default)]
-pub(crate) struct SeenRows(Mutex<HashMap<String, Device>>);
+pub struct SeenRows(Mutex<HashMap<String, Device>>);
 
 impl SeenRows {
-    pub(crate) fn with(&self, read: DeviceRows) -> DeviceRows {
+    pub fn with(&self, read: DeviceRows) -> DeviceRows {
         let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         for row in &read.rows {
             seen.insert(row.id.clone(), row.clone());
@@ -135,7 +135,7 @@ impl SeenRows {
 }
 
 impl DeviceRows {
-    pub(crate) async fn read(account: Option<&Account>, binding: Option<&Binding>) -> Self {
+    pub async fn read(account: Option<&Account>, binding: Option<&Binding>) -> Self {
         let (Some(account), Some(binding)) = (account, binding) else {
             return Self::default();
         };
@@ -159,7 +159,7 @@ impl DeviceRows {
     // What the engine left out, from the row that holds the key device, or for this device its own row. A key device
     // no row holds any more, as after its Sign Out or once its row was removed, takes only the name and platform of
     // the row that held it or asked for it: it still waits to be removed, so that row is not its own.
-    pub(crate) fn name(&self, mut device: AccountDevice) -> AccountDevice {
+    pub fn name(&self, mut device: AccountDevice) -> AccountDevice {
         let holds = |row: &&Device| {
             row.key_device
                 .as_deref()
@@ -187,7 +187,7 @@ impl DeviceRows {
 
     // A new device's key device is on no row until its approval applies, so its request is named by the row that
     // wrote it.
-    pub(crate) fn name_request(&self, mut request: ApprovalRequest) -> ApprovalRequest {
+    pub fn name_request(&self, mut request: ApprovalRequest) -> ApprovalRequest {
         let row = request
             .device
             .as_ref()
@@ -199,7 +199,7 @@ impl DeviceRows {
         request
     }
 
-    pub(crate) fn name_reviewed(&self, reviewed: ReviewedDevice) -> ReviewedDevice {
+    pub fn name_reviewed(&self, reviewed: ReviewedDevice) -> ReviewedDevice {
         ReviewedDevice {
             device: self.name(reviewed.device),
             ..reviewed
@@ -207,7 +207,11 @@ impl DeviceRows {
     }
 
     #[cfg(test)]
-    pub(crate) fn of(rows: Vec<Device>) -> Self {
+    pub fn of(rows: Vec<Device>) -> Self {
         Self { rows, gone: Vec::new() }
     }
 }
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;

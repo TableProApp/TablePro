@@ -4,10 +4,11 @@
 use tablepro_sync::SyncError;
 use tablepro_sync::api::control::{
     ConflictChoice, HeldRecord, HeldRecordReason, MoveBackPlan, MovePlan, NewIdentityChoice, NewIdentityPlan,
-    PassReason, PendingApproval, ProviderChoice, RecordApproval, SyncCategories, SyncPhase, SyncStatus, TeamConflict,
+    PassReason, PendingApproval, ProviderChoice, RecordApproval, SyncCategories, SyncPhase, TeamConflict,
 };
-use tablepro_sync::api::state::{HeldReason, Provider};
+use tablepro_sync::api::state::HeldReason;
 use tablepro_sync::api::{KindName, RecordKey, ScopeName};
+use tablepro_sync_host::HostStatus;
 
 use super::service::{
     ConflictChoiceTag, FieldApprovalInfo, HeldReasonTag, HeldRecordInfo, MoveBackPlanInfo, MovePlanInfo,
@@ -56,15 +57,6 @@ impl From<RecordKey> for SyncRecordRef {
     }
 }
 
-impl From<Provider> for SyncProviderTag {
-    fn from(provider: Provider) -> Self {
-        match provider {
-            Provider::Service => Self::TableproSync,
-            Provider::ICloud => Self::Icloud,
-        }
-    }
-}
-
 impl From<SyncProviderTag> for ProviderChoice {
     fn from(provider: SyncProviderTag) -> Self {
         match provider {
@@ -91,8 +83,8 @@ impl From<SyncPhase> for SyncPhaseTag {
     }
 }
 
-impl From<SyncStatus> for SyncStatusInfo {
-    fn from(status: SyncStatus) -> Self {
+impl From<HostStatus> for SyncStatusInfo {
+    fn from(status: HostStatus) -> Self {
         Self {
             provider: status.provider.map(SyncProviderTag::from),
             phase: status.phase.into(),
