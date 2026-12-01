@@ -6,6 +6,10 @@ inputs:
     description: The architectures apple/scripts/build-core.sh builds the core for, arm64, x86_64 or both. Every build of the project needs the core, since SwiftPM refuses to resolve TableProFFI without its binary target.
     required: false
     default: arm64
+  core-lto:
+    description: false builds the core without the shipped fat LTO (build-core.sh --no-lto), for a job that only tests the build.
+    required: false
+    default: "true"
 
 outputs:
   cache-hit:
@@ -31,17 +35,24 @@ runs:
         toolchain: "1.98"
         targets: ${{ inputs.core-arch == 'x86_64' && 'x86_64-apple-darwin' || inputs.core-arch == 'both' && 'aarch64-apple-darwin,x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
 
-    # Saved from main only, like core.yml's: a pull request's cache serves that pull request alone.
+    # Saved from main only, like core.yml's: a pull request's cache serves that pull request alone. The LTO settings
+    # change every crate's build, so each has its own cache.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        key: apple-core-${{ inputs.core-arch }}
+        key: apple-core-${{ inputs.core-arch }}${{ inputs.core-lto == 'false' && '-no-lto' || '' }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
 
     - name: Build the shared core
       shell: bash
       env:
         CORE_ARCH: ${{ inputs.core-arch }}
-      run: apple/scripts/build-core.sh "$CORE_ARCH"
+        CORE_LTO: ${{ inputs.core-lto }}
+      run: |
+        if [ "$CORE_LTO" = false ]; then
+          apple/scripts/build-core.sh --no-lto "$CORE_ARCH"
+        else
+          apple/scripts/build-core.sh "$CORE_ARCH"
+        fi
 
     - name: Generate the Xcode project
       shell: bash

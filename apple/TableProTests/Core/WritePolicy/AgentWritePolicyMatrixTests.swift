@@ -64,6 +64,16 @@ extension GlobalStateSuites {
             func toolName(for path: AgentWritePath) -> String {
                 path.builtInName ?? server.toolName(for: "open_ticket")
             }
+
+            func connection(_ path: AgentWritePath, _ cell: AgentWriteCell) -> DatabaseConnection {
+                WritePolicyRig.connection(
+                    type: .postgresql,
+                    externalAccess: cell.externalAccess,
+                    aiPolicy: cell.aiPolicy,
+                    safeMode: cell.safeMode,
+                    alwaysAllowedTools: cell.alwaysAllowed ? [toolName(for: path)] : []
+                )
+            }
         }
 
         @Test("Every Agent mode tool that writes has a row in the matrix")
@@ -76,16 +86,29 @@ extension GlobalStateSuites {
         @Test("An Agent mode write is refused, asks, or runs as the matrix says", arguments: AgentWritePath.allCases)
         func everyCell(path: AgentWritePath) async throws {
             let session = try Session()
-            var mismatches: [String] = []
-            for cell in AgentWriteCell.all {
-                mismatches += await check(path, cell, in: session)
+            // One connection per run, so the declined run meets nothing the approved one changed.
+            let connections = AgentWriteCell.all.map { cell in
+                (approving: session.connection(path, cell), declining: session.connection(path, cell))
+            }
+            let mismatches = await WritePolicyRig.saving(connections.flatMap { [$0.approving, $0.declining] }) {
+                var found: [String] = []
+                for (cell, pair) in zip(AgentWriteCell.all, connections) {
+                    found += await check(path, cell, approving: pair.approving, declining: pair.declining, in: session)
+                }
+                return found
             }
             #expect(mismatches.isEmpty, "\(path.rawValue):\n\(mismatches.joined(separator: "\n"))")
         }
 
-        private func check(_ path: AgentWritePath, _ cell: AgentWriteCell, in session: Session) async -> [String] {
+        private func check(
+            _ path: AgentWritePath,
+            _ cell: AgentWriteCell,
+            approving: DatabaseConnection,
+            declining: DatabaseConnection,
+            in session: Session
+        ) async -> [String] {
             let expected = AgentWritePath.expected(path, cell)
-            let approved = await run(path, cell, answer: .approveAll, in: session)
+            let approved = await run(path, connection: approving, answer: .approveAll, in: session)
             var mismatches: [String] = []
             let label = "\(cell), expected \(expected)"
 
@@ -110,7 +133,7 @@ extension GlobalStateSuites {
             }
 
             guard let first = prompts.first else { return mismatches }
-            let declined = await run(path, cell, answer: .refuseAll, in: session)
+            let declined = await run(path, connection: declining, answer: .refuseAll, in: session)
             if !declined.refused {
                 mismatches.append("\(label), first prompt declined: not refused (\(declined.detail))")
             }
@@ -126,23 +149,13 @@ extension GlobalStateSuites {
         // A turn as the chat runs one: AI policy before it starts, the card, then the tool with the card's approval.
         private func run(
             _ path: AgentWritePath,
-            _ cell: AgentWriteCell,
+            connection: DatabaseConnection,
             answer: WritePolicyPrompts.Answer,
             in session: Session
         ) async -> Observation {
             let toolName = session.toolName(for: path)
             let prompts = WritePolicyPrompts(answer)
-            let rig = WritePolicyRig(
-                connection: WritePolicyRig.connection(
-                    type: .postgresql,
-                    externalAccess: cell.externalAccess,
-                    aiPolicy: cell.aiPolicy,
-                    safeMode: cell.safeMode,
-                    alwaysAllowedTools: cell.alwaysAllowed ? [toolName] : []
-                ),
-                prompts: prompts,
-                live: true
-            )
+            let rig = WritePolicyRig(connection: connection, prompts: prompts, live: true)
             defer { rig.tearDown() }
             let outsideBefore = session.outside.received.count
             var allowed = session.server
