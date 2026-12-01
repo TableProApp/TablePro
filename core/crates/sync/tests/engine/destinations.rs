@@ -16,6 +16,7 @@ use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
+use tablepro_sync::api::control::{SyncCategories, SyncControl};
 use tablepro_sync::api::error::{AdapterError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
@@ -24,6 +25,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateFiles, StateStore, Table};
 use tablepro_sync::api::transport::PulledRecord;
+use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
@@ -775,4 +777,67 @@ async fn a_pull_asks_the_secrets_store_before_the_record_lands_and_a_refusal_hol
         stored_personal(&server, "connection", &id(1)).unwrap().fields,
         Some(json!({"name": "Prod", "icon_name": "two"}))
     );
+}
+
+// Password sync off, by the person or by policy: each secret is the device's own, a password changed here never goes
+// up, and it follows its record to a pulled destination as on 0.88. The secrets' store is not asked, so its refusal of
+// a value it would wait to send never holds the record.
+async fn lands_with_passwords_off(off: impl AsyncFnOnce(&FakeServer, &Device)) -> (Vec<String>, Option<Value>) {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let releasing = Arc::new(Releasing {
+        inner: MemoryAdapter::new(Kind::SecretEnvelope, "secrets", StoreFile::new()),
+        asked: Arc::clone(&asked),
+        landed: Arc::new(Mutex::new(Vec::new())),
+        refuse: AtomicBool::new(true),
+    });
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .extra_adapter(Arc::clone(&releasing) as Arc<dyn RecordAdapter>)
+        .build()
+        .await;
+    mac.connections
+        .put(&id(1), json!({"name": "Prod", "host": "db.internal"}));
+    mac.sync().await;
+    off(&server, &mini).await;
+    mini.sync().await;
+
+    mac.connections
+        .put(&id(1), json!({"name": "Prod", "host": "db.elsewhere"}));
+    mac.sync().await;
+    mini.sync().await;
+
+    let asked = asked.lock().unwrap().clone();
+    (asked, mini.connections.get(&id(1)))
+}
+
+#[tokio::test]
+async fn with_password_sync_turned_off_here_a_pulled_destination_lands_and_the_secret_follows_it() {
+    let (asked, stored) = lands_with_passwords_off(async |_: &FakeServer, mini: &Device| {
+        mini.sync
+            .set_categories(SyncCategories {
+                off: Vec::new(),
+                passwords: false,
+            })
+            .await
+            .unwrap();
+    })
+    .await;
+
+    assert!(asked.is_empty());
+    assert_eq!(stored, Some(json!({"name": "Prod", "host": "db.elsewhere"})));
+}
+
+#[tokio::test]
+async fn with_password_sync_off_by_policy_a_pulled_destination_lands_and_the_secret_follows_it() {
+    let (asked, stored) = lands_with_passwords_off(async |server: &FakeServer, _: &Device| {
+        server.set_policies(Policies {
+            password_sync: false,
+            ..Policies::default()
+        });
+    })
+    .await;
+
+    assert!(asked.is_empty());
+    assert_eq!(stored, Some(json!({"name": "Prod", "host": "db.elsewhere"})));
 }

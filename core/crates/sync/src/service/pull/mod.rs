@@ -15,7 +15,7 @@ use tablepro_records::schema::readable;
 
 use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
 use super::refill::Cut;
-use super::scopes::refresh;
+use super::scopes::{kind_off, refresh};
 use super::sealed::{Place, Sealing, is_sealed};
 use super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::{PassCtx, ServiceSync, begin};
@@ -66,6 +66,9 @@ struct Pull {
     older_read: bool,
     // The categories as the pass began, so one pass never reads a kind it then skips.
     categories: DeviceCategories,
+    // Whether the personal scope's secrets sync this pass. While they do not, each is the device's own and follows its
+    // record to a pulled destination, as on 0.88 (0114, A pulled destination does not take a stored secret).
+    passwords: bool,
     // Personal data arriving this pass, in the personal scope only.
     arrival: Option<Arc<Arrival>>,
     // The sealed copy of each history entry and personal record this pull opened, which a hold keeps instead of the
@@ -422,6 +425,7 @@ impl ServiceSync {
             older: scope == ScopeName::History && snapshot,
             older_read: false,
             categories,
+            passwords: false,
             arrival,
             sealed: HashMap::new(),
             sealing,
@@ -430,6 +434,9 @@ impl ServiceSync {
             sealed_floors: HashMap::new(),
         };
         refresh(&mut row, info);
+        pull.passwords = scope == ScopeName::Personal
+            && pull.categories.syncs(Kind::SecretEnvelope)
+            && !kind_off(row.policies, scope, Kind::SecretEnvelope);
         if row.epoch.is_none() {
             row.epoch = Some(ctx.body.epoch);
             row.lineage.clone_from(&info.epochs);
@@ -1347,7 +1354,7 @@ impl ServiceSync {
             if let Some(adapter) = adapters.get(index) {
                 let landing = secrets
                     .as_deref()
-                    .filter(|_| scope == ScopeName::Personal && adapter.kind() != Kind::SecretEnvelope);
+                    .filter(|_| pull.passwords && adapter.kind() != Kind::SecretEnvelope);
                 let _held = match landing {
                     Some(secrets) => secrets.landing_hold().await,
                     None => None,
@@ -1600,6 +1607,7 @@ impl ServiceSync {
             older: false,
             older_read: false,
             categories: self.categories(),
+            passwords: false,
             arrival: None,
             sealed: HashMap::new(),
             sealing: None,
