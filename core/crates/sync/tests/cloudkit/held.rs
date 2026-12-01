@@ -236,26 +236,23 @@ async fn a_copy_this_build_cannot_project_is_held_and_not_asked_for_on_every_pas
     );
 }
 
+// A record a build before 0114 held for the person, whose copy the store can no longer read, is held again for the
+// newer change it cannot read.
 #[tokio::test]
-async fn a_value_waiting_for_approval_gives_way_to_a_newer_unread_change_and_goes_with_a_deletion() {
+async fn a_record_an_earlier_build_held_for_approval_gives_way_to_a_newer_unread_change() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod"}));
     rig.fetch().await.unwrap();
-    rig.hold_for_approval(Kind::Connection, A).await;
+    rig.hold(Kind::Connection, A, HeldReason::AwaitingApproval).await;
     rig.store(Kind::Connection).make_unreadable(A);
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "renamed"}));
-    rig.fetch().await.unwrap();
-    let replaced = rig.held(Kind::Connection, A).await.unwrap().reason;
-    rig.save_elsewhere(Kind::Connection, B, &json!({"name": "b", "host": "db.example.com"}));
-    rig.fetch().await.unwrap();
-    let kept = rig.held(Kind::Connection, B).await.map(|row| row.reason);
-    rig.delete_elsewhere(Kind::Connection, B);
+
     rig.fetch().await.unwrap();
 
-    assert_eq!(replaced, HeldReason::Unreadable);
-    assert_eq!(kept, Some(HeldReason::AwaitingApproval));
-    assert!(rig.held(Kind::Connection, B).await.is_none());
-    assert!(rig.waiting().await.is_empty());
+    assert_eq!(
+        rig.held(Kind::Connection, A).await.map(|row| row.reason),
+        Some(HeldReason::Unreadable)
+    );
 }
 
 #[tokio::test]

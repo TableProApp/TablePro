@@ -250,5 +250,8 @@ async fn a_start_that_failed_for_a_reason_that_stays_is_not_tried_again() {
 
     assert_eq!(first, Some("sync.signed_out"));
     assert_eq!(again, Some("sync.signed_out"));
-    assert!(!slot.waits_for_a_call(), "a wake starts nothing for a failure that stays");
+    assert!(
+        !slot.waits_for_a_call(),
+        "a wake starts nothing for a failure that stays"
+    );
 }

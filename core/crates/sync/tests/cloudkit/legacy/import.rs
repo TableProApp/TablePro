@@ -458,16 +458,14 @@ async fn a_cached_copy_this_build_cannot_project_waits_by_id_instead_of_serving_
     );
 }
 
-// The Swift metadata no MAC covers never supplies the value of a member the person has not approved.
+// The Swift metadata no MAC covers never puts a cached value in the store or over the zone's copy.
 #[tokio::test]
-async fn importing_again_keeps_the_state_file_s_base_of_a_value_waiting_for_the_person() {
+async fn importing_again_never_lands_a_cached_value_the_zone_does_not_hold() {
     let rig = Rig::new().await;
     rig.save_elsewhere(Kind::Connection, A, &json!({"name": "prod", "host": "db.internal"}));
     let mirror = Arc::new(FakeLegacyMirror::holding(signed_in()));
     let sync = rig.sync_mirrored(&mirror);
     sync.run_pass(PassReason::Launch).await.unwrap();
-    rig.approve_everything().await;
-    sync.run_pass(PassReason::Poll).await.unwrap();
     rig.save_elsewhere(
         Kind::Connection,
         A,
@@ -488,18 +486,15 @@ async fn importing_again_keeps_the_state_file_s_base_of_a_value_waiting_for_the_
             _ => {}
         }
     }
-    forged.changes_held_for_unreadable.clear();
     mirror.replace(forged);
 
-    let report = rig.sync_mirrored(&mirror).run_pass(PassReason::Launch).await.unwrap();
+    rig.sync_mirrored(&mirror).run_pass(PassReason::Launch).await.unwrap();
 
-    assert_eq!(report.push.saved, 0);
-    assert_eq!(
-        rig.zone_fields(Kind::Connection, A),
-        Some(projected(
-            Kind::Connection,
-            A,
-            &json!({"name": "prod", "host": "elsewhere.example.com"})
-        ))
+    let pulled = projected(
+        Kind::Connection,
+        A,
+        &json!({"name": "prod", "host": "elsewhere.example.com"}),
     );
+    assert_eq!(rig.store(Kind::Connection).fields(A), Some(pulled.clone()));
+    assert_eq!(rig.zone_fields(Kind::Connection, A), Some(pulled));
 }
