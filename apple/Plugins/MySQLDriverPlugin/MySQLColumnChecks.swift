@@ -34,18 +34,43 @@ internal enum MySQLColumnChecks {
         identifierQuotes.map { quoted(name, with: $0) }
     }
 
-    /// Each clause given to the column whose line ends with ` CHECK (<clause>)`. A clause no line ends with
-    /// stays unplaced, and its column is left with none.
-    static func place(clauses: [String], columns: [String], createTable: String) -> [String: String] {
-        var unplaced = clauses
-        var placed: [String: String] = [:]
+    // The catalog's utf8mb3 copy writes `?` for a character outside the BMP (13.0.2), so the clause comes from the line:
+    // matched against the catalog, such a check was never placed and a MODIFY dropped it.
+    static func ownChecks(columns: [String], createTable: String) -> [String: String] {
+        var checks: [String: String] = [:]
         for column in columns {
             guard let line = columnLine(column, in: createTable),
-                  let index = unplaced.firstIndex(where: { line.hasSuffix(" CHECK (\($0))") })
+                  let clause = trailingCheck(inLine: line)
             else { continue }
-            placed[column] = unplaced.remove(at: index)
+            checks[column] = clause
         }
-        return placed
+        return checks
+    }
+
+    // MariaDB prints a column's own check last on its line, after the comment and any generation clause.
+    static func trailingCheck(inLine line: Substring) -> String? {
+        let scalars = Array(line.unicodeScalars)
+        var tokens: [Range<Int>] = []
+        var index = 0
+        while index < scalars.count {
+            guard !scalars[index].properties.isWhitespace else {
+                index += 1
+                continue
+            }
+            let start = index
+            while index < scalars.count, !scalars[index].properties.isWhitespace {
+                guard let end = endOfUnit(in: scalars, from: index) else { return nil }
+                index = end
+            }
+            tokens.append(start..<index)
+        }
+        guard tokens.count >= 2,
+              let group = tokens.last,
+              scalars[group.lowerBound] == "(",
+              endOfUnit(in: scalars, from: group.lowerBound) == group.upperBound,
+              String(String.UnicodeScalarView(scalars[tokens[tokens.count - 2]])).uppercased() == "CHECK"
+        else { return nil }
+        return String(String.UnicodeScalarView(scalars[(group.lowerBound + 1)..<(group.upperBound - 1)]))
     }
 
     /// The clause as a `CHANGE` restates it: only a quoted identifier is renamed, never a literal such as a JSON path.
@@ -166,6 +191,38 @@ internal enum MySQLColumnChecks {
         return nil
     }
 
+    // Nil for a quoted name or a group the line never closes.
+    private static func endOfUnit(in scalars: [Unicode.Scalar], from start: Int) -> Int? {
+        switch scalars[start] {
+        case "'":
+            return endOfStringLiteral(in: scalars, openingAt: start)
+        case "`", "\"":
+            return quotedIdentifier(in: scalars, openingAt: start)?.range.upperBound
+        case "(":
+            var depth = 0
+            var index = start
+            while index < scalars.count {
+                switch scalars[index] {
+                case "'", "`", "\"":
+                    guard let end = endOfUnit(in: scalars, from: index) else { return nil }
+                    index = end
+                    continue
+                case "(":
+                    depth += 1
+                case ")":
+                    depth -= 1
+                    if depth == 0 { return index + 1 }
+                default:
+                    break
+                }
+                index += 1
+            }
+            return nil
+        default:
+            return start + 1
+        }
+    }
+
     /// `SHOW CREATE TABLE` prints each column on a line of its own, two spaces in, with line breaks inside
     /// strings escaped.
     private static func columnLine(_ column: String, in createTable: String) -> Substring? {
@@ -220,7 +277,7 @@ internal extension MySQLPluginDriver {
             guard !clauses.isEmpty else { return [:] }
             let ddl = try await execute(query: "SHOW CREATE TABLE \(qualifiedName(table, schema: schema))")
             guard let createTable = ddl.rows.first?[safe: 1]?.asText else { return [:] }
-            return MySQLColumnChecks.place(clauses: clauses, columns: columns, createTable: createTable)
+            return MySQLColumnChecks.ownChecks(columns: columns, createTable: createTable)
         } catch let error as MariaDBPluginError
             where MySQLCatalogVisibilityRule.settlesBlindness(code: error.code) {
             Self.logger.warning(
@@ -245,7 +302,8 @@ internal extension PluginColumnInfo {
             comment: comment,
             identityKind: identityKind,
             isGenerated: isGenerated,
-            allowedValues: allowedValues,
+            // ENUM and SET values win; otherwise a check of this column against a list of strings gives the picker.
+            allowedValues: allowedValues ?? columnCheck.flatMap { MySQLCheckValueList.values(ofCheck: $0, on: name) },
             generationExpression: generationExpression,
             generationKind: generationKind,
             ddlSpelling: ddlSpelling,

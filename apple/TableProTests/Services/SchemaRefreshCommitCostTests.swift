@@ -324,6 +324,26 @@ struct SchemaGroupedRefreshCostTests {
         await disconnect(connection)
     }
 
+    @Test("A schema switch back to a schema whose kept catalog is current reads nothing")
+    func schemaSwitchKeepsACurrentCatalog() async {
+        let (connection, driver) = connect(schemas: ["s0", "s1"])
+        // The session browses the schema too, or the load is not the browsed scope's and shows nothing.
+        if var session = DatabaseManager.shared.session(for: connection.id) {
+            session.browseSchema = "s1"
+            DatabaseManager.shared.injectSession(session, for: connection.id)
+        }
+        let service = refreshService(driver, connection: connection, browsing: "s1")
+        await service.refreshForSchemaSwitch(connectionId: connection.id)
+        let firstRead = driver.reads
+        driver.forgetReads()
+
+        await service.refreshForSchemaSwitch(connectionId: connection.id)
+
+        #expect(firstRead.contains("tables:s1"))
+        #expect(driver.reads.isEmpty)
+        await disconnect(connection)
+    }
+
     @Test("A database switch reads no tree list")
     func databaseSwitchReadsNoTreeList() async {
         let schemas = (0..<5).map { "s\($0)" }

@@ -44,15 +44,16 @@ struct BoundKey: Codable, Equatable, Hashable {
         )
     }
 
-    // A character with no key code on the active layout yields .cleared, so the binding reads as unassigned instead of aliasing another key.
+    // A character the layout lacks takes its US key position; only one with no US key either yields .cleared.
     static func character(
         _ character: Character,
         command: Bool = false,
         shift: Bool = false,
         option: Bool = false,
-        control: Bool = false
+        control: Bool = false,
+        on layout: KeyboardLayout.Snapshot = KeyboardLayout.current
     ) -> BoundKey {
-        guard let keyCode = KeyboardLayout.keyCode(for: character) else {
+        guard let keyCode = layout.keyCode(for: character, command: command) else {
             assertionFailure("No key code for '\(character)' on the active keyboard layout")
             return .cleared
         }
@@ -78,7 +79,7 @@ struct BoundKey: Codable, Equatable, Hashable {
         if isSpecialKey {
             resolvedKeyCode = Self.specialKeyByLegacyName[legacyKey]?.rawValue
         } else if legacyKey.count == 1, let character = legacyKey.first {
-            resolvedKeyCode = KeyboardLayout.keyCode(for: character)
+            resolvedKeyCode = KeyboardLayout.keyCode(for: character, command: command)
         } else {
             resolvedKeyCode = nil
         }
@@ -110,19 +111,27 @@ struct BoundKey: Codable, Equatable, Hashable {
     }
 
     var swiftUIKeyEquivalent: KeyEquivalent? {
+        swiftUIKeyEquivalent(on: KeyboardLayout.current)
+    }
+
+    func swiftUIKeyEquivalent(on layout: KeyboardLayout.Snapshot) -> KeyEquivalent? {
         if let special = Self.specialKeyEquivalent(for: keyCode) {
             return special
         }
         if let scalar = Self.functionKeyScalar(for: keyCode) {
             return KeyEquivalent(Character(scalar))
         }
-        guard let character = KeyboardLayout.baseCharacter(for: keyCode) else { return nil }
+        guard let character = layout.character(for: keyCode, command: command) else { return nil }
         return KeyEquivalent(character)
     }
 
-    // Always the unshifted character: AppKit infers Shift from an uppercase equivalent, and Shift belongs in modifierFlags.
     var menuKeyEquivalent: String? {
-        swiftUIKeyEquivalent.map { String($0.character) }
+        menuKeyEquivalent(on: KeyboardLayout.current)
+    }
+
+    // Always the unshifted character: AppKit infers Shift from an uppercase equivalent, and Shift belongs in modifierFlags.
+    func menuKeyEquivalent(on layout: KeyboardLayout.Snapshot) -> String? {
+        swiftUIKeyEquivalent(on: layout).map { String($0.character) }
     }
 
     var eventModifiers: EventModifiers {
@@ -144,24 +153,28 @@ struct BoundKey: Codable, Equatable, Hashable {
     }
 
     var displayString: String {
+        displayString(on: KeyboardLayout.current)
+    }
+
+    func displayString(on layout: KeyboardLayout.Snapshot) -> String {
         guard !isCleared else { return "" }
         var parts: [String] = []
         if control { parts.append("⌃") }
         if option { parts.append("⌥") }
         if shift { parts.append("⇧") }
         if command { parts.append("⌘") }
-        parts.append(displayKey)
+        parts.append(displayKey(on: layout))
         return parts.joined()
     }
 
-    private var displayKey: String {
+    private func displayKey(on layout: KeyboardLayout.Snapshot) -> String {
         if let glyph = Self.specialKeyGlyph(for: keyCode) {
             return glyph
         }
         if let index = KeyCode(rawValue: keyCode)?.functionKeyIndex {
             return "F\(index)"
         }
-        if let character = KeyboardLayout.baseCharacter(for: keyCode) {
+        if let character = layout.character(for: keyCode, command: command) {
             return String(character).uppercased()
         }
         return "?"
@@ -244,6 +257,58 @@ struct BoundKey: Codable, Equatable, Hashable {
         case .pageUp: return "⇞"
         case .pageDown: return "⇟"
         default: return nil
+        }
+    }
+}
+
+extension BoundKey {
+    // A default names the character it types, not a key code, so each layout resolves it again.
+    struct Spec: Sendable {
+        private enum Key: Sendable {
+            case character(Character)
+            case special(KeyCode)
+        }
+
+        private let key: Key
+        private let command: Bool
+        private let shift: Bool
+        private let option: Bool
+        private let control: Bool
+
+        static func character(
+            _ character: Character,
+            command: Bool = false,
+            shift: Bool = false,
+            option: Bool = false,
+            control: Bool = false
+        ) -> Spec {
+            Spec(key: .character(character), command: command, shift: shift, option: option, control: control)
+        }
+
+        static func special(
+            _ key: KeyCode,
+            command: Bool = false,
+            shift: Bool = false,
+            option: Bool = false,
+            control: Bool = false
+        ) -> Spec {
+            Spec(key: .special(key), command: command, shift: shift, option: option, control: control)
+        }
+
+        func resolved(on layout: KeyboardLayout.Snapshot) -> BoundKey {
+            switch key {
+            case .character(let character):
+                return BoundKey.character(
+                    character,
+                    command: command,
+                    shift: shift,
+                    option: option,
+                    control: control,
+                    on: layout
+                )
+            case .special(let special):
+                return BoundKey.special(special, command: command, shift: shift, option: option, control: control)
+            }
         }
     }
 }

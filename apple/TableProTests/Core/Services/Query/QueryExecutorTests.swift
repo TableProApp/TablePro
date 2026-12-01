@@ -171,13 +171,14 @@ struct QueryExecutorTests {
         #expect(QuerySqlParser.parseSQLiteCheckConstraintValues(createSQL: ddl, columnName: "level") == nil)
     }
 
-    @Test("A bare NULL in the list is skipped", arguments: [
+    // Measured with the SQLite 3.54 CLI: `CHECK (s IN ('a', NULL))` accepts 'zzz', so a picker of 'a' would keep it out.
+    @Test("A bare NULL in the list offers no picker", arguments: [
         "CHECK (status IN ('a', 'b', NULL))",
         "CHECK (status IN (NULL, 'a', 'b'))",
     ])
-    func parseSQLiteCheckSkipsNull(check: String) {
+    func parseSQLiteCheckWithNullOffersNoPicker(check: String) {
         let ddl = "CREATE TABLE t (status TEXT \(check))"
-        #expect(QuerySqlParser.parseSQLiteCheckConstraintValues(createSQL: ddl, columnName: "status") == ["a", "b"])
+        #expect(QuerySqlParser.parseSQLiteCheckConstraintValues(createSQL: ddl, columnName: "status") == nil)
     }
 
     @Test("A cast after each literal still reads, as CockroachDB stores the list")

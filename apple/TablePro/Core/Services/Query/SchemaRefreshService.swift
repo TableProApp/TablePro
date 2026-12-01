@@ -213,6 +213,10 @@ final class SchemaRefreshService {
     func refreshForSchemaSwitch(connectionId: UUID) async {
         guard let connection = databaseManager?.session(for: connectionId)?.connection else { return }
         guard pluginManager.databaseGroupingStrategy(for: connection.type) == .hierarchicalSchema else {
+            let browseScope = metadataDriverProvider.browseScope(for: connectionId)
+            guard !schemaService.keepsCurrentCatalog(for: connectionId, browsing: browseScope, providers: providerRegistry) else {
+                return
+            }
             await refresh(connection: connection)
             return
         }
