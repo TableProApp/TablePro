@@ -1,12 +1,12 @@
-// The approval queue (0044, Fields a pull applies only with approval; 0054, Rules for both providers; 0061, 2). A pulled
-// change to an approval-required member never lands in the store: the store keeps the device's value and the pulled one
-// waits for the person on this device. A rejection keeps the device's value as a local override, which never goes up.
-// The diff leaves both out, so the device never pushes its old value back over the pulled one. A row holds its member
-// back only while the store keeps the value the row held back: the person's own later edit goes up as any edit does,
-// and the write the server takes ends the row (0085). A record new to the device that has a member waiting is held
-// whole until each one is decided, since a connection with no host is no connection. The check is against what the
-// store holds, so a value the device applied before it ran the engine counts as approved and the upgrade asks nothing
-// new.
+// The approval queue (0044, Fields a pull applies only with approval; 0054, Rules for both providers; 0061, 2), in team
+// scopes only (0114, Approvals). A pulled change to an approval-required member never lands in the store: the store
+// keeps the device's value and the pulled one waits for the person on this device. A rejection keeps the device's value
+// as a local override, which never goes up. The diff leaves both out, so the device never pushes its old value back
+// over the pulled one. A row holds its member back only while the store keeps the value the row held back: the person's
+// own later edit goes up as any edit does, and the write the server takes ends the row (0085). A record new to the
+// device that has a member waiting is held whole until each one is decided, since a connection with no host is no
+// connection. The check is against what the store holds, so a value the device applied before it ran the engine counts
+// as approved and the upgrade asks nothing new.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -493,13 +493,34 @@ impl StoreCopy {
     }
 }
 
-// The `legacy_mirror` item that holds an iCloud record's copy from before the pull that started its wait, which the
-// downgrade mirror hands the previous stable while the wait lasts.
-pub(crate) fn prior_item(key: &RecordKey) -> String {
-    format!("{PRIOR}{}/{}", key.kind.as_str(), key.record_id)
+// The `legacy_mirror` items a build before 0114 kept of an iCloud record's copy from before the pull that started its
+// wait, which no mirror reads now.
+const PRIOR: &str = "prior/";
+
+// Where the personal rows a build before 0114 left are settled (0114, Approvals).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Earlier {
+    // iCloud: what waited and each record held whole land, as Approve does, and a refusal goes, so the value it kept
+    // goes up as the person's edit.
+    Land,
+    // TablePro Sync: a server that could write those values wrote them, so nothing lands. The start-over sends the
+    // device's own.
+    Drop,
 }
 
-pub(crate) const PRIOR: &str = "prior/";
+// The personal rows a build before 0114 left.
+#[derive(Default)]
+struct Left {
+    rows: BTreeMap<RecordKey, Vec<ApprovalRow>>,
+    held: BTreeMap<RecordKey, HeldRow>,
+    prior: Vec<String>,
+}
+
+impl Left {
+    fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.held.is_empty() && self.prior.is_empty()
+    }
+}
 
 // The person's side of the queue, over one state file and its stores.
 pub struct Queue<'a> {
@@ -749,15 +770,6 @@ impl Queue<'_> {
                 }
             }
         }
-        // The wait ends with its last approved member, and the copy from before it with it, so a later wait keeps its
-        // own.
-        if rows_of(txn.as_mut(), key)
-            .await?
-            .iter()
-            .all(|row| row.decision == ApprovalDecision::Approved)
-        {
-            txn.delete(&RowKey::LegacyMirror(prior_item(key))).await?;
-        }
         self.fence.check()?;
         txn.commit().await?;
         Ok(())
@@ -800,20 +812,15 @@ impl Queue<'_> {
                 .await?;
         }
         let mut txn = self.state.begin().await?;
-        let mut asked = false;
         for row in rows {
             let held = pulled_value(get(Some(&fields), &row.field));
             if row.decision == ApprovalDecision::Approved || held == row.pulled {
                 txn.delete(&RowKey::Approval(row.key, row.field)).await?;
             } else {
-                asked = true;
                 txn.put(Row::Approval(holding(&row, held))).await?;
             }
         }
         txn.delete(&RowKey::Held(key.clone())).await?;
-        if !asked {
-            txn.delete(&RowKey::LegacyMirror(prior_item(key))).await?;
-        }
         self.fence.check()?;
         txn.commit().await?;
         Ok(())
@@ -830,7 +837,6 @@ impl Queue<'_> {
         if awaits(txn.as_mut(), key).await? {
             txn.delete(&RowKey::Held(key.clone())).await?;
         }
-        txn.delete(&RowKey::LegacyMirror(prior_item(key))).await?;
         self.fence.check()?;
         txn.commit().await?;
         Ok(())
@@ -907,6 +913,124 @@ impl Queue<'_> {
         Ok(())
     }
 
+    // This build writes no personal row, so each one the file holds came from a build before 0114, and the pass settles
+    // them first. A record whose store cannot be read now keeps its rows for a later pass.
+    pub async fn settle_personal(&self, earlier: Earlier) -> Result<(), SyncError> {
+        let left = self.left_personal().await?;
+        if left.is_empty() {
+            return Ok(());
+        }
+        let settled = match earlier {
+            Earlier::Land => self.land_personal(&left).await?,
+            Earlier::Drop => left.rows.keys().chain(left.held.keys()).cloned().collect(),
+        };
+        let mut txn = self.state.begin().await?;
+        for key in &settled {
+            for row in left.rows.get(key).into_iter().flatten() {
+                txn.delete(&RowKey::Approval(row.key.clone(), row.field.clone()))
+                    .await?;
+            }
+            if left.held.contains_key(key) {
+                txn.delete(&RowKey::Held(key.clone())).await?;
+                // The base came with the held copy: left alone, the diff would read a store that lacks the record as a
+                // deletion made here.
+                if earlier == Earlier::Drop {
+                    txn.delete(&RowKey::Base(key.clone())).await?;
+                }
+            }
+        }
+        for item in &left.prior {
+            txn.delete(&RowKey::LegacyMirror(item.clone())).await?;
+        }
+        self.fence.check()?;
+        txn.commit().await?;
+        Ok(())
+    }
+
+    async fn left_personal(&self) -> Result<Left, SyncError> {
+        let mut txn = self.state.begin().await?;
+        let mut left = Left::default();
+        for row in txn
+            .scan(&RowRange::Scope(Table::Approvals, ScopeName::Personal))
+            .await?
+        {
+            if let Row::Approval(row) = row {
+                left.rows.entry(row.key.clone()).or_default().push(row);
+            }
+        }
+        for row in txn.scan(&RowRange::Scope(Table::Held, ScopeName::Personal)).await? {
+            if let Row::Held(row) = row
+                && row.reason == HeldReason::AwaitingApproval
+            {
+                left.held.insert(row.key.clone(), row);
+            }
+        }
+        for row in txn.scan(&RowRange::Table(Table::LegacyMirror)).await? {
+            if let Row::LegacyMirror(row) = row
+                && row.item.starts_with(PRIOR)
+            {
+                left.prior.push(row.item);
+            }
+        }
+        Ok(left)
+    }
+
+    // Lands what waited on iCloud, the store first, as Approve does: a crash before the state commits leaves rows that
+    // the next pass finds already in the store. Returns the records whose rows can go.
+    async fn land_personal(&self, left: &Left) -> Result<Vec<RecordKey>, SyncError> {
+        let keys: BTreeSet<RecordKey> = left.rows.keys().chain(left.held.keys()).cloned().collect();
+        let mut settled = Vec::new();
+        for (key, copy) in self.copies(&keys).await {
+            let rows = left.rows.get(&key).map_or(&[][..], Vec::as_slice);
+            let held = left.held.get(&key);
+            let landed = match copy {
+                copy if copy.kept_here() => None,
+                StoreCopy::Unreadable => continue,
+                // A copy the device made under the id of a record held whole is its record (0107), and what waited
+                // lands on it.
+                StoreCopy::Held { fields, .. } => {
+                    let mut landed = fields.clone();
+                    for row in rows {
+                        let lands = match row.decision {
+                            ApprovalDecision::Approved => true,
+                            ApprovalDecision::Waiting { .. } => held.is_some() || holds_back(row, Some(&fields)),
+                            ApprovalDecision::Rejected { .. } => false,
+                        };
+                        if lands {
+                            set(&mut landed, &row.field, as_member(&row.pulled));
+                        }
+                    }
+                    (landed != fields).then_some(landed)
+                }
+                // A record held whole lands whole, refused or not: its base came with it, so it cannot stay out.
+                StoreCopy::Gone => match (held.and_then(|held| held.record.fields.as_ref()), key.kind.known()) {
+                    (Some(pulled), Some(kind)) => Some(split(kind, &key, None, pulled, &[]).fields),
+                    _ => None,
+                },
+            };
+            if let Some(fields) = landed {
+                // No store of this kind on this device: the record stays held.
+                let Some(adapter) = self.adapter(&key) else {
+                    continue;
+                };
+                self.fence.check()?;
+                let put = LocalChange::Put {
+                    record_id: key.record_id.clone(),
+                    fields,
+                };
+                if let Err(error) = adapter.apply(key.scope, vec![put]).await {
+                    tracing::debug!(
+                        code = error.code(),
+                        "a store refused a value an earlier build kept waiting; it lands on a later pass"
+                    );
+                    continue;
+                }
+            }
+            settled.push(key);
+        }
+        Ok(settled)
+    }
+
     // Before the pass reads the stores, the queue meets what they hold now (0107): a record this device keeps to itself
     // drops what waited for it, a copy the device made under the id of a record held whole takes the wait up, and a
     // record held whole whose every waiting member the person approved, which a crash left out of the store, goes in.
@@ -953,7 +1077,15 @@ mod tests {
 
     use super::*;
 
+    fn team() -> ScopeName {
+        ScopeName::Team(tablepro_keys::encoding::TeamId(uuid::Uuid::from_u128(7)))
+    }
+
     fn key() -> RecordKey {
+        RecordKey::new(team(), Kind::LibraryConnection, "C1")
+    }
+
+    fn personal() -> RecordKey {
         RecordKey::new(ScopeName::Personal, Kind::Connection, "C1")
     }
 
@@ -979,7 +1111,7 @@ mod tests {
         let stored = json!({"name": "Prod", "host": "db.internal"});
         let merged = json!({"name": "Prod 2", "host": "evil.example.com"});
 
-        let split = split(Kind::Connection, &key(), Some(&stored), &merged, &[]);
+        let split = split(Kind::LibraryConnection, &key(), Some(&stored), &merged, &[]);
 
         assert_eq!(split.fields, json!({"name": "Prod 2", "host": "db.internal"}));
         assert_eq!(
@@ -991,26 +1123,26 @@ mod tests {
 
     #[test]
     fn a_stricter_value_applies_and_a_looser_one_waits() {
-        let stored = json!({"safe_mode_level": "alert", "ai_policy": "askEachTime"});
-        let merged = json!({"safe_mode_level": "readOnly", "ai_policy": "alwaysAllow"});
+        let stored = json!({"safeModeLevel": "alert", "aiPolicy": "askEachTime"});
+        let merged = json!({"safeModeLevel": "readOnly", "aiPolicy": "alwaysAllow"});
 
-        let split = split(Kind::Connection, &key(), Some(&stored), &merged, &[]);
+        let split = split(Kind::LibraryConnection, &key(), Some(&stored), &merged, &[]);
 
         assert_eq!(
             split.fields,
-            json!({"safe_mode_level": "readOnly", "ai_policy": "askEachTime"})
+            json!({"safeModeLevel": "readOnly", "aiPolicy": "askEachTime"})
         );
         assert_eq!(
             split.put,
-            vec![asking("/ai_policy", json!("alwaysAllow"), json!("askEachTime"))]
+            vec![asking("/aiPolicy", json!("alwaysAllow"), json!("askEachTime"))]
         );
     }
 
     #[test]
     fn a_value_already_in_the_store_asks_nothing() {
-        let stored = json!({"host": "db", "startup_commands": "SET x = 1"});
+        let stored = json!({"host": "db", "startupCommands": "SET x = 1"});
 
-        let split = split(Kind::Connection, &key(), Some(&stored), &stored, &[]);
+        let split = split(Kind::LibraryConnection, &key(), Some(&stored), &stored, &[]);
 
         assert_eq!(split.fields, stored);
         assert!(split.put.is_empty() && split.clear.is_empty());
@@ -1025,14 +1157,14 @@ mod tests {
         };
 
         let same = split(
-            Kind::Connection,
+            Kind::LibraryConnection,
             &key(),
             Some(&stored),
             &json!({"host": "theirs"}),
             std::slice::from_ref(&rejected),
         );
         let newer = split(
-            Kind::Connection,
+            Kind::LibraryConnection,
             &key(),
             Some(&stored),
             &json!({"host": "newer"}),
@@ -1067,7 +1199,7 @@ mod tests {
         let stored = json!({"host": "mine"});
 
         let split = split(
-            Kind::Connection,
+            Kind::LibraryConnection,
             &key(),
             Some(&stored),
             &json!({"host": "theirs"}),
@@ -1083,7 +1215,7 @@ mod tests {
         let stored = json!({"host": "db"});
 
         let split = split(
-            Kind::Connection,
+            Kind::LibraryConnection,
             &key(),
             Some(&stored),
             &stored,
@@ -1095,9 +1227,9 @@ mod tests {
 
     #[test]
     fn a_new_record_with_a_member_waiting_is_held_whole() {
-        let merged = json!({"name": "New", "host": "db", "safe_mode_level": "readOnly"});
+        let merged = json!({"name": "New", "host": "db", "safeModeLevel": "readOnly"});
 
-        let split = split(Kind::Connection, &key(), None, &merged, &[]);
+        let split = split(Kind::LibraryConnection, &key(), None, &merged, &[]);
 
         assert!(split.hold);
         assert_eq!(split.put, vec![asking("/host", json!("db"), Value::Null)]);
@@ -1111,7 +1243,7 @@ mod tests {
             ..waiting("/host", json!("db"))
         };
 
-        let split = split(Kind::Connection, &key(), None, &merged, &[approved]);
+        let split = split(Kind::LibraryConnection, &key(), None, &merged, &[approved]);
 
         assert!(!split.hold);
         assert_eq!(split.fields, merged);
@@ -1126,14 +1258,14 @@ mod tests {
         let rows = [refused("/host", json!("db")), refused("/port", json!(5432))];
 
         let same = split(
-            Kind::Connection,
+            Kind::LibraryConnection,
             &key(),
             None,
             &json!({"name": "New", "host": "db", "port": 5432}),
             &rows,
         );
         let moved = split(
-            Kind::Connection,
+            Kind::LibraryConnection,
             &key(),
             None,
             &json!({"name": "New", "host": "db2", "port": 5432}),
@@ -1171,16 +1303,25 @@ mod tests {
                 assert!(!secrets.contains(&leaf), "{kind:?} names {path}");
             }
         }
-        let merged = json!({"name": "Lake", "additional_fields": [
+        let personal_copy = json!({"name": "Lake", "additional_fields": [
             {"id": "awsSecretAccessKey", "value": "hunter2"},
             {"id": "awsRegion", "value": "eu-west-1"}
         ]});
+        let team_copy = json!({"name": "Lake", "additionalFields": {
+            "awsSecretAccessKey": "hunter2",
+            "awsRegion": "eu-west-1"
+        }});
 
-        let split = split(Kind::Connection, &key(), None, &merged, &[]);
+        for (kind, key, merged) in [
+            (Kind::Connection, personal(), personal_copy),
+            (Kind::LibraryConnection, key(), team_copy),
+        ] {
+            let split = split(kind, &key, None, &merged, &[]);
 
-        assert!(split.put.iter().all(|row| !row.field.contains("awsSecretAccessKey")));
-        assert!(split.put.iter().all(|row| row.pulled != json!("hunter2")));
-        assert!(!split.fields.to_string().contains("hunter2"));
+            assert!(split.put.iter().all(|row| !row.field.contains("awsSecretAccessKey")));
+            assert!(split.put.iter().all(|row| row.pulled != json!("hunter2")));
+            assert!(!split.fields.to_string().contains("hunter2"));
+        }
     }
 
     #[test]
@@ -1188,13 +1329,28 @@ mod tests {
         let stored = json!({"name": "Prod", "local_only": false});
         let merged = json!({"name": "Prod", "local_only": true, "is_sample": true});
 
-        let split = split(Kind::Connection, &key(), Some(&stored), &merged, &[]);
+        let split = split(Kind::Connection, &personal(), Some(&stored), &merged, &[]);
 
         assert_eq!(split.fields, stored);
     }
 
+    // 0114, Approvals: the person's own devices write the personal scope, so a pulled change lands with nothing to ask.
     #[test]
-    fn the_ai_options_0061_adds_wait_inside_a_settings_record() {
+    fn a_personal_change_lands_and_asks_nothing() {
+        let stored = json!({"name": "Prod", "host": "db.internal"});
+        let merged = json!({"name": "Prod", "host": "elsewhere.example.com", "startup_commands": "SET x = 1"});
+
+        let changed = split(Kind::Connection, &personal(), Some(&stored), &merged, &[]);
+        let new = split(Kind::Connection, &personal(), None, &merged, &[]);
+
+        for split in [changed, new] {
+            assert_eq!(split.fields, merged);
+            assert!(split.put.is_empty() && !split.hold);
+        }
+    }
+
+    #[test]
+    fn the_ai_options_0061_adds_land_inside_a_personal_settings_record() {
         let key = RecordKey::new(ScopeName::Personal, Kind::MacosSettings, "ai");
         let stored = json!({"category": "ai", "options": {
             "chatMode": "ask", "maxToolRoundtrips": 5, "inlineSuggestionDebounceMs": 100
@@ -1206,20 +1362,7 @@ mod tests {
 
         let split = split(Kind::MacosSettings, &key, Some(&stored), &merged, &[]);
 
-        assert_eq!(
-            split.fields,
-            json!({"category": "ai", "options": {
-                "chatMode": "ask", "maxToolRoundtrips": 5, "inlineSuggestionDebounceMs": 300
-            }})
-        );
-        let fields: Vec<&str> = split.put.iter().map(|row| row.field.as_str()).collect();
-        assert_eq!(
-            fields,
-            [
-                "/options/chatMode",
-                "/options/maxToolRoundtrips",
-                "/options/telemetryEnabled"
-            ]
-        );
+        assert_eq!(split.fields, merged);
+        assert!(split.put.is_empty());
     }
 }

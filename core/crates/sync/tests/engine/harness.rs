@@ -1026,6 +1026,16 @@ impl DeviceBuilder {
         self
     }
 
+    // `connections` holds a team's Team Library connections, where a pulled change still waits for the person (0114,
+    // Approvals). The test adds the team to the server.
+    pub fn team_library(mut self, team: TeamId) -> Self {
+        let file = StoreFile::new();
+        let adapter = MemoryAdapter::new(Kind::LibraryConnection, "team_library", Arc::clone(&file));
+        adapter.register(ScopeName::Team(team));
+        self.connections = Some((adapter, file));
+        self
+    }
+
     pub fn adapter(mut self, scope: ScopeName, adapter: Arc<MemoryAdapter>) -> Self {
         self.extra.push((scope, adapter));
         self
@@ -1122,19 +1132,18 @@ impl Device {
         self.sync.decide_approval(key, field.to_owned(), seen, approve).await
     }
 
-    // Decides every value of a connection that waits, as the review listed it now.
+    // Decides every value of a record that waits, as the review listed it now.
     pub async fn decide_record(&self, record: &str, approve: bool) {
-        let key = RecordKey::new(ScopeName::Personal, Kind::Connection, record);
         let listed = self
             .sync
             .approvals()
             .await
             .unwrap()
             .into_iter()
-            .find(|listed| listed.key == key)
+            .find(|listed| listed.key.record_id == record)
             .unwrap();
         self.sync
-            .decide_record_approval(key, listed.digest, approve)
+            .decide_record_approval(listed.key, listed.digest, approve)
             .await
             .unwrap();
     }

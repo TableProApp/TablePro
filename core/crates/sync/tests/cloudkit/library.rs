@@ -15,14 +15,13 @@ use tablepro_storage::{
     ConnectionProject, ConnectionProjectName, ConnectionStore, DatabaseEnvironment, FavouriteTable, SavedConnection,
     SavedQueryDatabase, SavedQueryWrite, StoragePaths, TableRef, TableScope,
 };
-use tablepro_sync::adapters::approval::Queue;
 use tablepro_sync::adapters::library::{self, StoreStanding};
 use tablepro_sync::adapters::saved_queries::SavedQueryAdapter;
 use tablepro_sync::adapters::settings::{ConnectionStanding, SettingsAdapter};
 use tablepro_sync::api::{AdapterError, HostSettings, RecordAdapter, SettingsDocument};
 use tablepro_sync::cloudkit::fetch::{Categories, FetchReport, Fetcher};
 use tablepro_sync::cloudkit::modify::{PushReport, Pusher, Waits};
-use tablepro_sync::engine::{Adapters, Clock, StopSignal};
+use tablepro_sync::engine::{Clock, StopSignal};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -117,19 +116,6 @@ impl Shelf {
             .await
             .unwrap()
     }
-
-    async fn take_everything(&self) {
-        let adapters = Adapters::new(self.adapters());
-        let stop = StopSignal::new();
-        let queue = Queue {
-            state: &self.rig.state,
-            adapters: &adapters,
-            fence: &stop,
-        };
-        for record in queue.waiting().await.unwrap() {
-            queue.decide_record(&record.key, record.digest, true).await.unwrap();
-        }
-    }
 }
 
 fn mac_tunnel() -> Value {
@@ -212,8 +198,6 @@ async fn a_mac_library_reads_into_the_stores_and_a_push_after_it_sends_nothing()
     save_mac_library(&shelf.rig);
 
     shelf.fetch().await;
-    shelf.take_everything().await;
-    shelf.fetch().await;
     let pushed = shelf.push().await;
     let list = shelf.store.list_blocking().unwrap();
     let folders = shelf.history.table_folders().contents().await.unwrap();
@@ -245,8 +229,6 @@ async fn a_copy_an_ios_build_wrote_reads_in_and_sends_nothing_back() {
     shelf.rig.save_elsewhere(Kind::Connection, A, &ios);
 
     shelf.fetch().await;
-    shelf.take_everything().await;
-    shelf.fetch().await;
     let pushed = shelf.push().await;
 
     assert_eq!(shelf.store.list_blocking().unwrap().connections.len(), 1);
@@ -261,8 +243,6 @@ async fn a_copy_an_ios_build_wrote_reads_in_and_sends_nothing_back() {
 async fn a_rename_goes_up_as_the_one_member_it_changed() {
     let shelf = Shelf::new().await;
     save_mac_library(&shelf.rig);
-    shelf.fetch().await;
-    shelf.take_everything().await;
     shelf.fetch().await;
     let before = shelf.rig.zone_fields(Kind::Connection, A).unwrap();
     let id = shelf.store.list_blocking().unwrap().connections[0].id;
@@ -333,8 +313,6 @@ async fn projects_stay_on_the_device_until_icloud_holds_them_and_a_pull_keeps_th
     let shelf = Shelf::new().await;
     save_mac_library(&shelf.rig);
     shelf.fetch().await;
-    shelf.take_everything().await;
-    shelf.fetch().await;
     let project = shelf
         .store
         .create_project_blocking(ConnectionProject::new(ConnectionProjectName::new("Acme").unwrap()))
@@ -352,7 +330,6 @@ async fn projects_stay_on_the_device_until_icloud_holds_them_and_a_pull_keeps_th
         &json!({"name": "Work 2", "color": "None", "sort_order": 0, "schema_version": 1}),
     );
     shelf.fetch().await;
-    shelf.take_everything().await;
 
     assert_eq!(pushed.queued, 0, "{pushed:?}");
     assert!(

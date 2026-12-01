@@ -15,7 +15,6 @@ use tablepro_storage::{
     SavedQueryDatabase, SshProfile, StorageError, StoragePaths, TableRef, TableScope,
 };
 use tablepro_sync::adapters::library;
-use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::{AdapterError, LocalChange, LocalRecords, RecordAdapter, StoreStamp};
 use tablepro_sync_testing::FakeServer;
@@ -81,24 +80,6 @@ fn connection(id: u128, name: &str) -> SavedConnection {
         "startup_sql": "SET search_path TO shop",
     }))
     .unwrap()
-}
-
-// Pulls on `device` until nothing waits for the person, saying yes to each value.
-async fn take_everything(device: &Device) {
-    for _ in 0..8 {
-        device.sync().await;
-        let waiting = device.waiting().await;
-        if waiting.is_empty() {
-            return;
-        }
-        for approval in waiting {
-            device
-                .sync
-                .decide_approval(approval.key, approval.field, approval.digest, true)
-                .await
-                .unwrap();
-        }
-    }
 }
 
 async fn seed(library: &Library) -> (Uuid, Uuid) {
@@ -200,7 +181,7 @@ async fn two_devices_converge_on_every_kind_of_the_library_and_only_its_own_stat
     seed(&mac_library).await;
 
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let mini_list = mini_library.store.list_blocking().unwrap();
 
     // The devices agree on every record as it goes up; a hop the store names no id or sign-in for reads back with
@@ -235,7 +216,7 @@ async fn an_edit_and_a_deletion_on_one_device_land_on_the_other_and_nothing_else
     let mini = mini_library.device(&server, "dev_mini").await;
     seed(&mac_library).await;
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let settled = mini.sync().await;
 
     mac_library
@@ -243,7 +224,7 @@ async fn an_edit_and_a_deletion_on_one_device_land_on_the_other_and_nothing_else
         .update_blocking(Uuid::from_u128(CONNECTION), |saved| saved.name = "Shop 2".to_owned())
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let renamed = mini_library.store.list_blocking().unwrap().connections[0].name.clone();
     mini_library.store.remove_blocking(Uuid::from_u128(CONNECTION)).unwrap();
     mini.sync().await;
@@ -296,7 +277,7 @@ async fn a_required_an_earlier_ios_build_wrote_sends_nothing_over_the_preferred_
     saved.tls.mode = tablepro_core::TlsMode::Prefer;
     mac_library.store.upsert_blocking(saved).unwrap();
     mac.sync().await;
-    take_everything(&ios).await;
+    ios.sync().await;
 
     ios_library
         .store
@@ -327,7 +308,7 @@ async fn a_copy_kept_local_only_takes_neither_a_pulled_edit_nor_a_pulled_deletio
         .upsert_blocking(connection(CONNECTION, "Shop"))
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let id = Uuid::from_u128(CONNECTION);
     mini_library
         .store
@@ -339,11 +320,11 @@ async fn a_copy_kept_local_only_takes_neither_a_pulled_edit_nor_a_pulled_deletio
         .update_blocking(id, |saved| saved.name = "Shop 2".to_owned())
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let after_edit = mini_library.store.list_blocking().unwrap().connections[0].name.clone();
     mac_library.store.remove_blocking(id).unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     assert_eq!(after_edit, "Shop");
     assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 1);
@@ -423,7 +404,7 @@ async fn a_pull_never_writes_over_an_edit_made_while_it_merged() {
         .unwrap();
     mac.sync().await;
     let (mini, racing) = racing_device(&server, &mini_library, false).await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     mac_library
         .store
@@ -434,7 +415,7 @@ async fn a_pull_never_writes_over_an_edit_made_while_it_merged() {
     mac.sync().await;
     racing.armed.store(true, Ordering::SeqCst);
     let raced = mini.pass().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     mac.sync().await;
 
     let mine = mini_library.store.list_blocking().unwrap().connections[0].clone();
@@ -458,13 +439,13 @@ async fn a_pulled_deletion_spares_a_connection_kept_local_only_while_it_merged()
         .unwrap();
     mac.sync().await;
     let (mini, racing) = racing_device(&server, &mini_library, true).await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     mac_library.store.remove_blocking(Uuid::from_u128(CONNECTION)).unwrap();
     mac.sync().await;
     racing.armed.store(true, Ordering::SeqCst);
     let raced = mini.pass().await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     assert!(raced.is_err());
     assert_eq!(mini_library.store.list_blocking().unwrap().connections.len(), 1);
@@ -525,8 +506,10 @@ fn other_connection(safe_mode: &str) -> Value {
         "username": "app", "safe_mode_level": safe_mode})
 }
 
+// 0114: the person's own devices write the personal scope, so a looser level lands on pull, over one a newer build
+// named too.
 #[tokio::test]
-async fn a_looser_level_pulled_over_one_a_newer_build_named_waits_for_the_person() {
+async fn a_looser_level_pulled_over_one_a_newer_build_named_lands_on_pull() {
     let server = FakeServer::new();
     let mac_library = Library::new().await;
     let mac = mac_library.device(&server, "dev_mac").await;
@@ -534,23 +517,19 @@ async fn a_looser_level_pulled_over_one_a_newer_build_named_waits_for_the_person
     let id = uuid_id(Uuid::from_u128(CONNECTION));
     newer.connections.put(&id, other_connection("approveEach"));
     newer.sync().await;
-    take_everything(&mac).await;
+    mac.sync().await;
     let enforced = mac_library.store.list_blocking().unwrap().connections[0].safe_mode;
 
     newer.connections.put(&id, other_connection("silent"));
     newer.sync().await;
     mac.sync().await;
 
-    let waiting = mac.waiting().await;
     assert_eq!(enforced, tablepro_core::SafeModeLevel::Alert);
     assert_eq!(
         mac_library.store.list_blocking().unwrap().connections[0].safe_mode,
-        tablepro_core::SafeModeLevel::Alert
+        tablepro_core::SafeModeLevel::Silent
     );
-    assert!(
-        waiting.iter().any(|approval| approval.field == "/safe_mode_level"),
-        "{waiting:?}"
-    );
+    assert!(mac.waiting().await.is_empty());
 }
 
 fn tunnelled(name: &str, link: Option<&str>) -> Value {
@@ -564,7 +543,7 @@ fn tunnelled(name: &str, link: Option<&str>) -> Value {
 }
 
 #[tokio::test]
-async fn a_profile_link_waiting_for_the_person_stays_waiting_through_a_later_edit() {
+async fn a_pulled_profile_link_lands_with_a_later_edit() {
     let server = FakeServer::new();
     let mac_library = Library::new().await;
     let mac = mac_library.device(&server, "dev_mac").await;
@@ -573,7 +552,7 @@ async fn a_profile_link_waiting_for_the_person_stays_waiting_through_a_later_edi
     let link = uuid_id(Uuid::from_u128(7));
     other.connections.put(&id, tunnelled("Shop", None));
     other.sync().await;
-    take_everything(&mac).await;
+    mac.sync().await;
 
     other.connections.put(&id, tunnelled("Shop", Some(&link)));
     other.sync().await;
@@ -583,13 +562,9 @@ async fn a_profile_link_waiting_for_the_person_stays_waiting_through_a_later_edi
     mac.sync().await;
 
     let saved = mac_library.store.list_blocking().unwrap().connections[0].clone();
-    let waiting = mac.waiting().await;
     assert_eq!(saved.name, "Shop 2");
-    assert_eq!(saved.details.ssh_profile_id, None);
-    assert!(
-        waiting.iter().any(|approval| approval.field == "/ssh_profile_id"),
-        "{waiting:?}"
-    );
+    assert_eq!(saved.details.ssh_profile_id, Some(Uuid::from_u128(7)));
+    assert!(mac.waiting().await.is_empty());
 }
 
 fn project(store: &ConnectionStore, name: &str) -> Uuid {
@@ -626,7 +601,7 @@ async fn a_project_and_a_connection_s_moves_between_projects_land_on_the_other_d
         .unwrap();
 
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let pulled = mini_library.store.list_blocking().unwrap();
     let in_acme = effective(&mini_library.store);
     mac_library
@@ -634,14 +609,14 @@ async fn a_project_and_a_connection_s_moves_between_projects_land_on_the_other_d
         .move_connections_to_project_blocking(&[id], Some(globex))
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let in_globex = effective(&mini_library.store);
     mac_library
         .store
         .move_connections_to_project_blocking(&[id], None)
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     let names: Vec<&str> = pulled
         .projects_in_order()
@@ -672,12 +647,12 @@ async fn a_deleted_project_leaves_its_connections_in_no_project_on_the_other_dev
         .move_connections_to_project_blocking(&[Uuid::from_u128(CONNECTION)], Some(acme))
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
     let before = effective(&mini_library.store);
 
     mac_library.store.delete_project_blocking(acme).unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     assert_eq!(before, Some(acme));
     assert!(mini_library.store.list_blocking().unwrap().projects.is_empty());
@@ -704,14 +679,14 @@ async fn an_edit_from_a_device_that_never_touches_the_project_leaves_it() {
         .move_connections_to_project_blocking(&[id], Some(acme))
         .unwrap();
     mac.sync().await;
-    take_everything(&mini).await;
+    mini.sync().await;
 
     mini_library
         .store
         .update_blocking(id, |saved| saved.name = "Shop 2".to_owned())
         .unwrap();
     mini.sync().await;
-    take_everything(&mac).await;
+    mac.sync().await;
 
     let list = mac_library.store.list_blocking().unwrap();
     assert_eq!(list.connections[0].name, "Shop 2");
