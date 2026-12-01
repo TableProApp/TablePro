@@ -33,7 +33,7 @@ internal struct AccountKeysPage: View {
     private static func showsResets(_ state: KeyStateInfo?) -> Bool {
         switch state {
         case .approved?, .needsApproval?, .locked?: true
-        case .noKeys?, .noDeviceStore?, .unknown?, .notIncluded?, nil: false
+        case .noKeys?, .noDeviceStore?, .unknown?, .notIncluded?, .interactiveSignInRequired?, nil: false
         }
     }
 
@@ -63,6 +63,21 @@ internal struct AccountKeysPage: View {
                         localized: "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys."
                     )
                 )
+            }
+        case .interactiveSignInRequired?:
+            Section {
+                AccountKeysStatusRow(
+                    symbol: "person.crop.circle",
+                    title: LicensePresentation.licenseKeySignInTitle,
+                    message: String(
+                        localized: "End-to-end encryption needs a sign-in to your TablePro account. This Mac keeps its data."
+                    )
+                )
+
+                HStack {
+                    Spacer()
+                    AccountSignInRenewalButton()
+                }
             }
         case .noDeviceStore?:
             Section {

@@ -2141,6 +2141,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -2328,6 +2330,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_accountservice_remove_device(ulong @ptr,RustBuffer @deviceId
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_accountservice_renew_sign_in(ulong @ptr,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -9048,6 +9061,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_accountservice_renew_sign_in(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_accountservice_server(
     );
 
@@ -14043,6 +14067,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_renew_sign_in();
+            if (checksum != 19421) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_renew_sign_in` checksum `19421`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_server();
             if (checksum != 51770) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_server` checksum `51770`, library returned `{checksum}`");
@@ -16876,6 +16906,8 @@ internal interface IAccountService {
     Task<bool> RefreshPastDeviceLimit();
     /// <exception cref="CoreException"></exception>
     Task RemoveDevice(string @deviceId);
+    /// <exception cref="CoreException"></exception>
+    Task RenewSignIn(CancelToken? @cancel);
     ServerInfo Server();
     /// <exception cref="CoreException"></exception>
     Task SignIn(CancelToken? @cancel);
@@ -17186,6 +17218,24 @@ internal class AccountService : IAccountService, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_remove_device(thisPtr, FfiConverterString.INSTANCE.Lower(@deviceId));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task RenewSignIn(CancelToken? @cancel) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_renew_sign_in(thisPtr, FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -29017,7 +29067,8 @@ internal record AccountStatusInfo (
     string? SessionId, 
     EntitlementProblemTag? Problem, 
     bool Remembered, 
-    bool HasPaid
+    bool HasPaid, 
+    SignInMethodTag? SignInMethod
 ) {
 }
 
@@ -29037,7 +29088,8 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             SessionId: FfiConverterOptionalString.INSTANCE.Read(stream),
             Problem: FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.Read(stream),
             Remembered: FfiConverterBoolean.INSTANCE.Read(stream),
-            HasPaid: FfiConverterBoolean.INSTANCE.Read(stream)
+            HasPaid: FfiConverterBoolean.INSTANCE.Read(stream),
+            SignInMethod: FfiConverterOptionalTypeSignInMethodTag.INSTANCE.Read(stream)
         );
     }
 
@@ -29054,7 +29106,8 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SessionId)
             + FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.AllocationSize(value.Problem)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Remembered)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasPaid);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasPaid)
+            + FfiConverterOptionalTypeSignInMethodTag.INSTANCE.AllocationSize(value.SignInMethod);
     }
 
     public override void Write(AccountStatusInfo value, BigEndianStream stream) {
@@ -29070,6 +29123,7 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.Write(value.Problem, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Remembered, stream);
             FfiConverterBoolean.INSTANCE.Write(value.HasPaid, stream);
+            FfiConverterOptionalTypeSignInMethodTag.INSTANCE.Write(value.SignInMethod, stream);
     }
 }
 
@@ -44192,6 +44246,9 @@ internal record KeyStateInfo {
     public record NotIncluded: KeyStateInfo {}
     
     
+    public record InteractiveSignInRequired: KeyStateInfo {}
+    
+    
 
     
 }
@@ -44227,6 +44284,9 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
             case 7:
                 return new KeyStateInfo.NotIncluded(
                 );
+            case 8:
+                return new KeyStateInfo.InteractiveSignInRequired(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.Read()", value));
         }
@@ -44251,6 +44311,8 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
                 return 4
                     + FfiConverterTypeLockCauseTag.INSTANCE.AllocationSize(variant_value.Cause);
             case KeyStateInfo.NotIncluded variant_value:
+                return 4;
+            case KeyStateInfo.InteractiveSignInRequired variant_value:
                 return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.AllocationSize()", value));
@@ -44283,6 +44345,9 @@ class FfiConverterTypeKeyStateInfo : FfiConverterRustBuffer<KeyStateInfo>{
                 break;
             case KeyStateInfo.NotIncluded variant_value:
                 stream.WriteInt(7);
+                break;
+            case KeyStateInfo.InteractiveSignInRequired variant_value:
+                stream.WriteInt(8);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeKeyStateInfo.Write()", value));
@@ -48589,6 +48654,45 @@ class FfiConverterTypeShareRefusal : FfiConverterRustBuffer<ShareRefusal>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeShareRefusal.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum SignInMethodTag: int {
+    Interactive,
+    LicenseKey,
+    DeviceCode
+}
+
+class FfiConverterTypeSignInMethodTag: FfiConverterRustBuffer<SignInMethodTag> {
+    public static FfiConverterTypeSignInMethodTag INSTANCE = new FfiConverterTypeSignInMethodTag();
+
+    public override SignInMethodTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return SignInMethodTag.Interactive;
+            case 2: return SignInMethodTag.LicenseKey;
+            case 3: return SignInMethodTag.DeviceCode;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSignInMethodTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SignInMethodTag value) {
+        return 4;
+    }
+
+    public override void Write(SignInMethodTag value, BigEndianStream stream) {
+        switch (value) {
+            case SignInMethodTag.Interactive: stream.WriteInt(1); break;
+            case SignInMethodTag.LicenseKey: stream.WriteInt(2); break;
+            case SignInMethodTag.DeviceCode: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSignInMethodTag.Write()", value));
         }
     }
 }
@@ -55392,6 +55496,37 @@ class FfiConverterOptionalTypeShareRefusal: FfiConverterRustBuffer<ShareRefusal?
         } else {
             stream.WriteByte(1);
             FfiConverterTypeShareRefusal.INSTANCE.Write((ShareRefusal)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeSignInMethodTag: FfiConverterRustBuffer<SignInMethodTag?> {
+    public static FfiConverterOptionalTypeSignInMethodTag INSTANCE = new FfiConverterOptionalTypeSignInMethodTag();
+
+    public override SignInMethodTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeSignInMethodTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(SignInMethodTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeSignInMethodTag.INSTANCE.AllocationSize((SignInMethodTag)value);
+        }
+    }
+
+    public override void Write(SignInMethodTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeSignInMethodTag.INSTANCE.Write((SignInMethodTag)value, stream);
         }
     }
 }

@@ -420,6 +420,7 @@ mod tests {
             problem: Some(EntitlementProblem::DeviceLimitReached(Vec::new())),
             remembered: true,
             session_id: None,
+            method: None,
         })));
 
         assert_eq!(starting, None);

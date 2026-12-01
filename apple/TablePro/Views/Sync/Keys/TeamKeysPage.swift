@@ -9,6 +9,7 @@ import TableProFFI
 // Settings > Account > Teams > a team: its end-to-end keys (core ADR 0056, Teams).
 internal struct TeamKeysPage: View {
     @StateObject private var model: TeamKeysModel
+    @ObservedObject private var featureAccess = FeatureAccess.shared
     private let manage: URL?
     private let openPortal: (URL) -> Void
 
@@ -22,29 +23,21 @@ internal struct TeamKeysPage: View {
         self.openPortal = openPortal
     }
 
+    // A license key's sign-in reads no member names, holds no keys and confirms no one (core ADR 0112).
+    private var signedInWithLicenseKey: Bool {
+        featureAccess.state.signInMethod == .licenseKey
+    }
+
     var body: some View {
         Form {
-            TeamKeyStatusSection(model: model)
-
-            if !model.notices.isEmpty {
-                TeamKeyNoticesSection(model: model)
+            if signedInWithLicenseKey {
+                licenseKeySignIn
+            } else {
+                teamKeys
             }
 
-            if let snapshot = model.snapshot {
-                TeamMembersSection(model: model, snapshot: snapshot)
-
-                if model.team.managesKeys, !snapshot.stoppedDevices.isEmpty {
-                    TeamStoppedDevicesSection(model: model, snapshot: snapshot)
-                }
-            }
-
-            if !model.credentials.isEmpty {
-                TeamCredentialsSection(credentials: model.credentials)
-            }
-
-            Section {
-                Button(String(localized: "Show My Words…")) { model.sheet = .ownWords }
-                if let manage {
+            if let manage {
+                Section {
                     Button(String(localized: "Manage on the Web…")) { openPortal(manage) }
                 }
             }
@@ -52,7 +45,10 @@ internal struct TeamKeysPage: View {
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-page-team-keys")
-        .task { await model.load() }
+        .task(id: signedInWithLicenseKey) {
+            guard !signedInWithLicenseKey else { return }
+            await model.load()
+        }
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .confirm(let member):
@@ -99,6 +95,51 @@ internal struct TeamKeysPage: View {
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: { _ in
             Text("Confirming it again rotates the team key. Every confirmed member, that device included, gets the new key.")
+        }
+    }
+
+    @ViewBuilder
+    private var licenseKeySignIn: some View {
+        Section {
+            AccountKeysStatusRow(
+                symbol: "person.crop.circle",
+                title: LicensePresentation.licenseKeySignInTitle,
+                message: String(
+                    localized: "Sign in to your TablePro account to see this team's members and share passwords with it. This Mac keeps its data."
+                )
+            )
+
+            HStack {
+                Spacer()
+                AccountSignInRenewalButton()
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("team-keys-license-key-sign-in")
+    }
+
+    @ViewBuilder
+    private var teamKeys: some View {
+        TeamKeyStatusSection(model: model)
+
+        if !model.notices.isEmpty {
+            TeamKeyNoticesSection(model: model)
+        }
+
+        if let snapshot = model.snapshot {
+            TeamMembersSection(model: model, snapshot: snapshot)
+
+            if model.team.managesKeys, !snapshot.stoppedDevices.isEmpty {
+                TeamStoppedDevicesSection(model: model, snapshot: snapshot)
+            }
+        }
+
+        if !model.credentials.isEmpty {
+            TeamCredentialsSection(credentials: model.credentials)
+        }
+
+        Section {
+            Button(String(localized: "Show My Words…")) { model.sheet = .ownWords }
         }
     }
 }

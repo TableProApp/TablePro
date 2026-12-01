@@ -12,6 +12,7 @@ internal struct AccountSettingsView: View {
             AccountIdentitySection(
                 model: model,
                 identity: content.identity,
+                signedInWithLicenseKey: content.signedInWithLicenseKey,
                 canRefresh: content.canRefresh,
                 removedFromAccount: content.removedFromAccount
             )
@@ -62,6 +63,7 @@ internal struct AccountSettingsView: View {
 private struct AccountIdentitySection: View {
     @ObservedObject var model: AccountSettingsModel
     let identity: AccountSettingsContent.Identity
+    let signedInWithLicenseKey: Bool
     let canRefresh: Bool
     let removedFromAccount: Bool
 
@@ -84,7 +86,8 @@ private struct AccountIdentitySection: View {
             systemImage: "person.crop.circle.fill",
             tint: .secondary,
             title: name ?? email ?? String(localized: "Signed in"),
-            subtitles: name == nil ? [] : [email].compactMap { $0 },
+            subtitles: (name == nil ? [] : [email].compactMap { $0 })
+                + (signedInWithLicenseKey ? [String(localized: "Signed in with a license key")] : []),
             fullText: email
         ) {
             if model.activity == .signingOut {
@@ -101,6 +104,10 @@ private struct AccountIdentitySection: View {
             .accessibilityIdentifier("account-sign-out")
         }
 
+        if signedInWithLicenseKey {
+            accountSignIn
+        }
+
         LabeledContent {
             Button(String(localized: "Manage Account…")) {
                 model.openPortal(model.services.portal.accountURL)
@@ -113,6 +120,40 @@ private struct AccountIdentitySection: View {
             } else {
                 Text("Profile and teams")
             }
+        }
+    }
+
+    // The account's own sign-in replaces the license key's, for the same account, keeping this Mac's data and device.
+    @ViewBuilder
+    private var accountSignIn: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if model.activity == .signingIn {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(Text("Signing in"))
+                }
+
+                Button(LicenseNoticeAction.renewSignIn.title) {
+                    Task {
+                        await model.renewSignIn(using: WebAuthenticationSessionAuthenticator { NSApp.keyWindow ?? NSApp.mainWindow })
+                    }
+                }
+                .disabled(model.isBusy)
+                .fixedSize()
+                .accessibilityIdentifier("account-renew-sign-in")
+            }
+        } label: {
+            Text("Sign in to your TablePro account")
+            Text("TablePro Sync, end-to-end encryption and team management need it. This Mac keeps its data and stays one of your devices.")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("account-license-key-sign-in")
+
+        signInFailure
+
+        if model.services.server.isProduction {
+            SettingsHelpRow(SignInCopy.codeHint)
         }
     }
 
@@ -672,17 +713,22 @@ internal struct AccountOfflinePage: View {
                 }
             }
 
+            // A key signs in only a Mac that is signed out: over a sign-in it would take what the account's own allows.
             Section {
                 LabeledContent {
                     Button(String(localized: "Use License Key…")) {
                         model.presentLicenseKey()
                     }
-                    .disabled(model.isBusy)
+                    .disabled(model.isBusy || model.access.state.isSignedIn)
                     .fixedSize()
                     .accessibilityIdentifier("account-use-license-key")
                 } label: {
                     Text("License key")
-                    Text("Sign this Mac in with a key from an older version of TablePro.")
+                    if model.access.state.isSignedIn {
+                        Text("Sign out first to sign this Mac in with a key from an older version of TablePro.")
+                    } else {
+                        Text("Sign this Mac in with a key from an older version of TablePro.")
+                    }
                 }
             }
         }

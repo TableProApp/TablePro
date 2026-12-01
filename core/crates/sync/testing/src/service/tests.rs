@@ -763,7 +763,7 @@ async fn the_scopes_body_answers_not_modified_until_a_role_changes() {
     let team = TeamId(Uuid::new_v4());
     server.add_team(team, &[(account(), Role::Editor)]);
     let mac = device(&server, "dev_mac", true);
-    let ScopesAnswer::Body { body, etag } = mac.client.scopes(None, mac.proof()).await.unwrap() else {
+    let ScopesAnswer::Body { body, etag, .. } = mac.client.scopes(None, mac.proof()).await.unwrap() else {
         panic!("no body");
     };
 

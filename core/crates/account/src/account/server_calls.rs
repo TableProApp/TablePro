@@ -25,6 +25,7 @@ use crate::server::{
     self, Choice, ServerError, ServerKind, ServerSettings, choice_file, loopback_http_allowed, parse_origin,
     write_choice,
 };
+use crate::sign_in_method::claims;
 
 // A license is a few kilobytes and a JWKS lists two keys.
 const LICENSE_LIMIT: usize = 64 * 1024;
@@ -598,16 +599,6 @@ pub(super) fn subject_check(access: &SecretString, account_id: &str) -> Result<(
             "the step-up's access token names no account".to_owned(),
         )),
     }
-}
-
-// Read without checking the signature: the token came straight from the token endpoint over TLS, and the API checks it.
-fn claims<T: serde::de::DeserializeOwned>(access: &SecretString) -> Option<T> {
-    access
-        .expose_secret()
-        .split('.')
-        .nth(1)
-        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
-        .and_then(|json| serde_json::from_slice(&json).ok())
 }
 
 async fn read_legacy(path: &std::path::Path) -> Option<String> {

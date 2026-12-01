@@ -16,6 +16,7 @@ use super::tests::{
     form, keep, signed_in, stored, stub_settings,
 };
 use super::{Account, AccountHosts};
+use crate::SignInMethod;
 use crate::account_error::AccountError;
 use crate::account_settings::{AccountSettings, AppClient, Endpoints, SignInKey};
 use crate::account_status::AccountStatus;
@@ -47,6 +48,10 @@ struct Server {
     browser_account: &'static str,
     // Whether the removal ever takes a stepped-up token.
     takes_step_up: bool,
+    // Whether POST /v2/devices answers 503, as a server that took the code exchange and then failed.
+    refuses_registration: std::sync::atomic::AtomicBool,
+    // The `auth_method` of the family the restored sign-in holds; the browser's is always interactive.
+    old_method: &'static str,
     // The families POST /v2/devices bound.
     bound: StdMutex<Vec<String>>,
     // Code exchanges answered so far: each after the first gets a refresh token of its own.
@@ -61,10 +66,26 @@ impl Server {
     }
 
     fn answering(challenge: &'static str, browser_account: &'static str, takes_step_up: bool) -> Arc<Self> {
+        Self::holding("interactive", browser_account, challenge, takes_step_up)
+    }
+
+    // A Mac whose sign-in came from its license key, and a browser signed in to `browser_account`.
+    fn license_key(browser_account: &'static str) -> Arc<Self> {
+        Self::holding("license_key", browser_account, SAAS_CHALLENGE, true)
+    }
+
+    fn holding(
+        old_method: &'static str,
+        browser_account: &'static str,
+        challenge: &'static str,
+        takes_step_up: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             challenge,
             browser_account,
             takes_step_up,
+            refuses_registration: std::sync::atomic::AtomicBool::new(false),
+            old_method,
             bound: StdMutex::default(),
             exchanges: StdMutex::default(),
             log: StdMutex::default(),
@@ -155,6 +176,11 @@ impl Server {
                 self.revoked.lock().expect("the revocations").push(token);
                 (200, String::new(), String::new())
             }
+            ("POST", "/v2/devices") if self.refuses_registration.load(std::sync::atomic::Ordering::SeqCst) => (
+                503,
+                String::new(),
+                r#"{"type":"about:blank","title":"Unavailable","status":503,"code":"unavailable"}"#.to_owned(),
+            ),
             ("POST", "/v2/devices") => {
                 let family = claims.family.unwrap_or_default();
                 self.bound.lock().expect("the families").push(family);
@@ -207,6 +233,7 @@ impl Server {
         let bound = !stepped || self.bound.lock().expect("the families").iter().any(|it| it == family);
         let claims = Claims {
             sub: subject.to_owned(),
+            auth_method: Some(if stepped { "interactive" } else { self.old_method }.to_owned()),
             family: Some(family.to_owned()),
             acr: stepped.then(|| PASSKEY.to_owned()),
             auth_time: stepped.then(|| Utc::now().timestamp()),
@@ -228,6 +255,8 @@ struct Claims {
     sub: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     aud: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auth_method: Option<String>,
     // The stub's own: which refresh family the token is of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     family: Option<String>,
@@ -764,4 +793,143 @@ async fn a_company_server_s_step_up_for_another_api_is_revoked() {
     assert_eq!(held.as_deref(), Some("stub-refresh"));
     let registered = requests.iter().filter(|request| *request == "POST /v2/devices").count();
     assert_eq!(registered, 1, "{requests:?}");
+}
+
+// A launch restores the sign-in before any token says how it was made; the first refresh says it, in the same session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_license_key_s_sign_in_says_so_once_a_token_names_its_method() {
+    let server = Server::license_key(ACCOUNT);
+    let (_dir, _keyring, account) = restored_mac(&server, Authenticator::answering(confirmed)).await;
+    let restored = signed_in(&account);
+
+    account.access_token().await.expect("a bearer");
+
+    assert_eq!(restored.method, None);
+    let after = signed_in(&account);
+    assert_eq!(after.method, Some(SignInMethod::LicenseKey));
+    assert_eq!(after.session_id, restored.session_id);
+    assert!(after.entitlement.is_some());
+}
+
+// The account sign-in over a license key's (core ADR 0112): no step-up asked, the key's family revoked, the same row
+// bound to the new family, and the session, entitlement and device kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewing_a_license_key_s_sign_in_makes_it_interactive_and_keeps_the_session_and_device() {
+    let server = Server::license_key(ACCOUNT);
+    let authenticator = Authenticator::answering(confirmed);
+    let (dir, keyring, account) = restored_mac(&server, authenticator.clone()).await;
+    account.access_token().await.expect("a bearer");
+    let before = signed_in(&account);
+    let kept = stored(dir.path()).await.entitlement;
+
+    account.renew_sign_in(std::future::pending()).await.expect("renewed");
+
+    let [page] = authenticator.opened().try_into().expect("one page");
+    assert_eq!(query(&page, "acr_values"), None);
+    assert_eq!(query(&page, "max_age"), None);
+    assert_eq!(query(&page, "client_id").as_deref(), Some("tablepro-macos"));
+    assert_eq!(server.revoked(), ["old-refresh+"]);
+    assert!(
+        server.log().contains(&"POST /v2/devices stepped".to_owned()),
+        "{:?}",
+        server.log()
+    );
+    assert_eq!(held(&keyring).await.as_deref(), Some("stepped-refresh+"));
+    let after = signed_in(&account);
+    assert_eq!(before.method, Some(SignInMethod::LicenseKey));
+    assert_eq!(after.method, Some(SignInMethod::Interactive));
+    assert_eq!(after.session_id, before.session_id);
+    assert!(after.entitlement.is_some());
+    let file = stored(dir.path()).await;
+    assert_eq!(file.device_id.as_deref(), Some(DEVICE));
+    assert_eq!(file.account_id.as_deref(), Some(ACCOUNT));
+    assert_eq!(file.entitlement, kept);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renewal_in_a_browser_signed_in_to_another_account_is_revoked_and_the_key_s_sign_in_stays() {
+    let server = Server::license_key(OTHER_ACCOUNT);
+    let (dir, keyring, account) = restored_mac(&server, Authenticator::answering(confirmed)).await;
+    account.access_token().await.expect("a bearer");
+
+    let refused = account.renew_sign_in(std::future::pending()).await;
+
+    assert!(matches!(refused, Err(AccountError::StepUpOtherAccount)), "{refused:?}");
+    assert_eq!(server.revoked(), ["stepped-refresh"]);
+    assert_eq!(held(&keyring).await.as_deref(), Some("old-refresh+"));
+    assert_eq!(signed_in(&account).method, Some(SignInMethod::LicenseKey));
+    assert_eq!(stored(dir.path()).await.device_id.as_deref(), Some(DEVICE));
+}
+
+// The page asked the person to sign in, so the wait that ran out is a sign-in's, not a step-up's.
+#[tokio::test]
+async fn a_renewal_left_unfinished_in_the_browser_times_out_as_a_sign_in_and_changes_nothing() {
+    let server = Server::license_key(ACCOUNT);
+    let (_dir, keyring, account) = restored_mac(&server, Arc::new(Unfinished)).await;
+
+    let timed_out = account.renew_sign_in(std::future::pending()).await;
+
+    assert!(matches!(timed_out, Err(AccountError::SignInTimedOut)), "{timed_out:?}");
+    assert!(server.revoked().is_empty());
+    assert_eq!(held(&keyring).await.as_deref(), Some("old-refresh"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signed_out_a_renewal_opens_no_page() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let server = Server::license_key(ACCOUNT);
+    let authenticator = Authenticator::answering(confirmed);
+    let account = mac(
+        dir.path(),
+        server.start(),
+        Keyring::holding(None),
+        authenticator.clone(),
+    );
+    account.restore().await;
+
+    let refused = account.renew_sign_in(std::future::pending()).await;
+
+    assert!(matches!(refused, Err(AccountError::SignedOut)), "{refused:?}");
+    assert!(authenticator.opened().is_empty());
+    assert!(server.log().is_empty());
+}
+
+// The tokens are adopted and the key's family revoked before the device registers, so a registration that fails leaves
+// a sign-in bound to no row. It says so in the status and is tried again at the next refresh, never a day later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renewal_whose_registration_fails_says_so_and_the_next_refresh_registers_the_row() {
+    let server = Server::license_key(ACCOUNT);
+    let (dir, _keyring, account) = restored_mac(&server, Authenticator::answering(confirmed)).await;
+    account.access_token().await.expect("a bearer");
+    server
+        .refuses_registration
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let renewed = account.renew_sign_in(std::future::pending()).await;
+
+    assert!(renewed.is_err(), "{renewed:?}");
+    let after = signed_in(&account);
+    assert_eq!(after.method, Some(SignInMethod::Interactive));
+    assert!(after.entitlement.is_some());
+    assert!(
+        matches!(
+            after.problem,
+            Some(crate::account_status::EntitlementProblem::RefreshFailed(_))
+        ),
+        "{:?}",
+        after.problem
+    );
+    assert_eq!(server.revoked(), ["old-refresh+"]);
+
+    server
+        .refuses_registration
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let _ = account.refresh_entitlement().await;
+
+    assert!(
+        server.log().contains(&"POST /v2/devices stepped".to_owned()),
+        "{:?}",
+        server.log()
+    );
+    assert_eq!(stored(dir.path()).await.device_id.as_deref(), Some(DEVICE));
 }

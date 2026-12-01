@@ -386,6 +386,35 @@ async fn an_editor_not_yet_confirmed_publishes_the_connection_without_its_secret
     assert!(stored(&world, "password").is_none());
 }
 
+// A license key's sign-in can never hold the account's keys, so no owner or admin can confirm it: its sign-in is why the
+// password stays here (0112).
+#[tokio::test]
+async fn a_license_key_s_sign_in_publishes_the_connection_without_its_secrets_for_its_sign_in() {
+    let world = world().await;
+    let late = new_account();
+    world.server.set_role(world.team, late, Some(Role::Editor));
+    let keyed = Device::with_team_library(&world.server, late, "dev_late", world.dir.path()).await;
+    world.server.set_license_key_sign_in(&keyed.row, true);
+    keyed.pass().await;
+
+    let published = keyed
+        .sync
+        .publish_team_connections(world.team, vec![with_password(5432, "s3cret")])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        published.secrets_left_out,
+        Some(SecretsLeftOut::InteractiveSignInRequired)
+    );
+    assert_eq!(
+        SecretsLeftOut::InteractiveSignInRequired.code(),
+        "sync.team_library.interactive_sign_in_required"
+    );
+    assert_eq!(published.edits, 1);
+    assert!(stored(&world, "password").is_none());
+}
+
 // A publish that has no value for a kind is no clear: the team's envelope of it stays (0101).
 #[tokio::test]
 async fn a_kind_left_out_keeps_its_envelope_keep_changes_none_and_a_removal_takes_them_all() {

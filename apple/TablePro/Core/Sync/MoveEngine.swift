@@ -12,6 +12,8 @@ nonisolated protocol SyncMoveEngine: AnyObject, Sendable {
     func status() -> SyncStatusInfo
     func scopeStatuses() -> [ScopeStatusInfo]
     func syncNow(why: PassReasonTag) async throws
+    // A pass of the engine holding the account's keys alone, with no iCloud pass.
+    func syncKeysNow() async throws
     func chooseProvider(provider: SyncProviderTag) async throws
     func setCategories(categories: SyncCategoriesArg) async throws
     func keyState() async throws -> KeyStateInfo

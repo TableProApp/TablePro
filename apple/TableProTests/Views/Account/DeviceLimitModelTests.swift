@@ -127,7 +127,7 @@ struct DeviceLimitModelTests {
 
         await model.remove(row)
 
-        #expect(model.failure == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription)
+        #expect(model.failure == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription(signedInWith: nil))
         #expect(!model.isResolved)
         #expect(fixture.access.check(.iCloudSync) == .notIncluded)
     }

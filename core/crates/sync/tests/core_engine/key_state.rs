@@ -58,3 +58,43 @@ async fn an_account_with_keys_reads_them_after_its_plan_lapses() {
 
     assert_eq!(mac.key_state().await, KeyState::NeedsApproval { request: None });
 }
+
+// tablepro-cloud lists a license key's sign-in no personal scope and takes no key object from it, whatever its plan
+// (0051, Interactive sign-in). That is no plan without keys: the account's own sign-in is what is missing (0112).
+#[tokio::test]
+async fn a_license_key_s_sign_in_reads_as_needing_the_account_sign_in_not_as_a_plan_without_keys() {
+    let server = FakeServer::new();
+    let mac = Device::teams_only(&server, new_account(), "dev_mac").await;
+    server.set_license_key_sign_in(&mac.row, true);
+
+    mac.pass().await;
+
+    assert_eq!(mac.key_state().await, KeyState::InteractiveSignInRequired);
+}
+
+#[tokio::test]
+async fn an_account_sign_in_over_a_license_key_s_offers_the_keys_at_the_next_pass() {
+    let server = FakeServer::new();
+    let mac = Device::teams_only(&server, new_account(), "dev_mac").await;
+    server.set_license_key_sign_in(&mac.row, true);
+    mac.pass().await;
+
+    server.set_license_key_sign_in(&mac.row, false);
+    mac.pass().await;
+
+    assert_eq!(mac.key_state().await, KeyState::NoKeys);
+}
+
+// A plan with no keys still reads as one under a license key: the sign-in is the first thing to fix.
+#[tokio::test]
+async fn a_license_key_s_sign_in_on_a_plan_without_keys_still_asks_for_the_account_sign_in() {
+    let server = FakeServer::new();
+    let account = new_account();
+    server.set_plan_gives_keys(account, false);
+    let mac = Device::teams_only(&server, account, "dev_mac").await;
+    server.set_license_key_sign_in(&mac.row, true);
+
+    mac.pass().await;
+
+    assert_eq!(mac.key_state().await, KeyState::InteractiveSignInRequired);
+}

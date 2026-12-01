@@ -591,7 +591,7 @@ async fn the_scopes_body_reads_with_its_etag_and_an_unchanged_one_answers_304() 
         .await
         .expect("an idle poll");
 
-    let ScopesAnswer::Body { body, etag } = first else {
+    let ScopesAnswer::Body { body, etag, .. } = first else {
         panic!("no body");
     };
     assert_eq!(etag, "\"e1\"");

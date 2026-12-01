@@ -3,7 +3,6 @@ import SwiftUI
 // Use License Key…: a key an older build saved here is offered filled in, and deleted once it is exchanged.
 internal struct LicenseKeySheet: View {
     let storedKey: String?
-    let signedInEmail: String?
     let isWorking: Bool
     let onUse: (String) async -> String?
 
@@ -13,9 +12,8 @@ internal struct LicenseKeySheet: View {
     @State private var exchange: Task<Void, Never>?
     @FocusState private var isFieldFocused: Bool
 
-    init(storedKey: String?, signedInEmail: String?, isWorking: Bool, onUse: @escaping (String) async -> String?) {
+    init(storedKey: String?, isWorking: Bool, onUse: @escaping (String) async -> String?) {
         self.storedKey = storedKey
-        self.signedInEmail = signedInEmail
         self.isWorking = isWorking
         self.onUse = onUse
         _key = State(initialValue: storedKey ?? "")
@@ -34,12 +32,6 @@ internal struct LicenseKeySheet: View {
                 Text("TablePro signs this Mac in to the account the key belongs to. Keys from older versions of TablePro work here.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                if let signedInEmail {
-                    Text(String(format: String(localized: "This replaces %@ on this Mac."), signedInEmail))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
 
             TextField(String(localized: "License key"), text: $key, prompt: Text(verbatim: "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"))

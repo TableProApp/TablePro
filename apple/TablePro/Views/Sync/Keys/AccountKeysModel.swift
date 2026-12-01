@@ -227,7 +227,8 @@ internal final class AccountKeysModel: ObservableObject {
         guard let flows = await removalFlows() else { return false }
         guard started == generation else { return true }
         switch flows.state {
-        case .noKeys, .noDeviceStore, .unknown, .notIncluded:
+        // A license key's sign-in can't tell whether the account has keys; the server's refusal says what to do.
+        case .noKeys, .noDeviceStore, .unknown, .notIncluded, .interactiveSignInRequired:
             return false
         case .needsApproval, .locked:
             actionFailure = AccountActionFailure(
@@ -354,7 +355,7 @@ internal final class AccountKeysModel: ObservableObject {
         switch flows.state {
         case .approved, .needsApproval, .locked:
             return true
-        case .noKeys, .noDeviceStore, .unknown, .notIncluded:
+        case .noKeys, .noDeviceStore, .unknown, .notIncluded, .interactiveSignInRequired:
             return false
         }
     }
