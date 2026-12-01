@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-26T20:06:03Z",
+  "generated": "2026-12-01T19:33:36Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -263,38 +263,6 @@
             ]
           },
           "released": "2026-09-22"
-        },
-        {
-          "apis": [
-            "chat-completions",
-            "messages"
-          ],
-          "deprecated": true,
-          "id": "claude-sonnet-4-5",
-          "images": true,
-          "name": "Claude Sonnet 4.5 (latest)",
-          "output": 64000,
-          "reasoning": {
-            "budget_min": 1024,
-            "toggle": true
-          },
-          "released": "2025-09-29"
-        },
-        {
-          "apis": [
-            "chat-completions",
-            "messages"
-          ],
-          "deprecated": true,
-          "id": "claude-sonnet-4-5-20250929",
-          "images": true,
-          "name": "Claude Sonnet 4.5",
-          "output": 64000,
-          "reasoning": {
-            "budget_min": 1024,
-            "toggle": true
-          },
-          "released": "2025-09-29"
         },
         {
           "apis": [
@@ -1578,6 +1546,7 @@
           "apis": [
             "responses"
           ],
+          "deprecated": true,
           "id": "gpt-daybreak-blue-latest",
           "images": true,
           "name": "Daybreak Blue",
@@ -1598,6 +1567,7 @@
           "apis": [
             "responses"
           ],
+          "deprecated": true,
           "id": "gpt-daybreak-red-latest",
           "images": true,
           "name": "Daybreak Red",
