@@ -4,6 +4,8 @@
 //
 
 import AppKit
+import os
+import PDFKit
 import SwiftUI
 import TableProFFI
 
@@ -302,20 +304,45 @@ internal struct AccountKeepDeviceToggle: View {
 // The key on paper: what the ADR names as one of the two places to keep it.
 @MainActor
 internal enum AccountRecoveryKeyPrinter {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "AccountRecoveryKeyPrinter")
+
     static func print(groups: [String]) {
-        let page = NSHostingView(rootView: AccountRecoveryKeyPrintPage(groups: groups))
-        page.frame = NSRect(origin: .zero, size: page.fittingSize)
         let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo()
-        info.horizontalPagination = .fit
-        info.verticalPagination = .automatic
-        info.isHorizontallyCentered = true
-        let operation = NSPrintOperation(view: page, printInfo: info)
-        operation.jobTitle = String(localized: "TablePro Recovery Key")
+        guard let operation = printOperation(groups: groups, printInfo: info) else {
+            logger.error("Could not make the recovery key page to print")
+            NSSound.beep()
+            return
+        }
         if let window = NSApp.keyWindow {
             operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
         } else {
             operation.run()
         }
+    }
+
+    static func printOperation(groups: [String], printInfo: NSPrintInfo) -> NSPrintOperation? {
+        guard let page = pageData(groups: groups),
+              let document = PDFDocument(data: page),
+              let operation = document.printOperation(for: printInfo, scalingMode: .pageScaleDownToFit, autoRotate: false)
+        else { return nil }
+        operation.jobTitle = String(localized: "TablePro Recovery Key")
+        return operation
+    }
+
+    // An NSHostingView handed to NSPrintOperation prints blank: SwiftUI draws it through layers the print context never sees.
+    static func pageData(groups: [String]) -> Data? {
+        let data = NSMutableData()
+        ImageRenderer(content: AccountRecoveryKeyPrintPage(groups: groups)).render { size, draw in
+            var mediaBox = CGRect(origin: .zero, size: size)
+            guard let consumer = CGDataConsumer(data: data as CFMutableData),
+                  let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil)
+            else { return }
+            context.beginPDFPage(nil)
+            draw(context)
+            context.endPDFPage()
+            context.closePDF()
+        }
+        return data.length > 0 ? data as Data : nil
     }
 }
 
