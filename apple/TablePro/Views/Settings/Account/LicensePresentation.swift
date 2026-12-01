@@ -2,6 +2,8 @@ import Foundation
 
 internal enum LicenseNoticeAction: Equatable {
     case signIn
+    // The account's own sign-in over a license key's, for the same account.
+    case renewSignIn
     case purchase
     case upgrade
     case retryValidation
@@ -11,6 +13,7 @@ internal enum LicenseNoticeAction: Equatable {
     var title: String {
         switch self {
         case .signIn: String(localized: "Sign In")
+        case .renewSignIn: String(localized: "Sign In…")
         case .purchase: String(localized: "Purchase License")
         case .upgrade: String(localized: "Upgrade Plan")
         case .retryValidation: String(localized: "Try Again")
@@ -21,7 +24,7 @@ internal enum LicenseNoticeAction: Equatable {
     var opensPricing: Bool {
         switch self {
         case .purchase, .upgrade: true
-        case .signIn, .retryValidation, .openAccountSettings: false
+        case .signIn, .renewSignIn, .retryValidation, .openAccountSettings: false
         }
     }
 }
@@ -66,7 +69,21 @@ internal enum LicensePresentation {
                 return notice(.expired(at: entitlement.expiresAt, isOfflineFile: entitlement.isOffline))
             }
             return notice(.verificationFailed(message: nil))
+        case .interactiveSignInRequired:
+            return LicenseNotice(
+                title: licenseKeySignInTitle,
+                message: String(
+                    format: String(localized: "Sign in to your TablePro account to use %@. This Mac keeps its data and stays one of your devices."),
+                    feature.displayName
+                ),
+                action: .renewSignIn
+            )
         }
+    }
+
+    // Every surface a license key's sign-in stops says why in the same words (core ADR 0112).
+    static var licenseKeySignInTitle: String {
+        String(localized: "This Mac signed in with a license key")
     }
 
     static func notIncluded(_ feature: ProFeature, sellsPlans: Bool) -> LicenseNotice {

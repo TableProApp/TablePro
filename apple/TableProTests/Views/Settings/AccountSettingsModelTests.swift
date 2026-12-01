@@ -276,7 +276,7 @@ struct AccountSettingsModelTests {
             id: row.id, name: row.name, system: "", lastSeenAt: row.lastSeenAt, isThisDevice: false, offlineUntil: nil
         ))
 
-        #expect(model.actionFailure?.message == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription)
+        #expect(model.actionFailure?.message == AccountError.server(status: 409, code: "offline_file_active").deviceRemovalDescription(signedInWith: nil))
         #expect(model.devices.value?.contains { $0.id == "dev_air" } == true)
     }
 

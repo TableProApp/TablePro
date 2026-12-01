@@ -34,7 +34,7 @@ use crate::api::control::{
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyFlows, KeyState, LockCause};
-use crate::api::scopes::{LineageEpoch, ScopeInfo, ScopesBody};
+use crate::api::scopes::{LineageEpoch, ScopeInfo, ScopesBody, SignInMethod};
 use crate::api::state::{
     KeyVersionState, MovePhase, MoveRow, Provider, Row, RowKey, RowRange, Standing, StateIdentity, StateStore,
     StateTxn, StoppedCause, StoreRow, StoresKindRow, Table,
@@ -369,9 +369,11 @@ impl ServiceSync {
     }
 
     // A body that changed what the app shows of its scopes tells the app to read them again.
-    fn saw_scopes(&self, body: &ScopesBody) {
-        self.keys
-            .saw_personal_scope(body.scopes.iter().any(|info| info.scope == ScopeName::Personal));
+    fn saw_scopes(&self, body: &ScopesBody, served_to: Option<SignInMethod>) {
+        self.keys.saw_personal_scope(
+            body.scopes.iter().any(|info| info.scope == ScopeName::Personal),
+            served_to,
+        );
         let changed = {
             let mut seen = self.scopes_seen.lock().unwrap_or_else(PoisonError::into_inner);
             let changed = *seen != body.scopes;

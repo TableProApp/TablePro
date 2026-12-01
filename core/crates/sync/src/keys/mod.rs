@@ -125,6 +125,8 @@ pub struct KeyService {
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
+    // The last scopes body was served to a license key's sign-in (0112).
+    license_key_sign_in: AtomicBool,
     // The key devices a push-back set kept that the server refused once their rows released them, in the epoch it
     // pushed back for. No row takes a released key device again within an epoch, so every later plan in it leaves them
     // out whatever a listing says, and planning again ends. Another restore can give a row its key device back.
@@ -159,6 +161,7 @@ impl KeyService {
             taken_back: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
             personal_unlisted: AtomicBool::new(false),
+            license_key_sign_in: AtomicBool::new(false),
             released_key_devices: Mutex::new((None, HashSet::new())),
             step_up_asks: Mutex::new(HashMap::new()),
         }
@@ -272,6 +275,10 @@ impl KeyService {
 
     pub(crate) fn personal_unlisted(&self) -> bool {
         self.personal_unlisted.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn served_license_key(&self) -> bool {
+        self.license_key_sign_in.load(Ordering::SeqCst)
     }
 
     pub fn is_rebuilding(&self) -> bool {

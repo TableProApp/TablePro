@@ -45,6 +45,38 @@ struct FeatureAccessTests {
         #expect(FeatureAccess.resolve(.dataRewind, state: state) == .expired)
     }
 
+    // E2E 0.89.0-beta.4: a license key's sign-in was told its plan doesn't include TablePro Sync.
+    @Test("TablePro Sync under a license key's sign-in needs the account's own sign-in, whatever else the plan gives")
+    func licenseKeySignInGatesTableProSyncAlone() {
+        let state = AccountState(
+            isSignedIn: true,
+            entitlement: Self.entitlement(),
+            features: [.serviceSync: .available, .iCloudSync: .available, .teamLibrary: .available],
+            signInMethod: .licenseKey
+        )
+        #expect(FeatureAccess.resolve(.serviceSync, state: state) == .interactiveSignInRequired)
+        #expect(FeatureAccess.resolve(.iCloudSync, state: state) == .available)
+        #expect(FeatureAccess.resolve(.teamLibrary, state: state) == .available)
+
+        var interactive = state
+        interactive.signInMethod = .interactive
+        #expect(FeatureAccess.resolve(.serviceSync, state: interactive) == .available)
+        // Unread until the first refresh of a launch: the core's answer stands.
+        interactive.signInMethod = nil
+        #expect(FeatureAccess.resolve(.serviceSync, state: interactive) == .available)
+    }
+
+    @Test("A plan without TablePro Sync still says so under a license key's sign-in")
+    func licenseKeySignInKeepsThePlansAnswer() {
+        let state = AccountState(
+            isSignedIn: true,
+            entitlement: Self.entitlement(),
+            features: [.serviceSync: .notIncluded],
+            signInMethod: .licenseKey
+        )
+        #expect(FeatureAccess.resolve(.serviceSync, state: state) == .notIncluded)
+    }
+
     @Test("A feature the core gave no answer for reads as signed out, or as a failed check when signed in")
     func missingAnswer() {
         #expect(FeatureAccess.resolve(.iCloudSync, state: AccountState()) == .signedOut)

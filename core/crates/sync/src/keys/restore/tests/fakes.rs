@@ -147,6 +147,7 @@ impl ServiceTransport for Service {
         Ok(ScopesAnswer::Body {
             body: Box::new(body),
             etag: String::new(),
+            served_to: None,
         })
     }
 

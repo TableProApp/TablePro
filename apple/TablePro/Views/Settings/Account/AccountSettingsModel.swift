@@ -278,6 +278,19 @@ internal final class AccountSettingsModel: ObservableObject {
         presentDeviceLimitIfReached()
     }
 
+    // The account's own sign-in over this Mac's license key's (core ADR 0112). Closing the page says nothing.
+    func renewSignIn(using authenticator: some WebAuthenticating) async {
+        guard activity == nil else { return }
+        signInFailure = nil
+        activity = .signingIn
+        defer { activity = nil }
+        do throws(AccountError) {
+            try await services.renewSignIn(using: authenticator)
+        } catch {
+            signInFailure = AccountSignInRenewal.failure(error)
+        }
+    }
+
     // The whole of Sign Out. What an upload leaves is asked about again; signed out another way meanwhile, the flow
     // ends and the data stays with its owner. Once signed out, the account's Team Library data is deleted, verified.
     func signOut() async {
@@ -367,7 +380,7 @@ internal final class AccountSettingsModel: ObservableObject {
         do throws(AccountError) {
             try await services.removeDevice(device.id)
         } catch {
-            actionFailure = error.deviceRemovalDescription.map {
+            actionFailure = error.deviceRemovalDescription(signedInWith: services.access.state.signInMethod).map {
                 AccountActionFailure(
                     title: String(format: String(localized: "Could not remove “%@”"), device.name),
                     message: $0

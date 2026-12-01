@@ -81,7 +81,6 @@ private struct AccountPresentations: ViewModifier {
             .sheet(isPresented: $model.presentsLicenseKey) {
                 LicenseKeySheet(
                     storedKey: model.licenseKeyPrefill,
-                    signedInEmail: signedInEmail,
                     isWorking: model.activity == .usingKey
                 ) { key in
                     await model.useLicenseKey(key)
@@ -127,10 +126,5 @@ private struct AccountPresentations: ViewModifier {
     private static func needsSignIn(_ route: SettingsRoute) -> Bool {
         if case .team = route { return true }
         return signedInPages.contains(route)
-    }
-
-    private var signedInEmail: String? {
-        guard model.access.state.isSignedIn else { return nil }
-        return model.profile.value?.email ?? model.access.state.entitlement?.email
     }
 }

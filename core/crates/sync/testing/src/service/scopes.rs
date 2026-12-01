@@ -8,7 +8,8 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::{
-    LineageEpoch, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits, StopReport, TeamMember,
+    LineageEpoch, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits, SignInMethod, StopReport,
+    TeamMember,
 };
 use tablepro_sync::api::transport::{
     ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
@@ -26,8 +27,11 @@ impl FakeClient {
             approval => Some(approval == Approval::Approved),
         };
         let keyless = state.keyless_plans.contains(&self.account);
+        // A license key's sign-in gets its teams only (tablepro-cloud's api.md, Sync, scopes).
+        let license_key = state.license_key_rows.contains(&self.device_row);
         let mut scopes: Vec<ScopeInfo> = [ScopeName::Personal, ScopeName::History]
             .into_iter()
+            .filter(|_| !license_key)
             .filter(|scope| {
                 !keyless
                     || state
@@ -208,6 +212,10 @@ impl ServiceTransport for FakeClient {
         Ok(ScopesAnswer::Body {
             body: Box::new(body),
             etag,
+            served_to: state
+                .license_key_rows
+                .contains(&self.device_row)
+                .then_some(SignInMethod::LicenseKey),
         })
     }
 

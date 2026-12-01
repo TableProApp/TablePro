@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::error::SyncError;
 use super::ids::{DeviceRowId, EpochId, ScopeName};
-use super::scopes::{Role, ScopeInfo, StopReport, TeamMember};
+use super::scopes::{Role, ScopeInfo, SignInMethod, StopReport, TeamMember};
 use super::state::{KeyVersionState, PendingFlow, StoppedCause};
 use super::transport::{Change, ChangeOutcome, DpopKey, PulledPage, PulledRecord};
 
@@ -40,9 +40,15 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.key_state")
     }
 
-    // Whether the scopes body a pass just read lists the personal scope.
-    fn saw_personal_scope(&self, listed: bool) {
-        let _ = listed;
+    // Whether the scopes body a pass just read lists the personal scope, and how the sign-in it was served to was made.
+    fn saw_personal_scope(&self, listed: bool, served_to: Option<SignInMethod>) {
+        let _ = (listed, served_to);
+    }
+
+    // The last scopes body was served to a license key's sign-in, which writes no key object and no envelope (core ADR
+    // 0051, Interactive sign-in; 0112).
+    fn license_key_sign_in(&self) -> bool {
+        false
     }
 
     // Genesis step 1: R is made and shown, with the two groups the person types back before anything is pushed.
@@ -565,6 +571,10 @@ pub enum KeyState {
     // The server lists no personal scope: the plan includes neither TablePro Sync nor a Team Library seat, and the
     // account has never written one, so it has no keys and can make none (0051, Gates).
     NotIncluded,
+    // The sign-in came from a license key, which the server lists no personal scope for and takes no key object from,
+    // and this device holds no keys of the account: the account's own sign-in is needed (0051, Interactive sign-in;
+    // 0112).
+    InteractiveSignInRequired,
     // The account has no `key.account`: genesis is offered.
     NoKeys,
     // The account has keys and this device holds none it can use: approval, recovery or reset is offered.

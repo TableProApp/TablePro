@@ -31,6 +31,32 @@ struct LicensePresentationTests {
         LicensePresentation.welcomeLine(state: AccountSettingsContentTests.withCoreGate(state), now: now)
     }
 
+    @Test("TablePro Sync under a license key's sign-in says so and offers the account's own sign-in, never a plan")
+    func licenseKeySignInGate() throws {
+        var state = AccountState(isSignedIn: true, entitlement: Self.entitlement())
+        state.signInMethod = .licenseKey
+
+        let gate = try #require(Self.gate(.serviceSync, state))
+
+        #expect(gate.title == LicensePresentation.licenseKeySignInTitle)
+        #expect(gate.title != ProFeature.serviceSync.paidPlanRequirement)
+        #expect(gate.message.contains(ProFeature.serviceSync.displayName))
+        #expect(gate.action == .renewSignIn)
+        #expect(gate.alternative == nil)
+        #expect(LicenseNoticeAction.renewSignIn.title == "Sign In…")
+        #expect(!LicenseNoticeAction.renewSignIn.opensPricing)
+        #expect(Self.gate(.iCloudSync, state) == nil)
+    }
+
+    @Test("A license key's sign-in that the browser gave to another account says which account to use")
+    func renewalFailures() {
+        #expect(AccountSignInRenewal.failure(.canceled) == nil)
+        #expect(AccountSignInRenewal.failure(.oauth("access_denied", description: nil)) == nil)
+        let otherAccount = AccountSignInRenewal.failure(.server(status: 403, code: "step_up_other_account"))
+        #expect(otherAccount?.contains("different account") == true)
+        #expect(AccountSignInRenewal.failure(.network("offline")) == AccountError.network("offline").friendlyDescription)
+    }
+
     @Test("An available feature has no gate")
     func availableHasNoGate() {
         let state = AccountState(isSignedIn: true, entitlement: Self.entitlement())

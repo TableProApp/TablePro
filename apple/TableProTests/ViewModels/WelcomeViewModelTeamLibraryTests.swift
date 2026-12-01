@@ -147,4 +147,20 @@ struct WelcomeViewModelTeamLibraryTests {
         #expect(TeamLibraryPublishing.message(for: .publishedWithoutPasswords(1, .notConfirmed)) != nil)
         #expect(TeamLibraryPublishing.message(for: .published(1)) == nil)
     }
+
+    // E2E 0.89.0-beta.4: a license key's sign-in was told to wait for an owner or admin, who could never confirm it.
+    @Test("Passwords a license key's sign-in left here name its sign-in, not a confirmation that never comes")
+    func licenseKeySignInLeavesPasswordsForItsSignIn() throws {
+        let keyed = TeamPublishInfo(
+            edits: 1, conflicts: 0, unsent: 0, problem: nil, secretsLeftOut: "sync.team_library.interactive_sign_in_required"
+        )
+
+        #expect(try TeamLibrary.result(of: keyed) == .publishedWithoutPasswords(1, .licenseKeySignIn))
+        let text = TeamLibraryPublishing.passwordsText(.licenseKeySignIn)
+        #expect(text.contains("license key"))
+        #expect(text != TeamLibraryPublishing.passwordsText(.notConfirmed))
+        #expect(TeamLibraryFailure(code: "sync.interactive_sign_in_required") == .licenseKeySignIn)
+        #expect(TeamLibraryFailure(code: "sync.signed_out") == .signedOut)
+        #expect(!TeamLibraryFailure.licenseKeySignIn.isRetryable)
+    }
 }

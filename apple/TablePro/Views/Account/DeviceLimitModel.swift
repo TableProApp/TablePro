@@ -90,7 +90,7 @@ internal final class DeviceLimitModel: ObservableObject {
         do throws(AccountError) {
             try await services.removeDevice(row.id)
         } catch {
-            failure = error.deviceRemovalDescription
+            failure = error.deviceRemovalDescription(signedInWith: services.access.state.signInMethod)
             return
         }
         if case .failed(let error) = services.access.state.refresh {

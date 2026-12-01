@@ -79,6 +79,7 @@ impl From<KeyState> for KeyStateInfo {
             KeyState::NoDeviceStore => Self::NoDeviceStore,
             KeyState::Unknown => Self::Unknown,
             KeyState::NotIncluded => Self::NotIncluded,
+            KeyState::InteractiveSignInRequired => Self::InteractiveSignInRequired,
             KeyState::NoKeys => Self::NoKeys,
             KeyState::NeedsApproval { request } => Self::NeedsApproval {
                 request: request.map(RequestId::to_wire),

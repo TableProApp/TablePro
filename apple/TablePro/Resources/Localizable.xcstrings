@@ -62892,6 +62892,9 @@
         }
       }
     },
+    "Could not sign in. Try again." : {
+
+    },
     "Could Not Stage the Change" : {
 
     },
@@ -64388,6 +64391,9 @@
           }
         }
       }
+    },
+    "Couldn't sign in" : {
+
     },
     "Couldn't start" : {
       "localizations" : {
@@ -83205,6 +83211,9 @@
 
     },
     "End-to-End Encryption" : {
+
+    },
+    "End-to-end encryption needs a sign-in to your TablePro account. This Mac keeps its data." : {
 
     },
     "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys." : {
@@ -145449,6 +145458,9 @@
         }
       }
     },
+    "Only a device that has your end-to-end keys can remove another, and this Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, or remove it from one of your other devices." : {
+
+    },
     "Only a device that has your end-to-end keys can remove another. Approve this Mac in End-to-End Encryption, or remove it from one of your other devices." : {
 
     },
@@ -193273,7 +193285,13 @@
     "Sign in to your organization's own TablePro server." : {
 
     },
+    "Sign in to your TablePro account" : {
+
+    },
     "Sign in to your TablePro account again, then try again." : {
+
+    },
+    "Sign in to your TablePro account to see this team's members and share passwords with it. This Mac keeps its data." : {
 
     },
     "Sign in to your TablePro account to share links." : {
@@ -193315,6 +193333,9 @@
           }
         }
       }
+    },
+    "Sign in to your TablePro account to use %@. This Mac keeps its data and stays one of your devices." : {
+
     },
     "Sign in to your TablePro account to use end-to-end keys." : {
 
@@ -193630,6 +193651,9 @@
       }
     },
     "Sign Out Anyway" : {
+
+    },
+    "Sign out first to sign this Mac in with a key from an older version of TablePro." : {
 
     },
     "Sign out first, then sign in to the other account or server." : {
@@ -194128,6 +194152,9 @@
 
     },
     "Signed in to Vault. You can close this window and return to TablePro." : {
+
+    },
+    "Signed in with a license key" : {
 
     },
     "Signed in." : {
@@ -209000,6 +209027,9 @@
     "TablePro Sync takes changes until %@. Ask your administrator to renew it." : {
 
     },
+    "TablePro Sync, end-to-end encryption and team management need it. This Mac keeps its data and stays one of your devices." : {
+
+    },
     "TablePro takes no funding and sells no data. If you want to do more, sponsorship goes to the same place." : {
       "localizations" : {
         "fr" : {
@@ -213365,6 +213395,9 @@
 
     },
     "The browser sign-in timed out." : {
+
+    },
+    "The browser signed in to a different account. Sign in with the account this Mac uses, or sign out first to switch accounts." : {
 
     },
     "The bundled sample database is missing from the app." : {
@@ -229870,6 +229903,18 @@
           }
         }
       }
+    },
+    "This Mac signed in with a license key" : {
+
+    },
+    "This Mac signed in with a license key, so passwords stay here. Sign in to your TablePro account in Settings > Account, then publish again." : {
+
+    },
+    "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again." : {
+
+    },
+    "This Mac signed in with a license key. Sign in to your TablePro account to use TablePro Sync. This Mac keeps its data." : {
+
     },
     "This Mac starts syncing with TablePro Sync once you review what it uploads." : {
 

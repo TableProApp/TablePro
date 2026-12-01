@@ -63,6 +63,8 @@ internal final class AccountServices: AccountBackendListener {
     private var announcedSession = false
     // Why the last sign-in ended, for Settings to say so until the next one.
     private var signedOutBy: AccountSignOutCause?
+    // While the person signs in with the account, a stored key's exchange waits: it would take the sign-in's place.
+    private var accountSignIns = 0
 
     init(
         backend: any AccountBackend,
@@ -174,8 +176,29 @@ internal final class AccountServices: AccountBackendListener {
 
     // Signed in, another sign-in would switch accounts in this process; that goes through Sign Out instead.
     func signIn(using authenticator: some WebAuthenticating) async throws(AccountError) {
+        accountSignIns += 1
+        defer { accountSignIns -= 1 }
+        // A stored key's exchange already under way finishes first, so it never replaces the sign-in about to start.
+        if let checkTask {
+            _ = await checkTask.value
+        }
         guard await isSignedOutOnceRestored() else { throw .signOutFirst }
         try await backend.signIn(using: authenticator)
+        verifiedAt = now()
+        publish()
+        announceSignIn(.interactive)
+    }
+
+    // The account's own sign-in over this one, for the same account: a license key's becomes interactive and keeps
+    // the session, the device and its data (core ADR 0112). The sync service opens again on it, so it reads the scopes
+    // the new sign-in gets, and a stored key is set aside, as Sign Out sets it aside, so no later launch exchanges it.
+    func renewSignIn(using authenticator: some WebAuthenticating) async throws(AccountError) {
+        await waitUntilRestored()
+        guard isSignedIn else { throw .signedOut }
+        accountSignIns += 1
+        defer { accountSignIns -= 1 }
+        try await backend.renewSignIn(using: authenticator)
+        storedKey.setAside()
         verifiedAt = now()
         publish()
         announceSignIn(.interactive)
@@ -271,6 +294,7 @@ internal final class AccountServices: AccountBackendListener {
     func migrateLegacyKeyIfNeeded() async -> LegacyMigrationOutcome {
         guard let key = storedKey.value() else { return .nothingToMigrate }
         guard !storedKey.isSetAside() else { return .keptAside }
+        guard accountSignIns == 0 else { return .retryLater(.canceled) }
         // An exchange replaces the session, so the core must have read the last run's first.
         await backend.waitUntilRestored()
         publish()
@@ -418,6 +442,7 @@ internal final class AccountServices: AccountBackendListener {
             verifiedAt: verifiedAt,
             isRestored: isRestored,
             sessionID: snapshot.sessionID,
+            signInMethod: snapshot.signInMethod,
             signedOutBy: signedOutBy,
             hasPaid: snapshot.hasPaid
         ))
