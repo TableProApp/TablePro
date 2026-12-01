@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         var cameToFront = _windowInUse is null;
         if (cameToFront)
         {
-            _ = _workbench.Sync.NudgeAsync(Interop.SyncPassReason.Foreground);
+            _workbench.Sync.Wake(Interop.SyncPassReason.Foreground);
         }
 
         _windowInUse = window;

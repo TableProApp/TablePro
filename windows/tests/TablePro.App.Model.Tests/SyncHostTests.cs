@@ -443,6 +443,21 @@ public sealed class SyncHostTests
         Assert.Equal(["sync now: sync.rate_limited"], _app.Notes);
     }
 
+    // The core's scheduler runs the pass, so a retry delay the server named holds it.
+    [Fact]
+    public async Task ComingToTheFrontAndTheNetworkWakeTheOpenServiceAndRunNoPassThemselves()
+    {
+        using var host = new SyncHost(_app);
+        host.Wake(SyncPassReason.Foreground);
+        host.Start();
+        var engine = (FakeSyncEngine)(await host.GetEngineAsync())!;
+
+        host.Wake(SyncPassReason.Foreground);
+        host.Wake(SyncPassReason.NetworkBack);
+
+        Assert.Equal(["wake Foreground", "wake NetworkBack"], engine.Calls);
+    }
+
     [Fact]
     public async Task AKeysChangeIsReadAgain()
     {

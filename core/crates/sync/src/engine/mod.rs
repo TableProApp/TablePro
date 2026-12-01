@@ -13,7 +13,7 @@ mod stop;
 
 use std::sync::Arc;
 
-pub use backoff::{Backoff, retry_after_ms, retryable};
+pub use backoff::{Backoff, offline, retry_after_ms, retryable};
 pub use batch::{change_bytes, split};
 pub(crate) use diff::owner;
 pub use diff::{

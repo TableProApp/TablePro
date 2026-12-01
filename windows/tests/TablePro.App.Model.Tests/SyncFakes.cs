@@ -76,6 +76,8 @@ internal sealed class FakeSyncEngine : ISyncEngine
         return PassFails is { } error ? Task.FromException(new TableProException(error)) : Task.CompletedTask;
     }
 
+    public void Wake(SyncPassReason why) => Note($"wake {why}");
+
     public Task SetCategoriesAsync(SyncCategories categories)
     {
         Note($"categories {string.Join(',', categories.OffKinds)} passwords {categories.Passwords}");

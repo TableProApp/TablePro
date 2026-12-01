@@ -7,7 +7,7 @@ use tablepro_records::Kind;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use super::backoff::{Backoff, retry_after_ms, retryable};
+use super::backoff::{Backoff, offline, retry_after_ms, retryable};
 use super::stop::StopSignal;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
@@ -159,6 +159,10 @@ impl Wake {
         reasons.clear();
         why
     }
+
+    fn asked(&self, why: PassReason) -> bool {
+        self.reasons().contains(&why)
+    }
 }
 
 pub struct SchedulerHandle {
@@ -195,9 +199,14 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
     // The code of the failure the passes are in, so a device offline for hours warns once, not on every retry.
     let mut failing: Option<&'static str> = None;
     loop {
+        // A due poll goes first so journal wakes never hold it off, and its full pass covers the wakes waiting.
         let why = tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(poll_at) => {
+                wake.take();
+                PassReason::Poll
+            }
             why = wake.next() => why,
-            () = tokio::time::sleep_until(poll_at) => PassReason::Poll,
         };
         if why != PassReason::Journal {
             poll_at = tokio::time::Instant::now() + pass.poll_interval();
@@ -224,14 +233,28 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
             Err(error) if retryable(&error) => {
                 let wait = backoff.failed(retry_after_ms(&error));
                 pass.waiting(Some(wait));
-                tokio::select! {
-                    () = tokio::time::sleep(Duration::from_millis(wait)) => {}
-                    () = stop.stopped() => {}
-                }
+                hold(&wake, &stop, wait, offline(&error)).await;
                 pass.waiting(None);
                 wake.pass_soon(why);
             }
             Err(_) => {}
+        }
+    }
+}
+
+// A wake waits for the retry (0051, Rate limits); only the network's return ends a wait no answer named.
+async fn hold(wake: &Wake, stop: &StopSignal, wait_ms: u64, offline: bool) {
+    let waited = tokio::time::sleep(Duration::from_millis(wait_ms));
+    tokio::pin!(waited);
+    loop {
+        tokio::select! {
+            () = &mut waited => return,
+            () = stop.stopped() => return,
+            () = wake.0.notify.notified() => {
+                if offline && wake.asked(PassReason::NetworkBack) {
+                    return;
+                }
+            }
         }
     }
 }

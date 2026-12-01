@@ -2143,6 +2143,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7027,6 +7031,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_upload_again(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_syncservice_wake(ulong @ptr,RustBuffer @why,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -12999,6 +13014,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_wake(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_delete_team_library_data(
     );
 
@@ -16228,6 +16254,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_upload_again();
             if (checksum != 50600) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_upload_again` checksum `50600`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_wake();
+            if (checksum != 21233) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_wake` checksum `21233`, library returned `{checksum}`");
             }
         }
         {
@@ -25975,6 +26007,7 @@ internal interface ISyncService {
     Task SyncNow(PassReasonTag @why);
     /// <exception cref="CoreException"></exception>
     Task UploadAgain();
+    void Wake(PassReasonTag @why);
     /// <exception cref="CoreException"></exception>
     Task DeleteTeamLibraryData(TeamLibraryOwnerArg @expectedOwner);
     /// <exception cref="CoreException"></exception>
@@ -27470,6 +27503,15 @@ internal class SyncService : ISyncService, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public void Wake(PassReasonTag @why) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_wake(thisPtr, FfiConverterTypePassReasonTag.INSTANCE.Lower(@why), ref _status)
+));
+    }
+    
+    
     
     /// <exception cref="CoreException"></exception>
     public async Task DeleteTeamLibraryData(TeamLibraryOwnerArg @expectedOwner) {await _UniFFIAsync.UniffiRustCallAsync(

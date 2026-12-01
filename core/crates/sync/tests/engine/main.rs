@@ -22,3 +22,4 @@ mod status;
 mod stop;
 mod teams_only;
 mod transfers;
+mod wake;

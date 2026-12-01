@@ -1119,6 +1119,7 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
 
     func scopeStatuses() -> [ScopeStatusInfo] { [] }
     func syncNow(why: PassReasonTag) async throws { record("sync") }
+    func wake(why: PassReasonTag) { record("wake \(why)") }
     func syncKeysNow() async throws { record("sync keys") }
     func chooseProvider(provider: SyncProviderTag) async throws { record("choose \(provider)", provider: provider) }
     func setCategories(categories: SyncCategoriesArg) async throws {}
