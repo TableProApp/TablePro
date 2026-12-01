@@ -114,7 +114,11 @@ extension DatabaseManager {
             totpSecret = needs.totpSecret ? connectionStorage.totpSecretRead(for: connection.id) : nil
         }
 
-        let found = await DeferredSecretRead.run([password, keyPassphrase, totpSecret].compactMap { $0 })
+        let found = await DialedSecrets.read(
+            [password, keyPassphrase, totpSecret].compactMap { $0 },
+            for: connection.id,
+            storage: connectionStorage
+        )
         return SSHTunnelCredentials(
             sshPassword: passwordOverride ?? password.flatMap { found[$0.key] },
             keyPassphrase: keyPassphrase.flatMap { found[$0.key] },

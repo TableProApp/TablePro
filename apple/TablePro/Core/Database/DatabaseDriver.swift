@@ -1427,7 +1427,11 @@ enum DatabaseDriverFactory {
             return (fieldId, connectionStorage.pluginSecureFieldRead(fieldId: fieldId, for: connection.id))
         }
         let passphraseRead = connectionStorage.sslClientKeyPassphraseRead(for: connection.id)
-        let found = await DeferredSecretRead.run(fieldReads.map { $0.read } + [passphraseRead])
+        let found = await DialedSecrets.read(
+            fieldReads.map { $0.read } + [passphraseRead],
+            for: connection.id,
+            storage: connectionStorage
+        )
 
         var secrets: [String: String] = [:]
         var fallbackReads: [(fieldId: String, read: DeferredSecretRead)] = []
@@ -1439,7 +1443,11 @@ enum DatabaseDriverFactory {
             }
         }
         if !fallbackReads.isEmpty {
-            let fallbackFound = await DeferredSecretRead.run(fallbackReads.map { $0.read })
+            let fallbackFound = await DialedSecrets.read(
+                fallbackReads.map { $0.read },
+                for: connection.id,
+                storage: connectionStorage
+            )
             for (fieldId, read) in fallbackReads {
                 secrets[fieldId] = fallbackFound[read.key]
             }

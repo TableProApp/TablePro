@@ -1,0 +1,268 @@
+import Foundation
+import os
+@testable import TablePro
+import TableProFFI
+import Testing
+
+// Runs a hook once inside the next read of a key, as a pull landing on the core's thread would, and one inside each
+// write.
+private final class HookedKeychain: KeychainStoring, @unchecked Sendable {
+    let base = ScopeRecordingKeychain()
+    private let lock = NSLock()
+    private var readHooks: [String: @Sendable () -> Void] = [:]
+    private var writeHook: (@Sendable (String) -> Void)?
+
+    func duringRead(of key: String, _ hook: @escaping @Sendable () -> Void) {
+        lock.withLock { readHooks[key] = hook }
+    }
+
+    func onWrite(_ hook: @escaping @Sendable (String) -> Void) {
+        lock.withLock { writeHook = hook }
+    }
+
+    func writeString(_ value: String, forKey key: String) -> Bool {
+        writeString(value, forKey: key, deviceOnly: false)
+    }
+
+    func writeString(_ value: String, forKey key: String, deviceOnly: Bool) -> Bool {
+        lock.withLock { writeHook }?(key)
+        return base.writeString(value, forKey: key, deviceOnly: deviceOnly)
+    }
+
+    func readStringResult(forKey key: String) -> KeychainStringResult {
+        readStringResult(forKey: key, deviceOnly: false)
+    }
+
+    func readStringResult(forKey key: String, deviceOnly: Bool) -> KeychainStringResult {
+        lock.withLock { readHooks.removeValue(forKey: key) }?()
+        return base.readStringResult(forKey: key, deviceOnly: deviceOnly)
+    }
+
+    func delete(forKey key: String) {
+        base.delete(forKey: key)
+    }
+
+    func delete(forKey key: String, deviceOnly: Bool) {
+        base.delete(forKey: key, deviceOnly: deviceOnly)
+    }
+
+    func removeOwnItem(forKey key: String) -> Bool {
+        base.delete(forKey: key, deviceOnly: true)
+        return true
+    }
+
+    func removeSyncedCopy(forKey key: String) -> Bool {
+        base.removeSyncedCopy(forKey: key)
+    }
+
+    func deviceOnlyKeys(endingWith suffix: String) -> [String] {
+        base.deviceOnlyKeys(endingWith: suffix)
+    }
+}
+
+@MainActor
+struct DialedSecretsTests {
+    private let keychain = HookedKeychain()
+    private let suite: EphemeralDefaults
+    private let connections: ConnectionStorage
+    private let profiles: CredentialProfileStorage
+    private let sshProfiles: SSHProfileStorage
+    private let synced: KeychainSyncedSecrets
+
+    init() throws {
+        suite = try EphemeralDefaults()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tablepro-tests")
+            .appendingPathComponent("dialed-secrets-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let tracker = SyncJournalRecorder()
+        let integrity = ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: InMemoryKeychain()))
+        let connectionStorage = ConnectionStorage(
+            fileURL: directory.appendingPathComponent("connections.json"),
+            userDefaults: suite.defaults,
+            syncJournal: tracker.journal,
+            keychain: keychain,
+            appEvents: AppEvents(),
+            integrity: integrity
+        )
+        connections = connectionStorage
+        profiles = CredentialProfileStorage(keychain: keychain, syncJournal: tracker.journal, connectionStorage: connectionStorage)
+        sshProfiles = SSHProfileStorage(keychain: keychain, syncJournal: tracker.journal, connectionStorage: connectionStorage)
+        synced = KeychainSyncedSecrets(keychain: keychain, landings: connectionStorage.library.secretLandings)
+    }
+
+    private func passwordKey(_ id: UUID) -> String { "com.TablePro.password.\(id.uuidString)" }
+
+    private func reference(_ parent: SyncedSecretParentTag, _ id: UUID, _ kind: String) -> SyncedSecretRef {
+        SyncedSecretRef(parent: parent, parentId: id.uuidString, kind: kind)
+    }
+
+    // A connection whose password is this Mac's own item, as on TablePro Sync.
+    private func savedConnection(host: String = "db.example.com") -> DatabaseConnection {
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.host = host
+        #expect(connections.addConnection(connection))
+        keychain.base.seedLocal("before", forKey: passwordKey(connection.id))
+        return connection
+    }
+
+    private func signIn(_ connection: DatabaseConnection) async throws -> String {
+        try await ConnectionCredentialResolver.resolveSignIn(
+            for: connection,
+            fields: [:],
+            connectionStorage: connections,
+            profileStorage: profiles
+        ).password
+    }
+
+    private func passwordReads(of connection: DatabaseConnection) -> Int {
+        keychain.base.reads.filter { $0.key == passwordKey(connection.id) }.count
+    }
+
+    @Test("A connect whose connection nothing moved signs in with the stored password")
+    func unchangedConnectionUsesTheStoredPassword() async throws {
+        let connection = savedConnection()
+
+        let password = try await DialedSecrets.$source.withValue(connection) {
+            try await signIn(connection)
+        }
+
+        #expect(password == "before")
+    }
+
+    @Test("A secret that lands while the connect reads the Keychain is not used, and the connect asks as for none")
+    func landingDuringTheReadDropsTheSecret() async throws {
+        let connection = savedConnection()
+        let synced = synced
+        let landed = reference(.connection, connection.id, "password")
+        keychain.duringRead(of: passwordKey(connection.id)) {
+            try? synced.store(secret: landed, value: "moved")
+        }
+
+        let password = try await signIn(connection)
+
+        #expect(password.isEmpty)
+        #expect(keychain.base.localValue(forKey: passwordKey(connection.id)) == "moved")
+    }
+
+    @Test("A session dialing where the library no longer points reads no stored password")
+    func sessionThatPointsElsewhereReadsNothing() async throws {
+        let dialed = savedConnection(host: "old.example.com")
+        var moved = dialed
+        moved.host = "new.example.com"
+        connections.updateConnection(moved)
+        let before = passwordReads(of: dialed)
+
+        let password = try await DialedSecrets.$source.withValue(dialed) {
+            try await signIn(dialed)
+        }
+
+        #expect(password.isEmpty)
+        #expect(passwordReads(of: dialed) == before)
+    }
+
+    @Test("A session that moved to another database still signs in with the stored password")
+    func sessionOnAnotherDatabaseKeepsThePassword() async throws {
+        var session = savedConnection()
+        session.database = "reporting"
+
+        let password = try await DialedSecrets.$source.withValue(session) {
+            try await signIn(session)
+        }
+
+        #expect(password == "before")
+    }
+
+    @Test("A secret landed since the library was read sends the library to be read again, and is used where it points")
+    func landingBeforeTheLibraryIsReadBackReadsItFirst() async throws {
+        let connection = savedConnection()
+        try synced.store(secret: reference(.connection, connection.id, "password"), value: "landed")
+        #expect(connections.library.landingsRead < connections.library.secretLandings.sequence)
+
+        let password = try await DialedSecrets.$source.withValue(connection) {
+            try await signIn(connection)
+        }
+
+        #expect(password == "landed")
+        #expect(connections.library.landingsRead == connections.library.secretLandings.sequence)
+    }
+
+    @Test("A move the core wrote that this Mac has not read back yet never takes its new secret to the old destination")
+    func unreadMoveKeepsTheNewSecretFromTheOldDestination() async throws {
+        let fixture = try CoreLibraryFixture()
+        let storage = fixture.launch()
+        var dialed = TestFixtures.makeConnection(type: .postgresql)
+        dialed.host = "old.example.com"
+        #expect(storage.addConnection(dialed, password: "old"))
+        try await fixture.writeAsTheCore { $0.connections[0].connection.host = "new.example.com" }
+        let synced = KeychainSyncedSecrets(keychain: fixture.keychain, landings: storage.library.secretLandings)
+        try synced.store(secret: reference(.connection, dialed.id, "password"), value: "new")
+        let profiles = CredentialProfileStorage(keychain: fixture.keychain, syncJournal: fixture.journal.journal, connectionStorage: storage)
+        let signIn = { (connection: DatabaseConnection) in
+            try await ConnectionCredentialResolver.resolveSignIn(
+                for: connection,
+                fields: [:],
+                connectionStorage: storage,
+                profileStorage: profiles
+            ).password
+        }
+
+        let toOld = try await DialedSecrets.$source.withValue(dialed) { try await signIn(dialed) }
+        let moved = try #require(storage.loadConnection(id: dialed.id))
+        let toNew = try await DialedSecrets.$source.withValue(moved) { try await signIn(moved) }
+
+        #expect(toOld.isEmpty)
+        #expect(moved.host == "new.example.com")
+        #expect(toNew == "new")
+    }
+
+    @Test("A secret that lands for the linked SSH profile while it is read is not used")
+    func sshProfileLandingDuringTheReadDropsItsSecret() async throws {
+        let profile = SSHProfile(name: "Bastion", host: "bastion.example.com", username: "deploy")
+        #expect(sshProfiles.addProfile(profile))
+        #expect(sshProfiles.saveSSHPassword("tunnel", for: profile.id))
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.sshProfileId = profile.id
+        connection.sshTunnelMode = .profile(id: profile.id, snapshot: profile.toSSHConfiguration())
+        #expect(connections.addConnection(connection))
+        let read = sshProfiles.secretRead(.password, for: profile.id)
+        let synced = synced
+        let landed = reference(.sshProfile, profile.id, "ssh_password")
+
+        let before = await DialedSecrets.read([read], for: connection.id, storage: connections)
+        keychain.duringRead(of: read.key) {
+            try? synced.store(secret: landed, value: "moved")
+        }
+        let during = await DialedSecrets.read([read], for: connection.id, storage: connections)
+
+        #expect(before[read.key] == "tunnel")
+        #expect(during.isEmpty)
+    }
+
+    @Test("A connection the library does not hold, as one Test Connection tries unsaved, reads its secrets as before")
+    func unsavedConnectionReadsAsBefore() async throws {
+        let connection = TestFixtures.makeConnection(type: .postgresql)
+        keychain.base.seedLocal("typed", forKey: passwordKey(connection.id))
+
+        #expect(try await signIn(connection) == "typed")
+    }
+
+    @Test("A pulled secret is told as landed before it reaches the Keychain, and so is a removal")
+    func landingIsToldBeforeTheKeychainChanges() throws {
+        let id = UUID()
+        let landings = connections.library.secretLandings
+        let seen = OSAllocatedUnfairLock<[UInt64]>(initialState: [])
+        keychain.onWrite { _ in
+            let latest = landings.latest([id])
+            seen.withLock { $0.append(latest) }
+        }
+
+        try synced.store(secret: reference(.connection, id, "password"), value: "landed")
+        let stored = landings.latest([id])
+        try synced.delete(secret: reference(.connection, id, "password"))
+
+        #expect(seen.withLock { $0 } == [stored])
+        #expect(stored > 0)
+        #expect(landings.latest([id]) > stored)
+    }
+}
