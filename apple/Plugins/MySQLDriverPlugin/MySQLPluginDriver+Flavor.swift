@@ -48,11 +48,12 @@ extension MySQLPluginDriver {
         }
     }
 
+    // With the flavor, what a fork said of its own release when its handshake carries a MySQL number.
     func resolveFlavor(
         on connection: MariaDBPluginConnection,
         variant: String?,
         deadline: MySQLConnectDeadline
-    ) async throws -> MySQLServerFlavor {
+    ) async throws -> (flavor: MySQLServerFlavor, releaseText: String?) {
         let banner = connection.serverVersion()
         let bannerFlavor = MySQLServerFlavor.fromBanner(banner)
 
@@ -66,7 +67,7 @@ extension MySQLPluginDriver {
                     throw MySQLFlavorMismatchError(kind: .notDatabend)
                 }
             }
-            return .databend
+            return (.databend, nil)
         }
 
         if bannerFlavor.isDatabend {
@@ -74,14 +75,14 @@ extension MySQLPluginDriver {
         }
 
         if variant == MySQLServerFlavor.starrocksVariant {
-            guard try await probeSucceeds(
+            guard let rows = try await probeRows(
                 MySQLFlavorResolution.starrocksProbe,
                 on: connection,
                 deadline: deadline
             ) else {
                 throw MySQLFlavorMismatchError(kind: .notStarRocks)
             }
-            return .starrocks
+            return (.starrocks, rows.first?.first?.asText)
         }
 
         if variant == MySQLServerFlavor.oceanbaseVariant {
@@ -89,17 +90,22 @@ extension MySQLPluginDriver {
                 MySQLFlavorResolution.oceanbaseProbe,
                 deadline: deadline
             ).rows.first
+            let versionComment = identity?[safe: 0]?.asText
+            let serverVersion = identity?[safe: 1]?.asText
             guard let flavor = MySQLFlavorResolution.oceanbaseFlavor(
-                versionComment: identity?[safe: 0]?.asText,
-                serverVersion: identity?[safe: 1]?.asText
+                versionComment: versionComment,
+                serverVersion: serverVersion
             ) else {
                 throw MySQLFlavorMismatchError(kind: .notOceanBase)
             }
-            return flavor
+            return (
+                flavor,
+                MySQLFlavorResolution.oceanbaseReleaseText(versionComment: versionComment, serverVersion: serverVersion)
+            )
         }
 
         guard MySQLFlavorResolution.needsTiDBVersionProbe(banner: banner, variant: variant) else {
-            return bannerFlavor
+            return (bannerFlavor, nil)
         }
         guard let info = try await firstValue(
             of: MySQLFlavorResolution.tidbVersionProbe,
@@ -107,9 +113,9 @@ extension MySQLPluginDriver {
             deadline: deadline
         ),
               let version = MySQLServerFlavor.tidbVersion(fromReleaseInfo: info) else {
-            return bannerFlavor
+            return (bannerFlavor, nil)
         }
-        return .tidb(version: version)
+        return (.tidb(version: version), nil)
     }
 
     func killTarget(
@@ -142,13 +148,21 @@ extension MySQLPluginDriver {
         on connection: MariaDBPluginConnection,
         deadline: MySQLConnectDeadline
     ) async throws -> Bool {
+        try await probeRows(statement, on: connection, deadline: deadline) != nil
+    }
+
+    // Nil when the server refused the statement.
+    private func probeRows(
+        _ statement: String,
+        on connection: MariaDBPluginConnection,
+        deadline: MySQLConnectDeadline
+    ) async throws -> [[PluginCellValue]]? {
         do {
-            _ = try await connection.executeConnectQuery(statement, deadline: deadline)
-            return true
+            return try await connection.executeConnectQuery(statement, deadline: deadline).rows
         } catch let error as MariaDBPluginError where error.isConnectionTimeout {
             throw error
         } catch {
-            return false
+            return nil
         }
     }
 

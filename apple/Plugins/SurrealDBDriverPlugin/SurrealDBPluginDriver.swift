@@ -45,6 +45,13 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         client.serverVersion
     }
 
+    var serverIdentity: PluginServerIdentity? {
+        guard client.isStarted else { return nil }
+        let raw = client.serverVersion
+        let version = raw.flatMap(SurrealServerVersion.release)
+        return PluginServerIdentity(product: "SurrealDB", version: version, report: raw == version ? nil : raw)
+    }
+
     var supportsSchemas: Bool { true }
 
     var currentSchema: String? {

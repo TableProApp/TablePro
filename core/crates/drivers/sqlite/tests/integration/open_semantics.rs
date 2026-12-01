@@ -215,6 +215,8 @@ async fn the_server_info_names_the_library() {
 
     assert_eq!(info.product, "SQLite");
     assert!(info.at_least(3, 37, 0), "{info:?}");
+    assert!(info.in_process, "{info:?}");
+    assert_eq!(info.release, info.version);
     connection.close().await.unwrap();
 }
 

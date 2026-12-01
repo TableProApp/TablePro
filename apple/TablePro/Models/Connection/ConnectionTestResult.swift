@@ -4,17 +4,18 @@
 //
 
 import Foundation
+import TableProPluginKit
 
-/// What Test Connection learned from a server that answered. A test that could not connect throws instead.
+// What Test Connection learned from a server that answered. A test that could not connect throws instead.
 internal struct ConnectionTestResult: Equatable, Sendable {
     let succeeded: Bool
-    /// The warning the server sent with the login, such as an Oracle password in its grace period.
+    // The warning the server sent with the login, such as an Oracle password in its grace period.
     let warning: String?
-    let serverVersion: String?
+    let server: PluginServerIdentity?
 
-    init(succeeded: Bool, warning: String? = nil, serverVersion: String? = nil) {
+    init(succeeded: Bool, warning: String? = nil, server: PluginServerIdentity? = nil) {
         self.succeeded = succeeded
         self.warning = succeeded ? warning : nil
-        self.serverVersion = succeeded ? serverVersion : nil
+        self.server = succeeded ? server : nil
     }
 }

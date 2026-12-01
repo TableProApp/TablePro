@@ -5215,6 +5215,18 @@ New fingerprint: {2}</value>
   <data name="DetailsComment" xml:space="preserve">
     <value>Comment</value>
   </data>
+  <data name="DetailsServer" xml:space="preserve">
+    <value>Server</value>
+    <comment>The database server the connection reached, as PostgreSQL 17.2.</comment>
+  </data>
+  <data name="DetailsLibrary" xml:space="preserve">
+    <value>Library</value>
+    <comment>The database engine that runs inside TablePro for a file, as SQLite 3.50.4, where there is no server.</comment>
+  </data>
+  <data name="DetailsServerVersion" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>{0} is the database product, such as PostgreSQL, and {1} its version, such as 17.2.</comment>
+  </data>
   <data name="SummarySentence" xml:space="preserve">
     <value>Sum: {0}   Average: {1}   Count: {2}</value>
   </data>

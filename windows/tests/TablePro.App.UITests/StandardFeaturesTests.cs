@@ -162,6 +162,9 @@ public sealed partial class ShellTests
         var data = AppSession.WaitForText(app.Find("DetailsDataSizeValue"), text => text.Length > 0);
         Assert.DoesNotContain("Not reported", data, StringComparison.Ordinal);
         Assert.Contains("Not reported", AppSession.TextOf(app.Find("DetailsCommentValue")), StringComparison.Ordinal);
+        // The sample is a SQLite file, which runs in the app, so its version is the library's.
+        var library = AppSession.TextOf(app.Find("DetailsServerValue"));
+        Assert.StartsWith("Library: SQLite 3.", library, StringComparison.Ordinal);
         app.Screenshot("127-table-details");
     }
 

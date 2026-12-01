@@ -73,6 +73,7 @@ final class LibPQDriverCore: @unchecked Sendable {
         }
     }
     var serverVersionNumber: Int32 { libpqConnection?.serverVersionNumber() ?? 0 }
+    var serverVersionSetting: String? { libpqConnection?.serverVersionSetting() }
     var standardConformingStrings: Bool { libpqConnection?.standardConformingStrings ?? true }
 
     /// Whether a backslash escapes in a plain string literal on this session, which is exactly what

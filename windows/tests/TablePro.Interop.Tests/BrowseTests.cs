@@ -144,6 +144,20 @@ public sealed class BrowseTests
     }
 
     [Fact]
+    public async Task ASqliteFileNamesTheLibraryItRunsOn()
+    {
+        await using var database = await SqliteDatabase.CreateAsync();
+
+        var server = database.Session.Server;
+
+        Assert.NotNull(server);
+        Assert.Equal("SQLite", server.Product);
+        Assert.Equal(ServerKind.Library, server.Kind);
+        Assert.StartsWith("3.", server.Version, StringComparison.Ordinal);
+        Assert.Null(server.Report);
+    }
+
+    [Fact]
     public async Task TheChoicesAreWhatTheEngineEvaluatesOnEachColumn()
     {
         await using var database = await SqliteDatabase.CreateAsync();

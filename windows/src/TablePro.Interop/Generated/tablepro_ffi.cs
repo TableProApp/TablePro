@@ -5794,6 +5794,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_server(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      sbyte uniffi_tablepro_ffi_fn_method_databasesession_set_safe_mode(ulong @ptr,RustBuffer @level,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -11910,6 +11921,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_server(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_set_safe_mode(
     );
 
@@ -15618,6 +15640,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_schemas();
             if (checksum != 64032) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_schemas` checksum `64032`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_server();
+            if (checksum != 37409) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_server` checksum `37409`, library returned `{checksum}`");
             }
         }
         {
@@ -20902,6 +20930,7 @@ internal interface IDatabaseSession {
     Task<TableEditor> ResultEditor(string @sql, ResultSet @rows, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<SchemaEntry[]> Schemas(CancelToken? @cancel);
+    ServerIdentity? Server();
     bool SetSafeMode(SafeModeTag @level);
     /// <exception cref="CoreException"></exception>
     string? SortedQuery(string @sql, string[] @columns, uint @column, bool @ascending);
@@ -21606,6 +21635,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public ServerIdentity? Server() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeServerIdentity.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_server(thisPtr,  ref _status)
+)));
+    }
+    
     
     public bool SetSafeMode(SafeModeTag @level) {
         return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
@@ -36380,6 +36417,44 @@ class FfiConverterTypeSeenClientInfo: FfiConverterRustBuffer<SeenClientInfo> {
 
 
 
+internal record ServerIdentity (
+    string Product, 
+    string? Version, 
+    string? Report, 
+    ServerKind Kind
+) {
+}
+
+class FfiConverterTypeServerIdentity: FfiConverterRustBuffer<ServerIdentity> {
+    public static FfiConverterTypeServerIdentity INSTANCE = new FfiConverterTypeServerIdentity();
+
+    public override ServerIdentity Read(BigEndianStream stream) {
+        return new ServerIdentity(
+            Product: FfiConverterString.INSTANCE.Read(stream),
+            Version: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Report: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Kind: FfiConverterTypeServerKind.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ServerIdentity value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Product)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Version)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Report)
+            + FfiConverterTypeServerKind.INSTANCE.AllocationSize(value.Kind);
+    }
+
+    public override void Write(ServerIdentity value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Product, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Version, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Report, stream);
+            FfiConverterTypeServerKind.INSTANCE.Write(value.Kind, stream);
+    }
+}
+
+
+
 internal record ServerInfo (
     string ApiOrigin, 
     string? AccountOrigin, 
@@ -48061,6 +48136,42 @@ class FfiConverterTypeSensitiveKindTag: FfiConverterRustBuffer<SensitiveKindTag>
 
 
 
+internal enum ServerKind: int {
+    Server,
+    Library
+}
+
+class FfiConverterTypeServerKind: FfiConverterRustBuffer<ServerKind> {
+    public static FfiConverterTypeServerKind INSTANCE = new FfiConverterTypeServerKind();
+
+    public override ServerKind Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return ServerKind.Server;
+            case 2: return ServerKind.Library;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerKind.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ServerKind value) {
+        return 4;
+    }
+
+    public override void Write(ServerKind value, BigEndianStream stream) {
+        switch (value) {
+            case ServerKind.Server: stream.WriteInt(1); break;
+            case ServerKind.Library: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerKind.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 /// <summary>
 /// Where the certificate can be checked against a name other than the host.
 /// </summary>
@@ -54504,6 +54615,37 @@ class FfiConverterOptionalTypeQueryPlanInfo: FfiConverterRustBuffer<QueryPlanInf
         } else {
             stream.WriteByte(1);
             FfiConverterTypeQueryPlanInfo.INSTANCE.Write((QueryPlanInfo)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeServerIdentity: FfiConverterRustBuffer<ServerIdentity?> {
+    public static FfiConverterOptionalTypeServerIdentity INSTANCE = new FfiConverterOptionalTypeServerIdentity();
+
+    public override ServerIdentity? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeServerIdentity.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(ServerIdentity? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeServerIdentity.INSTANCE.AllocationSize((ServerIdentity)value);
+        }
+    }
+
+    public override void Write(ServerIdentity? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeServerIdentity.INSTANCE.Write((ServerIdentity)value, stream);
         }
     }
 }

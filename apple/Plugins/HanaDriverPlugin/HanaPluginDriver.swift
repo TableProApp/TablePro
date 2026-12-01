@@ -31,6 +31,17 @@ final class HanaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var providesBulkColumnFetch: Bool { true }
     var currentSchema: String? { stateLock.withLock { state.activeSchema } }
     var serverVersion: String? { stateLock.withLock { state.serverVersion } }
+
+    var serverIdentity: PluginServerIdentity? {
+        serverVersion.map(Self.identity(fullVersion:))
+    }
+
+    // SAP numbers a release major.minor.revision.patch and adds the build: "2.00.076.00.1707206612".
+    static func identity(fullVersion: String) -> PluginServerIdentity {
+        let parts = fullVersion.split(separator: ".", omittingEmptySubsequences: false)
+        let release = parts.count > 4 ? parts.prefix(4).joined(separator: ".") : fullVersion
+        return PluginServerIdentity(product: "SAP HANA", version: release, report: release == fullVersion ? nil : fullVersion)
+    }
     var hasLostConnection: Bool { session.hasLostConnection }
 
     func connect() async throws {

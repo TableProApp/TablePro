@@ -17,6 +17,9 @@ public interface ITabSession
     // The database the connection was asked to open; null for a file or a login that named none.
     string? Database { get; }
 
+    // The current connection's server, which a reconnect reads again; null once the session is closed.
+    ServerIdentity? Server { get; }
+
     // Opened in database, or moved there before it returns; one that cannot reach it is closed and the call throws.
     Task<ITabEditor> OpenEditorAsync(string? database, CancellationToken cancellationToken);
 
@@ -189,6 +192,8 @@ public sealed class CoreTabSession : ITabSession
     public DatabaseLayout Layout => _share.Session.Layout;
 
     public string? Database => _share.Session.Database;
+
+    public ServerIdentity? Server => _share.Session.Server;
 
     public async Task<ITabEditor> OpenEditorAsync(string? database, CancellationToken cancellationToken) =>
         new CoreTabEditor(await _share.Session.OpenEditorAsync(database, cancellationToken).ConfigureAwait(true));

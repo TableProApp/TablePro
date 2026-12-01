@@ -95,7 +95,7 @@ extension FirebasePluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: serverVersion ?? "Firebase")
+        PluginTableMetadata(tableName: table)
     }
 
     // MARK: - Browse statements

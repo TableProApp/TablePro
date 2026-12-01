@@ -58,7 +58,7 @@ extension QdrantPluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: "Qdrant")
+        PluginTableMetadata(tableName: table)
     }
 
     func fetchApproximateRowCount(table: String, schema: String?) async throws -> Int? {

@@ -95,12 +95,12 @@ nonisolated internal enum MySQLEventRows {
 
 internal extension MySQLPluginDriver {
     var serverObjectKinds: [PluginServerObjectKind] {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         return MySQLEvents.isDeclared(flavor: identity.flavor, banner: identity.banner) ? [MySQLEvents.kind] : []
     }
 
     func fetchServerObjects(ofKind kindId: String, schema: String?) async throws -> [PluginServerObjectInfo] {
-        let identity = serverIdentity
+        let identity = bannerAndFlavor
         guard kindId == MySQLEvents.kindId, MySQLEvents.isDeclared(flavor: identity.flavor, banner: identity.banner) else {
             return []
         }
