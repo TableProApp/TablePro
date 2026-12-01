@@ -1,6 +1,6 @@
 # 0046: Reviewing changes that wait for approval
 
-- **Status**: Accepted; amends 0029
+- **Status**: Accepted; amends 0029; the review of a person's own changes superseded by core 0114
 - **Date**: 2026-11-29
 
 ## Context

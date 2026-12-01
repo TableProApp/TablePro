@@ -17,7 +17,7 @@
                     AutomationProperties.HeadingLevel="Level1"
                     Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock
-                    x:Name="IntroText"
+                    x:Uid="SyncApprovalsIntro"
                     Margin="1,0,0,12"
                     AutomationProperties.AutomationId="SyncApprovalsIntro"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
