@@ -19,7 +19,7 @@ On 2026-12-02 the maintainer decided:
 
 ## Decision
 
-Every record of a personal data kind goes to the server as one AES-256-GCM ciphertext under PK, with a subkey and an AAD that bind it to its origin, account, kind, record id and key version, and a plaintext that holds the record's fields or a deletion and a revision the writing device sets. The server stores the sealed body and refuses anything else for those kinds, a delete included. Each device keeps, per record, the revision and key version of the copy it holds, refuses an older copy, merges concurrent edits on the plaintext by 0051's field rules, and deletes a record only on a sealed deletion. Approval-required fields then wait only in a team scope; in the personal scope and on iCloud a pulled change applies on pull. The server drops the existing personal rows and devices upload again.
+Every record of a personal data kind goes to the server as one AES-256-GCM ciphertext under PK, with a subkey and an AAD that bind it to its origin, account, kind, record id and key version, and a plaintext that holds the record's fields or a deletion and a revision the writing device sets. The server stores the sealed body, refuses anything else for those kinds, a delete included, and serves them only to clients that ask for sealed records. Each device keeps, per record, the key version and revision of the copy it holds, refuses an older copy, merges concurrent edits on the plaintext by 0051's field rules, and deletes a record only on a sealed deletion. Approval-required fields then wait only in a team scope; in the personal scope and on iCloud a pulled change applies on pull. The server drops the existing personal rows and devices upload again.
 
 ## How it works
 
@@ -38,25 +38,26 @@ Every record of a personal data kind goes to the server as one AES-256-GCM ciphe
 - **Labels.** `tablepro/v1/record-key` and `tablepro/v1/record` join 0056's table.
 - **Subkey.** `HKDF-SHA256(salt = none, IKM = PK_kv, info = LP("tablepro/v1/record-key") || LP("tp1") || LP(origin) || scope || LP(kind) || LP(record id), L = 32)`, with `scope` the personal scope and its account (0056, Encoding), `kind` the wire name and `record id` its UTF-8 wire text.
 - **AAD.** `LP("tablepro/v1/record") || LP("tp1") || LP(origin) || scope || LP(kind) || LP(record id) || u32(kv)`.
-- **Plaintext.** `{"v": 1, "rv": <revision>, "fields": <object>}` for a live record, and `{"v": 1, "rv": <revision>, "deleted": true}` for a deletion. `fields` is the record as its wire schema in `tablepro-records` writes it, a move marker included (0051, Move markers). `rv` is a JSON integer from 1 to 2^31-1. It is padded on 0056's scale. A reader refuses what 0056's JSON plaintext rule refuses, a plaintext with both or neither of `fields` and `deleted`, and `deleted` other than `true`.
+- **Plaintext.** `{"v": 1, "rv": <revision>, "fields": <object>}` for a live record, and `{"v": 1, "rv": <revision>, "deleted": true}` for a deletion. `fields` is the record as its wire schema in `tablepro-records` writes it, its move marker included (Moves). `rv` is a JSON integer from 1 to 2^31-1. It is padded on 0056's scale. A reader refuses what 0056's JSON plaintext rule refuses, a plaintext with both or neither of `fields` and `deleted`, and `deleted` other than `true`.
+- **The revision is the pair (`kv`, `rv`),** ordered by `kv` first. `rv` counts from 1 within each PK version, so a copy under a newer version is newer than any copy under an older one.
 - **`rv` sits in the plaintext.** The tag covers the plaintext as it covers the AAD, so a server can change `rv` in neither place. Outside the clear body it keeps the four-member body the server already parses for envelopes and history, and it tells the server nothing its own `version` does not.
 - **What each part stops.**
   - The subkey and the AAD: a ciphertext moved to another record, kind, account, install or key version (ePrint 2026/058's field swapping; Trail of Bits' TOB-OBSYNC-10).
   - The tag: an edit of any field.
-  - `rv` and the floor (Reading): an older copy served again (ePrint 2026/058's transaction replay).
+  - The revision and the floor (Reading): an older copy served again (ePrint 2026/058's transaction replay).
   - The deletion inside the plaintext: a deletion the server makes.
-- **What the server sees:** the kind, the record id, `kv`, the padded size, and when and from which device row each write came (0051, `updated_by`, `updated_device`). Not the fields, the revision or whether a write is a deletion, though a 64-byte padded body hints at one.
+- **What the server sees:** the kind, the record id, `kv`, the padded size, and when and from which device row each write came (0051, `updated_by`, `updated_device`). Not the fields, `rv` or whether a write is a deletion, though a 64-byte padded body hints at one.
 - **Size.** 0051's 1 MiB limit holds for the sealed body as the server measures it. Base64 and the padding put the largest record that fits at about 760 KiB of plaintext; a larger one stays on the device with 0051's notice.
 - **Nonce budget.** Each subkey encrypts one record under one PK version, once per edit or re-seal on any device, far below SP 800-38D's 2^32 (0056, Keys).
 
 ### Writing
 
 - A device seals at push time under the newest PK version it holds, as history does (0056, Writing). The base keeps the plaintext as last agreed; no ciphertext is kept.
-- `rv` is one above the revision of the copy the write merges over, the floor's. A record the device holds no floor for starts at 1.
+- `rv` is the floor's `rv` plus one when the write is under the floor's `kv`, and 1 under a newer version or for a record with no floor. A record at `rv` 2^31-1 under the newest version takes no write until the next PK version; only a device that holds the current PK can bring it there.
 - A deletion is a write: the sealed deletion at the next revision, as a patch on the stored tag. The client never sends a delete of a personal data kind, and the record stays a live sealed row on the server, as tombstones stay (0051, Tombstones).
 - A content edit against a sealed deletion revives the record at the next revision. A placement-only edit lets the deletion stand (0051, Conflict rules).
-- A retry seals again under a new nonce, as history pushes do ([0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md)).
-- The `applied` answer writes the base and the floor, at the `rv` and `kv` sent, in one commit.
+- A retry seals again under a new nonce, as history pushes do ([0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md)). A write refused as `key_version_stale` seals again once the pull has brought the new version, as an envelope does (0051, Conflict rules).
+- The `applied` answer writes the base and the floor, at the `kv` and `rv` sent, in one commit.
 - Nothing personal goes up from a device that cannot seal: locked, not approved, or stopped on its personal key. Its records wait, as history entries do.
 
 ### Reading
@@ -64,47 +65,58 @@ Every record of a personal data kind goes to the server as one AES-256-GCM ciphe
 A pulled copy of a personal data kind is opened before it settles, as a history entry is. In order:
 
 1. **It opens.** It opens under PK at its `kv`, through the rings for an older version (0056, Ring). A copy that does not open, or whose `fields` is not a sealed body, is held by id as unreadable and never applied (0054, Rules for both providers). A device that cannot open yet holds it as it holds an envelope.
-2. **Its key version.** In a delta page it counts only under the PK version in force at its place in the revision order, as an envelope does (0056, Rollback, In order). In a snapshot it waits with the envelopes until the snapshot's key objects apply (0054, A pass), then counts:
-   - for a record the device holds no floor for, under any version up to the newest, as an envelope does;
-   - for one it holds a floor for, only under the newest version the device holds, unless it is the device's own copy: the floor's `rv` and the base's value.
-
-   A copy refused here is held by id until the server serves another.
-3. **Its revision,** against the floor's `rv_f`:
-   - `rv > rv_f`: taken. It settles against the base by the field merge (0051, Conflict rules), and the floor moves to it. A device that missed revisions takes the newest it is served and needs none of those between.
-   - `rv = rv_f` with the base's value, compared as JSON values: no change. The device keeps the served tag.
-   - `rv = rv_f` with another value: another device wrote over the same copy, after a restore or on a server that took both writes. It merges as the other side of a conflict against the base, and the result goes up at `rv_f + 1`.
-   - `rv < rv_f`: refused and held by id. The device writes its own copy back at `rv_f + 1` on the served tag, as a refill pushes a write the server lost (0051, Restore), which also refills a restore nothing detected.
+2. **Its key version.**
+   - For a record the device holds a floor for, it counts only under the newest PK version the device holds, unless it is the device's own copy: the floor's revision and the base's value. That holds in a delta page and in a snapshot, so a removed device's older key cannot replace a record the device holds, wherever the server puts the copy in the order.
+   - For a record with no floor, it counts in a delta page only under the PK version in force at its place in the revision order, as an envelope does (0056, Rollback, In order), and in a snapshot, once the snapshot's key objects apply (0054, A pass), under any version up to the newest.
+   - A copy refused here is held by id until the server serves another. While it is held the device does not re-seal that record. A change the person makes to it goes up on the served tag at a revision above the held copy's, and drops it.
+3. **Its revision,** (`kv`, `rv`) against the floor's (`kv_f`, `rv_f`):
+   - above: taken. It settles against the base by the field merge (0051, Conflict rules), and the floor moves to it. A device that missed revisions takes the newest it is served and needs none of those between.
+   - equal, with the base's value compared as JSON values: no change. The device keeps the served tag.
+   - equal, with another value: two writes over the same copy, after a restore or on a server that took both. Neither is the common copy, so they do not merge: a live copy wins over a deletion, so a content edit still beats a deletion made beside it, and between two live copies the device keeps its own. The result goes up at the next revision on the served tag.
+   - below: refused and held by id. The device writes its own copy back at its next revision on the served tag, as a refill pushes a write the server lost (0051, Restore), which also refills a restore nothing detected.
 4. **A deletion.** A taken copy whose plaintext is a deletion deletes the store's record under the conflict rules. The floor stays, so an older live copy never brings the record back.
 
-- **Two devices at once,** on an honest server: the second push meets `conflict` on its tag, pulls the first, merges against the base both started from and goes up at the next revision. A field only one side changed keeps that side's value, and a field both changed keeps the merging device's (0051:353), except in 0104's pass back from Off, which asks. The server orders the two pushes, so it decides which of two edits the person made at about the same time is merged last. It cannot bring back a value either device replaced, write a value of its own, or drop a field only one side changed. A server that takes both writes at one revision makes the device that meets the second merge it against its own copy, which can lose a field only the first changed, as withholding that write would.
-- **Server tombstones.** A `policy` tombstone keeps the device's copy, as 0051 has it. A `user` tombstone of a personal data kind, which no honest server writes since it refuses the delete, deletes nothing: the device keeps its copy and writes it back at `rv_f + 1` on the tombstone's tag.
+- **Two devices at once,** on an honest server: the second push meets `conflict` on its tag, pulls the first, merges against the base both started from and goes up at the next revision. A field only one side changed keeps that side's value, and a field both changed keeps the merging device's (0051:353), except in 0104's pass back from Off, which asks. The server orders the two pushes, so it decides which of two edits the person made at about the same time is merged last. It cannot bring back a value either device replaced, write a value of its own, or drop a field only one side changed. A server that takes both writes at one revision decides, by what it shows each device first, which of the two stands, as withholding one of them would.
+- **After a restore.** For personal data kinds the floor decides, not the epoch: a refill merges a snapshot copy above the floor and writes the device's copy over one below it, whatever the cut says of the base. The cut only tells the device to take the snapshot (0051, Restore).
+- **Server tombstones.** A `policy` tombstone keeps the device's copy, as 0051 has it. A `user` tombstone of a personal data kind, which no honest server writes since it refuses the delete, deletes nothing: the device keeps its copy and writes it back at its next revision on the tombstone's tag.
 - **A record a snapshot leaves out** loses its base, and the store's copy goes up again, as today. The floor stays. A device deletes a personal record only on a sealed deletion that opens.
-- **Moves.** A move to TablePro Sync reads the move marker from the opened plaintext. A move back to iCloud (0054, Back to iCloud) deletes on iCloud what a sealed deletion this device took names, where it read a `user` tombstone, and still asks the person to confirm the count.
 
-### The floor
+### Moves
 
-- **Table.** `sealed_floors`, a sync table in 0105's standard shape. Its key is the scope, the kind and the record id; its columns are `rv` and `kv`, those of the copy the device last took or wrote. It is written in the commit that writes the record's base.
-- **Where.** The personal scope of TablePro Sync files only. iCloud files and team scopes write none.
-- **Format.** Schema 4 adds the table and keeps the oldest reader at 2 (0105, Two kinds of change). An older build opens the file and drops the table once it writes it; this build then finds data-kind bases with no floor and starts the scope over (The clean break).
-- **Under the MAC, not the anchor.** The table is in the sync digest. A row per record in the anchor's checkpoint would grow it with the library, and a new key table raises the oldest reader (0054, Freshness). A stale file refills with the pull winning (0054, A stale file) and, with no floors, judges copies as a new device does.
-- **Re-sealing.** A record whose floor's `kv` is below the newest PK version goes up again under the newest at `rv_f + 1`, as [0076](0076-personal-envelopes-go-up-from-the-device-secret-store-and-land-on-the-record-they-were-sealed-for.md) seals secrets again after a rotation. A kind the device does not know, or another platform's settings, is opened and sealed again as it is. Each device that holds a record does this; the first write wins, and the others meet it as a conflict with an equal value.
+- The base keeps a sealed record's move marker, which the store never holds, and every sealed write of the record carries it again inside the plaintext. 0051's rule that clients patch around the marker becomes, for personal data kinds, that they seal it again.
+- A move to TablePro Sync reads the marker from the opened plaintext.
+- A move back to iCloud (0054, Back to iCloud) deletes on iCloud what a sealed deletion this device took names, where it read a `user` tombstone, and still asks the person to confirm the count.
+
+### The floor and the mark
+
+- **`sealed_floors`,** a sync table in 0105's standard shape. Its key is the scope, the kind and the record id; its columns are `kv` and `rv`, the revision of the copy the device last took or wrote. It is written in the commit that writes the record's base.
+- **`sealed_marks`,** a sync table in the same shape, one row per scope: the personal scope started over for sealed records (The clean break). Its column is the server epoch it started in.
+- **Where.** The personal scope of TablePro Sync files only. iCloud files and team scopes write neither.
+- **Format.** Schema 4 adds both tables and keeps the oldest reader at 2 (0105, Two kinds of change). An older build opens the file and drops both once it writes it; this build then finds no mark and starts the scope over.
+- **Under the MAC, not the anchor.** Both tables are in the sync digest. A row per record in the anchor's checkpoint would grow it with the library, and a new key table raises the oldest reader (0054, Freshness). A stale file refills with the pull winning (0054, A stale file) and, with no floors, judges copies as a new device does.
+- **Re-sealing.** A record whose floor's `kv` is below the newest PK version goes up again under the newest at `rv` 1, as [0076](0076-personal-envelopes-go-up-from-the-device-secret-store-and-land-on-the-record-they-were-sealed-for.md) seals secrets again after a rotation, unless a copy refused for its key version is held for it. A kind the device does not know, or another platform's settings, is opened and sealed again as it is. Each device that holds a record does this; the first write wins, and the others meet it as a conflict with an equal value.
 
 ### Keys over time
 
 - **Genesis first.** Nothing personal goes up before the account has PK (D6). The server answers a sealed write while the account has no personal version with `key_version_unknown` (0051).
 - **Approval.** A device not approved reads no personal data kind (D8; 0051, Before approval). From its approval on, it opens what it is served.
-- **Rotation,** after a removal, a recovery, a replace or a kind 2 reset: PK moves to its next version with a ring, so every copy stays readable, and each device re-seals what it holds (The floor). From the rotation on, an honest server refuses writes under the old version (`key_version_stale`), and a pull counts none at a place after it.
-- **A removed device** holds the older PK versions. With the server's help it can still put a copy under one of them into a snapshot for a record the receiving device holds no floor for, every record on a new device included. That is 0056's snapshot gap (threat model, Residual risk 6), which now covers records, and so a host, startup SQL or an AI setting, as well as secrets.
-- **Kind 3 reset.** The server deletes the personal records (0056, Reset). The resetting device keeps its store and floors and creates each record again at `rv_f + 1` under the new PK. A device approved again afterwards takes those copies, or writes its own back where its floor is higher.
-- **Sign Out** erases the keys and leaves the floors with the file's other sync tables ([0107](0107-the-approval-queue-meets-the-store-s-copy-and-four-adapter-rules-are-settled.md)).
+- **Rotation,** after a removal, a recovery, a replace or a kind 2 reset: PK moves to its next version with a ring, so every copy stays readable, and each device re-seals what it holds. From the rotation on, an honest server refuses writes under the old version (`key_version_stale`), a pull counts none at a place after it, and a device that took the rotation counts none for a record it holds.
+- **What a rotation costs.** A write another device made under the older version just before the rotation, which this device meets only after it took the rotation, is held here until that device re-seals it. If the person edits the record here first, that write is lost.
+- **A removed device** holds the older PK versions. With the server's help it can still put a copy under one of them into a snapshot for a record the receiving device holds no floor for, every record on a new device included. That is 0056's snapshot gap (threat model, Residual risk 6), which now covers records, and so a host, startup SQL or an AI setting, as well as secrets. It cannot reach a record the device holds, and a `rv` it chooses ends at the next PK version.
+- **Kind 3 reset.** The server deletes the personal records (0056, Reset). The resetting device keeps its store and creates each record again under the new PK. A device approved again afterwards takes those copies, which are under a newer version than any it holds, and merges its own.
+- **Sign Out** erases the keys and leaves the floors and the mark with the file's other sync tables ([0107](0107-the-approval-queue-meets-the-store-s-copy-and-four-adapter-rules-are-settled.md)).
 
-### What the server checks and stores
+### What the server checks, stores and serves
 
 - **Personal data kinds** take the check envelopes and history entries take (`sealedChanges` in tablepro-cloud), under the `personal` purpose:
   - a delete, or merged fields that are not exactly `suite` `tp1`, an integer `kv`, a 12-byte `nonce` and a `ct` whose length is a padded length plus the tag, all in canonical base64url, answers the new code `sealed_required`;
   - a `kv` other than the current personal version answers `key_version_stale` or `key_version_unknown`, as for envelopes (0051:42);
   - every other rule of 0051 holds: the change tag, the 1 MiB limit, writers, policies and gates.
 - **It stores** the sealed body in `fields`, with 0051's other columns as they are.
+- **Clients ask for sealed records.** This build sends `TablePro-Sealed-Records: 1` on every `/v2/sync` call. Without it:
+  - a personal scope pull serves the key kinds only, as a pull before approval does, and its cursor records that, so a later call with the header gets `cursor_expired` and takes a snapshot (0051, Pull);
+  - a push of a personal data kind answers `sealed_required`;
+  - `secret_envelope`, history and team scopes are served and taken as before.
 - **Capability.** `GET /v2/sync/scopes` lists `sealed_records` in `capabilities`. A client syncs personal data kinds only with a server that lists it. With another it sends none, takes none, and reports `sync.server_too_old` for the personal scope (0044, Version skew); key objects, history and team scopes sync as before.
 - **What it reads** of a personal data kind: `kv`, as for envelopes. "No other field of any kind" (0051:103) holds for the rest.
 - **What loses access: nothing.** In tablepro-cloud at main 4eeeeee6, nothing outside `/v2/sync` reads a personal record's fields. The portal shows only the sync switches, admin counts team rows by kind, `/v1`, the facade and the legacy import are team-only, and mail, search, audit and analytics read no sync record. The policy jobs, account deletion, the member purge and a kind 3 reset work on kinds and scopes, never on fields.
@@ -112,33 +124,40 @@ A pulled copy of a personal data kind is opened before it settles, as a history 
 ### Secrets and history stay as they are
 
 - **Envelopes stay separate records.**
-  - One envelope format serves the personal and team scopes, so 0076, [0077](0077-the-app-lands-every-synced-secret-it-names.md) and [0079](0079-team-connection-secrets-go-up-sealed-with-a-publish-and-open-at-use.md) stand.
-  - A secret never enters the record store, a base or the state file.
+  - One envelope format serves the personal and team scopes, so 0076, [0077](0077-the-app-lands-every-synced-secret-it-names.md) and [0079](0079-team-connection-secrets-go-up-sealed-with-a-publish-and-open-at-use.md) stand except where this section says.
+  - A secret never enters the record store, a base or the state file in the clear.
   - `passwordSync` turns secrets off apart from records (0051, Policies), which a secret inside the record could not.
-  - The sealed destination still stops an envelope served beside a record it was not sealed for. In the personal scope a mismatch is no longer an approval case: the envelope waits as `awaiting_store` (0076) until a record and an envelope agree, and a connection with no matching secret asks for the password at connect.
-- **History stays.** It is sealed under HK in its own scope and created once, so an older copy of an entry is the same entry. A deletion stays a server tombstone, so a server can still delete entries (Threat model). Sealed history deletions need entries that can be written over, a change of their own.
+- **A pulled destination does not take a stored secret.** The sealed destination (0056, At use) still binds a secret to where it may go. In the personal scope a destination change no longer waits for the person, so:
+  - a pull that moves a record's destination away from the one its synced secrets were sealed for takes those secrets out of the device's store, in the commit that applies it, unless an envelope sealed for the new destination lands in the same pull;
+  - the secret's envelope base still holds it sealed for the old destination, so the diff reads it as held back, not deleted, and a pull that moves the destination back lands it again;
+  - the adapter never seals a stored secret for a destination other than its base's unless the person changed the secret or the destination on this device;
+  - a connection whose secret is held back asks for the password at connect, and an envelope for the new destination, or the person saving the secret here, ends the hold.
+- **An envelope that does not match** its record's destination waits as `awaiting_store` (0076) until a record and an envelope agree, never as an approval.
+- **Envelope deletions stay unsealed.** A `user` tombstone of a personal envelope still deletes the device's copy of that secret, so a server can still make a device ask for a password again. It cannot redirect one.
+- **History stays.** It is sealed under HK in its own scope and created once, so an older copy of an entry is the same entry. A deletion stays a server tombstone, so a server can still delete entries. Sealed history deletions need entries that can be written over, a change of their own.
 
 ### Approvals
 
 - **Where a change waits.** An approval-required member (0044) waits only in a team scope. In the personal scope, on TablePro Sync and on iCloud, a pulled change applies on pull.
 - **One switch.** A member's approval class waits only when its record's scope is a team: `Rule::of` in `core/crates/sync/src/adapters/fields.rs`, and the rule for a member no schema names in the same file. The service pull and the CloudKit fetch reach it through the same `approval::split_under` and `approval::gate`, so both change together. The field classes stay in `tablepro-records`, where the team schema and the device-only and dropped classes use them.
 - **Team scopes** keep 0044, [0082](0082-a-team-conflict-decides-the-members-it-contests.md) and [0085](0085-the-device-s-own-value-outlives-a-review-a-deletion-it-keeps-and-a-group-a-pull-deletes.md) as they are: the review, its counts and the `NeedsApproval` phase.
-- **The first pass of this build:**
+- **Rows an earlier build left.** This build writes no personal approval row, so any it finds came from before. At the start of a pass, in one commit:
   - an iCloud file lands each personal value that waits and each record held whole for approval, as Approve does, and drops each refusal, so the value it kept goes up as the person's edit, as 0107 does for a Local only record set to sync again;
-  - a TablePro Sync file drops its personal approval rows and lands nothing, since a server that could write those values wrote them. The start-over sends the device's own (The clean break).
+  - a TablePro Sync file drops its personal approval rows and held-whole rows and lands nothing, since a server that could write those values wrote them. The start-over sends the device's own (The clean break).
 - **Kept on the Mac:** the connect-time consents for environment variable references and local credentials (`ConnectionApprovalStore`), which predate the engine (0054:68), and the per-device approval of a credential profile's password for a connection's destination (0056, Envelopes and history). They guard what a connection reads on this Mac, not what a pull brings.
 - **The downgrade mirror** writes what the engine applied. Nothing waits on iCloud, so no record goes into `changes_held_for_unreadable` for approval, no type leaves `readable_record_types` for it, and no `prior/` copy is written (0075, items 1 and 2). The previous stable, which applies every pull, and the engine agree.
 
 ### The clean break
 
-- **Server.** One migration deletes every record of every personal scope whose kind does not start with `key.`: the data kinds, `secret_envelope` and their tombstones, raising `purged_revision` so the horizon holds, as `DeleteRecords` does. History and team scopes stay. It ships in the server release that adds `sealed_required` and the capability, before self-hosted v0.6.0. It opens no epoch, since a new epoch would refill every team and send the facade's Macs a new snapshot.
-- **Devices start over.** On a TablePro Sync file, a pass that reads `sealed_records` while the personal scope holds a base of a personal data kind with no floor starts that scope over before it pushes, in one commit:
-  - it drops the scope's bases of every kind but the key kinds, its `pending_bases`, `held`, `deferred`, `refused`, `approvals`, `conflicts` and `outbox` rows, and its cursor;
-  - it keeps the key tables, the key objects' bases, `standing` and the history scope.
+- **Server.** One migration deletes every record of every personal scope whose kind does not start with `key.`: the data kinds, `secret_envelope` and their tombstones, raising `purged_revision` so the horizon holds, as `DeleteRecords` does. History and team scopes stay. It ships in the server release that adds `sealed_required`, the header and the capability, before self-hosted v0.6.0. It opens no epoch, since a new epoch would refill every team and send the facade's Macs a new snapshot.
+- **Devices start over.** On a TablePro Sync file, a pass that reads `sealed_records` while the personal scope has no `sealed_marks` row starts that scope over before it pushes, in one commit:
+  - it drops the scope's `bases`, `pending_bases`, `held`, `deferred`, `refused`, `approvals` and `conflicts` rows of every kind but the key kinds, its `outbox` row and its cursor, so a refusal an earlier build kept holds nothing back;
+  - it keeps the key tables, the key objects' bases, `standing` and the history scope;
+  - it writes the mark.
 
   The pass then takes a snapshot, merges each sealed copy it finds with the store's copy by the conflict rules with no common copy, and sends the rest as creates, secrets sealed again from the device's store (0076).
 - **Macs that moved to TablePro Sync on a beta** upload their library again. The first to upload creates each record, and the next merges against it field by field. Move markers go with the deleted rows, so a device that moves from iCloud later meets these copies with no marker ([0104](0104-a-move-with-no-zone-listing-meets-this-device-s-own-copy-and-a-stopped-move-back-can-be-kept.md)).
-- **A build before this one** gets `sealed_required` for each personal data write and delete. It keeps each as refused (0066) and lists it among the records that stay on the device, and holds each sealed copy it pulls by id as unreadable. Its key objects, envelopes, history and team scopes keep working. 0.88 and older never reach the personal scope.
+- **A build before this one** sends no header, so it pulls the personal scope's key objects and nothing else, and leaves its local records and their bases as they are. Each personal data write and delete it sends answers `sealed_required`, which it keeps as refused (0066). Its key objects, envelopes, history and team scopes keep working. 0.88 and older never reach the personal scope.
 - **A server before this release** lists no `sealed_records`, and a device of this build syncs no personal data with it (Capability).
 
 ### Signed team changes, later (0.90)
@@ -152,8 +171,8 @@ A pulled copy of a personal data kind is opened before it settles, as a history 
 |---|---|---|
 | `keys.open` | client | A sealed record whose tag fails: a changed field, or a body moved to another record, kind, account, origin or version |
 | `keys.encoding` | client | A sealed body or plaintext that breaks the rules above |
-| `keys.stale` | client | A copy under a version not in force at its place, below the floor's revision, or in a snapshot under an older version for a record the device holds |
-| `sealed_required` | server, per change | A delete of a personal data kind, or fields that are not a sealed body |
+| `keys.stale` | client | A copy under a key version it may not count under (Reading, 2), or below the floor |
+| `sealed_required` | server, per change | A delete of a personal data kind, fields that are not a sealed body, or a push without `TablePro-Sealed-Records` |
 | `sync.server_too_old` | client | For the personal scope, a server whose scopes body lists no `sealed_records` |
 
 Each client code holds the copy by id and ends nothing else in the pass.
@@ -164,21 +183,25 @@ Each client code holds the copy by id and ends nothing else in the pass.
   - known answers for the subkey, the AAD and the body of a live record and a deletion, with `rv` 1 and 2^31-1, on each side of every padding step 0056 lists;
   - each subkey and AAD input changed (origin, account, kind, record id, `kv`) and one byte of `ct` changed: `keys.open`. These are the server forging a field and swapping record ids;
   - `rv` 0 or 2^31, both or neither of `fields` and `deleted`, `deleted: false`, an unknown `v`: `keys.encoding`; a member the reader does not know: taken.
-- **`tablepro-sync`**, a new `core/crates/sync/tests/engine/sealed.rs`, with the fake server in `core/crates/sync/testing` refusing plaintext and deletes of personal data kinds with `sealed_required` and listing `sealed_records`:
+- **`tablepro-sync`**, a new `core/crates/sync/tests/engine/sealed.rs`, with the fake server in `core/crates/sync/testing` following the server's rules above:
   - a host the server rewrites in a sealed connection, and a sealed body moved to another record id or kind, do not open and are held, and the store keeps its value;
-  - an older revision served again is refused and the device writes its own copy back at the next revision;
-  - a copy under a version a rotation passed is refused after the rotation in order, and held in a snapshot for a record the device holds;
+  - an older revision served again is refused and the device writes its own copy back at its next revision;
+  - after a rotation this device took, a copy under the older version is held for a record it holds, in a delta page before the rotation and in a snapshot; for a record it does not hold, it counts in a delta page before the rotation and not after it;
+  - a removed device's copy at `rv` 2^31-1 under an older version, taken by a new device, gives way to the next write under the newest version;
   - a device that missed revisions takes the newest;
-  - two devices editing different fields both land; a field both changed keeps the merging device's value; a copy at the floor's revision with another value merges and goes up at the next;
+  - two devices editing different fields both land; a field both changed keeps the merging device's value; at one revision, a live copy beats a deletion and between two live copies each device keeps its own and writes it at the next revision;
+  - a restore whose cut calls the base lost still merges a snapshot copy above the floor;
   - a deletion goes up sealed, never as a delete; a `user` tombstone of a personal record deletes nothing and the copy goes back; a record a snapshot leaves out goes up again; a content edit revives a sealed deletion and a placement edit does not;
-  - nothing personal goes up before genesis or approval; a rotation re-seals every record under the new version;
+  - a move marker survives an edit and a re-seal;
+  - a pulled destination change with no matching envelope takes the stored password out, sends no deletion, and lands it again when the destination moves back; a password the person types here for the new destination goes up sealed for it;
+  - nothing personal goes up before genesis or approval; a rotation re-seals every record under the new version at `rv` 1;
   - in one pass, a personal host change applies with no approval while a team connection's host change waits;
   - without `sealed_records`, the personal scope sends nothing, takes nothing and reports `sync.server_too_old`, and team scopes sync;
-  - a file from before sealing starts the personal scope over and uploads again; so does one whose floors an older build dropped; its personal approval rows go and nothing they held lands.
-- **State file,** `core/crates/sync/tests/state_integrity`: schema 4 adds `sealed_floors` and keeps the oldest reader at 2; the digest vectors gain a floor row.
-- **iCloud,** `core/crates/sync/tests/cloudkit/approval.rs` rewritten: a pulled host applies on pull; a connection new to the device lands whole; the first pass lands what waited and sends what was refused. `cloudkit/legacy/mirror.rs`: the previous stable gets the value the engine applied.
+  - a file from before sealing starts the personal scope over and uploads again, including when an earlier build's snapshot already dropped its bases and kept `sealed_required` refusals; so does one whose mark an older build dropped; its personal approval rows go and nothing they held lands.
+- **State file,** `core/crates/sync/tests/state_integrity`: schema 4 adds `sealed_floors` and `sealed_marks` and keeps the oldest reader at 2; the digest vectors gain a row of each.
+- **iCloud,** `core/crates/sync/tests/cloudkit/approval.rs` rewritten: a pulled host applies on pull; a connection new to the device lands whole; rows an earlier build left land what waited and send what was refused. `cloudkit/legacy/mirror.rs`: the previous stable gets the value the engine applied.
 - **Changed on purpose,** named in the PR: the personal cases of `core/crates/sync/tests/engine/approvals.rs` (:164 to :516) move to a team scope; `cloudkit/approval.rs` :14, :71 and :103 and `cloudkit/legacy/mirror.rs:438` change as above; `account_keys/personal.rs:76` (`a_rewritten_destination_is_the_approval_case`) becomes a destination that differs holding the envelope; `core/crates/sync-host/src/service_tests.rs:32` counts team rows only. The class tests in `core/crates/records/src/schema/tests.rs` stay.
-- **Server,** tablepro-cloud: a plaintext personal push, a delete, an extra member, a short `nonce` and a `ct` off the scale answer `sealed_required`; a sealed write under a stale and an unknown `kv`; team library and team ordinary kinds stay plaintext; the scopes body lists `sealed_records`; the migration deletes personal data rows, envelopes and tombstones and keeps key objects, history and team rows, with the horizon held.
+- **Server,** tablepro-cloud: a plaintext personal push, a delete, an extra member, a short `nonce`, a `ct` off the scale and a push without the header answer `sealed_required`; a pull without the header serves key kinds only and its cursor expires once the header comes; a sealed write under a stale and an unknown `kv`; team library and team ordinary kinds stay plaintext; the scopes body lists `sealed_records`; the migration deletes personal data rows, envelopes and tombstones and keeps key objects, history and team rows, with the horizon held.
 - **Apps:** the Mac's and Windows' approval tests build team items only.
 
 ## What changes elsewhere
@@ -193,30 +216,33 @@ Each client code holds the copy by id and ends nothing else in the pass.
 | 0051:42, :71, :85, :124 | Personal data kinds are sealed bodies under the current personal version, written and deleted by sealed writes |
 | 0051:99-103 | The server also reads a personal data kind's `kv` |
 | 0051:149 | `capabilities` lists `sealed_records` |
+| 0051:156-161 | A personal pull without `TablePro-Sealed-Records` serves key kinds only, and its cursor records that |
 | 0051:186-209 | Adds `sealed_required` |
 | 0051:360-366 | A personal deletion is a sealed write; a `user` tombstone of a personal data kind deletes nothing on a device |
+| 0051:387-391 | For personal data kinds the floor, not the cut, decides what a refill merges and what it writes back |
+| 0051:440 | A personal record's move marker is sealed again with every write, not patched around |
 | 0054:53 | The diff leaves out waiting and refused fields in team scopes only |
-| 0054:67-70, :311 | Superseded: no approval on iCloud or in the personal scope; the first pass lands what waits on iCloud |
+| 0054:67-70, :311 | Superseded: no approval on iCloud or in the personal scope; rows an earlier build left land on iCloud |
 | 0054:171 | `approvals` holds team rows only |
-| 0054, The state file | Adds `sealed_floors`, schema 4 |
+| 0054, The state file | Adds `sealed_floors` and `sealed_marks`, schema 4 |
 | 0056:72-91 | Adds `tablepro/v1/record-key` and `tablepro/v1/record` |
-| 0056:179, :416 | In the personal scope a destination that differs holds the envelope; in a team it stays the approval case |
+| 0056:179, :416 | In the personal scope a destination that differs holds the secret back; in a team it stays the approval case |
 | 0056:353, :363 | Personal data kinds: written by approved devices under the current personal version; the server reads their `kv` |
 | 0056:373-380 | Adds the per-record floor for sealed records |
 | 0056:536 | A malicious server alone reads no personal record either |
 | 0075:16-17, :48 | Superseded: nothing waits on iCloud |
-| 0076:23 | A record new to the device no longer waits in the personal scope; a destination that differs holds the envelope as `awaiting_store` |
+| 0076:23, Landing a pulled envelope | A record new to the device no longer waits in the personal scope; a pulled destination change holds the record's stored secrets back; an envelope that differs waits as `awaiting_store` |
 | 0085:23 | "Both providers" becomes team scopes |
 | 0107, the first two rules | Team scopes only: no personal record waits |
 
 The Status lines gain:
 
 - 0044: "the approval of a person's own changes superseded, and what the SaaS reads of personal records amended, by 0114"
-- 0051: "personal data kinds as sealed records, `sealed_required` and the `sealed_records` capability amended by 0114"
-- 0054: "approvals on iCloud and in the personal scope superseded by 0114, and `sealed_floors` amended by it"
+- 0051: "personal data kinds as sealed records, `sealed_required`, the `TablePro-Sealed-Records` header and the `sealed_records` capability amended by 0114"
+- 0054: "approvals on iCloud and in the personal scope superseded by 0114, and `sealed_floors` and `sealed_marks` amended by it"
 - 0056: "sealed personal records, their labels, the server's check and their floors, and the destination check in the personal scope amended by 0114"
 - 0075: "the downgrade mirror's approval readings superseded by 0114"
-- 0076: "a pulled envelope's wait on its record's approval amended by 0114"
+- 0076: "a pulled envelope's wait on its record's approval, and a stored secret on a pulled destination change, amended by 0114"
 - 0085: "a review row on iCloud and in the personal scope amended by 0114"
 - 0107: "a record held whole and a Local only record's waiting values in the personal scope amended by 0114"
 
@@ -229,11 +255,11 @@ The Status lines gain:
 | :12, :223 | iCloud stays out of scope; a change that reaches the zone applies on pull, under Apple's model |
 | :30 | Personal records: sealed whole under PK, confidential against the operator, and bound to their kind, id, account and key version |
 | :46, :47 | Personal records join what is protected; team plaintext records and metadata are not |
-| :66-90 | New attacks: change a sealed field (the tag), move a sealed body (the subkey and AAD), serve an older copy (the floor), delete a personal record (sealed deletions), settle a conflict (the field merge on plaintext; the server only orders two concurrent pushes) |
+| :66-90 | New attacks: change a sealed field (the tag), move a sealed body (the subkey and AAD), serve an older copy (the floor), delete a personal record (sealed deletions), settle a conflict (the field merge on plaintext; the server only orders concurrent writes), pair a secret with a pulled destination (the secret is held back) |
 | :82 | A personal record's host cannot change; a team connection's destination change still waits on each device |
 | :94, :193, :211 | Every team plaintext record in full, not every plaintext record |
-| :99 | `user` tombstones: team records and history entries only |
-| :163, :164, :206 | Rollback within a version stays for envelopes and history; records have floors. The snapshot gap covers records |
+| :99 | `user` tombstones: team records, history entries and envelopes only |
+| :163, :164, :206 | Rollback within a version stays for envelopes and history; records have floors. The snapshot gap covers records the receiving device does not hold |
 | :189-191 | Shape: each personal record's kind, id, padded size and edit timing |
 
 ## Consequences
@@ -242,12 +268,12 @@ The Status lines gain:
 - No prompt for the person's own changes, on TablePro Sync or iCloud. The review shows Team Library only.
 - A change from a stolen unlocked device applies on every device until the person removes it, as every vault product has it (threat model, A lost or stolen device).
 - Residual risk 6 now covers records: a removed device with the server's help can put a whole record, host and startup SQL included, into a snapshot for a device that holds no floor for it, and it applies with no approval. 1Password and Bitwarden accept the same gap for their items.
-- Withholding and split views stay (Residual risk 2). A dropped write looks like no change.
-- History deletions stay server tombstones.
+- Withholding and split views stay (Residual risk 2). A dropped write looks like no change, and a server can still delete a synced secret or a history entry.
+- A pulled destination change can leave a connection asking for its password until its envelope arrives.
 - Each rotation costs every device one re-seal push of its library, 500 records a push.
 - A record over about 760 KiB stays on the device with a notice.
 - Beta Macs on TablePro Sync upload again, and two of them merge with no common copy.
-- Builds before this one stop syncing personal data on TablePro Sync; Team Library keeps working on them.
+- Builds before this one stop syncing personal data on TablePro Sync and keep their local records; Team Library keeps working on them.
 - A self-hosted install syncs personal data with this build from the release that lists `sealed_records` on.
 - Docs: the threat model, the docs site's end-to-end encryption page, the apps' strings that say the server reads connections, saved queries and settings, and tablepro-cloud's `SECURITY.md` and design docs.
 
@@ -257,6 +283,8 @@ The Status lines gain:
 - **Sealing only approval-required fields.** Partial sealing is what ePrint 2026/058 found broken: swapped fields and metadata nothing authenticates. The server would still read saved queries.
 - **Approval beside sealing.** Every change it could ask about comes from a device holding PK, so it would only ask the person about their own work.
 - **`rv` in the clear body and the AAD.** The same guarantee, with a new server parser for every sealed kind.
+- **One `rv` across key versions.** A removed device could plant a copy at the largest `rv` under an old version, and no later write could pass it.
+- **Merging two copies at one revision against the base.** Neither is the common copy, so a deletion beside an edit would win and a field only one side changed could be lost.
 - **A key per record wrapped under PK,** as Proton Pass and Bitwarden's item keys. A rotation would not re-seal records, but every write would carry a wrap, and the rings already keep old versions readable.
 - **The secret inside its record.** `passwordSync` could no longer turn secrets off apart from records, and secrets would sit in the bases and the store.
 - **A device clock or a ciphertext hash to settle a field both devices changed.** Device clocks are out of scope (0044). A hash would throw away one device's whole write, where the field merge keeps what only one side changed.
@@ -264,7 +292,8 @@ The Status lines gain:
 - **Floors in the anchor.** The checkpoint would grow with the library and the oldest reader would rise.
 - **A new epoch for the break.** Every device would refill every team, and the facade's Macs would take a new snapshot.
 - **Migrating rows on the server.** It holds no PK.
-- **A whole-request refusal for old builds.** The server has no version signal (`devices.app_version` is only displayed), and a per-change refusal leaves their Team Library, key objects and history working.
+- **Serving sealed rows to every client.** An older build reads a sealed body as a record with its fields missing and clears them in its store.
+- **A start-over keyed on bases with no floor.** An older build's snapshot can drop those bases first, so nothing would trigger it.
 
 ## Sources
 
