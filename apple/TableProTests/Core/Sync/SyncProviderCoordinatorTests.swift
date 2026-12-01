@@ -981,6 +981,41 @@ struct SyncEngineHostTests {
         #expect(closes == [[1], [1], []])
     }
 
+    @Test("A reopen after a sign-in change gives way to another provider asked for before it ran")
+    func signInReopenKeepsANewerChoice() async throws {
+        let changes = PassthroughSubject<Void, Never>()
+        let opened = OSAllocatedUnfairLock<[(SyncProviderTag, FakeSyncEngine)]>(initialState: [])
+        let host = Self.reopeningHost(signInChanges: changes, opened: opened)
+        _ = try await host.engine(for: .icloud)
+
+        changes.send()
+        let chosen = try await host.engine(for: .tableproSync)
+        // The reopen waited on that open, and resumes on the main actor once it ended: one more turn runs it.
+        await Task {}.value
+        await host.flushRetired()
+
+        #expect(host.openedEngine(for: .tableproSync) === chosen)
+        #expect(opened.withLock { $0.map { $0.0 } } == [.icloud, .tableproSync])
+    }
+
+    @Test("A reopen after a sign-in change still opens iCloud's service past a read of the account's keys")
+    func signInReopenOutlastsAnAccountRead() async throws {
+        let changes = PassthroughSubject<Void, Never>()
+        let opened = OSAllocatedUnfairLock<[(SyncProviderTag, FakeSyncEngine)]>(initialState: [])
+        let reopenings = OSAllocatedUnfairLock(initialState: 0)
+        let host = Self.reopeningHost(signInChanges: changes, opened: opened)
+        let observer = host.reopened.sink { reopenings.withLock { $0 += 1 } }
+        _ = try await host.engine(for: .icloud)
+
+        changes.send()
+        _ = try await host.accountScopesEngine()
+
+        try await waitUntil { reopenings.withLock { $0 } == 1 }
+        #expect(host.openedEngine(for: .icloud) != nil)
+        #expect(opened.withLock { $0.map { $0.0 } } == [.icloud, .off, .icloud])
+        withExtendedLifetime(observer) {}
+    }
+
     @Test("A sign-in change closes the open service and opens one for the same provider")
     func signInChangeReopens() async throws {
         let changes = PassthroughSubject<Void, Never>()
