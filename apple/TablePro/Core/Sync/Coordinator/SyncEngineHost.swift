@@ -51,11 +51,15 @@ final class SyncEngineHost {
     private let open: @MainActor (SyncProviderTag, any SyncListener) async throws -> any SyncEngine
     private let keepICloudAccount: @MainActor (String?) -> Void
     private let keepServiceAccount: @MainActor (String?) -> Void
-    private typealias Opening = (provider: SyncProviderTag, signIn: Int, task: Task<any SyncEngine, any Error>)
+    private typealias Opening = (
+        provider: SyncProviderTag, signIn: Int, index: Int, task: Task<any SyncEngine, any Error>
+    )
     private var opening: Opening?
     private var opened: (provider: SyncProviderTag, engine: any SyncEngine)?
     // Each sign-in, sign-out or switch, so an open that began under the one before is never kept.
     private var signIn = 0
+    // Each open started, so a reopen tells a caller's newer choice from an open that was out before it.
+    private var opens = 0
     private var signInObserver: AnyCancellable?
     // Each closed service's flush of the marks it still held and its close, which a quit waits for.
     private var retiring: [UUID: Task<Void, Never>] = [:]
@@ -95,9 +99,44 @@ final class SyncEngineHost {
             retire(old)
         }
         opened = nil
+        let asked = opens
         Task { [weak self] in
-            guard (try? await self?.engine(for: provider)) != nil else { return }
+            guard await self?.reopen(provider, after: asked) == true else { return }
             self?.reopened.send()
+        }
+    }
+
+    // The provider the closed service served opens again, unless a caller asked for iCloud's or TablePro Sync's after
+    // the change, which is the newer choice: a reopen that waited behind that open never replaces it. A read of the
+    // account's keys or teams asks for any service, and gives way to the reopen as before.
+    private func reopen(_ provider: SyncProviderTag, after asked: Int) async -> Bool {
+        var asked = asked
+        while true {
+            if let opened {
+                if Self.serves(opened.provider, provider) {
+                    return true
+                }
+                if opened.provider != .off {
+                    return false
+                }
+            }
+            let current: Opening
+            if let opening {
+                if opening.index > asked, opening.provider != .off, !Self.serves(opening.provider, provider) {
+                    return false
+                }
+                current = opening
+            } else {
+                current = startOpening(provider)
+                asked = current.index
+            }
+            let result = await current.task.result
+            if opening?.task == current.task {
+                opening = nil
+            }
+            if case .failure = result, current.signIn == signIn, Self.serves(current.provider, provider) {
+                return false
+            }
         }
     }
 
@@ -212,6 +251,8 @@ final class SyncEngineHost {
             opened = nil
         }
         let started = signIn
+        opens += 1
+        let index = opens
         let task = Task { [weak self, open, listener = SyncEngineListener(host: self)] in
             let engine = try await open(provider, listener)
             if let self, signIn == started {
@@ -222,8 +263,8 @@ final class SyncEngineHost {
             }
             return engine
         }
-        opening = (provider, started, task)
-        return (provider, started, task)
+        opening = (provider, started, index, task)
+        return (provider, started, index, task)
     }
 
     private static func serves(_ opened: SyncProviderTag, _ wanted: SyncProviderTag) -> Bool {
