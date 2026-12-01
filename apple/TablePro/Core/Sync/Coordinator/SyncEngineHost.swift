@@ -13,6 +13,7 @@ import TableProSyncTransport
 nonisolated protocol SyncEngine: AnyObject, Sendable {
     func status() -> SyncStatusInfo
     func syncNow(why: PassReasonTag) async throws
+    func wake(why: PassReasonTag)
     func chooseProvider(provider: SyncProviderTag) async throws
     func setCategories(categories: SyncCategoriesArg) async throws
     func recordHostChanges(kind: String, written: [String], deleted: [String]) async throws

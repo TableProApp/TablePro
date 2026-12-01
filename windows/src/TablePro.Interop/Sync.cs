@@ -209,6 +209,9 @@ public sealed partial class TableProSync : IDisposable
         return CoreCall.RunAsync(() => _service.SyncNow(reason));
     }
 
+    // Returns at once; the core's scheduler runs the pass after any retry delay it holds.
+    public void Wake(SyncPassReason why) => _service.Wake(Mapping.Reason(why));
+
     // After the app's own store wrote these records of `kind`, so the next pass reads them (core ADR 0060).
     public Task RecordHostChangesAsync(string kind, IReadOnlyList<string> written, IReadOnlyList<string> deleted)
     {

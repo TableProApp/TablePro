@@ -582,6 +582,16 @@ impl ServiceSlot {
         lock(&self.waiting).is_some()
     }
 
+    // A start that failed for a reason that passes waits for a call; one waiting for the state file goes on by itself.
+    pub(crate) fn waits_for_a_call(&self) -> bool {
+        lock(&self.held)
+            .as_ref()
+            .err()
+            .is_some_and(|failed| self.restart.is_some() && passes(failed))
+            && !self.is_closed()
+            && !self.waits_for_file()
+    }
+
     // On the runtime: a start that failed for a reason that passes is tried again first.
     pub async fn engine(&self) -> Result<Arc<ServiceEngine>, SyncError> {
         let failed = match self.now() {

@@ -240,6 +240,38 @@ async fn with_sync_off_a_sign_in_still_syncs_teams_and_its_keys() {
     );
 }
 
+// Core ADR 0044, Freshness is polling: the pass a wake brings finds the new team long before the 60 s poll.
+#[tokio::test]
+async fn a_wake_runs_tablepro_sync_s_next_pass_before_the_poll() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let opened = open(&tasks, |parts| OpenParts {
+        link: Ok(link(&server, account)),
+        ..parts
+    })
+    .await;
+    opened.service.sync_now(PassReasonTag::Launch).await.unwrap();
+    let team = TeamId(Uuid::new_v4());
+    server.add_team(team, &[(account, Role::Owner)]);
+    let wire = ScopeName::Team(team).wire();
+    let listed = |service: &SyncService| service.scope_statuses().iter().any(|scope| scope.scope == wire);
+    let before = listed(&opened.service);
+
+    opened.service.wake(PassReasonTag::Foreground);
+    let mut after = false;
+    for _ in 0..100 {
+        after = listed(&opened.service);
+        if after {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    assert!(!before);
+    assert!(after, "the wake ran no pass within 5 s");
+}
+
 // A key screen's pass runs the engine that holds the keys whatever the personal provider is, and reads the server.
 #[tokio::test]
 async fn a_key_screen_s_pass_reads_the_server_with_sync_off() {

@@ -315,6 +315,11 @@ impl SyncService {
         self.run(self.host.sync_now(why.into())).await
     }
 
+    // At once, for a pass the app asks for on its own; `sync_now` runs one now, past any retry delay.
+    pub fn wake(&self, why: PassReasonTag) {
+        self.host.wake(why.into());
+    }
+
     // Each running engine takes them; the iCloud engine reads a category turned on whole on its next fetch.
     pub async fn set_categories(&self, categories: SyncCategoriesArg) -> Result<(), CoreError> {
         let categories = categories_arg(&categories)?;

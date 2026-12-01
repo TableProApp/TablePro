@@ -342,6 +342,22 @@ impl SyncHost {
         })
     }
 
+    // At once: each running engine's scheduler runs a pass soon, after any retry delay it holds.
+    pub fn wake(&self, why: PassReason) {
+        if let Ok(engine) = &self.icloud {
+            engine.journal.pass_soon(why);
+        }
+        match self.service.now() {
+            Ok(engine) => engine.journal.pass_soon(why),
+            // The engine that starts again runs a first pass of its own.
+            Err(_) if self.service.waits_for_a_call() => {
+                let slot = Arc::clone(&self.service);
+                drop(self.tasks.spawn_task(async move { drop(slot.engine().await) }));
+            }
+            Err(_) => {}
+        }
+    }
+
     // Each running engine takes them; the iCloud engine reads a category turned on whole on its next fetch.
     pub fn set_categories(&self, categories: SyncCategories) -> Call<()> {
         if let Ok(engine) = &self.icloud {
