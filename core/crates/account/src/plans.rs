@@ -109,17 +109,14 @@ mod tests {
 
     #[test]
     fn a_renewal_unlocks_nothing() {
-        let pricing: Pricing = serde_json::from_value(serde_json::json!({
-            "country": "VN",
-            "on_sale": true,
-            "education": {"open": false},
-            "plans": [
-                price("starter", "license", &["data_rewind"]),
-                price("starter", "renewal", &["team_library"]),
-                price("team", "license", &["data_rewind", "team_library"]),
-            ],
-        }))
-        .expect("a catalog");
+        let plans = [
+            price("starter", "license", r#"["data_rewind"]"#),
+            price("starter", "renewal", r#"["team_library"]"#),
+            price("team", "license", r#"["data_rewind","team_library"]"#),
+        ]
+        .join(",");
+        let body = format!(r#"{{"country":"VN","on_sale":true,"education":{{"open":false}},"plans":[{plans}]}}"#);
+        let pricing: Pricing = serde_json::from_str(&body).expect("a catalog");
 
         let catalog = PlanCatalog::of(&pricing);
 
@@ -127,20 +124,9 @@ mod tests {
         assert_eq!(catalog.plan_for("data_rewind"), Some("starter"));
     }
 
-    fn price(plan: &str, kind: &str, features: &[&str]) -> serde_json::Value {
-        serde_json::json!({
-            "plan": plan,
-            "cycle": "yearly",
-            "kind": kind,
-            "currency": "USD",
-            "amount": 3900,
-            "per_seat": false,
-            "min_seats": 1,
-            "max_seats": 1,
-            "features": features,
-            "discount_percent": 0,
-            "discounted_amount": 3900,
-            "discounted_total": 3900,
-        })
+    fn price(plan: &str, kind: &str, features: &str) -> String {
+        format!(
+            r#"{{"plan":"{plan}","cycle":"yearly","kind":"{kind}","currency":"USD","amount":3900,"per_seat":false,"min_seats":1,"max_seats":1,"features":{features},"discount_percent":0,"discounted_amount":3900,"discounted_total":3900}}"#
+        )
     }
 }
