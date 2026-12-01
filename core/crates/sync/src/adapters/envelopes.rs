@@ -111,8 +111,8 @@ pub struct EnvelopeAdapter {
     // Secrets a pulled destination change took out, each with where its record pointed, so a move the store refuses
     // gets back the device's own value rather than the synced one.
     taken: Mutex<HashMap<SecretRef, Vec<Taken>>>,
-    // The envelopes this run marked as landing and has not settled.
-    marking: Mutex<HashSet<String>>,
+    // The envelopes this run marked as landing and has not settled, each with where its record pointed.
+    marking: Mutex<Marks>,
 }
 
 struct Taken {
@@ -120,34 +120,53 @@ struct Taken {
     value: SecretString,
 }
 
-// A landing in progress, kept in the state file before any secret leaves the store: a held row with no copy beside the
-// envelope's own id, which no pull offers again and which leaves an envelope held for its record as it is. Until it is
-// settled, `records` holds the envelope back, so a missing secret is no deletion.
+// A landing in progress, kept in the state file before any secret leaves the store: a held row beside the envelope's
+// own id, which no pull offers again and which leaves an envelope held for its record as it is. It keeps where the
+// record pointed, so a crash before the record's write puts the synced value back there. Until it is settled, `records`
+// holds the envelope back, so a missing secret is no deletion.
 const LANDING: &str = "#landing";
 
-fn landing_row(envelope_id: &str) -> HeldRow {
-    let record_id = format!("{envelope_id}{LANDING}");
+// Each marked envelope, with where its record pointed when the landing took its secret out.
+type Marks = HashMap<String, Option<Value>>;
+
+fn landing_key(envelope_id: &str) -> RecordKey {
+    RecordKey::new(
+        ScopeName::Personal,
+        Kind::SecretEnvelope,
+        format!("{envelope_id}{LANDING}"),
+    )
+}
+
+fn landing_row(envelope_id: &str, held: Option<&Value>) -> HeldRow {
+    let key = landing_key(envelope_id);
     HeldRow {
-        key: RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, record_id.clone()),
         reason: HeldReason::Unreadable,
         record: PulledRecord {
             kind: KindName::of(Kind::SecretEnvelope),
-            record_id,
+            record_id: key.record_id.clone(),
             tag: ChangeTag::Service(String::new()),
-            fields: None,
+            fields: held.map(|held| serde_json::json!({ "held": held })),
             fields_json: None,
             deleted: None,
             service: None,
         },
+        key,
     }
 }
 
-// The envelope a landing row stands for.
-fn landing_of(row: &HeldRow) -> Option<&str> {
-    if row.key.kind != KindName::of(Kind::SecretEnvelope) || row.record.fields.is_some() {
+// The envelope a landing row stands for, and where its record pointed.
+fn landing_of(row: &HeldRow) -> Option<(String, Option<Value>)> {
+    if row.key.kind != KindName::of(Kind::SecretEnvelope) || row.record.fields_json.is_some() {
         return None;
     }
-    row.key.record_id.strip_suffix(LANDING)
+    let envelope_id = row.key.record_id.strip_suffix(LANDING)?;
+    let held = row
+        .record
+        .fields
+        .as_ref()
+        .and_then(|fields| fields.get("held"))
+        .cloned();
+    Some((envelope_id.to_owned(), held))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -236,7 +255,7 @@ impl EnvelopeAdapter {
     }
 
     // The envelopes whose landing is not settled.
-    async fn landings(&self) -> Result<HashSet<String>, AdapterError> {
+    async fn landings(&self) -> Result<Marks, AdapterError> {
         let mut txn = self.state.begin().await.map_err(state_error)?;
         let rows = txn
             .scan(&RowRange::Scope(Table::Held, ScopeName::Personal))
@@ -245,33 +264,41 @@ impl EnvelopeAdapter {
         Ok(rows
             .into_iter()
             .filter_map(|row| match row {
-                Row::Held(row) => landing_of(&row).map(str::to_owned),
+                Row::Held(row) => landing_of(&row),
                 _ => None,
             })
             .collect())
     }
 
-    async fn mark_landing(&self, envelope_ids: &[String], marked: bool) -> Result<(), AdapterError> {
+    async fn mark_landing(&self, marks: &Marks) -> Result<(), AdapterError> {
+        if marks.is_empty() {
+            return Ok(());
+        }
+        let mut txn = self.state.begin().await.map_err(state_error)?;
+        for (envelope_id, held) in marks {
+            txn.put(Row::Held(landing_row(envelope_id, held.as_ref())))
+                .await
+                .map_err(state_error)?;
+        }
+        txn.commit().await.map_err(state_error)?;
+        lock(&self.marking).extend(marks.clone());
+        Ok(())
+    }
+
+    async fn unmark_landing(&self, envelope_ids: &[String]) -> Result<(), AdapterError> {
         if envelope_ids.is_empty() {
             return Ok(());
         }
         let mut txn = self.state.begin().await.map_err(state_error)?;
         for envelope_id in envelope_ids {
-            let row = landing_row(envelope_id);
-            if marked {
-                txn.put(Row::Held(row)).await.map_err(state_error)?;
-            } else {
-                txn.delete(&RowKey::Held(row.key)).await.map_err(state_error)?;
-            }
+            txn.delete(&RowKey::Held(landing_key(envelope_id)))
+                .await
+                .map_err(state_error)?;
         }
         txn.commit().await.map_err(state_error)?;
         let mut marking = lock(&self.marking);
         for envelope_id in envelope_ids {
-            if marked {
-                marking.insert(envelope_id.clone());
-            } else {
-                marking.remove(envelope_id);
-            }
+            marking.remove(envelope_id);
         }
         Ok(())
     }
@@ -284,7 +311,7 @@ impl EnvelopeAdapter {
         kind: Kind,
         parent_id: Uuid,
         record_id: &str,
-        marked: &HashSet<String>,
+        marked: &Marks,
         bases: &HashMap<String, Value>,
     ) -> Result<(), AdapterError> {
         let Some(adapter) = self.parent(kind) else {
@@ -298,9 +325,9 @@ impl EnvelopeAdapter {
                 continue;
             };
             let envelope_id = envelope.to_wire();
-            if !marked.contains(&envelope_id) {
+            let Some(held) = marked.get(&envelope_id) else {
                 continue;
-            }
+            };
             let reference = SecretRef {
                 parent: kind,
                 parent_id,
@@ -309,11 +336,10 @@ impl EnvelopeAdapter {
             let taken = lock(&self.taken).remove(&reference).unwrap_or_default();
             let back = self
                 .put_back(
-                    &envelope,
-                    &envelope_id,
+                    (&envelope, &envelope_id),
                     &reference,
                     current.as_ref(),
-                    &taken,
+                    (&taken, held.as_ref()),
                     bases.get(&envelope_id),
                 )
                 .await;
@@ -326,15 +352,15 @@ impl EnvelopeAdapter {
                 }
             }
         }
-        self.mark_landing(&settled, false).await?;
+        self.unmark_landing(&settled).await?;
         outcome
     }
 
     // Each landing a crash, a stop or a failed write left unsettled, settled now; what stays marked is returned.
-    async fn settle_landings(&self, bases: &HashMap<String, Value>) -> Result<HashSet<String>, AdapterError> {
+    async fn settle_landings(&self, bases: &HashMap<String, Value>) -> Result<Marks, AdapterError> {
         let marked = self.landings().await?;
         let records: HashSet<(Kind, String)> = marked
-            .iter()
+            .keys()
             .filter_map(|envelope_id| parse_envelope_id(envelope_id))
             .map(|(parent, parent_id, _)| (parent, parent_id.to_owned()))
             .collect();
@@ -352,13 +378,14 @@ impl EnvelopeAdapter {
         self.landings().await
     }
 
+    // The value taken out when the record still points where it did, else the envelope's: it was taken out only while
+    // it equalled the envelope's, and goes back where the record pointed or where the envelope was sealed for.
     async fn put_back(
         &self,
-        envelope: &EnvelopeId,
-        envelope_id: &str,
+        (envelope, envelope_id): (&EnvelopeId, &str),
         reference: &SecretRef,
         current: Option<&LocalRecord>,
-        taken: &[Taken],
+        (taken, held): (&[Taken], Option<&Value>),
         base: Option<&Value>,
     ) -> Result<(), AdapterError> {
         let Some(current) = current else {
@@ -377,7 +404,7 @@ impl EnvelopeAdapter {
         let Some(known) = self.known(envelope, envelope_id, base).await else {
             return Err(unreadable("an envelope that does not open now"));
         };
-        if known.dest != dest {
+        if known.dest != dest && held != Some(&dest) {
             return Ok(());
         }
         let opened = self
@@ -743,10 +770,18 @@ impl RecordAdapter for EnvelopeAdapter {
                             Some(base) => self.known(&envelope, &record_id, base).await,
                             None => None,
                         };
-                        if sealed_for.is_some_and(|known| known.dest != dest) || landings.contains(&record_id) {
-                            out.unreadable.push(record_id);
-                        } else {
-                            listed.remove(&record_id);
+                        let held_back =
+                            sealed_for.is_some_and(|known| known.dest != dest) || landings.contains_key(&record_id);
+                        match base.filter(|_| held_back) {
+                            // Read as the copy the server holds, so nothing goes up and a newer copy still lands.
+                            Some(base) => out.records.push(LocalRecord {
+                                record_id,
+                                fields: base.clone(),
+                                standing: Standing::Syncs,
+                            }),
+                            None => {
+                                listed.remove(&record_id);
+                            }
                         }
                         continue;
                     };
@@ -853,13 +888,10 @@ impl RecordAdapter for EnvelopeAdapter {
                 .await
                 .map_err(|error| unreadable(error.code()))?;
             let known = self.known(&envelope, &envelope_id, base).await;
-            // Only the value that synced for where the record points leaves, which its envelope gives back after a
-            // crash. A secret or a destination changed here waits to go up first, so the record is held until a later
-            // pull.
-            if let (Some(value), Some(held)) = (&value, &held)
-                && known
-                    .as_ref()
-                    .is_none_or(|known| known.secret != digest(value) || known.dest != *held)
+            // Only the value that synced leaves, which its envelope gives back after a crash. One changed here waits to
+            // go up first, so the record is held until a later pull.
+            if let Some(value) = &value
+                && known.as_ref().is_none_or(|known| known.secret != digest(value))
             {
                 return Err(unreadable("a secret changed here waits to go up"));
             }
@@ -871,15 +903,19 @@ impl RecordAdapter for EnvelopeAdapter {
         if plan.is_empty() {
             return Ok(());
         }
-        let marked: Vec<String> = plan.iter().map(|(_, envelope_id, _, _)| envelope_id.clone()).collect();
-        self.mark_landing(&marked, true).await?;
+        // Where the record pointed goes in the mark only with a secret taken out: a move back takes nothing, and its
+        // envelope's secret goes back only where it was sealed for.
+        let marked: Marks = plan
+            .iter()
+            .map(|(_, envelope_id, held, value)| (envelope_id.clone(), held.clone().filter(|_| value.is_some())))
+            .collect();
+        self.mark_landing(&marked).await?;
         for (reference, envelope_id, held, value) in plan {
             let Some(value) = value else {
                 continue;
             };
             if let Err(error) = self.secrets.delete(&reference).await {
                 // The record still points where it did, so each secret taken out goes back.
-                let marked = marked.into_iter().collect();
                 if let Err(error) = self.settle_landing(kind, parent_id, record_id, &marked, &bases).await {
                     tracing::warn!(
                         code = error.code(),
@@ -905,20 +941,24 @@ impl RecordAdapter for EnvelopeAdapter {
         let Some((parent_id, _)) = self.landing_parent(scope, kind, record_id) else {
             return Ok(());
         };
-        // Only a landing this run marked; one a crash left is settled by `records`.
-        let ours: Vec<String> = self
-            .secrets
-            .kinds(kind)
-            .iter()
-            .filter_map(|secret| envelope_of(kind, record_id, secret))
-            .map(|envelope| envelope.to_wire())
-            .filter(|envelope_id| lock(&self.marking).contains(envelope_id))
-            .collect();
-        if ours.is_empty() {
+        // Only a landing this run marked; one a crash left is settled by `records` and `apply`.
+        let marked: Marks = {
+            let marking = lock(&self.marking);
+            self.secrets
+                .kinds(kind)
+                .iter()
+                .filter_map(|secret| envelope_of(kind, record_id, secret))
+                .filter_map(|envelope| {
+                    let envelope_id = envelope.to_wire();
+                    marking.get(&envelope_id).map(|held| (envelope_id, held.clone()))
+                })
+                .collect()
+        };
+        if marked.is_empty() {
             return Ok(());
         }
-        let bases = self.bases_of(&ours).await?;
-        let marked = ours.into_iter().collect();
+        let ids: Vec<String> = marked.keys().cloned().collect();
+        let bases = self.bases_of(&ids).await?;
         self.settle_landing(kind, parent_id, record_id, &marked, &bases).await
     }
 }
