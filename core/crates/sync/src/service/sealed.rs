@@ -365,6 +365,10 @@ impl ServiceSync {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the floors here are built with `json!`, and only compared"
+)]
 mod tests {
     use serde_json::json;
 

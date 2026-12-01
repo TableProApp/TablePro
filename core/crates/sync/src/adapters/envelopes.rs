@@ -107,6 +107,16 @@ pub struct EnvelopeAdapter {
     // Copies this device opened, as bases are, and copies it sealed that have not gone up yet.
     opened: Mutex<HashMap<String, Known>>,
     sealed: Mutex<HashMap<String, Known>>,
+    // Secrets a pulled destination change took out or an envelope will land, until the record's store has the copy.
+    waiting: Mutex<HashMap<SecretRef, Vec<Waiting>>>,
+}
+
+// A secret that goes back to the store once its record points at `dest`.
+struct Waiting {
+    dest: Value,
+    value: SecretString,
+    // Taken out of the store, so it goes back when the move does not land.
+    taken: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -174,6 +184,7 @@ impl EnvelopeAdapter {
             state,
             opened: Mutex::default(),
             sealed: Mutex::default(),
+            waiting: Mutex::default(),
         }
     }
 
@@ -183,6 +194,34 @@ impl EnvelopeAdapter {
 
     fn keeps(&self, parent: Kind, secret: &SecretKind) -> bool {
         self.parent(parent).is_some() && self.secrets.kinds(parent).contains(secret)
+    }
+
+    fn landing_parent(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Option<(Uuid, &Arc<dyn RecordAdapter>)> {
+        if scope != ScopeName::Personal || !PARENTS.contains(&kind) {
+            return None;
+        }
+        Some((parse_uuid(record_id)?, self.parent(kind)?))
+    }
+
+    fn waits_for(&self, reference: &SecretRef, dest: &Value) -> bool {
+        lock(&self.waiting)
+            .get(reference)
+            .is_some_and(|entries| entries.iter().any(|entry| entry.dest == *dest))
+    }
+
+    async fn take_out(&self, reference: &SecretRef) -> Result<Option<SecretString>, AdapterError> {
+        let value = self
+            .secrets
+            .load(reference)
+            .await
+            .map_err(|error| unreadable(error.code()))?;
+        if value.is_some() {
+            self.secrets
+                .delete(reference)
+                .await
+                .map_err(|error| unreadable(error.code()))?;
+        }
+        Ok(value)
     }
 
     // The live envelopes the server and this device last agreed on.
@@ -513,14 +552,15 @@ impl RecordAdapter for EnvelopeAdapter {
                     };
                     let dest = destination(parent, secret, &record.fields);
                     let Some(held) = held else {
-                        // Held back while its record points elsewhere than it was sealed for, which is no deletion
-                        // (0114, A pulled destination does not take a stored secret). Removed here otherwise: its
-                        // envelope goes, as the diff reads a base with no record.
+                        // Held back while its record points elsewhere than it was sealed for, or while a secret for
+                        // where it points waits to go back, which is no deletion (0114, A pulled destination does not
+                        // take a stored secret). Removed here otherwise: its envelope goes, as the diff reads a base
+                        // with no record.
                         let sealed_for = match base {
                             Some(base) => self.known(&envelope, &record_id, base).await,
                             None => None,
                         };
-                        if sealed_for.is_some_and(|known| known.dest != dest) {
+                        if sealed_for.is_some_and(|known| known.dest != dest) || self.waits_for(&reference, &dest) {
                             out.unreadable.push(record_id);
                         } else {
                             listed.remove(&record_id);
@@ -572,8 +612,9 @@ impl RecordAdapter for EnvelopeAdapter {
     }
 
     // A pull that moves a record's destination takes its synced secrets out of the store before the record lands, so
-    // no moment shows the new destination with the old secret; one that moves it back to where an envelope was sealed
-    // for lands that secret again (0114, A pulled destination does not take a stored secret).
+    // no moment shows the new destination with the old secret. What it took, and an envelope sealed for where the copy
+    // points, wait for `parent_landed`. A store that cannot let go of a secret gets back what it gave up, and the
+    // record is held (0114, A pulled destination does not take a stored secret).
     async fn parent_landing(
         &self,
         scope: ScopeName,
@@ -581,21 +622,14 @@ impl RecordAdapter for EnvelopeAdapter {
         record_id: &str,
         fields: &Value,
     ) -> Result<(), AdapterError> {
-        if scope != ScopeName::Personal || !PARENTS.contains(&kind) {
-            return Ok(());
-        }
-        let (Some(parent_id), Some(adapter)) = (parse_uuid(record_id), self.parent(kind)) else {
+        let Some((parent_id, adapter)) = self.landing_parent(scope, kind, record_id) else {
             return Ok(());
         };
         let _held = self.secrets.hold().await;
-        let named = HashSet::from([record_id.to_owned()]);
-        let current = adapter
-            .records_named(scope, &named)
-            .await?
-            .records
-            .into_iter()
-            .find(|record| record.record_id == record_id);
+        let current = stored(adapter, scope, record_id).await?;
         let bases = self.bases().await?;
+        let mut waits = Vec::new();
+        let mut outcome = Ok(());
         for secret in self.secrets.kinds(kind) {
             let Some(envelope) = envelope_of(kind, record_id, &secret) else {
                 continue;
@@ -606,43 +640,131 @@ impl RecordAdapter for EnvelopeAdapter {
                 continue;
             };
             let landing = destination(kind, &secret, fields);
+            let held = current
+                .as_ref()
+                .map(|current| destination(kind, &secret, &current.fields));
+            if held.as_ref() == Some(&landing) {
+                continue;
+            }
             let reference = SecretRef {
                 parent: kind,
                 parent_id,
                 secret: secret.clone(),
             };
-            let moves = current
-                .as_ref()
-                .is_some_and(|current| destination(kind, &secret, &current.fields) != landing);
-            if moves {
-                self.secrets
-                    .delete(&reference)
-                    .await
-                    .map_err(|error| unreadable(error.code()))?;
-                lock(&self.sealed).remove(&envelope_id);
+            match self.take_out(&reference).await {
+                Ok(Some(value)) => {
+                    lock(&self.sealed).remove(&envelope_id);
+                    if let Some(dest) = held {
+                        waits.push((
+                            reference.clone(),
+                            Waiting {
+                                dest,
+                                value,
+                                taken: true,
+                            },
+                        ));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    outcome = Err(error);
+                    break;
+                }
             }
-            let sealed_for = self.known(&envelope, &envelope_id, base).await;
-            if sealed_for.is_some_and(|known| known.dest == landing)
-                && self
-                    .secrets
-                    .load(&reference)
-                    .await
-                    .map_err(|error| unreadable(error.code()))?
-                    .is_none()
+            if self
+                .known(&envelope, &envelope_id, base)
+                .await
+                .is_some_and(|known| known.dest == landing)
             {
-                let opened = self
-                    .keys
-                    .open_personal_envelope(envelope, base.clone(), None)
-                    .await
-                    .map_err(|error: SyncError| unreadable(error.code()))?;
-                self.secrets
-                    .store(&reference, &opened.secret)
-                    .await
-                    .map_err(|error| unreadable(error.code()))?;
+                match self.keys.open_personal_envelope(envelope, base.clone(), None).await {
+                    Ok(opened) => waits.push((
+                        reference,
+                        Waiting {
+                            dest: landing,
+                            value: opened.secret,
+                            taken: false,
+                        },
+                    )),
+                    Err(error) => {
+                        outcome = Err(unreadable(error.code()));
+                        break;
+                    }
+                }
+            }
+        }
+        if outcome.is_err() {
+            waits.retain(|(_, waiting)| waiting.taken);
+            let mut kept = Vec::new();
+            for (reference, waiting) in waits {
+                if let Err(error) = self.secrets.store(&reference, &waiting.value).await {
+                    // Still waiting, so the push holds its envelope back rather than read it as a deletion.
+                    tracing::warn!(code = error.code(), "a secret taken out for a move could not go back");
+                    kept.push((reference, waiting));
+                }
+            }
+            waits = kept;
+        }
+        let mut waiting = lock(&self.waiting);
+        for (reference, entry) in waits {
+            waiting.entry(reference).or_default().push(entry);
+        }
+        outcome
+    }
+
+    // After the store took a pulled copy of a record, or refused it: a secret missing from the store comes back from
+    // what waits for where the record points now, taken out by `parent_landing` or opened from its envelope. A failure
+    // keeps what waits, so the push holds the envelope back and the next landing tries again.
+    async fn parent_landed(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Result<(), AdapterError> {
+        let Some((parent_id, adapter)) = self.landing_parent(scope, kind, record_id) else {
+            return Ok(());
+        };
+        let references: Vec<SecretRef> = lock(&self.waiting)
+            .keys()
+            .filter(|reference| reference.parent == kind && reference.parent_id == parent_id)
+            .cloned()
+            .collect();
+        if references.is_empty() {
+            return Ok(());
+        }
+        let _held = self.secrets.hold().await;
+        let current = stored(adapter, scope, record_id).await?;
+        for reference in references {
+            let Some(entries) = lock(&self.waiting).remove(&reference) else {
+                continue;
+            };
+            let Some(current) = &current else {
+                continue;
+            };
+            let dest = destination(kind, &reference.secret, &current.fields);
+            let Some(entry) = entries.iter().rev().find(|entry| entry.dest == dest) else {
+                continue;
+            };
+            let restored = match self.secrets.load(&reference).await {
+                Ok(Some(_)) => Ok(()),
+                Ok(None) => self.secrets.store(&reference, &entry.value).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = restored {
+                lock(&self.waiting).entry(reference).or_default().extend(entries);
+                return Err(error);
             }
         }
         Ok(())
     }
+}
+
+async fn stored(
+    adapter: &Arc<dyn RecordAdapter>,
+    scope: ScopeName,
+    record_id: &str,
+) -> Result<Option<LocalRecord>, AdapterError> {
+    let named = HashSet::from([record_id.to_owned()]);
+    Ok(adapter
+        .records_named(scope, &named)
+        .await?
+        .records
+        .into_iter()
+        .find(|record| record.record_id == record_id))
 }
 
 // Whether a base the parents' secrets did not list stands for a secret removed here: its record is gone, or the

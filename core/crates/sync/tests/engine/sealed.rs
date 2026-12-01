@@ -64,9 +64,8 @@ async fn a_personal_record_goes_up_sealed_under_a_wire_id_that_names_nothing() {
     let wire = wire_id("connection", &id(1));
     let stored = server.stored(personal(), "connection", &wire).unwrap();
     let fields = stored.fields.clone().unwrap();
-    let mut members: Vec<&String> = fields.as_object().unwrap().keys().collect();
-    members.sort();
-    assert_eq!(members, ["ct", "kv", "nonce", "suite"]);
+    let members: std::collections::BTreeMap<String, Value> = serde_json::from_value(fields.clone()).unwrap();
+    assert_eq!(members.keys().collect::<Vec<_>>(), ["ct", "kv", "nonce", "suite"]);
     assert!(wire.starts_with('~') && wire.len() == 53);
     assert!(server.stored(personal(), "connection", &id(1)).is_none());
     assert!(!fields.to_string().contains("db.internal"));
@@ -311,6 +310,24 @@ async fn a_rotation_seals_every_record_again_at_rv_1_under_the_same_wire_id() {
     assert_eq!((stage.kv, stage.rv), (2, 1));
     assert_eq!(prod.stored.record_id, wire_id("connection", &id(1)));
     assert_eq!(mac.connections.get(&id(2)), Some(conn("Stage", "stage.internal")));
+}
+
+#[tokio::test]
+async fn a_record_kept_on_the_device_is_not_sealed_again_after_a_rotation() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    mac.connections.put(&id(1), conn("Prod", "db.internal"));
+    mac.sync().await;
+    mac.connections
+        .put_local_only(&id(1), conn("Prod, kept here", "db.internal"));
+    mac.sync().await;
+
+    rotate(&server, 2, &[&mac]);
+    mac.sync().await;
+
+    let copy = opened(&server, "connection", &id(1)).unwrap();
+    assert_eq!((copy.kv, copy.rv), (1, 1));
+    assert_eq!(copy.fields, Some(conn("Prod", "db.internal")));
 }
 
 #[tokio::test]

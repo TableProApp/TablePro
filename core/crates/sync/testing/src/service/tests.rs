@@ -1584,8 +1584,11 @@ async fn a_personal_record_is_taken_only_sealed_under_a_wire_id_and_the_current_
     let created = mac.push(ScopeName::Personal, vec![sealed_tag(&server)]).await.unwrap();
     let wire = keys().wire_id("tag", CONNECTION);
     let tag = tag_of(&created[0]);
+    // A device of the account that holds versions 1 to 3 seals under each.
     let at = |kv: u32| {
-        keys().seal_one(
+        let mut keys = keys();
+        keys.newest = Version::new(3).unwrap();
+        keys.seal_one(
             "tag",
             CONNECTION,
             Version::new(kv).unwrap(),

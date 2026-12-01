@@ -267,6 +267,7 @@ impl ServiceSync {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "one scope's pull, from its row to its snapshot")]
     pub(super) async fn pull_scope(
         &self,
         ctx: &mut PassCtx,
@@ -600,6 +601,10 @@ impl ServiceSync {
 
     // In revision order on a delta page: runs of key objects go to their flow, each envelope is checked under the
     // version in force at its place, and every other record settles against its base.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each kind of record a page holds, in the server's order"
+    )]
     async fn take_page(
         &self,
         pull: &mut Pull,
@@ -794,6 +799,10 @@ impl ServiceSync {
             .collect())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "everything a pull knows of each record, in one pass"
+    )]
     async fn settle_all(
         &self,
         pull: &mut Pull,
@@ -1240,12 +1249,30 @@ impl ServiceSync {
                 let (changes, released) = self
                     .release_secrets(scope, adapter.kind(), secrets.as_deref(), changes)
                     .await?;
-                let applied = apply_keeping(adapter.as_ref(), scope, changes, || self.check_stop()).await?;
+                let puts: Vec<String> = changes
+                    .iter()
+                    .filter_map(|(_, change)| match change {
+                        LocalChange::Put { record_id, .. } => Some(record_id.clone()),
+                        LocalChange::Delete { .. } => None,
+                    })
+                    .collect();
+                let applied = apply_keeping(adapter.as_ref(), scope, changes, || self.check_stop()).await;
+                let landed = self
+                    .secrets_landed(scope, adapter.kind(), secrets.as_deref(), &puts)
+                    .await;
+                let applied = applied?;
+                landed?;
                 for record in released.into_iter().chain(applied.refused) {
                     let key = RecordKey::new(scope, record.kind.clone(), record.record_id.clone());
-                    // Only the sealed copy of this very record stands in for it; a tombstone carries no plaintext.
+                    // Only the sealed copy of this very record stands in for it; a server tombstone carries no plaintext,
+                    // while a sealed deletion is held as the copy it opened from.
                     let record = match pull.sealed.get(&key) {
-                        Some(sealed) if record.deleted.is_none() && sealed.tag == record.tag => sealed.clone(),
+                        Some(sealed)
+                            if sealed.tag == record.tag
+                                && (record.deleted.is_none() || is_sealed(scope, &record.kind)) =>
+                        {
+                            sealed.clone()
+                        }
                         _ => record,
                     };
                     let refilling = pull.held_refills.contains(&key)
@@ -1287,6 +1314,24 @@ impl ServiceSync {
             kept.push((record, change));
         }
         Ok((kept, released))
+    }
+
+    // After the store took or refused those records, a secret a landing took out, or one an envelope was sealed for
+    // where a record points now, goes back. It runs past a stop, so no record is left without its secret.
+    async fn secrets_landed(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        secrets: Option<&dyn RecordAdapter>,
+        record_ids: &[String],
+    ) -> Result<(), SyncError> {
+        let Some(secrets) = secrets.filter(|_| scope == ScopeName::Personal && kind != Kind::SecretEnvelope) else {
+            return Ok(());
+        };
+        for record_id in record_ids {
+            secrets.parent_landed(scope, kind, record_id).await?;
+        }
+        Ok(())
     }
 
     pub(super) async fn commit_page(&self, writes: PageWrites, row: Option<&ScopeRow>) -> Result<(), SyncError> {
@@ -1367,9 +1412,20 @@ impl ServiceSync {
                 Opens::Waits => writes.held.push(held(HeldReason::AwaitingDeviceApproval, key, record)),
             }
         }
-        let sealed: Vec<(PulledRecord, Place)> = std::mem::take(&mut pull.held_sealed)
+        // A record changed while the snapshot paged comes again in the changes after its mark: its last copy is the
+        // one that counts, judged once against the floor.
+        let mut last: HashMap<(String, String), usize> = HashMap::new();
+        let buffered = std::mem::take(&mut pull.held_sealed);
+        for (index, record) in buffered.iter().enumerate() {
+            last.insert((record.kind.as_str().to_owned(), record.record_id.clone()), index);
+        }
+        let sealed: Vec<(PulledRecord, Place)> = buffered
             .into_iter()
-            .map(|record| (record, Place::Snapshot))
+            .enumerate()
+            .filter(|(index, record)| {
+                last.get(&(record.kind.as_str().to_owned(), record.record_id.clone())) == Some(index)
+            })
+            .map(|(_, record)| (record, Place::Snapshot))
             .collect();
         self.take_sealed(pull, adapters, sealed, &mut writes, &mut opened)
             .await?;

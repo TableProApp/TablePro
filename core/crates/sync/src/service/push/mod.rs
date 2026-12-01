@@ -404,6 +404,10 @@ impl ServiceSync {
     }
 
     // What the held, contested and refused records leave of each kind's diff.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each kind's diff with the rules that leave changes out, in one pass"
+    )]
     async fn pending(&self, ctx: &mut PassCtx, row: &ScopeRow) -> Result<Vec<Pending>, SyncError> {
         let scope = row.scope;
         let skip = self.skipped(scope).await?;
@@ -1011,6 +1015,7 @@ impl ServiceSync {
         Ok(())
     }
 
+    #[expect(clippy::too_many_lines, reason = "each outcome of a batch, written in one commit")]
     async fn answered(
         &self,
         ctx: &mut PassCtx,
