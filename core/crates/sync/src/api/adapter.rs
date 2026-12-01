@@ -60,6 +60,12 @@ pub trait RecordAdapter: Send + Sync {
         Ok(())
     }
 
+    // Held by the pull from `parent_landing` through the record's store write to `parent_landed`, so the app saves no
+    // record or secret in between. The two calls take no hold of their own.
+    async fn landing_hold(&self) -> Option<Box<dyn Send>> {
+        None
+    }
+
     // A pulled copy of a record whose secrets this store keeps is about to land with `fields`: each synced secret sealed
     // for where the copy no longer points leaves the store first. An error holds the record, as a store refusal does
     // (0114, A pulled destination does not take a stored secret).
@@ -75,7 +81,8 @@ pub trait RecordAdapter: Send + Sync {
     }
 
     // The record's store took the copy `parent_landing` was asked about, or refused it: a secret for where the record
-    // points now comes back, the one taken out or the one its envelope was sealed for. An error stops the pass.
+    // points now comes back, the one taken out or the one its envelope was sealed for. An error keeps the secret out
+    // and its envelope held back until a later pass puts it back.
     async fn parent_landed(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Result<(), AdapterError> {
         let _ = (scope, kind, record_id);
         Ok(())

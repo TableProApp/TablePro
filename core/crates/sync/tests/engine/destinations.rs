@@ -17,12 +17,13 @@ use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
 use tablepro_sync::api::error::{AdapterError, SyncError};
-use tablepro_sync::api::ids::{ChangeTag, RecordKey, ScopeName};
+use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountFlows, ApprovalFlows, DeviceFlows, OpenedEnvelope, ResetFlows, RestoreFlows, StopFlows, TeamFlows,
 };
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
-use tablepro_sync::api::state::{BaseRow, HeldReason, Row, RowKey, StateFiles};
+use tablepro_sync::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, StateFiles, StateStore};
+use tablepro_sync::api::transport::PulledRecord;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
@@ -160,6 +161,15 @@ fn envelope_of(record: &str) -> String {
     format!("connection/{record}/password")
 }
 
+impl Secrets {
+    // Whether the state file holds the envelope back.
+    async fn state_holds(&self, envelope: &str) -> bool {
+        let key = RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, envelope.to_owned());
+        let mut txn = self.state.begin().await.unwrap();
+        matches!(txn.get(&RowKey::Held(key)).await.unwrap(), Some(Row::Held(_)))
+    }
+}
+
 fn passphrase_envelope_of(record: &str) -> String {
     format!("connection/{record}/ssl_key_passphrase")
 }
@@ -181,7 +191,20 @@ struct Secrets {
     adapter: EnvelopeAdapter,
     connections: Arc<MemoryAdapter>,
     vault: Arc<Vault>,
+    state: Arc<dyn StateStore>,
     record: Uuid,
+}
+
+impl Secrets {
+    // The adapter as a restart opens it, with nothing of the last run in memory.
+    fn restarted(&self) -> EnvelopeAdapter {
+        EnvelopeAdapter::over(
+            vec![Arc::clone(&self.connections) as Arc<dyn RecordAdapter>],
+            Arc::clone(&self.vault) as Arc<dyn DeviceSecrets>,
+            Arc::new(Sealer),
+            Arc::clone(&self.state),
+        )
+    }
 }
 
 // A connection whose password synced sealed for `db.internal`: the envelope's base holds that copy.
@@ -226,12 +249,13 @@ async fn synced_with(passphrase: bool) -> Secrets {
         vec![Arc::clone(&connections) as Arc<dyn RecordAdapter>],
         Arc::clone(&vault) as Arc<dyn DeviceSecrets>,
         Arc::new(Sealer),
-        state,
+        Arc::clone(&state),
     );
     Secrets {
         adapter,
         connections,
         vault,
+        state,
         record,
     }
 }
@@ -313,7 +337,6 @@ async fn a_move_the_records_store_refuses_gets_its_password_back_and_its_envelop
         .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
         .await
         .unwrap();
-    let while_landing = secrets.adapter.records(ScopeName::Personal).await.unwrap();
     secrets
         .adapter
         .parent_landed(ScopeName::Personal, Kind::Connection, &id)
@@ -321,10 +344,131 @@ async fn a_move_the_records_store_refuses_gets_its_password_back_and_its_envelop
         .unwrap();
     let after = secrets.adapter.records(ScopeName::Personal).await.unwrap();
 
-    // Never read as a deletion while the password is out.
-    assert!(while_landing.unreadable.contains(&envelope_of(&id)));
     assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
     assert!(after.records.iter().any(|record| record.record_id == envelope_of(&id)));
+    assert!(!secrets.state_holds(&envelope_of(&id)).await);
+}
+
+#[tokio::test]
+async fn a_password_changed_here_and_not_sent_holds_the_record_and_stays() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets.vault.set(secrets.record, "changed here");
+
+    let refused = secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await;
+
+    assert!(refused.is_err());
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("changed here"));
+    assert!(!secrets.state_holds(&envelope_of(&id)).await);
+}
+
+#[tokio::test]
+async fn a_landing_keeps_an_envelope_already_held_for_its_record() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    let key = RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, envelope_of(&id));
+    let waiting = HeldRow {
+        key: key.clone(),
+        reason: HeldReason::AwaitingStore,
+        record: PulledRecord {
+            kind: KindName::of(Kind::SecretEnvelope),
+            record_id: envelope_of(&id),
+            tag: ChangeTag::Service("t2".to_owned()),
+            fields: Some(fake_sealed("for evil", &json!({}))),
+            fields_json: None,
+            deleted: None,
+            service: None,
+        },
+    };
+    let mut txn = secrets.state.begin().await.unwrap();
+    txn.put(Row::Held(waiting.clone())).await.unwrap();
+    txn.commit().await.unwrap();
+
+    land(&secrets, &id, pointing_at("evil.example")).await;
+
+    let mut txn = secrets.state.begin().await.unwrap();
+    assert_eq!(txn.get(&RowKey::Held(key)).await.unwrap(), Some(Row::Held(waiting)));
+}
+
+#[tokio::test]
+async fn a_landing_mark_stays_while_its_record_cannot_be_read() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await
+        .unwrap();
+    secrets.connections.make_unreadable(&id);
+
+    let local = secrets.restarted().records(ScopeName::Personal).await.unwrap();
+
+    assert!(secrets.state_holds(&envelope_of(&id)).await);
+    assert!(local.unreadable.contains(&envelope_of(&id)));
+}
+
+#[tokio::test]
+async fn a_password_the_person_removed_stays_removed_when_the_move_does_not_land() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets.vault.held.lock().unwrap().remove(&reference(secrets.record));
+
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await
+        .unwrap();
+    secrets
+        .adapter
+        .parent_landed(ScopeName::Personal, Kind::Connection, &id)
+        .await
+        .unwrap();
+    let local = secrets.restarted().records(ScopeName::Personal).await.unwrap();
+
+    assert_eq!(secrets.vault.password(secrets.record), None);
+    assert!(!secrets.state_holds(&envelope_of(&id)).await);
+    assert!(local.records.iter().all(|record| record.record_id != envelope_of(&id)));
+    assert!(!local.unreadable.contains(&envelope_of(&id)));
+}
+
+#[tokio::test]
+async fn a_crash_before_the_record_lands_neither_deletes_the_envelope_nor_loses_the_password() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("evil.example"))
+        .await
+        .unwrap();
+    let marked = secrets.state_holds(&envelope_of(&id)).await;
+
+    let local = secrets.restarted().records(ScopeName::Personal).await.unwrap();
+
+    assert!(marked);
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+    assert!(local.records.iter().any(|record| record.record_id == envelope_of(&id)));
+    assert!(!secrets.state_holds(&envelope_of(&id)).await);
+}
+
+#[tokio::test]
+async fn a_crash_after_a_move_back_lands_puts_the_password_back_on_the_next_pass() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    land(&secrets, &id, pointing_at("evil.example")).await;
+    secrets
+        .adapter
+        .parent_landing(ScopeName::Personal, Kind::Connection, &id, &pointing_at("db.internal"))
+        .await
+        .unwrap();
+    secrets.connections.put(&id, pointing_at("db.internal"));
+
+    let local = secrets.restarted().records(ScopeName::Personal).await.unwrap();
+
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+    assert!(local.records.iter().any(|record| record.record_id == envelope_of(&id)));
 }
 
 #[tokio::test]
@@ -341,6 +485,7 @@ async fn a_second_secret_that_cannot_leave_puts_the_first_back() {
     assert!(refused.is_err());
     assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
     assert_eq!(secrets.vault.passphrase(secrets.record).as_deref(), Some("open sesame"));
+    assert!(!secrets.state_holds(&envelope_of(&id)).await);
 }
 
 #[tokio::test]
@@ -470,8 +615,8 @@ async fn a_pull_asks_the_secrets_store_before_the_record_lands_and_a_refusal_hol
         *asked.lock().unwrap(),
         [format!("{} one", id(1)), format!("{} two", id(1))]
     );
-    // Told once the store took the first copy; the held one never reached the store.
-    assert_eq!(*landed.lock().unwrap(), [id(1)]);
+    // Told after each landing, the one held back too, so a secret it took out goes back.
+    assert_eq!(*landed.lock().unwrap(), [id(1), id(1)]);
     assert_eq!(
         mini.connections.get(&id(1)),
         Some(json!({"name": "Prod", "icon_name": "one"}))

@@ -126,6 +126,9 @@ impl Pull {
 pub(super) struct PageWrites {
     // Each store change with the pulled record it settles, which is held if the store refuses it.
     store: Vec<(usize, PulledRecord, LocalChange)>,
+    // The floor's copy a store in refill takes, under the record's local id, written unless the store keeps the
+    // record to itself or its category is off (0114, A store in refill).
+    repairs: Vec<(usize, PulledRecord, LocalChange)>,
     bases: Vec<BaseRow>,
     dropped: Vec<RecordKey>,
     held: Vec<HeldRow>,
@@ -149,6 +152,7 @@ pub(super) struct PageWrites {
 impl PageWrites {
     fn is_empty(&self) -> bool {
         self.store.is_empty()
+            && self.repairs.is_empty()
             && self.bases.is_empty()
             && self.dropped.is_empty()
             && self.held.is_empty()
@@ -246,12 +250,79 @@ fn held_under_wire_id(pull: &Pull, row: &HeldRow) -> bool {
         && (pull.sealing.is_none() || tablepro_keys::record::is_wire_id(&row.key.record_id))
 }
 
+// A floor's copy a store in refill refused for a record no copy was served for: held under its local id with nothing
+// to retry with, so the floor's copy goes again on each pull until the store takes it (0114, A store in refill).
+fn refused_unserved(pull: &Pull, row: &HeldRow) -> bool {
+    row.reason == HeldReason::RefusedInRefill
+        && is_sealed(pull.scope, &row.key.kind)
+        && !tablepro_keys::record::is_wire_id(&row.key.record_id)
+        && row.record.fields.is_none()
+        && row.record.fields_json.is_none()
+        && row.record.deleted.is_none()
+}
+
 // A live envelope held only because its store refused it: the keys judged it before the store saw it, and they hold
 // every one they refuse as unreadable (`envelope_opens`).
 fn taken_by_keys(row: &HeldRow) -> bool {
     row.record.kind.known() == Some(Kind::SecretEnvelope)
         && row.record.deleted.is_none()
         && matches!(row.reason, HeldReason::AwaitingStore | HeldReason::RefusedInRefill)
+}
+
+// A store that keeps a record to itself, or a kind whose category is off, takes nothing a pull brings, a floor's copy
+// included (0054, Rules for both providers).
+fn keep_repairs(pull: &Pull, locals: &HashMap<usize, LocalIndex>, writes: &mut PageWrites) {
+    writes.repairs.retain(|(index, record, _)| {
+        let kept_here = locals
+            .get(index)
+            .and_then(|local| local.records.get(&record.record_id))
+            .is_some_and(|stored| stored.standing == Standing::LocalOnly);
+        !kept_here && record.kind.known().is_some_and(|kind| pull.categories.syncs(kind))
+    });
+}
+
+// Before a record lands with another destination, the store lets go of the secrets synced for the old one; a record
+// whose secrets it could not let go of does not land, and comes back to be held. No stop check comes between, so
+// `secrets_landed` settles every secret taken out (0114, A pulled destination does not take a stored secret).
+async fn release_secrets(
+    scope: ScopeName,
+    kind: Kind,
+    landing: Option<&dyn RecordAdapter>,
+    changes: Vec<(PulledRecord, LocalChange)>,
+) -> (Vec<(PulledRecord, LocalChange)>, Vec<PulledRecord>) {
+    let Some(secrets) = landing else {
+        return (changes, Vec::new());
+    };
+    let mut kept = Vec::with_capacity(changes.len());
+    let mut released = Vec::new();
+    for (record, change) in changes {
+        if let LocalChange::Put { record_id, fields } = &change
+            && let Err(error) = secrets.parent_landing(scope, kind, record_id, fields).await
+        {
+            tracing::debug!(
+                code = error.code(),
+                "a record waits until its old secrets leave the store"
+            );
+            released.push(record);
+            continue;
+        }
+        kept.push((record, change));
+    }
+    (kept, released)
+}
+
+// After the store took or refused those records, each secret a landing took out goes back where its record points
+// now, or stays out. It runs past a stop and a failed write. One that cannot go back yet stays marked, its envelope
+// held back, and the next pass puts it back, so the pass goes on.
+async fn secrets_landed(scope: ScopeName, kind: Kind, landing: Option<&dyn RecordAdapter>, record_ids: &[String]) {
+    let Some(secrets) = landing else {
+        return;
+    };
+    for record_id in record_ids {
+        if let Err(error) = secrets.parent_landed(scope, kind, record_id).await {
+            tracing::warn!(code = error.code(), "a secret a pull took out is not back yet");
+        }
+    }
 }
 
 fn held(reason: HeldReason, key: RecordKey, record: PulledRecord) -> HeldRow {
@@ -490,6 +561,23 @@ impl ServiceSync {
             .await?
             .scan(&RowRange::Scope(Table::Held, pull.scope))
             .await?;
+        let unserved: Vec<RecordKey> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if pull.sealing.is_some() && refused_unserved(pull, row) => Some(row.key.clone()),
+                _ => None,
+            })
+            .collect();
+        if !unserved.is_empty() {
+            let mut writes = PageWrites::default();
+            self.floors_again(pull, adapters, &unserved, &mut writes).await?;
+            self.settle_all(pull, adapters, Vec::new(), &mut writes).await?;
+            ctx.report.store_refused.extend(writes.refused.iter().cloned());
+            writes.refused.clear();
+            if !writes.is_empty() {
+                self.commit_page(writes, None).await?;
+            }
+        }
         let held: Vec<HeldRow> = rows
             .into_iter()
             .filter_map(|row| match row {
@@ -812,7 +900,11 @@ impl ServiceSync {
     ) -> Result<(), SyncError> {
         if records.is_empty() {
             // A store in refill may still take the floor's copy of a record no copy counted for (0114).
-            if !writes.store.is_empty() {
+            if !writes.repairs.is_empty() {
+                let locals = local_indexes(pull.scope, adapters, &[], &writes.repairs).await?;
+                keep_repairs(pull, &locals, writes);
+            }
+            if !writes.store.is_empty() || !writes.repairs.is_empty() {
                 self.write_store(pull, adapters, writes).await?;
             }
             return Ok(());
@@ -822,7 +914,9 @@ impl ServiceSync {
             .map(|record| RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone()))
             .collect();
         let inputs = self.settle_inputs(&keys).await?;
-        let locals = local_indexes(pull.scope, adapters, &records).await?;
+        // One read of the stores for the page and the floor's copies alike, the one their writes are judged against.
+        let locals = local_indexes(pull.scope, adapters, &records, &writes.repairs).await?;
+        keep_repairs(pull, &locals, writes);
         let writers = writers_of(adapters, &records);
         let collided = self.colliding(pull.scope, adapters, &records, &locals).await?;
         for (key, record) in keys.into_iter().zip(records) {
@@ -1227,8 +1321,13 @@ impl ServiceSync {
         writes: &mut PageWrites,
     ) -> Result<(), SyncError> {
         let scope = pull.scope;
+        let repairs = std::mem::take(&mut writes.repairs);
+        let repaired: Vec<RecordKey> = repairs
+            .iter()
+            .map(|(_, record, _)| RecordKey::new(scope, record.kind.clone(), record.record_id.clone()))
+            .collect();
         let mut grouped: Vec<(usize, Vec<(PulledRecord, LocalChange)>)> = Vec::new();
-        for (index, record, change) in writes.store.drain(..) {
+        for (index, record, change) in repairs.into_iter().chain(writes.store.drain(..)) {
             match grouped.iter_mut().find(|(held, _)| *held == index) {
                 Some((_, changes)) => changes.push((record, change)),
                 None => grouped.push((index, vec![(record, change)])),
@@ -1246,9 +1345,13 @@ impl ServiceSync {
             .cloned();
         for (index, changes) in grouped {
             if let Some(adapter) = adapters.get(index) {
-                let (changes, released) = self
-                    .release_secrets(scope, adapter.kind(), secrets.as_deref(), changes)
-                    .await?;
+                let landing = secrets
+                    .as_deref()
+                    .filter(|_| scope == ScopeName::Personal && adapter.kind() != Kind::SecretEnvelope);
+                let _held = match landing {
+                    Some(secrets) => secrets.landing_hold().await,
+                    None => None,
+                };
                 let puts: Vec<String> = changes
                     .iter()
                     .filter_map(|(_, change)| match change {
@@ -1256,12 +1359,10 @@ impl ServiceSync {
                         LocalChange::Delete { .. } => None,
                     })
                     .collect();
+                let (changes, released) = release_secrets(scope, adapter.kind(), landing, changes).await;
                 let applied = apply_keeping(adapter.as_ref(), scope, changes, || self.check_stop()).await;
-                let landed = self
-                    .secrets_landed(scope, adapter.kind(), secrets.as_deref(), &puts)
-                    .await;
+                secrets_landed(scope, adapter.kind(), landing, &puts).await;
                 let applied = applied?;
-                landed?;
                 for record in released.into_iter().chain(applied.refused) {
                     let key = RecordKey::new(scope, record.kind.clone(), record.record_id.clone());
                     // Only the sealed copy of this very record stands in for it; a server tombstone carries no plaintext,
@@ -1281,55 +1382,11 @@ impl ServiceSync {
                 }
             }
         }
-        Ok(())
-    }
-
-    // Before a record lands with another destination, the store lets go of the secrets synced for the old one; a record
-    // whose secrets it could not let go of does not land, and comes back to be held (0114, A pulled destination does
-    // not take a stored secret).
-    async fn release_secrets(
-        &self,
-        scope: ScopeName,
-        kind: Kind,
-        secrets: Option<&dyn RecordAdapter>,
-        changes: Vec<(PulledRecord, LocalChange)>,
-    ) -> Result<(Vec<(PulledRecord, LocalChange)>, Vec<PulledRecord>), SyncError> {
-        let Some(secrets) = secrets.filter(|_| scope == ScopeName::Personal && kind != Kind::SecretEnvelope) else {
-            return Ok((changes, Vec::new()));
-        };
-        let mut kept = Vec::with_capacity(changes.len());
-        let mut released = Vec::new();
-        for (record, change) in changes {
-            if let LocalChange::Put { record_id, fields } = &change {
-                self.check_stop()?;
-                if let Err(error) = secrets.parent_landing(scope, kind, record_id, fields).await {
-                    tracing::debug!(
-                        code = error.code(),
-                        "a record waits until its old secrets leave the store"
-                    );
-                    released.push(record);
-                    continue;
-                }
+        // A floor's copy the store took ends the hold an earlier refusal of it left.
+        for key in repaired {
+            if !writes.refused.contains(&key) {
+                writes.unheld.push(key);
             }
-            kept.push((record, change));
-        }
-        Ok((kept, released))
-    }
-
-    // After the store took or refused those records, a secret a landing took out, or one an envelope was sealed for
-    // where a record points now, goes back. It runs past a stop, so no record is left without its secret.
-    async fn secrets_landed(
-        &self,
-        scope: ScopeName,
-        kind: Kind,
-        secrets: Option<&dyn RecordAdapter>,
-        record_ids: &[String],
-    ) -> Result<(), SyncError> {
-        let Some(secrets) = secrets.filter(|_| scope == ScopeName::Personal && kind != Kind::SecretEnvelope) else {
-            return Ok(());
-        };
-        for record_id in record_ids {
-            secrets.parent_landed(scope, kind, record_id).await?;
         }
         Ok(())
     }
@@ -1660,9 +1717,10 @@ async fn local_indexes(
     scope: ScopeName,
     adapters: &[Arc<dyn RecordAdapter>],
     records: &[PulledRecord],
+    repairs: &[(usize, PulledRecord, LocalChange)],
 ) -> Result<HashMap<usize, LocalIndex>, SyncError> {
     let mut ids: HashMap<Kind, HashSet<String>> = HashMap::new();
-    for record in records {
+    for record in records.iter().chain(repairs.iter().map(|(_, record, _)| record)) {
         if let Some(kind) = record.kind.known() {
             ids.entry(kind).or_default().insert(record.record_id.clone());
         }
