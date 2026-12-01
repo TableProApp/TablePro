@@ -120,15 +120,19 @@ struct Taken {
     value: SecretString,
 }
 
-// A landing in progress, kept in the state file before any secret leaves the store: a held envelope with no copy,
-// which no pull offers again and no push sends or deletes. Until it is settled, a missing secret is no deletion.
+// A landing in progress, kept in the state file before any secret leaves the store: a held row with no copy beside the
+// envelope's own id, which no pull offers again and which leaves an envelope held for its record as it is. Until it is
+// settled, `records` holds the envelope back, so a missing secret is no deletion.
+const LANDING: &str = "#landing";
+
 fn landing_row(envelope_id: &str) -> HeldRow {
+    let record_id = format!("{envelope_id}{LANDING}");
     HeldRow {
-        key: RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, envelope_id.to_owned()),
+        key: RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, record_id.clone()),
         reason: HeldReason::Unreadable,
         record: PulledRecord {
             kind: KindName::of(Kind::SecretEnvelope),
-            record_id: envelope_id.to_owned(),
+            record_id,
             tag: ChangeTag::Service(String::new()),
             fields: None,
             fields_json: None,
@@ -138,12 +142,12 @@ fn landing_row(envelope_id: &str) -> HeldRow {
     }
 }
 
-fn is_landing(row: &HeldRow) -> bool {
-    row.key.kind == KindName::of(Kind::SecretEnvelope)
-        && row.reason == HeldReason::Unreadable
-        && row.record.fields.is_none()
-        && row.record.fields_json.is_none()
-        && row.record.deleted.is_none()
+// The envelope a landing row stands for.
+fn landing_of(row: &HeldRow) -> Option<&str> {
+    if row.key.kind != KindName::of(Kind::SecretEnvelope) || row.record.fields.is_some() {
+        return None;
+    }
+    row.key.record_id.strip_suffix(LANDING)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -241,7 +245,7 @@ impl EnvelopeAdapter {
         Ok(rows
             .into_iter()
             .filter_map(|row| match row {
-                Row::Held(row) if is_landing(&row) => Some(row.key.record_id),
+                Row::Held(row) => landing_of(&row).map(str::to_owned),
                 _ => None,
             })
             .collect())
@@ -254,16 +258,9 @@ impl EnvelopeAdapter {
         let mut txn = self.state.begin().await.map_err(state_error)?;
         for envelope_id in envelope_ids {
             let row = landing_row(envelope_id);
-            let held = txn.get(&RowKey::Held(row.key.clone())).await.map_err(state_error)?;
-            // An envelope already held, as one waiting for its record, holds it back from the push as well, and its
-            // copy is the one the next pull lands.
             if marked {
-                if held.is_none() {
-                    txn.put(Row::Held(row)).await.map_err(state_error)?;
-                }
-            } else if let Some(Row::Held(held)) = held
-                && is_landing(&held)
-            {
+                txn.put(Row::Held(row)).await.map_err(state_error)?;
+            } else {
                 txn.delete(&RowKey::Held(row.key)).await.map_err(state_error)?;
             }
         }
@@ -783,6 +780,9 @@ impl RecordAdapter for EnvelopeAdapter {
         }
         // A record a save changes between the check and the write would take a secret sealed for where it pointed.
         let _held = self.secrets.hold().await;
+        // A landing a crash left open settles before an envelope lands on its record.
+        let bases = self.bases().await?;
+        self.settle_landings(&bases).await?;
         let mut read = HashMap::new();
         for change in changes {
             match change {
@@ -853,10 +853,13 @@ impl RecordAdapter for EnvelopeAdapter {
                 .await
                 .map_err(|error| unreadable(error.code()))?;
             let known = self.known(&envelope, &envelope_id, base).await;
-            // Only the synced value leaves, which its envelope gives back after a crash. One changed here waits to go
-            // up first, so the record is held until a later pull.
-            if let Some(value) = &value
-                && known.as_ref().is_none_or(|known| known.secret != digest(value))
+            // Only the value that synced for where the record points leaves, which its envelope gives back after a
+            // crash. A secret or a destination changed here waits to go up first, so the record is held until a later
+            // pull.
+            if let (Some(value), Some(held)) = (&value, &held)
+                && known
+                    .as_ref()
+                    .is_none_or(|known| known.secret != digest(value) || known.dest != *held)
             {
                 return Err(unreadable("a secret changed here waits to go up"));
             }
