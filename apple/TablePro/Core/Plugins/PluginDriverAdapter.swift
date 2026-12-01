@@ -580,14 +580,14 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         guard let parameters = statement.parameters else {
             let context = statement.context.map { statementContext(statement.sql, approvedAs: $0) }
                 ?? statementContext(statement.sql)
-            return PluginBatchStatement(query: statement.sql, parameters: nil, context: context)
+            return PluginBatchStatement(query: statement.sql, parameters: nil, context: context.asUserStatement)
         }
         return PluginBatchStatement(
             query: statement.sql,
             parameters: parameters.map(Self.cellValue(for:)),
             context: statementContext(
                 statement.sql, approvedAs: statement.context ?? PluginStatementContext(), parameters: parameters
-            )
+            ).asUserStatement
         )
     }
 
@@ -1332,10 +1332,13 @@ private extension PluginDriverAdapter {
 // MARK: - Statements an external caller approved
 
 extension PluginDriverAdapter {
+    // Unchecked unless the caller marks a user statement: the cleanup that has to run after Stop comes here too.
     func execute(query: String, context: PluginStatementContext) async throws -> QueryResult {
         try admit(query)
         try refuseUnenforcedPolicy(context)
-        let pluginResult = try await pluginDriver.execute(query: query, context: statementContext(query, approvedAs: context))
+        let described = statementContext(query, approvedAs: context)
+        if described.isUserStatement { try Task.checkCancellation() }
+        let pluginResult = try await pluginDriver.execute(query: query, context: described)
         return mapQueryResult(pluginResult)
     }
 
@@ -1369,7 +1372,7 @@ extension PluginDriverAdapter {
     ) async throws -> QueryResult {
         try admit(query)
         try refuseUnenforcedPolicy(context)
-        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds)
+        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
         let pluginResult = try await pluginDriver.executeParameterized(query: query, parameters: cellValues, context: described)
         return mapQueryResult(pluginResult)
@@ -1400,7 +1403,7 @@ extension PluginDriverAdapter {
     ) async throws -> QueryResult {
         try admit(query)
         try refuseUnenforcedPolicy(context)
-        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds)
+        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
         let pluginResult = try await pluginDriver.executeUserQuery(
             query: query, rowCap: rowCap, parameters: cellValues, context: described

@@ -28508,6 +28508,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "An earlier change from this Mac just reached the server, so nothing new started. Check your keys, then try again if you still need to." : {
+
+    },
     "An enum is never closed." : {
 
     },
@@ -31758,6 +31761,9 @@
           }
         }
       }
+    },
+    "Approval Taken Back" : {
+
     },
     "Approve" : {
       "extractionState" : "manual",
@@ -43641,6 +43647,10 @@
           }
         }
       }
+    },
+    "Check that the SSH server or SOCKS proxy can resolve and reach the redirect target below. RAC node addresses often resolve only on the server's network." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Check that this device can resolve and reach the redirect target below. RAC node addresses often resolve only on the server's network." : {
       "extractionState" : "manual",
@@ -149255,11 +149265,23 @@
         }
       }
     },
+    "Or ask the DBA to have the listener redirect to host names, not IP addresses." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Or choose DBMS_DEBUG as the protocol, which needs no ACL entry." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
     "Or connect without the tunnel if this device reaches the redirect target directly." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Or enter the host and port of the redirect target below as this connection's host and port, and keep the tunnel." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Or use an SSH tunnel or a SOCKS proxy, which follow the redirect through the same tunnel." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -188316,6 +188338,10 @@
         }
       }
     },
+    "Set SSL Mode to Verify CA in the connection's SSL settings." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Set SSL Mode to Verify Fingerprint, or to Required (skip verify) to encrypt without checking the certificate." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -211562,6 +211588,9 @@
         }
       }
     },
+    "That device is still signed in to your account. Remove it from the list first." : {
+
+    },
     "That doesn't look like a valid license key. Check for typos and try again." : {
       "localizations" : {
         "fr" : {
@@ -211815,6 +211844,9 @@
       }
     },
     "That isn't a valid recovery key. Check it and try again." : {
+
+    },
+    "That isn't your account's current recovery key. If you replaced it, enter the new one." : {
 
     },
     "That isn't your recovery key. Check each group and try again." : {
@@ -212848,6 +212880,9 @@
       }
     },
     "The Apple Intelligence model is still downloading." : {
+
+    },
+    "The approval didn't check out, so TablePro took it back and kept this Mac's keys as they were. Ask again." : {
 
     },
     "The archive holds build %1$ld, not build %2$ld." : {
@@ -214890,6 +214925,9 @@
           }
         }
       }
+    },
+    "The connection's tunnel is closed." : {
+
     },
     "The connections and groups of this project could not be saved. Nothing was changed." : {
 
@@ -218656,6 +218694,10 @@
         }
       }
     },
+    "The Oracle listener redirected the connection to %@, an IP address. Through a tunnel, Verify Identity checks the certificate against a host name. Set SSL Mode to Verify CA for this connection." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The Oracle listener redirected the connection to %@, which could not be reached." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -218669,6 +218711,10 @@
       "generatesSymbol" : false
     },
     "The Oracle listener redirected the connection to %1$@, and the listener there refused it. %2$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Oracle listener redirected the connection to %1$@, and the tunnel could not open a forward to it. %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -218847,6 +218893,15 @@
           }
         }
       }
+    },
+    "The other device approved this Mac before you canceled, so TablePro took the approval back." : {
+
+    },
+    "The other device approved this Mac before you canceled, so TablePro took the approval back. Ask again when you're ready." : {
+
+    },
+    "The other device approved this Mac first, so TablePro took it back. If you didn't start this request, someone may be trying to get your keys." : {
+
     },
     "The other device's answer didn't match what this Mac sent, so nothing was approved." : {
 
@@ -221515,6 +221570,9 @@
     "The server lost your keys after a restore. Sign out, then use your recovery key or reset your account." : {
 
     },
+    "The server named an address the tunnel cannot forward to." : {
+
+    },
     "The server no longer knows this license key." : {
       "localizations" : {
         "fr" : {
@@ -221748,6 +221806,9 @@
           }
         }
       }
+    },
+    "The server sent keys that differ from ones this Mac already checked, so TablePro took the approval back and kept its own." : {
+
     },
     "The server showed keys this Mac couldn't verify, so nothing personal syncs here. Approve it again or use your recovery key." : {
 
@@ -224275,6 +224336,9 @@
           }
         }
       }
+    },
+    "The tunnel already forwards to %d other addresses for this connection." : {
+
     },
     "the tunnel command" : {
       "localizations" : {
@@ -229682,6 +229746,12 @@
     "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key." : {
 
     },
+    "This Mac couldn't reach the server. Your new recovery key takes effect once it does, and the current one stops working then." : {
+
+    },
+    "This Mac couldn't reach the server. Your recovery key takes effect once it does. Keep it somewhere safe." : {
+
+    },
     "This Mac does not support Apple Intelligence." : {
 
     },
@@ -229829,6 +229899,9 @@
 
     },
     "This Mac was removed from your account. Sign out, then sign in again." : {
+
+    },
+    "This Mac Wasn't Approved" : {
 
     },
     "This Mac's clock is too far out of sync with the domain controller." : {
@@ -246578,6 +246651,9 @@
         }
       }
     },
+    "Waiting to Reach the Server" : {
+
+    },
     "Waiting to Retry" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -251715,6 +251791,9 @@
 
     },
     "Your keys are too large to send to the new device." : {
+
+    },
+    "Your keys changed on another device while it approved this Mac, so TablePro took the approval back. Ask again." : {
 
     },
     "Your keys changed on another device. Try again in a moment." : {

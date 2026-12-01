@@ -213,6 +213,8 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     /// next statement to collect. Written from the cancel queue and the statement queue, so it lives
     /// under the same lock the flavor does.
     private var _killLatch = MySQLKillLatch()
+    private var _runsHostCleanup = false
+    private let pendingKills = DispatchGroup()
 
     private func recordKillDelivered(generation: Int) {
         stateLock.withLock { _killLatch.recordDelivered(generation: generation) }
@@ -696,13 +698,27 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     ///
     /// A kill that ends the session goes out only when the caller says nothing in it would be lost;
     /// otherwise only the gate is set, and the server runs the statement to its end.
-    func cancelCurrentQuery(mayEndSession: Bool) {
-        guard let generation = cancellationGate.cancel() else { return }
+    // `beforeEndingSession` runs only when the kill about to go out ends the session. The kill counts as pending from
+    // the moment the generation is cancelled, so the host's cleanup waits for it to be out first.
+    func cancelCurrentQuery(mayEndSession: Bool, beforeEndingSession: () -> Void = {}) {
+        let cancelled: Int? = stateLock.withLock {
+            guard !_runsHostCleanup, let generation = cancellationGate.cancel() else { return nil }
+            pendingKills.enter()
+            return generation
+        }
+        guard let generation = cancelled else { return }
 
         let target = killTarget
-        guard mayEndSession || !target.endsSession else { return }
-        guard let threadId = connectedThreadId, let statement = target.statement(threadId: threadId) else { return }
+        guard mayEndSession || !target.endsSession,
+              let threadId = connectedThreadId,
+              let statement = target.statement(threadId: threadId)
+        else {
+            pendingKills.leave()
+            return
+        }
+        if target.endsSession { beforeEndingSession() }
         cancelQueue.async { [self] in
+            defer { pendingKills.leave() }
             let delivered = deliverKill(statement)
             if delivered, target.endsSession {
                 recordSessionEndedByKill(approved: true)
@@ -1042,14 +1058,16 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        progress: MySQLStatementProgress? = nil,
+        isHostCleanup: Bool = false
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
 
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
             return try executeQuerySync(
-                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
+                isHostCleanup: isHostCleanup
             )
         }
     }
@@ -1150,15 +1168,42 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        progress: MySQLStatementProgress? = nil,
+        isHostCleanup: Bool = false
     ) throws -> MariaDBPluginQueryResult {
-        try runStatement(query) {
-            try self.runCancellableStatement(admitting: ticket) { mysql, generation in
-                try self.runTextStatement(
-                    query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress
-                )
+        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) in
+            try self.runTextStatement(
+                query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress
+            )
+        }
+        // A kill a Stop sent for the statement before goes out first, so the latch check in `runStatement` sees it.
+        if isHostCleanup { pendingKills.wait() }
+        return try runStatement(query) {
+            guard isHostCleanup else { return try self.runCancellableStatement(admitting: ticket, run) }
+            return try self.runHostCleanup(run)
+        }
+    }
+
+    // The host's cleanup: the COMMIT or ROLLBACK that ends the transaction a Stop left open, and what it marks
+    // `isHostCleanup`. A Stop meant for the statement before can reach the driver only now, and cancelling the
+    // `SQL_SELECT_LIMIT` reset ahead of it skipped the statement, so no Stop reaches this one: its generation opens with
+    // the flag under `stateLock`, where a Stop reads it.
+    private func runHostCleanup<T>(_ body: (UnsafeMutablePointer<MYSQL>, Int) throws -> T) throws -> T {
+        guard !isShuttingDown, let mysql = self.mysql else {
+            throw MariaDBPluginError.notConnected
+        }
+        defer { recordTransactionState(on: mysql) }
+        let generation = stateLock.withLock {
+            _runsHostCleanup = true
+            return cancellationGate.beginQuery()
+        }
+        defer {
+            stateLock.withLock {
+                cancellationGate.endQuery(generation)
+                _runsHostCleanup = false
             }
         }
+        return try body(mysql, generation)
     }
 
     /// One statement on the primary handle, under its own cancellation generation.

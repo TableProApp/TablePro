@@ -300,12 +300,21 @@ public sealed partial class AccountKeysView : UserControl
         var devices = new SettingsExpander
         {
             Header = Strings.Get("KeysDevicesHeader"),
-            Description = _page.DevicesFailure is { } failure
-                ? Strings.Error(failure)
-                : Strings.Get("KeysDevicesDescription"),
+            Description = Strings.Get("KeysDevicesDescription"),
             IsExpanded = true,
         };
         AutomationProperties.SetAutomationId(devices, "KeysDevices");
+        // A list that did not load says so even over the one read before, whose rows may have changed since.
+        if (_page.DevicesFailure is { } failure)
+        {
+            devices.Items.Add(new SettingsCard
+            {
+                Header = Strings.Get("KeysDevicesFailedTitle"),
+                Description = Strings.Error(failure),
+                Content = ActionButton("KeysDevicesTryAgain", "AccountTryAgain", () => _page.ReloadAsync()),
+            });
+        }
+
         foreach (var device in _page.Devices)
         {
             var name = KeysText.DeviceName(device.Name);
@@ -416,10 +425,16 @@ public sealed partial class AccountKeysView : UserControl
     private async Task AskForApprovalAsync(string? open)
     {
         var request = open;
-        while (await KeyDialogs.ApprovalAsync(this, _workbench, null, request).ConfigureAwait(true)
-            == KeyDialogResult.AskForApproval)
+        var result = await KeyDialogs.ApprovalAsync(this, _workbench, null, request).ConfigureAwait(true);
+        while (result == KeyDialogResult.AskForApproval)
         {
             request = null;
+            result = await KeyDialogs.ApprovalAsync(this, _workbench, null, request).ConfigureAwait(true);
+        }
+
+        if (result == KeyDialogResult.TakenBack)
+        {
+            _failure = (Strings.Get("KeysTakenBackTitle"), Strings.Get("KeysTakenBackPageMessage"));
         }
     }
 

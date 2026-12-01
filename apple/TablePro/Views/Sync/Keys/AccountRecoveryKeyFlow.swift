@@ -24,6 +24,8 @@ internal final class AccountRecoveryKeyFlow: ObservableObject, Identifiable {
         case typeBack
         // Another device's genesis applied first, so this one asks for approval instead.
         case anotherDeviceWon
+        // The push went unanswered: it goes up once the Mac reaches the server, so the key stays on screen.
+        case queued
         case done
     }
 
@@ -61,8 +63,13 @@ internal final class AccountRecoveryKeyFlow: ObservableObject, Identifiable {
         case .enterCurrentKey: return !currentKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .chooseDevices, .showKey: return draft != nil
         case .typeBack: return typed.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        case .anotherDeviceWon, .done: return true
+        case .anotherDeviceWon, .queued, .done: return true
         }
+    }
+
+    // A push that is out may apply whatever the sheet does after, so the sheet stays until it answers.
+    var canCancel: Bool {
+        !(isWorking && step == .typeBack)
     }
 
     // A device the rotation may keep, as the core offers it: one this Mac compared words with that a row still holds.
@@ -106,7 +113,7 @@ internal final class AccountRecoveryKeyFlow: ObservableObject, Identifiable {
             step = .typeBack
         case .typeBack:
             await finish()
-        case .anotherDeviceWon, .done:
+        case .anotherDeviceWon, .queued, .done:
             break
         }
     }
@@ -170,13 +177,23 @@ internal final class AccountRecoveryKeyFlow: ObservableObject, Identifiable {
             let flows = try await self.flows()
             switch self.purpose {
             case .setUp:
-                let outcome = try await flows.finishGenesis(draft: draft, typed: typed)
-                self.step = outcome == .anotherDeviceWon ? .anotherDeviceWon : .done
+                switch try await flows.finishGenesis(draft: draft, typed: typed) {
+                case .created: self.step = .done
+                case .anotherDeviceWon: self.step = .anotherDeviceWon
+                case .queued: self.step = .queued
+                }
             case .replace:
-                try await flows.finishReplaceRecoveryKey(draft: draft, typed: typed, keep: keep)
-                self.step = .done
+                switch try await flows.finishReplaceRecoveryKey(draft: draft, typed: typed, keep: keep) {
+                case .applied: self.step = .done
+                case .queued: self.step = .queued
+                }
             }
-            self.clearSecrets()
+            // A queued key becomes the account's once it applies, so it stays on screen until the sheet closes.
+            if self.step == .queued {
+                self.typed = ["", ""]
+            } else {
+                self.clearSecrets()
+            }
         }
     }
 

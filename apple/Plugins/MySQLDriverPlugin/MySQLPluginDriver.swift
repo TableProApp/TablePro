@@ -397,6 +397,19 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         _ = try await execute(query: flavor.beginTransactionStatement(mode: mode))
     }
 
+    // The host ends the transaction a Stop left open through these, so no Stop reaches them.
+    func commitTransaction() async throws {
+        _ = try await retryingAfterStop {
+            try await self.executeWithReconnect(query: "COMMIT", isRetry: false, isHostCleanup: true)
+        }
+    }
+
+    func rollbackTransaction() async throws {
+        _ = try await retryingAfterStop {
+            try await self.executeWithReconnect(query: "ROLLBACK", isRetry: false, isHostCleanup: true)
+        }
+    }
+
     /// No round trip: the transaction is the flag the server put in the reply to the last statement,
     /// and the table lock is what the footprint saw go past. The connection's flags are read before
     /// the lock is taken, which is the order `endOperation` writes them in.
@@ -531,10 +544,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func cancelQuery() throws {
         statementTickets.stop {
             guard let conn = sessionLock.withLock({ mariadbConnection }) else { return }
-            if conn.killTarget.endsSession {
-                noteSessionMayEnd(on: ObjectIdentifier(conn))
-            }
-            conn.cancelCurrentQuery(mayEndSession: true)
+            conn.cancelCurrentQuery(mayEndSession: true) { noteSessionMayEnd(on: ObjectIdentifier(conn)) }
         }
     }
 
@@ -561,7 +571,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         countsAsActivity: Bool = true,
-        ticket: PluginStatementTickets.Ticket? = nil
+        ticket: PluginStatementTickets.Ticket? = nil,
+        isHostCleanup: Bool = false
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
@@ -572,7 +583,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
         do {
             let result = try await conn.executeQuery(
-                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
+                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
+                isHostCleanup: isHostCleanup
             )
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
@@ -585,7 +597,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 rowCap: rowCap,
                 byteLimit: byteLimit,
                 countsAsActivity: countsAsActivity,
-                ticket: ticket
+                ticket: ticket,
+                isHostCleanup: isHostCleanup
             )
         } catch {
             if let noted {
@@ -1528,12 +1541,32 @@ extension MySQLPluginDriver {
         }
     }
 
+    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket, and one
+    // it marks as its cleanup runs where no Stop reaches it.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        if context.isHostCleanup {
+            return try await retryingAfterStop {
+                try await self.executeWithReconnect(query: query, isRetry: false, isHostCleanup: true)
+            }
+        }
+        guard context.isUserStatement else { return try await execute(query: query, context: context, ticket: nil) }
+        return try await statementTickets.ticketed { ticket in
+            try await execute(query: query, context: context, ticket: ticket)
+        }
+    }
+
+    private func execute(
+        query: String,
+        context: PluginStatementContext,
+        ticket: PluginStatementTickets.Ticket?
+    ) async throws -> PluginQueryResult {
         guard let scope = readOnlyScope(context) else {
-            return try await runUserQuery(query: query, rowCap: nil, parameters: nil, byteLimit: context.resultByteLimit)
+            return try await runUserQuery(
+                query: query, rowCap: nil, parameters: nil, byteLimit: context.resultByteLimit, ticket: ticket
+            )
         }
         return try await readOnlyRead(
-            query: query, parameters: nil, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope
+            query: query, parameters: nil, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
         )
     }
 

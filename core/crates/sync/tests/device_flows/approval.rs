@@ -1365,8 +1365,8 @@ async fn n_refusing_an_approval_ends_its_session_on_the_real_state_file() {
     assert!(!server.is_approved(&n.row));
     assert_eq!(
         n.service.approval_session(request).await.unwrap().phase,
-        SessionPhase::Cancelled {
-            reason: SessionEnd::User
+        SessionPhase::Refused {
+            code: "keys.not_compared"
         }
     );
 }
@@ -1398,4 +1398,162 @@ async fn a_confirm_whose_step_failed_finishes_when_taken_again() {
     assert_eq!(failed.code(), "sync.state.io");
     assert_eq!(again.phase, SessionPhase::Approved);
     assert_eq!(merged.phase, SessionPhase::Approved);
+}
+
+// N's person says the words differ after A's approval applied: the request is closed, so the cancel is refused
+// `request_closed`, and N revokes the key device the server bound to its row, as a refused approval does (0102).
+#[tokio::test]
+async fn words_that_differ_after_the_approval_applied_take_the_approval_back() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    let request = compared_session(&n, &a).await;
+    let pending = n.service.device_keys().await.unwrap().pending.unwrap();
+    server.approve(&n.row, pending.dsk.public().unwrap().0);
+    n.wire.refuse_next_push(RejectedCode::RequestClosed);
+
+    n.service.words_differ(request).await.unwrap();
+
+    assert!(!server.is_approved(&n.row));
+    assert!(n.service.device_keys().await.unwrap().pending.is_none());
+    assert_eq!(
+        n.service.approval_session(request).await.unwrap().phase,
+        SessionPhase::Withdrawn {
+            reason: SessionEnd::Mismatch
+        }
+    );
+    assert!(matches!(n.key_state().await, KeyState::NeedsApproval { .. }));
+}
+
+#[tokio::test]
+async fn a_cancel_after_the_approval_applied_takes_the_approval_back() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    let request = compared_session(&n, &a).await;
+    let pending = n.service.device_keys().await.unwrap().pending.unwrap();
+    server.approve(&n.row, pending.dsk.public().unwrap().0);
+    n.wire.refuse_next_push(RejectedCode::RequestClosed);
+
+    n.service.cancel_session(request).await.unwrap();
+
+    assert!(!server.is_approved(&n.row));
+    assert_eq!(
+        n.service.approval_session(request).await.unwrap().phase,
+        SessionPhase::Withdrawn {
+            reason: SessionEnd::User
+        }
+    );
+}
+
+// The request closed some other way, as by A's cancel: no approval bound anything, so nothing is taken back.
+#[tokio::test]
+async fn a_cancel_refused_for_a_request_that_ended_without_an_approval_takes_nothing_back() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let request = n.service.request_approval().await.unwrap();
+    a.pull().await;
+    a.service.choose_request(request).await.unwrap();
+    n.pull().await;
+    n.words(request).await;
+    n.wire.refuse_next_push(RejectedCode::RequestClosed);
+
+    n.service.words_differ(request).await.unwrap();
+
+    assert_eq!(
+        n.service.approval_session(request).await.unwrap().phase,
+        SessionPhase::Cancelled {
+            reason: SessionEnd::Mismatch
+        }
+    );
+    assert!(n.service.device_keys().await.unwrap().pending.is_some());
+}
+
+// Rows that do not load leave the approval a pull brought to say it applied; the key device is revoked either way,
+// and the server clears only a row that holds it.
+#[tokio::test]
+async fn a_closed_request_whose_rows_did_not_load_still_revokes_the_key_device() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    let request = compared_session(&n, &a).await;
+    let pending = n.service.device_keys().await.unwrap().pending.unwrap();
+    server.approve(&n.row, pending.dsk.public().unwrap().0);
+    n.wire.refuse_next_push(RejectedCode::RequestClosed);
+    n.wire
+        .fail_next_rows(tablepro_sync::api::transport::TransportError::Network {
+            detail: "offline".to_owned(),
+        });
+
+    n.service.words_differ(request).await.unwrap();
+
+    assert!(!server.is_approved(&n.row));
+    assert!(n.service.device_keys().await.unwrap().pending.is_none());
+    assert_eq!(
+        n.service.approval_session(request).await.unwrap().phase,
+        SessionPhase::Withdrawn {
+            reason: SessionEnd::Mismatch
+        }
+    );
+}
+
+// A refused approval reads as refused with its reason, not as one the person cancelled (0102).
+#[tokio::test]
+async fn a_refused_approval_reads_as_refused_with_its_reason() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let (n, request, dsk) = approval_under_an_uncompared_dsk(&server, account, false).await;
+    server.approve(&n.row, dsk);
+    n.service.resume_approval(request).await.unwrap_err();
+
+    let session = n.service.approval_session(request).await.unwrap();
+
+    assert_eq!(
+        session.phase,
+        SessionPhase::Refused {
+            code: "keys.not_compared"
+        }
+    );
+}
+
+// A take-back whose revoke the network keeps failing still reads as taken back; the revoke goes on the next pass.
+#[tokio::test]
+async fn a_late_cancel_whose_revoke_keeps_failing_still_reads_withdrawn() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    let request = compared_session(&n, &a).await;
+    let pending = n.service.device_keys().await.unwrap().pending.unwrap();
+    server.approve(&n.row, pending.dsk.public().unwrap().0);
+    let offline = || tablepro_sync::api::transport::TransportError::Network {
+        detail: "offline".to_owned(),
+    };
+    n.wire.refuse_next_push(RejectedCode::RequestClosed);
+    n.wire.fail_next_revoke(offline());
+    n.service.words_differ(request).await.unwrap();
+    n.wire.fail_next_revoke(offline());
+
+    let read = n.service.approval_session(request).await.unwrap();
+
+    assert_eq!(
+        read.phase,
+        SessionPhase::Withdrawn {
+            reason: SessionEnd::Mismatch
+        }
+    );
+    assert!(server.is_approved(&n.row));
+    n.service.resume_approval(request).await.unwrap();
+    assert!(!server.is_approved(&n.row));
 }

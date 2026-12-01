@@ -25,6 +25,8 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
     /// Every call in the order it arrived: statement text, plus "BEGIN", "COMMIT", "ROLLBACK" and
     /// "open" or "close" with a session scope's purpose.
     private(set) var trace: [String] = []
+    /// The statements that reached the driver marked as the host's own cleanup.
+    private(set) var cleanup: [String] = []
     private var statementCount = 0
 
     var didCommit: Bool { trace.contains("COMMIT") }
@@ -58,6 +60,11 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
         return PluginQueryResult(
             columns: [], columnTypeNames: [], rows: [], rowsAffected: affectedRows, executionTime: 0
         )
+    }
+
+    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        if context.isHostCleanup { cleanup.append(query) }
+        return try await execute(query: query)
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState { sessionState }
@@ -334,6 +341,22 @@ struct DataWriteExecutorTests {
             "PRAGMA foreign_keys = ON",
             "close preserve",
         ])
+    }
+
+    // A Stop that reaches the driver late must not abort the statements that put the session back.
+    @Test("The epilogue reaches the driver marked as the host's cleanup, and the save's own statements do not")
+    func epilogueIsMarkedCleanup() async throws {
+        let counting = CountingDriver(affectedRows: 1)
+        _ = try await DataWriteExecutor.run(
+            plan(
+                expectedRowCount: 1,
+                prologue: ["PRAGMA foreign_keys = OFF"],
+                epilogue: ["PRAGMA foreign_keys = ON"]
+            ),
+            commitMode: .automatic, on: driver(counting)
+        )
+
+        #expect(counting.cleanup == ["PRAGMA foreign_keys = ON"])
     }
 
     @Test("Foreign keys are re-enabled and the session's settings put back after a rollback too")

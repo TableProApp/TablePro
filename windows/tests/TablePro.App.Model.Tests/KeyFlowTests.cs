@@ -160,7 +160,7 @@ public sealed class KeyFlowTests
 
         Assert.Equal(ApprovalStep.Cancelled, flow.Step);
         Assert.Equal(ApprovalEnd.Mismatch, flow.EndReason);
-        Assert.Equal(["session REQ-OPEN", "differ REQ-OPEN"], _keys.Calls);
+        Assert.Equal(["session REQ-OPEN", "differ REQ-OPEN", "session REQ-OPEN"], _keys.Calls);
     }
 
     [Fact]
@@ -177,7 +177,8 @@ public sealed class KeyFlowTests
 
         Assert.Equal(ApprovalStep.Reviewing, reviewing);
         Assert.Equal(ApprovalStep.Cancelled, flow.Step);
-        Assert.Equal(["choose REQ-9", "cancel REQ-9"], _keys.Calls);
+        Assert.Equal(["choose REQ-9", "cancel REQ-9", "session REQ-9"], _keys.Calls);
+        Assert.False(flow.TakenBack);
     }
 
     [Fact]
@@ -749,6 +750,112 @@ public sealed class KeyFlowTests
 
         Assert.False(activated);
         Assert.Equal("sync.network", resets.Failure?.Code);
+    }
+
+    // A replace that failed on the network and was then cancelled still applied later, with nothing said.
+    [Fact]
+    public async Task AReplaceWhosePushWentUnansweredKeepsTheNewKeyOnScreen()
+    {
+        _keys.Replace = FinishOutcome.Queued;
+        var flow = new RecoveryKeyFlow(RecoveryKeyPurpose.Replace, Flows) { CurrentKey = "OLD-KEY" };
+        await flow.AdvanceAsync();
+        await flow.AdvanceAsync();
+        flow.SetTyped(0, "CCCC");
+        flow.SetTyped(1, "KKKK");
+
+        await flow.AdvanceAsync();
+
+        Assert.Equal(RecoveryKeyStep.Queued, flow.Step);
+        Assert.Equal(14, flow.Groups.Count);
+        Assert.Equal(["", ""], flow.Typed);
+        Assert.True(flow.CanCancel);
+        await flow.DiscardAsync();
+        Assert.Contains("discard DRAFT", _keys.Calls);
+    }
+
+    [Fact]
+    public async Task ASetUpWhosePushWentUnansweredKeepsTheKeyOnScreen()
+    {
+        _keys.Genesis = GenesisOutcome.Queued;
+        var flow = new RecoveryKeyFlow(RecoveryKeyPurpose.SetUp, Flows);
+        await flow.StartAsync();
+        await flow.AdvanceAsync();
+        flow.SetTyped(0, "CCCC");
+        flow.SetTyped(1, "KKKK");
+
+        await flow.AdvanceAsync();
+
+        Assert.Equal(RecoveryKeyStep.Queued, flow.Step);
+        Assert.Equal(14, flow.Groups.Count);
+    }
+
+    [Fact]
+    public async Task CancelWaitsWhileTheReplacesPushIsOut()
+    {
+        var hold = new TaskCompletionSource();
+        _keys.ReplaceHold = hold;
+        var flow = new RecoveryKeyFlow(RecoveryKeyPurpose.Replace, Flows) { CurrentKey = "OLD-KEY" };
+        await flow.AdvanceAsync();
+        await flow.AdvanceAsync();
+        flow.SetTyped(0, "CCCC");
+        flow.SetTyped(1, "KKKK");
+        var before = flow.CanCancel;
+
+        var finishing = flow.AdvanceAsync();
+        var during = flow.CanCancel;
+        hold.SetResult();
+        await finishing;
+
+        Assert.True(before);
+        Assert.False(during);
+        Assert.True(flow.CanCancel);
+        Assert.Equal(RecoveryKeyStep.Done, flow.Step);
+    }
+
+    // Words that differ after the approver's approval applied took nothing back.
+    [Fact]
+    public async Task WordsThatDifferAfterTheOtherDeviceApprovedSayTheApprovalWasTakenBack()
+    {
+        _keys.Sessions.Enqueue(Session(new ApprovalPhase.Compare(["a", "b", "c", "d", "e"])));
+        _keys.Sessions.Enqueue(Session(new ApprovalPhase.Withdrawn(ApprovalEnd.Mismatch)));
+        using var flow = new ApprovalFlow(Flows, new ManualClock().DelayAsync, "REQ-OPEN");
+
+        await flow.StartAsync();
+        await flow.WordsDifferAsync();
+
+        Assert.Equal(ApprovalStep.Withdrawn, flow.Step);
+        Assert.Equal(ApprovalEnd.Mismatch, flow.EndReason);
+        Assert.True(flow.HasEnded);
+    }
+
+    [Fact]
+    public async Task ACancelThatLandedAfterTheApprovalAppliedIsTakenBack()
+    {
+        _keys.Sessions.Enqueue(Session(ApprovalPhase.Confirmed.Instance));
+        _keys.Sessions.Enqueue(Session(new ApprovalPhase.Withdrawn(ApprovalEnd.User)));
+        using var flow = new ApprovalFlow(Flows, new ManualClock().DelayAsync, "REQ-OPEN");
+        await flow.StartAsync();
+
+        await flow.CloseAsync();
+
+        Assert.True(flow.TakenBack);
+        Assert.Equal(["session REQ-OPEN", "cancel REQ-OPEN", "session REQ-OPEN"], _keys.Calls);
+    }
+
+    // The refusal's reason showed for one poll, then a plain cancel took its place.
+    [Fact]
+    public async Task AnApprovalThisComputerRefusedEndsOnItsReason()
+    {
+        _keys.Sessions.Enqueue(Session(ApprovalPhase.Confirmed.Instance));
+        _keys.Sessions.Enqueue(Session(new ApprovalPhase.Refused("keys.stale")));
+        var polled = new ManualClock();
+        using var flow = new ApprovalFlow(Flows, polled.DelayAsync, "REQ-OPEN");
+        await flow.StartAsync();
+
+        await polled.TickAsync();
+
+        Assert.Equal(ApprovalStep.Refused, flow.Step);
+        Assert.Equal("keys.stale", flow.RefusedCode);
     }
 
     private static ApprovalSession Session(ApprovalPhase phase) =>

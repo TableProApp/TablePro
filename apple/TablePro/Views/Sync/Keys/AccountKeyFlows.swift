@@ -38,7 +38,8 @@ nonisolated internal protocol AccountKeyFlows: AnyObject, Sendable {
     func finishGenesis(draft: String, typed: [String]) async throws -> GenesisOutcomeTag
     func signOutKeys() async throws -> SignOutOutcomeTag
     func beginReplaceRecoveryKey(recoveryKey: String) async throws -> RotationDraftInfo
-    func finishReplaceRecoveryKey(draft: String, typed: [String], keep: [String]) async throws
+    // `.queued` when the push went unanswered: it goes up on the next pass and can no longer be taken back.
+    func finishReplaceRecoveryKey(draft: String, typed: [String], keep: [String]) async throws -> FinishOutcomeTag
     func recoverWithRecoveryKey(recoveryKey: String) async throws
     // A Set Up, Replace or Remove draft the person left: the core drops it and the recovery key a replace held.
     func discardKeyDraft(draft: String) throws

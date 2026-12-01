@@ -65,7 +65,10 @@ internal sealed class KeyFlowsAdapter(TableProSync sync) : IKeyFlows
     public Task<RotationDraft> BeginReplaceRecoveryKeyAsync(string recoveryKey) =>
         sync.BeginReplaceRecoveryKeyAsync(recoveryKey);
 
-    public Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep) =>
+    public Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep) =>
         sync.FinishReplaceRecoveryKeyAsync(draft, typed, keep);
 
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => sync.GetKeyNoticesAsync();

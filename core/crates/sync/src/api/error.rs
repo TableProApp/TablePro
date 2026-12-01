@@ -37,6 +37,16 @@ pub enum SyncError {
     // The two groups of the recovery key typed back do not match what was shown (0056, The recovery key).
     #[error("the recovery key was typed back wrong")]
     TypedBackWrong,
+    // A recovery key that reads as one but is not the account's current R: another account's, or one a replace
+    // retired (0102).
+    #[error("the recovery key is not this account's current one")]
+    WrongRecoveryKey,
+    // A key device a flow was asked to take as lost is still held by a device row, which goes first (0102).
+    #[error("a device row still holds that key device")]
+    KeyDeviceHeld,
+    // This device's earlier account change, never answered until now, applied first; nothing new started (0102).
+    #[error("an earlier account change of this device applied first")]
+    EarlierChangeApplied,
     // A draft, review or session this service does not hold, or no longer holds.
     #[error("no such {what}")]
     Unknown { what: &'static str },
@@ -74,6 +84,9 @@ impl SyncError {
             Self::Rejected { .. } => "sync.rejected",
             Self::Locked { .. } => "sync.locked",
             Self::TypedBackWrong => "sync.typed_back_wrong",
+            Self::WrongRecoveryKey => "sync.wrong_recovery_key",
+            Self::KeyDeviceHeld => "sync.key_device_held",
+            Self::EarlierChangeApplied => "sync.earlier_change_applied",
             Self::Unknown { .. } => "sync.unknown",
             Self::NotAllowed { .. } => "sync.not_allowed",
             Self::Changed { .. } => "sync.changed",

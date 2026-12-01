@@ -100,7 +100,7 @@ enum OracleConnectFailureMapping {
         }
         switch redirect.reason {
         case .notFollowed:
-            // Following is turned off only when the dial is a tunnel's forward.
+            // Following is turned off only when the dial is a tunnel's forward that carries one address.
             return .listenerRedirectFailed(.throughTunnel, target: target)
         case .unreadable:
             return .listenerRedirectFailed(.unreadable, target: nil)
@@ -109,6 +109,14 @@ enum OracleConnectFailureMapping {
         case .tooManyRedirects:
             return .listenerRedirectFailed(.tooManyRedirects, target: target)
         case .targetUnreachable:
+            switch redirect.underlying as? OracleRedirectForwardFailure {
+            case .targetIsAnAddress:
+                return .listenerRedirectFailed(.needsHostName, target: target)
+            case .tunnel(let detail):
+                return .listenerRedirectFailed(.forwardFailed(detail: detail), target: target)
+            case nil:
+                break
+            }
             let detail = redirect.underlying.flatMap(OracleTransportFailure.detail)
             return .listenerRedirectFailed(.unreachable(detail: detail), target: target)
         case .targetRefused:

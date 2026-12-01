@@ -21,6 +21,12 @@ internal enum AccountKeysText {
             return String(localized: "Those groups don't match your recovery key. Check them and try again.")
         case "keys.recovery_key":
             return String(localized: "That isn't your recovery key. Check each group and try again.")
+        case "sync.wrong_recovery_key":
+            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
+        case "sync.key_device_held":
+            return String(localized: "That device is still signed in to your account. Remove it from the list first.")
+        case "sync.earlier_change_applied":
+            return String(localized: "An earlier change from this Mac just reached the server, so nothing new started. Check your keys, then try again if you still need to.")
         case "sync.device_removed":
             return String(localized: "This Mac was removed from your account. Sign out, then sign in again.")
         case "sync.device_not_approved":
@@ -41,6 +47,18 @@ internal enum AccountKeysText {
             return String(localized: "This version of TablePro can't do this yet.")
         default:
             return String(format: String(localized: "Something went wrong (%@). Try again."), info.code)
+        }
+    }
+
+    // Why the new Mac turned down an approval that had applied, by the code the core gave the refusal.
+    static func refusal(code: String) -> String {
+        switch code {
+        case "keys.stale", "keys.step":
+            return String(localized: "Your keys changed on another device while it approved this Mac, so TablePro took the approval back. Ask again.")
+        case "keys.conflict":
+            return String(localized: "The server sent keys that differ from ones this Mac already checked, so TablePro took the approval back and kept its own.")
+        default:
+            return String(localized: "The approval didn't check out, so TablePro took it back and kept this Mac's keys as they were. Ask again.")
         }
     }
 

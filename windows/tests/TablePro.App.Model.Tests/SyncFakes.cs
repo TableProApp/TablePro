@@ -252,6 +252,11 @@ internal sealed class FakeKeyFlows : IKeyFlows
 
     public GenesisOutcome Genesis { get; set; } = GenesisOutcome.Created;
 
+    public FinishOutcome Replace { get; set; } = FinishOutcome.Applied;
+
+    // Holds the replace's answer until it completes.
+    public TaskCompletionSource? ReplaceHold { get; set; }
+
     public IReadOnlyList<ReviewedDevice> Reviewed { get; set; } = [];
 
     public IReadOnlyList<ReviewedMember> Members { get; set; } = [];
@@ -315,8 +320,21 @@ internal sealed class FakeKeyFlows : IKeyFlows
     public Task<RotationDraft> BeginReplaceRecoveryKeyAsync(string recoveryKey) =>
         Answer($"begin replace {recoveryKey}", new RotationDraft(Draft, Reviewed));
 
-    public Task FinishReplaceRecoveryKeyAsync(string draft, IReadOnlyList<string> typed, IReadOnlyList<string> keep) =>
-        Answer($"finish replace {draft} {string.Join(',', typed)} keep {string.Join(',', keep)}", true);
+    public async Task<FinishOutcome> FinishReplaceRecoveryKeyAsync(
+        string draft,
+        IReadOnlyList<string> typed,
+        IReadOnlyList<string> keep)
+    {
+        var outcome = await Answer(
+            $"finish replace {draft} {string.Join(',', typed)} keep {string.Join(',', keep)}",
+            Replace).ConfigureAwait(true);
+        if (ReplaceHold is { } hold)
+        {
+            await hold.Task.ConfigureAwait(true);
+        }
+
+        return outcome;
+    }
 
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => Answer("notices", Notices);
 

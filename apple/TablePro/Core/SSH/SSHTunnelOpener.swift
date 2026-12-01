@@ -71,6 +71,17 @@ internal enum SSHTunnelOpener {
         }
     }
 
+    // Another destination on the tunnel's own session: no route is resolved and nothing signs in again.
+    static func addForward(
+        on tunnel: LibSSH2Tunnel,
+        destination: SSHForwardDestination,
+        localPortCandidates: [Int],
+        deadline: ConnectionDeadline
+    ) async throws -> Int {
+        let listener = try LibSSH2TunnelFactory.bindLocalListener(candidates: localPortCandidates)
+        return try await tunnel.addForward(destination: destination, listener: listener, deadline: deadline)
+    }
+
     // A sign-in this connection joined runs under the deadline of the connection that started it. When that one
     // runs out first, this connection still has time of its own and starts the sign-in again.
     private static func acquireSession(

@@ -71,6 +71,17 @@ impl ApprovalFlows for KeyService {
         for mut record in cancels_owed {
             self.drive(&mut record).await?;
         }
+        // One of them may have met an approval already applied, whose revoke needs the pending keys a new request
+        // would replace (0102).
+        {
+            let mut txn = self.begin().await?;
+            if self.revoke_owed(txn.as_mut()).await? {
+                self.hooks().pass_soon();
+                return Err(SyncError::NotAllowed {
+                    what: "ask for approval while an earlier rotation or approval settles",
+                });
+            }
+        }
         // Every approval takes new device keys and a new key device id; the old ones stay until it applies.
         let device = DeviceKeys::generate()?;
         let held = self.device_keys().await?;
@@ -204,6 +215,19 @@ impl ApprovalFlows for KeyService {
     }
 }
 
+// A key change set whose push failed this way may have applied, or goes through once tried again, so it is queued for
+// the next pass rather than refused (0102): no answer, a 5xx, or an answer that could not be read. A 4xx refusal such
+// as `device_removed` or `payload_too_large` applied nothing and stays a refusal.
+pub(crate) fn unanswered(error: &SyncError) -> bool {
+    let SyncError::Transport(error) = error else {
+        return false;
+    };
+    match error {
+        TransportError::Server { status, code, .. } => *status >= 500 || code == "malformed_answer",
+        other => transient(other),
+    }
+}
+
 // A failure the next pass retries: the step stays held as it was built.
 pub(crate) const fn transient(error: &TransportError) -> bool {
     matches!(
@@ -221,8 +245,16 @@ impl KeyService {
     // switch, N's request and reveal, A's `nonce` and approval change set; and N merges an approval that arrived after
     // its person confirmed.
     async fn drive(&self, record: &mut SessionRecord) -> Result<(), SyncError> {
+        // The session has ended; a revoke the network keeps from going waits for the next pass, and the session still
+        // reads as it ended.
         if record.sent.revoke_owed {
-            return self.revoke_refused(record).await;
+            return match self.revoke_refused(record).await {
+                Err(SyncError::Transport(_)) => {
+                    self.hooks().pass_soon();
+                    Ok(())
+                }
+                other => other,
+            };
         }
         if let Some(Ended::Cancelled(end)) = record.end {
             if !record.sent.cancel {

@@ -20,7 +20,7 @@ use super::session::SessionRecord;
 use super::steps::{Pushed, pushed};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{KeyNoticeKind, SessionEnd};
+use crate::api::key_flows::{KeyNoticeKind, SessionEnd, SessionPhase};
 use crate::api::state::{KeyDevicePinRow, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
 use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change};
@@ -514,6 +514,9 @@ impl KeyService {
         record.sent.cancel = true;
         record.sent.revoke_owed = true;
         self.save_session(record).await?;
+        // Read again, the session says why it ended rather than reading as one the person cancelled (0102).
+        self.taken_back()
+            .insert(record.request, SessionPhase::Refused { code: error.code() });
         if error == KeysError::Conflict {
             self.raise_notice(KeyNoticeKind::Conflict {
                 scope: ScopeName::Personal,
@@ -605,6 +608,16 @@ impl KeyService {
         }
         self.hooks().pass_soon();
         Ok(())
+    }
+
+    // N: whether a pull brought an approval of the key device this session asked under.
+    pub(super) async fn holds_approval_for(&self, record: &SessionRecord) -> Result<bool, SyncError> {
+        let held = self.device_keys().await?;
+        let Some(keys) = held.pending.filter(|keys| keys.key_device == record.n.key_device) else {
+            return Ok(false);
+        };
+        let mut txn = self.begin().await?;
+        Ok(self.find_approval(txn.as_mut(), &keys).await?.is_some())
     }
 
     // The approval at the highest `av` with an `account` wrap to this key device; None until the device holds all four

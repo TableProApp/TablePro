@@ -18,6 +18,9 @@ public enum KeyDialogResult
 
     // The flow ended where another device's approval is the way on.
     AskForApproval,
+
+    // The cancel the dialog sent as it closed landed after the approval applied, so it was taken back.
+    TakenBack,
 }
 
 // The end-to-end key flows' dialogs (docs/decisions/0030-end-to-end-encryption.md), one ContentDialog each, its content
@@ -108,6 +111,16 @@ internal static class KeyDialogs
                     dialog.PrimaryButtonText = Strings.Get("KeysAskAnotherDevice");
                     dialog.CloseButtonText = Strings.Get("KeysClose");
                     break;
+                case RecoveryKeyStep.Queued:
+                    // The key stays on screen: it is the one the account takes once the push goes through.
+                    dialog.Title = Strings.Get("KeysQueuedTitle");
+                    body.Children.Add(Paragraph(
+                        Strings.Get(replace ? "KeysQueuedReplaceMessage" : "KeysQueuedSetUpMessage")));
+                    body.Children.Add(KeyGroups(flow.Groups));
+                    body.Children.Add(CopyButton(string.Join('-', flow.Groups)));
+                    dialog.PrimaryButtonText = string.Empty;
+                    dialog.CloseButtonText = Strings.Get("KeysDone");
+                    break;
                 default:
                     dialog.Title = Strings.Get(replace ? "KeysReplacedTitle" : "KeysSetUpDoneTitle");
                     body.Children.Add(Paragraph(Strings.Get(replace ? "KeysReplacedMessage" : "KeysSetUpDoneMessage")));
@@ -150,6 +163,14 @@ internal static class KeyDialogs
         {
             args.Cancel = true;
             flow.ShowKeyAgain();
+        };
+        // A push that is out may apply whatever the dialog does after, so Cancel and Esc wait for its answer.
+        dialog.Closing += (_, args) =>
+        {
+            if (args.Result == ContentDialogResult.None && !flow.CanCancel)
+            {
+                args.Cancel = true;
+            }
         };
         dialog.Opened += async (_, _) => await flow.StartAsync().ConfigureAwait(true);
         Render();
@@ -281,7 +302,8 @@ internal static class KeyDialogs
                     dialog.PrimaryButtonText = Strings.Get("KeysWordsMatch");
                     dialog.SecondaryButtonText = Strings.Get("KeysWordsDiffer");
                     break;
-                case ApprovalStep.Cancelled or ApprovalStep.Expired when picked is null:
+                case ApprovalStep.Cancelled or ApprovalStep.Refused or ApprovalStep.Withdrawn or ApprovalStep.Expired
+                    when picked is null:
                     dialog.PrimaryButtonText = Strings.Get("KeysAskAgain");
                     dialog.CloseButtonText = Strings.Get("KeysClose");
                     break;
@@ -308,7 +330,9 @@ internal static class KeyDialogs
         flow.Changed += (_, _) => Render();
         dialog.PrimaryButtonClick += async (_, args) =>
         {
-            if (flow.Step is ApprovalStep.Cancelled or ApprovalStep.Expired && picked is null)
+            if (flow.Step is ApprovalStep.Cancelled or ApprovalStep.Refused or ApprovalStep.Withdrawn
+                    or ApprovalStep.Expired
+                && picked is null)
             {
                 result = KeyDialogResult.AskForApproval;
                 return;
@@ -349,7 +373,12 @@ internal static class KeyDialogs
         clock.Stop();
         var approved = flow.Step == ApprovalStep.Approved;
         await flow.CloseAsync().ConfigureAwait(true);
-        return result == KeyDialogResult.AskForApproval ? result : approved ? KeyDialogResult.Done : KeyDialogResult.Closed;
+        if (result == KeyDialogResult.AskForApproval)
+        {
+            return result;
+        }
+
+        return approved ? KeyDialogResult.Done : flow.TakenBack ? KeyDialogResult.TakenBack : KeyDialogResult.Closed;
     }
 
     // Removing a lost device once its row is gone: the recovery key, the review, the seats, then the new keys.

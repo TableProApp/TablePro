@@ -30,6 +30,8 @@ internal struct AccountRecoveryKeySheet: View {
             typeBack
         case .anotherDeviceWon:
             anotherDeviceWon
+        case .queued:
+            queued
         case .done:
             done
         }
@@ -190,6 +192,39 @@ internal struct AccountRecoveryKeySheet: View {
         }
     }
 
+    // The key stays on screen: it is the one the account takes once the push goes through.
+    private var queued: some View {
+        AccountKeysSheetLayout(
+            title: String(localized: "Waiting to Reach the Server"),
+            message: isReplace
+                ? String(localized: "This Mac couldn't reach the server. Your new recovery key takes effect once it does, and the current one stops working then.")
+                : String(localized: "This Mac couldn't reach the server. Your recovery key takes effect once it does. Keep it somewhere safe."),
+            identifier: "account-recovery-key-queued"
+        ) {
+            VStack(spacing: 16) {
+                AccountRecoveryKeyGrid(groups: flow.groups)
+
+                HStack(spacing: 8) {
+                    Button(String(localized: "Copy")) {
+                        copySecret(flow.keyText)
+                        AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
+                    }
+                    .accessibilityLabel(Text("Copy recovery key"))
+
+                    Button(String(localized: "Print…")) {
+                        AccountRecoveryKeyPrinter.print(groups: flow.groups)
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom)
+        } actions: {
+            Button(String(localized: "Done"), action: onClose)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("account-recovery-key-queued-done")
+        }
+    }
+
     private var done: some View {
         AccountKeysSheetLayout(
             title: isReplace ? String(localized: "Recovery Key Replaced") : String(localized: "Recovery Key Set Up"),
@@ -209,6 +244,7 @@ internal struct AccountRecoveryKeySheet: View {
     private var cancelButton: some View {
         Button(String(localized: "Cancel"), action: onClose)
             .keyboardShortcut(.cancelAction)
+            .disabled(!flow.canCancel)
     }
 
     private func continueButton(_ title: String) -> some View {

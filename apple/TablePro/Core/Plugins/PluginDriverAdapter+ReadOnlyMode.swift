@@ -18,7 +18,7 @@ extension PluginDriverAdapter {
         guard let pluginResult = try await pluginDriver.executeBoundedQuery(
             query: query,
             rowCap: rowCap,
-            context: statementContext(query, approvedAs: context)
+            context: statementContext(query, approvedAs: context).asUserStatement
         ) else {
             return nil
         }

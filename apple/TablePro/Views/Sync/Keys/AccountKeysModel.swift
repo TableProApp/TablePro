@@ -190,7 +190,7 @@ internal final class AccountKeysModel: ObservableObject {
         if case .needsApproval(let request)? = state.value {
             open = request
         }
-        sheet = .approval(AccountApprovalFlow(role: .newDevice, request: open, flows: environment.flows, clock: environment.clock))
+        sheet = .approval(newDeviceFlow(request: open))
     }
 
     func approve(_ request: ApprovalRequestInfo) {
@@ -391,7 +391,26 @@ internal final class AccountKeysModel: ObservableObject {
     // Starts again after a request that ended, so it never reuses the one that did.
     func askAgain() {
         closeSheet()
-        sheet = .approval(AccountApprovalFlow(role: .newDevice, flows: environment.flows, clock: environment.clock))
+        sheet = .approval(newDeviceFlow(request: nil))
+    }
+
+    // A cancel that landed after the other device's approval applied takes it back, which the page says once the
+    // sheet is gone.
+    private func newDeviceFlow(request: String?) -> AccountApprovalFlow {
+        let started = generation
+        return AccountApprovalFlow(
+            role: .newDevice,
+            request: request,
+            flows: environment.flows,
+            clock: environment.clock
+        ) { [weak self] in
+            guard let self, started == self.generation else { return }
+            self.actionFailure = AccountActionFailure(
+                title: String(localized: "Approval Taken Back"),
+                message: String(localized: "The other device approved this Mac before you canceled, so TablePro took the approval back. Ask again when you're ready.")
+            )
+            Task { await self.reload() }
+        }
     }
 
     // The sheet closed, by Done, Cancel or Escape: its flow drops what it held, and the page reads again.

@@ -19,7 +19,8 @@ internal enum AccountRecoveryKeySetupResult: Equatable {
         switch step {
         case .done: .done
         case .anotherDeviceWon: .approvalNeeded
-        case .enterCurrentKey, .chooseDevices, .showKey, .typeBack: .cancelled
+        // The keys exist only once the queued setup reaches the server, so the move waits for them.
+        case .enterCurrentKey, .chooseDevices, .showKey, .typeBack, .queued: .cancelled
         }
     }
 }

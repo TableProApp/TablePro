@@ -37,7 +37,9 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::api::device_store::HostDeviceStore;
 use crate::api::error::SyncError;
 use crate::api::ids::{DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
-use crate::api::key_flows::{DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster};
+use crate::api::key_flows::{
+    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase,
+};
 use crate::api::state::{
     KeyObjectRow, KeyTrust, KeysSettled, Row, RowKey, RowRange, ScopeRow, Served, StateStore, StateTxn, Table,
 };
@@ -116,6 +118,9 @@ pub struct KeyService {
     // Each approval session's comparison until its reveal. Only memory holds r_N before it is revealed, so a restart
     // ends a session that has not reached it (0056, Approving a device).
     comparisons: Mutex<HashMap<RequestId, Comparison>>,
+    // N's sessions whose approval applied and that N took back, with how each now reads: the row keeps only that
+    // the session was cancelled, so an older build still reads it (0102).
+    taken_back: Mutex<HashMap<RequestId, SessionPhase>>,
     // Where each team's last rotation from this device applied, which met the team's `rotation_due` mark.
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
@@ -151,6 +156,7 @@ impl KeyService {
             served_resets: Mutex::new(HashMap::new()),
             refused_rotations: Mutex::new(HashMap::new()),
             comparisons: Mutex::new(HashMap::new()),
+            taken_back: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
             personal_unlisted: AtomicBool::new(false),
             released_key_devices: Mutex::new((None, HashSet::new())),
@@ -172,6 +178,10 @@ impl KeyService {
 
     pub(crate) fn comparisons(&self) -> MutexGuard<'_, HashMap<RequestId, Comparison>> {
         lock(&self.comparisons)
+    }
+
+    pub(crate) fn taken_back(&self) -> MutexGuard<'_, HashMap<RequestId, SessionPhase>> {
+        lock(&self.taken_back)
     }
 
     pub(crate) fn met_rotations(&self) -> MutexGuard<'_, HashMap<TeamId, MetRotation>> {

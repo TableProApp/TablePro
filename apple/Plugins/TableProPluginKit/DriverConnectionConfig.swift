@@ -15,6 +15,33 @@ public struct DriverConnectionConfig: Sendable {
     /// block one of its own dispatch queues on it.
     public let refreshPassword: (@Sendable () async throws -> String)?
 
+    // For a server that sends the driver on to an address only the tunnel's far side reaches, such as an Oracle
+    // listener's redirect. Nil without a tunnel or when the tunnel carries one address. Forwards close with the tunnel.
+    public let openForward: (@Sendable (_ host: String, _ port: Int) async throws -> PluginForwardedEndpoint)?
+
+    public init(
+        host: String,
+        port: Int,
+        username: String,
+        password: String,
+        database: String,
+        ssl: SSLConfiguration = SSLConfiguration(),
+        additionalFields: [String: String] = [:],
+        refreshPassword: (@Sendable () async throws -> String)? = nil,
+        openForward: (@Sendable (_ host: String, _ port: Int) async throws -> PluginForwardedEndpoint)? = nil
+    ) {
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.database = database
+        self.ssl = ssl
+        self.additionalFields = additionalFields
+        self.refreshPassword = refreshPassword
+        self.openForward = openForward
+    }
+
+    @_disfavoredOverload
     public init(
         host: String,
         port: Int,
@@ -25,14 +52,17 @@ public struct DriverConnectionConfig: Sendable {
         additionalFields: [String: String] = [:],
         refreshPassword: (@Sendable () async throws -> String)? = nil
     ) {
-        self.host = host
-        self.port = port
-        self.username = username
-        self.password = password
-        self.database = database
-        self.ssl = ssl
-        self.additionalFields = additionalFields
-        self.refreshPassword = refreshPassword
+        self.init(
+            host: host,
+            port: port,
+            username: username,
+            password: password,
+            database: database,
+            ssl: ssl,
+            additionalFields: additionalFields,
+            refreshPassword: refreshPassword,
+            openForward: nil
+        )
     }
 
     @_disfavoredOverload

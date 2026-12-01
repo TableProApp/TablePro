@@ -168,7 +168,7 @@ impl ResetFlows for KeyService {
                     None => self.newest_own_certificate(txn.as_mut()).await?.ik,
                 };
                 if ik.public()? != current {
-                    return Err(tablepro_keys::KeysError::Signature.into());
+                    return Err(SyncError::WrongRecoveryKey);
                 }
                 let sig = sign_cancel(self.origin(), self.account(), av, &proposed_ik, &ik)?;
                 (Some(sig), self.any_device_proof().await?)

@@ -14,6 +14,7 @@ import TableProSSHTransport
 // clients it accepted, and the channel its destination check opened, held for the first client. The session, its
 // socket, keep-alive and jump hops belong to LibSSH2SharedSession, which other connections on the same route use too.
 internal final class LibSSH2Tunnel: @unchecked Sendable {
+    let id = UUID()
     let connectionId: UUID
     let localPort: Int
     let createdAt: Date
@@ -45,6 +46,21 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
     }
 
     private let firstChannel = SSHChannelHandOff()
+
+    // Forwards to other addresses the connection's server sent its driver on to, on this tunnel's session and lease.
+    private let addedForwards = OSAllocatedUnfairLock(initialState: AddedForwards())
+
+    private struct AddedForward {
+        let localPort: Int
+        let listenFD: Int32
+        let acceptor: SSHListenerAcceptor
+        let firstChannel: SSHChannelHandOff
+    }
+
+    private struct AddedForwards {
+        var isClosing = false
+        var byDestination: [SSHForwardDestination: AddedForward] = [:]
+    }
 
     // Concurrent: channel opens and frees, which wait on the transport.
     private let relayQueue: DispatchQueue
@@ -108,7 +124,15 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
         guard session.addDeathHandler(id: leaseId, { [weak self] in self?.sessionDied() }) else {
             throw SSHTunnelError.tunnelCreationFailed("The SSH connection closed")
         }
-        let deadline = connectionDeadline
+        try await probe(destination: destination, originPort: localPort, deadline: connectionDeadline, holdingIn: firstChannel)
+    }
+
+    private func probe(
+        destination: SSHForwardDestination,
+        originPort: Int,
+        deadline: ConnectionDeadline,
+        holdingIn handOff: SSHChannelHandOff
+    ) async throws {
         let endpoint = ConnectionTimeoutEndpoint.tunnel(destination.logDescription)
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         let outcome = await withTaskCancellationHandler {
@@ -116,7 +140,7 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
                 relayQueue.async { [self] in
                     let outcome = session.openChannel(
                         destination: destination,
-                        originPort: localPort,
+                        originPort: originPort,
                         deadline: deadline,
                         isActive: { [weak self] in
                             (self?.aliveLatch.isLive ?? false) && !cancelled.withLock { $0 }
@@ -131,7 +155,7 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
 
         switch outcome.value {
         case .opened(let channel):
-            guard firstChannel.hold(channel) else {
+            guard handOff.hold(channel) else {
                 let late = OpenOutcome(value: .opened(channel))
                 relayQueue.async { [session] in
                     if case .opened(let channel) = late.value { session.freeChannel(channel) }
@@ -142,7 +166,7 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
             let window = SSHChannelHandOff.defaultWindow.components
             let windowSeconds = Double(window.seconds) + Double(window.attoseconds) / 1e18
             relayQueue.asyncAfter(deadline: .now() + windowSeconds) { [weak self] in
-                self?.dropHeldChannel()
+                self?.dropHeldChannel(in: handOff)
             }
             return
         case .cancelled where cancelled.withLock({ $0 }):
@@ -178,7 +202,7 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
             self.spawnClient(
                 clientFD: client.descriptor,
                 budget: self.relayDeadlines.next(),
-                destination: destination
+                route: ClientRoute(destination: destination, originPort: self.localPort, firstChannel: self.firstChannel)
             )
         }
         let started = self.acceptor.withLock { slot -> Bool in
@@ -192,6 +216,88 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
         }
         acceptor.start()
         Self.logger.info("Forwarding started on port \(self.localPort) -> \(destination.logDescription)")
+    }
+
+    func forwardPort(to destination: SSHForwardDestination) -> Int? {
+        addedForwards.withLock { $0.byDestination[destination]?.localPort }
+    }
+
+    var addedDestinations: Set<SSHForwardDestination> {
+        addedForwards.withLock { Set($0.byDestination.keys) }
+    }
+
+    // Checks the destination with a channel first, as the tunnel's own forward does, so one the SSH server cannot reach
+    // fails here and names itself. Takes the listener, and closes it on every path that does not adopt it. It counts as
+    // a client until it is done, so teardown gives the lease back only after its channel is freed.
+    func addForward(
+        destination: SSHForwardDestination,
+        listener: LocalTunnelListener,
+        deadline: ConnectionDeadline
+    ) async throws -> Int {
+        let clients = self.clients
+        let admitted = addedForwards.withLock { forwards -> Bool in
+            guard !forwards.isClosing, aliveLatch.isLive else { return false }
+            clients.enter()
+            return true
+        }
+        guard admitted else {
+            Darwin.close(listener.descriptor)
+            throw SSHTunnelError.tunnelCreationFailed("The SSH connection closed")
+        }
+        let handOff = SSHChannelHandOff()
+        do {
+            try await probe(destination: destination, originPort: listener.port, deadline: deadline, holdingIn: handOff)
+        } catch {
+            Darwin.close(listener.descriptor)
+            clients.leave()
+            throw error
+        }
+        let relayDeadlines = ConnectionRelayDeadlineProvider(initialDeadline: deadline)
+        let route = ClientRoute(destination: destination, originPort: listener.port, firstChannel: handOff)
+        let acceptor = SSHListenerAcceptor(listenFD: listener.descriptor, queue: acceptQueue) { [weak self] client in
+            guard let self, self.isRunning else {
+                Darwin.close(client.descriptor)
+                return
+            }
+            self.spawnClient(clientFD: client.descriptor, budget: relayDeadlines.next(), route: route)
+        }
+        let forward = AddedForward(
+            localPort: listener.port,
+            listenFD: listener.descriptor,
+            acceptor: acceptor,
+            firstChannel: handOff
+        )
+        let adoption = addedForwards.withLock { forwards -> AddedForwardAdoption in
+            guard !forwards.isClosing else { return .closing }
+            if let current = forwards.byDestination[destination] { return .alreadyOpen(port: current.localPort) }
+            forwards.byDestination[destination] = forward
+            return .adopted
+        }
+        if case .adopted = adoption {
+            acceptor.start()
+            clients.leave()
+            Self.logger.info("Forwarding started on port \(listener.port) -> \(destination.logDescription)")
+            return listener.port
+        }
+        acceptor.cancel()
+        await acceptor.waitForCancellation()
+        Darwin.close(listener.descriptor)
+        relayQueue.async { [session] in
+            if let channel = handOff.close() {
+                session.freeChannel(channel)
+            }
+            clients.leave()
+        }
+        guard case .alreadyOpen(let port) = adoption else {
+            throw SSHTunnelError.tunnelCreationFailed("The SSH connection closed")
+        }
+        return port
+    }
+
+    private enum AddedForwardAdoption {
+        case adopted
+        case alreadyOpen(port: Int)
+        case closing
     }
 
     func consumeLastForwardFailure() -> (any Error)? {
@@ -224,6 +330,7 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
     private func performTeardown() {
         let acceptor = self.acceptor.withLock { $0 }
         acceptor?.cancel()
+        let added = closeAddedForwards()
         session.removeDeathHandler(id: leaseId)
         let relayIds = relays.withLock { relays -> [SSHSessionPump.RelayID] in
             relays.isClosing = true
@@ -241,10 +348,16 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
         Task.detached {
             await acceptor?.waitForCancellation()
             Darwin.close(listenFD)
+            for forward in added {
+                await forward.acceptor.waitForCancellation()
+                Darwin.close(forward.listenFD)
+            }
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 relayQueue.async {
-                    if let channel = firstChannel.close() {
-                        session.freeChannel(channel)
+                    for handOff in [firstChannel] + added.map(\.firstChannel) {
+                        if let channel = handOff.close() {
+                            session.freeChannel(channel)
+                        }
                     }
                     clients.notify(queue: relayQueue) { continuation.resume() }
                 }
@@ -254,10 +367,21 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
         }
     }
 
+    // Refuses every later forward, so none is added after teardown took the list.
+    private func closeAddedForwards() -> [AddedForward] {
+        let added = addedForwards.withLock { forwards -> [AddedForward] in
+            forwards.isClosing = true
+            return Array(forwards.byDestination.values)
+        }
+        added.forEach { $0.acceptor.cancel() }
+        return added
+    }
+
     // App termination: waits for nothing and frees nothing, since the OS reclaims it all.
     func closeSync() {
         guard aliveLatch.claim() else { return }
         acceptor.withLock { $0 }?.cancel()
+        _ = closeAddedForwards()
         let relayIds = relays.withLock { relays -> [SSHSessionPump.RelayID] in
             relays.isClosing = true
             return Array(relays.ids.values)
@@ -267,12 +391,18 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
 
     // MARK: - Clients
 
+    private struct ClientRoute: Sendable {
+        let destination: SSHForwardDestination
+        let originPort: Int
+        let firstChannel: SSHChannelHandOff
+    }
+
     // On `relayQueue`, off the accept handler, so a slow open cannot delay the next accept. The client stays in
     // `clients` until its relay ended.
     private func spawnClient(
         clientFD: Int32,
         budget: ConnectionRelayDeadlineProvider.Budget,
-        destination: SSHForwardDestination
+        route: ClientRoute
     ) {
         let clients = self.clients
         clients.enter()
@@ -282,12 +412,12 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
                 clients.leave()
                 return
             }
-            self.openAndRelay(clientFD: clientFD, budget: budget, destination: destination)
+            self.openAndRelay(clientFD: clientFD, budget: budget, route: route)
         }
     }
 
-    private func dropHeldChannel() {
-        switch firstChannel.take() {
+    private func dropHeldChannel(in handOff: SSHChannelHandOff) {
+        switch handOff.take() {
         case .fresh(let channel), .stale(let channel):
             session.freeChannel(channel)
         case .none:
@@ -300,9 +430,10 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
     private func openAndRelay(
         clientFD: Int32,
         budget: ConnectionRelayDeadlineProvider.Budget,
-        destination: SSHForwardDestination
+        route: ClientRoute
     ) {
-        switch firstChannel.take() {
+        let destination = route.destination
+        switch route.firstChannel.take() {
         case .fresh(let channel):
             relayChannel(clientFD: clientFD, channel: channel, destination: destination)
             return
@@ -315,7 +446,7 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
         let connectionDeadline = budget.deadline
         let outcome = session.openChannel(
             destination: destination,
-            originPort: localPort,
+            originPort: route.originPort,
             deadline: connectionDeadline,
             isActive: { [weak self] in self?.aliveLatch.isLive ?? false }
         )

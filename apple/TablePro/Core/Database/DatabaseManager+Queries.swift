@@ -106,7 +106,8 @@ extension DatabaseManager {
                 deadline: deadline,
                 timeoutEndpoint: timeoutEndpoint,
                 effectiveQueryTimeoutSeconds: queryTimeoutSeconds,
-                preparedConfiguration: preparedConfiguration
+                preparedConfiguration: preparedConfiguration,
+                tunnelForwards: tunnelForwards(for: connection)
             )
             let succeeded = try await driver.testConnection()
             result = ConnectionTestResult(
