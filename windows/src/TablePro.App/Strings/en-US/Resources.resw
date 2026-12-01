@@ -7000,7 +7000,7 @@ New fingerprint: {2}</value>
     <value>Your connections and saved queries stay on this computer.</value>
   </data>
   <data name="SyncProviderTableProSyncSummary" xml:space="preserve">
-    <value>Sync through your TablePro account with every device signed in to it. Passwords, other secrets and query history are end-to-end encrypted.</value>
+    <value>Sync through your TablePro account with every device signed in to it. Your connections, saved queries, settings, passwords and query history are end-to-end encrypted.</value>
   </data>
   <data name="SyncPasswordsEncrypted" xml:space="preserve">
     <value>End-to-end encrypted with your account's keys. This computer also keeps its own copy of each password.</value>
@@ -7030,12 +7030,12 @@ New fingerprint: {2}</value>
     <value>Changes need approval</value>
   </data>
   <data name="SyncChangesNeedApprovalDetail_one" xml:space="preserve">
-    <value>{0:N0} change needs approval before it syncs.</value>
-    <comment>{0} is the number of changes waiting for approval.</comment>
+    <value>{0:N0} Team Library change needs your approval before it applies here.</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
   </data>
   <data name="SyncChangesNeedApprovalDetail_other" xml:space="preserve">
-    <value>{0:N0} changes need approval before they sync.</value>
-    <comment>{0} is the number of changes waiting for approval.</comment>
+    <value>{0:N0} Team Library changes need your approval before they apply here.</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
   </data>
   <data name="SyncReviewButton.Content" xml:space="preserve">
     <value>Review...</value>
@@ -7066,28 +7066,19 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalsApproveAll.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
     <value>Applies every change listed on this computer</value>
   </data>
-  <data name="SyncApprovalsIntro_Personal" xml:space="preserve">
-    <value>Your other devices changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this computer until you approve it.</value>
-  </data>
-  <data name="SyncApprovalsIntro_Team" xml:space="preserve">
-    <value>Your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this computer until you approve it.</value>
-  </data>
-  <data name="SyncApprovalsIntro_Both" xml:space="preserve">
-    <value>Your other devices or your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this computer until you approve it.</value>
-  </data>
-  <data name="SyncApprovalsYourLibrary" xml:space="preserve">
-    <value>Your library</value>
+  <data name="SyncApprovalsIntro.Text" xml:space="preserve">
+    <value>These changes came from Team Library. They can change where a connection signs in, its Safe Mode, or what AI features send, so nothing here applies on this computer until you approve it.</value>
   </data>
   <data name="SyncApprovalsTeamLibrary" xml:space="preserve">
     <value>Team Library</value>
   </data>
   <data name="SyncApprovalsWaiting_one" xml:space="preserve">
-    <value>{0:N0} change needs your approval</value>
-    <comment>{0} is the number of records waiting for approval.</comment>
+    <value>{0:N0} Team Library change needs your approval</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
   </data>
   <data name="SyncApprovalsWaiting_other" xml:space="preserve">
-    <value>{0:N0} changes need your approval</value>
-    <comment>{0} is the number of records waiting for approval.</comment>
+    <value>{0:N0} Team Library changes need your approval</value>
+    <comment>{0} is the number of Team Library items waiting for approval.</comment>
   </data>
   <data name="SyncApprovalsApproving_one" xml:space="preserve">
     <value>Approving {0:N0} change...</value>
@@ -7121,35 +7112,11 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalNothingShown" xml:space="preserve">
     <value>Nothing this computer uses changes.</value>
   </data>
-  <data name="SyncApprovalNew_Connection" xml:space="preserve">
-    <value>New connection</value>
-  </data>
-  <data name="SyncApprovalChanged_Connection" xml:space="preserve">
-    <value>Changed connection</value>
-  </data>
   <data name="SyncApprovalNew_TeamConnection" xml:space="preserve">
     <value>New Team Library connection</value>
   </data>
   <data name="SyncApprovalChanged_TeamConnection" xml:space="preserve">
     <value>Changed Team Library connection</value>
-  </data>
-  <data name="SyncApprovalNew_SshProfile" xml:space="preserve">
-    <value>New SSH profile</value>
-  </data>
-  <data name="SyncApprovalChanged_SshProfile" xml:space="preserve">
-    <value>Changed SSH profile</value>
-  </data>
-  <data name="SyncApprovalNew_CredentialProfile" xml:space="preserve">
-    <value>New credential profile</value>
-  </data>
-  <data name="SyncApprovalChanged_CredentialProfile" xml:space="preserve">
-    <value>Changed credential profile</value>
-  </data>
-  <data name="SyncApprovalNew_Settings" xml:space="preserve">
-    <value>New settings</value>
-  </data>
-  <data name="SyncApprovalChanged_Settings" xml:space="preserve">
-    <value>Changed settings</value>
   </data>
   <data name="SyncApprovalNew_Other" xml:space="preserve">
     <value>New item</value>
@@ -7319,15 +7286,6 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_AiToolsAlwaysAllowed" xml:space="preserve">
     <value>AI tools always allowed</value>
   </data>
-  <data name="SyncApprovalLabel_Password" xml:space="preserve">
-    <value>Password</value>
-  </data>
-  <data name="SyncApprovalLabel_AiProvider" xml:space="preserve">
-    <value>AI provider</value>
-  </data>
-  <data name="SyncApprovalLabel_AiServerAddress" xml:space="preserve">
-    <value>AI server address</value>
-  </data>
   <data name="SyncApprovalWord_On" xml:space="preserve">
     <value>On</value>
   </data>
@@ -7405,24 +7363,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
     <value>Windows authentication</value>
-  </data>
-  <data name="SyncApprovalWord_PasswordPrompt" xml:space="preserve">
-    <value>Ask when connecting</value>
-  </data>
-  <data name="SyncApprovalWord_PasswordStored" xml:space="preserve">
-    <value>Saved</value>
-  </data>
-  <data name="SyncApprovalWord_PasswordPgpass" xml:space="preserve">
-    <value>From the pgpass file</value>
-  </data>
-  <data name="SyncApprovalWord_AiProviderAnthropic" xml:space="preserve">
-    <value>Anthropic</value>
-  </data>
-  <data name="SyncApprovalWord_AiProviderOpenAI" xml:space="preserve">
-    <value>OpenAI</value>
-  </data>
-  <data name="SyncApprovalWord_AiProviderCompatible" xml:space="preserve">
-    <value>Ollama or compatible server</value>
   </data>
   <data name="SyncStatusNeedsRecoveryKey" xml:space="preserve">
     <value>Recovery key needed</value>
@@ -7576,7 +7516,7 @@ New fingerprint: {2}</value>
     <value>Upload to TablePro Sync</value>
   </data>
   <data name="SyncUploadExplained" xml:space="preserve">
-    <value>This computer's data goes up to your TablePro account. Passwords, other secrets and query history are end-to-end encrypted; the server can read connections, saved queries and settings.</value>
+    <value>This computer's data goes up to your TablePro account, end-to-end encrypted. The server can't read your connections, saved queries, settings, passwords or query history.</value>
   </data>
   <data name="SyncUploadChecking" xml:space="preserve">
     <value>Checking what this computer uploads...</value>
@@ -7612,7 +7552,7 @@ New fingerprint: {2}</value>
     <value>TablePro Sync</value>
   </data>
   <data name="PlanFeatureDescription_service_sync" xml:space="preserve">
-    <value>Sync your connections, saved queries and favorites through your TablePro account. Passwords and other secrets are end-to-end encrypted.</value>
+    <value>Sync your connections, saved queries and favorites through your TablePro account, end-to-end encrypted.</value>
   </data>
   <data name="Error_sync_unimplemented" xml:space="preserve">
     <value>This version of TablePro can't do this yet.</value>
@@ -7918,7 +7858,7 @@ New fingerprint: {2}</value>
     <value>End-to-end encryption</value>
   </data>
   <data name="AccountKeysIntro.Text" xml:space="preserve">
-    <value>Passwords, other secrets and query history are sealed on this computer with your account's keys before they sync. Each device holds the keys once another device approves it or you use your recovery key.</value>
+    <value>TablePro Sync seals your connections, saved queries, settings, passwords and query history on this computer with your account's keys before they sync. Team Library seals only its passwords, with each team's key. Each device holds the keys once another device approves it or you use your recovery key.</value>
   </data>
   <data name="KeysResetHeader.Text" xml:space="preserve">
     <value>Reset</value>
@@ -7963,7 +7903,7 @@ New fingerprint: {2}</value>
     <value>Not included in your plan</value>
   </data>
   <data name="KeysNotIncludedMessage" xml:space="preserve">
-    <value>End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this computer needs no keys.</value>
+    <value>End-to-end encryption protects what TablePro Sync keeps for you and the passwords Team Library carries. Your plan includes neither, so this computer needs no keys.</value>
   </data>
   <data name="KeysNoDeviceStoreTitle" xml:space="preserve">
     <value>This computer can't keep keys</value>
