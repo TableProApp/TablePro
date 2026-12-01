@@ -283,7 +283,7 @@ internal final class ProviderMoves: ObservableObject {
         let from = current
         await leaveICloudService()
         let engine = try await host.engine(from)
-        let keys = try await engine.keyState()
+        let keys = try await readKeys(on: engine)
         try ensureCurrent(asked)
         guard case .approved = keys else { return .needsKeys(keys) }
         // The profile is read again in the same turn as the call, and the core checks it as well. From iCloud the core
@@ -303,6 +303,20 @@ internal final class ProviderMoves: ObservableObject {
             await host.passesFinished()
         }
         return .moved
+    }
+
+    // A service that has not read the key kinds yet, as one a sign-in just opened again, reads them in one key pass, so
+    // the person is not asked to check again for what that pass would say.
+    private func readKeys(on engine: any SyncMoveEngine) async throws -> KeyStateInfo {
+        let keys = try await engine.keyState()
+        guard case .unknown = keys else { return keys }
+        do {
+            try await engine.syncKeysNow()
+        } catch {
+            Self.logger.notice("The key pass before the move did not run: \(error.publicLogShape, privacy: .public)")
+            return keys
+        }
+        return try await engine.keyState()
     }
 
     // The last pass runs first unless the person chose to go on without it (E2E F40).
@@ -675,8 +689,10 @@ extension ProviderMoves {
             return String(localized: "TablePro Sync cannot be reached. Your data stays on this Mac; try again once you are online.")
         case "sync.feature_required", "sync.license_expired", "sync.seat_required":
             return String(localized: "Your account no longer includes TablePro Sync uploads. Your data stays on this Mac.")
-        case "sync.signed_out", "sync.interactive_sign_in_required":
+        case "sync.signed_out":
             return String(localized: "Sign in to your TablePro account again, then try again.")
+        case "sync.interactive_sign_in_required":
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "sync.changed":
             return String(localized: "This changed while you were deciding. Look again, then choose.")
         // Kept as it is for the newer build (core ADR 0105).

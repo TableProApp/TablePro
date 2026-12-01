@@ -122,6 +122,27 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
         try await Self.call(.other) { try await service.stepUp(challenge: challenge, cancel: nil) }
     }
 
+    func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError) {
+        let service = try await awaitService()
+        self.authenticator.use(authenticator)
+        defer { self.authenticator.use(nil) }
+        let before = service.status()
+        do {
+            try await service.renewSignIn(cancel: nil)
+        } catch let error as CoreError {
+            let failure = CoreAccountMapping.error(error, during: .signIn)
+            guard CoreAccountMapping.keptRenewal(before: before, after: service.status()) else { throw failure }
+            Self.logger.notice(
+                "Renewed the sign-in; what followed failed: \(LogRedaction.publicDescription(of: failure), privacy: .public)"
+            )
+            // The new sign-in is bound to no device until it registers, so a refresh, which registers it, goes at
+            // once; one that fails too leaves its problem in the status and the core's next try an hour on.
+            _ = try? await service.refresh()
+        } catch {
+            throw .network(error.localizedDescription)
+        }
+    }
+
     func signOut() async throws(AccountError) {
         let service = try await awaitService()
         try await Self.call(.other) { try await service.signOut() }
@@ -219,7 +240,8 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
             try await body()
         } catch let error as CoreError {
             guard let failure = CoreAccountMapping.signInError(error, during: operation) else { return }
-            if CoreAccountMapping.keptSignIn(before: before, after: service.status()) {
+            // A cancel comes only before this call committed anything, so a session found now is another call's.
+            if failure != .canceled, CoreAccountMapping.keptSignIn(before: before, after: service.status()) {
                 logger.notice(
                     "Signed in; what followed failed: \(LogRedaction.publicDescription(of: failure), privacy: .public)"
                 )

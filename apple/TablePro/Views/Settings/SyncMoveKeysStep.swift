@@ -7,6 +7,8 @@ enum SyncMoveKeysStep: Equatable, Identifiable {
     case setUpRecoveryKey
     case approveThisMac(request: String?)
     case openEncryptionSettings
+    // A license key's sign-in: the account's own sign-in, then the move again.
+    case signIn
     // No secret store, a key state not read yet, or a plan with no keys: nothing to present, only Check Again.
     case checkAgain
 
@@ -15,6 +17,7 @@ enum SyncMoveKeysStep: Equatable, Identifiable {
         case .setUpRecoveryKey: "set-up"
         case .approveThisMac(let request): "approve-\(request ?? "")"
         case .openEncryptionSettings: "settings"
+        case .signIn: "sign-in"
         case .checkAgain: "check"
         }
     }
@@ -26,6 +29,7 @@ enum SyncMoveKeysStep: Equatable, Identifiable {
         case .noKeys: .setUpRecoveryKey
         case .needsApproval(let request): .approveThisMac(request: request)
         case .locked: .openEncryptionSettings
+        case .interactiveSignInRequired: .signIn
         case .noDeviceStore, .unknown, .notIncluded: .checkAgain
         }
     }

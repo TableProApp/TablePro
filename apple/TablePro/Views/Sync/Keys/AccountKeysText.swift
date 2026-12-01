@@ -39,8 +39,10 @@ internal enum AccountKeysText {
             return String(localized: "The server is busy. Try again in a moment.")
         case "sync.network":
             return String(localized: "Could not reach the server. Check your connection and try again.")
-        case "sync.signed_out", "sync.interactive_sign_in_required":
+        case "sync.signed_out":
             return String(localized: "Sign in to TablePro again, then try again.")
+        case "sync.interactive_sign_in_required":
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "keys.stale", "keys.step":
             return String(localized: "Your keys changed on another device. Try again in a moment.")
         case "sync.unimplemented":
@@ -65,6 +67,15 @@ internal enum AccountKeysText {
     // No "Try again." in the words: the alert's own Try Again button says it.
     static var confirmationTimedOut: String {
         String(localized: "The confirmation in your browser timed out before it was finished.")
+    }
+
+    static var removalNeedsAccountSignIn: String {
+        String(
+            localized: """
+                Only a device that has your end-to-end keys can remove another, and this Mac signed in with a license \
+                key. Sign in to your TablePro account in Settings > Account, or remove it from one of your other devices.
+                """
+        )
     }
 
     // A row of an account with keys is removed only from a device approved for them (core ADR 0051, Removals).

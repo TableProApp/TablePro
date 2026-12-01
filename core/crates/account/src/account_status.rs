@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use crate::account_error::AccountError;
 use crate::entitlement::Entitlement;
 use crate::profile::Device;
+use crate::sign_in_method::SignInMethod;
 
 #[derive(Debug, Clone, Default)]
 pub enum AccountStatus {
@@ -22,6 +23,8 @@ pub struct SignedIn {
     pub remembered: bool,
     // The sign-in's id in this process: each sign-in and each restore has a new one, and no file keeps it.
     pub session_id: Option<String>,
+    // From the last access token this run read, so None after a restore until the first refresh (core ADR 0112).
+    pub method: Option<SignInMethod>,
 }
 
 #[derive(Debug, Clone)]
@@ -125,6 +128,7 @@ mod tests {
             problem,
             remembered: true,
             session_id: None,
+            method: None,
         }))
     }
 

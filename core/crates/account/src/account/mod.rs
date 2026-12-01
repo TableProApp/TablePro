@@ -23,6 +23,7 @@ use crate::oauth::{OAuth, Tokens};
 use crate::policy::ManagedPolicy;
 use crate::profile::{Device, Profile};
 use crate::server::{ServerError, ServerInfo, ServerSettings};
+use crate::sign_in_method::SignInMethod;
 use crate::token_vault::{RefreshTokenVault, RefreshTokenVaults, SingleVault};
 
 #[cfg(test)]
@@ -163,6 +164,8 @@ struct Session {
     unanswered: Option<(Instant, String)>,
     // The install ID the device row was registered with; None for a row registered without one.
     registered_install: Option<String>,
+    // The last access token's `auth_method`; None until this run has one.
+    method: Option<SignInMethod>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -985,6 +988,8 @@ impl Account {
 
     async fn adopt(&self, session: &mut Session, tokens: Tokens) {
         let lifetime = TimeDelta::from_std(tokens.lifetime.min(ACCESS_TOKEN_CAP)).unwrap_or_default();
+        session.method = SignInMethod::of_access_token(&tokens.access);
+        self.show_method(session);
         session.access = Some((tokens.access, Utc::now() + lifetime));
         let Some(refresh) = tokens.refresh else {
             return;
@@ -1009,6 +1014,20 @@ impl Account {
             let held = self.held_entitlement();
             self.write_file(session, held).await;
         }
+    }
+
+    // A refresh, a renewal or a step-up keeps the session, and publishes nothing else, so a method it changed is shown
+    // in the status it holds. A new session's publish carries its own.
+    fn show_method(&self, session: &Session) {
+        self.inner.status.send_if_modified(|status| match status {
+            AccountStatus::SignedIn(signed_in)
+                if signed_in.session_id == session.id && signed_in.method != session.method =>
+            {
+                signed_in.method = session.method;
+                true
+            }
+            _ => false,
+        });
     }
 
     // The entitlement the status shows, which a write of the account file keeps.
@@ -1091,6 +1110,7 @@ impl Account {
                 problem,
                 remembered: session.remembered,
                 session_id: session.id.clone(),
+                method: session.method,
             })));
     }
 

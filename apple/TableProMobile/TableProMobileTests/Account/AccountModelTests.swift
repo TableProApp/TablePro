@@ -58,6 +58,8 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
 
     func stepUp(acrValues: [String], maxAgeSecs: UInt64?, using authenticator: any WebAuthenticating) async throws(AccountError) {}
 
+    func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError) {}
+
     func signOut() async throws(AccountError) {
         state.withLock { $0.snapshot = AccountSnapshot() }
     }

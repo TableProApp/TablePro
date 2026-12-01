@@ -89,6 +89,10 @@ impl KeyService {
             other => other?,
         };
         let Some(pin) = self.pin(txn, self.account()).await? else {
+            // Approval, a recovery and a genesis all write key objects, which a license key's sign-in may not.
+            if self.served_license_key() {
+                return Ok(KeyState::InteractiveSignInRequired);
+            }
             if self.account_has_keys(txn).await? {
                 return Ok(KeyState::NeedsApproval {
                     request: pending_request(txn).await?,

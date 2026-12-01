@@ -13,6 +13,8 @@ struct SyncMoveKeysStepTests {
         #expect(SyncMoveKeysStep.step(for: .locked(cause: .deviceRemoved)) == .openEncryptionSettings)
         #expect(SyncMoveKeysStep.step(for: .noDeviceStore) == .checkAgain)
         #expect(SyncMoveKeysStep.step(for: .unknown) == .checkAgain)
+        #expect(SyncMoveKeysStep.step(for: .notIncluded) == .checkAgain)
+        #expect(SyncMoveKeysStep.step(for: .interactiveSignInRequired) == .signIn)
     }
 
     @Test("A recovery key set up moves at once, another device's keys ask for approval next, and a cancel stays")

@@ -14,8 +14,8 @@ impl ServiceSync {
         let proof = self.keys.dpop_key().await?.map_or(Proof::None, Proof::Dpop);
         let held = session.body.is_some().then(|| session.etag.clone()).flatten();
         match self.transport.scopes(held, proof).await? {
-            ScopesAnswer::Body { body, etag } => {
-                self.saw_scopes(&body);
+            ScopesAnswer::Body { body, etag, served_to } => {
+                self.saw_scopes(&body, served_to);
                 session.etag = Some(etag);
                 session.body = Some(*body);
             }

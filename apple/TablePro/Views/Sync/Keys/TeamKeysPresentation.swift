@@ -248,8 +248,10 @@ internal enum TeamKeysFailureText {
             return String(localized: "TablePro couldn't reach the server. Check your connection and try again.")
         case "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "sync.idempotency_in_progress":
             return String(localized: "The server couldn't take this right now. Try again in a moment.")
-        case "sync.signed_out", "sync.interactive_sign_in_required":
+        case "sync.signed_out":
             return String(localized: "Sign in to your TablePro account again, then try again.")
+        case "sync.interactive_sign_in_required":
+            return String(localized: "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again.")
         case "sync.device_removed":
             return String(localized: "This Mac was removed from your account. Sign in again to use your keys.")
         case "sync.device_not_approved":

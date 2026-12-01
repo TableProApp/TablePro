@@ -113,7 +113,8 @@ public sealed record TeamQueryEdit(
 
 // After the pass a publish starts: Edits 0 when the team already held everything as sent. Conflicts wait for Keep mine
 // or Keep theirs; Unsent stay on this device, with the pass's error code. SecretsLeftOut says why the connections went
-// up without their passwords (sync.team_library.passwords_off, .not_confirmed, .rotation_due or .passwords_role).
+// up without their passwords (sync.team_library.passwords_off, .not_confirmed, .rotation_due, .passwords_role or
+// .interactive_sign_in_required).
 public sealed record TeamPublish(int Edits, int Conflicts, int Unsent, string? Problem, string? SecretsLeftOut = null);
 
 public enum UnsentTeamEditState

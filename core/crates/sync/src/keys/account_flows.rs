@@ -16,6 +16,7 @@ use crate::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
     KeyNotice, KeyState, NoticeId, OpenedEnvelope, RecoveryKeyDraft, RotationDraft, SignOutOutcome, TypedBack,
 };
+use crate::api::scopes::SignInMethod;
 use crate::api::transport::DpopKey;
 
 #[async_trait]
@@ -27,9 +28,17 @@ impl AccountFlows for KeyService {
         self.state_of_keys(txn.as_mut()).await
     }
 
-    fn saw_personal_scope(&self, listed: bool) {
+    fn saw_personal_scope(&self, listed: bool, served_to: Option<SignInMethod>) {
         self.personal_unlisted
             .store(!listed, std::sync::atomic::Ordering::SeqCst);
+        self.license_key_sign_in.store(
+            served_to == Some(SignInMethod::LicenseKey),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
+    fn license_key_sign_in(&self) -> bool {
+        self.served_license_key()
     }
 
     async fn begin_genesis(&self) -> Result<RecoveryKeyDraft, SyncError> {

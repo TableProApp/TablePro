@@ -28,6 +28,8 @@ internal enum TeamPasswordsLeftOut: Equatable, Sendable {
     case rotationDue
     // The role this account holds writes no team secret.
     case role
+    // This Mac signed in with a license key, which holds no keys and writes no team secret.
+    case licenseKeySignIn
 
     init?(code: String?) {
         switch code {
@@ -35,6 +37,7 @@ internal enum TeamPasswordsLeftOut: Equatable, Sendable {
         case "sync.team_library.not_confirmed": self = .notConfirmed
         case "sync.team_library.rotation_due": self = .rotationDue
         case "sync.team_library.passwords_role": self = .role
+        case "sync.team_library.interactive_sign_in_required": self = .licenseKeySignIn
         default: return nil
         }
     }

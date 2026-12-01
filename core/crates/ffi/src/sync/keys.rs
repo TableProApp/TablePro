@@ -64,6 +64,9 @@ pub enum KeyStateInfo {
     Locked { cause: LockCauseTag },
     // The plan gives this account no keys: neither TablePro Sync nor a Team Library seat.
     NotIncluded,
+    // The sign-in came from a license key, which gets no personal scope and writes no key: the account's own sign-in
+    // is needed (core ADR 0112).
+    InteractiveSignInRequired,
 }
 
 // R, shown once, and the two of its 14 groups the person types back.

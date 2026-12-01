@@ -27,6 +27,7 @@ nonisolated internal enum CoreAccountMapping {
             expiresAt: status.entitlementExpiresAtSecs.map(date),
             isOfflineFile: status.offlineFile,
             sessionID: status.sessionId,
+            signInMethod: status.signInMethod.map(signInMethod),
             problem: status.problem.map(problem),
             remembered: status.remembered,
             hasPaid: status.hasPaid
@@ -119,6 +120,13 @@ nonisolated internal enum CoreAccountMapping {
         after.state == .signedIn && (before.state != .signedIn || before.accountId != after.accountId)
     }
 
+    // A renewal keeps the session; once its tokens are adopted the session reads as the account's own sign-in, so what
+    // failed after that, such as the device's registration, leaves it standing.
+    static func keptRenewal(before: AccountStatusInfo, after: AccountStatusInfo) -> Bool {
+        after.state == .signedIn && after.sessionId == before.sessionId
+            && before.signInMethod != .interactive && after.signInMethod == .interactive
+    }
+
     static func error(_ error: CoreError, during operation: Operation) -> AccountError {
         guard case .Failed(let info) = error else { return .canceled }
         switch info.code {
@@ -191,6 +199,14 @@ nonisolated internal enum CoreAccountMapping {
         if message.contains("expired") { return .expired }
         if message.contains("not valid before") { return .notYetValid }
         return .unreadable
+    }
+
+    static func signInMethod(_ tag: SignInMethodTag) -> AccountSignInMethod {
+        switch tag {
+        case .interactive: .interactive
+        case .licenseKey: .licenseKey
+        case .deviceCode: .deviceCode
+        }
     }
 
     private static func state(_ tag: AccountStateTag) -> AccountSnapshot.State {

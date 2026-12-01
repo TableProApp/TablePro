@@ -81,7 +81,8 @@ extension AccountError {
         }
     }
 
-    var deviceRemovalDescription: String? {
+    // A license key's sign-in can never hold the keys, so it needs the account's own sign-in, not an approval.
+    func deviceRemovalDescription(signedInWith method: AccountSignInMethod?) -> String? {
         switch self {
         case .server(_, "offline_file_active"):
             return String(localized: "This device has a valid offline file, so it keeps its license slot until the file expires.")
@@ -89,7 +90,7 @@ extension AccountError {
             return String(localized: "This device was already removed.")
         // The account has keys, so the server wants a proof from a device that holds them.
         case .server(_, "device_not_approved"):
-            return AccountKeysText.removalNeedsKeys
+            return method == .licenseKey ? AccountKeysText.removalNeedsAccountSignIn : AccountKeysText.removalNeedsKeys
         default:
             return friendlyDescription
         }

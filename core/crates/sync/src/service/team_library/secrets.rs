@@ -147,6 +147,17 @@ fn left_out(error: SyncError, role: Option<Role>) -> Result<SecretsLeftOut, Sync
 }
 
 impl ServiceSync {
+    // A license key's sign-in holds no account keys and writes no envelope, so no owner or admin can confirm it: its
+    // sign-in is the reason (core ADR 0112).
+    fn left_out(&self, error: SyncError, role: Option<Role>) -> Result<SecretsLeftOut, SyncError> {
+        left_out(error, role).map(|reason| match reason {
+            SecretsLeftOut::NotConfirmed if self.keys.license_key_sign_in() => {
+                SecretsLeftOut::InteractiveSignInRequired
+            }
+            reason => reason,
+        })
+    }
+
     async fn team_envelopes(&self, scope: ScopeName) -> Result<Vec<TeamLibraryEnvelope>, SyncError> {
         let team = scope.wire();
         let held = self.store_call(move |store| store.team_blocking(&team)).await?;
@@ -251,7 +262,7 @@ impl ServiceSync {
         let version = match self.keys.team_writing_version(team).await {
             Ok(version) => version,
             Err(error) => {
-                writes.left_out = Some(left_out(error, info.role)?);
+                writes.left_out = Some(self.left_out(error, info.role)?);
                 return Ok(writes);
             }
         };
@@ -305,7 +316,7 @@ impl ServiceSync {
             let compared = match theirs.iter().find(|held| held.id == id) {
                 Some(held) => match self.compared(team, &envelope, &held.fields, secret).await {
                     Ok(compared) => compared,
-                    Err(error) => return Ok(TargetWrites::LeftOut(left_out(error, role)?)),
+                    Err(error) => return Ok(TargetWrites::LeftOut(self.left_out(error, role)?)),
                 },
                 None => Compared::Other,
             };
@@ -321,7 +332,7 @@ impl ServiceSync {
                 .await
             {
                 Ok(fields) => puts.push(TeamLibraryEnvelope { id, fields }),
-                Err(error) => return Ok(TargetWrites::LeftOut(left_out(error, role)?)),
+                Err(error) => return Ok(TargetWrites::LeftOut(self.left_out(error, role)?)),
             }
         }
         let removes = theirs

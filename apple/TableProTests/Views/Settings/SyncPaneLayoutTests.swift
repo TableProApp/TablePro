@@ -355,6 +355,19 @@ struct SyncPaneLayoutTests {
         #expect(!layout.showsLastSynced)
     }
 
+    // A license key's sign-in gets no personal scope, so nothing live shows, and the gate asks for the account's own.
+    @Test("TablePro Sync under a license key's sign-in shows its gate, and a forced one waits for it")
+    func serviceUnderALicenseKey() {
+        let onService = Self.layout(provider: .tableproSync, service: .interactiveSignInRequired, engine: Self.engine(.tableproSync))
+        let forced = Self.layout(provider: .off, choices: Self.choices([.tableproSync]), service: .interactiveSignInRequired)
+
+        #expect(onService.licenseGate == .serviceSync)
+        #expect(onService.serviceStatus == nil)
+        #expect(!onService.offersSyncNow)
+        #expect(forced.licenseGate == .serviceSync)
+        #expect(forced.serviceNotice == nil)
+    }
+
     @Test("A forced TablePro Sync leaves the Mac off until the person reviews its first upload")
     func forcedServiceAwaitsUpload() {
         let layout = Self.layout(provider: .off, choices: Self.choices([.tableproSync]), engine: Self.engine(.off))

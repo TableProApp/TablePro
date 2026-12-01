@@ -30,6 +30,14 @@ nonisolated internal struct AccountServer: Equatable, Sendable {
     }
 }
 
+// How the sign-in was made, from its last access token (core/docs/decisions/0112-a-license-key-s-sign-in-says-so-and-the-account-sign-in-replaces-it.md).
+nonisolated internal enum AccountSignInMethod: Equatable, Sendable {
+    case interactive
+    // No personal sync, end-to-end keys or team calls: the account sign-in replaces it.
+    case licenseKey
+    case deviceCode
+}
+
 nonisolated internal enum AccountSignOutCause: Equatable, Sendable {
     case user
     case refreshRefused
@@ -63,6 +71,8 @@ nonisolated internal struct AccountSnapshot: Equatable, Sendable {
     var isOfflineFile = false
     // The core's id of this sign-in, across launches; another sign-in, even of the same account, has another.
     var sessionID: String?
+    // Nil signed out, and after a launch until the first refresh.
+    var signInMethod: AccountSignInMethod?
     var problem: Problem?
     // False when the Keychain refused the refresh token: the next launch starts signed out.
     var remembered = false
@@ -89,13 +99,14 @@ nonisolated internal struct AccountServerLicense: Equatable, Sendable {
     let state: State
 }
 
-// The core's gate for one feature code.
+// The core's gate for one feature code, and the Mac's for a feature a license key's sign-in cannot use.
 nonisolated internal enum ProFeatureAccess: Equatable, Sendable {
     case available
     case signedOut
     case notIncluded
     case expired
     case refreshFailed
+    case interactiveSignInRequired
 }
 
 // A bearer with the /v2 base of the server that issued it, read together so neither is another server's.
@@ -128,6 +139,9 @@ nonisolated internal protocol AccountBackend: AnyObject, Sendable {
     func signIn(using authenticator: any WebAuthenticating) async throws(AccountError)
     // RFC 9470: the sign-in page again, for the methods and age a call's challenge named. The caller then retries it.
     func stepUp(acrValues: [String], maxAgeSecs: UInt64?, using authenticator: any WebAuthenticating) async throws(AccountError)
+    // The sign-in page for the account signed in, whose sign-in replaces this one's for the same account: a license
+    // key's becomes the account's own, keeping the session, the device and its data.
+    func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError)
     func signOut() async throws(AccountError)
     func refresh() async throws(AccountError)
     func refreshPastDeviceLimit() async throws(AccountError) -> Bool

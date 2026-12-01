@@ -145,6 +145,7 @@ impl KeyService {
             KeyState::NoDeviceStore
             | KeyState::Unknown
             | KeyState::NotIncluded
+            | KeyState::InteractiveSignInRequired
             | KeyState::NoKeys
             | KeyState::Approved { .. } => false,
         })
