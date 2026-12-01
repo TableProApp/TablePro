@@ -40,7 +40,7 @@ struct SyncApprovalsModelTests {
         #expect(model.records == records)
     }
 
-    @Test("A personal row an earlier build left is never offered, so only Team Library records can be approved")
+    @Test("A personal row an earlier build left is never offered or counted, so only Team Library records can be approved")
     func personalRowsAreNotListed() async {
         let team = SyncApprovalFixture.changedConnection()
         let engine = FakeSyncApprovalEngine([SyncApprovalFixture.personalConnection(), team])
@@ -49,8 +49,21 @@ struct SyncApprovalsModelTests {
         await model.refresh()
 
         #expect(model.records == [team])
+        #expect(model.waiting == 1)
         await model.approveAll(model.records)
         #expect(engine.decided == ["\(SyncApprovalFixture.changedID) approve"])
+    }
+
+    @Test("Only personal rows an earlier build left: nothing waits, so no link offers a review with nothing in it")
+    func onlyPersonalRowsCountNothing() async {
+        let engine = FakeSyncApprovalEngine([SyncApprovalFixture.personalConnection()])
+        let model = Self.model(engine)
+
+        await model.refresh()
+
+        #expect(model.waiting == 0)
+        #expect(model.records.isEmpty)
+        #expect(model.hasRead)
     }
 
     @Test("Nothing waiting reads no list, and an engine not open yet shows nothing")
