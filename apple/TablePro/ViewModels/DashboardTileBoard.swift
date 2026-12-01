@@ -177,6 +177,12 @@ final class DashboardTileBoard: ObservableObject {
         move(tileId, onto: tiles[index + 1].id)
     }
 
+    func setSize(_ size: DashboardTileSize, for tileId: UUID) {
+        guard let index = tiles.firstIndex(where: { $0.id == tileId }), tiles[index].size != size else { return }
+        tiles[index].size = size
+        save()
+    }
+
     func setInterval(_ interval: DashboardTileInterval, for tileId: UUID) {
         guard let index = tiles.firstIndex(where: { $0.id == tileId }), tiles[index].interval != interval else { return }
         tiles[index].interval = interval
