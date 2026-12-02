@@ -118,8 +118,10 @@ pub struct Device {
     pub row: DeviceRowId,
     // The Team Library store, when the device runs Team Library.
     pub store: Option<TeamLibraryStore>,
-    // Whether the managed policy allows this device's server, as Team Library reads it.
+    // Whether the managed policy allows this device's server, as Team Library reads it, and the gate a change of it
+    // waits at.
     pub policy_allows: Arc<AtomicBool>,
+    pub policy_gate: Arc<tablepro_account::PolicyGate>,
     account: AccountId,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
@@ -178,7 +180,7 @@ impl Device {
     fn policy(&self) -> TeamLibraryPolicy {
         let allows = Arc::clone(&self.policy_allows);
         TeamLibraryPolicy {
-            gate: Arc::default(),
+            gate: Arc::clone(&self.policy_gate),
             allowed: Arc::new(move || allows.load(Ordering::SeqCst)),
         }
     }
@@ -251,6 +253,7 @@ impl Device {
             row,
             store,
             policy_allows: Arc::new(AtomicBool::new(true)),
+            policy_gate: Arc::default(),
             account,
             mode,
             device_store,
@@ -268,6 +271,7 @@ impl Device {
             row,
             store,
             policy_allows,
+            policy_gate,
             account,
             mode,
             device_store,
@@ -281,6 +285,7 @@ impl Device {
         };
         let mut device = Self::build(&server, account, &row.0, store.clone(), mode, Some(kept)).await;
         device.policy_allows = policy_allows;
+        device.policy_gate = policy_gate;
         if let Some(store) = store {
             device
                 .sync

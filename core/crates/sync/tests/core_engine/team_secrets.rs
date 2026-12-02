@@ -1166,6 +1166,100 @@ async fn keep_mine_on_a_server_the_policy_forbids_puts_no_kept_password_back() {
     assert_eq!(still_open, 1);
 }
 
+// Polls once, so a test can tell a wait from a return without driving the future to its end.
+async fn polled<F: std::future::Future + Unpin>(future: &mut F) -> std::task::Poll<F::Output> {
+    std::future::poll_fn(|cx| std::task::Poll::Ready(std::pin::Pin::new(&mut *future).poll(cx))).await
+}
+
+// Returns once a write is in flight on the store.
+async fn writing(store: &tablepro_storage::TeamLibraryStore) {
+    loop {
+        let mut settled = Box::pin(store.settled());
+        if polled(&mut settled).await.is_pending() {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+// A Keep Mine dropped while it puts a kept password back keeps its policy read inside that write, so a policy change
+// lands only after the password is back (0055).
+#[tokio::test]
+async fn a_keep_mine_dropped_during_its_restore_holds_the_policy_read_until_the_password_is_back() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+    let open = world.owner.sync.conflicts().await.unwrap();
+    let store = world.owner.store.clone().unwrap();
+    let team = tablepro_sync::api::ids::ScopeName::Team(world.team).wire();
+    // Other handles on the same file: one whose write holds the file's lock, so the restore's write waits behind it
+    // while its reads go on, and one that reads the file as it is.
+    let elsewhere = || {
+        let paths = tablepro_storage::StoragePaths::under(
+            &world.dir.path().join("dev_owner"),
+            "tablepro",
+            "app.tablepro.TablePro",
+        );
+        tablepro_storage::TeamLibraryStore::new(&paths, store.owner().clone())
+    };
+    let (blocking, peek) = (elsewhere(), elsewhere());
+    let (holding, held) = tokio::sync::oneshot::channel();
+    let (go, gone) = std::sync::mpsc::channel::<()>();
+    let blocker = {
+        let team = team.clone();
+        std::thread::spawn(move || {
+            blocking
+                .update_local_blocking(&team, move |_| {
+                    let _ = holding.send(());
+                    let _ = gone.recv();
+                })
+                .unwrap();
+        })
+    };
+    held.await.unwrap();
+
+    let mut resolving = Box::pin(world.owner.sync.resolve_conflict(
+        open[0].key.clone(),
+        open[0].digest,
+        ConflictChoice::KeepMine,
+    ));
+    let ended = tokio::select! {
+        resolved = &mut resolving => Some(resolved.map_err(|error| error.code())),
+        () = writing(&store) => None,
+    };
+    drop(resolving);
+    let changing = {
+        let (gate, team) = (Arc::clone(&world.owner.policy_gate), team.clone());
+        std::thread::spawn(move || {
+            gate.change(|| {
+                peek.team_blocking(&team)
+                    .unwrap()
+                    .is_some_and(|team| !team.envelopes.is_empty())
+            })
+        })
+    };
+    // The change waits for the reads, so a read taken now waits too.
+    loop {
+        if changing.is_finished() {
+            break;
+        }
+        let mut reading = Box::pin(world.owner.policy_gate.read());
+        if polled(&mut reading).await.is_pending() {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    go.send(()).unwrap();
+    blocker.join().unwrap();
+    let back_before_the_change = changing.join().unwrap();
+
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(ended, None, "Keep Mine ended while the store was held");
+    assert!(
+        back_before_the_change,
+        "the policy changed before the kept password was back"
+    );
+}
+
 // Keep Theirs takes the deletion whole: the password the conflict held back goes with the connection.
 #[tokio::test]
 async fn keep_theirs_against_a_deletion_takes_the_password_with_the_connection() {

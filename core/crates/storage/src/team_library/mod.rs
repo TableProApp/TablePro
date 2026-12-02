@@ -183,11 +183,11 @@ struct Inner {
     owner: TeamLibraryOwner,
     lock: Mutex<()>,
     journal: JournalSlot,
-    // Each call a caller hands to a blocking thread holds it for reading until the call returns.
+    // Each write a caller hands to a blocking thread holds it for reading until the write returns.
     in_flight: Arc<RwLock<()>>,
 }
 
-// Taken before a call goes to a blocking thread and moved into it, so `settled` waits for a call its caller stopped
+// Taken before a write goes to a blocking thread and moved into it, so `settled` waits for a write its caller stopped
 // waiting for, as a pass an engine's close drops.
 pub type InFlight = OwnedRwLockReadGuard<()>;
 
@@ -236,7 +236,7 @@ impl TeamLibraryStore {
         Arc::clone(&self.inner.in_flight).read_owned().await
     }
 
-    // Returns once no call taken with `in_flight` is still running.
+    // Returns once no write taken with `in_flight` is still running.
     pub async fn settled(&self) {
         drop(self.inner.in_flight.write().await);
     }

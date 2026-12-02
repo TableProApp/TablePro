@@ -67,7 +67,7 @@ impl ServiceSync {
         self.team_library.off.store(true, Ordering::SeqCst);
         let database = self.database();
         let marked = self
-            .store_call(move |store| store.mark_deleting_blocking(&database))
+            .store_write(move |store| store.mark_deleting_blocking(&database))
             .await;
         // With no mark to say the file is owed, this run owes it until it went. A mark that landed says so itself, and
         // once another database saw the file go it owes only this database's rows, whatever this run thought.
@@ -88,7 +88,7 @@ impl ServiceSync {
         let finished = async {
             self.delete_store_file().await?;
             self.drop_library_rows(&[]).await?;
-            self.store_call(move |store| store.clear_deleting_blocking(&database))
+            self.store_write(move |store| store.clear_deleting_blocking(&database))
                 .await
         }
         .await;
@@ -103,7 +103,7 @@ impl ServiceSync {
     // file all the same.
     async fn delete_store_file(&self) -> Result<(), SyncError> {
         let (owed, database) = (self.team_library.file_owed.load(Ordering::SeqCst), self.database());
-        self.store_call(move |store| store.delete_owed_blocking(&database, owed))
+        self.store_write(move |store| store.delete_owed_blocking(&database, owed))
             .await?;
         self.team_library.file_owed.store(false, Ordering::SeqCst);
         Ok(())

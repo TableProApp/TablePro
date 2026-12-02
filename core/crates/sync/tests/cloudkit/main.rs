@@ -13,6 +13,7 @@
 
 mod account;
 mod approval;
+mod close;
 mod faults;
 mod full;
 mod held;

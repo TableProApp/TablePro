@@ -303,11 +303,12 @@ impl CloudKitSync {
     }
 
     // The app is done with the engine: it stops, the pass in flight ends, and the state file goes, opened for it no
-    // more.
+    // more, once what the pass left of a change to it landed.
     pub async fn close(&self) {
         self.stop.stop();
         self.closed.store(true, Ordering::SeqCst);
         self.session.lock().await.state = None;
+        self.files.settled().await;
     }
 
     // The state file of the account this engine syncs, opened if no pass opened it yet: a move reads and marks it
@@ -343,8 +344,7 @@ impl CloudKitSync {
             phase,
         }))
         .await?;
-        let _held = fence.hold().await?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(fence.hold().await?)).await?;
         Ok(())
     }
 
