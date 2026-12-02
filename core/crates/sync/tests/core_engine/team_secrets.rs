@@ -1140,6 +1140,32 @@ async fn keep_mine_against_a_deletion_brings_the_connection_back_with_its_passwo
     assert_eq!(secrets(&world.viewer, world.team).await, expected);
 }
 
+// Keep Mine against a deletion takes the policy read before it puts a kept password back, so a server the policy forbids
+// refuses it with the store as it was (0055).
+#[tokio::test]
+async fn keep_mine_on_a_server_the_policy_forbids_puts_no_kept_password_back() {
+    let world = world().await;
+    renamed_while_removed(&world).await;
+    let open = world.owner.sync.conflicts().await.unwrap();
+    world
+        .owner
+        .policy_allows
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+
+    let refused = world
+        .owner
+        .sync
+        .resolve_conflict(open[0].key.clone(), open[0].digest, ConflictChoice::KeepMine)
+        .await;
+    let held = held_envelopes(&world.owner, world.team);
+    let still_open = world.owner.sync.conflicts().await.unwrap().len();
+
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(refused.err().map(|error| error.code()), Some("sync.not_allowed"));
+    assert!(held.is_empty(), "{held:?}");
+    assert_eq!(still_open, 1);
+}
+
 // Keep Theirs takes the deletion whole: the password the conflict held back goes with the connection.
 #[tokio::test]
 async fn keep_theirs_against_a_deletion_takes_the_password_with_the_connection() {

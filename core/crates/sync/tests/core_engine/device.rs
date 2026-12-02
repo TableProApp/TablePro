@@ -1,5 +1,6 @@
 // One device as the app wires it: its state file, device store, the key flows and the engine over one set of hooks.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -117,6 +118,8 @@ pub struct Device {
     pub row: DeviceRowId,
     // The Team Library store, when the device runs Team Library.
     pub store: Option<TeamLibraryStore>,
+    // Whether the managed policy allows this device's server, as Team Library reads it.
+    pub policy_allows: Arc<AtomicBool>,
     account: AccountId,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
@@ -166,10 +169,18 @@ impl Device {
         let device = Self::build(server, account, row, Some(store.clone()), ServiceMode::Personal, None).await;
         device
             .sync
-            .attach_team_library(store, Arc::new(Held), TeamLibraryPolicy::none())
+            .attach_team_library(store, Arc::new(Held), device.policy())
             .await
             .unwrap();
         device
+    }
+
+    fn policy(&self) -> TeamLibraryPolicy {
+        let allows = Arc::clone(&self.policy_allows);
+        TeamLibraryPolicy {
+            gate: Arc::default(),
+            allowed: Arc::new(move || allows.load(Ordering::SeqCst)),
+        }
     }
 
     async fn build(
@@ -239,6 +250,7 @@ impl Device {
             wire: transport,
             row,
             store,
+            policy_allows: Arc::new(AtomicBool::new(true)),
             account,
             mode,
             device_store,
@@ -255,6 +267,7 @@ impl Device {
             wire,
             row,
             store,
+            policy_allows,
             account,
             mode,
             device_store,
@@ -266,11 +279,12 @@ impl Device {
             device_store,
             wire,
         };
-        let device = Self::build(&server, account, &row.0, store.clone(), mode, Some(kept)).await;
+        let mut device = Self::build(&server, account, &row.0, store.clone(), mode, Some(kept)).await;
+        device.policy_allows = policy_allows;
         if let Some(store) = store {
             device
                 .sync
-                .attach_team_library(store, Arc::new(Held), TeamLibraryPolicy::none())
+                .attach_team_library(store, Arc::new(Held), device.policy())
                 .await
                 .unwrap();
         }

@@ -257,7 +257,21 @@ impl ServiceSync {
         work: impl FnOnce(&TeamLibraryStore) -> Result<T, StorageError> + Send + 'static,
     ) -> Result<T, SyncError> {
         let store = self.attached()?.store.clone();
-        blocking(move || work(&store)).await?.map_err(storage)
+        let in_flight = store.in_flight().await;
+        blocking(move || {
+            let done = work(&store);
+            drop(in_flight);
+            done
+        })
+        .await?
+        .map_err(storage)
+    }
+
+    // Returns once no Team Library store call a dropped pass or call left running is still running.
+    pub(in crate::service) async fn team_library_settled(&self) {
+        if let Some(attached) = self.team_library.attached.get() {
+            attached.store.settled().await;
+        }
     }
 
     async fn team_items(&self, scope: ScopeName) -> Result<Vec<TeamLibraryItem>, SyncError> {

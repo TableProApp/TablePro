@@ -138,9 +138,8 @@ impl RecordAdapter for TeamLibraryAdapter {
                 LocalChange::Delete { record_id } => gone.push((self.library, record_id)),
             }
         }
-        let store = self.store.clone();
         let team = scope.wire();
-        let identity = blocking(move || {
+        let identity = on_store(&self.store, move |store| {
             if !puts.is_empty() {
                 store.put_items_blocking(&team, puts)?;
             }
@@ -263,9 +262,8 @@ impl RecordAdapter for TeamEnvelopeAdapter {
                 LocalChange::Delete { record_id } => gone.push(record_id),
             }
         }
-        let store = self.store.clone();
         let team = scope.wire();
-        let identity = blocking(move || {
+        let identity = on_store(&self.store, move |store| {
             if !puts.is_empty() {
                 store.put_envelopes_blocking(&team, puts)?;
             }
@@ -282,6 +280,20 @@ impl RecordAdapter for TeamEnvelopeAdapter {
     async fn tombstones_pushed(&self, _scope: ScopeName, _record_ids: Vec<String>) -> Result<(), AdapterError> {
         Ok(())
     }
+}
+
+// On a blocking thread, under the store's `in_flight`, so a close waits for a write whose caller it dropped.
+async fn on_store<T: Send + 'static>(
+    store: &TeamLibraryStore,
+    work: impl FnOnce(&TeamLibraryStore) -> T + Send + 'static,
+) -> Result<T, AdapterError> {
+    let (store, in_flight) = (store.clone(), store.in_flight().await);
+    blocking(move || {
+        let done = work(&store);
+        drop(in_flight);
+        done
+    })
+    .await
 }
 
 #[cfg(test)]

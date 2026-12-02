@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 use crate::document::VersionedDocument;
 use crate::error::StorageError;
@@ -182,7 +183,13 @@ struct Inner {
     owner: TeamLibraryOwner,
     lock: Mutex<()>,
     journal: JournalSlot,
+    // Each call a caller hands to a blocking thread holds it for reading until the call returns.
+    in_flight: Arc<RwLock<()>>,
 }
+
+// Taken before a call goes to a blocking thread and moved into it, so `settled` waits for a call its caller stopped
+// waiting for, as a pass an engine's close drops.
+pub type InFlight = OwnedRwLockReadGuard<()>;
 
 impl TeamLibraryStore {
     pub fn new(paths: &StoragePaths, owner: TeamLibraryOwner) -> Self {
@@ -192,6 +199,7 @@ impl TeamLibraryStore {
                 owner,
                 lock: Mutex::new(()),
                 journal: JournalSlot::default(),
+                in_flight: Arc::default(),
             }),
         }
     }
@@ -222,6 +230,15 @@ impl TeamLibraryStore {
 
     pub fn set_journal(&self, journal: Option<Arc<dyn ChangeJournal>>) {
         self.inner.journal.set(journal);
+    }
+
+    pub async fn in_flight(&self) -> InFlight {
+        Arc::clone(&self.inner.in_flight).read_owned().await
+    }
+
+    // Returns once no call taken with `in_flight` is still running.
+    pub async fn settled(&self) {
+        drop(self.inner.in_flight.write().await);
     }
 
     // Beside the file and named after it, so it outlives the file it marks. The owner's marker is a cleanup's, which any
