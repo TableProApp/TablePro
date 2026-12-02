@@ -7462,6 +7462,9 @@ New fingerprint: {2}</value>
   <data name="SyncUnsyncedAskAdministrator" xml:space="preserve">
     <value>If this keeps happening, ask your administrator to check the server.</value>
   </data>
+  <data name="SyncUnsyncedReportSecurity" xml:space="preserve">
+    <value>Report this to TablePro at security@tablepro.app.</value>
+  </data>
   <data name="SyncUnsyncedContactSupport" xml:space="preserve">
     <value>If this keeps happening, contact TablePro support at hello@tablepro.app.</value>
   </data>

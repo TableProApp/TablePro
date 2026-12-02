@@ -704,9 +704,37 @@ struct SyncPaneLayoutTests {
         #expect(cloud.unsyncedLines == Self.refused.lines(selfHosted: false, restSynced: true))
         #expect(cloud.unsyncedLines.count == 6)
         #expect(cloud.unsyncedLines.last == String(localized: "Everything else is up to date."))
-        #expect(cloud.unsyncedLines.contains(String(localized: "If this keeps happening, contact TablePro support at hello@tablepro.app.")))
-        #expect(company.unsyncedLines.contains(String(localized: "If this keeps happening, ask your administrator to check the server.")))
+        #expect(cloud.unsyncedLines.contains(Self.security))
+        #expect(!cloud.unsyncedLines.contains(Self.support))
+        #expect(company.unsyncedLines.contains(Self.administrator))
+        #expect(!company.unsyncedLines.contains(Self.security))
         #expect(cloud.statusDetail == cloud.unsyncedLines.joined(separator: "\n"))
+    }
+
+    private static let security = String(localized: "Report this to TablePro at security@tablepro.app.")
+    private static let support = String(localized: "If this keeps happening, contact TablePro support at hello@tablepro.app.")
+    private static let administrator = String(localized: "If this keeps happening, ask your administrator to check the server.")
+
+    @Test("On tablepro.app what points at tampering goes to security, the rest to support; a company server asks its administrator")
+    func eachCauseNamesWhoLooksIntoIt() {
+        func lines(_ unsynced: UnsyncedInfo, selfHosted: Bool = false) -> [String] {
+            unsynced.lines(selfHosted: selfHosted, restSynced: false)
+        }
+        let older = UnsyncedInfo(changedOnServer: 0, replacedKeys: 0, olderCopy: 1, unreadable: 0, other: 0, tooLarge: 0, refused: 0)
+        let replaced = UnsyncedInfo(changedOnServer: 0, replacedKeys: 1, olderCopy: 0, unreadable: 0, other: 0, tooLarge: 0, refused: 0)
+        let refused = UnsyncedInfo(changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 0, other: 0, tooLarge: 0, refused: 2)
+        let both = UnsyncedInfo(changedOnServer: 1, replacedKeys: 0, olderCopy: 0, unreadable: 0, other: 1, tooLarge: 0, refused: 0)
+        let unreadable = UnsyncedInfo(changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 1, other: 0, tooLarge: 1, refused: 0)
+
+        #expect(lines(older).contains(Self.security))
+        #expect(lines(replaced).contains(Self.security))
+        #expect(!lines(refused).contains(Self.security))
+        #expect(lines(refused).contains(Self.support))
+        #expect(lines(both).contains(Self.security) && lines(both).contains(Self.support))
+        #expect(lines(both, selfHosted: true).filter { $0 == Self.administrator }.count == 1)
+        #expect(!lines(both, selfHosted: true).contains(Self.security))
+        #expect(lines(replaced, selfHosted: true).contains(Self.administrator))
+        #expect(![Self.security, Self.support, Self.administrator].contains { lines(unreadable).contains($0) })
     }
 
     @Test("Waiting values keep the title, and what stays out of sync joins the detail without saying the rest synced")

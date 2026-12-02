@@ -697,12 +697,17 @@ extension UnsyncedInfo {
         if replacedKeys > 0 {
             lines.append(String(localized: "If one of your devices was left out when your keys changed, approve it again."))
         }
-        if [changedOnServer, olderCopy, other, refused].contains(where: { $0 > 0 }) {
-            lines.append(
-                selfHosted
-                    ? String(localized: "If this keeps happening, ask your administrator to check the server.")
-                    : String(localized: "If this keeps happening, contact TablePro support at hello@tablepro.app.")
-            )
+        // A copy changed, rolled back or sent under replaced keys points at tampering, which SECURITY.md takes.
+        let tampering = [changedOnServer, olderCopy, replacedKeys].contains(where: { $0 > 0 })
+        let unexplained = [other, refused].contains(where: { $0 > 0 })
+        if selfHosted, tampering || unexplained {
+            lines.append(String(localized: "If this keeps happening, ask your administrator to check the server."))
+        }
+        if !selfHosted, tampering {
+            lines.append(String(localized: "Report this to TablePro at security@tablepro.app."))
+        }
+        if !selfHosted, unexplained {
+            lines.append(String(localized: "If this keeps happening, contact TablePro support at hello@tablepro.app."))
         }
         if restSynced {
             lines.append(String(localized: "Everything else is up to date."))

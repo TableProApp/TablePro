@@ -42,7 +42,7 @@ public sealed partial class LocalizationTests
             .Concat(UnsyncedReasons.SelectMany(reason =>
                 new[] { "SyncUnsynced" + reason + "_one", "SyncUnsynced" + reason + "_other" }))
             .Concat(["SyncUnsyncedApproveLeftOut", "SyncUnsyncedAskAdministrator", "SyncUnsyncedContactSupport"])
-            .Concat(["SyncUnsyncedRestSynced"]);
+            .Concat(["SyncUnsyncedReportSecurity", "SyncUnsyncedRestSynced"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 

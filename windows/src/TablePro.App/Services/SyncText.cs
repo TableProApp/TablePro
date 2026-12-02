@@ -62,9 +62,22 @@ internal static class SyncText
             lines.Add(Strings.Get("SyncUnsyncedApproveLeftOut"));
         }
 
-        if (unsynced.ChangedOnServer + unsynced.OlderCopy + unsynced.Other + unsynced.Refused > 0)
+        // A copy changed, rolled back or sent under replaced keys points at tampering, which SECURITY.md takes.
+        var tampering = unsynced.ChangedOnServer + unsynced.OlderCopy + unsynced.ReplacedKeys > 0;
+        var unexplained = unsynced.Other + unsynced.Refused > 0;
+        if (pane.SelfHosted && (tampering || unexplained))
         {
-            lines.Add(Strings.Get(pane.SelfHosted ? "SyncUnsyncedAskAdministrator" : "SyncUnsyncedContactSupport"));
+            lines.Add(Strings.Get("SyncUnsyncedAskAdministrator"));
+        }
+
+        if (!pane.SelfHosted && tampering)
+        {
+            lines.Add(Strings.Get("SyncUnsyncedReportSecurity"));
+        }
+
+        if (!pane.SelfHosted && unexplained)
+        {
+            lines.Add(Strings.Get("SyncUnsyncedContactSupport"));
         }
 
         if (pane.Status == SyncStatusKind.NotSynced && !pane.WaitsInStatus)
