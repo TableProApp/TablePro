@@ -93,6 +93,8 @@ Use `win-arm64` and `ARM64` on Arm64. `dotnet build` makes a JIT build for the d
 
 The build runs `cargo build -p tablepro-ffi` for the runtime identifier, or for the SDK's own platform when none is given, and copies the library next to the assembly. `-r win-x64` or `-r win-arm64` picks the target, `-c Release` builds the core with Cargo's release profile unless `-p:CargoProfile=` names another, `CARGO_TARGET_DIR` is honoured, and `-p:SkipCoreBuild=true` leaves cargo out. On Windows the core links the hybrid CRT, so `RUSTFLAGS` gains `CoreRustFlags` from `src/TablePro.Interop/TablePro.Interop.csproj` (`docs/decisions/0005-distribution.md`). Building needs the Rust toolchain that `rust-toolchain.toml` names, with the target added, and the .NET 10 SDK; on Windows, MSVC.
 
+Without that toolchain, CI builds the app in Debug: `gh workflow run windows-debug-app.yml --ref <branch> -f architecture=both` (or `x64`, `Arm64`), then `gh run download <run> -n windows-debug-app-x64` (or `-Arm64`). The artifact, kept 3 days, is a self-contained JIT publish with the core's dev profile, which runs on a Windows with no .NET or Windows App SDK installed. It takes a development server and keys from the environment (`docs/decisions/0008-tablepro-account.md`), so it is for testing only and never goes to users.
+
 The core's Rust tests: `cargo test -p tablepro-ffi`, from the top of the repository.
 
 `.claude/skills/fix-issue/scripts/verify.sh --platform windows <step>` runs these with a verdict; its steps and when each runs: `.claude/skills/fix-issue/references/platform-windows.md`, Verify.

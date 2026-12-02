@@ -43,6 +43,7 @@ paths:
 - A `v*` tag runs only `release.yml`, a `linux-v*` tag only `release-linux.yml`, a `windows-v*` tag only `release-windows.yml`. The last two also run by dispatch: `release-windows.yml` then publishes nothing (`windows/RELEASING.md`), and `release-linux.yml` publishes nothing with `dry-run` and otherwise uploads a packaging fix (`linux/docs/releasing.md`).
 - `windows.yml`'s live job runs the interop tests against MySQL, SQL Server, ClickHouse, Cassandra, MongoDB and Redis on `windows-2025`, beside the x64 job (`windows/docs/decisions/0016-live-server-tests.md`).
 - `windows-grid-gate.yml` runs only by dispatch: the Windows data grid's timing and behavior gate on `windows-2025` and `windows-11-arm`, whose numbers vary too much between hosted runners to gate a merge (`windows/docs/decisions/0003-data-grid-control.md`, Gate). `windows.yml` runs the grid's tests on every change.
+- `windows-debug-app.yml` runs only by dispatch: the Windows app in Debug as an artifact (`windows/AGENTS.md`, Commands).
 
 ## Change detector
 
@@ -64,7 +65,7 @@ paths:
 ## Caches
 
 - `~/.spm-cache`, keyed on the app's `Package.resolved`. macOS Tests saves it on a push or nightly miss; Release and the Release Build job only restore it. `~/.spm-cache-ios`, keyed on the iOS project's, is the same for iOS and Package Tests.
-- `build-linux.yml`, `core.yml`, `windows.yml` and the `prepare-build` action, which builds the core every macOS project build needs (`core-arch`: arm64 by default, each leg's arch in Release, both in the Release Build job; `core-lto: false` in macOS Tests, under a key of its own), cache Cargo through `Swatinem/rust-cache`, saved from main only (pushes and the nightly), since a pull request's cache serves that pull request alone and evicts main's. They build with line tables only (`CARGO_PROFILE_DEV_DEBUG`), about 30% less cache than full debug info, since every cache shares the repository's 10 GB and the least recently used goes first. A Docker suite's cache is the package's, whichever server release the job runs. `windows.yml`'s live job reads the x64 job's cache and saves none, and the macOS job caches the pinned uniffi-bindgen-cs. `release-windows.yml` restores no cache. No libs or DerivedData cache: the libs download takes about 16 seconds.
+- `build-linux.yml`, `core.yml`, `windows.yml` and the `prepare-build` action, which builds the core every macOS project build needs (`core-arch`: arm64 by default, each leg's arch in Release, both in the Release Build job; `core-lto: false` in macOS Tests, under a key of its own), cache Cargo through `Swatinem/rust-cache`, saved from main only (pushes and the nightly), since a pull request's cache serves that pull request alone and evicts main's. They build with line tables only (`CARGO_PROFILE_DEV_DEBUG`), about 30% less cache than full debug info, since every cache shares the repository's 10 GB and the least recently used goes first. A Docker suite's cache is the package's, whichever server release the job runs. `windows.yml`'s live job reads the x64 job's cache and `windows-debug-app.yml` the test job's of its architecture; neither saves one. `windows.yml`'s macOS job caches the pinned uniffi-bindgen-cs. `release-windows.yml` restores no cache. No libs or DerivedData cache: the libs download takes about 16 seconds.
 
 ## Writing workflow and lint code
 
