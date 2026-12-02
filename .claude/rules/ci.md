@@ -53,7 +53,7 @@ paths:
 
 ## Runners
 
-- Xcode jobs run on `xcode-27`, a GitHub preview image. `setup-xcode` pins the Xcode build.
+- Xcode jobs run on `xcode-27`, GitHub's standard Xcode 27 image, free for a public repository. `macos-latest` carries no Xcode 27. `setup-xcode` pins the Xcode build.
 - Every job runs on a GitHub-hosted runner of the Free plan. There is no self-hosted or larger runner. `core.yml` and `windows.yml` use `windows-2025`, `windows-11-arm` and `macos-15`. `release-windows.yml` also installs on `windows-2022`, the oldest Windows a hosted runner has.
 - At most 5 hosted macOS jobs and 20 jobs in all run at once.
 
