@@ -97,6 +97,10 @@ struct SyncSettingsView: View {
                     serviceStatusRow(status, layout: layout, problem: serviceSyncProblem ?? layout.serviceProblem)
                 }
 
+                if !layout.keyActions.isEmpty {
+                    keyActionsRow(layout)
+                }
+
                 if layout.showsWaitingRow {
                     waitingRow(layout)
                 }
@@ -304,7 +308,7 @@ struct SyncSettingsView: View {
             detail: problem ?? (detail.isEmpty ? nil : detail),
             review: reviewAction(layout),
             resolve: resolveAction(layout),
-            hasAccessory: layout.offersUpdateCheck || !layout.keyActions.isEmpty
+            hasAccessory: layout.offersUpdateCheck
         ) {
             statusActions(layout)
         }
@@ -315,6 +319,18 @@ struct SyncSettingsView: View {
         if layout.offersUpdateCheck {
             SyncUpdateActionButton()
         }
+    }
+
+    // A row of its own, so the status keeps its title beside the label in the pane's width.
+    private func keyActionsRow(_ layout: SyncPaneLayout) -> some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            keyActions(layout)
+        }
+    }
+
+    @ViewBuilder
+    private func keyActions(_ layout: SyncPaneLayout) -> some View {
         ForEach(layout.keyActions, id: \.self) { action in
             switch action {
             case .useRecoveryKey:
