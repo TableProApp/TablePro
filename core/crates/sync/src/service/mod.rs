@@ -531,9 +531,10 @@ impl ServiceSync {
         &self.stop
     }
 
-    // Returns once no pass runs, so after a stop nothing more commits.
+    // Returns once no pass runs and no commit of a stopped one is still landing, so after a stop nothing more commits.
     pub async fn idle(&self) {
         drop(self.session.lock().await);
+        self.state.settled().await;
     }
 
     // Where each store's write path tells what it wrote (0060).

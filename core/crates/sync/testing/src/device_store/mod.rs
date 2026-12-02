@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use async_trait::async_trait;
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_sync::api::device_store::{DeviceItem, DeviceItemClass, DeviceStoreError, HostDeviceStore};
+use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 #[derive(Debug, Default)]
@@ -18,6 +19,41 @@ struct State {
     // The host declares no store at all.
     absent: bool,
     fail_next: Vec<DeviceStoreError>,
+    holds: Vec<Hold>,
+}
+
+#[derive(Debug)]
+struct Hold {
+    matches: fn(&DeviceItem) -> bool,
+    // Matching writes still to let through before this one holds.
+    before: usize,
+    landed: oneshot::Sender<()>,
+    release: oneshot::Receiver<()>,
+}
+
+impl State {
+    fn hold_for(&mut self, item: &DeviceItem) -> Option<Hold> {
+        let mut held = None;
+        for (index, hold) in self.holds.iter_mut().enumerate() {
+            if !(hold.matches)(item) {
+                continue;
+            }
+            match hold.before.checked_sub(1) {
+                Some(before) => hold.before = before,
+                None if held.is_none() => held = Some(index),
+                None => {}
+            }
+        }
+        held.map(|index| self.holds.remove(index))
+    }
+}
+
+// A write that is in the store and whose call has not returned, as a Keychain write still lands once the caller stopped
+// waiting for it. `landed` fires when it is in; the call returns once `release` is sent or dropped.
+#[derive(Debug)]
+pub struct HeldWrite {
+    pub landed: oneshot::Receiver<()>,
+    pub release: oneshot::Sender<()>,
 }
 
 #[derive(Debug, Default)]
@@ -59,6 +95,22 @@ impl FakeDeviceStore {
 
     pub fn fail_next(&self, error: DeviceStoreError) {
         self.lock().fail_next.push(error);
+    }
+
+    // Holds the `nth` store or delete from now, counting from 1, of an item `matches` takes.
+    pub fn hold_write(&self, matches: fn(&DeviceItem) -> bool, nth: usize) -> HeldWrite {
+        let (landed, landed_rx) = oneshot::channel();
+        let (release_tx, release) = oneshot::channel();
+        self.lock().holds.push(Hold {
+            matches,
+            before: nth.saturating_sub(1),
+            landed,
+            release,
+        });
+        HeldWrite {
+            landed: landed_rx,
+            release: release_tx,
+        }
     }
 
     pub fn holds(&self, item: &DeviceItem) -> bool {
@@ -120,14 +172,22 @@ impl HostDeviceStore for FakeDeviceStore {
     }
 
     async fn store(&self, item: DeviceItem, value: Zeroizing<Vec<u8>>) -> Result<(), DeviceStoreError> {
-        let mut state = self.admit(&item)?;
-        state.items.insert(item, value);
+        let held = {
+            let mut state = self.admit(&item)?;
+            state.items.insert(item.clone(), value);
+            state.hold_for(&item)
+        };
+        wait(held).await;
         Ok(())
     }
 
     async fn delete(&self, item: DeviceItem) -> Result<(), DeviceStoreError> {
-        let mut state = self.admit(&item)?;
-        state.items.remove(&item);
+        let held = {
+            let mut state = self.admit(&item)?;
+            state.items.remove(&item);
+            state.hold_for(&item)
+        };
+        wait(held).await;
         Ok(())
     }
 
@@ -151,6 +211,13 @@ impl HostDeviceStore for FakeDeviceStore {
 
     fn present(&self) -> bool {
         !self.lock().absent
+    }
+}
+
+async fn wait(held: Option<Hold>) {
+    if let Some(hold) = held {
+        let _ = hold.landed.send(());
+        let _ = hold.release.await;
     }
 }
 
@@ -232,6 +299,26 @@ mod tests {
         let stored = store.store(keys(), Zeroizing::new(vec![1])).await;
 
         assert!(matches!(stored, Err(DeviceStoreError::Unavailable { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_held_write_is_in_the_store_before_its_call_returns() {
+        let store = std::sync::Arc::new(FakeDeviceStore::new());
+        store.store(keys(), Zeroizing::new(vec![1])).await.unwrap();
+        let held = store.hold_write(|item| matches!(item, DeviceItem::AnchorRoot { .. }), 2);
+        store.store(anchor(), Zeroizing::new(vec![1])).await.unwrap();
+
+        let writing = tokio::spawn({
+            let store = std::sync::Arc::clone(&store);
+            async move { store.store(anchor(), Zeroizing::new(vec![2])).await }
+        });
+        held.landed.await.unwrap();
+        let while_held = (store.load(anchor()).await.unwrap(), writing.is_finished());
+        held.release.send(()).unwrap();
+        let returned = writing.await.unwrap();
+
+        assert_eq!(while_held, (Some(Zeroizing::new(vec![2])), false));
+        assert!(returned.is_ok());
     }
 
     #[tokio::test]

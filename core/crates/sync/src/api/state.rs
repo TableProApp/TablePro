@@ -52,6 +52,10 @@ pub trait StateStore: Send + Sync {
         let _ = device_row;
         Err(StateError::WrongIdentity)
     }
+
+    // Returns once no commit is still landing, as one whose caller was dropped. A store whose commits end with their
+    // caller has none.
+    async fn settled(&self) {}
 }
 
 // What ends the distrust an open found of the key tables (0054, A stale file).

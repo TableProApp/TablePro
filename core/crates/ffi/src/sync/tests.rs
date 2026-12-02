@@ -513,6 +513,80 @@ async fn a_pass_asked_for_while_the_service_before_closes_waits_for_it() {
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 
+// E2E F2: Off and back on the same account asked to Move My Data. The app closed the upload's service while a pass, here
+// the one an edit wakes, was inside a commit, and TablePro Sync's service read the half-done commit as a restored file.
+#[tokio::test]
+async fn a_service_closed_during_a_commit_leaves_the_next_one_nothing_to_ask() {
+    use tablepro_sync::api::device_store::DeviceItem;
+
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    server.add_team(TeamId(Uuid::new_v4()), &[(account, Role::Owner)]);
+    let dir = tempfile::tempdir().unwrap();
+    let device_store = Arc::new(FakeDeviceStore::new());
+    let files: Arc<dyn StateFiles> = Arc::new(SqliteStateFiles::at(dir.path().join("sync"), device_store.clone()));
+    let paths = tablepro_storage::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+    let saved = tablepro_storage::SavedQueryDatabase::open(&paths).await.unwrap();
+    let mac = |provider| {
+        let parts = on_one_mac(&files, &device_store, link(&server, account), provider);
+        let saved = saved.clone();
+        move |opened| OpenParts {
+            saved_queries: Some(saved),
+            ..parts(opened)
+        }
+    };
+    let off = open(&tasks, mac(SyncProviderTag::Off)).await;
+    first_upload(&off.service).await;
+    off.service.sync_now(PassReasonTag::Person).await.unwrap();
+
+    let held = device_store.hold_write(|item| matches!(item, DeviceItem::AnchorRoot { .. }), 1);
+    saved
+        .saved_queries()
+        .write(&tablepro_storage::SavedQueryWrite {
+            queries: vec![tablepro_storage::saved_queries::SavedQuery {
+                id: Uuid::new_v4(),
+                name: "Daily".to_owned(),
+                query: "SELECT 1".to_owned(),
+                connection_id: None,
+                connection_name: String::new(),
+                keyword: None,
+                folder_id: None,
+                order: 0,
+                created_at: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+                updated_at: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+            }],
+            ..tablepro_storage::SavedQueryWrite::default()
+        })
+        .await
+        .unwrap();
+    let reached = tokio::time::timeout(Duration::from_secs(30), held.landed).await;
+    assert!(matches!(reached, Ok(Ok(()))), "the scheduler's pass committed nothing");
+    let engine = off.service.host.slot().now().unwrap();
+    let service = Arc::clone(&off.service);
+    let closing = tasks.spawn_task(async move { service.close().await });
+    engine.sync.stop_signal().stopped().await;
+    // It takes the pass's lock, so the pass that held the write is gone.
+    engine.sync.hold_for_account_choice().await.unwrap();
+    let _ = held.release.send(());
+    let closed = closing.await.unwrap();
+    drop((engine, off));
+    let moved = open(&tasks, mac(SyncProviderTag::TableproSync)).await;
+    let waited = moved.service.host.slot().waits_for_file();
+    let passed = moved.service.sync_now(PassReasonTag::Person).await;
+    let asked = moved.service.plan_new_identity().await;
+    let status = moved.service.status();
+
+    assert!(closed.is_ok());
+    assert!(!waited, "the closed service still held the file");
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+    assert_eq!(
+        asked.map_err(|error| code(&error).to_owned()).err().as_deref(),
+        Some("sync.not_allowed")
+    );
+    assert_ne!(status.phase, SyncPhaseTag::NewIdentity, "{status:?}");
+}
+
 // E2E F8: a second Mac signs in with sync off to an account whose first Mac set up keys. Its engine reads the scopes
 // once it starts, with no pass asked for, and tells the app the key state moved to needing approval.
 #[tokio::test]
