@@ -14,6 +14,11 @@ internal extension UpdateChannel {
         }
     }
 
+    // A plugin matches the build it ships with, so a prerelease app takes beta plugins whatever the update setting.
+    static func plugins(ofAppVersion version: String) -> UpdateChannel {
+        version.contains("-") ? .beta : .stable
+    }
+
     func accepts(_ releaseChannel: String) -> Bool {
         switch self {
         case .stable: releaseChannel == Self.stable.rawValue
