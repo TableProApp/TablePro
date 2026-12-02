@@ -244,20 +244,25 @@ extension ConnectionEditorStore {
         sshProfileSheet = .saveCurrent(sshProfileFromInline())
     }
 
-    // A profile saved from the inline values is linked at once; a create or an edit only refreshes the list.
+    // A profile saved from the inline values is linked at once; a create only refreshes the list.
     func didSaveSSHProfile(_ profile: SSHProfile) {
-        let linksSaved: Bool
-        if case .saveCurrent = sshProfileSheet { linksSaved = true } else { linksSaved = false }
+        let sheet = sshProfileSheet
         sshProfileSheet = nil
         refreshContext()
-        if linksSaved {
+        switch sheet {
+        case .saveCurrent:
             selectSSHProfile(profile.id)
+        case .edit:
+            renewSecretReadings()
+        case .create, nil:
+            break
         }
     }
 
     func didDeleteSSHProfile() {
         sshProfileSheet = nil
         refreshContext()
+        renewSecretReadings()
     }
 
     // MARK: - Derived values for rows

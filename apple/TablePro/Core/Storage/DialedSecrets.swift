@@ -99,23 +99,57 @@ enum DialedSecrets {
         return landed <= storage.library.landingsRead && current.destination == dialed
     }
 
-    // For a reader that shows a saved connection's secrets, as the editor: the library read back first when a secret of
-    // the connection or its profiles landed since it was read. What it returns goes to `landed(since:for:storage:)`.
-    static func readBackLandings(for connectionId: UUID, storage: ConnectionStorage = .shared) -> UInt64 {
-        guard let stored = storage.loadConnection(id: connectionId) else { return 0 }
+    // Where a reader that holds a saved connection's secrets past one read, as the editor, read them: the library's
+    // destination for the connection, the connection and profiles it named, and how many landings there had been.
+    struct Reading {
+        let connectionId: UUID
+        fileprivate let destination: Destination?
+        fileprivate let owners: [UUID]
+        fileprivate let sequence: UInt64
+    }
+
+    // For a reader about to show a saved connection's secrets: a secret of the connection or its profiles that landed
+    // since the library was read is for where the core's file points, so the library is read back first.
+    static func readLandingsBack(for connectionId: UUID, storage: ConnectionStorage = .shared) {
+        guard let stored = storage.loadConnection(id: connectionId) else { return }
         let library = storage.library
         if library.secretLandings.latest(parents(of: stored)) > library.landingsRead {
             storage.readCoreWrites()
         }
-        let current = storage.loadConnection(id: connectionId) ?? stored
-        return library.secretLandings.latest(parents(of: current))
     }
 
-    // True when a secret of the connection or its profiles landed after `mark`, or one is still unread by the library.
-    static func landed(since mark: UInt64, for connection: DatabaseConnection, storage: ConnectionStorage = .shared) -> Bool {
+    // Taken before the secrets are read. A landing the library has not read back fails `holds` until it does.
+    static func reading(for connectionId: UUID, storage: ConnectionStorage = .shared) -> Reading {
+        // Counted first: a landing between the count and the library read reads as one after the reading.
+        let sequence = storage.library.secretLandings.sequence
+        guard let current = storage.loadConnection(id: connectionId) else {
+            return Reading(connectionId: connectionId, destination: nil, owners: [], sequence: sequence)
+        }
+        return Reading(
+            connectionId: connectionId,
+            destination: Destination(SSHProfileStorage(connectionStorage: storage).refreshingLinkedProfile(current)),
+            owners: parents(of: current),
+            sequence: sequence
+        )
+    }
+
+    // True when a secret of the connection, or of a profile it named then or names now, landed after `reading`, or one
+    // is still unread by the library.
+    static func landed(since reading: Reading, storage: ConnectionStorage = .shared) -> Bool {
+        guard let current = storage.loadConnection(id: reading.connectionId) else { return true }
         let library = storage.library
-        let latest = library.secretLandings.latest(parents(of: connection))
-        return latest != mark || latest > library.landingsRead
+        let latest = library.secretLandings.latest(reading.owners + parents(of: current))
+        return latest > reading.sequence || latest > library.landingsRead
+    }
+
+    // Whether a secret read at `reading` still goes where the connection points: the library points it where it did
+    // then, and nothing of it or its profiles landed since.
+    static func holds(_ reading: Reading, storage: ConnectionStorage = .shared) -> Bool {
+        guard let destination = reading.destination,
+              let current = storage.loadConnection(id: reading.connectionId),
+              !landed(since: reading, storage: storage)
+        else { return false }
+        return Destination(SSHProfileStorage(connectionStorage: storage).refreshingLinkedProfile(current)) == destination
     }
 
     // The connection a read is for: the library's copy when it holds one, else the row itself, as Test Connection's
@@ -177,7 +211,7 @@ enum DialedSecrets {
     // profile's own landings stand for its servers and username. Left out: the database a session moved to, which it
     // writes into its copy, the settings only this Mac reads, and the published SSH route, which names what a device
     // resolved: this Mac dials through its own SSH config and records its own route after the tunnel opens.
-    private struct Destination: Equatable {
+    fileprivate struct Destination: Equatable {
         let route: ConnectionDestination
         let username: String
         let tls: [String]
