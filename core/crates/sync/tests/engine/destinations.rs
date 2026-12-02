@@ -20,7 +20,7 @@ use tablepro_sync::api::control::{SyncCategories, SyncControl};
 use tablepro_sync::api::error::{AdapterError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ApprovalFlows, DeviceFlows, OpenedEnvelope, ResetFlows, RestoreFlows, StopFlows, TeamFlows,
+    AccountFlows, ApprovalFlows, DeviceFlows, KeyFlows, OpenedEnvelope, ResetFlows, RestoreFlows, StopFlows, TeamFlows,
 };
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateFiles, StateStore, Table};
@@ -29,7 +29,7 @@ use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
 use uuid::Uuid;
 
-use super::harness::{Device, DeviceBuilder, MemoryAdapter, StoreFile, id, identity, stored_personal};
+use super::harness::{Device, DeviceBuilder, MemoryAdapter, StoreFile, id, identity, personal, stored_personal};
 
 // Seals an envelope's secret and destination in the clear, which only this test reads.
 struct Sealer;
@@ -671,6 +671,220 @@ async fn a_password_the_person_types_for_the_new_destination_goes_up_sealed_for_
         plain["dest"],
         destination(Kind::Connection, &SecretKind::Password, &pointing_at("db.example.com"))
     );
+}
+
+// A device whose connections' secrets sync through the engine from `vault`.
+async fn with_secrets(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<Vault>) {
+    let state = MemoryStateFiles::new().open(identity(row)).await.unwrap();
+    let file = StoreFile::new();
+    let connections = MemoryAdapter::new(Kind::Connection, "connections", Arc::clone(&file));
+    let vault = Arc::new(Vault::default());
+    let envelopes = EnvelopeAdapter::over(
+        vec![Arc::clone(&connections) as Arc<dyn RecordAdapter>],
+        Arc::clone(&vault) as Arc<dyn DeviceSecrets>,
+        Arc::new(Sealer),
+        Arc::clone(&state),
+    );
+    let device = DeviceBuilder::new(server, row)
+        .state(state)
+        .connections(connections, file)
+        .extra_adapter(Arc::new(envelopes) as Arc<dyn RecordAdapter>)
+        .build()
+        .await;
+    (device, vault)
+}
+
+// The password and destination the server's envelope of `record` holds.
+fn sealed_on_server(server: &FakeServer, record: &str) -> Option<(String, Value)> {
+    let stored = server.stored(personal(), "secret_envelope", &envelope_of(record))?;
+    let fields = stored.fields?;
+    let plain: Value = serde_json::from_str(fields["ct"].as_str()?).ok()?;
+    Some((plain["secret"].as_str()?.to_owned(), plain["dest"].clone()))
+}
+
+fn password_destination(host: &str) -> Value {
+    destination(Kind::Connection, &SecretKind::Password, &pointing_at(host))
+}
+
+// The library comes back from a backup taken before the connection moved to `db.new`, while the device's secret store
+// keeps the password synced for `db.new`, and the records store cannot take the synced copy back.
+async fn restored_to_the_old_destination() -> (Arc<FakeServer>, Device, Arc<Vault>, Uuid) {
+    let server = FakeServer::new();
+    let (mini, vault) = with_secrets(&server, "dev_mini").await;
+    let record = Uuid::from_u128(0xC2);
+    let id = tablepro_records::record_id::uuid_id(record);
+    mini.connections.put(&id, pointing_at("db.old"));
+    vault.set(record, "old password");
+    mini.sync().await;
+    mini.connections.put(&id, pointing_at("db.new"));
+    vault.set(record, "new password");
+    mini.sync().await;
+    assert_eq!(
+        sealed_on_server(&server, &id),
+        Some(("new password".to_owned(), password_destination("db.new")))
+    );
+
+    mini.connections.put(&id, pointing_at("db.old"));
+    mini.connections_file.restored();
+    mini.connections.refuse_value(&id, true);
+    (server, mini, vault, record)
+}
+
+#[tokio::test]
+async fn a_restored_store_that_refuses_the_synced_copy_seals_no_password_for_the_restored_destination() {
+    let (server, mini, vault, record) = restored_to_the_old_destination().await;
+    let id = tablepro_records::record_id::uuid_id(record);
+
+    mini.sync().await;
+    mini.sync().await;
+    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, id.clone());
+    let held = mini.row(RowKey::Held(key.clone())).await;
+    let sent = sealed_on_server(&server, &id);
+    mini.connections.refuse_value(&id, false);
+    mini.sync().await;
+
+    assert!(matches!(held, Some(Row::Held(row)) if row.reason == HeldReason::RefusedInRefill));
+    assert_eq!(sent, Some(("new password".to_owned(), password_destination("db.new"))));
+    assert_eq!(mini.connections.get(&id), Some(pointing_at("db.new")));
+    assert_eq!(vault.password(record).as_deref(), Some("new password"));
+    assert_eq!(
+        sealed_on_server(&server, &id),
+        Some(("new password".to_owned(), password_destination("db.new")))
+    );
+    assert!(mini.row(RowKey::Held(key)).await.is_none());
+}
+
+#[tokio::test]
+async fn a_password_changed_here_on_a_restored_store_that_refuses_the_synced_copy_goes_up_for_where_it_points() {
+    let (server, mini, vault, record) = restored_to_the_old_destination().await;
+    let id = tablepro_records::record_id::uuid_id(record);
+    vault.set(record, "typed after the restore");
+
+    mini.sync().await;
+    mini.sync().await;
+
+    assert_eq!(
+        sealed_on_server(&server, &id),
+        Some(("typed after the restore".to_owned(), password_destination("db.old")))
+    );
+    assert_eq!(mini.connections.get(&id), Some(pointing_at("db.old")));
+}
+
+// The keys after a rotation to version 2. Without `older_opens`, the copy under version 1 the base holds no longer
+// opens, as after a re-seal under version 2 that never went up moved the envelope's floor past it.
+struct Rotated {
+    older_opens: bool,
+}
+
+#[async_trait]
+impl AccountFlows for Rotated {
+    async fn seal_personal_envelope(
+        &self,
+        _envelope: EnvelopeId,
+        secret: SecretString,
+        dest: Value,
+    ) -> Result<Value, SyncError> {
+        let mut sealed = fake_sealed(secret.expose_secret(), &dest);
+        sealed["kv"] = json!(2);
+        Ok(sealed)
+    }
+
+    async fn open_personal_envelope(
+        &self,
+        envelope: EnvelopeId,
+        fields: Value,
+        in_force: Option<Version>,
+    ) -> Result<OpenedEnvelope, SyncError> {
+        if !self.older_opens && fields["kv"].as_u64() < Some(2) {
+            return Err(SyncError::Keys(tablepro_keys::KeysError::Stale { held: 2, offered: 1 }));
+        }
+        Sealer.open_personal_envelope(envelope, fields, in_force).await
+    }
+
+    async fn personal_envelope_version(&self) -> Result<Option<Version>, SyncError> {
+        Ok(Version::new(2).ok())
+    }
+}
+
+impl ApprovalFlows for Rotated {}
+impl DeviceFlows for Rotated {}
+impl ResetFlows for Rotated {}
+impl TeamFlows for Rotated {}
+impl RestoreFlows for Rotated {}
+impl StopFlows for Rotated {}
+
+// The password synced for `db.internal`, the library restored to `db.old`, and a records store that refused the refill's
+// copy, as the engine holds it.
+async fn restored_and_refused(keys: Arc<dyn KeyFlows>) -> (Secrets, EnvelopeAdapter) {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    secrets.connections.put(&id, pointing_at("db.old"));
+    let mut txn = secrets.state.begin().await.unwrap();
+    txn.put(Row::Held(HeldRow {
+        key: RecordKey::new(ScopeName::Personal, Kind::Connection, id.clone()),
+        reason: HeldReason::RefusedInRefill,
+        record: PulledRecord {
+            kind: KindName::of(Kind::Connection),
+            record_id: id,
+            tag: ChangeTag::Service(String::new()),
+            fields: None,
+            fields_json: None,
+            deleted: None,
+            service: None,
+        },
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+    let adapter = EnvelopeAdapter::over(
+        vec![Arc::clone(&secrets.connections) as Arc<dyn RecordAdapter>],
+        Arc::clone(&secrets.vault) as Arc<dyn DeviceSecrets>,
+        keys,
+        Arc::clone(&secrets.state),
+    );
+    (secrets, adapter)
+}
+
+#[tokio::test]
+async fn a_restored_store_s_synced_password_is_not_sealed_again_after_a_rotation() {
+    let (secrets, adapter) = restored_and_refused(Arc::new(Rotated { older_opens: true })).await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+
+    let local = adapter.records(ScopeName::Personal).await.unwrap();
+
+    assert_eq!(held_back(&local, &envelope_of(&id)), Some(synced_copy()));
+}
+
+#[tokio::test]
+async fn a_restored_store_whose_envelope_does_not_open_now_sends_nothing_for_the_restored_destination() {
+    let (secrets, adapter) = restored_and_refused(Arc::new(Rotated { older_opens: false })).await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+
+    let local = adapter.records(ScopeName::Personal).await.unwrap();
+
+    assert_eq!(held_back(&local, &envelope_of(&id)), Some(synced_copy()));
+    assert!(!local.unreadable.contains(&envelope_of(&id)));
+}
+
+#[tokio::test]
+async fn a_restored_store_whose_envelope_a_snapshot_dropped_sends_nothing_for_the_restored_destination() {
+    let (secrets, adapter) = restored_and_refused(Arc::new(Sealer)).await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    let mut txn = secrets.state.begin().await.unwrap();
+    txn.delete(&RowKey::Base(RecordKey::new(
+        ScopeName::Personal,
+        Kind::SecretEnvelope,
+        envelope_of(&id),
+    )))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+
+    let local = adapter.records(ScopeName::Personal).await.unwrap();
+
+    assert_eq!(held_back(&local, &envelope_of(&id)), None);
+    assert!(!local.unreadable.contains(&envelope_of(&id)));
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
 }
 
 // The engine's side: the secrets' store is asked before the record's store takes a pulled copy and told after, and a
