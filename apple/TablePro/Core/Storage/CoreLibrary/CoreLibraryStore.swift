@@ -16,6 +16,7 @@ final class CoreLibraryStore {
 
     let mirror: LegacyLibraryMirror
     let coreFileURL: URL
+    let secretLandings: SecretLandings
 
     private let host: CoreStoreHost
     private let localOnly: LocalOnlyConnections
@@ -52,6 +53,9 @@ final class CoreLibraryStore {
     private(set) var writeCount = 0
     // Moves on every read and write, so a store derived from the library knows when to look again.
     var revision: Int { readCount + writeCount }
+    // Where `secretLandings` stood before the core's file was last read. A secret landed after it may be for a
+    // destination this store has not read yet.
+    private(set) var landingsRead: UInt64 = 0
 
     init(
         legacyFileURL: URL,
@@ -67,6 +71,7 @@ final class CoreLibraryStore {
         host = opened.host
         localOnly = opened.localOnly
         profileSecrets = opened.profileSecrets
+        secretLandings = opened.landings
     }
 
     // The app's library opens on the core every store over `TablePro/Core` shares, so no second runtime holds its files;
@@ -75,9 +80,14 @@ final class CoreLibraryStore {
         over folder: URL,
         keychain: any KeychainStoring,
         integrity: ConnectionStoreIntegrity
-    ) -> (host: CoreStoreHost, localOnly: LocalOnlyConnections, profileSecrets: ProfileKeychainSecrets) {
+    ) -> (
+        host: CoreStoreHost,
+        localOnly: LocalOnlyConnections,
+        profileSecrets: ProfileKeychainSecrets,
+        landings: SecretLandings
+    ) {
         if folder.standardizedFileURL == CoreStoreHost.shared.folder.standardizedFileURL {
-            return (.shared, .shared, .shared)
+            return (.shared, .shared, .shared, .shared)
         }
         let localOnly = LocalOnlyConnections()
         let profileSecrets = ProfileKeychainSecrets(keychain: keychain)
@@ -92,7 +102,7 @@ final class CoreLibraryStore {
             },
             reportKey: { integrity.libraryReportKey() }
         )
-        return (host, localOnly, profileSecrets)
+        return (host, localOnly, profileSecrets, SecretLandings())
     }
 
     // Records this build cannot read, in the core's store or in connections.json; what belongs to them is kept.
@@ -108,7 +118,12 @@ final class CoreLibraryStore {
     // Nil when the library could not be read; nothing is written over it then.
     func current() -> LibraryImage? {
         if let image { return image }
-        return load()
+        let landings = secretLandings.sequence
+        let loaded = load()
+        if loaded != nil {
+            landingsRead = landings
+        }
+        return loaded
     }
 
     func invalidate() {
@@ -122,6 +137,7 @@ final class CoreLibraryStore {
     @discardableResult
     func readCoreWrites() -> Bool {
         guard image != nil, !lastLoadFailed, let library else { return false }
+        let landings = secretLandings.sequence
         let contents: LibraryContents
         do {
             contents = try Self.blocking { try await library.libraryContents() }
@@ -129,7 +145,13 @@ final class CoreLibraryStore {
             Self.logger.error("The core could not read the library after a sync pass: \(LogRedaction.publicDescription(of: error), privacy: .public)")
             return false
         }
-        guard let digest = contents.digest, digest != seenDigest else { return false }
+        guard let digest = contents.digest, digest != seenDigest else {
+            if contents.digest != nil {
+                landingsRead = landings
+            }
+            return false
+        }
+        landingsRead = landings
         readCount += 1
         let before = image
         let loaded: LibraryImage

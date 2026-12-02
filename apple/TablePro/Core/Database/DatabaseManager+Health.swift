@@ -318,6 +318,16 @@ extension DatabaseManager {
         allowsCredentialPrompt: Bool,
         generation: Int
     ) async throws -> ReconnectResult? {
+        try await DialedSecrets.$source.withValue(session.connection) {
+            try await redialDriver(for: session, allowsCredentialPrompt: allowsCredentialPrompt, generation: generation)
+        }
+    }
+
+    private func redialDriver(
+        for session: ConnectionSession,
+        allowsCredentialPrompt: Bool,
+        generation: Int
+    ) async throws -> ReconnectResult? {
         let connectionId = session.connection.id
         noteSessionLost(with: session.driver, for: connectionId)
         session.driver?.disconnect()
@@ -466,7 +476,12 @@ extension DatabaseManager {
         guard let session = activeSessions[sessionId] else {
             throw DatabaseError.notConnected
         }
+        try await DialedSecrets.$source.withValue(session.connection) {
+            try await redialSession(session, sessionId: sessionId)
+        }
+    }
 
+    private func redialSession(_ session: ConnectionSession, sessionId: UUID) async throws {
         Self.logger.info("Manual reconnect requested for: \(session.connection.name)")
 
         // This reconnect owns the session: no loop or monitor may redial or rebuild the tunnel beside it.

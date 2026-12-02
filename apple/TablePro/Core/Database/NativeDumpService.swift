@@ -397,22 +397,28 @@ final class NativeDumpService: ObservableObject {
         }
 
         var effective = session?.effectiveConnection ?? connection
-        let resolvedFields = DatabaseDriverFactory.resolvedAdditionalFields(for: effective) ?? effective.additionalFields
         // A password on the tool's command line is readable while it runs, so that Vault user is the tool's alone and
         // is revoked when it exits.
         let exposesPassword = descriptor.exposesPasswordInArguments
-        // The connect's own resolution, errors included: a Keychain read misses every other source.
-        let signIn = try await ConnectionCredentialResolver.resolveSignIn(
-            for: effective,
-            fields: resolvedFields,
-            override: session?.cachedPassword,
-            leaseOwner: exposesPassword ? UUID() : nil
-        )
+        let dialed = effective
+        // The connect's own resolution, errors included: a Keychain read misses every other source. Read for what the
+        // session dialed, so a connection that moved since gives up no stored secret.
+        let (resolvedFields, signIn, passphrase) = try await DialedSecrets.$source.withValue(session?.connection ?? connection) {
+            let resolvedFields = DatabaseDriverFactory.resolvedAdditionalFields(for: dialed) ?? dialed.additionalFields
+            let signIn = try await ConnectionCredentialResolver.resolveSignIn(
+                for: dialed,
+                fields: resolvedFields,
+                override: session?.cachedPassword,
+                leaseOwner: exposesPassword ? UUID() : nil
+            )
+            let read = ConnectionStorage.shared.sslClientKeyPassphraseRead(for: dialed.id)
+            return (resolvedFields, signIn, await DialedSecrets.read([read], for: dialed)[read.key])
+        }
         // A tool signs in with the Keychain secrets the driver gets beside the password.
         if let token = resolvedFields[ConnectionSecretOptions.mongoSessionTokenFieldId], !token.isEmpty {
             effective.additionalFields[ConnectionSecretOptions.mongoSessionTokenFieldId] = token
         }
-        if let passphrase = ConnectionStorage.shared.loadSSLClientKeyPassphrase(for: effective.id), !passphrase.isEmpty {
+        if let passphrase, !passphrase.isEmpty {
             effective.additionalFields["sslClientKeyPassphrase"] = passphrase
         }
         if let username = signIn.username {
