@@ -184,6 +184,8 @@ struct PassCtx {
     adopt: Vec<(ScopeName, EpochId, Vec<LineageEpoch>)>,
     // Nothing personal syncs while the device is locked, and no secret goes up under a stopped or ended key.
     locked: bool,
+    // A locked device that asks to be approved again pulls the personal scope for its session's steps.
+    asking: bool,
     approved: bool,
     // This device's own key state says it holds its keys, whatever the server says: only then is an envelope checked
     // or sealed.
@@ -976,6 +978,7 @@ impl ServiceSync {
             pushed_back: None,
             adopt: Vec::new(),
             locked: false,
+            asking: false,
             approved,
             keys_ready: false,
             named,
@@ -1093,6 +1096,14 @@ impl ServiceSync {
         self.hooks.refresh(lock, stopped, ended);
         ctx.locked = self.hooks.locked().is_some();
         ctx.keys_ready = !ctx.locked && matches!(state, Ok(KeyState::Approved { .. }));
+        ctx.asking = ctx.locked
+            && match self.keys.asks_for_approval().await {
+                Ok(asking) => asking,
+                Err(error) => {
+                    tracing::debug!(code = error.code(), "a locked device's session could not be read");
+                    false
+                }
+            };
         Ok(())
     }
 
@@ -1147,8 +1158,10 @@ impl ServiceSync {
         Ok(())
     }
 
-    // Personal and history calls need this device's key, and nothing personal syncs on a locked device. The history
-    // scope takes no call before approval (0051, Whole-request refusals).
+    // Personal and history calls need this device's key, and nothing personal syncs on a locked device. One that asks to
+    // be approved again still pulls the personal scope, since its session's steps and the approval arrive there and
+    // nowhere else (0056, Rotation, A device left out). It opens no record there: each waits, or is read again once it
+    // can. The history scope takes no call before approval (0051, Whole-request refusals).
     fn reachable(&self, ctx: &PassCtx) -> Vec<ScopeInfo> {
         let locked = ctx.locked;
         ctx.body
@@ -1156,7 +1169,7 @@ impl ServiceSync {
             .iter()
             .filter(|info| match info.scope {
                 ScopeName::Team(_) => !self.team_library_off(),
-                ScopeName::Personal => ctx.keyed && !locked,
+                ScopeName::Personal => ctx.keyed && (!locked || ctx.asking),
                 ScopeName::History => {
                     ctx.mode == ServiceMode::Personal && ctx.keyed && !locked && info.approved == Some(true)
                 }

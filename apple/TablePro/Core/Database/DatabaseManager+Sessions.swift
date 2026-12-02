@@ -24,7 +24,26 @@ extension DatabaseManager {
         adoptsSSHProfileEdits: Bool = false
     ) async throws {
         let connection = resolvedConnectionDefinition(for: requestedConnection)
+        // Through its SSH profile as it stands, as `pinSSHRoute` takes it for the dial.
+        let source = SSHProfileStorage.shared.refreshingLinkedProfile(connection)
+        try await DialedSecrets.$source.withValue(source) {
+            try await dialSession(
+                connection,
+                passwordOverride: incomingPasswordOverride,
+                sshPasswordOverride: sshPasswordOverride,
+                trigger: trigger,
+                adoptsSSHProfileEdits: adoptsSSHProfileEdits
+            )
+        }
+    }
 
+    private func dialSession(
+        _ connection: DatabaseConnection,
+        passwordOverride incomingPasswordOverride: String?,
+        sshPasswordOverride: String?,
+        trigger: ConnectTrigger,
+        adoptsSSHProfileEdits: Bool
+    ) async throws {
         // Reused only while it answers: a driver a reconnect gave up on would make Reconnect a no-op.
         if let existing = activeSessions[connection.id], existing.driver != nil, existing.liveness == .live {
             switchToSession(connection.id)

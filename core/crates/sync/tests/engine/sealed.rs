@@ -7,14 +7,14 @@ use tablepro_keys::encoding::Version;
 use tablepro_records::Kind;
 use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
-use tablepro_sync::api::key_flows::RecordBody;
+use tablepro_sync::api::key_flows::{LockCause, RecordBody};
 use tablepro_sync::api::state::{HeldReason, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::transport::{ChangeOp, ChangeOutcome, RejectedCode};
 use tablepro_sync_testing::FakeServer;
 
 use super::harness::{
-    ACCOUNT, Device, DeviceBuilder, KeyLog, account, id, opened, personal, personal_keys, stored_personal, wire_id,
-    write,
+    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, account, id, opened, personal, personal_keys, stored_personal,
+    wire_id, write,
 };
 
 // A connection with no destination member, which applies on pull whatever the approval rules ask of a destination.
@@ -663,6 +663,87 @@ async fn a_restored_store_whose_record_the_server_serves_older_takes_the_floor_s
 }
 
 #[tokio::test]
+async fn a_restored_store_keeps_a_record_it_keeps_to_itself_whatever_copy_the_server_serves() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let mini = Device::new(&server, "dev_mini").await;
+    mac.connections.put(&id(1), conn("A", "v1"));
+    mac.sync().await;
+    mini.sync().await;
+    let first = opened(&server, "connection", &id(1)).unwrap().stored.fields.unwrap();
+    mac.connections.put(&id(1), conn("A", "v2"));
+    mac.sync().await;
+    mini.sync().await;
+
+    server.plant(personal(), Kind::Connection, &wire_id("connection", &id(1)), first);
+    mini.connections.put_local_only(&id(1), conn("A", "kept on mini"));
+    mini.connections_file.restored();
+    mini.sync().await;
+
+    assert_eq!(mini.connections.get(&id(1)), Some(conn("A", "kept on mini")));
+}
+
+#[tokio::test]
+async fn a_restored_store_that_refuses_the_floor_s_copy_holds_the_record_sends_nothing_restored_and_takes_it_later() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let mini = Device::new(&server, "dev_mini").await;
+    mac.connections.put(&id(1), conn("A", "v1"));
+    mac.sync().await;
+    mini.sync().await;
+    let first = opened(&server, "connection", &id(1)).unwrap().stored.fields.unwrap();
+    mac.connections.put(&id(1), conn("A", "v2"));
+    mac.sync().await;
+    mini.sync().await;
+
+    server.plant(personal(), Kind::Connection, &wire_id("connection", &id(1)), first);
+    mini.connections.put(&id(1), conn("A", "v0 from the backup"));
+    mini.connections_file.restored();
+    mini.connections.refuse_value(&id(1), true);
+    mini.sync().await;
+    mini.sync().await;
+    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, id(1));
+    let held = mini.row(RowKey::Held(key.clone())).await;
+    let sent = opened(&server, "connection", &id(1)).unwrap().fields;
+    mini.connections.refuse_value(&id(1), false);
+    mini.sync().await;
+
+    assert!(matches!(held, Some(Row::Held(row)) if row.reason == HeldReason::RefusedInRefill));
+    assert_ne!(sent, Some(conn("A", "v0 from the backup")));
+    assert_eq!(mini.connections.get(&id(1)), Some(conn("A", "v2")));
+    assert!(mini.row(RowKey::Held(key)).await.is_none());
+}
+
+#[tokio::test]
+async fn a_floor_s_copy_a_restored_store_refused_for_a_record_no_snapshot_served_goes_again_until_it_lands() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    mac.connections.put(&id(1), conn("A", "v1"));
+    mac.sync().await;
+
+    let backup = server.backup();
+    server.purge_personal(account());
+    mac.connections.put(&id(1), conn("A", "v0 from the backup"));
+    mac.connections_file.restored();
+    mac.connections.refuse_value(&id(1), true);
+    mac.wire.expire_next_cursor();
+    mac.sync().await;
+    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, id(1));
+    let held = mac.row(RowKey::Held(key.clone())).await;
+    mac.connections.refuse_value(&id(1), false);
+    mac.sync().await;
+
+    assert!(matches!(held, Some(Row::Held(row)) if row.reason == HeldReason::RefusedInRefill));
+    assert_eq!(mac.connections.get(&id(1)), Some(conn("A", "v1")));
+    assert!(mac.row(RowKey::Held(key)).await.is_none());
+    assert_ne!(
+        opened(&server, "connection", &id(1)).and_then(|copy| copy.fields),
+        Some(conn("A", "v0 from the backup"))
+    );
+    drop(backup);
+}
+
+#[tokio::test]
 async fn a_record_a_snapshot_leaves_out_goes_up_again_only_when_the_device_vouches_for_its_copy() {
     let server = FakeServer::new();
     let mac = Device::new(&server, "dev_mac").await;
@@ -964,4 +1045,36 @@ async fn a_restore_whose_cut_calls_the_base_lost_still_merges_a_copy_above_the_f
         Some(merged.clone())
     );
     assert_eq!(mac.connections.get(&id(1)), Some(merged));
+}
+
+// A locked device that asks to be approved again reads the personal scope for its session's key objects, and the
+// server, which still approves the key device it holds, serves the records there too. It takes none of them, and once
+// the lock clears its first pull reads the scope again and takes what changed meanwhile (0056, A locked device).
+#[tokio::test]
+async fn a_locked_device_that_asks_again_reads_key_objects_only_and_takes_the_records_once_the_lock_clears() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let keys = std::sync::Arc::new(KeyLog::default());
+    let mini = DeviceBuilder::new(&server, "dev_mini").keys(keys.clone()).build().await;
+    mac.connections.put(&id(1), conn("Prod", "db.internal"));
+    mac.sync().await;
+    mini.sync().await;
+    keys.lock_for(Some(LockCause::Unanchored), true);
+    mac.connections.put(&id(1), conn("Prod", "db.changed"));
+    mac.sync().await;
+    let request = uuid::Uuid::new_v4().to_string().to_uppercase();
+    server.plant(personal(), Kind::KeyRequest, &request, json!({"suite": "tp1"}));
+
+    mini.sync().await;
+    let while_locked = mini.connections.get(&id(1));
+    let arrived = keys
+        .events()
+        .iter()
+        .any(|event| matches!(event, KeyEvent::Arrived { ids, .. } if ids.contains(&request)));
+    keys.lock_for(None, false);
+    mini.sync().await;
+
+    assert!(arrived);
+    assert_eq!(while_locked, Some(conn("Prod", "db.internal")));
+    assert_eq!(mini.connections.get(&id(1)), Some(conn("Prod", "db.changed")));
 }

@@ -274,6 +274,12 @@ pub trait ApprovalFlows: Send + Sync {
         let _ = request;
         unimplemented("keys.resume_approval")
     }
+
+    // N's own session runs, from its request until its approval merges or the session ends. Its steps and the approval
+    // arrive only in the personal scope, which a locked device reads for nothing else.
+    async fn asks_for_approval(&self) -> Result<bool, SyncError> {
+        Ok(false)
+    }
 }
 
 // K7-2: Rotation, Removing a device, Recovery.

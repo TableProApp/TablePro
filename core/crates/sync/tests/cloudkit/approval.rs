@@ -176,11 +176,15 @@ async fn a_record_its_store_cannot_read_keeps_what_an_earlier_build_left_for_a_l
 
     sync.run_pass(PassReason::Launch).await.unwrap();
     let left = rig.rows(Table::Approvals).await.len();
+    let listed = sync.approvals().await.unwrap();
+    let counted = sync.status().waiting_approvals;
     rig.store(Kind::Connection).put(A, kept);
     sync.run_pass(PassReason::Poll).await.unwrap();
 
     let landed = projected(Kind::Connection, A, &prod("db2.internal", 5432));
     assert_eq!(left, 1);
+    assert!(listed.is_empty());
+    assert_eq!(counted, 0);
     assert_eq!(rig.store(Kind::Connection).fields(A), Some(landed.clone()));
     assert!(rig.rows(Table::Approvals).await.is_empty());
     assert_eq!(rig.zone_fields(Kind::Connection, A), Some(landed));
