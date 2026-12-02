@@ -187,7 +187,9 @@ enum DialedSecrets {
 
         init(_ connection: DatabaseConnection) {
             var routed = connection
-            routed.commitMode = .automatic
+            // A commit mode or an environment label changes how a session behaves, never where it dials.
+            routed.additionalFields[DatabaseConnection.commitModeKey] = nil
+            routed.additionalFields[ConnectionEnvironment.fieldKey] = nil
             route = routed.destination
             credentialProfile = connection.credentialMode.profileId
             username = credentialProfile == nil ? connection.username : ""

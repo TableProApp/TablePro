@@ -13,6 +13,12 @@ import TableProUtilities
 
 extension ConnectionEditorStore {
     func load(_ request: Request) {
+        // A secret a pull landed is for where the core's file points, which the library may not have read yet; read
+        // first, so the profiles the context lists are the ones the record names.
+        var landings: UInt64 = 0
+        if case .edit(let id) = request {
+            landings = DialedSecrets.readBackLandings(for: id, storage: storage)
+        }
         context = makeContext()
         switch request {
         case .new(_, let parsedURL):
@@ -25,8 +31,6 @@ extension ConnectionEditorStore {
             }
         case .edit(let id):
             isLibraryUnreadable = storage.isLibraryUnreadable
-            // A secret a pull landed is for where the core's file points, which the library may not have read yet.
-            let landings = DialedSecrets.readBackLandings(for: id, storage: storage)
             guard let record = storage.loadConnection(id: id) else {
                 isRecordMissing = !isLibraryUnreadable
                 baseline = draft

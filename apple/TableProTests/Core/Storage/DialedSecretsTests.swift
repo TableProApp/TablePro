@@ -208,9 +208,13 @@ struct DialedSecretsTests {
         #expect(passwordReads(of: dialed) == before)
     }
 
-    @Test("A session that moved to another database still signs in with the stored password")
+    @Test("A session that moved to another database, or whose label changed since, still signs in with the stored password")
     func sessionOnAnotherDatabaseKeepsThePassword() async throws {
         var session = savedConnection()
+        var labeled = session
+        labeled.additionalFields[ConnectionEnvironment.fieldKey] = ConnectionEnvironment.production.rawValue
+        labeled.commitMode = .manual
+        connections.updateConnection(labeled)
         session.database = "reporting"
 
         let password = try await DialedSecrets.$source.withValue(session) {
