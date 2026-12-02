@@ -5,6 +5,7 @@
 // anywhere.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use secrecy::ExposeSecret;
 use serde_json::Value;
@@ -395,18 +396,23 @@ impl ServiceSync {
     }
 
     // Under the publish's session lock and policy read, each write checking the sign-in just before it lands.
-    pub(super) async fn write_envelopes(&self, scope: ScopeName, writes: &EnvelopeWrites) -> Result<(), SyncError> {
+    pub(super) async fn write_envelopes(
+        &self,
+        scope: ScopeName,
+        writes: &EnvelopeWrites,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
+    ) -> Result<(), SyncError> {
         let team = scope.wire();
         if !writes.puts.is_empty() {
             let (team, puts) = (team.clone(), writes.puts.clone());
             self.team_commit_check()?;
-            self.store_call(move |store| store.put_envelopes_blocking(&team, puts))
+            self.store_call_holding(read, move |store| store.put_envelopes_blocking(&team, puts))
                 .await?;
         }
         if !writes.removes.is_empty() {
             let removes = writes.removes.clone();
             self.team_commit_check()?;
-            self.store_call(move |store| store.remove_envelopes_blocking(&team, &removes))
+            self.store_call_holding(read, move |store| store.remove_envelopes_blocking(&team, &removes))
                 .await?;
         }
         Ok(())
@@ -519,6 +525,7 @@ impl ServiceSync {
                 removes: Vec::new(),
                 left_out: None,
             },
+            None,
         )
         .await
     }
@@ -585,6 +592,7 @@ impl ServiceSync {
                 removes,
                 left_out: None,
             },
+            None,
         )
         .await?;
         // A refusal goes with what it refused.
@@ -665,6 +673,7 @@ impl ServiceSync {
                 removes: Vec::new(),
                 left_out: None,
             },
+            None,
         )
         .await
     }

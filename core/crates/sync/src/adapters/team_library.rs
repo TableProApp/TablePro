@@ -116,6 +116,15 @@ impl RecordAdapter for TeamLibraryAdapter {
     }
 
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
+        self.apply_holding(scope, changes, Box::new(())).await
+    }
+
+    async fn apply_holding(
+        &self,
+        scope: ScopeName,
+        changes: Vec<LocalChange>,
+        held: Box<dyn Send>,
+    ) -> Result<StoreStamp, AdapterError> {
         let ScopeName::Team(_) = scope else {
             return self.identity().await;
         };
@@ -141,13 +150,17 @@ impl RecordAdapter for TeamLibraryAdapter {
         let store = self.store.clone();
         let team = scope.wire();
         let identity = blocking(move || {
-            if !puts.is_empty() {
-                store.put_items_blocking(&team, puts)?;
-            }
-            if !gone.is_empty() {
-                store.remove_items_blocking(&team, &gone)?;
-            }
-            store.identity_blocking()
+            let written = (|| {
+                if !puts.is_empty() {
+                    store.put_items_blocking(&team, puts)?;
+                }
+                if !gone.is_empty() {
+                    store.remove_items_blocking(&team, &gone)?;
+                }
+                store.identity_blocking()
+            })();
+            drop(held);
+            written
         })
         .await?
         .map_err(store_error)?;
@@ -245,6 +258,15 @@ impl RecordAdapter for TeamEnvelopeAdapter {
     }
 
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
+        self.apply_holding(scope, changes, Box::new(())).await
+    }
+
+    async fn apply_holding(
+        &self,
+        scope: ScopeName,
+        changes: Vec<LocalChange>,
+        held: Box<dyn Send>,
+    ) -> Result<StoreStamp, AdapterError> {
         let ScopeName::Team(_) = scope else {
             return self.identity().await;
         };
@@ -266,13 +288,17 @@ impl RecordAdapter for TeamEnvelopeAdapter {
         let store = self.store.clone();
         let team = scope.wire();
         let identity = blocking(move || {
-            if !puts.is_empty() {
-                store.put_envelopes_blocking(&team, puts)?;
-            }
-            if !gone.is_empty() {
-                store.remove_envelopes_blocking(&team, &gone)?;
-            }
-            store.identity_blocking()
+            let written = (|| {
+                if !puts.is_empty() {
+                    store.put_envelopes_blocking(&team, puts)?;
+                }
+                if !gone.is_empty() {
+                    store.remove_envelopes_blocking(&team, &gone)?;
+                }
+                store.identity_blocking()
+            })();
+            drop(held);
+            written
         })
         .await?
         .map_err(store_error)?;
@@ -359,6 +385,57 @@ mod tests {
         assert!(elsewhere.is_empty());
         assert!(queries.records(team).await.unwrap().records.is_empty());
         assert_eq!(folders.records(team).await.unwrap().records.len(), 1);
+    }
+
+    // Records the thread it goes on, so a test sees it went inside the store's write.
+    struct Gone(Arc<std::sync::Mutex<Option<std::thread::ThreadId>>>);
+
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            *self.0.lock().unwrap() = Some(std::thread::current().id());
+        }
+    }
+
+    // The policy read a Team Library write is checked under goes inside the store's blocking write, which runs to its
+    // end, so a caller dropped meanwhile does not let a policy change in first (0055).
+    #[tokio::test]
+    async fn a_write_keeps_what_it_was_checked_under_until_the_store_took_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let connections = TeamLibraryAdapter::all(&store)
+            .into_iter()
+            .find(|adapter| adapter.kind() == Kind::LibraryConnection)
+            .unwrap();
+        let envelopes = TeamEnvelopeAdapter::new(&store);
+        let team = ScopeName::Team(TeamId(Uuid::from_u128(5)));
+        let (item, envelope) = (Arc::default(), Arc::default());
+
+        connections
+            .apply_holding(
+                team,
+                vec![LocalChange::Put {
+                    record_id: "c1".to_owned(),
+                    fields: json!({"name": "Shop"}),
+                }],
+                Box::new(Gone(Arc::clone(&item))),
+            )
+            .await
+            .unwrap();
+        envelopes
+            .apply_holding(
+                team,
+                vec![LocalChange::Put {
+                    record_id: "library_connection/c1/password".to_owned(),
+                    fields: json!({"suite": "tp1", "kv": 1, "nonce": "bm9uY2U", "ct": "Y3Q"}),
+                }],
+                Box::new(Gone(Arc::clone(&envelope))),
+            )
+            .await
+            .unwrap();
+        let here = Some(std::thread::current().id());
+
+        assert!(item.lock().unwrap().is_some_and(|gone| Some(gone) != here));
+        assert!(envelope.lock().unwrap().is_some_and(|gone| Some(gone) != here));
     }
 
     #[tokio::test]
