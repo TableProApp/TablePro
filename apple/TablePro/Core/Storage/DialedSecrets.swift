@@ -44,54 +44,98 @@ nonisolated final class SecretLandings: Sendable {
 // secret). A pull takes a moved connection's secrets out before its record lands and lands the new ones after it, but
 // this Mac reads the core's file back only after the pass, and a session redials what it first dialed. So a secret of
 // the connection or its profiles that landed since the library was read sends the library to be read again first, and
-// a secret reads as missing when the dial started from a connection that points elsewhere than the library, or when
-// either changed during the read.
+// a secret reads as missing when the dial points elsewhere than the library, before or after the read, or when one
+// landed during it.
 @MainActor
 enum DialedSecrets {
-    // The saved connection a dial started from: the one a connect was asked for, or the one a session dialed.
+    // The saved connection a dial started from, with its SSH profile as the dial took it: the one a connect was asked
+    // for, or the one a session dialed.
     @TaskLocal static var source: DatabaseConnection?
 
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "DialedSecrets")
 
+    // `connection` is the one the read is for, which a tunnel may have rewritten; only its id and profiles are read.
     static func read(
         _ reads: [DeferredSecretRead],
-        for connectionId: UUID,
+        for connection: DatabaseConnection,
         storage: ConnectionStorage = .shared
     ) async -> [String: String] {
         guard !reads.isEmpty else { return [:] }
-        // A Team Library row, or one Test Connection tries before it is saved: no synced secret is stored for it.
-        guard var stored = storage.loadConnection(id: connectionId) else {
-            return await DeferredSecretRead.run(reads)
-        }
         let library = storage.library
         let landings = library.secretLandings
-        if landings.latest(parents(of: stored)) > library.landingsRead {
+        let target = Target(connection, storage: storage)
+        let dialed = target.dialed(source: source)
+        guard var current = target.current() else { return [:] }
+        if landings.latest(current.owners) > library.landingsRead {
             storage.readCoreWrites()
-            guard let current = storage.loadConnection(id: connectionId) else { return [:] }
-            stored = current
+            guard let reread = target.current() else { return [:] }
+            current = reread
         }
-        let owners = parents(of: stored)
-        let landed = landings.latest(owners)
-        // Both through the SSH profile as it stands, which is where the dial goes; a session's pinned route refuses a
-        // profile that moved under it.
-        let profiles = SSHProfileStorage(connectionStorage: storage)
-        let destination = Destination(profiles.refreshingLinkedProfile(stored))
-        let dialed = source.flatMap { $0.id == connectionId ? $0 : nil } ?? stored
-        guard landed <= library.landingsRead, Destination(profiles.refreshingLinkedProfile(dialed)) == destination else {
+        let landed = landings.latest(current.owners)
+        guard landed <= library.landingsRead, current.destination == dialed else {
             logger.info("A stored secret was not read: the connection points elsewhere than this connect dials")
             return [:]
         }
         let found = await DeferredSecretRead.run(reads)
         // Only this connection and its profiles count: a write to another record during the read changes nothing here.
-        guard landings.latest(owners) == landed,
-              let after = storage.loadConnection(id: connectionId),
-              parents(of: after) == owners,
-              Destination(profiles.refreshingLinkedProfile(after)) == destination
+        guard let after = target.current(),
+              after.owners == current.owners,
+              after.destination == dialed,
+              landings.latest(after.owners) == landed
         else {
             logger.info("A stored secret was dropped: the connection or a secret of it changed while it was read")
             return [:]
         }
         return found
+    }
+
+    // For a read that cannot wait, made on the main actor, so nothing changes during it: whether `connection`, or the
+    // dial's source, points where the library does, with nothing landed for it that the library has not read.
+    static func storedSecretsGo(to connection: DatabaseConnection, storage: ConnectionStorage = .shared) -> Bool {
+        let target = Target(connection, storage: storage)
+        guard let current = target.current() else { return false }
+        let landed = storage.library.secretLandings.latest(current.owners)
+        let dialed = source.flatMap { $0.id == connection.id ? Destination($0) : nil }
+            ?? Destination(target.profiles.refreshingLinkedProfile(connection))
+        return landed <= storage.library.landingsRead && current.destination == dialed
+    }
+
+    // The connection a read is for: the library's copy when it holds one, else the row itself, as Test Connection's
+    // copy or a Team Library row, whose linked profiles' secrets still count.
+    @MainActor
+    private struct Target {
+        let connection: DatabaseConnection
+        let storage: ConnectionStorage
+        let saved: Bool
+        let profiles: SSHProfileStorage
+
+        init(_ connection: DatabaseConnection, storage: ConnectionStorage) {
+            self.connection = connection
+            self.storage = storage
+            saved = storage.loadConnection(id: connection.id) != nil
+            profiles = SSHProfileStorage(connectionStorage: storage)
+        }
+
+        // Fixed before anything is read again: the dial's source as it took its profile, else the library's copy
+        // through its profiles as they stand now, else the row as it names its SSH server.
+        func dialed(source: DatabaseConnection?) -> Destination {
+            if let source, source.id == connection.id {
+                return Destination(source)
+            }
+            if let stored = storage.loadConnection(id: connection.id) {
+                return Destination(profiles.refreshingLinkedProfile(stored))
+            }
+            return Destination(connection)
+        }
+
+        // Nil once a saved connection is gone.
+        func current() -> (destination: Destination, owners: [UUID])? {
+            if let stored = storage.loadConnection(id: connection.id) {
+                return (Destination(profiles.refreshingLinkedProfile(stored)), DialedSecrets.parents(of: stored))
+            }
+            guard !saved else { return nil }
+            return (Destination(profiles.refreshingLinkedProfile(connection)), DialedSecrets.parents(of: connection))
+        }
     }
 
     private static func parents(of connection: DatabaseConnection) -> [UUID] {

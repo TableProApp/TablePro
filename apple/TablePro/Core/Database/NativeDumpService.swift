@@ -397,14 +397,14 @@ final class NativeDumpService: ObservableObject {
         }
 
         var effective = session?.effectiveConnection ?? connection
-        let resolvedFields = DatabaseDriverFactory.resolvedAdditionalFields(for: effective) ?? effective.additionalFields
         // A password on the tool's command line is readable while it runs, so that Vault user is the tool's alone and
         // is revoked when it exits.
         let exposesPassword = descriptor.exposesPasswordInArguments
         let dialed = effective
         // The connect's own resolution, errors included: a Keychain read misses every other source. Read for what the
         // session dialed, so a connection that moved since gives up no stored secret.
-        let (signIn, passphrase) = try await DialedSecrets.$source.withValue(session?.connection ?? connection) {
+        let (resolvedFields, signIn, passphrase) = try await DialedSecrets.$source.withValue(session?.connection ?? connection) {
+            let resolvedFields = DatabaseDriverFactory.resolvedAdditionalFields(for: dialed) ?? dialed.additionalFields
             let signIn = try await ConnectionCredentialResolver.resolveSignIn(
                 for: dialed,
                 fields: resolvedFields,
@@ -412,7 +412,7 @@ final class NativeDumpService: ObservableObject {
                 leaseOwner: exposesPassword ? UUID() : nil
             )
             let read = ConnectionStorage.shared.sslClientKeyPassphraseRead(for: dialed.id)
-            return (signIn, await DialedSecrets.read([read], for: dialed.id)[read.key])
+            return (resolvedFields, signIn, await DialedSecrets.read([read], for: dialed)[read.key])
         }
         // A tool signs in with the Keychain secrets the driver gets beside the password.
         if let token = resolvedFields[ConnectionSecretOptions.mongoSessionTokenFieldId], !token.isEmpty {

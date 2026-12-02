@@ -275,14 +275,87 @@ struct DialedSecretsTests {
         let synced = synced
         let landed = reference(.sshProfile, profile.id, "ssh_password")
 
-        let before = await DialedSecrets.read([read], for: connection.id, storage: connections)
+        let before = await DialedSecrets.read([read], for: connection, storage: connections)
         keychain.duringRead(of: read.key) {
             try? synced.store(secret: landed, value: "moved")
         }
-        let during = await DialedSecrets.read([read], for: connection.id, storage: connections)
+        let during = await DialedSecrets.read([read], for: connection, storage: connections)
 
         #expect(before[read.key] == "tunnel")
         #expect(during.isEmpty)
+    }
+
+    @Test("A profile move read back during the gate keeps its new secret from a dial that took the profile before")
+    func profileMoveReadBackKeepsTheNewSecretFromTheOldServer() async throws {
+        let fixture = try CoreLibraryFixture()
+        let storage = fixture.launch()
+        let sshProfiles = SSHProfileStorage(keychain: fixture.keychain, syncJournal: fixture.journal.journal, connectionStorage: storage)
+        let profile = SSHProfile(name: "Bastion", host: "old-bastion.example.com", username: "deploy")
+        #expect(sshProfiles.addProfile(profile))
+        #expect(sshProfiles.saveSSHPassword("old", for: profile.id))
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.sshProfileId = profile.id
+        connection.sshTunnelMode = .profile(id: profile.id, snapshot: profile.toSSHConfiguration())
+        #expect(storage.addConnection(connection))
+        let routed = sshProfiles.refreshingLinkedProfile(connection)
+        try await fixture.writeAsTheCore { $0.sshProfiles[0].ssh.host = "new-bastion.example.com" }
+        let synced = KeychainSyncedSecrets(keychain: fixture.keychain, landings: storage.library.secretLandings)
+        try synced.store(secret: reference(.sshProfile, profile.id, "ssh_password"), value: "new")
+        let read = sshProfiles.secretRead(.password, for: profile.id)
+
+        let withoutSource = await DialedSecrets.read([read], for: routed, storage: storage)
+        let fromSource = await DialedSecrets.$source.withValue(routed) {
+            await DialedSecrets.read([read], for: routed, storage: storage)
+        }
+
+        #expect(fromSource.isEmpty)
+        #expect(withoutSource.isEmpty)
+        #expect(sshProfiles.profile(for: profile.id)?.host == "new-bastion.example.com")
+    }
+
+    @Test("Test Connection's unsaved copy gets no profile secret that lands while it is read or after the profile moved")
+    func unsavedCopyGuardsItsLinkedProfile() async throws {
+        let profile = SSHProfile(name: "Bastion", host: "bastion.example.com", username: "deploy")
+        #expect(sshProfiles.addProfile(profile))
+        #expect(sshProfiles.saveSSHPassword("tunnel", for: profile.id))
+        var copy = TestFixtures.makeConnection(type: .postgresql)
+        copy.sshProfileId = profile.id
+        copy.sshTunnelMode = .profile(id: profile.id, snapshot: profile.toSSHConfiguration())
+        let read = sshProfiles.secretRead(.password, for: profile.id)
+        let synced = synced
+        let landed = reference(.sshProfile, profile.id, "ssh_password")
+
+        let untouched = await DialedSecrets.read([read], for: copy, storage: connections)
+        keychain.duringRead(of: read.key) {
+            try? synced.store(secret: landed, value: "moved")
+        }
+        let during = await DialedSecrets.read([read], for: copy, storage: connections)
+        var moved = profile
+        moved.host = "elsewhere.example.com"
+        #expect(sshProfiles.updateProfile(moved))
+        let afterMove = await DialedSecrets.read([read], for: copy, storage: connections)
+
+        #expect(untouched[read.key] == "tunnel")
+        #expect(during.isEmpty)
+        #expect(afterMove.isEmpty)
+    }
+
+    @Test("A read that cannot wait gives a session no stored secret once the library points it elsewhere")
+    func synchronousReadFollowsTheLibrary() {
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.additionalFields["schemaRegistryUrl"] = "https://registry-a.example.com"
+        #expect(connections.addConnection(connection))
+        var edited = connection
+        edited.additionalFields["schemaRegistryUrl"] = "https://registry-b.example.com"
+
+        let before = DialedSecrets.storedSecretsGo(to: connection, storage: connections)
+        connections.updateConnection(edited)
+        let staleSession = DialedSecrets.storedSecretsGo(to: connection, storage: connections)
+        let reopened = DialedSecrets.storedSecretsGo(to: edited, storage: connections)
+
+        #expect(before)
+        #expect(!staleSession)
+        #expect(reopened)
     }
 
     @Test("A connection the library does not hold, as one Test Connection tries unsaved, reads its secrets as before")

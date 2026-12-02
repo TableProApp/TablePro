@@ -116,7 +116,7 @@ extension DatabaseManager {
 
         let found = await DialedSecrets.read(
             [password, keyPassphrase, totpSecret].compactMap { $0 },
-            for: connection.id,
+            for: connection,
             storage: connectionStorage
         )
         return SSHTunnelCredentials(

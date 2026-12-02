@@ -110,7 +110,7 @@ enum ConnectionCredentialResolver {
         of connection: DatabaseConnection,
         in connectionStorage: ConnectionStorage
     ) async -> String {
-        await DialedSecrets.read([read], for: connection.id, storage: connectionStorage)[read.key] ?? ""
+        await DialedSecrets.read([read], for: connection, storage: connectionStorage)[read.key] ?? ""
     }
 
     private static func resolveSource(
