@@ -99,6 +99,25 @@ enum DialedSecrets {
         return landed <= storage.library.landingsRead && current.destination == dialed
     }
 
+    // For a reader that shows a saved connection's secrets, as the editor: the library read back first when a secret of
+    // the connection or its profiles landed since it was read. What it returns goes to `landed(since:for:storage:)`.
+    static func readBackLandings(for connectionId: UUID, storage: ConnectionStorage = .shared) -> UInt64 {
+        guard let stored = storage.loadConnection(id: connectionId) else { return 0 }
+        let library = storage.library
+        if library.secretLandings.latest(parents(of: stored)) > library.landingsRead {
+            storage.readCoreWrites()
+        }
+        let current = storage.loadConnection(id: connectionId) ?? stored
+        return library.secretLandings.latest(parents(of: current))
+    }
+
+    // True when a secret of the connection or its profiles landed after `mark`, or one is still unread by the library.
+    static func landed(since mark: UInt64, for connection: DatabaseConnection, storage: ConnectionStorage = .shared) -> Bool {
+        let library = storage.library
+        let latest = library.secretLandings.latest(parents(of: connection))
+        return latest != mark || latest > library.landingsRead
+    }
+
     // The connection a read is for: the library's copy when it holds one, else the row itself, as Test Connection's
     // copy or a Team Library row, whose linked profiles' secrets still count.
     @MainActor

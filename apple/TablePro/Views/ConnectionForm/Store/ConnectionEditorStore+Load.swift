@@ -25,6 +25,8 @@ extension ConnectionEditorStore {
             }
         case .edit(let id):
             isLibraryUnreadable = storage.isLibraryUnreadable
+            // A secret a pull landed is for where the core's file points, which the library may not have read yet.
+            let landings = DialedSecrets.readBackLandings(for: id, storage: storage)
             guard let record = storage.loadConnection(id: id) else {
                 isRecordMissing = !isLibraryUnreadable
                 baseline = draft
@@ -39,6 +41,10 @@ extension ConnectionEditorStore {
             var secrets = DraftSecrets()
             let reads = storage.recordingSecretReads {
                 secrets = readSecrets(of: record)
+            }
+            // One that landed during the read may belong to another destination than the record shows: none is shown.
+            if DialedSecrets.landed(since: landings, for: record, storage: storage) {
+                secrets = .none
             }
             unreadableSecretKeys = reads.unreadable
             loadedSecrets = reads.loaded

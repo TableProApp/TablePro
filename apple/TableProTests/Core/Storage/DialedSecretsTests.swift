@@ -406,6 +406,20 @@ struct DialedSecretsTests {
         #expect(reopened)
     }
 
+    @Test("A reader that shows secrets learns of a landing after it read the library back")
+    func landingAfterTheReadBackIsSeen() throws {
+        let connection = savedConnection()
+        try synced.store(secret: reference(.connection, connection.id, "password"), value: "first")
+
+        let mark = DialedSecrets.readBackLandings(for: connection.id, storage: connections)
+        let quiet = DialedSecrets.landed(since: mark, for: connection, storage: connections)
+        try synced.store(secret: reference(.connection, connection.id, "password"), value: "second")
+        let moved = DialedSecrets.landed(since: mark, for: connection, storage: connections)
+
+        #expect(!quiet)
+        #expect(moved)
+    }
+
     @Test("A connection the library does not hold, as one Test Connection tries unsaved, reads its secrets as before")
     func unsavedConnectionReadsAsBefore() async throws {
         let connection = TestFixtures.makeConnection(type: .postgresql)

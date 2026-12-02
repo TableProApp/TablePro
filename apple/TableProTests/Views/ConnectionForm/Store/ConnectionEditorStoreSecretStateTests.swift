@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProFFI
 import TableProSSHConfig
 import Testing
 
@@ -216,6 +217,32 @@ struct ConnectionEditorStoreSecretStateTests {
 
         #expect(store.draft.ssh.keyPassphrase == "phrase")
         #expect(store.draft.ssh.savedSecrets == [.keyPassphrase])
+    }
+
+    @Test("An editor opened before the library read a pulled move back shows the move with its password, never the old server")
+    func editorReadsBackAPulledMove() async throws {
+        let library = try CoreLibraryFixture()
+        let storage = library.launch()
+        var connection = TestFixtures.makeConnection()
+        connection.host = "old.example.com"
+        #expect(storage.addConnection(connection, password: "old"))
+        try await library.writeAsTheCore { $0.connections[0].connection.host = "new.example.com" }
+        let synced = KeychainSyncedSecrets(keychain: library.keychain, landings: storage.library.secretLandings)
+        try synced.store(
+            secret: SyncedSecretRef(parent: .connection, parentId: connection.id.uuidString, kind: "password"),
+            value: "new"
+        )
+        let fixture = try ConnectionEditorStoreFixture()
+
+        let store = ConnectionEditorStore(
+            request: .edit(connectionId: connection.id),
+            services: fixture.services.replacingConnectionStorage(storage),
+            recentConnections: fixture.recents,
+            listPreferences: fixture.listPreferences
+        )
+
+        #expect(store.draft.host == "new.example.com")
+        #expect(store.draft.credentials.password == "new")
     }
 }
 
