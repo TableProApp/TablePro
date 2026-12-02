@@ -53,8 +53,8 @@ pub trait StateStore: Send + Sync {
         Err(StateError::WrongIdentity)
     }
 
-    // Returns once no commit is still landing, as one whose caller was dropped. A store whose commits end with their
-    // caller has none.
+    // Returns once no change to a state file is still landing, as one whose caller was dropped. A store whose changes
+    // end with their caller has none.
     async fn settled(&self) {}
 }
 
@@ -105,6 +105,9 @@ pub trait StateFiles: Send + Sync {
         let _ = identity;
         Ok(None)
     }
+
+    // As `StateStore::settled`, for every file these opened, an open or a delete in flight included.
+    async fn settled(&self) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

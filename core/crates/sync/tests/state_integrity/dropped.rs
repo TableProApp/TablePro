@@ -2,7 +2,9 @@
 // (E2E F2), runs to its end, and the next open finds the file fresh.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
@@ -94,6 +96,26 @@ impl Device {
         }
         opened.unwrap()
     }
+}
+
+#[tokio::test]
+async fn settled_waits_for_a_change_whose_caller_was_dropped() {
+    let device = Device::new();
+    let held = device.store.hold_write(is_mac_key, 1);
+    let files = device.files.clone();
+    let opening = tokio::spawn(async move { files.open(identity()).await.map(drop) });
+    held.landed.await.unwrap();
+    opening.abort();
+    let _ = opening.await;
+
+    let mut settling = Box::pin(device.files.settled());
+    let while_held = std::future::poll_fn(|cx| Poll::Ready(Pin::new(&mut settling).poll(cx))).await;
+    let _ = held.release.send(());
+    settling.await;
+    let state = device.files.open(identity()).await;
+
+    assert!(while_held.is_pending(), "settled returned while the open was landing");
+    assert_eq!(state.unwrap().opened(), &Opened::FRESH);
 }
 
 #[tokio::test]

@@ -537,7 +537,8 @@ impl SyncHost {
     // The app is done with the host: no pass runs from now on, the one in flight has ended once the call has, and no
     // engine starts again. iCloud's engine lets go of its state file then, TablePro Sync's once the app lets go of the
     // host, which no scheduler holds any more, so a host opened next starts on them at once. A call that is no pass, as
-    // Team Library's delete after a sign-out, still runs. Calling it again waits as the first does.
+    // Team Library's delete after a sign-out, still runs. Calling it again waits as the first does, and both wait for a
+    // change to a state file that a dropped call left landing, so a quit right after cuts none.
     pub fn close(&self) -> Call<()> {
         drop(
             self._policy
@@ -546,12 +547,15 @@ impl SyncHost {
                 .take(),
         );
         let icloud = self.icloud.as_ref().ok().map(IcloudEngine::close);
-        let slot = Arc::clone(&self.service);
+        let (slot, files) = (Arc::clone(&self.service), self.files.clone());
         Call::run(async move {
             if let Some(icloud) = icloud {
                 icloud.await;
             }
             slot.close().await;
+            if let Some(files) = files {
+                files.settled().await;
+            }
             Ok(())
         })
     }

@@ -302,15 +302,13 @@ impl CloudKitSync {
         self.run_locked(&mut session, why).await
     }
 
-    // The app is done with the engine: it stops, the pass in flight ends, and the state file goes once its last commit
-    // landed, opened for it no more.
+    // The app is done with the engine: it stops, the pass in flight ends, and the state file goes, opened for it no
+    // more, once what the pass left of a change to it landed.
     pub async fn close(&self) {
         self.stop.stop();
         self.closed.store(true, Ordering::SeqCst);
-        let state = self.session.lock().await.state.take();
-        if let Some(state) = state {
-            state.settled().await;
-        }
+        self.session.lock().await.state = None;
+        self.files.settled().await;
     }
 
     // The state file of the account this engine syncs, opened if no pass opened it yet: a move reads and marks it
