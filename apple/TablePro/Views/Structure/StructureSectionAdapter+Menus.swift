@@ -222,14 +222,17 @@ extension StructureSectionAdapter {
         pasteboard.writeObjects([item])
     }
 
-    // Pasting several definitions is one undo step.
+    // Pasting several definitions is one undo step, and the pasted rows are revealed like an added one.
     func pasteRows(from pasteboard: NSPasteboard = .general) {
         guard canEdit, canAdd, let data = pasteboard.data(forType: StructurePasteboard.definitionsType) else { return }
         let source = pasteboard.string(forType: StructurePasteboard.sourceDatabaseType).map(DatabaseType.init(rawValue:))
+        let before = Set(StructureGridEdits.entityIDs(in: section, manager: manager))
         manager.performAsOneUndoStep {
             stagePasted(data, from: source)
         }
         editor?.definitionsDidChange()
+        let pasted = StructureGridEdits.entityIDs(in: section, manager: manager).filter { !before.contains($0) }
+        editor?.reveal(section: section, entities: pasted)
     }
 
     private func stagePasted(_ data: Data, from source: DatabaseType?) {

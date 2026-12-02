@@ -396,3 +396,18 @@ struct DatabaseTreeFilterTests {
         )
     }
 }
+
+struct DatabaseTreeRecentFilterTests {
+    private func entry(_ name: String, schema: String? = nil) -> RecentTableEntry {
+        RecentTableEntry(database: nil, schema: schema, name: name, isView: false, objectType: nil, openedAt: Date())
+    }
+
+    @Test("Recent entries match by name, and a blank search keeps them all")
+    func recentEntriesMatchByName() {
+        let entries = [entry("orders"), entry("order_items", schema: "sales"), entry("users")]
+        let matched = DatabaseTreeFilter.filteredRecentEntries(entries, searchText: "ord", database: nil)
+        #expect(matched.map(\.name) == ["orders", "order_items"])
+        #expect(DatabaseTreeFilter.filteredRecentEntries(entries, searchText: " ", database: nil).count == 3)
+        #expect(DatabaseTreeFilter.filteredRecentEntries(entries, searchText: "sales.", database: nil).map(\.name) == ["order_items"])
+    }
+}

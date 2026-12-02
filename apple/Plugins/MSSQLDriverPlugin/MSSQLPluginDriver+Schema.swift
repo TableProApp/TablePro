@@ -36,7 +36,8 @@ extension MSSQLPluginDriver {
             return PluginTableInfo(
                 name: table.name,
                 type: table.isView ? "VIEW" : "TABLE",
-                schema: table.schema ?? schemaFallback
+                schema: table.schema ?? schemaFallback,
+                comment: table.comment
             )
         }
     }

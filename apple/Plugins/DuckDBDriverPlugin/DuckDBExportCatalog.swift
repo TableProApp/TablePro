@@ -26,7 +26,12 @@ nonisolated enum DuckDBExportCatalog {
             guard let name = row[safe: 0]?.asText else { return nil }
             let typeString = (row[safe: 1]?.asText) ?? "BASE TABLE"
             let tableType = typeString.uppercased().contains("VIEW") ? "VIEW" : "TABLE"
-            return PluginTableInfo(name: name, type: tableType, schema: row[safe: 2]?.asText)
+            return PluginTableInfo(
+                name: name,
+                type: tableType,
+                schema: row[safe: 3]?.asText,
+                comment: row[safe: 2]?.asText?.nilIfEmpty
+            )
         }
     }
 

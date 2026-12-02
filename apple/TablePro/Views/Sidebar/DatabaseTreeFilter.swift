@@ -206,7 +206,9 @@ enum DatabaseTreeFilter {
     /// `database` is where the objects live when the caller knows it. A qualified search matches
     /// each object's own schema, and the database only when the search names one.
     static func filteredTables(_ tables: [TableInfo], searchText: String, database: String? = nil) -> [TableInfo] {
-        let matched = SidebarSearch(searchText).ranked(tables, name: { $0.name }, database: database, schema: { $0.schema })
+        let matched = SidebarSearch(searchText).ranked(
+            tables, name: { $0.name }, comment: { $0.comment }, database: database, schema: { $0.schema }
+        )
         return deduplicated(matched, by: TableIdentity.init)
     }
 
@@ -233,6 +235,17 @@ enum DatabaseTreeFilter {
     ) -> [RoutineInfo] {
         let matched = SidebarSearch(searchText).ranked(routines, name: { $0.name }, database: database, schema: { $0.schema })
         return deduplicated(matched, by: \.id)
+    }
+
+    // By name only: a Recent row draws the stored entry, which has no comment to show why it matched.
+    static func filteredRecentEntries(
+        _ entries: [RecentTableEntry],
+        searchText: String,
+        database: String?
+    ) -> [RecentTableEntry] {
+        let search = SidebarSearch(searchText)
+        guard !search.isEmpty else { return entries }
+        return entries.filter { search.matchesObject(named: $0.name, database: database, schema: $0.schema) }
     }
 
     /// A trigger is findable by its own name and by the table it fires for, because a reader who
@@ -466,7 +479,9 @@ enum DatabaseTreeFilter {
             let search = SidebarSearch(searchText)
             var matched: Set<CatalogName> = []
             for (schema, rows) in groups.rowsBySchema
-            where rows.contains(where: { search.matchesObject(named: $0.name, database: database, schema: schema.text) }) {
+            where rows.contains(where: {
+                search.matchesObject(named: $0.name, comment: $0.comment, database: database, schema: schema.text)
+            }) {
                 matched.insert(schema)
             }
             self.listed = Set(groups.rowsBySchema.keys)

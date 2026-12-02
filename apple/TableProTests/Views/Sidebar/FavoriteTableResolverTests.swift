@@ -273,6 +273,18 @@ struct FavoriteTableResolverTests {
         #expect(resolution.rows.map(\.entry.name) == ["orders"])
     }
 
+    @Test("A search matches a listed favorite by its comment")
+    func searchMatchesListedComment() {
+        let commented = TableInfo(name: "t_a", type: .table, rowCount: nil, schema: "public", comment: "客户表")
+        let resolution = resolve(
+            [entry("t_a", schema: "public"), entry("orders", schema: "public")],
+            sources: [source([commented, table("orders", schema: "public")], schemas: ["public"])],
+            search: "客户"
+        )
+
+        #expect(resolution.rows.map(\.entry.name) == ["t_a"])
+    }
+
     @Test("A qualified search matches the schema as well as the name")
     func qualifiedSearchMatchesSchema() {
         let entries = [entry("orders", schema: "sales"), entry("orders", schema: "public"), entry("refunds", schema: "sales")]
