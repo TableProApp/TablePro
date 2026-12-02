@@ -123,3 +123,21 @@ private struct AccountDeviceApprovalAttempt: View {
         .onDisappear { flow.close() }
     }
 }
+
+internal struct AccountRecoverEntrySheet: View {
+    @StateObject private var flow: AccountRecoverFlow
+    private let onClose: () -> Void
+
+    init(environment: AccountKeysEnvironment = .live, onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        _flow = StateObject(wrappedValue: AccountRecoverFlow(flows: environment.flows))
+    }
+
+    var body: some View {
+        AccountRecoverSheet(flow: flow) {
+            flow.discard()
+            onClose()
+        }
+        .onDisappear { flow.discard() }
+    }
+}

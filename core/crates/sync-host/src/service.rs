@@ -9,7 +9,7 @@ use tablepro_sync::SyncError;
 use tablepro_sync::adapters::library::DriverNames;
 use tablepro_sync::api::control::{
     ConflictChoice, HeldRecord, NewIdentityChoice, NewIdentityPlan, PassReason, RecordApproval, SyncCategories,
-    SyncControl, SyncPhase, SyncStatus, TeamConflict,
+    SyncControl, SyncPhase, SyncStatus, TeamConflict, Unsynced,
 };
 use tablepro_sync::api::state::Provider;
 use tablepro_sync::api::{RecordKey, ScopeInfo, ScopeName, TransportError};
@@ -111,6 +111,8 @@ pub struct HostStatus {
     pub conflicts: u32,
     pub held: u32,
     pub queued_changes: u32,
+    // The personal provider's only: Team Library words its own.
+    pub unsynced: Unsynced,
 }
 
 impl From<SyncStatus> for HostStatus {
@@ -128,6 +130,7 @@ impl From<SyncStatus> for HostStatus {
             conflicts: status.conflicts,
             held: status.held,
             queued_changes: status.queued_changes,
+            unsynced: status.unsynced,
         }
     }
 }
@@ -276,6 +279,7 @@ impl SyncHost {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             };
         }
         match self.control_now() {
@@ -298,6 +302,7 @@ impl SyncHost {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             },
         }
     }

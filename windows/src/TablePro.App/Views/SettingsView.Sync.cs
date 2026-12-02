@@ -18,6 +18,7 @@ public sealed partial class SettingsView
     // The dialogs close while a choice is saved, so a second Resolve would show the conflict being settled.
     private bool _syncResolving;
     private bool _identityChoosing;
+    private bool _syncKeysRunning;
     private CoreError? _syncProblem;
     private CoreError? _identityProblem;
 
@@ -87,7 +88,7 @@ public sealed partial class SettingsView
 
         var busy = _syncingNow || kind is SyncStatusKind.Syncing or SyncStatusKind.Starting;
         SyncStatusCard.Visibility = Visibility.Visible;
-        SyncStatusCard.Header = pane.WaitsInStatus ? SyncText.Waiting(pane, pane.Waits[0]) : SyncText.Status(kind);
+        SyncStatusCard.Header = SyncText.Header(pane);
         SyncStatusCard.Description = _syncProblem is { } problem ? Strings.Error(problem) : SyncText.Detail(pane);
         SyncStatusIcon.Glyph = pane.WaitsInStatus ? SyncText.WaitingGlyph : SyncText.Glyph(kind);
         SyncProgress.IsActive = busy;
@@ -97,7 +98,55 @@ public sealed partial class SettingsView
         SyncReviewButton.Visibility = pane.OffersReview ? Visibility.Visible : Visibility.Collapsed;
         SyncResolveButton.Visibility = pane.OffersResolve ? Visibility.Visible : Visibility.Collapsed;
         SyncResolveButton.IsEnabled = !_syncResolving;
+        ShowKeyAction(SyncRecoverButton, "KeysUseRecoveryKeyButton", pane.OffersRecovery);
+        ShowKeyAction(SyncSetUpKeyButton, "KeysSetUpButton", pane.OffersRecoveryKeySetup);
+        ShowKeyAction(SyncApproveButton, "SyncUploadKeysAction_ApproveThisPc", pane.OffersApproval);
     }
+
+    private void ShowKeyAction(Button button, string name, bool shows)
+    {
+        button.Content = Strings.Get(name);
+        button.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        button.IsEnabled = !_syncKeysRunning;
+    }
+
+    // One key dialog at a time.
+    private async Task RunKeyActionAsync(Func<Task> action)
+    {
+        if (_syncKeysRunning)
+        {
+            return;
+        }
+
+        _syncKeysRunning = true;
+        ShowSync();
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        finally
+        {
+            _syncKeysRunning = false;
+            ShowSync();
+        }
+    }
+
+    private async void OnSyncApprove(object sender, RoutedEventArgs e) =>
+        await RunKeyActionAsync(() => ApproveThisComputerAsync(
+            _workbench.Sync.Keys is KeyState.NeedsApproval waiting ? waiting.Request : null)).ConfigureAwait(true);
+
+    private async void OnSyncRecover(object sender, RoutedEventArgs e) =>
+        await RunKeyActionAsync(() => KeyDialogs.RecoverAsync(this, _workbench)).ConfigureAwait(true);
+
+    private async void OnSyncSetUpKey(object sender, RoutedEventArgs e) =>
+        await RunKeyActionAsync(async () =>
+        {
+            var made = await KeyDialogs.RecoveryKeyAsync(this, _workbench, RecoveryKeyPurpose.SetUp).ConfigureAwait(true);
+            if (made == KeyDialogResult.AskForApproval)
+            {
+                await ApproveThisComputerAsync(null).ConfigureAwait(true);
+            }
+        }).ConfigureAwait(true);
 
     private void ShowSyncWaiting(SyncPane pane)
     {

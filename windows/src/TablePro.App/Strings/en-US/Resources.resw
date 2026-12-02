@@ -7388,6 +7388,86 @@ New fingerprint: {2}</value>
   <data name="SyncStatusUnavailable" xml:space="preserve">
     <value>Sync is unavailable</value>
   </data>
+  <data name="SyncStatusNotSynced" xml:space="preserve">
+    <value>Some changes not synced</value>
+  </data>
+  <data name="SyncStatusApproveAgain" xml:space="preserve">
+    <value>Needs approval again</value>
+  </data>
+  <data name="SyncStatusRemoved" xml:space="preserve">
+    <value>Removed from your account</value>
+  </data>
+  <data name="SyncStatusKeysLost" xml:space="preserve">
+    <value>Keys couldn't be restored</value>
+  </data>
+  <data name="SyncUnsyncedUnreadable_one" xml:space="preserve">
+    <value>{0:N0} item is in a form this version of TablePro can't read. Update TablePro to apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedUnreadable_other" xml:space="preserve">
+    <value>{0:N0} items are in a form this version of TablePro can't read. Update TablePro to apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedReplacedKeys_one" xml:space="preserve">
+    <value>{0:N0} item was sent with keys your account has since replaced, so this computer didn't apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedReplacedKeys_other" xml:space="preserve">
+    <value>{0:N0} items were sent with keys your account has since replaced, so this computer didn't apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedChangedOnServer_one" xml:space="preserve">
+    <value>{0:N0} item was changed on the server after your devices sent it, so this computer didn't apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedChangedOnServer_other" xml:space="preserve">
+    <value>{0:N0} items were changed on the server after your devices sent them, so this computer didn't apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOlderCopy_one" xml:space="preserve">
+    <value>The server sent an older version of {0:N0} item, so this computer kept the one it has.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOlderCopy_other" xml:space="preserve">
+    <value>The server sent older versions of {0:N0} items, so this computer kept the ones it has.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOther_one" xml:space="preserve">
+    <value>{0:N0} item from TablePro Sync couldn't be read, so this computer didn't apply it.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedOther_other" xml:space="preserve">
+    <value>{0:N0} items from TablePro Sync couldn't be read, so this computer didn't apply them.</value>
+    <comment>{0} is the number of items.</comment>
+  </data>
+  <data name="SyncUnsyncedTooLarge_one" xml:space="preserve">
+    <value>{0:N0} change is too large to sync and stays on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedTooLarge_other" xml:space="preserve">
+    <value>{0:N0} changes are too large to sync and stay on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedRefused_one" xml:space="preserve">
+    <value>{0:N0} change couldn't be uploaded and stays on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedRefused_other" xml:space="preserve">
+    <value>{0:N0} changes couldn't be uploaded and stay on this computer.</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncUnsyncedApproveLeftOut" xml:space="preserve">
+    <value>If one of your devices was left out when your keys changed, approve it again.</value>
+  </data>
+  <data name="SyncUnsyncedAskAdministrator" xml:space="preserve">
+    <value>If this keeps happening, ask your administrator to check the server.</value>
+  </data>
+  <data name="SyncUnsyncedContactSupport" xml:space="preserve">
+    <value>If this keeps happening, contact TablePro support at hello@tablepro.app.</value>
+  </data>
+  <data name="SyncUnsyncedRestSynced" xml:space="preserve">
+    <value>Everything else is up to date.</value>
+  </data>
   <data name="SyncNeedsApprovalDetail" xml:space="preserve">
     <value>Approve this computer from another device signed in to your account, or use your recovery key.</value>
   </data>

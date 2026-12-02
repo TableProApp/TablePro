@@ -20,7 +20,8 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
         var passes: [PassReasonTag] = []
         // What woke the engine's scheduler, which runs the pass itself.
@@ -775,20 +776,26 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.coordinator.syncStatus == .error(.unexpected))
     }
 
-    @Test("The engine's signal reads its status again")
+    @Test("The engine's signal reads its status again, and a failed pass leaves the last sync where it was")
     func listenerRefreshesStatus() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
         await fixture.coordinator.passesFinished()
+        let unreadable = UnsyncedInfo(
+            changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 1, other: 0, tooLarge: 0, refused: 0
+        )
 
         fixture.engine.update { state in
             state.info.problem = "sync.icloud.quota_exceeded"
-            state.info.lastPassMs = 1_764_000_000_000
+            state.info.lastPassMs = 1_764_000_060_000
+            state.info.lastSyncedMs = 1_764_000_000_000
+            state.info.unsynced = unreadable
         }
         try #require(fixture.listener).statusChanged()
 
         try await waitUntil { fixture.coordinator.syncStatus == .error(.blocked(.storageFull)) }
         #expect(fixture.coordinator.lastSyncDate == Date(timeIntervalSince1970: 1_764_000_000))
+        #expect(fixture.coordinator.engineUnsynced == unreadable)
     }
 
     @Test("An iCloud account change cancels the call in flight, then asks for a pass")
@@ -1188,7 +1195,8 @@ struct SyncProviderCoordinatorStatusTests {
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
     }
 
@@ -1226,6 +1234,8 @@ struct SyncProviderCoordinatorStatusTests {
             "sync.unimplemented": .blocked(.unavailable),
             "sync.icloud.account_changed": nil,
             "sync.cancelled": nil,
+            // A pass that held a record its store refused synced the rest; the Sync pane names what stays out.
+            "sync.adapter.unreadable": nil,
             "sync.icloud.other": .unexpected
         ]
         for (code, error) in expected {

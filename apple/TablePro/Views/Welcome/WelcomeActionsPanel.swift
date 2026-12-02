@@ -6,6 +6,7 @@ struct WelcomeActionsPanel: View {
     @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var updates = UpdateCenter.shared
     @ObservedObject private var syncCoordinator = SyncProviderCoordinator.shared
+    @ObservedObject private var moves = ProviderMoves.shared
     @ObservedObject var approvals = SyncApprovalsModel.shared
     @ObservedObject var conflicts = TeamLibrary.shared.conflicts
     let onSignIn: () -> Void
@@ -80,6 +81,7 @@ struct WelcomeActionsPanel: View {
             VStack(spacing: 4) {
                 licenseLine
                 syncLine
+                serviceKeysLine
                 approvalsLine
                 conflictsLine
                 if featureAccess.supportAudience == .prospect {
@@ -155,6 +157,19 @@ struct WelcomeActionsPanel: View {
             .buttonStyle(.link)
             .help(presentation.message ?? "")
             .accessibilityIdentifier("welcome-sync-line")
+        }
+    }
+
+    // A key state stops uploads until the person acts, as the iCloud line's blockers do.
+    @ViewBuilder
+    private var serviceKeysLine: some View {
+        if let gate = SyncPaneLayout.keyBlocker(engine: moves.engineStatus, keys: moves.keyState) {
+            Button(gate.title) {
+                WindowOpener.shared.openSettings(tab: .sync)
+            }
+            .buttonStyle(.link)
+            .help(gate.detail ?? "")
+            .accessibilityIdentifier("welcome-sync-keys-line")
         }
     }
 

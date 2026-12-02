@@ -6,7 +6,7 @@ public sealed class SyncPaneTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly SyncStatus Idle = new(SyncPhase.Idle, null, Noon, null, 0, 0, 0, 0);
+    private static readonly SyncStatus Idle = new(SyncPhase.Idle, null, Noon, null, 0, 0, 0, 0) { LastSynced = Noon };
 
     private static readonly KeyState Approved = new KeyState.Approved(1, "D");
 
@@ -36,7 +36,7 @@ public sealed class SyncPaneTests
         var pane = Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved);
 
         Assert.Equal(SyncStatusKind.UpToDate, pane.Status);
-        Assert.Equal(Noon, pane.LastPass);
+        Assert.Equal(Noon, pane.LastSynced);
         Assert.True(pane.OffersSyncNow);
         Assert.False(pane.ShowsGate);
         Assert.Null(pane.Notice);
@@ -187,6 +187,92 @@ public sealed class SyncPaneTests
         Assert.Equal(
             SyncStatusKind.NeedsRecoveryKey,
             Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, KeyState.NoKeys.Instance).Status);
+    }
+
+    // A launch shows the last sync the core kept, and a pass that failed never moves it.
+    [Fact]
+    public void TheLastSyncIsTheOneThatGotThroughNotTheLastPass()
+    {
+        var failedLater = Idle with { LastPass = Noon.AddHours(1), LastSynced = Noon };
+        var never = Idle with { LastSynced = null };
+
+        Assert.Equal(Noon, Pane(SyncProvider.TableProSync, FeatureAccess.Available, failedLater, Approved).LastSynced);
+        Assert.Null(Pane(SyncProvider.TableProSync, FeatureAccess.Available, never, Approved).LastSynced);
+    }
+
+    // The core leaves a pass that failed for good at rest with its code, as on the Mac.
+    [Theory]
+    [InlineData(SyncPhase.Idle, "sync.server_too_old", SyncStatusKind.Unavailable)]
+    [InlineData(SyncPhase.Idle, "sync.state.newer_format", SyncStatusKind.Unavailable)]
+    [InlineData(SyncPhase.NeedsApproval, "sync.signed_out", SyncStatusKind.Unavailable)]
+    [InlineData(SyncPhase.Idle, "sync.network", SyncStatusKind.Waiting)]
+    [InlineData(SyncPhase.Idle, "account.unreachable", SyncStatusKind.Waiting)]
+    [InlineData(SyncPhase.Idle, "sync.cancelled", SyncStatusKind.UpToDate)]
+    [InlineData(SyncPhase.Idle, "sync.adapter.unreadable", SyncStatusKind.UpToDate)]
+    public void APassThatFailedAtRestIsNeverUpToDate(SyncPhase phase, string code, SyncStatusKind expected)
+    {
+        var status = Idle with { Phase = phase, Problem = code };
+
+        var pane = Pane(SyncProvider.TableProSync, FeatureAccess.Available, status, Approved);
+
+        Assert.Equal(expected, pane.Status);
+        Assert.Equal(expected == SyncStatusKind.UpToDate ? null : code, pane.Problem);
+    }
+
+    // E2E 0114 O1: copies the pull refused stayed out while the status read up to date.
+    [Fact]
+    public void WhatStaysOutOfSyncTakesThePlaceOfUpToDateAndWaitingValuesStayFirst()
+    {
+        var unsynced = new SyncUnsynced(2, 1, 0, 0, 0, 1, 0);
+        var resting = Idle with { Unsynced = unsynced };
+        var waiting = resting with { WaitingApprovals = 1 };
+        var syncing = resting with { Phase = SyncPhase.Syncing };
+
+        var pane = Pane(SyncProvider.TableProSync, FeatureAccess.Available, resting, Approved);
+        var withApprovals = Pane(SyncProvider.TableProSync, FeatureAccess.Available, waiting, Approved);
+        var running = Pane(SyncProvider.TableProSync, FeatureAccess.Available, syncing, Approved);
+
+        Assert.Equal(SyncStatusKind.NotSynced, pane.Status);
+        Assert.Equal(unsynced, pane.Unsynced);
+        Assert.True(pane.OffersSyncNow);
+        Assert.False(pane.WaitsInStatus);
+        Assert.Equal(SyncStatusKind.NotSynced, withApprovals.Status);
+        Assert.True(withApprovals.WaitsInStatus);
+        Assert.Equal(unsynced, withApprovals.Unsynced);
+        Assert.Equal(SyncStatusKind.Syncing, running.Status);
+        Assert.Equal(SyncUnsynced.None, running.Unsynced);
+    }
+
+    // E2E 0114 O2: a PC left out of a key change offers to be approved again where the status says so.
+    [Theory]
+    [InlineData(SyncLockCause.LeftOutOfRotation, true, true)]
+    [InlineData(SyncLockCause.Unanchored, true, true)]
+    [InlineData(SyncLockCause.PersonalStopped, true, true)]
+    [InlineData(SyncLockCause.OwnAccountReset, true, false)]
+    [InlineData(SyncLockCause.DeviceRemoved, false, false)]
+    [InlineData(SyncLockCause.AccountEnded, false, false)]
+    public void ALockedPcOffersTheWaysBackItsLockLeaves(SyncLockCause cause, bool approval, bool recovery)
+    {
+        var pane = Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, new KeyState.Locked(cause));
+
+        Assert.Equal(SyncStatusKind.Locked, pane.Status);
+        Assert.Equal(approval, pane.OffersApproval);
+        Assert.Equal(recovery, pane.OffersRecovery);
+        Assert.False(pane.OffersRecoveryKeySetup);
+    }
+
+    [Fact]
+    public void APcWaitingForApprovalOrForAKeyOffersItsStep()
+    {
+        var waiting = Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, new KeyState.NeedsApproval("R"));
+        var keyless = Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, KeyState.NoKeys.Instance);
+        var approved = Pane(SyncProvider.TableProSync, FeatureAccess.Available, Idle, Approved);
+
+        Assert.True(waiting.OffersApproval);
+        Assert.True(waiting.OffersRecovery);
+        Assert.True(keyless.OffersRecoveryKeySetup);
+        Assert.False(keyless.OffersApproval);
+        Assert.False(approved.OffersApproval || approved.OffersRecovery || approved.OffersRecoveryKeySetup);
     }
 
     [Fact]

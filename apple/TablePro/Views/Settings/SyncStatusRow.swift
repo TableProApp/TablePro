@@ -7,7 +7,7 @@ import SwiftUI
 
 // The Sync pane's Status row, for iCloud and for TablePro Sync alike. Review opens the changes waiting for approval,
 // Resolve the Team Library conflicts.
-struct SyncStatusRow: View {
+struct SyncStatusRow<Accessory: View>: View {
     let title: String
     let symbolName: String
     let isWarning: Bool
@@ -15,6 +15,9 @@ struct SyncStatusRow: View {
     let detail: String?
     var review: (() -> Void)?
     var resolve: (() -> Void)?
+    // Spares the row an empty line under the status when the accessory draws nothing.
+    var hasAccessory = false
+    @ViewBuilder var accessory: () -> Accessory
 
     var body: some View {
         LabeledContent {
@@ -40,8 +43,9 @@ struct SyncStatusRow: View {
                         .accessibilityIdentifier("settings-sync-status")
                 }
 
-                if review != nil || resolve != nil {
+                if review != nil || resolve != nil || hasAccessory {
                     HStack(spacing: 8) {
+                        accessory()
                         if let review {
                             Button(String(localized: "Review…"), action: review)
                                 .accessibilityHint(Text("Shows the Team Library changes that wait for your approval"))
@@ -61,5 +65,28 @@ struct SyncStatusRow: View {
                 Text(detail)
             }
         }
+    }
+}
+
+extension SyncStatusRow where Accessory == EmptyView {
+    init(
+        title: String,
+        symbolName: String,
+        isWarning: Bool,
+        isBusy: Bool,
+        detail: String?,
+        review: (() -> Void)? = nil,
+        resolve: (() -> Void)? = nil
+    ) {
+        self.init(
+            title: title,
+            symbolName: symbolName,
+            isWarning: isWarning,
+            isBusy: isBusy,
+            detail: detail,
+            review: review,
+            resolve: resolve,
+            accessory: { EmptyView() }
+        )
     }
 }

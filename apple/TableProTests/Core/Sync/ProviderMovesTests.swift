@@ -86,7 +86,8 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
     }
 
@@ -192,6 +193,10 @@ private final class Fixture {
     let log = MoveLog()
     let slice: SettingsSlice<SyncSettings>
     let engineChanges = PassthroughSubject<Void, Never>()
+    let keyChanges = PassthroughSubject<Void, Never>()
+    // What the core's key state reads now, and how many reads asked for it.
+    var keys: KeyStateInfo?
+    private(set) var keyReads = 0
     // The one service open at a time, as `SyncEngineHost` keeps it: opening another replaces it.
     private(set) var opened: FakeMoveEngine?
     var iCloudRuns = false
@@ -219,6 +224,11 @@ private final class Fixture {
                 return opened
             },
             engineChanges: engineChanges.eraseToAnyPublisher(),
+            keyChanges: keyChanges.eraseToAnyPublisher(),
+            keyState: { [unowned self] in
+                keyReads += 1
+                return keys
+            },
             iCloudRuns: { [unowned self] in iCloudRuns },
             iCloudStopReason: { [unowned self] in iCloudStopReason },
             passesFinished: { [unowned self] in
@@ -278,6 +288,28 @@ struct ProviderMovesTests {
             tlsFailure: nil,
             ai: nil
         ))
+    }
+
+    // MARK: - Key state
+
+    // E2E 0114 O2: a Mac left out of a key change read Up to Date, since the Sync pane never heard the keys.
+    @Test("The key state follows the core's key signal, read once after the open and the last one winning")
+    func keyStateFollowsTheKeySignal() async throws {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.keys = .approved(av: 1, keyDevice: "D")
+        fixture.moves.start()
+        try await waitUntil { fixture.moves.keyState == .approved(av: 1, keyDevice: "D") }
+        let afterOpen = fixture.keyReads
+
+        fixture.keys = .locked(cause: .leftOutOfRotation)
+        fixture.keyChanges.send()
+        try await waitUntil { fixture.moves.keyState == .locked(cause: .leftOutOfRotation) }
+        fixture.engineChanges.send()
+        let afterStatus = fixture.keyReads
+
+        #expect(afterOpen == 1)
+        #expect(afterStatus == 2)
+        #expect(!fixture.log.all.contains { $0.contains("keyState") })
     }
 
     // MARK: - To TablePro Sync
@@ -1121,7 +1153,8 @@ private final class CoordinatedEngine: SyncEngine, SyncMoveEngine, @unchecked Se
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
     }
 
