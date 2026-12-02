@@ -94,8 +94,9 @@ pub trait RecordAdapter: Send + Sync {
     }
 
     // The record's store took the copy `parent_landing` was asked about, or refused it: a secret for where the record
-    // points now comes back, the one taken out or the one its envelope was sealed for. An error keeps the secret out
-    // and its envelope held back until a later pass puts it back.
+    // points now comes back, the one taken out or the one its envelope was sealed for. One for where it no longer points
+    // stays out, its envelope held back, until the record points there again (0117). An error keeps the secret out and
+    // its envelope held back until a later pass puts it back.
     async fn parent_landed(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Result<(), AdapterError> {
         let _ = (scope, kind, record_id);
         Ok(())

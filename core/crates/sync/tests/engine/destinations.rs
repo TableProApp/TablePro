@@ -859,6 +859,149 @@ async fn a_restored_store_that_lost_the_record_keeps_its_envelope() {
     assert_eq!(vault.password(record).as_deref(), Some("hunter2"));
 }
 
+// The Mac, which keeps no secrets, moved the connection to `db.new`, so no envelope is sealed for it, and the pull took
+// the password out of the mini's store; its envelope stays sealed for `db.old`. The iPad keeps the password too.
+struct MovedByAPull {
+    server: Arc<FakeServer>,
+    mini: Device,
+    vault: Arc<Vault>,
+    mac: Device,
+    ipad: Device,
+    ipad_vault: Arc<Vault>,
+    record: Uuid,
+    id: String,
+}
+
+async fn moved_by_a_pull(record: Uuid) -> MovedByAPull {
+    let server = FakeServer::new();
+    let (mini, vault) = with_secrets(&server, "dev_mini").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let (ipad, ipad_vault) = with_secrets(&server, "dev_ipad").await;
+    let id = tablepro_records::record_id::uuid_id(record);
+    mini.connections.put(&id, pointing_at("db.old"));
+    vault.set(record, "hunter2");
+    mini.sync().await;
+    mac.sync().await;
+    ipad.sync().await;
+    assert_eq!(ipad_vault.password(record).as_deref(), Some("hunter2"));
+    mac.connections.put(&id, pointing_at("db.new"));
+    mac.sync().await;
+    mini.sync().await;
+    assert_eq!(mini.connections.get(&id), Some(pointing_at("db.new")));
+    assert_eq!(vault.password(record), None);
+    MovedByAPull {
+        server,
+        mini,
+        vault,
+        mac,
+        ipad,
+        ipad_vault,
+        record,
+        id,
+    }
+}
+
+#[tokio::test]
+async fn a_destination_edited_back_here_after_a_pulled_move_gets_its_password_back_and_keeps_its_envelope() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xC7)).await;
+    let held = moved.mini.sync.held_records().await.unwrap();
+    let status = moved.mini.sync.status();
+
+    moved.mini.connections.put(&moved.id, pointing_at("db.old"));
+    moved.mini.sync().await;
+
+    assert!(held.is_empty());
+    assert_eq!(status.held, 0);
+    assert_eq!(moved.vault.password(moved.record).as_deref(), Some("hunter2"));
+    assert_eq!(
+        sealed_on_server(&moved.server, &moved.id),
+        Some(("hunter2".to_owned(), password_destination("db.old")))
+    );
+}
+
+// The Mac moved the connection back to `db.old`. Before the mini pulled that, its library came back from a backup taken
+// while the connection pointed there, so the refill finds the store's copy equal to the server's and lands nothing.
+#[tokio::test]
+async fn a_restore_equal_to_the_server_s_copy_puts_back_the_password_a_pulled_move_took_out() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xC8)).await;
+    moved.mac.connections.put(&moved.id, pointing_at("db.old"));
+    moved.mac.sync().await;
+    moved.mini.connections.put(&moved.id, pointing_at("db.old"));
+    moved.mini.connections_file.restored();
+
+    moved.mini.sync().await;
+    moved.mini.sync().await;
+
+    assert_eq!(moved.mini.connections.get(&moved.id), Some(pointing_at("db.old")));
+    assert_eq!(moved.vault.password(moved.record).as_deref(), Some("hunter2"));
+    assert_eq!(
+        sealed_on_server(&moved.server, &moved.id),
+        Some(("hunter2".to_owned(), password_destination("db.old")))
+    );
+}
+
+#[tokio::test]
+async fn a_password_the_person_removes_after_it_came_back_deletes_its_envelope() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xC9)).await;
+    moved.mini.connections.put(&moved.id, pointing_at("db.old"));
+    moved.mini.sync().await;
+    let back = moved.vault.password(moved.record);
+
+    moved.vault.held.lock().unwrap().clear();
+    moved.mini.sync().await;
+    moved.mini.sync().await;
+
+    assert_eq!(back.as_deref(), Some("hunter2"));
+    assert_eq!(moved.vault.password(moved.record), None);
+    assert_eq!(sealed_on_server(&moved.server, &moved.id), None);
+    assert!(
+        moved
+            .server
+            .stored(personal(), "secret_envelope", &envelope_of(&moved.id))
+            .is_some()
+    );
+}
+
+// The iPad sends a password for `db.new`, which lands on the mini, and the person removes it there: the landing that
+// took the old password out has nothing left to put back.
+#[tokio::test]
+async fn a_password_another_device_sent_for_the_new_destination_and_removed_here_deletes_its_envelope() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xCA)).await;
+    moved.ipad.sync().await;
+    moved.ipad_vault.set(moved.record, "typed on the ipad");
+    moved.ipad.sync().await;
+    moved.mini.sync().await;
+    let landed = moved.vault.password(moved.record);
+
+    moved.vault.held.lock().unwrap().clear();
+    moved.mini.sync().await;
+    moved.mini.sync().await;
+
+    assert_eq!(landed.as_deref(), Some("typed on the ipad"));
+    assert_eq!(moved.vault.password(moved.record), None);
+    assert_eq!(sealed_on_server(&moved.server, &moved.id), None);
+}
+
+// A password the person types for the new destination goes up, and removing it then is a removal.
+#[tokio::test]
+async fn a_password_typed_here_for_the_new_destination_and_removed_deletes_its_envelope() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xCB)).await;
+    moved.vault.set(moved.record, "typed on the mini");
+    moved.mini.sync().await;
+    let sent = sealed_on_server(&moved.server, &moved.id);
+
+    moved.vault.held.lock().unwrap().clear();
+    moved.mini.sync().await;
+    moved.mini.sync().await;
+
+    assert_eq!(
+        sent,
+        Some(("typed on the mini".to_owned(), password_destination("db.new")))
+    );
+    assert_eq!(moved.vault.password(moved.record), None);
+    assert_eq!(sealed_on_server(&moved.server, &moved.id), None);
+}
+
 // The keys after a rotation to version 2. Without `older_opens`, the copy under version 1 the base holds does not open
 // now.
 struct Rotated {
@@ -1302,4 +1445,36 @@ async fn with_ssh_profiles_off_a_password_another_device_sent_lands_once_they_ar
 
     assert_eq!(while_off.as_deref(), Some("hunter2"));
     assert_eq!(mini.vault.ssh_password(profile).as_deref(), Some("changed on the mac"));
+}
+
+// SSH profiles off with passwords on: putting back a password a pulled move took out is no landing, as it is the value
+// taken out and no copy pulled since, so it goes back once the profile points there again, and nothing goes up.
+#[tokio::test]
+async fn with_ssh_profiles_off_a_password_a_pulled_move_took_out_goes_back_when_the_profile_points_there_again() {
+    let server = FakeServer::new();
+    let profile = Uuid::from_u128(0xD4);
+    let id = tablepro_records::record_id::uuid_id(profile);
+    let mini = synced_profile(&server, "dev_mini", profile).await;
+    let mac = with_profiles(&server, "dev_mac").await;
+    mac.device.sync().await;
+    mac.profiles.put(&id, profile_at("ssh.new"));
+    mac.vault.held.lock().unwrap().clear();
+    mac.device.sync().await;
+    mini.device.sync().await;
+    let taken_out = mini.vault.ssh_password(profile);
+    ssh_profiles(&mini.device, false).await;
+
+    mini.profiles.put(&id, profile_at("ssh.internal"));
+    mini.device.sync().await;
+    let back_while_off = mini.vault.ssh_password(profile);
+    let sent_while_off = ssh_sealed_on_server(&server, &id);
+    ssh_profiles(&mini.device, true).await;
+    mini.device.sync().await;
+
+    let synced = Some(("hunter2".to_owned(), ssh_destination("ssh.internal")));
+    assert_eq!(taken_out, None);
+    assert_eq!(back_while_off.as_deref(), Some("hunter2"));
+    assert_eq!(sent_while_off, synced);
+    assert_eq!(mini.vault.ssh_password(profile).as_deref(), Some("hunter2"));
+    assert_eq!(ssh_sealed_on_server(&server, &id), synced);
 }
