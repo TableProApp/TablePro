@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::{Value, json};
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
-use tablepro_sync::api::control::{SyncControl, SyncPhase};
+use tablepro_sync::api::control::{SyncControl, SyncPhase, approval_digest};
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{DeviceRowId, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{ApprovalDecision, ApprovalRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
@@ -252,6 +253,78 @@ async fn personal_rows_an_earlier_build_left_go_and_nothing_they_held_lands() {
     assert_eq!(left.deleted, None);
     assert_eq!(left.fields, Some(at("Stage", "stage.example.com")));
     assert_eq!((status.waiting_approvals, status.phase), (0, SyncPhase::Idle));
+}
+
+// 0114: from the file's open, before the pass that drops them, personal rows an earlier build left stay out of the
+// review, its count and its decisions, while a team's value waiting in the same file shows.
+#[tokio::test]
+async fn an_opened_file_lists_and_counts_only_a_team_s_values_before_any_pass() {
+    let server = team_server();
+    let dir = tempfile::tempdir().unwrap();
+    let device_store = Arc::new(FakeDeviceStore::new());
+    let personal_key = RecordKey::new(ScopeName::Personal, Kind::Connection, id(1));
+    let waiting = |key: RecordKey| {
+        Row::Approval(ApprovalRow {
+            key,
+            field: "/host".to_owned(),
+            pulled: json!("elsewhere.example.com"),
+            decision: ApprovalDecision::Waiting {
+                kept: Some(json!("db.internal")),
+            },
+        })
+    };
+    let put = |row: Row| {
+        let device_store = Arc::clone(&device_store);
+        let dir = dir.path().to_owned();
+        async move {
+            let state = open_on_disk(&dir, "dev_mini", &device_store).await;
+            let mut txn = state.begin().await.unwrap();
+            txn.put(row).await.unwrap();
+            txn.commit().await.unwrap();
+        }
+    };
+    let open = || async {
+        let mini = DeviceBuilder::new(&server, "dev_mini")
+            .team_library(team())
+            .state(open_on_disk(dir.path(), "dev_mini", &device_store).await)
+            .build()
+            .await;
+        mini.sync.read_counts().await;
+        mini
+    };
+
+    put(waiting(personal_key.clone())).await;
+    let personal_only = open().await;
+    let listed_alone = personal_only.sync.approvals().await.unwrap();
+    let status_alone = personal_only.sync.status();
+    let decided = personal_only
+        .sync
+        .decide_approval(
+            personal_key.clone(),
+            "/host".to_owned(),
+            approval_digest(&json!("elsewhere.example.com")),
+            true,
+        )
+        .await;
+    drop(personal_only);
+    put(waiting(key("c1"))).await;
+    let both = open().await;
+    let listed = both.sync.approvals().await.unwrap();
+    let status = both.sync.status();
+
+    assert!(listed_alone.is_empty());
+    assert_eq!(status_alone.waiting_approvals, 0);
+    assert_ne!(status_alone.phase, SyncPhase::NeedsApproval);
+    assert!(
+        matches!(decided, Err(SyncError::Unknown { what: "approval" })),
+        "{decided:?}"
+    );
+    assert_eq!(
+        listed.iter().map(|record| record.key.clone()).collect::<Vec<_>>(),
+        vec![key("c1")]
+    );
+    assert_eq!(status.waiting_approvals, 1);
+    assert_eq!(both.rows(RowRange::Table(Table::Approvals)).await.len(), 2);
 }
 
 #[tokio::test]

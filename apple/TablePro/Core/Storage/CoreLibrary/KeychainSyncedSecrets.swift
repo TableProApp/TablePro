@@ -12,9 +12,11 @@ import TableProFFI
 // leaves the iCloud copy the devices still on iCloud share (core ADR 0044, iCloud Keychain).
 nonisolated internal final class KeychainSyncedSecrets: HostSyncedSecrets, @unchecked Sendable {
     private let keychain: any KeychainStoring
+    private let landings: SecretLandings
 
-    init(keychain: any KeychainStoring) {
+    init(keychain: any KeychainStoring, landings: SecretLandings = .shared) {
         self.keychain = keychain
+        self.landings = landings
     }
 
     func kinds(parent: SyncedSecretParentTag) -> [String] {
@@ -43,13 +45,17 @@ nonisolated internal final class KeychainSyncedSecrets: HostSyncedSecrets, @unch
     }
 
     func store(secret: SyncedSecretRef, value: String) throws {
-        guard keychain.writeString(value, forKey: try Self.key(secret), deviceOnly: true) else {
+        let key = try Self.key(secret)
+        landings.landing(try Self.parent(secret))
+        guard keychain.writeString(value, forKey: key, deviceOnly: true) else {
             throw HostSecretError.Failed(detail: "the keychain refused the write")
         }
     }
 
     func delete(secret: SyncedSecretRef) throws {
-        guard keychain.removeOwnItem(forKey: try Self.key(secret)) else {
+        let key = try Self.key(secret)
+        landings.landing(try Self.parent(secret))
+        guard keychain.removeOwnItem(forKey: key) else {
             throw HostSecretError.Failed(detail: "the keychain refused the removal")
         }
     }
@@ -61,9 +67,7 @@ nonisolated internal final class KeychainSyncedSecrets: HostSyncedSecrets, @unch
     private static let sslKeyPassphrase = "ssl_key_passphrase"
 
     static func key(_ secret: SyncedSecretRef) throws -> String {
-        guard let id = UUID(uuidString: secret.parentId) else {
-            throw HostSecretError.Failed(detail: "not a record id")
-        }
+        let id = try parent(secret)
         switch (secret.parent, secret.kind) {
         case (.connection, password):
             return "com.TablePro.password.\(id.uuidString)"
@@ -86,5 +90,12 @@ nonisolated internal final class KeychainSyncedSecrets: HostSyncedSecrets, @unch
         default:
             throw HostSecretError.Unavailable(detail: "this Mac keeps no such secret")
         }
+    }
+
+    private static func parent(_ secret: SyncedSecretRef) throws -> UUID {
+        guard let id = UUID(uuidString: secret.parentId) else {
+            throw HostSecretError.Failed(detail: "not a record id")
+        }
+        return id
     }
 }

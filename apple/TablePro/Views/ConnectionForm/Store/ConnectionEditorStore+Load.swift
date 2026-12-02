@@ -13,6 +13,12 @@ import TableProUtilities
 
 extension ConnectionEditorStore {
     func load(_ request: Request) {
+        // A secret a pull landed is for where the core's file points, which the library may not have read yet; read
+        // first, so the profiles the context lists are the ones the record names.
+        var landings: UInt64 = 0
+        if case .edit(let id) = request {
+            landings = DialedSecrets.readBackLandings(for: id, storage: storage)
+        }
         context = makeContext()
         switch request {
         case .new(_, let parsedURL):
@@ -39,6 +45,10 @@ extension ConnectionEditorStore {
             var secrets = DraftSecrets()
             let reads = storage.recordingSecretReads {
                 secrets = readSecrets(of: record)
+            }
+            // One that landed during the read may belong to another destination than the record shows: none is shown.
+            if DialedSecrets.landed(since: landings, for: record, storage: storage) {
+                secrets = .none
             }
             unreadableSecretKeys = reads.unreadable
             loadedSecrets = reads.loaded

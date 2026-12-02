@@ -83228,6 +83228,9 @@
     "End-to-end encryption needs a sign-in to your TablePro account. This Mac keeps its data." : {
 
     },
+    "End-to-end encryption protects everything TablePro Sync carries and Team Library's passwords. Your plan includes neither, so this Mac needs no keys." : {
+
+    },
     "End-to-end encryption protects the passwords TablePro Sync and Team Library carry. Your plan includes neither, so this Mac needs no keys." : {
 
     },
@@ -192683,6 +192686,9 @@
     "Shows the setting to fix" : {
 
     },
+    "Shows the Team Library changes that wait for your approval" : {
+
+    },
     "Shows the Team Library items you and a teammate both changed" : {
 
     },
@@ -221621,6 +221627,9 @@
     "The server named an address the tunnel cannot forward to." : {
 
     },
+    "The server needs an update before it can sync this Mac's library. Your data stays on this Mac." : {
+
+    },
     "The server no longer knows this license key." : {
       "localizations" : {
         "fr" : {
@@ -225313,6 +225322,9 @@
       }
     },
     "These changes are not uploaded yet and are lost if you discard them: %@." : {
+
+    },
+    "These changes came from your team. They can change where a Team Library connection signs in, its Safe Mode, or its AI policy, so nothing here applies on this Mac until you approve it." : {
 
     },
     "These changes drop %@, the account this connection uses." : {
@@ -229782,10 +229794,10 @@
     "This Mac can't remove “%@”" : {
 
     },
-    "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. Everything on this Mac moves, and nothing here is lost." : {
+    "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them." : {
 
     },
-    "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them." : {
+    "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along, and items they deleted since then stay on this Mac. Everything on this Mac moves, and nothing here is lost." : {
 
     },
     "This Mac can't sync with iCloud one last time before it moves, so changes made on your other devices since its last sync with iCloud don't come along. Everything on this Mac moves, and nothing here is lost." : {
@@ -229975,6 +229987,9 @@
           }
         }
       }
+    },
+    "This Mac's data goes up to your TablePro account end-to-end encrypted. The server can't read your connections, saved queries, settings, passwords or query history." : {
+
     },
     "This Mac's data goes up to your TablePro account, end-to-end encrypted." : {
 
@@ -252397,6 +252412,9 @@
           }
         }
       }
+    },
+    "Your team changed Team Library connections. Review the changes before they apply on this Mac." : {
+
     },
     "Your team doesn't sync passwords, so teammates enter their own." : {
 

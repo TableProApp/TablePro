@@ -75,7 +75,7 @@ impl ServiceSync {
                             writes.bases.push(kept_base(&local, &record, copy.as_ref(), false));
                         }
                         if refills(pull, &local) {
-                            floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
+                            floor_to_store(pull, adapters, &local, copy.as_ref(), &record, writes);
                         }
                     }
                     writes.held.push(held(HeldReason::Unreadable, wire, record));
@@ -208,7 +208,7 @@ impl ServiceSync {
         {
             // A store in refill still takes the floor's copy, so no restored value goes up as an edit.
             if refills(pull, &local) {
-                floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
+                floor_to_store(pull, adapters, &local, copy.as_ref(), &record, writes);
             }
             writes.held.push(held(HeldReason::Unreadable, wire, record));
             return Ok(());
@@ -266,7 +266,7 @@ impl ServiceSync {
                 tracing::debug!(hold, write_back, "a sealed copy does not count");
                 writes.bases.push(kept_base(&local, &record, copy.as_ref(), write_back));
                 if refill {
-                    floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
+                    floor_to_store(pull, adapters, &local, copy.as_ref(), &record, writes);
                 }
                 if hold {
                     writes.held.push(held(HeldReason::Unreadable, wire, record));
@@ -321,7 +321,7 @@ impl ServiceSync {
         let copy = sealed::floor(txn, &local).await?.and_then(|floor| floor.copy);
         // A tombstone counts for nothing in a store in refill: it takes the floor's copy.
         if refills(pull, &local) {
-            floor_to_store(adapters, &local, copy.as_ref(), &record, writes);
+            floor_to_store(pull, adapters, &local, copy.as_ref(), &record, writes);
         }
         // A policy reaches the rows a sealed deletion left too: the device's copy is that deletion, which stays a
         // deletion the person made.
@@ -372,7 +372,7 @@ impl ServiceSync {
     // restored value never goes up as an edit or a write-back (0114, A store in refill).
     pub(super) async fn refill_from_floors(
         &self,
-        pull: &Pull,
+        pull: &mut Pull,
         adapters: &[Arc<dyn RecordAdapter>],
         writes: &mut PageWrites,
     ) -> Result<(), SyncError> {
@@ -405,18 +405,46 @@ impl ServiceSync {
             {
                 continue;
             }
-            let record = PulledRecord {
-                kind: key.kind.clone(),
-                record_id: key.record_id.clone(),
-                tag: ChangeTag::Service(String::new()),
-                fields: None,
-                fields_json: None,
-                deleted: None,
-                service: None,
-            };
-            floor_to_store(adapters, &key, Some(&copy), &record, writes);
+            floor_to_store(pull, adapters, &key, Some(&copy), &unserved(&key), writes);
         }
         Ok(())
+    }
+
+    // The floor's copy of each record a store in refill refused it for, again: no copy was served to retry with.
+    pub(super) async fn floors_again(
+        &self,
+        pull: &mut Pull,
+        adapters: &[Arc<dyn RecordAdapter>],
+        keys: &[RecordKey],
+        writes: &mut PageWrites,
+    ) -> Result<(), SyncError> {
+        let mut txn = begin(&self.state).await?;
+        let mut copies = Vec::new();
+        for key in keys {
+            match sealed::floor(txn.as_mut(), key).await?.and_then(|floor| floor.copy) {
+                Some(copy) => copies.push((key.clone(), copy)),
+                // Nothing left to take: the hold has no copy behind it.
+                None => writes.unheld.push(key.clone()),
+            }
+        }
+        drop(txn);
+        for (key, copy) in copies {
+            floor_to_store(pull, adapters, &key, Some(&copy), &unserved(&key), writes);
+        }
+        Ok(())
+    }
+}
+
+// The record a floor's copy goes to the store as when no copy was served for it.
+pub(super) fn unserved(key: &RecordKey) -> PulledRecord {
+    PulledRecord {
+        kind: key.kind.clone(),
+        record_id: key.record_id.clone(),
+        tag: ChangeTag::Service(String::new()),
+        fields: None,
+        fields_json: None,
+        deleted: None,
+        service: None,
     }
 }
 
@@ -424,11 +452,14 @@ fn refills(pull: &Pull, local: &RecordKey) -> bool {
     pull.held_refills.contains(local) || local.kind.known().is_some_and(|kind| pull.pull_wins.contains(&kind))
 }
 
+// Under the record's local id, so a store that refuses it holds the record where the push looks, with the copy served
+// standing in for it, which the next pull offers again in refill.
 fn floor_to_store(
+    pull: &mut Pull,
     adapters: &[Arc<dyn RecordAdapter>],
     local: &RecordKey,
     copy: Option<&FloorCopy>,
-    record: &PulledRecord,
+    served: &PulledRecord,
     writes: &mut PageWrites,
 ) {
     let Some(copy) = copy else {
@@ -451,5 +482,15 @@ fn floor_to_store(
         },
         (None, false) => return,
     };
-    writes.store.push((index, record.clone(), change));
+    if served.record_id != local.record_id {
+        pull.sealed.insert(local.clone(), served.clone());
+    }
+    let record = PulledRecord {
+        record_id: local.record_id.clone(),
+        fields: None,
+        fields_json: None,
+        service: None,
+        ..served.clone()
+    };
+    writes.repairs.push((index, record, change));
 }
