@@ -383,7 +383,28 @@ struct DatabaseConnectionDisplayTests {
         )
 
         #expect(!connection.connectionSubtitle.contains("localhost"))
-        #expect(!connection.destinationSummary.contains("localhost"))
+    }
+
+    @Test("DynamoDB Local names the emulator its driver dials when the endpoint is left empty")
+    func dynamoDBLocalNamesItsDefaultEmulator() {
+        let connection = DatabaseConnection(
+            name: "Local", host: "localhost", port: 0, type: .dynamodb,
+            additionalFields: ["awsAuthMethod": "local", "awsRegion": "us-east-1"]
+        )
+
+        #expect(connection.connectionSubtitle == "localhost:8000")
+    }
+
+    @Test("A URL that does not parse is never shown as typed, so its credentials stay hidden")
+    func unparsedURLIsNotShown() {
+        let connection = DatabaseConnection(
+            name: "Edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "https://alice:secret@db.example:bad/v1?token=abc"]
+        )
+
+        #expect(!connection.connectionSubtitle.contains("secret"))
+        #expect(!connection.connectionSubtitle.contains("token"))
+        #expect(DatabaseConnection.serverAddress(in: "alice:secret@db.example:8080") == nil)
     }
 
     @Test("Address parsing keeps host and port and never reads an account or region as one")

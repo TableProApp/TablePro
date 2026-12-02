@@ -82,7 +82,8 @@ extension DatabaseConnection {
         if activeServerEndpointFields != nil {
             let server = serverEndpoint
             servers = [HostListEndpoint(host: server.host, port: server.port).entry]
-        } else if hostIsPlaceholder {
+        } else if hostIsPlaceholder, pluginServerAddress != nil {
+            // Only a server a field names proves the placeholder unused: Snowflake falls back to Host for its account.
             servers = []
         } else {
             servers = [host.isEmpty || host.hasPrefix("/") ? endpointDescription : HostListEndpoint(host: host, port: port).entry]

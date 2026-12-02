@@ -137,8 +137,10 @@ struct PromptedPasswordKeyTests {
     @Test("A Snowflake prompt still names an account kept in Host")
     func summaryKeepsARealHostOnAnAPIEngine() {
         let connection = DatabaseConnection(name: "Snow", host: "attacker-account", port: 443, type: .snowflake)
+        let placeholder = DatabaseConnection(name: "Snow", host: "localhost", port: 443, type: .snowflake)
 
         #expect(connection.destinationSummary.hasPrefix("attacker-account"))
+        #expect(placeholder.destinationSummary.hasPrefix("localhost"))
     }
 
     @Test("A Snowflake account on another engine is not named")

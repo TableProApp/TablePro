@@ -102,11 +102,43 @@ extension DatabaseConnection {
     // Where an API engine's own fields send it: a URL or an emulator before an account, project or region.
     var pluginDestinationDescription: String? {
         guard PluginMetadataRegistry.shared.snapshot(for: type)?.connectionMode == .apiOnly else { return nil }
-        // Attached databases open beside the main one; they never say where the connection goes.
-        let values = activeDestinationFieldIds
+        if let server = defaultServerAddress {
+            return server
+        }
+        // A URL that does not parse can carry credentials, so only a plain name is shown as typed.
+        return pluginServerAddress ?? pluginDestinationValues.first { !$0.contains("://") && !$0.contains("@") }
+    }
+
+    // A server address one of the engine's own fields holds, which its driver dials in place of Host.
+    var pluginServerAddress: String? {
+        pluginDestinationValues.lazy.compactMap(Self.serverAddress(in:)).first
+    }
+
+    // Attached databases open beside the main one; they never say where the connection goes.
+    private var pluginDestinationValues: [String] {
+        activeDestinationFieldIds
             .filter { $0 != AttachedDatabaseList.fieldId }
             .compactMap { additionalFields[$0]?.trimmingCharacters(in: .whitespaces).nilIfEmpty }
-        return values.lazy.compactMap(Self.serverAddress(in:)).first ?? values.first
+    }
+
+    private struct DefaultServer {
+        let type: DatabaseType
+        let mode: (field: String, value: String)
+        let endpointField: String
+        let address: String
+    }
+
+    // A mode whose driver dials a fixed server while its endpoint field is empty, as its plugin defaults it.
+    private static let defaultServers = [
+        DefaultServer(type: .dynamodb, mode: ("awsAuthMethod", "local"), endpointField: "awsEndpointUrl", address: "localhost:8000"),
+    ]
+
+    private var defaultServerAddress: String? {
+        Self.defaultServers.first { entry in
+            entry.type == type
+                && additionalFields[entry.mode.field] == entry.mode.value
+                && (additionalFields[entry.endpointField] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        }?.address
     }
 
     // A URL shows its host, and its port when it is not the scheme's own, the way Host and Port show.
@@ -118,7 +150,7 @@ extension DatabaseConnection {
         }
         guard let separator = value.lastIndex(of: ":"),
               let port = Int(value[value.index(after: separator)...]), (1...65_535).contains(port),
-              !value[..<separator].isEmpty, !value.contains("/") else { return nil }
+              !value[..<separator].isEmpty, !value.contains("/"), !value.contains("@") else { return nil }
         return value
     }
 
