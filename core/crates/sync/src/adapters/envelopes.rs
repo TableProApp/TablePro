@@ -270,6 +270,96 @@ impl EnvelopeAdapter {
             .collect())
     }
 
+    // The parents whose store holds a copy a restore left and the refill could not replace, which the engine holds
+    // under its local id and never sends (0114, A store in refill).
+    async fn restored(&self) -> Result<HashSet<(Kind, Uuid)>, AdapterError> {
+        let mut txn = self.state.begin().await.map_err(state_error)?;
+        let rows = txn
+            .scan(&RowRange::Scope(Table::Held, ScopeName::Personal))
+            .await
+            .map_err(state_error)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if row.reason == HeldReason::RefusedInRefill => {
+                    let kind = row.key.kind.known().filter(|kind| PARENTS.contains(kind))?;
+                    Some((kind, parse_uuid(&row.key.record_id)?))
+                }
+                _ => None,
+            })
+            .collect())
+    }
+
+    // One secret of a record that syncs, as `records` lists it.
+    async fn listing(
+        &self,
+        reference: &SecretRef,
+        (envelope, record_id): (&EnvelopeId, &str),
+        fields: &Value,
+        base: Option<&Value>,
+        reading: &Reading,
+    ) -> Listed {
+        let held = match self.secrets.load(reference).await {
+            Ok(held) => held,
+            // A secret the store cannot read now is no deletion.
+            Err(error) => {
+                tracing::warn!(code = error.code(), "a secret could not be read to sync");
+                return if base.is_some() {
+                    Listed::Unreadable
+                } else {
+                    Listed::Missing
+                };
+            }
+        };
+        let dest = destination(reference.parent, &reference.secret, fields);
+        let Some(held) = held else {
+            // Held back while its record points elsewhere than it was sealed for, or while its landing is not settled,
+            // which is no deletion (0114, A pulled destination does not take a stored secret). Removed here otherwise:
+            // its envelope goes, as the diff reads a base with no record.
+            let sealed_for = match base {
+                Some(base) => self.known(envelope, record_id, base).await,
+                None => None,
+            };
+            let held_back =
+                sealed_for.is_some_and(|known| known.dest != dest) || reading.landings.contains_key(record_id);
+            return match base.filter(|_| held_back) {
+                // Read as the copy the server holds, so nothing goes up and a newer copy still lands.
+                Some(base) => Listed::Copy(base.clone()),
+                None => Listed::Missing,
+            };
+        };
+        // A secret is sealed for the destination it was read for. A pulled move takes the secret out first
+        // (`parent_landing`), so one held beside another destination than its envelope's was set there by the person,
+        // or they moved the record here. A copy a restore left is no move of theirs: the secret that synced stays
+        // sealed for where it synced.
+        let restored = reading.restored.contains(&(reference.parent, reference.parent_id));
+        let dest = match base.filter(|_| restored) {
+            Some(base) => self.synced_for(envelope, record_id, &held, base).await.unwrap_or(dest),
+            None => dest,
+        };
+        match self
+            .current(envelope, record_id, &held, &dest, base, reading.version)
+            .await
+        {
+            Some(fields) => Listed::Copy(fields),
+            None => Listed::Unreadable,
+        }
+    }
+
+    // Where the secret that synced was sealed for, when the store still holds that secret.
+    async fn synced_for(
+        &self,
+        envelope: &EnvelopeId,
+        record_id: &str,
+        secret: &SecretString,
+        base: &Value,
+    ) -> Option<Value> {
+        self.known(envelope, record_id, base)
+            .await
+            .filter(|known| known.secret == digest(secret))
+            .map(|known| known.dest)
+    }
+
     // A mark that already says where its record pointed keeps it until it is settled: a later landing that takes
     // nothing out has nothing newer to say.
     async fn mark_landing(&self, marks: &Marks) -> Result<Marks, AdapterError> {
@@ -687,6 +777,22 @@ struct Parents {
     unreadable: HashSet<(Kind, String)>,
 }
 
+// What `records` reads once beside the parents.
+struct Reading {
+    landings: Marks,
+    restored: HashSet<(Kind, Uuid)>,
+    version: Option<Version>,
+}
+
+enum Listed {
+    // Its sealed copy, or the base it is held back as.
+    Copy(Value),
+    // A secret the store or the keys cannot read now, which is no deletion.
+    Unreadable,
+    // No secret: the person removed it, or none ever synced.
+    Missing,
+}
+
 #[async_trait]
 impl RecordAdapter for EnvelopeAdapter {
     fn kind(&self) -> Kind {
@@ -721,11 +827,14 @@ impl RecordAdapter for EnvelopeAdapter {
         // Each record and its secrets as one save left them, never a destination from before it and a secret after.
         let _held = self.secrets.hold().await;
         let bases = self.bases().await?;
-        let landings = self.settle_landings(&bases).await?;
-        let version = self.keys.personal_envelope_version().await.unwrap_or_else(|error| {
-            tracing::debug!(code = error.code(), "no version to seal personal secrets under");
-            None
-        });
+        let reading = Reading {
+            landings: self.settle_landings(&bases).await?,
+            restored: self.restored().await?,
+            version: self.keys.personal_envelope_version().await.unwrap_or_else(|error| {
+                tracing::debug!(code = error.code(), "no version to seal personal secrets under");
+                None
+            }),
+        };
         let mut parents = Parents::default();
         let mut listed: HashSet<String> = HashSet::new();
         for adapter in &self.parents {
@@ -763,51 +872,19 @@ impl RecordAdapter for EnvelopeAdapter {
                         parent_id,
                         secret: secret.clone(),
                     };
-                    let held = match self.secrets.load(&reference).await {
-                        Ok(held) => held,
-                        // A secret the store cannot read now is no deletion.
-                        Err(error) => {
-                            tracing::warn!(code = error.code(), "a secret could not be read to sync");
-                            if base.is_some() {
-                                out.unreadable.push(record_id);
-                            }
-                            continue;
-                        }
-                    };
-                    let dest = destination(parent, secret, &record.fields);
-                    let Some(held) = held else {
-                        // Held back while its record points elsewhere than it was sealed for, or while its landing is
-                        // not settled, which is no deletion (0114, A pulled destination does not take a stored
-                        // secret). Removed here otherwise: its envelope goes, as the diff reads a base with no record.
-                        let sealed_for = match base {
-                            Some(base) => self.known(&envelope, &record_id, base).await,
-                            None => None,
-                        };
-                        let held_back =
-                            sealed_for.is_some_and(|known| known.dest != dest) || landings.contains_key(&record_id);
-                        match base.filter(|_| held_back) {
-                            // Read as the copy the server holds, so nothing goes up and a newer copy still lands.
-                            Some(base) => out.records.push(LocalRecord {
-                                record_id,
-                                fields: base.clone(),
-                                standing: Standing::Syncs,
-                            }),
-                            None => {
-                                listed.remove(&record_id);
-                            }
-                        }
-                        continue;
-                    };
-                    // A pull that moves the destination takes the secret out first (`parent_landing`), so a secret held
-                    // for another destination than its envelope's is one the person set here, or a destination they
-                    // changed here: it is sealed for where the record points now.
-                    match self.current(&envelope, &record_id, &held, &dest, base, version).await {
-                        Some(fields) => out.records.push(LocalRecord {
+                    match self
+                        .listing(&reference, (&envelope, &record_id), &record.fields, base, &reading)
+                        .await
+                    {
+                        Listed::Copy(fields) => out.records.push(LocalRecord {
                             record_id,
                             fields,
                             standing: Standing::Syncs,
                         }),
-                        None => out.unreadable.push(record_id),
+                        Listed::Unreadable => out.unreadable.push(record_id),
+                        Listed::Missing => {
+                            listed.remove(&record_id);
+                        }
                     }
                 }
             }
