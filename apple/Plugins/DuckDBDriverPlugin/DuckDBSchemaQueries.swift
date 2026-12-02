@@ -51,6 +51,7 @@ nonisolated enum DuckDBSchemaQueries {
         """
 
     // Every schema's listing filters by `listSchemas` itself, so an object is listed exactly when its schema is.
+    // The comment comes before the schema, so it keeps its place in a one-schema listing, which has no schema column.
     static func listTables(in scope: DuckDBTableListingScope) -> String {
         let schemaFilter: String
         let schemaColumn: String
@@ -65,20 +66,20 @@ nonisolated enum DuckDBSchemaQueries {
                 ? "1 = 0"
                 : "schema_name IN (\(schemas.map(quoteLiteral).joined(separator: ", ")))"
             schemaColumn = ", schema_name"
-            orderBy = "ORDER BY 3, 1"
+            orderBy = "ORDER BY 4, 1"
         case .allSchemas:
             schemaFilter = "schema_name IN (\n\(listSchemas)\n)"
             schemaColumn = ", schema_name"
-            orderBy = "ORDER BY 3, 1"
+            orderBy = "ORDER BY 4, 1"
         }
         return """
-            SELECT table_name, 'BASE TABLE' AS table_type\(schemaColumn)
+            SELECT table_name, 'BASE TABLE' AS table_type, comment\(schemaColumn)
             FROM duckdb_tables()
             WHERE database_name = $1
               AND \(schemaFilter)
               AND internal = false
             UNION ALL
-            SELECT view_name, 'VIEW'\(schemaColumn)
+            SELECT view_name, 'VIEW', comment\(schemaColumn)
             FROM duckdb_views()
             WHERE database_name = $1
               AND \(schemaFilter)

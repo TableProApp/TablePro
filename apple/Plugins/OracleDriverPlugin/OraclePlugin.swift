@@ -623,7 +623,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             name: row.name,
             type: row.isView ? "VIEW" : (row.isPartitioned ? "PARTITIONED TABLE" : "TABLE"),
             schema: row.schema,
-            comment: nil,
+            comment: row.comment,
             partitionCount: row.partitionCount
         )
     }

@@ -16,19 +16,60 @@ struct CockroachRelationSQLTests {
     @Test("A schema set is listed in one query that names each schema and projects it")
     func schemaSetListing() {
         let statement = CockroachRelationSQL.tablesQuery(inSchemas: ["public", "o'brien"])
-        #expect(statement.contains("WHERE table_schema IN ('public', 'o''brien')"))
-        #expect(statement.contains("SELECT table_name, table_type, table_schema"))
+        #expect(statement.contains("WHERE t.table_schema IN ('public', 'o''brien')"))
+        #expect(statement.contains("SELECT t.table_name, t.table_type, d.description AS table_comment, t.table_schema"))
+        #expect(statement.contains("ORDER BY t.table_schema, t.table_name"))
         #expect(CockroachRelationSQL.tablesQuery(inSchemas: []).contains("WHERE false"))
+    }
+
+    @Test("Both listings read each relation's own comment in the same query", arguments: [
+        CockroachRelationSQL.tablesQuery(schema: "public"),
+        CockroachRelationSQL.tablesQuery(inSchemas: ["public"]),
+    ])
+    func listingReadsTheRelationComment(statement: String) {
+        #expect(statement.contains("d.description AS table_comment"))
+        #expect(statement.contains("LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = t.table_schema"))
+        #expect(statement.contains("LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name"))
+        #expect(statement.contains(
+            "ON d.objoid = c.oid AND d.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objsubid = 0"
+        ))
+        #expect(!statement.contains("obj_description"))
+    }
+
+    @Test("A single-schema listing projects no schema and keeps its order")
+    func singleSchemaListing() {
+        let statement = CockroachRelationSQL.tablesQuery(schema: "o'brien")
+        #expect(statement.hasPrefix("SELECT t.table_name, t.table_type, d.description AS table_comment\n"))
+        #expect(statement.contains("WHERE t.table_schema = 'o''brien'"))
+        #expect(statement.hasSuffix("ORDER BY t.table_name"))
+    }
+
+    @Test("Table Info reads only the relation's own comment row, never a builtin's sharing its oid")
+    func relationCommentReadsOnlyThePgClassRow() {
+        let query = CockroachRelationSQL.relationCommentQuery(name: "orders", schema: "analytics")
+        #expect(query.contains(
+            "JOIN pg_catalog.pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objsubid = 0"
+        ))
+        #expect(query.contains("WHERE n.nspname = 'analytics'"))
+        #expect(query.contains("AND c.relname = 'orders'"))
     }
 
     @Test("A listing row keeps its schema when the query projects one")
     func listingRowSchema() {
-        let view = CockroachRelationSQL.table(fromRow: ["daily", "VIEW", "analytics"])
+        let view = CockroachRelationSQL.table(fromRow: ["daily", "VIEW", nil, "analytics"])
         #expect(view?.name == "daily")
         #expect(view?.type == "VIEW")
         #expect(view?.schema == "analytics")
-        #expect(CockroachRelationSQL.table(fromRow: ["orders", "BASE TABLE"])?.schema == nil)
+        #expect(CockroachRelationSQL.table(fromRow: ["orders", "BASE TABLE", nil])?.schema == nil)
         #expect(CockroachRelationSQL.table(fromRow: [nil, "VIEW"]) == nil)
+    }
+
+    @Test("A listing row carries the relation's comment, and an empty one reads as none")
+    func listingRowComment() {
+        #expect(CockroachRelationSQL.table(fromRow: ["orders", "BASE TABLE", "Paid orders"])?.comment == "Paid orders")
+        #expect(CockroachRelationSQL.table(fromRow: ["orders", "BASE TABLE", "Paid orders", "sales"])?.comment == "Paid orders")
+        #expect(CockroachRelationSQL.table(fromRow: ["orders", "BASE TABLE", ""])?.comment == nil)
+        #expect(CockroachRelationSQL.table(fromRow: ["orders", "BASE TABLE", nil])?.comment == nil)
     }
 
     @Test("SHOW CREATE TABLE names the requested schema")

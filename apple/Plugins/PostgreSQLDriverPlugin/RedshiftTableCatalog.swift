@@ -5,26 +5,39 @@ import TableProPostgreSQLCore
 nonisolated enum RedshiftTableCatalog {
     static func listingQuery(schema: String) -> String {
         """
-        SELECT table_name, table_type
-        FROM information_schema.tables
-        WHERE table_schema = \(PostgreSQLObjectQueries.quoteLiteral(schema))
-        ORDER BY table_name
+        SELECT t.table_name, t.table_type, d.description AS table_comment
+        FROM information_schema.tables t\(commentJoin)
+        WHERE t.table_schema = \(PostgreSQLObjectQueries.quoteLiteral(schema))
+        ORDER BY t.table_name
         """
     }
 
     static func listingQuery(inSchemas schemas: [String]) -> String {
         """
-        SELECT table_name, table_type, table_schema
-        FROM information_schema.tables
-        WHERE \(PostgreSQLObjectQueries.membership("table_schema", in: schemas))
-        ORDER BY table_schema, table_name
+        SELECT t.table_name, t.table_type, d.description AS table_comment, t.table_schema
+        FROM information_schema.tables t\(commentJoin)
+        WHERE \(PostgreSQLObjectQueries.membership("t.table_schema", in: schemas))
+        ORDER BY t.table_schema, t.table_name
         """
     }
+
+    // 1259 is pg_class's oid, as Redshift's COMMENT page shows; Redshift lists regclass among its unsupported types.
+    private static let commentJoin = """
+
+        LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = t.table_schema
+        LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
+        LEFT JOIN pg_catalog.pg_description d ON d.objoid = c.oid AND d.classoid = 1259 AND d.objsubid = 0
+        """
 
     static func table(fromListingRow row: [String?]) -> PluginTableInfo? {
         guard let name = row[safe: 0] ?? nil else { return nil }
         let listedType = (row[safe: 1] ?? nil) ?? "BASE TABLE"
-        return PluginTableInfo(name: name, type: listedType.contains("VIEW") ? "VIEW" : "TABLE", schema: row[safe: 2] ?? nil)
+        return PluginTableInfo(
+            name: name,
+            type: listedType.contains("VIEW") ? "VIEW" : "TABLE",
+            schema: row[safe: 3] ?? nil,
+            comment: (row[safe: 2] ?? nil)?.nilIfEmpty
+        )
     }
 
     static func keysQuery(schema: String, table: String) -> String {

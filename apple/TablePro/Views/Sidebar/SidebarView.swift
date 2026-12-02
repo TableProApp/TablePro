@@ -44,7 +44,17 @@ struct SidebarView: View {
         let declared = SidebarServerObjectKind.declared(by: DatabaseManager.shared.driver(for: connectionId))
         return SidebarObjectKind.ordered(declared: declared).contains { kind in
             countFor(kind: kind) > 0
-        } || !otherSchemaMatches.isEmpty || !attachedSchemaMatches.isEmpty || hasTemporaryMatch
+        } || !otherSchemaMatches.isEmpty || !attachedSchemaMatches.isEmpty || hasTemporaryMatch || hasRecentMatch
+    }
+
+    // The outline lists matching Recent rows above everything else, so one is a match the gate must not hide.
+    private var hasRecentMatch: Bool {
+        guard sidebarDisplay.options.showRecentTables else { return false }
+        return !DatabaseTreeFilter.filteredRecentEntries(
+            sidebarState.recentEntries(inDatabase: activeDatabase),
+            searchText: viewModel.filterQuery,
+            database: activeDatabase
+        ).isEmpty
     }
 
     private var attachedSchemaMatches: [String] {
@@ -72,7 +82,7 @@ struct SidebarView: View {
         let search = SidebarSearch(viewModel.filterQuery)
         let database = activeDatabase
         return temporaryTables.tables(connectionId: connectionId, database: database ?? "").contains {
-            search.matchesObject(named: $0.name, database: database, schema: $0.schema)
+            search.matchesObject(named: $0.name, comment: $0.comment, database: database, schema: $0.schema)
         }
     }
 
@@ -342,14 +352,14 @@ struct SidebarView: View {
         SidebarObjectListPresentation.presentedState(schemaService.state(for: connectionId), showsLoaded: showsLoadedCatalog)
     }
 
-    private var objectListPresentation: SidebarObjectListPresentation {
+    private func objectListPresentation(keys: RedisKeyTreeRows.SearchAnswer) -> SidebarObjectListPresentation {
         SidebarObjectListPresentation.resolve(
             state: presentedSchemaState,
             hasActiveFilter: !viewModel.filterQuery.isEmpty,
-            hasAnyMatch: hasAnyMatch,
+            hasAnyMatch: keys == .match || hasAnyMatch,
             hasOutlastedGrace: showsSchemaProgress,
             needsDatabaseSelection: needsDatabaseSelection,
-            awaitsSearchListing: awaitsSearchListing
+            awaitsSearchListing: keys == .pending || awaitsSearchListing
         )
     }
 
@@ -368,10 +378,22 @@ struct SidebarView: View {
         viewModel.databaseType.browsingRequiresSelectedDatabase && activeDatabase == nil
     }
 
-    // Resolved above the switch, so the pure, tested resolver decides every branch.
+    // A Redis key tree loads on its own, so its answer reaches the gate through a view that observes it.
     @ViewBuilder
     private var flatContent: some View {
-        let presentation = objectListPresentation
+        if let keyTree = sidebarState.redisKeyTreeViewModel {
+            RedisKeySearchReader(keyTree: keyTree, searchText: viewModel.filterQuery) { keys in
+                flatContent(keys: keys)
+            }
+        } else {
+            flatContent(keys: .noMatch)
+        }
+    }
+
+    // Resolved above the switch, so the pure, tested resolver decides every branch.
+    @ViewBuilder
+    private func flatContent(keys: RedisKeyTreeRows.SearchAnswer) -> some View {
+        let presentation = objectListPresentation(keys: keys)
         Group {
             switch presentation {
             case .preparing:
@@ -499,4 +521,14 @@ private struct TemporaryTableReadKey: Hashable {
         connectionId: UUID()
     )
     .frame(width: 250, height: 400)
+}
+
+private struct RedisKeySearchReader<Content: View>: View {
+    @ObservedObject var keyTree: RedisKeyTreeViewModel
+    let searchText: String
+    @ViewBuilder let content: (RedisKeyTreeRows.SearchAnswer) -> Content
+
+    var body: some View {
+        content(RedisKeyTreeRows.searchAnswer(for: keyTree.state, searchText: searchText))
+    }
 }

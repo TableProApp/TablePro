@@ -3,20 +3,27 @@ import Foundation
 public struct OracleTableRow: Sendable, Equatable {
     public let name: String
     public let isView: Bool
-    /// Whether the table is partitioned at all, which is not the same question as how many
-    /// partitions it holds: an interval-partitioned table is partitioned and reports no usable
-    /// count.
+    // Apart from the count: an interval-partitioned table is partitioned and reports no usable count.
     public let isPartitioned: Bool
     public let partitionCount: Int?
     // Nil from a one-schema listing, which does not project the owner.
     public let schema: String?
+    public let comment: String?
 
-    public init(name: String, isView: Bool, isPartitioned: Bool = false, partitionCount: Int? = nil, schema: String? = nil) {
+    public init(
+        name: String,
+        isView: Bool,
+        isPartitioned: Bool = false,
+        partitionCount: Int? = nil,
+        schema: String? = nil,
+        comment: String? = nil
+    ) {
         self.name = name
         self.isView = isView
         self.isPartitioned = isPartitioned
         self.partitionCount = partitionCount
         self.schema = schema
+        self.comment = comment
     }
 }
 
@@ -173,17 +180,7 @@ public enum OracleSchemaQueries {
     // Being partitioned is projected apart from the count, since an interval-partitioned table has
     // partitions and no count to state.
     public static func tables(schema: String) -> String {
-        let owner = escapeLiteral(schema)
-        return """
-            SELECT t.table_name, 'BASE TABLE' AS table_type,
-                   CASE WHEN t.partitioned = 'YES' THEN 'Y' ELSE 'N' END AS is_partitioned,
-                   NULL AS partition_count
-            FROM \(OracleDictionary.allTables) t
-            WHERE t.owner = '\(owner)'
-            UNION ALL
-            SELECT view_name, 'VIEW', 'N', NULL FROM \(OracleDictionary.allViews) WHERE owner = '\(owner)'
-            ORDER BY 1
-            """
+        tableListing(ownerMatch: "= '\(escapeLiteral(schema))'", projectsOwner: false)
     }
 
     // ORA-01795: an IN list holds at most 1,000 expressions.
@@ -194,18 +191,31 @@ public enum OracleSchemaQueries {
         stride(from: 0, to: schemas.count, by: maxOwnersPerTableListing).map { start in
             let chunk = schemas[start..<min(start + maxOwnersPerTableListing, schemas.count)]
             let owners = chunk.map { "'\(escapeLiteral($0))'" }.joined(separator: ", ")
-            return """
-                SELECT t.table_name, 'BASE TABLE' AS table_type,
-                       CASE WHEN t.partitioned = 'YES' THEN 'Y' ELSE 'N' END AS is_partitioned,
-                       NULL AS partition_count,
-                       t.owner
-                FROM \(OracleDictionary.allTables) t
-                WHERE t.owner IN (\(owners))
-                UNION ALL
-                SELECT view_name, 'VIEW', 'N', NULL, owner FROM \(OracleDictionary.allViews) WHERE owner IN (\(owners))
-                ORDER BY 5, 1
-                """
+            return tableListing(ownerMatch: "IN (\(owners))", projectsOwner: true)
         }
+    }
+
+    // One comment join over both kinds, on the projected owner: for a non-DBA reader on 23ai it added about 30% to
+    // the listing's buffer gets, where a join per branch added 65 to 90% and a literal owner 100%.
+    // A one-schema listing answers a NULL owner so its comment stays in the column a schema-set row has it.
+    private static func tableListing(ownerMatch: String, projectsOwner: Bool) -> String {
+        """
+        SELECT x.table_name, x.table_type, x.is_partitioned, x.partition_count, \(projectsOwner ? "x.owner" : "NULL AS owner"), c.comments
+        FROM (
+            SELECT t.table_name, 'BASE TABLE' AS table_type,
+                   CASE WHEN t.partitioned = 'YES' THEN 'Y' ELSE 'N' END AS is_partitioned,
+                   NULL AS partition_count,
+                   t.owner
+            FROM \(OracleDictionary.allTables) t
+            WHERE t.owner \(ownerMatch)
+            UNION ALL
+            SELECT view_name, 'VIEW', 'N', NULL, owner FROM \(OracleDictionary.allViews) WHERE owner \(ownerMatch)
+        ) x
+        LEFT JOIN \(OracleDictionary.allTabComments) c
+          ON c.owner = x.owner AND c.table_name = x.table_name
+         AND c.table_type = CASE x.table_type WHEN 'VIEW' THEN 'VIEW' ELSE 'TABLE' END
+        ORDER BY \(projectsOwner ? "5, 1" : "1")
+        """
     }
 
     // An interval-partitioned table's count is a placeholder for the range the server extends on demand, so it
@@ -244,7 +254,14 @@ public enum OracleSchemaQueries {
             guard row.isPartitioned,
                   let owner = row.schema ?? defaultOwner,
                   let count = counts[owner]?[row.name] else { return row }
-            return OracleTableRow(name: row.name, isView: row.isView, isPartitioned: true, partitionCount: count, schema: row.schema)
+            return OracleTableRow(
+                name: row.name,
+                isView: row.isView,
+                isPartitioned: true,
+                partitionCount: count,
+                schema: row.schema,
+                comment: row.comment
+            )
         }
     }
 
@@ -524,7 +541,8 @@ public enum OracleSchemaQueries {
             isView: row[safe: 1]?.stringValue == "VIEW",
             isPartitioned: row[safe: 2]?.stringValue == "Y",
             partitionCount: row[safe: 3]?.stringValue.flatMap(Int.init),
-            schema: row[safe: 4]?.stringValue
+            schema: row[safe: 4]?.stringValue,
+            comment: row[safe: 5]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 

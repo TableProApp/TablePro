@@ -69,6 +69,56 @@ struct SidebarSearchTests {
         #expect(!search.matchesObject(named: "orders", database: "shop", schema: "attendance"))
     }
 
+    @Test("An object whose name misses matches by its comment")
+    func commentMatch() {
+        let search = SidebarSearch("客户")
+        #expect(search.matchesObject(named: "t_a", comment: "客户表", database: "shop", schema: "public"))
+        #expect(search.rankTier(named: "t_a", comment: "客户表", database: "shop", schema: "public") == .comment)
+        #expect(!search.matchesObject(named: "t_b", comment: "订单", database: "shop", schema: "public"))
+        #expect(!search.matchesObject(named: "t_c", comment: "", database: "shop", schema: "public"))
+        #expect(!search.matchesObject(named: "t_d", comment: nil, database: "shop", schema: "public"))
+        #expect(SidebarSearch("khach hang").matchesObject(named: "t_a", comment: "Khách hàng", database: nil, schema: nil))
+    }
+
+    @Test("A name match keeps its own tier, and the comment is not read")
+    func nameMatchSkipsComment() {
+        var reads = 0
+        let comment = { () -> String? in
+            reads += 1
+            return "users of the shop"
+        }
+        let search = SidebarSearch("user")
+        // Outside #expect, which evaluates each argument of a call it checks and so would read the comment itself.
+        let tier = search.rankTier(named: "users", comment: comment(), database: nil, schema: nil)
+        let matches = search.matchesObject(named: "users", comment: comment(), database: nil, schema: nil)
+        #expect(tier == .prefix)
+        #expect(matches)
+        #expect(reads == 0)
+    }
+
+    @Test("A qualified search matches a comment inside the container it names, and the whole text anywhere")
+    func qualifiedCommentMatch() {
+        let search = SidebarSearch("sales.客户")
+        #expect(search.matchesObject(named: "t_a", comment: "客户表", database: "shop", schema: "sales"))
+        #expect(!search.matchesObject(named: "t_a", comment: "客户表", database: "shop", schema: "hr"))
+        #expect(SidebarSearch("v1.2").matchesObject(named: "t_a", comment: "schema v1.2 rows", database: "shop", schema: "hr"))
+    }
+
+    @Test("Comment matches rank after every name match, each in arrival order")
+    func commentMatchesRankLast() {
+        let rows: [(name: String, comment: String?)] = [
+            ("audit", "user actions"),
+            ("audit_user", nil),
+            ("member", "a user account"),
+            ("user", nil),
+            ("orders", "placed by a customer")
+        ]
+        let ranked = SidebarSearch("user").ranked(
+            rows, name: { $0.name }, comment: { $0.comment }, database: nil, schema: { _ in nil }
+        )
+        #expect(ranked.map(\.name) == ["user", "audit_user", "audit", "member"])
+    }
+
     @Test("On an engine with no schemas the container is the database")
     func schemaLessEngine() {
         let search = SidebarSearch("shop.orders")
@@ -107,6 +157,41 @@ struct SidebarSearchTests {
         let twoPasses = SidebarNameFilter.ranked(admitted, query: search.nameQuery, name: { $0.name })
         let onePass = search.ranked(Self.rows, name: { $0.name }, database: "shop", schema: { $0.schema })
         #expect(onePass.map(\.path) == twoPasses.map(\.path))
+    }
+
+    private struct CommentedRow {
+        let name: String
+        let schema: String?
+        let comment: String?
+
+        var path: String { "\(schema ?? "").\(name)" }
+    }
+
+    private static let commentedRows = [
+        CommentedRow(name: "users", schema: "public", comment: nil),
+        CommentedRow(name: "t_a", schema: "sales", comment: "客户表"),
+        CommentedRow(name: "t2", schema: "hr", comment: "schema v1.2 rows"),
+        CommentedRow(name: "accounts", schema: "public", comment: "one row per user"),
+        CommentedRow(name: "user_log", schema: "attendance", comment: "客户 user events"),
+        CommentedRow(name: "timesheet", schema: "attendance", comment: ""),
+        CommentedRow(name: "orders", schema: nil, comment: "café orders")
+    ]
+
+    @Test(
+        "One pass keeps the rows filtering by name or comment gave, name matches ranked first",
+        arguments: ["", "user", "客户", "sales.客户", "hr.客户", "v1.2", "cafe", "attendance.", "attendance.user", "zzz"]
+    )
+    func rankedWithCommentsMatchesFilter(query: String) {
+        let search = SidebarSearch(query)
+        let rows = Self.commentedRows
+        let byName = rows.filter { search.matchesObject(named: $0.name, database: "shop", schema: $0.schema) }
+        let byComment = rows.filter { row in
+            !search.matchesObject(named: row.name, database: "shop", schema: row.schema)
+                && search.matchesObject(named: row.name, comment: row.comment, database: "shop", schema: row.schema)
+        }
+        let expected = search.isEmpty ? rows : SidebarNameFilter.ranked(byName, query: search.nameQuery, name: { $0.name }) + byComment
+        let onePass = search.ranked(rows, name: { $0.name }, comment: { $0.comment }, database: "shop", schema: { $0.schema })
+        #expect(onePass.map(\.path) == expected.map(\.path))
     }
 
     @Test("Each name is read once per pass, matches included")

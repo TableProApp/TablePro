@@ -547,7 +547,7 @@ extension DatabaseTreeOutlineCoordinator {
         let search = SidebarSearch(searchText)
         return temporaryTables.tables(connectionId: connectionId, database: database ?? "").compactMap { table in
             if !search.isEmpty {
-                guard search.matchesObject(named: table.name, database: database, schema: table.schema) else {
+                guard search.matchesObject(named: table.name, comment: table.comment, database: database, schema: table.schema) else {
                     return nil
                 }
             }
@@ -558,14 +558,12 @@ extension DatabaseTreeOutlineCoordinator {
     private func recentTableRefs() -> [DatabaseTreeTableRef] {
         guard let sidebarState, showRecentTables else { return [] }
         let database = browsingDatabase
-        let search = SidebarSearch(searchText)
-        return sidebarState.recentEntries(inDatabase: database).compactMap { entry -> DatabaseTreeTableRef? in
-            if !search.isEmpty {
-                guard search.matchesObject(named: entry.name, database: database, schema: entry.schema) else {
-                    return nil
-                }
-            }
-            return DatabaseTreeTableRef(database: database, schema: entry.schema, table: entry.tableInfo)
+        return DatabaseTreeFilter.filteredRecentEntries(
+            sidebarState.recentEntries(inDatabase: database),
+            searchText: searchText,
+            database: database
+        ).map { entry in
+            DatabaseTreeTableRef(database: database, schema: entry.schema, table: entry.tableInfo)
         }
     }
 

@@ -332,33 +332,32 @@ public enum MSSQLSchemaQueries {
         tables(in: .schema(schema))
     }
 
-    /// The same listing over one schema, a named set of them, or every schema `schemas` returns. The
-    /// last filters by that query itself rather than dropping the schema predicate, so a table is
-    /// listed here exactly when its schema is listed there. Both multi-schema listings project each
-    /// row's schema as a third column.
+    // The all-schemas scope filters by the `schemas` query itself, so a table is listed here exactly when its schema
+    // is listed there. The comment is `MS_Description`, the property Edit Comment writes, joined by name through
+    // sys.objects: an OBJECT_ID per row was 1.4 to 1.6 times slower over 3,007 objects on SQL Server 2022.
     public static func tables(in scope: MSSQLTableListingScope) -> String {
         let schemaFilter: String
-        let schemaColumn: String
         let orderBy: String
         switch scope {
         case .schema(let schema):
             schemaFilter = "t.TABLE_SCHEMA = \(MSSQLStringLiteral.quoted(schema))"
-            schemaColumn = ""
             orderBy = "t.TABLE_NAME"
         case .schemas(let schemas):
             schemaFilter = schemas.isEmpty
                 ? "1 = 0"
                 : "t.TABLE_SCHEMA IN (\(schemas.map(MSSQLStringLiteral.quoted).joined(separator: ", ")))"
-            schemaColumn = ", t.TABLE_SCHEMA"
             orderBy = "t.TABLE_SCHEMA, t.TABLE_NAME"
         case .allSchemas:
             schemaFilter = "t.TABLE_SCHEMA IN (\n\(listedSchemaNames)\n)"
-            schemaColumn = ", t.TABLE_SCHEMA"
             orderBy = "t.TABLE_SCHEMA, t.TABLE_NAME"
         }
         return """
-            SELECT t.TABLE_NAME, t.TABLE_TYPE\(schemaColumn)
+            SELECT t.TABLE_NAME, t.TABLE_TYPE, t.TABLE_SCHEMA, CAST(ep.value AS NVARCHAR(MAX)) AS TABLE_COMMENT
             FROM INFORMATION_SCHEMA.TABLES t
+            LEFT JOIN sys.schemas s ON s.name = t.TABLE_SCHEMA
+            LEFT JOIN sys.objects o ON o.schema_id = s.schema_id AND o.name = t.TABLE_NAME
+            LEFT JOIN sys.extended_properties ep
+                ON ep.class = 1 AND ep.major_id = o.object_id AND ep.minor_id = 0 AND ep.name = 'MS_Description'
             WHERE \(schemaFilter)
               AND t.TABLE_TYPE IN ('BASE TABLE', 'VIEW')
             ORDER BY \(orderBy)
@@ -660,11 +659,13 @@ public struct MSSQLTableRow: Sendable, Equatable {
     public let name: String
     public let isView: Bool
     public let schema: String?
+    public let comment: String?
 
-    public init(name: String, isView: Bool, schema: String? = nil) {
+    public init(name: String, isView: Bool, schema: String? = nil, comment: String? = nil) {
         self.name = name
         self.isView = isView
         self.schema = schema
+        self.comment = comment
     }
 }
 
@@ -828,7 +829,8 @@ public extension MSSQLSchemaQueries {
     static func parseTableRow(_ row: [String?]) -> MSSQLTableRow? {
         guard let name = row[safe: 0] ?? nil else { return nil }
         let typeRaw = (row[safe: 1] ?? nil) ?? "BASE TABLE"
-        return MSSQLTableRow(name: name, isView: typeRaw == "VIEW", schema: row[safe: 2] ?? nil)
+        let comment = (row[safe: 3] ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+        return MSSQLTableRow(name: name, isView: typeRaw == "VIEW", schema: row[safe: 2] ?? nil, comment: comment)
     }
 
     static func parseColumnRow(_ row: [String?]) -> MSSQLColumnRow? {

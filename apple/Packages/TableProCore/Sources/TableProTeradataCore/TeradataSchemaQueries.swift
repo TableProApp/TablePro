@@ -21,7 +21,7 @@ public enum TeradataSchemaQueries {
 
     public static func listTables(database: String) -> String {
         """
-        SELECT TableName, TableKind FROM DBC.TablesV \
+        SELECT TableName, TableKind, CommentString FROM DBC.TablesV \
         WHERE DatabaseName = \(quoteLiteral(database)) \
         AND TableKind IN ('T', 'O', 'Q', 'V') \
         ORDER BY TableName

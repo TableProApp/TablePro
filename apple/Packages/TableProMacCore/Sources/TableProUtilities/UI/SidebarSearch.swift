@@ -1,13 +1,8 @@
 import Foundation
 
-/// The sidebar filter's text, read either as a name or as a qualified path.
-///
-/// A plain query matches object names, and a container whose own name matches it shows everything
-/// inside. A qualified one, `attendance.timesheet`, splits the two: its containers decide which
-/// schemas and databases may hold a match, and only its last part is matched against object names,
-/// so `attendance.` lists everything in `attendance` and nothing anywhere else. The text still
-/// matches as a plain name too, or a table actually named `audit.events` could no longer be found
-/// by typing its name. Matching is the same substring match the plain filter uses, never fuzzy.
+// A plain query matches object names and comments. A qualified one, `attendance.timesheet`, lets its containers
+// decide which schemas may hold a match and matches only its last part, so `attendance.` lists everything in
+// `attendance`. The whole text still matches as a plain name too, or a table named `audit.events` could not be found.
 public struct SidebarSearch: Equatable, Sendable {
     public let text: String
     public let qualified: QualifiedSearchQuery?
@@ -27,8 +22,7 @@ public struct SidebarSearch: Equatable, Sendable {
         text.isEmpty
     }
 
-    /// What object names are matched against. Empty for `attendance.`, where every object in an
-    /// admitted container matches.
+    // Empty for `attendance.`, where every object in an admitted container matches.
     public var nameQuery: String {
         qualified?.name ?? text
     }
@@ -37,39 +31,54 @@ public struct SidebarSearch: Equatable, Sendable {
         nameMatcher.tier(of: name) != nil
     }
 
-    // An object matches as a path, or by holding the whole text in its own name.
-    public func matchesObject(named name: String, database: String?, schema: String?) -> Bool {
-        if textQuery.tier(of: name) != nil { return true }
-        guard qualified != nil else { return false }
-        return admits(database: database, schema: schema) && matchesName(name)
+    // The comment is read only when the name misses.
+    public func matchesObject(
+        named name: String,
+        comment: @autoclosure () -> String? = nil,
+        database: String?,
+        schema: String?
+    ) -> Bool {
+        if matchesText(name, database: database, schema: schema) { return true }
+        guard let comment = comment(), !comment.isEmpty else { return false }
+        return matchesText(comment, database: database, schema: schema)
     }
 
-    // What `matchesObject` then `SidebarNameFilter.ranked` by `nameQuery` decide, in one look at the name.
-    public func rankTier(named name: String, database: String?, schema: String?) -> SidebarNameMatchTier? {
-        guard qualified != nil else { return textQuery.tier(of: name) }
-        guard let tier = nameMatcher.tier(of: name) else { return nil }
-        if admits(database: database, schema: schema) || textQuery.tier(of: name) != nil { return tier }
-        return nil
+    // What `matchesObject` then ranking by `nameQuery` decide, in one look at the name. A comment hit ranks after every name.
+    public func rankTier(
+        named name: String,
+        comment: @autoclosure () -> String? = nil,
+        database: String?,
+        schema: String?
+    ) -> SidebarNameMatchTier? {
+        if let tier = nameTier(of: name, database: database, schema: schema) { return tier }
+        guard let comment = comment(), !comment.isEmpty, matchesText(comment, database: database, schema: schema) else {
+            return nil
+        }
+        return .comment
     }
 
-    // The matching objects, exact names first, then prefixes, then the rest, each in arrival order.
+    // The matching objects, exact names first, then prefixes, substrings and comments, each in arrival order.
     public func ranked<Element>(
         _ items: [Element],
         name: (Element) -> String,
+        comment: (Element) -> String? = { _ in nil },
         database: String?,
         schema: (Element) -> String?
     ) -> [Element] {
         guard !isEmpty else { return items }
         var matches = SidebarRankedMatches<Element>()
         for item in items {
-            guard let tier = rankTier(named: name(item), database: database, schema: schema(item)) else { continue }
-            matches.append(item, tier: tier)
+            let objectSchema = schema(item)
+            if let tier = nameTier(of: name(item), database: database, schema: objectSchema) {
+                matches.append(item, tier: tier)
+            } else if let text = comment(item), !text.isEmpty, matchesText(text, database: database, schema: objectSchema) {
+                matches.append(item, tier: .comment)
+            }
         }
         return matches.elements
     }
 
-    /// Whether a container at this location may hold a match. Every container may for a plain
-    /// query, which matches on object names alone.
+    // Every container may hold a match for a plain query.
     public func admits(database: String?, schema: String?) -> Bool {
         guard let qualified else { return true }
         let location = QualifiedSearchQuery.location(database: database, schema: schema)
@@ -77,10 +86,22 @@ public struct SidebarSearch: Equatable, Sendable {
         return pairs.allSatisfy { SidebarNameFilter.matches(query: $0.query, candidate: $0.candidate) }
     }
 
-    /// Whether the container itself answers the search: its name matches a plain query, or a
-    /// qualified query admits it and asks for everything inside.
+    // The container answers by its own name for a plain query, or by being admitted when a qualified one asks for everything in it.
     public func matchesContainer(database: String?, schema: String) -> Bool {
         guard let qualified else { return SidebarNameFilter.matches(query: text, candidate: schema) }
         return qualified.name.isEmpty && admits(database: database, schema: schema)
+    }
+
+    private func nameTier(of name: String, database: String?, schema: String?) -> SidebarNameMatchTier? {
+        guard qualified != nil else { return textQuery.tier(of: name) }
+        guard let tier = nameMatcher.tier(of: name) else { return nil }
+        if admits(database: database, schema: schema) || textQuery.tier(of: name) != nil { return tier }
+        return nil
+    }
+
+    private func matchesText(_ candidate: String, database: String?, schema: String?) -> Bool {
+        if textQuery.tier(of: candidate) != nil { return true }
+        guard qualified != nil else { return false }
+        return admits(database: database, schema: schema) && matchesName(candidate)
     }
 }
