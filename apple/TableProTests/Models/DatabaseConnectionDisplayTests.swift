@@ -83,6 +83,26 @@ struct DatabaseConnectionDisplayTests {
         #expect(connection.connectionSubtitle == "~/databases/app.sqlite")
     }
 
+    @Test("A file connection the editor saved with Host localhost shows its file")
+    func fileBasedIgnoresSavedHost() {
+        let path = (NSHomeDirectory() as NSString).appendingPathComponent("databases/app.sqlite")
+        let connection = DatabaseConnection(
+            name: "Local", host: "localhost", port: 0, database: path, type: .sqlite
+        )
+
+        #expect(connection.connectionSubtitle == "~/databases/app.sqlite")
+    }
+
+    @Test("A DuckDB Local File row shows its file, not the Host and database it stores")
+    func duckdbLocalShowsItsFile() {
+        let connection = DatabaseConnection(
+            name: "Warehouse", host: "localhost", port: 9_494, database: "analytics", type: .duckdb,
+            additionalFields: ["duckdbMode": "local", "duckdbFilePath": "/var/db/warehouse.duckdb"]
+        )
+
+        #expect(connection.connectionSubtitle == "/var/db/warehouse.duckdb")
+    }
+
     @Test("Unix socket host is abbreviated and keeps the database segment")
     func unixSocketHostAbbreviatesAndKeepsDatabase() {
         let socket = (NSHomeDirectory() as NSString).appendingPathComponent("run/mysql.sock")

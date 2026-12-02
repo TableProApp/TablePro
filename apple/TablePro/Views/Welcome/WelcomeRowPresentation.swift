@@ -220,12 +220,7 @@ internal enum WelcomeRowPresentation {
     internal static func sharedConnection(_ linked: LinkedConnection, section: LibrarySectionKind) -> WelcomeConnectionRowModel {
         let exportable = linked.connection
         let type = DatabaseType(rawValue: exportable.type)
-        let detail = endpoint(
-            host: exportable.host,
-            port: exportable.port,
-            defaultPort: type.defaultPort,
-            database: exportable.database
-        )
+        let detail = linked.databaseConnection().connectionSubtitle
         let account = exportable.username.isEmpty ? "" : exportable.username + "@"
         return WelcomeConnectionRowModel(
             id: linked.id,
@@ -249,18 +244,6 @@ internal enum WelcomeRowPresentation {
     internal static func detail(_ detail: String, under name: String) -> String {
         let trimmed = detail.trimmingCharacters(in: .whitespaces)
         return trimmed == name.trimmingCharacters(in: .whitespaces) ? "" : detail
-    }
-
-    internal static func endpoint(host: String, port: Int, defaultPort: Int, database: String) -> String {
-        guard !host.isEmpty else { return database }
-        var endpoint = host
-        if port > 0, port != defaultPort {
-            endpoint += ":\(port)"
-        }
-        if !database.isEmpty {
-            endpoint += "/" + database
-        }
-        return endpoint
     }
 
     internal static func tooltip(for connection: DatabaseConnection, groupPath: [String], tags: [ConnectionTag]) -> String {
