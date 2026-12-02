@@ -23,9 +23,7 @@ use tablepro_sync::api::key_flows::{
     AccountFlows, ApprovalFlows, DeviceFlows, KeyFlows, OpenedEnvelope, ResetFlows, RestoreFlows, StopFlows, TeamFlows,
 };
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
-use tablepro_sync::api::state::{
-    BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateFiles, StateStore, StoresKindRow, Table,
-};
+use tablepro_sync::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, StateFiles, StateStore, Table};
 use tablepro_sync::api::transport::PulledRecord;
 use tablepro_sync_testing::service::Policies;
 use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
@@ -835,64 +833,6 @@ async fn a_restored_record_whose_password_a_pulled_move_took_out_keeps_its_envel
     );
 }
 
-// A pull moved the connection away with no envelope for it, so its password left the device's store and its envelope
-// stays held back.
-async fn moved_away_by_a_pull() -> (Arc<FakeServer>, Device, Device, Arc<Vault>, Uuid) {
-    let server = FakeServer::new();
-    let (mini, vault) = with_secrets(&server, "dev_mini").await;
-    let mac = Device::new(&server, "dev_mac").await;
-    let record = Uuid::from_u128(0xC7);
-    let id = tablepro_records::record_id::uuid_id(record);
-    mini.connections.put(&id, pointing_at("db.old"));
-    vault.set(record, "hunter2");
-    mini.sync().await;
-    mac.sync().await;
-    mac.connections.put(&id, pointing_at("db.new"));
-    mac.sync().await;
-    mini.sync().await;
-    assert_eq!(vault.password(record), None);
-    (server, mini, mac, vault, record)
-}
-
-// The other device moved it back too, so the refill's copy is the restored one and nothing lands.
-#[tokio::test]
-async fn a_password_a_pulled_move_took_out_comes_back_when_a_restore_points_its_record_there_again() {
-    let (server, mini, mac, vault, record) = moved_away_by_a_pull().await;
-    let id = tablepro_records::record_id::uuid_id(record);
-    let status = mini.sync.status();
-    let listed = mini.sync.held_records().await.unwrap();
-    mac.connections.put(&id, pointing_at("db.old"));
-    mac.sync().await;
-    mini.connections.put(&id, pointing_at("db.old"));
-    mini.connections_file.restored();
-
-    mini.sync().await;
-    mini.sync().await;
-
-    assert_eq!(status.held, 0);
-    assert!(listed.is_empty());
-    assert_eq!(vault.password(record).as_deref(), Some("hunter2"));
-    assert_eq!(
-        sealed_on_server(&server, &id),
-        Some(("hunter2".to_owned(), password_destination("db.old")))
-    );
-}
-
-#[tokio::test]
-async fn a_password_a_pulled_move_took_out_comes_back_when_its_record_is_moved_back_here() {
-    let (server, mini, _mac, vault, record) = moved_away_by_a_pull().await;
-    let id = tablepro_records::record_id::uuid_id(record);
-
-    mini.connections.put(&id, pointing_at("db.old"));
-    mini.sync().await;
-
-    assert_eq!(vault.password(record).as_deref(), Some("hunter2"));
-    assert_eq!(
-        sealed_on_server(&server, &id),
-        Some(("hunter2".to_owned(), password_destination("db.old")))
-    );
-}
-
 // The library comes back from a backup taken before the connection was made, and its records store cannot take the
 // synced copy back yet: the record's absence is the restore's, not the person's.
 #[tokio::test]
@@ -1034,27 +974,6 @@ async fn a_restored_store_whose_envelope_a_snapshot_dropped_sends_nothing_for_th
     assert_eq!(held_back(&local, &envelope_of(&id)), None);
     assert!(!local.unreadable.contains(&envelope_of(&id)));
     assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
-}
-
-// A records store that still owes the refill a restore put it in holds copies the restore left, whatever pass reads
-// them before the refill: a password missing beside one is no removal.
-#[tokio::test]
-async fn a_store_that_owes_its_refill_reads_a_missing_password_as_no_removal() {
-    let secrets = synced_to_internal().await;
-    let id = tablepro_records::record_id::uuid_id(secrets.record);
-    secrets.vault.held.lock().unwrap().clear();
-    let mut txn = secrets.state.begin().await.unwrap();
-    txn.put(Row::StoresKind(StoresKindRow {
-        store: "connections".to_owned(),
-        kind: KindName::of(Kind::Connection),
-    }))
-    .await
-    .unwrap();
-    txn.commit().await.unwrap();
-
-    let local = secrets.adapter.records(ScopeName::Personal).await.unwrap();
-
-    assert_eq!(held_back(&local, &envelope_of(&id)), Some(synced_copy()));
 }
 
 // The engine's side: the secrets' store is asked before the record's store takes a pulled copy and told after, and a

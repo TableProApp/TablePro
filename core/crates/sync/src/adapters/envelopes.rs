@@ -120,14 +120,6 @@ struct Taken {
     value: SecretString,
 }
 
-// Where a secret a landing took out stands once its record is read again.
-enum PutBack {
-    // Back in the store, or nothing is left to give back: the mark ends.
-    Done,
-    // Still out, as its record points elsewhere than the envelope was sealed for: the mark stays.
-    Out,
-}
-
 // A landing in progress, kept in the state file before any secret leaves the store: a held row beside the envelope's
 // own id, which no pull offers again and which leaves an envelope held for its record as it is. It keeps where the
 // record pointed, so a crash before the record's write puts the synced value back there. Until it is settled, `records`
@@ -136,12 +128,6 @@ const LANDING: &str = "#landing";
 
 // Each marked envelope, with where its record pointed when the landing took its secret out.
 type Marks = HashMap<String, Option<Value>>;
-
-// A landing mark is this adapter's bookkeeping, no record the person can act on, so the status neither counts nor lists
-// it.
-pub fn is_landing_mark(key: &RecordKey) -> bool {
-    key.kind == KindName::of(Kind::SecretEnvelope) && key.record_id.ends_with(LANDING)
-}
 
 fn landing_key(envelope_id: &str) -> RecordKey {
     RecordKey::new(
@@ -284,13 +270,16 @@ impl EnvelopeAdapter {
             .collect())
     }
 
-    // The parents whose store holds copies a restore left that no refill replaced yet (0114, A store in refill).
-    async fn restored(&self) -> Result<Restored, AdapterError> {
+    // The parents whose store holds a copy a restore left and the refill could not replace, which the engine holds
+    // under its local id and never sends (0114, A store in refill). A kind that only owes its refill is no sign of a
+    // restore, as a store the state never saw owes one too, and its refill runs in the pull before anything goes up.
+    async fn restored(&self) -> Result<HashSet<(Kind, Uuid)>, AdapterError> {
         let mut txn = self.state.begin().await.map_err(state_error)?;
-        let held = txn
+        let rows = txn
             .scan(&RowRange::Scope(Table::Held, ScopeName::Personal))
             .await
-            .map_err(state_error)?
+            .map_err(state_error)?;
+        Ok(rows
             .into_iter()
             .filter_map(|row| match row {
                 Row::Held(row) if row.reason == HeldReason::RefusedInRefill => {
@@ -299,22 +288,7 @@ impl EnvelopeAdapter {
                 }
                 _ => None,
             })
-            .collect();
-        let owed = txn
-            .scan(&RowRange::Table(Table::StoresKinds))
-            .await
-            .map_err(state_error)?
-            .into_iter()
-            .filter_map(|row| match row {
-                Row::StoresKind(row) => self
-                    .parents
-                    .iter()
-                    .find(|adapter| adapter.store() == row.store && KindName::of(adapter.kind()) == row.kind)
-                    .map(|adapter| adapter.kind()),
-                _ => None,
-            })
-            .collect();
-        Ok(Restored { held, owed })
+            .collect())
     }
 
     // One secret of a record that syncs, as `records` lists it.
@@ -339,7 +313,7 @@ impl EnvelopeAdapter {
             }
         };
         let dest = destination(reference.parent, &reference.secret, fields);
-        let restored = reading.restored.contains(reference.parent, reference.parent_id);
+        let restored = reading.restored.contains(&(reference.parent, reference.parent_id));
         let Some(held) = held else {
             // Held back while its record points elsewhere than it was sealed for, while its landing is not settled, or
             // while its record is a copy a restore left, none of which is the person's removal (0114, A pulled
@@ -439,9 +413,8 @@ impl EnvelopeAdapter {
     }
 
     // Each marked secret of a record goes back when the record points where it was taken from or where its envelope
-    // was sealed for, and is then unmarked. One whose record points elsewhere stays out and keeps its mark, its envelope
-    // held back by `records`, until its record points where the envelope was sealed for again, by a pull, a restore or
-    // an edit here. A mark whose envelope does not open now stays, so the missing secret is never read as a deletion.
+    // was sealed for, and is then unmarked; one whose record points elsewhere stays out, its envelope held back by
+    // `records`. A mark whose envelope does not open now stays, so the missing secret is never read as a deletion.
     async fn settle_landing(
         &self,
         kind: Kind,
@@ -455,7 +428,6 @@ impl EnvelopeAdapter {
         };
         let current = stored(adapter, ScopeName::Personal, record_id).await?;
         let mut settled = Vec::new();
-        let mut out = Vec::new();
         let mut outcome = Ok(());
         for secret in self.secrets.kinds(kind) {
             let Some(envelope) = envelope_of(kind, record_id, &secret) else {
@@ -481,12 +453,7 @@ impl EnvelopeAdapter {
                 )
                 .await;
             match back {
-                Ok(PutBack::Done) => settled.push(envelope_id),
-                Ok(PutBack::Out) => {
-                    if held.is_some() {
-                        out.push(envelope_id);
-                    }
-                }
+                Ok(()) => settled.push(envelope_id),
                 Err(error) => {
                     lock(&self.taken).entry(reference).or_default().extend(taken);
                     outcome = Err(error);
@@ -495,30 +462,7 @@ impl EnvelopeAdapter {
             }
         }
         self.unmark_landing(&settled).await?;
-        self.keep_out(&out).await?;
         outcome
-    }
-
-    // A secret that stays out once its record landed elsewhere keeps its mark, which no longer names where the record
-    // pointed: from then on it goes back only where its envelope was sealed for, as a pulled envelope lands.
-    async fn keep_out(&self, envelope_ids: &[String]) -> Result<(), AdapterError> {
-        if envelope_ids.is_empty() {
-            return Ok(());
-        }
-        let mut txn = self.state.begin().await.map_err(state_error)?;
-        for envelope_id in envelope_ids {
-            txn.put(Row::Held(landing_row(envelope_id, None)))
-                .await
-                .map_err(state_error)?;
-        }
-        txn.commit().await.map_err(state_error)?;
-        let mut marking = lock(&self.marking);
-        for envelope_id in envelope_ids {
-            if let Some(held) = marking.get_mut(envelope_id) {
-                *held = None;
-            }
-        }
-        Ok(())
     }
 
     // Each landing a crash, a stop or a failed write left unsettled, settled now; what stays marked is returned.
@@ -544,8 +488,7 @@ impl EnvelopeAdapter {
     }
 
     // The value taken out when the record still points where it did, else the envelope's: it was taken out only while
-    // it equalled the envelope's, and goes back where the record pointed or where the envelope was sealed for. Nothing
-    // is left to give back once the record or the envelope is gone or the store holds a secret again.
+    // it equalled the envelope's, and goes back where the record pointed or where the envelope was sealed for.
     async fn put_back(
         &self,
         (envelope, envelope_id): (&EnvelopeId, &str),
@@ -553,34 +496,32 @@ impl EnvelopeAdapter {
         current: Option<&LocalRecord>,
         (taken, held): (&[Taken], Option<&Value>),
         base: Option<&Value>,
-    ) -> Result<PutBack, AdapterError> {
+    ) -> Result<(), AdapterError> {
         let Some(current) = current else {
-            return Ok(PutBack::Done);
+            return Ok(());
         };
         if self.secrets.load(reference).await?.is_some() {
-            return Ok(PutBack::Done);
+            return Ok(());
         }
         let dest = destination(reference.parent, &reference.secret, &current.fields);
         if let Some(taken) = taken.iter().rev().find(|taken| taken.dest == dest) {
-            self.secrets.store(reference, &taken.value).await?;
-            return Ok(PutBack::Done);
+            return self.secrets.store(reference, &taken.value).await;
         }
         let Some(base) = base else {
-            return Ok(PutBack::Done);
+            return Ok(());
         };
         let Some(known) = self.known(envelope, envelope_id, base).await else {
             return Err(unreadable("an envelope that does not open now"));
         };
         if known.dest != dest && held != Some(&dest) {
-            return Ok(PutBack::Out);
+            return Ok(());
         }
         let opened = self
             .keys
             .open_personal_envelope(envelope.clone(), base.clone(), None)
             .await
             .map_err(|error: SyncError| unreadable(error.code()))?;
-        self.secrets.store(reference, &opened.secret).await?;
-        Ok(PutBack::Done)
+        self.secrets.store(reference, &opened.secret).await
     }
 
     // The live bases of these envelopes only, read one by one, as a pull lands each record.
@@ -845,21 +786,8 @@ struct Parents {
 // What `records` reads once beside the parents.
 struct Reading {
     landings: Marks,
-    restored: Restored,
+    restored: HashSet<(Kind, Uuid)>,
     version: Option<Version>,
-}
-
-// The copies a restore left in the parents' stores: each one a store in refill refused, which the engine holds under its
-// local id and never sends, and every record of a kind whose store still owes its refill (0066, Per-kind refills).
-struct Restored {
-    held: HashSet<(Kind, Uuid)>,
-    owed: HashSet<Kind>,
-}
-
-impl Restored {
-    fn contains(&self, parent: Kind, parent_id: Uuid) -> bool {
-        self.owed.contains(&parent) || self.held.contains(&(parent, parent_id))
-    }
 }
 
 enum Listed {
@@ -1150,14 +1078,14 @@ async fn stored(
 // record is here and the device keeps that secret kind but no longer holds it. A kind this device does not keep, a
 // record it cannot read, a record a restore left or lost and an id it does not read are sent back unchanged, never
 // deleted.
-fn gone(adapter: &EnvelopeAdapter, parents: &Parents, restored: &Restored, record_id: &str) -> bool {
+fn gone(adapter: &EnvelopeAdapter, parents: &Parents, restored: &HashSet<(Kind, Uuid)>, record_id: &str) -> bool {
     let Some((parent, parent_id, secret)) = parse_envelope_id(record_id) else {
         return false;
     };
     let key = (parent, parent_id.to_owned());
     if adapter.parent(parent).is_none()
         || parents.unreadable.contains(&key)
-        || parse_uuid(parent_id).is_some_and(|id| restored.contains(parent, id))
+        || parse_uuid(parent_id).is_some_and(|id| restored.contains(&(parent, id)))
     {
         return false;
     }
