@@ -165,6 +165,9 @@ A pulled copy of a personal data kind is opened before it settles, as a history 
   - where the core resolves a synced secret for a connect, it checks the secret's sealed destination against the destination that connect dials (0056, At use), so a connect that read the old destination before a pull and asks for the secret after it gets nothing and asks.
 - **Secrets kept only on the device** (an AI key, or a password while password sync is off) have no sealed destination and stay with their record, as on 0.88 with iCloud: a destination change from the person's own devices takes them along. On a device that holds no floor for such a record, a removed device's copy (Keys over time) can do the same.
 - **An envelope that does not match** its record's destination waits as `awaiting_store` (0076) until a record and an envelope agree, never as an approval.
+- **An envelope's floor moves when the server takes this device's copy.** The copy held (0056, Rollback, Per envelope) is one the device took from a pull or one it sent that the server applied, written in the commit that writes its base. Sealing a copy moves nothing, so a re-seal that never goes up, as when the app quits after a rotation, leaves the server's copy opening, and a stored secret can still be compared with it.
+- **A secret missing beside a restored record is no removal.** While a record's store owes the refill a restore put it in (0066, Per-kind refills), or holds a copy the refill could not replace (`RefusedInRefill`), a secret its store does not hold and a record the store lost leave the envelope as the server holds it, neither sealed again nor deleted. Only a secret that differs from its envelope's goes up, sealed for where the record points.
+- **An envelope follows its record's category.** A kind the person turns off keeps its records on the device (0054, Rules for both providers), and their secrets stay with them: while connections, SSH profiles or credential profiles are off, their envelopes neither go up, land nor read as deleted, with passwords on too. Turning the kind on reads them again in the snapshot that follows, as it reads the kind.
 - **Envelope deletions stay unsealed.** A `user` tombstone of a personal envelope still deletes the device's copy of that secret, so a server can still make a device ask for a password again. It cannot redirect one.
 - **History stays.** It is sealed under HK in its own scope and created once, so an older copy of an entry is the same entry. A deletion stays a server tombstone, so a server can still delete entries. Sealed history deletions need entries that can be written over, a change of their own.
 
@@ -237,6 +240,7 @@ Each client code holds the copy by id and ends nothing else in the pass.
   - a deletion goes up sealed, never as a delete; a `user` tombstone of a personal record deletes nothing and the copy goes back; a record a snapshot leaves out goes up again; a content edit revives a sealed deletion and a placement edit does not;
   - a move marker survives an edit, a re-seal and a snapshot that leaves the record out;
   - a pulled destination change with no matching envelope takes the stored password out before the record lands, sends no deletion, and lands it again when the destination moves back; a secret store that refuses the removal holds the record; a crash after the removal leaves the old destination with no secret; a password the person types here for the new destination goes up sealed for it;
+  - a re-seal after a rotation that never went up moves no envelope floor, so a restored record still takes the synced copy with its password; a password a pulled move took out, and a record a restore lost, delete no envelope while the store refills; with SSH profiles off and passwords on, a profile's password neither goes up, lands nor reads as deleted until they are on;
   - nothing personal goes up before genesis or approval; a rotation re-seals every record under the new version at `rv` 1 and keeps every wire id; a kind 3 reset gives new wire ids, and a device approved again after it meets the resetting device's copies;
   - two devices that favourite the same table meet on one wire id; a policy tombstone and a push answer that name only a wire id find their record through `sealed_ids`; a move to TablePro Sync and back maps ids both ways; no request body or record id the server receives holds a table, schema, database or theme name;
   - in one pass, a personal host change applies with no approval while a team connection's host change waits;
@@ -269,15 +273,18 @@ Each client code holds the copy by id and ends nothing else in the pass.
 | 0052, the table of kinds | A personal data kind's id on TablePro Sync's wire is its wire id; 0052's id stays its local id on the device, on iCloud and in envelope ids; no personal id starts with `~` |
 | 0054:53 | The diff leaves out waiting and refused fields in team scopes only |
 | 0054:67-70, :311 | Superseded: no approval on iCloud or in the personal scope; rows an earlier build left land on iCloud |
+| 0054:62 | An envelope also waits while its record's kind is off |
 | 0054:171 | `approvals` holds team rows only |
 | 0054, The state file | Adds `sealed_floors`, `sealed_ids` and `sealed_marks`, schema 4, oldest reader 4 |
 | 0056:72-91 | Adds `tablepro/v1/record-key`, `tablepro/v1/record` and `tablepro/v1/record-id` |
 | 0056:179, :416 | In the personal scope a destination that differs holds the secret back; in a team it stays the approval case |
 | 0056:353, :363 | Personal data kinds: written by approved devices under the current personal version; the server reads their `kv` |
 | 0056:373-380 | Adds the per-record floor for sealed records |
+| 0056:377 | The copy held is one the device took or one the server applied from it; a copy only sealed moves no floor |
 | 0056:536 | A malicious server alone reads no personal record either |
 | 0061:13, :15 | The AI options of item 2 and the credential profile link of item 4 wait only in a team scope |
 | 0075:16-17, :48 | Superseded: nothing waits on iCloud |
+| 0076:18 | A secret missing beside a record a restore left, or a record a restore lost, deletes no envelope |
 | 0076:23, Landing a pulled envelope | A record new to the device no longer waits in the personal scope; a pulled destination change holds the record's stored secrets back; an envelope that differs waits as `awaiting_store` |
 | 0085:23 | "Both providers" becomes team scopes |
 | 0091:14 | Windows' and Linux' AI provider and server address apply on pull; the key stays on each device |
@@ -288,11 +295,11 @@ The Status lines gain:
 - 0044: "the approval of a person's own changes superseded, and what the SaaS reads of personal records amended, by 0114"
 - 0051: "personal data kinds as sealed records, `sealed_required`, the `TablePro-Sealed-Records` header and the `sealed_records` capability amended by 0114"
 - 0052: "a personal data kind's id on TablePro Sync's wire amended by 0114"
-- 0054: "approvals on iCloud and in the personal scope superseded by 0114, and `sealed_floors`, `sealed_ids` and `sealed_marks` amended by it"
-- 0056: "sealed personal records, their labels, the server's check and their floors, and the destination check in the personal scope amended by 0114"
+- 0054: "approvals on iCloud and in the personal scope superseded by 0114, and `sealed_floors`, `sealed_ids` and `sealed_marks`, and an envelope whose record's kind is off, amended by it"
+- 0056: "sealed personal records, their labels, the server's check and their floors, the destination check in the personal scope, and when an envelope's floor moves, amended by 0114"
 - 0061: "the approval of item 2's AI options and item 4's credential profile link in the personal scope amended by 0114"
 - 0075: "the downgrade mirror's approval readings superseded by 0114"
-- 0076: "a pulled envelope's wait on its record's approval, and a stored secret on a pulled destination change, amended by 0114"
+- 0076: "a pulled envelope's wait on its record's approval, a stored secret on a pulled destination change, and a secret missing beside a restored record, amended by 0114"
 - 0085: "a review row on iCloud and in the personal scope amended by 0114"
 - 0091: "the approval of an AI provider and server address amended by 0114"
 - 0107: "a record held whole and a Local only record's waiting values in the personal scope amended by 0114"
@@ -326,6 +333,7 @@ This change updates `core/docs/security/sync-threat-model.md` as follows, and ad
 - After a rotation, a refill or a policy turned back on restores to the server only the copies some device vouches for; a record whose last writer is gone comes back with the person's next edit of it.
 - Withholding and split views stay (Residual risk 2). A dropped write looks like no change, and a server can still delete a synced secret or a history entry.
 - A pulled destination change can leave a connection asking for its password until its envelope arrives.
+- A password changed here and not sent before the library was restored goes up for where the restored copy points, as any password changed here does. The core cannot tell it from one typed after the restore, so it keeps the flow of a changed password.
 - Each rotation costs every device one re-seal push of its library, 500 records a push.
 - A record over about 760 KiB stays on the device with a notice.
 - Beta Macs on TablePro Sync upload again, and two of them merge with no common copy.

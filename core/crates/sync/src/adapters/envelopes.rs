@@ -270,15 +270,13 @@ impl EnvelopeAdapter {
             .collect())
     }
 
-    // The parents whose store holds a copy a restore left and the refill could not replace, which the engine holds
-    // under its local id and never sends (0114, A store in refill).
-    async fn restored(&self) -> Result<HashSet<(Kind, Uuid)>, AdapterError> {
+    // The parents whose store holds copies a restore left that no refill replaced yet (0114, A store in refill).
+    async fn restored(&self) -> Result<Restored, AdapterError> {
         let mut txn = self.state.begin().await.map_err(state_error)?;
-        let rows = txn
+        let held = txn
             .scan(&RowRange::Scope(Table::Held, ScopeName::Personal))
             .await
-            .map_err(state_error)?;
-        Ok(rows
+            .map_err(state_error)?
             .into_iter()
             .filter_map(|row| match row {
                 Row::Held(row) if row.reason == HeldReason::RefusedInRefill => {
@@ -287,7 +285,22 @@ impl EnvelopeAdapter {
                 }
                 _ => None,
             })
-            .collect())
+            .collect();
+        let owed = txn
+            .scan(&RowRange::Table(Table::StoresKinds))
+            .await
+            .map_err(state_error)?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::StoresKind(row) => self
+                    .parents
+                    .iter()
+                    .find(|adapter| adapter.store() == row.store && KindName::of(adapter.kind()) == row.kind)
+                    .map(|adapter| adapter.kind()),
+                _ => None,
+            })
+            .collect();
+        Ok(Restored { held, owed })
     }
 
     // One secret of a record that syncs, as `records` lists it.
@@ -312,16 +325,21 @@ impl EnvelopeAdapter {
             }
         };
         let dest = destination(reference.parent, &reference.secret, fields);
+        let restored = reading.restored.contains(reference.parent, reference.parent_id);
         let Some(held) = held else {
-            // Held back while its record points elsewhere than it was sealed for, or while its landing is not settled,
-            // which is no deletion (0114, A pulled destination does not take a stored secret). Removed here otherwise:
-            // its envelope goes, as the diff reads a base with no record.
-            let sealed_for = match base {
-                Some(base) => self.known(envelope, record_id, base).await,
-                None => None,
-            };
-            let held_back =
-                sealed_for.is_some_and(|known| known.dest != dest) || reading.landings.contains_key(record_id);
+            // Held back while its record points elsewhere than it was sealed for, while its landing is not settled, or
+            // while its record is a copy a restore left, none of which is the person's removal (0114, A pulled
+            // destination does not take a stored secret; A store in refill). Removed here otherwise: its envelope goes,
+            // as the diff reads a base with no record.
+            let held_back = restored
+                || reading.landings.contains_key(record_id)
+                || match base {
+                    Some(base) => self
+                        .known(envelope, record_id, base)
+                        .await
+                        .is_some_and(|known| known.dest != dest),
+                    None => false,
+                };
             return match base.filter(|_| held_back) {
                 // Read as the copy the server holds, so nothing goes up and a newer copy still lands.
                 Some(base) => Listed::Copy(base.clone()),
@@ -332,9 +350,7 @@ impl EnvelopeAdapter {
         // (`parent_landing`), so one held beside another destination than its envelope's was set there by the person,
         // or they moved the record here. A copy a restore left is no move of theirs: until the refill replaces it, only
         // a secret the person changed here goes up, and the rest stays as the server holds it, not sealed again.
-        if reading.restored.contains(&(reference.parent, reference.parent_id))
-            && !self.changed_here((envelope, record_id), &held, base).await
-        {
+        if restored && !self.changed_here((envelope, record_id), &held, base).await {
             return base.map_or(Listed::Unlisted, |base| Listed::Copy(base.clone()));
         }
         match self
@@ -346,8 +362,8 @@ impl EnvelopeAdapter {
         }
     }
 
-    // The secret differs from the one its envelope synced. Not when the envelope is gone or does not open now, as after
-    // a re-seal that never went up, since nothing then tells.
+    // The secret differs from the one its envelope synced. Not when the envelope is gone or does not open now, since
+    // nothing then tells.
     async fn changed_here(
         &self,
         (envelope, record_id): (&EnvelopeId, &str),
@@ -782,8 +798,21 @@ struct Parents {
 // What `records` reads once beside the parents.
 struct Reading {
     landings: Marks,
-    restored: HashSet<(Kind, Uuid)>,
+    restored: Restored,
     version: Option<Version>,
+}
+
+// The copies a restore left in the parents' stores: each one a store in refill refused, which the engine holds under its
+// local id and never sends, and every record of a kind whose store still owes its refill (0066, Per-kind refills).
+struct Restored {
+    held: HashSet<(Kind, Uuid)>,
+    owed: HashSet<Kind>,
+}
+
+impl Restored {
+    fn contains(&self, parent: Kind, parent_id: Uuid) -> bool {
+        self.owed.contains(&parent) || self.held.contains(&(parent, parent_id))
+    }
 }
 
 enum Listed {
@@ -893,7 +922,7 @@ impl RecordAdapter for EnvelopeAdapter {
             }
         }
         for record_id in bases.keys().filter(|record_id| !listed.contains(*record_id)) {
-            if !gone(self, &parents, record_id) {
+            if !gone(self, &parents, &reading.restored, record_id) {
                 out.unreadable.push(record_id.clone());
             }
         }
@@ -1072,13 +1101,17 @@ async fn stored(
 
 // Whether a base the parents' secrets did not list stands for a secret removed here: its record is gone, or the
 // record is here and the device keeps that secret kind but no longer holds it. A kind this device does not keep, a
-// record it cannot read and an id it does not read are sent back unchanged, never deleted.
-fn gone(adapter: &EnvelopeAdapter, parents: &Parents, record_id: &str) -> bool {
+// record it cannot read, a record a restore left or lost and an id it does not read are sent back unchanged, never
+// deleted.
+fn gone(adapter: &EnvelopeAdapter, parents: &Parents, restored: &Restored, record_id: &str) -> bool {
     let Some((parent, parent_id, secret)) = parse_envelope_id(record_id) else {
         return false;
     };
     let key = (parent, parent_id.to_owned());
-    if adapter.parent(parent).is_none() || parents.unreadable.contains(&key) {
+    if adapter.parent(parent).is_none()
+        || parents.unreadable.contains(&key)
+        || parse_uuid(parent_id).is_some_and(|id| restored.contains(parent, id))
+    {
         return false;
     }
     !parents.held.contains(&key) || adapter.keeps(parent, &secret)
