@@ -24,9 +24,11 @@ private func writePluginBundle(at url: URL, bundleId: String, build: Int, kit: I
 private actor RecordingStageInstaller: RegistryPluginInstalling {
     private(set) var stagedKits: [String: ClosedRange<Int>] = [:]
     private let failingIds: Set<String>
+    private let gate: AsyncGate?
 
-    init(failingIds: Set<String> = []) {
+    init(failingIds: Set<String> = [], gate: AsyncGate? = nil) {
         self.failingIds = failingIds
+        self.gate = gate
     }
 
     func install(
@@ -48,6 +50,7 @@ private actor RecordingStageInstaller: RegistryPluginInstalling {
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> URL {
         stagedKits[registryPlugin.id] = kits
+        await gate?.wait()
         guard !failingIds.contains(registryPlugin.id) else { throw PluginError.downloadFailed("HTTP 503") }
         let download = try writePluginBundle(
             at: userPluginsDir.deletingLastPathComponent()
@@ -375,6 +378,38 @@ struct AppUpdatePluginStagingTests {
         #expect(fixture.manager.stagedPluginIds == ["com.example.second"])
         #expect(fixture.tracker.entries.isEmpty)
         #expect(fixture.manager.installsInFlight.isEmpty)
+    }
+
+    @Test("A newer file opened while another plugin downloads keeps its own staged build")
+    func fileOpenedDuringStagingIsKept() async throws {
+        let gate = AsyncGate()
+        let installer = RecordingStageInstaller(gate: gate)
+        let fixture = try makeFixture(installer: installer)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let entries = install(["com.example.first", "com.example.second"], at: installedBuild, in: fixture)
+        let second = entries[1]
+        let client = try makeRegistryClient(serving: [
+            "com.example.first": (appUpdate.build, nextKit),
+            "com.example.second": (appUpdate.build, nextKit)
+        ])
+
+        let staging = Task {
+            await fixture.manager.stagePluginsForAppUpdate(appUpdate, registryClient: client, systemVersion: systemVersion)
+        }
+        await gate.arrived(1)
+        let file = try writePluginBundle(
+            at: fixture.root.appendingPathComponent("File/\(second.url.lastPathComponent)", isDirectory: true),
+            bundleId: second.id,
+            build: appUpdate.build + 1,
+            kit: PluginManager.currentPluginKitVersion
+        )
+        _ = try fixture.manager.stageForNextLaunch(bundleAt: file, replacing: second, appBuild: runningBuild)
+        await gate.open()
+        await staging.value
+
+        #expect(stagedBuild(of: second, in: fixture) == appUpdate.build + 1)
+        let stagedIds = await installer.stagedKits.keys.sorted()
+        #expect(stagedIds == ["com.example.first"])
     }
 
     @Test("Without a manifest nothing is staged and nothing is downloaded")

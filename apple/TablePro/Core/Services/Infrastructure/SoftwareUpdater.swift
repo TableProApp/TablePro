@@ -140,6 +140,14 @@ final class SoftwareUpdater: ObservableObject {
         Self.logger.error("Update driver aborted: \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public)")
     }
 
+    // Skipping an update Sparkle already prepared cancels its install and reports no error, so no abort follows.
+    fileprivate func recordPreparedUpdateSkipped() {
+        installOnQuitNow = nil
+        preparedUpdate = nil
+        apply(.updateAborted)
+        Self.logger.info("The prepared update was skipped")
+    }
+
     private func observeUpdater() {
         let updater = controller.updater
         func mirror<Value>(_ keyPath: KeyPath<SPUUpdater, Value>) -> NSKeyValueObservation {
@@ -192,6 +200,16 @@ extension SoftwareUpdaterDelegate: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         owner?.recordUpdateAborted(error: error)
+    }
+
+    func updater(
+        _ updater: SPUUpdater,
+        userDidMake choice: SPUUserUpdateChoice,
+        forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        guard choice == .skip, state.stage == .installing else { return }
+        owner?.recordPreparedUpdateSkipped()
     }
 
     // Before willInstallUpdateOnQuit for an update downloaded on its own, and the only call for one chosen in Sparkle's window.

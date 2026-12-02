@@ -73,6 +73,11 @@ extension PluginManager {
         }
         try reserveInstall(of: existing.id)
         defer { installsInFlight.remove(existing.id) }
+        // A file opened while the manifest loaded may have staged a build of its own and dropped the sidecar.
+        guard Self.readRegistryMetadata(for: existing.url)?.pluginId == existing.id,
+              installedBuild(of: existing) < update.release.build else {
+            throw PluginError.installFailed(String(localized: "The downloaded plugin is not newer than the installed one."))
+        }
         let kit = update.release.pluginKit
         let stagedURL = try await registryInstaller.stage(
             update.plugin,
