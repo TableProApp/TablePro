@@ -377,10 +377,15 @@ private extension EntitlementRefreshState {
 
 extension AccountCodes {
     static func planName(_ code: String) -> String {
+        knownPlanName(code) ?? String(localized: "Paid plan")
+    }
+
+    // Nil for a plan this build has no name for.
+    static func knownPlanName(_ code: String) -> String? {
         switch code {
         case "starter": String(localized: "Pro")
         case "team": String(localized: "Team")
-        default: String(localized: "Paid plan")
+        default: nil
         }
     }
 

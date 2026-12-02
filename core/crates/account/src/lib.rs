@@ -17,6 +17,7 @@ mod loopback;
 mod machine_id;
 mod oauth;
 mod offline_file;
+mod plans;
 mod policy;
 mod policy_gate;
 mod profile;
@@ -44,6 +45,7 @@ pub use license::{KEPT_PAST_GRACE, LICENSE_ISSUER, License, LicenseClaims, Licen
 pub use license_keys::LicenseKeys;
 pub use machine_id::MachineId;
 pub use offline_file::{OfflineFileError, read_offline_file_blocking};
+pub use plans::PlanCatalog;
 pub use policy::{ManagedPolicy, PolicyValues, SyncChoices, SyncProvider};
 pub use policy_gate::{PolicyGate, PolicyRead};
 pub use profile::{Device, Membership, Profile, TeamMember};

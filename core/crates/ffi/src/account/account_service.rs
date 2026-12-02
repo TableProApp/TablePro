@@ -125,6 +125,7 @@ impl AccountService {
     fn start(account: Account, listener: Arc<dyn AccountListener>, tasks: Tasks, ai_catalog: ModelCatalog) -> Self {
         let status = account.status();
         let mut changes = account.status();
+        let mut plans = account.plans();
         let mut sign_outs = account.sign_outs();
         let running = {
             let account = account.clone();
@@ -133,6 +134,15 @@ impl AccountService {
                     let listener = listener.clone();
                     async move {
                         while changes.changed().await.is_ok() {
+                            listener.status_changed();
+                        }
+                    }
+                };
+                // A gate that names a plan reads it again once the catalog came.
+                let catalog = {
+                    let listener = listener.clone();
+                    async move {
+                        while plans.changed().await.is_ok() {
                             listener.status_changed();
                         }
                     }
@@ -146,7 +156,7 @@ impl AccountService {
                         }
                     }
                 };
-                tokio::join!(account.run(), signal, causes);
+                tokio::join!(account.run(), signal, catalog, causes);
             })
         };
         Self {
@@ -252,6 +262,12 @@ impl AccountService {
     // From the entitlement's feature codes only: the app knows no plan or tier.
     pub fn feature_access(&self, feature: String) -> FeatureAccessTag {
         self.status.borrow().feature_access(&feature, Utc::now()).into()
+    }
+
+    // The plan code (`starter`, `team`) of the smallest plan the server's catalog says unlocks the feature, for a gate
+    // to name. None on a company server, before the catalog is read, or for a code no plan unlocks.
+    pub fn plan_for(&self, feature: String) -> Option<String> {
+        self.account.plan_for(&feature)
     }
 
     pub fn server(&self) -> ServerInfo {

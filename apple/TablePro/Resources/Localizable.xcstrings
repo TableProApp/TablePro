@@ -5027,6 +5027,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ isn't included in your plan" : {
+
+    },
     "%@ isn't installed. Grids use System Mono." : {
       "localizations" : {
         "fr" : {
@@ -8612,6 +8615,9 @@
       }
     },
     "%1$@ must not repeat, but its generator makes only %2$@ different values." : {
+
+    },
+    "%1$@ needs a %2$@ plan" : {
 
     },
     "%1$@ of %2$@" : {
@@ -241489,6 +241495,9 @@
           }
         }
       }
+    },
+    "Upgrade to %@" : {
+
     },
     "Upgrade…" : {
       "localizations" : {

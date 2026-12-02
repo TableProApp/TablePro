@@ -5,7 +5,8 @@ internal enum LicenseNoticeAction: Equatable {
     // The account's own sign-in over a license key's, for the same account.
     case renewSignIn
     case purchase
-    case upgrade
+    // The plan code the gate names, nil when it names none.
+    case upgrade(plan: String?)
     case retryValidation
     // nil opens the Account pane itself.
     case openAccountSettings(page: SettingsPage?)
@@ -15,7 +16,9 @@ internal enum LicenseNoticeAction: Equatable {
         case .signIn: String(localized: "Sign In")
         case .renewSignIn: String(localized: "Sign In…")
         case .purchase: String(localized: "Purchase License")
-        case .upgrade: String(localized: "Upgrade Plan")
+        case .upgrade(let plan):
+            plan.flatMap(AccountCodes.knownPlanName).map { String(format: String(localized: "Upgrade to %@"), $0) }
+                ?? String(localized: "Upgrade Plan")
         case .retryValidation: String(localized: "Try Again")
         case .openAccountSettings: String(localized: "Open Account Settings…")
         }
@@ -40,8 +43,8 @@ internal struct LicenseNotice: Equatable {
 // Every surface that shows account state renders this, so a state reads the same everywhere.
 internal enum LicensePresentation {
     // A plan this Mac could not check reads as Settings > Account says it, so a paying customer is never asked to
-    // buy; only an account without the feature names a paid plan. A company server's license is its administrator's,
-    // so no gate offers a purchase there.
+    // buy; only an account without the feature names the plan that has it. A company server's license is its
+    // administrator's, so no gate offers a purchase there.
     static func gate(for feature: ProFeature, state: AccountState) -> LicenseNotice? {
         let sellsPlans = state.server.isProduction
         switch FeatureAccess.resolve(feature, state: state) {
@@ -49,7 +52,7 @@ internal enum LicensePresentation {
             return nil
         case .signedOut:
             return LicenseNotice(
-                title: feature.paidPlanRequirement,
+                title: feature.planRequirement(plan: state.plans[feature], hasPaid: state.hasPaid),
                 message: feature.featureDescription,
                 action: .signIn,
                 alternative: sellsPlans ? .purchase : nil
@@ -62,7 +65,7 @@ internal enum LicensePresentation {
                     action: .openAccountSettings(page: .accountDevices)
                 )
             }
-            return notIncluded(feature, sellsPlans: sellsPlans)
+            return notIncluded(feature, state: state)
         // The core reads a failed refresh first; an entitlement that carried the feature has lapsed either way.
         case .expired, .refreshFailed:
             if let entitlement = state.entitlement, entitlement.features.contains(feature.rawValue) {
@@ -86,21 +89,28 @@ internal enum LicensePresentation {
         String(localized: "This Mac signed in with a license key")
     }
 
-    static func notIncluded(_ feature: ProFeature, sellsPlans: Bool) -> LicenseNotice {
-        guard sellsPlans else {
-            return LicenseNotice(
-                title: String(format: String(localized: "%@ is not part of your organization's license"), feature.displayName),
-                message: String(localized: "Ask your administrator about it."),
-                action: nil
-            )
-        }
-        return LicenseNotice(title: feature.paidPlanRequirement, message: feature.featureDescription, action: .upgrade)
+    static func notIncluded(_ feature: ProFeature, state: AccountState) -> LicenseNotice {
+        guard state.server.isProduction else { return organizationLeavesOut(feature) }
+        let plan = state.plans[feature]
+        return LicenseNotice(
+            title: feature.planRequirement(plan: plan, hasPaid: state.hasPaid),
+            message: feature.featureDescription,
+            action: .upgrade(plan: plan)
+        )
+    }
+
+    static func organizationLeavesOut(_ feature: ProFeature) -> LicenseNotice {
+        LicenseNotice(
+            title: String(format: String(localized: "%@ is not part of your organization's license"), feature.displayName),
+            message: String(localized: "Ask your administrator about it."),
+            action: nil
+        )
     }
 
     // The Features page names the reason per row; who to ask is the same for every row a company's license leaves out.
     static func featuresFootnote(state: AccountState) -> String? {
         guard !state.server.isProduction,
-              ProFeature.allCases.contains(where: { gate(for: $0, state: state) == notIncluded($0, sellsPlans: false) })
+              ProFeature.allCases.contains(where: { gate(for: $0, state: state) == organizationLeavesOut($0) })
         else { return nil }
         return String(localized: "Ask your administrator about a feature your organization's license does not include.")
     }
