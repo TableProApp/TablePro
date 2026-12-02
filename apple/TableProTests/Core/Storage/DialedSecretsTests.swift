@@ -415,13 +415,63 @@ struct DialedSecretsTests {
         let connection = savedConnection()
         try synced.store(secret: reference(.connection, connection.id, "password"), value: "first")
 
-        let mark = DialedSecrets.readBackLandings(for: connection.id, storage: connections)
-        let quiet = DialedSecrets.landed(since: mark, for: connection, storage: connections)
+        DialedSecrets.readLandingsBack(for: connection.id, storage: connections)
+        let reading = DialedSecrets.reading(for: connection.id, storage: connections)
+        let quiet = DialedSecrets.landed(since: reading, storage: connections)
         try synced.store(secret: reference(.connection, connection.id, "password"), value: "second")
-        let moved = DialedSecrets.landed(since: mark, for: connection, storage: connections)
+        let moved = DialedSecrets.landed(since: reading, storage: connections)
 
         #expect(!quiet)
         #expect(moved)
+        #expect(!DialedSecrets.holds(reading, storage: connections))
+    }
+
+    @Test("A reading holds until the library points the connection elsewhere, its SSH profile included")
+    func readingHoldsUntilTheLibraryMoves() {
+        let bastion = SSHProfile(name: "Bastion", host: "bastion-a.example.com", username: "deploy")
+        #expect(sshProfiles.addProfile(bastion))
+        var connection = savedConnection()
+        connection.sshProfileId = bastion.id
+        connection.sshTunnelMode = .profile(id: bastion.id, snapshot: bastion.toSSHConfiguration())
+        connections.updateConnection(connection)
+        let reading = DialedSecrets.reading(for: connection.id, storage: connections)
+
+        var renamed = connection
+        renamed.name = "Renamed"
+        connections.updateConnection(renamed)
+        let afterRename = DialedSecrets.holds(reading, storage: connections)
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(sshProfiles.updateProfile(moved))
+        let afterMove = DialedSecrets.holds(reading, storage: connections)
+        let fresh = DialedSecrets.reading(for: connection.id, storage: connections)
+
+        #expect(afterRename)
+        #expect(!afterMove)
+        #expect(DialedSecrets.holds(fresh, storage: connections))
+    }
+
+    @Test("A reading taken while a landing is unread holds only once the library read it back and nothing moved")
+    func readingWithAnUnreadLandingWaitsForTheReadBack() throws {
+        let connection = savedConnection()
+        try synced.store(secret: reference(.connection, connection.id, "password"), value: "landed")
+
+        let unread = DialedSecrets.reading(for: connection.id, storage: connections)
+        let beforeReadBack = DialedSecrets.holds(unread, storage: connections)
+        DialedSecrets.readLandingsBack(for: connection.id, storage: connections)
+        let afterReadBack = DialedSecrets.holds(unread, storage: connections)
+
+        #expect(!beforeReadBack)
+        #expect(afterReadBack)
+    }
+
+    @Test("A connection the library no longer holds holds no reading")
+    func deletedConnectionHoldsNoReading() {
+        let connection = savedConnection()
+        let reading = DialedSecrets.reading(for: connection.id, storage: connections)
+        connections.deleteConnection(connection)
+
+        #expect(!DialedSecrets.holds(reading, storage: connections))
     }
 
     @Test("A connection the library does not hold, as one Test Connection tries unsaved, reads its secrets as before")
