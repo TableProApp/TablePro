@@ -79,8 +79,7 @@ impl RecordAdapter for TeamLibraryAdapter {
 
     // A store never written yet starts its generation now, so its first write is not read as a restore.
     async fn identity(&self) -> Result<StoreStamp, AdapterError> {
-        let store = self.store.clone();
-        let identity = blocking(move || match store.identity_blocking()? {
+        let identity = on_store(&self.store, |store| match store.identity_blocking()? {
             Some(identity) => Ok(identity),
             None => store.start_new_generation_blocking(),
         })
@@ -93,8 +92,7 @@ impl RecordAdapter for TeamLibraryAdapter {
         let ScopeName::Team(_) = scope else {
             return Ok(LocalRecords::default());
         };
-        let store = self.store.clone();
-        let team = scope.wire();
+        let (store, team) = (self.store.clone(), scope.wire());
         let held = blocking(move || store.team_blocking(&team))
             .await?
             .map_err(store_error)?;
@@ -147,9 +145,8 @@ impl RecordAdapter for TeamLibraryAdapter {
                 LocalChange::Delete { record_id } => gone.push((self.library, record_id)),
             }
         }
-        let store = self.store.clone();
         let team = scope.wire();
-        let identity = blocking(move || {
+        let identity = on_store(&self.store, move |store| {
             let written = (|| {
                 if !puts.is_empty() {
                     store.put_items_blocking(&team, puts)?;
@@ -186,9 +183,8 @@ impl RecordAdapter for TeamLibraryAdapter {
                 at_ms: writer.at_ms,
             })
             .collect();
-        let store = self.store.clone();
         let team = scope.wire();
-        blocking(move || store.record_writers_blocking(&team, writers))
+        on_store(&self.store, move |store| store.record_writers_blocking(&team, writers))
             .await?
             .map_err(store_error)
     }
@@ -222,8 +218,7 @@ impl RecordAdapter for TeamEnvelopeAdapter {
     }
 
     async fn identity(&self) -> Result<StoreStamp, AdapterError> {
-        let store = self.store.clone();
-        let identity = blocking(move || match store.identity_blocking()? {
+        let identity = on_store(&self.store, |store| match store.identity_blocking()? {
             Some(identity) => Ok(identity),
             None => store.start_new_generation_blocking(),
         })
@@ -236,8 +231,7 @@ impl RecordAdapter for TeamEnvelopeAdapter {
         let ScopeName::Team(_) = scope else {
             return Ok(LocalRecords::default());
         };
-        let store = self.store.clone();
-        let team = scope.wire();
+        let (store, team) = (self.store.clone(), scope.wire());
         let held = blocking(move || store.team_blocking(&team))
             .await?
             .map_err(store_error)?;
@@ -285,9 +279,8 @@ impl RecordAdapter for TeamEnvelopeAdapter {
                 LocalChange::Delete { record_id } => gone.push(record_id),
             }
         }
-        let store = self.store.clone();
         let team = scope.wire();
-        let identity = blocking(move || {
+        let identity = on_store(&self.store, move |store| {
             let written = (|| {
                 if !puts.is_empty() {
                     store.put_envelopes_blocking(&team, puts)?;
@@ -308,6 +301,20 @@ impl RecordAdapter for TeamEnvelopeAdapter {
     async fn tombstones_pushed(&self, _scope: ScopeName, _record_ids: Vec<String>) -> Result<(), AdapterError> {
         Ok(())
     }
+}
+
+// A write on a blocking thread under the store's `in_flight`, so a close waits for one whose caller it dropped.
+async fn on_store<T: Send + 'static>(
+    store: &TeamLibraryStore,
+    work: impl FnOnce(&TeamLibraryStore) -> T + Send + 'static,
+) -> Result<T, AdapterError> {
+    let (store, in_flight) = (store.clone(), store.in_flight().await);
+    blocking(move || {
+        let done = work(&store);
+        drop(in_flight);
+        done
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -385,6 +392,87 @@ mod tests {
         assert!(elsewhere.is_empty());
         assert!(queries.records(team).await.unwrap().records.is_empty());
         assert_eq!(folders.records(team).await.unwrap().records.len(), 1);
+    }
+
+    // Every write these adapters make takes the store's `in_flight`: behind a close that waits for a write already
+    // running, each one waits too, so none slips past it.
+    #[tokio::test]
+    async fn every_adapter_write_counts_as_in_flight() {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::task::Poll;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let connections = TeamLibraryAdapter::all(&store)
+            .into_iter()
+            .find(|adapter| adapter.kind() == Kind::LibraryConnection)
+            .unwrap();
+        let envelopes: Arc<dyn RecordAdapter> = Arc::new(TeamEnvelopeAdapter::new(&store));
+        let team = ScopeName::Team(TeamId(Uuid::from_u128(5)));
+        let running = store.in_flight().await;
+        let mut closing = Box::pin(store.settled());
+        let polled = |future: &mut Pin<Box<dyn Future<Output = bool> + '_>>| {
+            let waker = std::task::Waker::noop();
+            future
+                .as_mut()
+                .poll(&mut std::task::Context::from_waker(waker))
+                .is_pending()
+        };
+        let mut writes: Vec<Pin<Box<dyn Future<Output = bool> + '_>>> = vec![
+            Box::pin(async { connections.identity().await.is_ok() }),
+            Box::pin(async {
+                connections
+                    .apply(
+                        team,
+                        vec![LocalChange::Put {
+                            record_id: "c1".to_owned(),
+                            fields: json!({"name": "Shop"}),
+                        }],
+                    )
+                    .await
+                    .is_ok()
+            }),
+            Box::pin(async {
+                connections
+                    .pulled_writers(
+                        team,
+                        vec![PulledWriter {
+                            record_id: "c1".to_owned(),
+                            name: Some("Ann".to_owned()),
+                            at_ms: 1,
+                        }],
+                    )
+                    .await
+                    .is_ok()
+            }),
+            Box::pin(async { envelopes.identity().await.is_ok() }),
+            Box::pin(async {
+                envelopes
+                    .apply(
+                        team,
+                        vec![LocalChange::Put {
+                            record_id: "library_connection/c1/password".to_owned(),
+                            fields: json!({"suite": "tp1", "kv": 1, "nonce": "bm9uY2U", "ct": "Y3Q"}),
+                        }],
+                    )
+                    .await
+                    .is_ok()
+            }),
+        ];
+
+        let closing_waits = std::future::poll_fn(|cx| Poll::Ready(closing.as_mut().poll(cx).is_pending())).await;
+        let waiting: Vec<bool> = writes.iter_mut().map(polled).collect();
+        drop(running);
+        closing.await;
+        let mut landed = Vec::new();
+        for write in writes {
+            landed.push(write.await);
+        }
+
+        assert!(closing_waits);
+        assert_eq!(waiting, vec![true; 5]);
+        assert_eq!(landed, vec![true; 5]);
     }
 
     // Records the thread it goes on, so a test sees it went inside the store's write.

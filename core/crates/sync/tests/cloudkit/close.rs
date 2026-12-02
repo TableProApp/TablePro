@@ -79,7 +79,9 @@ async fn a_close_waits_for_the_state_file_its_dropped_pass_was_opening() {
     let mut closing = Box::pin(mac.sync.close());
     let while_held = polled(&mut closing).await;
     let _ = release.send(());
-    closing.await;
+    if while_held.is_pending() {
+        closing.await;
+    }
     let state = mac.files.open(Rig::identity()).await.unwrap();
 
     assert!(while_held.is_pending(), "close returned while the open was landing");
@@ -101,7 +103,9 @@ async fn a_close_after_a_dropped_close_still_waits_for_a_commit_landing() {
     let mut second = Box::pin(mac.sync.close());
     let second_held = polled(&mut second).await;
     let _ = release.send(());
-    second.await;
+    if second_held.is_pending() {
+        second.await;
+    }
     let state = mac.files.open(Rig::identity()).await.unwrap();
 
     assert!(first_held.is_pending());

@@ -3,6 +3,7 @@
 // this device's copy.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value;
 use tablepro_records::Kind;
@@ -100,7 +101,7 @@ impl ServiceSync {
             self.check_stop()?;
             self.drop_library_rows(&[scope]).await?;
             let team = scope.wire();
-            self.store_call(move |store| store.remove_team_blocking(&team)).await?;
+            self.store_write(move |store| store.remove_team_blocking(&team)).await?;
         }
         Ok(())
     }
@@ -152,6 +153,7 @@ impl ServiceSync {
         key: &RecordKey,
         seen: [u8; 32],
         keep: ConflictChoice,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         if key.kind.known().and_then(library_kind) != Some(TeamLibraryKind::Connection) {
             return Ok(());
@@ -163,8 +165,15 @@ impl ServiceSync {
             return Err(SyncError::Changed { what: "conflict" });
         }
         let kept = settled(&row, keep);
-        self.settle_envelopes(key.scope, &key.record_id, against_deletion(&row), kept.as_ref(), keep)
-            .await
+        self.settle_envelopes(
+            key.scope,
+            &key.record_id,
+            against_deletion(&row),
+            kept.as_ref(),
+            keep,
+            read,
+        )
+        .await
     }
 
     // Keep Theirs turns this device's copy down, so a later publish leaves the team's alone until the copy here changes,
@@ -174,6 +183,7 @@ impl ServiceSync {
         key: &RecordKey,
         keep: ConflictChoice,
         mine: Option<Value>,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let Some(kind) = key.kind.known().and_then(library_kind) else {
             return Ok(());
@@ -182,7 +192,7 @@ impl ServiceSync {
             self.team_commit_check()?;
         }
         let id = key.record_id.clone();
-        self.update_local(key.scope, move |local| {
+        self.update_local_holding(key.scope, read, move |local| {
             let named = |held_kind, held_id: &str| held_kind == kind && library_ids_match(held_id, &id);
             if kind == TeamLibraryKind::Connection {
                 drop_kept(&mut local.kept_envelopes, |connection| {

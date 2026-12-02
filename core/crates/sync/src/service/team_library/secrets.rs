@@ -161,7 +161,7 @@ impl ServiceSync {
 
     async fn team_envelopes(&self, scope: ScopeName) -> Result<Vec<TeamLibraryEnvelope>, SyncError> {
         let team = scope.wire();
-        let held = self.store_call(move |store| store.team_blocking(&team)).await?;
+        let held = self.store_read(move |store| store.team_blocking(&team)).await?;
         Ok(held.map(|team| team.envelopes).unwrap_or_default())
     }
 
@@ -406,13 +406,13 @@ impl ServiceSync {
         if !writes.puts.is_empty() {
             let (team, puts) = (team.clone(), writes.puts.clone());
             self.team_commit_check()?;
-            self.store_call_holding(read, move |store| store.put_envelopes_blocking(&team, puts))
+            self.store_write_holding(read, move |store| store.put_envelopes_blocking(&team, puts))
                 .await?;
         }
         if !writes.removes.is_empty() {
             let removes = writes.removes.clone();
             self.team_commit_check()?;
-            self.store_call_holding(read, move |store| store.remove_envelopes_blocking(&team, &removes))
+            self.store_write_holding(read, move |store| store.remove_envelopes_blocking(&team, &removes))
                 .await?;
         }
         Ok(())
@@ -556,6 +556,7 @@ impl ServiceSync {
         &self,
         scope: ScopeName,
         only: Option<&HashSet<String>>,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let named = |id: &str| only.is_none_or(|only| only.contains(id));
         let live: HashMap<String, Value> = self
@@ -592,7 +593,7 @@ impl ServiceSync {
                 removes,
                 left_out: None,
             },
-            None,
+            read,
         )
         .await?;
         // A refusal goes with what it refused.
@@ -616,7 +617,7 @@ impl ServiceSync {
             for key in refused {
                 txn.delete(&key).await?;
             }
-            txn.commit().await?;
+            txn.commit_holding(Box::new(read.cloned())).await?;
         }
         Ok(())
     }
@@ -648,6 +649,7 @@ impl ServiceSync {
         team: TeamId,
         connection: &str,
         kept: &Value,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let local = self.team_local(scope).await?;
         let held: HashSet<String> = self
@@ -673,7 +675,7 @@ impl ServiceSync {
                 removes: Vec::new(),
                 left_out: None,
             },
-            None,
+            read,
         )
         .await
     }
@@ -690,12 +692,13 @@ impl ServiceSync {
         against_deletion: bool,
         kept: Option<&Value>,
         keep: ConflictChoice,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
         let ScopeName::Team(team) = scope else {
             return Ok(());
         };
         if let (true, ConflictChoice::KeepMine, Some(kept)) = (against_deletion, keep, kept) {
-            self.restore_kept(scope, team, connection, kept).await?;
+            self.restore_kept(scope, team, connection, kept, read).await?;
         }
         let theirs: HashMap<String, Value> = self
             .bases_in(scope, Kind::SecretEnvelope)
@@ -731,7 +734,7 @@ impl ServiceSync {
         if reverting.is_empty() {
             return Ok(());
         }
-        self.revert_envelopes(scope, Some(&reverting)).await
+        self.revert_envelopes(scope, Some(&reverting), read).await
     }
 
     // Whether a sealed copy opens here for the copy a choice leaves. A deletion fits nothing.
@@ -790,7 +793,7 @@ impl ServiceSync {
             return Ok(Vec::new());
         };
         let team_id = scope.wire();
-        let Some(held) = self.store_call(move |store| store.team_blocking(&team_id)).await? else {
+        let Some(held) = self.store_read(move |store| store.team_blocking(&team_id)).await? else {
             return Ok(Vec::new());
         };
         let mut copies = held

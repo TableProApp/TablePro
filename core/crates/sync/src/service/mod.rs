@@ -532,10 +532,12 @@ impl ServiceSync {
         &self.stop
     }
 
-    // Returns once no pass runs and no commit of a stopped one is still landing, so after a stop nothing more commits.
+    // Returns once no pass runs and nothing a stopped one began is still landing, a state file commit or a Team Library
+    // store call, so after a stop nothing more commits or writes.
     pub async fn idle(&self) {
         drop(self.session.lock().await);
         self.state.settled().await;
+        self.team_library_settled().await;
     }
 
     // Where each store's write path tells what it wrote (0060).
@@ -1654,17 +1656,22 @@ impl SyncControl for ServiceSync {
             });
         }
         let mine = self.team_conflict_side(&key).await?;
+        // Keep Mine on a team's conflict writes what goes up, a kept password put back first: the read is taken before
+        // any of it, so a policy that forbids the server refuses it with the store as it was (0055).
+        let read = match (&mine, keep) {
+            (Some(_), ConflictChoice::KeepMine) => Some(self.team_keep_mine().await?),
+            _ => None,
+        };
         if mine.is_some() {
-            self.team_choosing(&key, seen, keep).await?;
+            self.team_choosing(&key, seen, keep, read.as_ref()).await?;
         }
-        if let (Some(_), ConflictChoice::KeepMine) = (&mine, keep) {
-            let read = self.team_keep_mine().await?;
+        if let Some(read) = &read {
             let fence = team_library::TeamCommitFence(self);
             Conflicts {
                 state: &self.state,
                 adapters: self.decided_adapters(),
                 fence: &fence,
-                held: Some(read),
+                held: Some(Arc::clone(read) as Arc<dyn Send + Sync>),
             }
             .resolve(&key, seen, keep)
             .await?;
@@ -1672,9 +1679,9 @@ impl SyncControl for ServiceSync {
             self.conflict_table().resolve(&key, seen, keep).await?;
         }
         if let Some(mine) = mine {
-            self.team_resolved(&key, keep, mine).await?;
+            self.team_resolved(&key, keep, mine, read.as_ref()).await?;
         }
-        drop(session);
+        drop((read, session));
         self.refresh_counts().await;
         self.decided(&key);
         Ok(())

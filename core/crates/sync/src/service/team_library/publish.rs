@@ -185,7 +185,7 @@ impl ServiceSync {
         }
         let claims = claims_of(planned);
         self.team_commit_check()?;
-        self.update_local_holding(scope, read, move |local| {
+        self.update_local_holding(scope, Some(read), move |local| {
             for (kind, id, claim) in claims {
                 local
                     .claims

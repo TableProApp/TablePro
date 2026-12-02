@@ -205,7 +205,7 @@ impl ServiceSync {
             }
         }
         self.team_commit_check()?;
-        self.update_local_holding(scope, read, move |local| {
+        self.update_local_holding(scope, Some(read), move |local| {
             local.imports.retain(|held| !done.contains(held));
             for (import, code) in refused {
                 if let Some(held) = local.imports.iter_mut().find(|held| **held == import) {

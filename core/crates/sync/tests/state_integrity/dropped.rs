@@ -111,7 +111,9 @@ async fn settled_waits_for_a_change_whose_caller_was_dropped() {
     let mut settling = Box::pin(device.files.settled());
     let while_held = std::future::poll_fn(|cx| Poll::Ready(Pin::new(&mut settling).poll(cx))).await;
     let _ = held.release.send(());
-    settling.await;
+    if while_held.is_pending() {
+        settling.await;
+    }
     let state = device.files.open(identity()).await;
 
     assert!(while_held.is_pending(), "settled returned while the open was landing");

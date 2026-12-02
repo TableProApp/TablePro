@@ -252,7 +252,7 @@ impl ServiceSync {
             .collect()
     }
 
-    async fn store_call<T: Send + 'static>(
+    async fn store_read<T: Send + 'static>(
         &self,
         work: impl FnOnce(&TeamLibraryStore) -> Result<T, StorageError> + Send + 'static,
     ) -> Result<T, SyncError> {
@@ -260,15 +260,38 @@ impl ServiceSync {
         blocking(move || work(&store)).await?.map_err(storage)
     }
 
+    // Under the store's `in_flight`, so a close waits for a write whose caller it dropped.
+    async fn store_write<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&TeamLibraryStore) -> Result<T, StorageError> + Send + 'static,
+    ) -> Result<T, SyncError> {
+        let store = self.attached()?.store.clone();
+        let in_flight = store.in_flight().await;
+        blocking(move || {
+            let done = work(&store);
+            drop(in_flight);
+            done
+        })
+        .await?
+        .map_err(storage)
+    }
+
+    // Returns once no Team Library store write a dropped pass or call left running is still running.
+    pub(in crate::service) async fn team_library_settled(&self) {
+        if let Some(attached) = self.team_library.attached.get() {
+            attached.store.settled().await;
+        }
+    }
+
     async fn team_items(&self, scope: ScopeName) -> Result<Vec<TeamLibraryItem>, SyncError> {
         let team = scope.wire();
-        let held = self.store_call(move |store| store.team_blocking(&team)).await?;
+        let held = self.store_read(move |store| store.team_blocking(&team)).await?;
         Ok(held.map(|team| team.items).unwrap_or_default())
     }
 
     async fn team_local(&self, scope: ScopeName) -> Result<TeamLibraryLocal, SyncError> {
         let team = scope.wire();
-        self.store_call(move |store| store.local_blocking(&team)).await
+        self.store_read(move |store| store.local_blocking(&team)).await
     }
 
     async fn update_local<T: Send + 'static>(
@@ -277,18 +300,18 @@ impl ServiceSync {
         change: impl FnOnce(&mut TeamLibraryLocal) -> T + Send + 'static,
     ) -> Result<T, SyncError> {
         let team = scope.wire();
-        self.store_call(move |store| store.update_local_blocking(&team, change))
+        self.store_write(move |store| store.update_local_blocking(&team, change))
             .await
     }
 
-    // As `store_call` for a write checked under `read`, which it keeps until the write lands (0055).
-    async fn store_call_holding<T: Send + 'static>(
+    // As `store_write` for a write checked under `read`, which it keeps until the write lands (0055).
+    async fn store_write_holding<T: Send + 'static>(
         &self,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
         work: impl FnOnce(&TeamLibraryStore) -> Result<T, StorageError> + Send + 'static,
     ) -> Result<T, SyncError> {
         let held = read.cloned();
-        self.store_call(move |store| {
+        self.store_write(move |store| {
             let written = work(store);
             drop(held);
             written
@@ -299,11 +322,11 @@ impl ServiceSync {
     async fn update_local_holding<T: Send + 'static>(
         &self,
         scope: ScopeName,
-        read: &Arc<tablepro_account::PolicyRead>,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
         change: impl FnOnce(&mut TeamLibraryLocal) -> T + Send + 'static,
     ) -> Result<T, SyncError> {
         let team = scope.wire();
-        self.store_call_holding(Some(read), move |store| store.update_local_blocking(&team, change))
+        self.store_write_holding(read, move |store| store.update_local_blocking(&team, change))
             .await
     }
 
@@ -329,7 +352,7 @@ impl ServiceSync {
             }
         }
         let stored = self
-            .store_call(|store| {
+            .store_read(|store| {
                 let mut ids: Vec<String> = store.teams_blocking()?.into_iter().map(|team| team.team_id).collect();
                 ids.extend(store.locals_blocking()?.into_iter().map(|local| local.team_id));
                 Ok(ids)

@@ -480,3 +480,23 @@ fn a_file_without_envelopes_reads_as_none_and_a_team_that_leaves_takes_them() {
     assert!(!written.contains("envelopes"));
     assert!(store.teams_blocking().expect("teams").is_empty());
 }
+
+// A call taken with `in_flight` and handed to another thread keeps `settled` waiting until it returns, so an engine's
+// close cuts no write.
+#[tokio::test]
+async fn settled_waits_for_a_call_still_in_flight() {
+    use std::future::Future;
+
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("https://api.tablepro.app/v2", "acct_1"));
+    let in_flight = store.in_flight().await;
+
+    let mut settling = Box::pin(store.settled());
+    let while_held = std::future::poll_fn(|cx| std::task::Poll::Ready(settling.as_mut().poll(cx))).await;
+    drop(in_flight);
+    if while_held.is_pending() {
+        settling.await;
+    }
+
+    assert!(while_held.is_pending());
+}
