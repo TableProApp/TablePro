@@ -260,10 +260,11 @@ pub(super) async fn held_stale(txn: &mut dyn StateTxn, scope: ScopeName) -> Resu
         .collect())
 }
 
+// Under the id it was served at, which a server that renamed the row left malformed, never under a local id.
 pub(super) fn is_refused_copy(row: &HeldRow) -> bool {
     row.reason == HeldReason::Unreadable
         && is_sealed(row.key.scope, &row.key.kind)
-        && tablepro_keys::record::is_wire_id(&row.key.record_id)
+        && row.key.record_id.starts_with('~')
 }
 
 impl ServiceSync {

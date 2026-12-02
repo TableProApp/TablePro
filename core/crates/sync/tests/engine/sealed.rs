@@ -1103,6 +1103,14 @@ async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_
         &wire_id("connection", &id(1)),
         flipped(&one),
     );
+    // E2E 4c: the row renamed, its last symbol changed, so it names no record.
+    let wire = wire_id("connection", &id(1));
+    let renamed = format!(
+        "{}{}",
+        &wire[..wire.len() - 1],
+        if wire.ends_with('A') { 'B' } else { 'A' }
+    );
+    server.plant(personal(), Kind::Connection, &renamed, one.clone());
     server.plant(personal(), Kind::Connection, &wire_id("connection", &id(2)), one);
     rotate(&server, 2, &[&mac, &mini]);
     mini.sync().await;
@@ -1142,7 +1150,7 @@ async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_
     launched.sync().await;
 
     let expected = Unsynced {
-        changed_on_server: 2,
+        changed_on_server: 3,
         replaced_keys: 1,
         other: 1,
         ..Unsynced::NONE
@@ -1153,7 +1161,7 @@ async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_
     assert_eq!(
         opened_file,
         Unsynced {
-            other: 4,
+            other: 5,
             ..Unsynced::NONE
         }
     );
