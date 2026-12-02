@@ -171056,6 +171056,9 @@
         }
       }
     },
+    "Report this to TablePro at security@tablepro.app." : {
+
+    },
     "Report whether a connection is open, which database and schema it is on, and the server version." : {
       "localizations" : {
         "fr" : {
