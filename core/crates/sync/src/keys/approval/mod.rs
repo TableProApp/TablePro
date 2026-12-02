@@ -213,6 +213,12 @@ impl ApprovalFlows for KeyService {
         }
         self.drive(&mut record).await
     }
+
+    async fn asks_for_approval(&self) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        self.own_session_runs(txn.as_mut()).await
+    }
 }
 
 // A key change set whose push failed this way may have applied, or goes through once tried again, so it is queued for

@@ -6,15 +6,16 @@ use tablepro_records::Kind;
 use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{ArrivalOrder, KeyChangeSet, PushBackVerdict};
+use tablepro_sync::api::key_flows::{ArrivalOrder, KeyChangeSet, LockCause, PushBackVerdict};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldReason, KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey};
-use tablepro_sync::api::transport::{ChangeOutcome, DpopKey, TransportError};
+use tablepro_sync::api::transport::{ChangeOp, ChangeOutcome, DpopKey, TransportError};
 use tablepro_sync_testing::FakeServer;
 use uuid::Uuid;
 
 use super::harness::{
-    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, MemoryAdapter, StoreFile, account, connection, id, write,
+    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, MemoryAdapter, StoreFile, account, connection, id, personal,
+    write,
 };
 
 fn version_id(version: u32) -> String {
@@ -747,4 +748,78 @@ async fn a_pass_whose_push_fails_keeps_the_longer_wait_a_key_flow_was_told() {
     let passed = mac.pass().await;
 
     assert_eq!(passed.err(), Some(limited));
+}
+
+// A locked device that asks to be approved again reads the personal scope for its session's key objects only. The
+// server, which still approves the key device it holds, serves a password's deletion there too, and it waits until the
+// lock clears (0056, A locked device).
+#[tokio::test]
+async fn a_locked_device_that_asks_again_takes_no_envelope_until_the_lock_clears() {
+    let server = FakeServer::new();
+    let other = Device::new(&server, "dev_other").await;
+    rotate(&other, 1).await;
+    seal(&other, 1, 1).await;
+    let keys = Arc::new(KeyLog::default());
+    let secrets = envelopes();
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .keys(Arc::clone(&keys))
+        .adapter(ScopeName::Personal, Arc::clone(&secrets))
+        .build()
+        .await;
+    mini.sync().await;
+    let taken = secrets.get(&envelope_id(1));
+    keys.lock_for(Some(LockCause::Unanchored), true);
+    let stored = server.stored(personal(), "secret_envelope", &envelope_id(1)).unwrap();
+    let mut deletion = write("secret_envelope", &envelope_id(1), Some(stored.change_tag()), json!({}));
+    deletion.op = ChangeOp::Delete;
+    let deleted = other.push_raw(ScopeName::Personal, vec![deletion]).await;
+
+    mini.sync().await;
+    let while_locked = secrets.get(&envelope_id(1));
+    keys.lock_for(None, false);
+    mini.sync().await;
+
+    assert!(matches!(deleted[0], ChangeOutcome::Applied { .. }), "{deleted:?}");
+    assert_eq!(taken, Some(sealed(1)));
+    assert_eq!(while_locked, Some(sealed(1)));
+    assert_eq!(secrets.get(&envelope_id(1)), None);
+}
+
+// A password the keys took and only the store refused waits on a locked device that asks to be approved again: its pull
+// takes no held record again, and the password lands once the lock clears (0056, A locked device).
+#[tokio::test]
+async fn an_envelope_the_store_refused_waits_while_the_device_is_locked_and_lands_once_the_lock_clears() {
+    let server = FakeServer::new();
+    let (mac_secrets, other_secrets) = (envelopes(), envelopes());
+    let keys = Arc::new(KeyLog::default());
+    let mac = DeviceBuilder::new(&server, "dev_mac")
+        .personal_key_unserved()
+        .keys(Arc::clone(&keys))
+        .adapter(ScopeName::Personal, Arc::clone(&mac_secrets))
+        .build()
+        .await;
+    let other = DeviceBuilder::new(&server, "dev_other")
+        .personal_key_unserved()
+        .adapter(ScopeName::Personal, Arc::clone(&other_secrets))
+        .build()
+        .await;
+    rotate(&other, 1).await;
+    mac_secrets.put(&envelope_id(1), sealed(1));
+    mac.sync().await;
+    other.sync().await;
+    let changed = json!({"suite": "tp1", "kv": 1, "nonce": "n2", "ct": "c2"});
+    other_secrets.put(&envelope_id(1), changed.clone());
+    other.sync().await;
+    mac_secrets.hide(&envelope_id(1));
+    mac.sync().await;
+    keys.lock_for(Some(LockCause::PersonalStopped), true);
+    mac_secrets.show(&envelope_id(1));
+
+    mac.sync().await;
+    let while_locked = mac_secrets.get(&envelope_id(1));
+    keys.lock_for(None, false);
+    mac.sync().await;
+
+    assert_eq!(while_locked, Some(sealed(1)));
+    assert_eq!(mac_secrets.get(&envelope_id(1)), Some(changed));
 }

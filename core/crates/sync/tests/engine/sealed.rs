@@ -7,14 +7,14 @@ use tablepro_keys::encoding::Version;
 use tablepro_records::Kind;
 use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
-use tablepro_sync::api::key_flows::RecordBody;
+use tablepro_sync::api::key_flows::{LockCause, RecordBody};
 use tablepro_sync::api::state::{HeldReason, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::transport::{ChangeOp, ChangeOutcome, RejectedCode};
 use tablepro_sync_testing::FakeServer;
 
 use super::harness::{
-    ACCOUNT, Device, DeviceBuilder, KeyLog, account, id, opened, personal, personal_keys, stored_personal, wire_id,
-    write,
+    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, account, id, opened, personal, personal_keys, stored_personal,
+    wire_id, write,
 };
 
 // A connection with no destination member, which applies on pull whatever the approval rules ask of a destination.
@@ -1045,4 +1045,36 @@ async fn a_restore_whose_cut_calls_the_base_lost_still_merges_a_copy_above_the_f
         Some(merged.clone())
     );
     assert_eq!(mac.connections.get(&id(1)), Some(merged));
+}
+
+// A locked device that asks to be approved again reads the personal scope for its session's key objects, and the
+// server, which still approves the key device it holds, serves the records there too. It takes none of them, and once
+// the lock clears its first pull reads the scope again and takes what changed meanwhile (0056, A locked device).
+#[tokio::test]
+async fn a_locked_device_that_asks_again_reads_key_objects_only_and_takes_the_records_once_the_lock_clears() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let keys = std::sync::Arc::new(KeyLog::default());
+    let mini = DeviceBuilder::new(&server, "dev_mini").keys(keys.clone()).build().await;
+    mac.connections.put(&id(1), conn("Prod", "db.internal"));
+    mac.sync().await;
+    mini.sync().await;
+    keys.lock_for(Some(LockCause::Unanchored), true);
+    mac.connections.put(&id(1), conn("Prod", "db.changed"));
+    mac.sync().await;
+    let request = uuid::Uuid::new_v4().to_string().to_uppercase();
+    server.plant(personal(), Kind::KeyRequest, &request, json!({"suite": "tp1"}));
+
+    mini.sync().await;
+    let while_locked = mini.connections.get(&id(1));
+    let arrived = keys
+        .events()
+        .iter()
+        .any(|event| matches!(event, KeyEvent::Arrived { ids, .. } if ids.contains(&request)));
+    keys.lock_for(None, false);
+    mini.sync().await;
+
+    assert!(arrived);
+    assert_eq!(while_locked, Some(conn("Prod", "db.internal")));
+    assert_eq!(mini.connections.get(&id(1)), Some(conn("Prod", "db.changed")));
 }
