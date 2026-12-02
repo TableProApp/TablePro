@@ -48,6 +48,28 @@ public sealed record SyncStatus(
     int QueuedChanges)
 {
     public static SyncStatus Off { get; } = new(SyncPhase.Off, null, null, null, 0, 0, 0, 0);
+
+    // A pass that failed never moves it, and it outlives a launch.
+    public DateTimeOffset? LastSynced { get; init; }
+
+    public SyncUnsynced Unsynced { get; init; } = SyncUnsynced.None;
+}
+
+// Pulled copies this device did not apply and its own changes kept here, by why; a wait is neither.
+public sealed record SyncUnsynced(
+    int ChangedOnServer,
+    // Sealed under a key version a rotation replaced since.
+    int ReplacedKeys,
+    int OlderCopy,
+    int Unreadable,
+    // Held for a reason the core cannot name now.
+    int Other,
+    int TooLarge,
+    int Refused)
+{
+    public static SyncUnsynced None { get; } = new(0, 0, 0, 0, 0, 0, 0);
+
+    public int Total => ChangedOnServer + ReplacedKeys + OlderCopy + Unreadable + Other + TooLarge + Refused;
 }
 
 // A scope as the server's last scopes answer named it; a switch is null where the scope carries none (core ADR 0051,

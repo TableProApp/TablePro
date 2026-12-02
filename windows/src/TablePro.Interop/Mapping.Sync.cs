@@ -65,7 +65,20 @@ internal static partial class Mapping
         checked((int)status.WaitingApprovals),
         checked((int)status.Conflicts),
         checked((int)status.Held),
-        checked((int)status.QueuedChanges));
+        checked((int)status.QueuedChanges))
+    {
+        LastSynced = status.LastSyncedMs is { } synced ? DateTimeOffset.FromUnixTimeMilliseconds(synced) : null,
+        Unsynced = Unsynced(status.Unsynced),
+    };
+
+    public static SyncUnsynced Unsynced(Native.UnsyncedInfo unsynced) => new(
+        checked((int)unsynced.ChangedOnServer),
+        checked((int)unsynced.ReplacedKeys),
+        checked((int)unsynced.OlderCopy),
+        checked((int)unsynced.Unreadable),
+        checked((int)unsynced.Other),
+        checked((int)unsynced.TooLarge),
+        checked((int)unsynced.Refused));
 
     public static SyncScopeStatus Scope(Native.ScopeStatusInfo scope) => new(
         scope.Scope,

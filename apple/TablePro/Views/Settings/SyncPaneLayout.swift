@@ -21,6 +21,8 @@ struct SyncPaneInputs {
     var iCloudLastSynced: Date?
     // A move back to iCloud stopped short, which waits for the person to resume or cancel it.
     var unfinishedMoveBack = false
+    var keys: KeyStateInfo?
+    var iCloudUnsynced: UnsyncedInfo?
 }
 
 // A server switch that keeps something off TablePro Sync while this Mac is signed in to it (core ADR 0051, Policies).
@@ -58,11 +60,22 @@ enum SyncServiceStatus: Equatable {
     // The engine has not opened yet, so nothing about this Mac's sync is known.
     case connecting
     case upToDate
+    case notSynced
     case syncing
     case waiting
     case downloadOnly
     case off
     case unavailable
+    // The keys keep personal data off this Mac until the person acts.
+    case needsApproval
+    case locked(LockCauseTag)
+    case needsRecoveryKey
+}
+
+enum SyncKeyAction: Equatable, Hashable {
+    case useRecoveryKey
+    case setUpRecoveryKey
+    case approveThisMac(request: String?)
 }
 
 struct SyncPaneLayout: Equatable {
@@ -97,6 +110,11 @@ struct SyncPaneLayout: Equatable {
     let waitsInStatus: Bool
     // With no status row, as with sync off and Team Library values waiting, what waits gets a row of its own.
     let showsWaitingRow: Bool
+    let unsyncedLines: [String]
+    // iCloud's presentation has no such state, so the row swaps its title.
+    let iCloudNotSynced: Bool
+    let offersUpdateCheck: Bool
+    let keyActions: [SyncKeyAction]
 
     init(_ inputs: SyncPaneInputs) {
         let policies = Self.serverPolicies(inputs.scopes)
@@ -117,6 +135,8 @@ struct SyncPaneLayout: Equatable {
         // Past grace the service still serves pulls, so the provider stays and says so.
         let serviceLicensed = inputs.serviceAccess == .available || inputs.serviceAccess == .expired
 
+        let unsynced: UnsyncedInfo?
+        let selfHosted: Bool
         switch inputs.provider {
         case .iCloud:
             // The coordinator reads both engine phases as an unexpected error; they have states of their own here.
@@ -144,6 +164,8 @@ struct SyncPaneLayout: Equatable {
             showsLastSynced = live
             lastSynced = inputs.iCloudLastSynced
             offersSyncNow = live && presentation.offersSyncNow
+            unsynced = showsICloudStatus && inputs.iCloudStatus == .idle ? inputs.iCloudUnsynced : nil
+            selfHosted = false
         case .tableproSync:
             // The stored provider changes only once a move returned, so a Mac on TablePro Sync has moved.
             let refused = policies.contains(.personalSyncOff)
@@ -158,13 +180,16 @@ struct SyncPaneLayout: Equatable {
             }
             showsICloudStatus = false
             let live = serviceLicensed && !newIdentity && !refused
-            let status = live ? Self.serviceStatus(inputs.engine?.phase, problem: inputs.engine?.problem) : nil
+            let status = live ? Self.serviceStatus(inputs.engine, keys: inputs.keys) : nil
             serviceStatus = status
-            serviceProblem = status == .unavailable ? inputs.engine?.problem.map(ProviderMoves.message(forCode:)) : nil
+            let problem = inputs.keys == .noDeviceStore ? "sync.device_store.unavailable" : inputs.engine?.problem
+            serviceProblem = status == .unavailable ? problem.map(ProviderMoves.message(forCode:)) : nil
             // The engine keeps the last sync, so the row waits for it rather than say Never.
             showsLastSynced = live && status != .connecting
             lastSynced = inputs.engine?.lastSyncedMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
             offersSyncNow = live && status != .syncing && status != .connecting
+            unsynced = status == .upToDate || status == .notSynced ? inputs.engine?.unsynced : nil
+            selfHosted = inputs.serverLicense != nil
         case .off:
             let forcedService = inputs.choices.forced == .tableproSync
             // A forced TablePro Sync on a Mac that is not signed in leaves sync off, and the gate says why.
@@ -179,6 +204,8 @@ struct SyncPaneLayout: Equatable {
             showsLastSynced = false
             lastSynced = nil
             offersSyncNow = false
+            unsynced = nil
+            selfHosted = false
         }
 
         // The categories apply before the first upload, so they show while sync is off too.
@@ -191,9 +218,37 @@ struct SyncPaneLayout: Equatable {
         waitingApprovals = max(inputs.waitingApprovals, 0)
         waitingConflicts = max(inputs.waitingConflicts, 0)
         let waits = waitingApprovals > 0 || waitingConflicts > 0
-        let idle = (showsICloudStatus && inputs.iCloudStatus == .idle) || serviceStatus == .upToDate
+        let idle = (showsICloudStatus && inputs.iCloudStatus == .idle)
+            || serviceStatus == .upToDate || serviceStatus == .notSynced
         waitsInStatus = waits && idle
         showsWaitingRow = waits && !showsICloudStatus && serviceStatus == nil
+
+        let restSynced = !waitsInStatus && (serviceStatus == .notSynced || (unsynced?.total ?? 0) > 0)
+        unsyncedLines = unsynced.map { $0.lines(selfHosted: selfHosted, restSynced: restSynced) } ?? []
+        iCloudNotSynced = showsICloudStatus && !unsyncedLines.isEmpty
+        offersUpdateCheck = (unsynced?.unreadable ?? 0) > 0
+        keyActions = serviceStatus.map { Self.keyActions($0, keys: inputs.keys) } ?? []
+    }
+
+    var statusDetail: String? {
+        let lines = (waitingDetail.map { [$0] } ?? []) + unsyncedLines
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    // Gated as End-to-End Encryption gates them.
+    private static func keyActions(_ status: SyncServiceStatus, keys: KeyStateInfo?) -> [SyncKeyAction] {
+        switch status {
+        case .needsApproval:
+            guard case .needsApproval(let request) = keys else { return [] }
+            return [.useRecoveryKey, .approveThisMac(request: request)]
+        case .locked(let cause):
+            return (AccountKeysText.canRecover(cause) ? [.useRecoveryKey] : [])
+                + (AccountKeysText.canAskForApproval(cause) ? [.approveThisMac(request: nil)] : [])
+        case .needsRecoveryKey:
+            return [.setUpRecoveryKey]
+        case .connecting, .upToDate, .notSynced, .syncing, .waiting, .downloadOnly, .off, .unavailable:
+            return []
+        }
     }
 
     // Review shows beside the status while anything waits, whatever the status says.
@@ -272,31 +327,56 @@ struct SyncPaneLayout: Equatable {
         return nil
     }
 
-    private static func serviceStatus(_ phase: SyncPhaseTag?, problem: String?) -> SyncServiceStatus {
+    private static func serviceStatus(_ engine: SyncStatusInfo?, keys: KeyStateInfo?) -> SyncServiceStatus {
+        let problem = engine?.problem
         // A keychain that has not answered yet is a wait the core retries on its own, never a failure.
         if let problem, SyncEngineRules.error(forProblem: problem) == .waitingForKeychain {
             return .waiting
         }
-        return switch phase {
+        switch engine?.phase {
+        case .syncing: return .syncing
+        // On TablePro Sync before the engine opens: it is neither off nor known yet (E2E F21).
+        case .none: return .connecting
+        default: break
+        }
+        // A locked Mac's pass ends clean, so the keys speak first (E2E 0114 O2).
+        if let gate = keyGate(keys) {
+            return gate
+        }
+        let rested: SyncServiceStatus = (engine?.unsynced.total ?? 0) > 0 ? .notSynced : .upToDate
+        return switch engine?.phase {
         // A pass that failed leaves its code, never up to date; after a clean one the count of changes waiting takes the
         // place of Up to Date in the row.
-        case .idle, .needsApproval: problem.map(afterFailedPass) ?? .upToDate
-        case .syncing: .syncing
+        case .idle, .needsApproval: problem.flatMap(afterFailedPass) ?? rested
         case .waiting: .waiting
         case .pullOnly: .downloadOnly
         case .off: .off
-        // On TablePro Sync before the engine opens: it is neither off nor known yet (E2E F21).
-        case .none: .connecting
-        case .unavailable, .zoneRemoved, .newIdentity: .unavailable
+        case .syncing, .none, .unavailable, .zoneRemoved, .newIdentity: .unavailable
+        }
+    }
+
+    // A missing key store is left to the Sync pane, which words it with its code.
+    static func keyBlocker(engine: SyncStatusInfo?, keys: KeyStateInfo?) -> SyncServiceStatus? {
+        guard engine?.provider == .tableproSync, let gate = keyGate(keys), gate != .unavailable else { return nil }
+        return gate
+    }
+
+    private static func keyGate(_ keys: KeyStateInfo?) -> SyncServiceStatus? {
+        switch keys {
+        case .locked(let cause): .locked(cause)
+        case .needsApproval: .needsApproval
+        case .noKeys: .needsRecoveryKey
+        case .noDeviceStore: .unavailable
+        case .approved, .unknown, .notIncluded, .interactiveSignInRequired, .none: nil
         }
     }
 
     // The core's scheduler tries the failures it can get past by itself again; any other waits for the person.
-    private static func afterFailedPass(_ code: String) -> SyncServiceStatus {
+    private static func afterFailedPass(_ code: String) -> SyncServiceStatus? {
         switch code {
-        // The pass gave way, or held a record this build cannot read and synced the rest.
+        // The pass gave way, or synced the rest of what it held.
         case "sync.cancelled", "sync.adapter.unreadable":
-            .upToDate
+            nil
         case "sync.network", "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "sync.state.busy",
              "account.unreachable":
             .waiting

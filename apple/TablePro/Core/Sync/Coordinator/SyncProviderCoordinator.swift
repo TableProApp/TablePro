@@ -30,6 +30,7 @@ final class SyncProviderCoordinator: ObservableObject {
 
     @Published private(set) var syncStatus: SyncStatus = .disabled(.userDisabled)
     @Published private(set) var lastSyncDate: Date?
+    @Published private(set) var engineUnsynced: UnsyncedInfo?
 
     let pushChannel: SyncPushChannel
     private let makeHost: () -> SyncEngineHost
@@ -474,7 +475,9 @@ final class SyncProviderCoordinator: ObservableObject {
         host.rememberICloudAccount()
         let info = engine.status()
         syncStatus = SyncEngineRules.status(info)
-        lastSyncDate = info.lastPassMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) } ?? metadata.lastSyncDate
+        engineUnsynced = info.unsynced
+        // A pass that failed never moves it.
+        lastSyncDate = info.lastSyncedMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) } ?? metadata.lastSyncDate
     }
 
     private func startActivationCooldown() {

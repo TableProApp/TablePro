@@ -84,6 +84,9 @@
                     <ProgressRing x:Name="SyncProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
                     <Button x:Uid="SyncReviewButton" x:Name="SyncReviewButton" AutomationProperties.AutomationId="SyncReviewButton" Click="OnSyncReview" Visibility="Collapsed" />
                     <Button x:Uid="SyncResolveButton" x:Name="SyncResolveButton" AutomationProperties.AutomationId="SyncResolveButton" Click="OnSyncResolve" Visibility="Collapsed" />
+                    <Button x:Name="SyncRecoverButton" AutomationProperties.AutomationId="SyncRecoverButton" Click="OnSyncRecover" Visibility="Collapsed" />
+                    <Button x:Name="SyncSetUpKeyButton" AutomationProperties.AutomationId="SyncSetUpKeyButton" Click="OnSyncSetUpKey" Visibility="Collapsed" />
+                    <Button x:Name="SyncApproveButton" AutomationProperties.AutomationId="SyncApproveButton" Click="OnSyncApprove" Visibility="Collapsed" />
                     <Button x:Uid="SyncNowButton" x:Name="SyncNowButton" AutomationProperties.AutomationId="SyncNowButton" Click="OnSyncNow" />
                 </StackPanel>
             </toolkit:SettingsCard>

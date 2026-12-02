@@ -3,18 +3,19 @@
 
 use serde_json::{Value, json};
 use tablepro_keys::b64;
-use tablepro_keys::encoding::Version;
+use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_records::Kind;
-use tablepro_sync::api::control::SyncControl;
-use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
+use tablepro_sync::api::control::{SyncControl, Unsynced};
+use tablepro_sync::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{LockCause, RecordBody};
-use tablepro_sync::api::state::{HeldReason, Row, RowKey, RowRange, Table};
-use tablepro_sync::api::transport::{ChangeOp, ChangeOutcome, RejectedCode};
-use tablepro_sync_testing::FakeServer;
+use tablepro_sync::api::state::{HeldReason, HeldRow, RefusedRow, Row, RowKey, RowRange, StateFiles, Table};
+use tablepro_sync::api::transport::{ChangeOp, ChangeOutcome, PulledRecord, RejectedCode};
+use tablepro_sync_testing::{FakeServer, MemoryStateFiles};
+use uuid::Uuid;
 
 use super::harness::{
-    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, account, id, opened, personal, personal_keys, stored_personal,
-    wire_id, write,
+    ACCOUNT, Device, DeviceBuilder, KeyEvent, KeyLog, account, id, identity, opened, personal, personal_keys,
+    stored_personal, wire_id, write,
 };
 
 // A connection with no destination member, which applies on pull whatever the approval rules ask of a destination.
@@ -1077,4 +1078,211 @@ async fn a_locked_device_that_asks_again_reads_key_objects_only_and_takes_the_re
     assert!(arrived);
     assert_eq!(while_locked, Some(conn("Prod", "db.internal")));
     assert_eq!(mini.connections.get(&id(1)), Some(conn("Prod", "db.changed")));
+}
+
+// E2E 0114 O1: every copy the pull refused stayed out while Settings read Up to Date.
+#[tokio::test]
+async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_a_launch() {
+    let server = FakeServer::new();
+    let files = MemoryStateFiles::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let mini = DeviceBuilder::new(&server, "dev_mini")
+        .state(files.open(identity("dev_mini")).await.unwrap())
+        .build()
+        .await;
+    for n in 1..=3 {
+        mac.connections.put(&id(n), conn(&format!("Conn {n}"), "db"));
+    }
+    mac.sync().await;
+    mini.sync().await;
+    let one = opened(&server, "connection", &id(1)).unwrap().stored.fields.unwrap();
+
+    server.plant(
+        personal(),
+        Kind::Connection,
+        &wire_id("connection", &id(1)),
+        flipped(&one),
+    );
+    // E2E 4c: the row renamed, its last symbol changed, so it names no record.
+    let wire = wire_id("connection", &id(1));
+    let renamed = format!(
+        "{}{}",
+        &wire[..wire.len() - 1],
+        if wire.ends_with('A') { 'B' } else { 'A' }
+    );
+    server.plant(personal(), Kind::Connection, &renamed, one.clone());
+    server.plant(personal(), Kind::Connection, &wire_id("connection", &id(2)), one);
+    rotate(&server, 2, &[&mac, &mini]);
+    mini.sync().await;
+    server.plant(
+        personal(),
+        Kind::Connection,
+        &wire_id("connection", &id(3)),
+        planted(&id(3), 1, 9, conn("Planted", "evil")),
+    );
+    // It opens, so a device holding the key sealed it, and its id names another record: no server to name.
+    let elsewhere = tablepro_sync::api::key_flows::RecordToSeal {
+        kind: KindName::of(Kind::Connection),
+        wire_id: wire_id("connection", &id(4)),
+        local_id: id(5),
+        rv: Version::FIRST,
+        body: RecordBody::Fields(conn("Elsewhere", "db")),
+    };
+    let elsewhere = personal_keys(1, 1)
+        .seal(Version::FIRST, &[elsewhere])
+        .unwrap()
+        .remove(0)
+        .fields;
+    server.plant(personal(), Kind::Connection, &wire_id("connection", &id(4)), elsewhere);
+    mini.sync().await;
+    let held = mini.sync.status().unsynced;
+    mini.sync().await;
+    let next = mini.sync.status().unsynced;
+    let keys = std::sync::Arc::clone(&mini.keys);
+    drop(mini);
+    let launched = DeviceBuilder::new(&server, "dev_mini")
+        .state(files.open(identity("dev_mini")).await.unwrap())
+        .keys(keys)
+        .build()
+        .await;
+    launched.sync.read_counts().await;
+    let opened_file = launched.sync.status().unsynced;
+    launched.sync().await;
+
+    let expected = Unsynced {
+        changed_on_server: 3,
+        replaced_keys: 1,
+        other: 1,
+        ..Unsynced::NONE
+    };
+    assert_eq!(held, expected);
+    assert_eq!(next, expected);
+    // The open names no reason, since it calls no key; the first pass does.
+    assert_eq!(
+        opened_file,
+        Unsynced {
+            other: 5,
+            ..Unsynced::NONE
+        }
+    );
+    assert_eq!(launched.sync.status().unsynced, expected);
+    assert_eq!(launched.sync.status().problem, None);
+}
+
+// An older copy stays out only until the device's own copy goes back up.
+#[tokio::test]
+async fn an_older_copy_counts_until_the_write_back_lands_and_a_store_refusal_counts_as_unreadable() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    let mini = Device::new(&server, "dev_mini").await;
+    mac.connections.put(&id(1), conn("Prod", "db.internal"));
+    mac.sync().await;
+    let first = opened(&server, "connection", &id(1)).unwrap().stored.fields.unwrap();
+    mac.connections.put(&id(1), conn("Prod", "db.example.com"));
+    mac.connections.put(&id(2), conn("Stage", "db"));
+    mini.connections.refuse_value(&id(2), true);
+    mac.sync().await;
+    mini.sync().await;
+
+    server.plant(personal(), Kind::Connection, &wire_id("connection", &id(1)), first);
+    mini.wire.drop_next_push();
+    let _ = mini.pass().await;
+    let refused = mini.sync.status().unsynced;
+    mini.sync().await;
+
+    assert_eq!(
+        refused,
+        Unsynced {
+            older_copy: 1,
+            unreadable: 1,
+            ..Unsynced::NONE
+        }
+    );
+    assert_eq!(
+        mini.sync.status().unsynced,
+        Unsynced {
+            unreadable: 1,
+            ..Unsynced::NONE
+        }
+    );
+}
+
+// Team Library words its own rows, and a wait or a refusal the next pass clears is no problem.
+#[tokio::test]
+async fn a_change_over_the_record_limit_counts_and_waits_team_rows_and_passing_refusals_do_not() {
+    let server = FakeServer::new();
+    let mac = Device::new(&server, "dev_mac").await;
+    mac.connections.put(&id(1), conn("Prod", "db"));
+    mac.connections
+        .put(&id(2), json!({"name": "Huge", "icon_name": "x".repeat(1 << 20)}));
+    mac.sync().await;
+    let team = ScopeName::Team(TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00B4)));
+    let held = |key: RecordKey, reason: HeldReason| {
+        Row::Held(HeldRow {
+            record: PulledRecord {
+                kind: key.kind.clone(),
+                record_id: key.record_id.clone(),
+                tag: ChangeTag::Service("tag".to_owned()),
+                fields: Some(json!({"name": "x"})),
+                fields_json: None,
+                deleted: None,
+                service: None,
+            },
+            key,
+            reason,
+        })
+    };
+    let refused = |key: RecordKey, code: &str| {
+        Row::Refused(RefusedRow {
+            key,
+            digest: [0; 32],
+            code: code.to_owned(),
+        })
+    };
+    let mut txn = mac.state.begin().await.unwrap();
+    for row in [
+        held(
+            RecordKey::new(ScopeName::Personal, Kind::Connection, id(3)),
+            HeldReason::AwaitingDeviceApproval,
+        ),
+        held(
+            RecordKey::new(ScopeName::Personal, KindName::parse("future_kind").unwrap(), id(4)),
+            HeldReason::UnknownKind,
+        ),
+        held(
+            RecordKey::new(team, Kind::LibraryConnection, id(5)),
+            HeldReason::Unreadable,
+        ),
+        held(
+            RecordKey::new(team, Kind::LibraryConnection, id(6)),
+            HeldReason::Collides,
+        ),
+        held(
+            RecordKey::new(
+                ScopeName::Personal,
+                Kind::SecretEnvelope,
+                format!("connection/{}/password", id(7)),
+            ),
+            HeldReason::Unreadable,
+        ),
+        refused(RecordKey::new(team, Kind::LibraryConnection, id(8)), "role"),
+        refused(
+            RecordKey::new(ScopeName::Personal, Kind::Connection, id(9)),
+            "key_version_stale",
+        ),
+    ] {
+        txn.put(row).await.unwrap();
+    }
+    txn.commit().await.unwrap();
+    mac.sync.read_counts().await;
+
+    assert_eq!(mac.sync.status().held, 5);
+    assert_eq!(
+        mac.sync.status().unsynced,
+        Unsynced {
+            other: 1,
+            too_large: 1,
+            ..Unsynced::NONE
+        }
+    );
 }
