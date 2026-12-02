@@ -1699,6 +1699,111 @@ async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 
+// The state files of one Mac, each open of the iCloud file holding it a moment before it answers, as the downgrade
+// marks hold it while they read their owners.
+struct SlowICloudFile(Arc<SqliteStateFiles>);
+
+#[async_trait::async_trait]
+impl StateFiles for SlowICloudFile {
+    async fn open(
+        &self,
+        identity: tablepro_sync::api::state::StateIdentity,
+    ) -> Result<Arc<dyn tablepro_sync::api::state::StateStore>, tablepro_sync::api::StateError> {
+        let icloud = matches!(identity, tablepro_sync::api::state::StateIdentity::ICloud { .. });
+        let opened = self.0.open(identity).await?;
+        if icloud {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        Ok(opened)
+    }
+
+    async fn delete(
+        &self,
+        identity: tablepro_sync::api::state::StateIdentity,
+    ) -> Result<(), tablepro_sync::api::StateError> {
+        self.0.delete(identity).await
+    }
+
+    async fn delete_holding(
+        &self,
+        identity: tablepro_sync::api::state::StateIdentity,
+        held: Box<dyn Send>,
+    ) -> Result<(), tablepro_sync::api::StateError> {
+        self.0.delete_holding(identity, held).await
+    }
+
+    async fn other_row(
+        &self,
+        identity: &tablepro_sync::api::state::StateIdentity,
+    ) -> Result<Option<tablepro_sync::api::state::StateIdentity>, tablepro_sync::api::StateError> {
+        self.0.other_row(identity).await
+    }
+
+    async fn settled(&self) {
+        self.0.settled().await;
+    }
+}
+
+// Under TablePro Sync no iCloud move counts, so the launch's read answers while the iCloud file is held, as by the
+// downgrade marks reading their owners.
+#[tokio::test]
+async fn the_open_move_answers_under_tablepro_sync_while_the_icloud_file_is_held() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let mac = OneMac::new();
+    let held = mac
+        .files
+        .open(tablepro_sync::api::state::StateIdentity::ICloud {
+            user_record_name: "_a".to_owned(),
+        })
+        .await
+        .unwrap();
+
+    let opened = open(
+        &tasks,
+        mac.parts(SyncProviderTag::TableproSync, link(&server, AccountId(Uuid::new_v4()))),
+    )
+    .await;
+    let read = Arc::clone(&opened.service)
+        .open_move()
+        .await
+        .map_err(|error| code(&error).to_owned());
+    drop(held);
+
+    assert_eq!(read, Ok(None));
+}
+
+// The downgrade marks read their owners from the iCloud file as sync opens Off. The move from iCloud left open still
+// ends then, once they let go of the file.
+#[tokio::test]
+async fn a_move_from_icloud_left_open_under_off_ends_once_the_downgrade_marks_let_go_of_the_icloud_file() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
+    first.service.close().await.unwrap();
+    drop(first);
+
+    let slow = Arc::new(SlowICloudFile(Arc::clone(&mac.files))) as Arc<dyn StateFiles>;
+    let mirror = Arc::new(tablepro_sync_testing::FakeLegacyMirror::new()) as Arc<dyn tablepro_sync::api::LegacyMirror>;
+    let opened_off = mac.parts(SyncProviderTag::Off, link(&server, account));
+    let off = open(&tasks, move |parts| OpenParts {
+        files: Some(slow),
+        legacy_mirror: Some(mirror),
+        ..opened_off(parts)
+    })
+    .await;
+    let opened_with = Arc::clone(&off.service).open_move().await.unwrap();
+    off.service.close().await.unwrap();
+    drop(off);
+    let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let passed = icloud.service.sync_now(PassReasonTag::Person).await;
+
+    assert_eq!(opened_with, None);
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
 // The Mac tells iCloud's service Off as TablePro Sync's replaces it after a move that went through, and the move stays
 // done for the app to keep. Had the app never kept TablePro Sync, the person's Off ends it as sync opens Off, once the
 // service before lets go of the files, and iCloud chosen again syncs the file it marked.
