@@ -41,6 +41,17 @@ extension DatabaseManager {
     ) async throws -> ConnectionTestResult {
         // A shared row is tested through the SSH profile as it stands, the one its question names.
         let connection = requested.isSharedRow ? SSHProfileStorage.shared.refreshingLinkedProfile(requested) : requested
+        // The row as the test dials it, before a tunnel rewrites it, so its profiles' secrets go only there.
+        return try await DialedSecrets.$source.withValue(connection) {
+            try await dialTest(connection, sshPassword: sshPassword, passwordOverride: passwordOverride)
+        }
+    }
+
+    private func dialTest(
+        _ connection: DatabaseConnection,
+        sshPassword: String?,
+        passwordOverride: String?
+    ) async throws -> ConnectionTestResult {
         let timeoutEndpoint = ConnectionTimeoutEndpoint.database(connection.timeoutEndpointName)
         let queryTimeoutSeconds = ConnectionTimeoutPolicy.effectiveQueryTimeoutSeconds(
             configuredSeconds: connection.queryTimeoutSeconds,

@@ -361,6 +361,33 @@ struct DialedSecretsTests {
         #expect(password == "team")
     }
 
+    @Test("A row Test Connection tunnels through an SSH profile gets no stored password once the profile moved")
+    func testedRowBehindAMovedProfileReadsNothing() async throws {
+        let bastion = SSHProfile(name: "Bastion", host: "bastion-a.example.com", username: "deploy")
+        #expect(sshProfiles.addProfile(bastion))
+        let reader = CredentialProfile(name: "Reader", username: "app_reader")
+        #expect(profiles.addProfile(reader))
+        #expect(profiles.savePassword("reader-pass", for: reader.id))
+        var row = TestFixtures.makeConnection(type: .postgresql)
+        row.credentialMode = .profile(id: reader.id)
+        row.sshProfileId = bastion.id
+        row.sshTunnelMode = .profile(id: bastion.id, snapshot: bastion.toSSHConfiguration())
+        var tunneled = row
+        tunneled.host = "127.0.0.1"
+        tunneled.port = 54_321
+        tunneled.sshConfig = SSHConfiguration()
+        tunneled.sshTunnelMode = .disabled
+
+        let before = try await DialedSecrets.$source.withValue(row) { try await signIn(tunneled) }
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(sshProfiles.updateProfile(moved))
+        let after = try await DialedSecrets.$source.withValue(row) { try await signIn(tunneled) }
+
+        #expect(before == "reader-pass")
+        #expect(after.isEmpty)
+    }
+
     @Test("A read that cannot wait gives a session no stored secret once the library points it elsewhere")
     func synchronousReadFollowsTheLibrary() {
         var connection = TestFixtures.makeConnection(type: .postgresql)

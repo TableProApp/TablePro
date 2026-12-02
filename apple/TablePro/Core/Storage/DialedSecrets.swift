@@ -156,7 +156,8 @@ enum DialedSecrets {
 
     // What core ADR 0056 seals a connection's secrets for, as this Mac dials it. A linked profile counts by its id: the
     // profile's own landings stand for its servers and username. Left out: the database a session moved to, which it
-    // writes into its copy, and the settings only this Mac reads.
+    // writes into its copy, the settings only this Mac reads, and the published SSH route, which names what a device
+    // resolved: this Mac dials through its own SSH config and records its own route after the tunnel opens.
     private struct Destination: Equatable {
         let route: ConnectionDestination
         let username: String
