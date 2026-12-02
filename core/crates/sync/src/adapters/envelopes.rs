@@ -271,33 +271,23 @@ impl EnvelopeAdapter {
     }
 
     // The parents whose store holds a copy a restore left and the refill could not replace, which the engine holds
-    // under its local id and never sends (0114, A store in refill), each with the fields of the copy the device last
-    // took or wrote, where the record synced.
-    async fn restored(&self) -> Result<HashMap<(Kind, Uuid), Option<Value>>, AdapterError> {
+    // under its local id and never sends (0114, A store in refill).
+    async fn restored(&self) -> Result<HashSet<(Kind, Uuid)>, AdapterError> {
         let mut txn = self.state.begin().await.map_err(state_error)?;
         let rows = txn
             .scan(&RowRange::Scope(Table::Held, ScopeName::Personal))
             .await
             .map_err(state_error)?;
-        let mut out = HashMap::new();
-        for row in rows {
-            let Row::Held(row) = row else {
-                continue;
-            };
-            if row.reason != HeldReason::RefusedInRefill {
-                continue;
-            }
-            let kind = row.key.kind.known().filter(|kind| PARENTS.contains(kind));
-            let (Some(kind), Some(parent_id)) = (kind, parse_uuid(&row.key.record_id)) else {
-                continue;
-            };
-            let synced = match txn.get(&RowKey::SealedFloor(row.key)).await.map_err(state_error)? {
-                Some(Row::SealedFloor(floor)) => floor.copy.and_then(|copy| copy.fields),
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if row.reason == HeldReason::RefusedInRefill => {
+                    let kind = row.key.kind.known().filter(|kind| PARENTS.contains(kind))?;
+                    Some((kind, parse_uuid(&row.key.record_id)?))
+                }
                 _ => None,
-            };
-            out.insert((kind, parent_id), synced);
-        }
-        Ok(out)
+            })
+            .collect())
     }
 
     // One secret of a record that syncs, as `records` lists it.
@@ -317,7 +307,7 @@ impl EnvelopeAdapter {
                 return if base.is_some() {
                     Listed::Unreadable
                 } else {
-                    Listed::Missing
+                    Listed::Unlisted
                 };
             }
         };
@@ -335,23 +325,18 @@ impl EnvelopeAdapter {
             return match base.filter(|_| held_back) {
                 // Read as the copy the server holds, so nothing goes up and a newer copy still lands.
                 Some(base) => Listed::Copy(base.clone()),
-                None => Listed::Missing,
+                None => Listed::Unlisted,
             };
         };
         // A secret is sealed for the destination it was read for. A pulled move takes the secret out first
         // (`parent_landing`), so one held beside another destination than its envelope's was set there by the person,
-        // or they moved the record here. A copy a restore left is no move of theirs.
-        let dest = match reading.restored.get(&(reference.parent, reference.parent_id)) {
-            Some(synced) => match self
-                .restored_for(reference, (envelope, record_id), &held, dest, (base, synced.as_ref()))
-                .await
-            {
-                Some(dest) => dest,
-                // Nothing says where it synced, so nothing goes up for where the restored copy points.
-                None => return base.map_or(Listed::Missing, |base| Listed::Copy(base.clone())),
-            },
-            None => dest,
-        };
+        // or they moved the record here. A copy a restore left is no move of theirs: until the refill replaces it, only
+        // a secret the person changed here goes up, and the rest stays as the server holds it, not sealed again.
+        if reading.restored.contains(&(reference.parent, reference.parent_id))
+            && !self.changed_here((envelope, record_id), &held, base).await
+        {
+            return base.map_or(Listed::Unlisted, |base| Listed::Copy(base.clone()));
+        }
         match self
             .current(envelope, record_id, &held, &dest, base, reading.version)
             .await
@@ -361,26 +346,20 @@ impl EnvelopeAdapter {
         }
     }
 
-    // Where a secret beside a copy a restore left was read for: where the record points when it differs from the
-    // envelope that synced, so the person set it here; else where it synced, as the envelope says, or as the record's
-    // last synced copy says when the envelope does not open now, as after a re-seal that never went up. None when
-    // neither says.
-    async fn restored_for(
+    // The secret differs from the one its envelope synced. Not when the envelope is gone or does not open now, as after
+    // a re-seal that never went up, since nothing then tells.
+    async fn changed_here(
         &self,
-        reference: &SecretRef,
         (envelope, record_id): (&EnvelopeId, &str),
         secret: &SecretString,
-        points: Value,
-        (base, synced): (Option<&Value>, Option<&Value>),
-    ) -> Option<Value> {
+        base: Option<&Value>,
+    ) -> bool {
         let Some(base) = base else {
-            return Some(points);
+            return false;
         };
-        match self.known(envelope, record_id, base).await {
-            Some(known) if known.secret == digest(secret) => Some(known.dest),
-            Some(_) => Some(points),
-            None => synced.map(|fields| destination(reference.parent, &reference.secret, fields)),
-        }
+        self.known(envelope, record_id, base)
+            .await
+            .is_some_and(|known| known.secret != digest(secret))
     }
 
     // A mark that already says where its record pointed keeps it until it is settled: a later landing that takes
@@ -803,7 +782,7 @@ struct Parents {
 // What `records` reads once beside the parents.
 struct Reading {
     landings: Marks,
-    restored: HashMap<(Kind, Uuid), Option<Value>>,
+    restored: HashSet<(Kind, Uuid)>,
     version: Option<Version>,
 }
 
@@ -812,8 +791,9 @@ enum Listed {
     Copy(Value),
     // A secret the store or the keys cannot read now, which is no deletion.
     Unreadable,
-    // No secret: the person removed it, or none ever synced.
-    Missing,
+    // Not listed: the person removed the secret, none ever synced, or a restored copy's secret has no envelope to stand
+    // for it.
+    Unlisted,
 }
 
 #[async_trait]
@@ -905,7 +885,7 @@ impl RecordAdapter for EnvelopeAdapter {
                             standing: Standing::Syncs,
                         }),
                         Listed::Unreadable => out.unreadable.push(record_id),
-                        Listed::Missing => {
+                        Listed::Unlisted => {
                             listed.remove(&record_id);
                         }
                     }
