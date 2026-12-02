@@ -63,8 +63,8 @@ enum DialedSecrets {
         guard !reads.isEmpty else { return [:] }
         let library = storage.library
         let landings = library.secretLandings
-        let target = Target(connection, storage: storage)
-        let dialed = target.dialed(source: source)
+        let target = Target(connection, source: source, storage: storage)
+        let dialed = target.dialed()
         guard var current = target.current() else { return [:] }
         if landings.latest(current.owners) > library.landingsRead {
             storage.readCoreWrites()
@@ -92,11 +92,10 @@ enum DialedSecrets {
     // For a read that cannot wait, made on the main actor, so nothing changes during it: whether `connection`, or the
     // dial's source, points where the library does, with nothing landed for it that the library has not read.
     static func storedSecretsGo(to connection: DatabaseConnection, storage: ConnectionStorage = .shared) -> Bool {
-        let target = Target(connection, storage: storage)
+        let target = Target(connection, source: source, storage: storage)
         guard let current = target.current() else { return false }
         let landed = storage.library.secretLandings.latest(current.owners)
-        let dialed = source.flatMap { $0.id == connection.id ? Destination($0) : nil }
-            ?? Destination(target.profiles.refreshingLinkedProfile(connection))
+        let dialed = target.source.map(Destination.init) ?? Destination(target.profiles.refreshingLinkedProfile(connection))
         return landed <= storage.library.landingsRead && current.destination == dialed
     }
 
@@ -104,37 +103,43 @@ enum DialedSecrets {
     // copy or a Team Library row, whose linked profiles' secrets still count.
     @MainActor
     private struct Target {
-        let connection: DatabaseConnection
         let storage: ConnectionStorage
-        let saved: Bool
         let profiles: SSHProfileStorage
+        let id: UUID
+        let saved: Bool
+        // The dial's source when it names this connection.
+        let source: DatabaseConnection?
+        // A row the library does not hold, before a tunnel rewrote it.
+        let row: DatabaseConnection
 
-        init(_ connection: DatabaseConnection, storage: ConnectionStorage) {
-            self.connection = connection
+        init(_ connection: DatabaseConnection, source: DatabaseConnection?, storage: ConnectionStorage) {
             self.storage = storage
-            saved = storage.loadConnection(id: connection.id) != nil
             profiles = SSHProfileStorage(connectionStorage: storage)
+            id = connection.id
+            saved = storage.loadConnection(id: connection.id) != nil
+            self.source = source.flatMap { $0.id == connection.id ? $0 : nil }
+            row = self.source ?? connection
         }
 
         // Fixed before anything is read again: the dial's source as it took its profile, else the library's copy
         // through its profiles as they stand now, else the row as it names its SSH server.
-        func dialed(source: DatabaseConnection?) -> Destination {
-            if let source, source.id == connection.id {
+        func dialed() -> Destination {
+            if let source {
                 return Destination(source)
             }
-            if let stored = storage.loadConnection(id: connection.id) {
+            if let stored = storage.loadConnection(id: id) {
                 return Destination(profiles.refreshingLinkedProfile(stored))
             }
-            return Destination(connection)
+            return Destination(row)
         }
 
         // Nil once a saved connection is gone.
         func current() -> (destination: Destination, owners: [UUID])? {
-            if let stored = storage.loadConnection(id: connection.id) {
+            if let stored = storage.loadConnection(id: id) {
                 return (Destination(profiles.refreshingLinkedProfile(stored)), DialedSecrets.parents(of: stored))
             }
             guard !saved else { return nil }
-            return (Destination(profiles.refreshingLinkedProfile(connection)), DialedSecrets.parents(of: connection))
+            return (Destination(profiles.refreshingLinkedProfile(row)), DialedSecrets.parents(of: row))
         }
     }
 

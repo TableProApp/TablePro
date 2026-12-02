@@ -2,6 +2,7 @@ import Foundation
 import os
 @testable import TablePro
 import TableProFFI
+import TableProSSHConfig
 import Testing
 
 // Runs a hook once inside the next read of a key, as a pull landing on the core's thread would, and one inside each
@@ -338,6 +339,26 @@ struct DialedSecretsTests {
         #expect(untouched[read.key] == "tunnel")
         #expect(during.isEmpty)
         #expect(afterMove.isEmpty)
+    }
+
+    @Test("A row the library does not hold reads its secrets for the tunneled copy its dial started from")
+    func unsavedRowBehindATunnelReadsItsSecret() async throws {
+        var row = TestFixtures.makeConnection(type: .postgresql)
+        row.host = "team-db.example.com"
+        row.sshConfig = SSHConfiguration(enabled: true, host: "bastion.example.com", username: "deploy")
+        row.sshTunnelMode = .inline(row.sshConfig)
+        var tunneled = row
+        tunneled.host = "127.0.0.1"
+        tunneled.port = 54_321
+        tunneled.sshConfig = SSHConfiguration()
+        tunneled.sshTunnelMode = .disabled
+        keychain.base.seedLocal("team", forKey: passwordKey(row.id))
+
+        let password = try await DialedSecrets.$source.withValue(row) {
+            try await signIn(tunneled)
+        }
+
+        #expect(password == "team")
     }
 
     @Test("A read that cannot wait gives a session no stored secret once the library points it elsewhere")
