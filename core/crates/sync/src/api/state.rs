@@ -88,6 +88,14 @@ pub trait StateTxn: Send {
     fn settle_keys(&mut self, _settled: KeysSettled) {}
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError>;
+
+    // As `commit`, keeping `held` until the commit lands, even past a caller that was dropped: the policy read the
+    // commit was checked under (0055).
+    async fn commit_holding(self: Box<Self>, held: Box<dyn Send>) -> Result<Committed, StateError> {
+        let committed = self.commit().await;
+        drop(held);
+        committed
+    }
 }
 
 // Opens the state file of one identity, refusing a file made for another, and deletes one whole.
@@ -96,6 +104,13 @@ pub trait StateFiles: Send + Sync {
     async fn open(&self, identity: StateIdentity) -> Result<std::sync::Arc<dyn StateStore>, StateError>;
 
     async fn delete(&self, identity: StateIdentity) -> Result<(), StateError>;
+
+    // As `delete`, keeping `held` until the delete ends, as `StateTxn::commit_holding` does.
+    async fn delete_holding(&self, identity: StateIdentity, held: Box<dyn Send>) -> Result<(), StateError> {
+        let deleted = self.delete(identity).await;
+        drop(held);
+        deleted
+    }
 
     // The identity of the file at `identity`'s place when it is bound to another device row of the same account, as
     // after the server removed this device's row and a sign-in got a new one (0081). None when there is no file, or it

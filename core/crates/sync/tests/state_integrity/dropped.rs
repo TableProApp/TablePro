@@ -179,6 +179,31 @@ async fn a_delete_dropped_once_the_anchor_s_root_went_still_takes_the_whole_anch
     assert!(ended, "the delete stopped halfway");
 }
 
+// A move's commit holds the policy read it was checked under until it lands, so a policy change waits for it (0055).
+#[tokio::test]
+async fn a_commit_dropped_halfway_keeps_what_it_was_checked_under_until_it_lands() {
+    let device = Device::new();
+    let state = device.files.open(identity()).await.unwrap();
+    put(&state, vec![store_row("connections")]).await;
+    let (checked_under, mut released) = tokio::sync::oneshot::channel::<()>();
+
+    let committing = Arc::clone(&state);
+    let ended = device
+        .drop_at((is_root, 1), (is_root, 1), async move {
+            let mut txn = committing.begin().await.unwrap();
+            txn.put(store_row("history")).await.unwrap();
+            txn.commit_holding(Box::new(checked_under)).await
+        })
+        .await;
+    let while_landing = released.try_recv();
+    device.files.settled().await;
+    let after = released.try_recv();
+
+    assert_eq!(while_landing, Err(tokio::sync::oneshot::error::TryRecvError::Empty));
+    assert_eq!(after, Err(tokio::sync::oneshot::error::TryRecvError::Closed));
+    assert!(ended, "the commit stopped halfway");
+}
+
 #[tokio::test]
 async fn a_move_to_a_new_row_dropped_once_its_pending_entry_landed_still_lands() {
     let device = Device::new();

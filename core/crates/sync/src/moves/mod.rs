@@ -220,8 +220,7 @@ impl Mover {
         if held.is_none() {
             let mut txn = state.begin().await?;
             txn.put(moving(MovePhase::Open)).await?;
-            let _held = policy.hold().await?;
-            txn.commit().await?;
+            txn.commit_holding(Box::new(policy.hold().await?)).await?;
         }
         let copy = IcloudCopy {
             account: Some(account.clone()),
@@ -233,8 +232,7 @@ impl Mover {
             .await?;
         let mut txn = state.begin().await?;
         txn.put(moving(MovePhase::Done)).await?;
-        let _held = policy.hold().await?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(policy.hold().await?)).await?;
         Ok(())
     }
 
@@ -258,9 +256,13 @@ impl Mover {
         // The old file goes only under the values that let the upload start.
         let held = policy.hold().await?;
         if let Some(account) = &self.parts.icloud_account {
-            self.parts.files.delete(icloud_file(account)).await?;
+            self.parts
+                .files
+                .delete_holding(icloud_file(account), Box::new(held))
+                .await?;
+        } else {
+            drop(held);
         }
-        drop(held);
         let arrival = if self.parts.service.keeps_personal_bases().await? {
             Arrival::Resume
         } else {
@@ -408,8 +410,11 @@ impl Mover {
             Ok(()) | Err(CloudKitFailure::ZoneNotFound | CloudKitFailure::ZoneDeletedByUser) => {}
             Err(failure) => return Err(failure.into()),
         }
-        let _held = policy.hold().await?;
-        self.parts.files.delete(icloud_file(account)).await?;
+        let held = policy.hold().await?;
+        self.parts
+            .files
+            .delete_holding(icloud_file(account), Box::new(held))
+            .await?;
         Ok(())
     }
 

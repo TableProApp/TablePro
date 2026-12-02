@@ -481,6 +481,16 @@ impl StateFiles for SqliteStateFiles {
         whole(&self.landing, self.clone().delete_whole(identity)).await
     }
 
+    async fn delete_holding(&self, identity: StateIdentity, held: Box<dyn Send>) -> Result<(), StateError> {
+        let deleting = self.clone().delete_whole(identity);
+        whole(&self.landing, async move {
+            let deleted = deleting.await;
+            drop(held);
+            deleted
+        })
+        .await
+    }
+
     async fn settled(&self) {
         drop(self.landing.write().await);
     }
@@ -757,6 +767,10 @@ impl StateTxn for SqliteTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
+        self.commit_holding(Box::new(())).await
+    }
+
+    async fn commit_holding(self: Box<Self>, held: Box<dyn Send>) -> Result<Committed, StateError> {
         let Self {
             tx,
             seal,
@@ -766,7 +780,7 @@ impl StateTxn for SqliteTxn {
         } = *self;
         whole(&landing, async move {
             let committed = integrity::commit(&seal, tx, written).await;
-            drop(lock);
+            drop((lock, held));
             committed
         })
         .await

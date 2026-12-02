@@ -158,6 +158,8 @@ pub struct Conflicts<'a> {
     pub adapters: &'a Adapters,
     // Checked before each store write and the commit, as the approval queue does.
     pub fence: &'a dyn Fence,
+    // Kept until the commit lands: the policy read a Team Library Keep Mine commits under (0055).
+    pub held: Option<Arc<dyn Send + Sync>>,
 }
 
 impl Conflicts<'_> {
@@ -278,7 +280,7 @@ impl Conflicts<'_> {
         }
         txn.delete(&RowKey::Conflict(key.clone())).await?;
         self.fence.check()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(self.held.clone())).await?;
         Ok(())
     }
 }

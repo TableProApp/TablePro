@@ -510,6 +510,7 @@ impl ServiceSync {
             state: &self.state,
             adapters: self.decided_adapters(),
             fence: self,
+            held: None,
         }
     }
 
@@ -642,9 +643,9 @@ impl ServiceSync {
             phase: MovePhase::Done,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(report)
     }
 
@@ -709,9 +710,9 @@ impl ServiceSync {
             phase: MovePhase::Open,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -729,9 +730,9 @@ impl ServiceSync {
         // What this file agreed of personal data now says nothing of the stores iCloud fills, so TablePro Sync chosen
         // later starts over, never goes on from it (0104).
         drop_personal_rows(txn.as_mut()).await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -749,8 +750,7 @@ impl ServiceSync {
         txn.delete(&RowKey::Move).await?;
         let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
-        drop(held);
+        txn.commit_holding(Box::new(held)).await?;
         self.set_mode(ServiceMode::Personal).await;
         Ok(())
     }
@@ -850,9 +850,9 @@ impl ServiceSync {
             phase: MovePhase::Open,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -888,9 +888,9 @@ impl ServiceSync {
             }
         }
         drop_personal_rows(txn.as_mut()).await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -1658,12 +1658,13 @@ impl SyncControl for ServiceSync {
             self.team_choosing(&key, seen, keep).await?;
         }
         if let (Some(_), ConflictChoice::KeepMine) = (&mine, keep) {
-            let _read = self.team_keep_mine().await?;
+            let read = self.team_keep_mine().await?;
             let fence = team_library::TeamCommitFence(self);
             Conflicts {
                 state: &self.state,
                 adapters: self.decided_adapters(),
                 fence: &fence,
+                held: Some(read),
             }
             .resolve(&key, seen, keep)
             .await?;

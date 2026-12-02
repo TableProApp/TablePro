@@ -344,8 +344,7 @@ impl CloudKitSync {
             phase,
         }))
         .await?;
-        let _held = fence.hold().await?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(fence.hold().await?)).await?;
         Ok(())
     }
 

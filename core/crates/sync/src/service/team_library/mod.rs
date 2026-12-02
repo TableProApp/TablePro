@@ -166,7 +166,7 @@ impl ServiceSync {
 
     // Held by a commit that writes what goes up, from its check until it lands. The sign-in is checked again once the
     // read is held, since a sign-out does not wait on the gate.
-    async fn policy_read(&self) -> Result<tablepro_account::PolicyRead, SyncError> {
+    async fn policy_read(&self) -> Result<Arc<tablepro_account::PolicyRead>, SyncError> {
         let policy = &self.attached()?.policy;
         let read = policy.gate.read().await;
         if !(policy.allowed)() {
@@ -175,7 +175,7 @@ impl ServiceSync {
             });
         }
         self.signed_in()?;
-        Ok(read)
+        Ok(Arc::new(read))
     }
 
     // Just before each write of what goes up lands: a stop, a delete or the end of the sign-in keeps it out.
@@ -186,7 +186,7 @@ impl ServiceSync {
 
     // Keep Mine on a team library conflict writes what goes up, so it commits as a publish does: under the policy read
     // this answers, with `TeamCommitFence` before each write.
-    pub(in crate::service) async fn team_keep_mine(&self) -> Result<tablepro_account::PolicyRead, SyncError> {
+    pub(in crate::service) async fn team_keep_mine(&self) -> Result<Arc<tablepro_account::PolicyRead>, SyncError> {
         self.signed_in()?;
         self.policy_read().await
     }
