@@ -225,9 +225,10 @@ private final class Fixture {
             },
             engineChanges: engineChanges.eraseToAnyPublisher(),
             keyChanges: keyChanges.eraseToAnyPublisher(),
+            // As the live host, which reads the key state on the open service only.
             keyState: { [unowned self] in
                 keyReads += 1
-                return keys
+                return opened == nil ? nil : keys
             },
             iCloudRuns: { [unowned self] in iCloudRuns },
             iCloudStopReason: { [unowned self] in iCloudStopReason },
@@ -310,6 +311,24 @@ struct ProviderMovesTests {
         #expect(afterOpen == 1)
         #expect(afterStatus == 2)
         #expect(!fixture.log.all.contains { $0.contains("keyState") })
+    }
+
+    // Codex review: a sign-in change installs the new service after its first pass signalled the keys.
+    @Test("A service that opens after the key signal is read when it opens")
+    func aServiceThatOpensLaterIsRead() async throws {
+        let fixture = Fixture(provider: .off)
+        fixture.moves.start()
+        fixture.keys = .locked(cause: .leftOutOfRotation)
+        fixture.keyChanges.send()
+        try await waitUntil { fixture.keyReads >= 1 }
+        let beforeOpen = fixture.moves.keyState
+
+        _ = fixture.service(for: .off)
+        fixture.engineChanges.send()
+
+        try await waitUntil { fixture.moves.keyState == .locked(cause: .leftOutOfRotation) }
+        #expect(beforeOpen == nil)
+        #expect(fixture.keyReads == 2)
     }
 
     // MARK: - To TablePro Sync

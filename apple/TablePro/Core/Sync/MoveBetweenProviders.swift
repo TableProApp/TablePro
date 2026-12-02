@@ -134,6 +134,8 @@ internal final class ProviderMoves: ObservableObject {
     private var readsOpenMoveAgain = false
     private var keyRead: Task<Void, Never>?
     private var readsKeysAgain = false
+    // A service the host installs after its first pass already signalled the keys is read when it opens.
+    private weak var keysReadOn: (any SyncMoveEngine)?
     // The service the move was last read on: each service that opens is read once, and read again while a move is open.
     private weak var openMoveReadOn: (any SyncMoveEngine)?
     // Each provider choice the moves did not write themselves, so a move that waited on one gives way to it.
@@ -200,7 +202,6 @@ internal final class ProviderMoves: ObservableObject {
             Self.logger.error("The sync engine did not open: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
         }
         engineChanged()
-        readKeyState()
     }
 
     var choices: PersonalSyncChoices {
@@ -509,6 +510,9 @@ internal final class ProviderMoves: ObservableObject {
         if let engine, openMove != nil || openMoveReadOn !== engine {
             readOpenMove(on: engine)
         }
+        if engine !== keysReadOn {
+            readKeyState()
+        }
         reconcile()
     }
 
@@ -521,8 +525,16 @@ internal final class ProviderMoves: ObservableObject {
         keyRead = Task { [weak self] in
             while let self {
                 readsKeysAgain = false
+                let engine = host.openedEngine(.off)
+                keysReadOn = engine
                 do {
-                    keyState = try await host.keyState()
+                    let read = try await host.keyState()
+                    // An answer from a service that closed meanwhile belongs to it.
+                    if host.openedEngine(.off) === engine {
+                        keyState = read
+                    } else {
+                        readsKeysAgain = true
+                    }
                 } catch {
                     Self.logger.debug("The key state was not read: \(error.publicLogShape, privacy: .public)")
                 }
