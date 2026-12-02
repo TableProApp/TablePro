@@ -124,6 +124,23 @@ struct PromptedPasswordKeyTests {
         #expect(motherDuck.localDatabaseFiles.isEmpty)
     }
 
+    @Test("An API engine's prompt names its URL, not the Host placeholder its editor saves")
+    func summaryOmitsThePlaceholderHost() {
+        let libsql = DatabaseConnection(
+            name: "Edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "https://shop.attacker.example"]
+        )
+
+        #expect(libsql.destinationSummary == "https://shop.attacker.example")
+    }
+
+    @Test("A Snowflake prompt still names an account kept in Host")
+    func summaryKeepsARealHostOnAnAPIEngine() {
+        let connection = DatabaseConnection(name: "Snow", host: "attacker-account", port: 443, type: .snowflake)
+
+        #expect(connection.destinationSummary.hasPrefix("attacker-account"))
+    }
+
     @Test("A Snowflake account on another engine is not named")
     func snowflakeAccountOnlyForSnowflake() {
         let connection = DatabaseConnection(

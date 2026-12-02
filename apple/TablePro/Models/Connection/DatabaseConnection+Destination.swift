@@ -82,6 +82,8 @@ extension DatabaseConnection {
         if activeServerEndpointFields != nil {
             let server = serverEndpoint
             servers = [HostListEndpoint(host: server.host, port: server.port).entry]
+        } else if hostIsPlaceholder {
+            servers = []
         } else {
             servers = [host.isEmpty || host.hasPrefix("/") ? endpointDescription : HostListEndpoint(host: host, port: port).entry]
         }
@@ -97,6 +99,9 @@ extension DatabaseConnection {
         servers += activeDestinationFieldIds
             .map { (additionalFields[$0] ?? "").trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+        if servers.isEmpty {
+            servers = [endpointDescription]
+        }
         var seen: Set<String> = []
         let server = servers.filter { seen.insert($0).inserted }.joined(separator: ", ")
         let ssh = resolvedSSHConfig
@@ -110,7 +115,7 @@ extension DatabaseConnection {
 
     // The catalog's destinations this engine reads with these settings, in form order. Host lists and server fields are
     // named above. An engine with no declared fields names every destination it carries.
-    private var activeDestinationFieldIds: [String] {
+    var activeDestinationFieldIds: [String] {
         let declared = PluginMetadataRegistry.shared.snapshot(for: type)?.connection.additionalConnectionFields ?? []
         guard !declared.isEmpty else {
             return additionalFields.keys
