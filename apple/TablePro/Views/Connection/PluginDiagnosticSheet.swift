@@ -25,7 +25,9 @@ struct PluginDiagnosticItem: Identifiable, Equatable {
         }
         return PluginDiagnosticItem(
             diagnostic: diagnostic,
-            connectionTarget: "\(connection.host):\(connection.port)/\(connection.database)",
+            connectionTarget: connection.hostIsPlaceholder
+                ? connection.connectionSubtitle
+                : "\(connection.host):\(connection.port)/\(connection.database)",
             username: username
         )
     }
