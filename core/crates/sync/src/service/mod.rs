@@ -803,17 +803,18 @@ impl ServiceSync {
         let mut plan = MovePlan::default();
         for adapter in self.adapters.in_scope(ScopeName::Personal) {
             let kind = adapter.kind();
-            let on = categories.syncs(kind);
             let local = adapter.records(ScopeName::Personal).await?;
             // Before the keys exist nothing is sealed yet, so the secrets the move will seal read as held.
             if kind == Kind::SecretEnvelope {
-                let held = u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
-                match on {
-                    true => plan.secrets_to_seal += held,
-                    false => plan.turned_off += held,
+                for id in &local.unreadable {
+                    match categories.syncs_record(kind, id) {
+                        true => plan.secrets_to_seal += 1,
+                        false => plan.turned_off += 1,
+                    }
                 }
             }
             for record in local.records {
+                let on = categories.syncs_record(kind, &record.record_id);
                 match (record.standing, on, kind) {
                     (Standing::Syncs, true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
                     (Standing::Syncs, true, _) => plan.records += 1,

@@ -1,26 +1,32 @@
 // One device as the app wires it: its state file, device store, the key flows and the engine over one set of hooks.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::Notify;
 
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
+use tablepro_records::Kind;
+use tablepro_records::envelope::SecretKind;
 use tablepro_storage::{StoragePaths, TeamLibraryOwner, TeamLibraryStore};
+use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
 use tablepro_sync::api::adapter::RecordAdapter;
 use tablepro_sync::api::control::PassReason;
+use tablepro_sync::api::error::AdapterError;
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
 use tablepro_sync::api::scopes::ScopesAnswer;
+use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
-    Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice,
+    ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -28,6 +34,7 @@ use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync}
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
 
 use super::harness::{origin, typed_back};
+use super::stores::{MemoryAdapter, StoreFile};
 
 // The server's clock, which the fake moves on.
 struct ServerClock(Arc<FakeServer>);
@@ -39,10 +46,12 @@ impl Clock for ServerClock {
 }
 
 // The device's client, which can hold its next push until the test lets it go, as when another device writes between
-// this one's pull and its push.
+// this one's pull and its push, or lose it to the network.
 pub struct Wire {
     client: FakeClient,
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    cut: AtomicBool,
+    untagged: AtomicBool,
 }
 
 impl Wire {
@@ -50,6 +59,8 @@ impl Wire {
         Self {
             client,
             held: Mutex::new(None),
+            cut: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
     }
 
@@ -58,6 +69,16 @@ impl Wire {
         let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         *self.held.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
         (reached, release)
+    }
+
+    // The next push never reaches the server.
+    pub fn cut_next_push(&self) {
+        self.cut.store(true, Ordering::SeqCst);
+    }
+
+    // The next push's answer names no change tag for the writes it applied.
+    pub fn untag_next_answer(&self) {
+        self.untagged.store(true, Ordering::SeqCst);
     }
 }
 
@@ -68,12 +89,25 @@ impl Transport for Wire {
     }
 
     async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+        if self.cut.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link went down".to_owned(),
+            });
+        }
         let held = self.held.lock().unwrap().take();
         if let Some((reached, release)) = held {
             reached.notify_one();
             release.notified().await;
         }
-        self.client.push(batch).await
+        let mut answer = self.client.push(batch).await?;
+        if self.untagged.swap(false, Ordering::SeqCst) {
+            for outcome in &mut answer.outcomes {
+                if let ChangeOutcome::Applied { tag, .. } = outcome {
+                    *tag = None;
+                }
+            }
+        }
+        Ok(answer)
     }
 }
 
@@ -109,6 +143,93 @@ impl ServiceTransport for Wire {
     }
 }
 
+// The device's secret store, which keeps each connection's password.
+#[derive(Default)]
+pub struct Vault {
+    held: Mutex<HashMap<SecretRef, String>>,
+}
+
+impl Vault {
+    pub fn password(&self, record: uuid::Uuid) -> Option<String> {
+        self.held.lock().unwrap().get(&password_of(record)).cloned()
+    }
+
+    pub fn set(&self, record: uuid::Uuid, secret: &str) {
+        self.held.lock().unwrap().insert(password_of(record), secret.to_owned());
+    }
+}
+
+fn password_of(record: uuid::Uuid) -> SecretRef {
+    SecretRef {
+        parent: Kind::Connection,
+        parent_id: record,
+        secret: SecretKind::Password,
+    }
+}
+
+#[async_trait]
+impl DeviceSecrets for Vault {
+    fn kinds(&self, parent: Kind) -> Vec<SecretKind> {
+        if parent == Kind::Connection {
+            vec![SecretKind::Password]
+        } else {
+            Vec::new()
+        }
+    }
+
+    async fn hold(&self) -> Box<dyn Send> {
+        Box::new(())
+    }
+
+    async fn load(&self, secret: &SecretRef) -> Result<Option<SecretString>, AdapterError> {
+        Ok(self.held.lock().unwrap().get(secret).cloned().map(SecretString::from))
+    }
+
+    async fn store(&self, secret: &SecretRef, value: &SecretString) -> Result<(), AdapterError> {
+        self.held
+            .lock()
+            .unwrap()
+            .insert(secret.clone(), value.expose_secret().to_owned());
+        Ok(())
+    }
+
+    async fn delete(&self, secret: &SecretRef) -> Result<(), AdapterError> {
+        self.held.lock().unwrap().remove(secret);
+        Ok(())
+    }
+}
+
+// The person's connections and their passwords, which sync through the engine sealed under this device's keys. They
+// outlive a restart, as the stores on disk do.
+#[derive(Clone)]
+pub struct PersonalLibrary {
+    pub connections: Arc<MemoryAdapter>,
+    pub file: Arc<StoreFile>,
+    pub vault: Arc<Vault>,
+}
+
+impl PersonalLibrary {
+    pub fn new() -> Self {
+        let file = StoreFile::new();
+        Self {
+            connections: MemoryAdapter::new(Kind::Connection, "connections", Arc::clone(&file)),
+            file,
+            vault: Arc::default(),
+        }
+    }
+
+    fn adapters(&self, keys: &Arc<KeyService>, state: &Arc<dyn StateStore>) -> Vec<Arc<dyn RecordAdapter>> {
+        let connections = Arc::clone(&self.connections) as Arc<dyn RecordAdapter>;
+        let envelopes = EnvelopeAdapter::over(
+            vec![Arc::clone(&connections)],
+            Arc::clone(&self.vault) as Arc<dyn DeviceSecrets>,
+            Arc::clone(keys) as Arc<dyn KeyFlows>,
+            Arc::clone(state),
+        );
+        vec![connections, Arc::new(envelopes)]
+    }
+}
+
 pub struct Device {
     pub keys: Arc<KeyService>,
     pub sync: ServiceSync,
@@ -125,6 +246,7 @@ pub struct Device {
     account: AccountId,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
+    library: Option<PersonalLibrary>,
 }
 
 // What a restart keeps: the state file, the device store and the device's client.
@@ -145,12 +267,22 @@ impl SignInGuard for Held {
 
 impl Device {
     pub async fn new(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
-        Self::build(server, account, row, None, ServiceMode::Personal, None).await
+        Self::build(server, account, row, None, ServiceMode::Personal, None, None).await
+    }
+
+    // A device whose connections and their passwords sync on TablePro Sync.
+    pub async fn with_library(
+        server: &Arc<FakeServer>,
+        account: AccountId,
+        row: &str,
+        library: PersonalLibrary,
+    ) -> Self {
+        Self::build(server, account, row, None, ServiceMode::Personal, None, Some(library)).await
     }
 
     // A device whose personal provider is iCloud or Off, as a Mac on iCloud runs TablePro Sync for teams and keys.
     pub async fn teams_only(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Self {
-        Self::build(server, account, row, None, ServiceMode::TeamsOnly, None).await
+        Self::build(server, account, row, None, ServiceMode::TeamsOnly, None, None).await
     }
 
     // A device with Team Library attached over its store under `dir`, as the apps open it.
@@ -168,7 +300,16 @@ impl Device {
                 account_id: account.to_wire(),
             },
         );
-        let device = Self::build(server, account, row, Some(store.clone()), ServiceMode::Personal, None).await;
+        let device = Self::build(
+            server,
+            account,
+            row,
+            Some(store.clone()),
+            ServiceMode::Personal,
+            None,
+            None,
+        )
+        .await;
         device
             .sync
             .attach_team_library(store, Arc::new(Held), device.policy())
@@ -192,6 +333,7 @@ impl Device {
         store: Option<TeamLibraryStore>,
         mode: ServiceMode,
         kept: Option<Kept>,
+        library: Option<PersonalLibrary>,
     ) -> Self {
         let row = DeviceRowId(row.to_owned());
         let (state, device_store, transport) = match kept {
@@ -227,6 +369,9 @@ impl Device {
             adapters.extend(TeamLibraryAdapter::all(store));
             adapters.push(Arc::new(TeamEnvelopeAdapter::new(store)) as Arc<dyn RecordAdapter>);
         }
+        if let Some(library) = &library {
+            adapters.extend(library.adapters(&keys, &state));
+        }
         let sync = ServiceSync::new(ServiceParts {
             transport: Arc::clone(&transport) as Arc<dyn ServiceTransport>,
             state: Arc::clone(&state),
@@ -257,6 +402,7 @@ impl Device {
             account,
             mode,
             device_store,
+            library,
         }
     }
 
@@ -275,6 +421,7 @@ impl Device {
             account,
             mode,
             device_store,
+            library,
         } = self;
         drop(sync);
         drop(keys);
@@ -283,7 +430,7 @@ impl Device {
             device_store,
             wire,
         };
-        let mut device = Self::build(&server, account, &row.0, store.clone(), mode, Some(kept)).await;
+        let mut device = Self::build(&server, account, &row.0, store.clone(), mode, Some(kept), library).await;
         device.policy_allows = policy_allows;
         device.policy_gate = policy_gate;
         if let Some(store) = store {
