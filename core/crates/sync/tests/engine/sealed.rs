@@ -1112,6 +1112,20 @@ async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_
         &wire_id("connection", &id(3)),
         planted(&id(3), 1, 9, conn("Planted", "evil")),
     );
+    // It opens, so a device holding the key sealed it, and its id names another record: no server to name.
+    let elsewhere = tablepro_sync::api::key_flows::RecordToSeal {
+        kind: KindName::of(Kind::Connection),
+        wire_id: wire_id("connection", &id(4)),
+        local_id: id(5),
+        rv: Version::FIRST,
+        body: RecordBody::Fields(conn("Elsewhere", "db")),
+    };
+    let elsewhere = personal_keys(1, 1)
+        .seal(Version::FIRST, &[elsewhere])
+        .unwrap()
+        .remove(0)
+        .fields;
+    server.plant(personal(), Kind::Connection, &wire_id("connection", &id(4)), elsewhere);
     mini.sync().await;
     let held = mini.sync.status().unsynced;
     mini.sync().await;
@@ -1130,6 +1144,7 @@ async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_
     let expected = Unsynced {
         changed_on_server: 2,
         replaced_keys: 1,
+        other: 1,
         ..Unsynced::NONE
     };
     assert_eq!(held, expected);
@@ -1138,7 +1153,7 @@ async fn the_status_counts_each_refused_copy_by_why_after_the_pass_the_next_and_
     assert_eq!(
         opened_file,
         Unsynced {
-            other: 3,
+            other: 4,
             ..Unsynced::NONE
         }
     );

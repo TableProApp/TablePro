@@ -536,6 +536,8 @@ internal final class ProviderMoves: ObservableObject {
                         readsKeysAgain = true
                     }
                 } catch {
+                    // The core signals only a change, so the next status reads again.
+                    keysReadOn = nil
                     Self.logger.debug("The key state was not read: \(error.publicLogShape, privacy: .public)")
                 }
                 guard readsKeysAgain else { break }

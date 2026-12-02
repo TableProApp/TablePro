@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use tablepro_keys::KeysError;
+use tablepro_keys::body::parse_sealed;
 use tablepro_keys::encoding::Version;
 use tablepro_records::move_marker;
 use tablepro_records::schema::readable;
@@ -272,8 +273,14 @@ impl ServiceSync {
         let mut asked = Vec::new();
         let mut kinds = Vec::new();
         for row in rows {
-            match (&row.record.fields, row.record.deleted) {
-                (Some(fields), None) => {
+            let (Some(fields), None) = (&row.record.fields, row.record.deleted) else {
+                out.changed_on_server += 1;
+                continue;
+            };
+            // Before the tag only the server can have shaped the body; a suite this build does not know is a newer
+            // build's.
+            match serde_json::to_vec(fields).ok().map(|text| parse_sealed(&text)) {
+                Some(Ok(_)) => {
                     asked.push(RecordToOpen {
                         kind: row.key.kind.clone(),
                         wire_id: row.key.record_id.clone(),
@@ -281,6 +288,7 @@ impl ServiceSync {
                     });
                     kinds.push(row.key.kind.clone());
                 }
+                Some(Err(KeysError::Suite { .. })) => out.unreadable += 1,
                 _ => out.changed_on_server += 1,
             }
         }
@@ -322,19 +330,11 @@ impl ServiceSync {
         for (kind, record) in kinds.into_iter().zip(opened.records) {
             let record = match record {
                 Ok(record) => record,
-                // A suite this build does not know is a newer build's.
-                Err(SyncError::Keys(KeysError::Suite { .. })) => {
-                    out.unreadable += 1;
-                    continue;
-                }
-                Err(SyncError::Keys(KeysError::Step { .. })) => {
-                    out.other += 1;
-                    continue;
-                }
-                Err(SyncError::Keys(_)) => {
+                Err(SyncError::Keys(KeysError::Open)) => {
                     out.changed_on_server += 1;
                     continue;
                 }
+                // Past the tag a device holding the key wrote it, so the server is not the one to name.
                 Err(_) => {
                     out.other += 1;
                     continue;

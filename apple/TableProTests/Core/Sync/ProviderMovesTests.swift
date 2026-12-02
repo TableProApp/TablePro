@@ -196,6 +196,7 @@ private final class Fixture {
     let keyChanges = PassthroughSubject<Void, Never>()
     // What the core's key state reads now, and how many reads asked for it.
     var keys: KeyStateInfo?
+    var failsNextKeyRead = false
     private(set) var keyReads = 0
     // The one service open at a time, as `SyncEngineHost` keeps it: opening another replaces it.
     private(set) var opened: FakeMoveEngine?
@@ -228,6 +229,10 @@ private final class Fixture {
             // As the live host, which reads the key state on the open service only.
             keyState: { [unowned self] in
                 keyReads += 1
+                if failsNextKeyRead {
+                    failsNextKeyRead = false
+                    throw ScriptedFailure()
+                }
                 return opened == nil ? nil : keys
             },
             iCloudRuns: { [unowned self] in iCloudRuns },
@@ -311,6 +316,25 @@ struct ProviderMovesTests {
         #expect(afterOpen == 1)
         #expect(afterStatus == 2)
         #expect(!fixture.log.all.contains { $0.contains("keyState") })
+    }
+
+    // Codex review: the core does not signal an unchanged key state again, so a failed read must not stick.
+    @Test("A key read that failed is read again on the next status")
+    func aFailedKeyReadIsReadAgain() async throws {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.keys = .approved(av: 1, keyDevice: "D")
+        fixture.moves.start()
+        try await waitUntil { fixture.moves.keyState == .approved(av: 1, keyDevice: "D") }
+
+        fixture.keys = .locked(cause: .leftOutOfRotation)
+        fixture.failsNextKeyRead = true
+        fixture.keyChanges.send()
+        try await waitUntil { fixture.keyReads >= 2 && !fixture.failsNextKeyRead }
+        let afterFailure = fixture.moves.keyState
+        fixture.engineChanges.send()
+
+        try await waitUntil { fixture.moves.keyState == .locked(cause: .leftOutOfRotation) }
+        #expect(afterFailure == .approved(av: 1, keyDevice: "D"))
     }
 
     // Codex review: a sign-in change installs the new service after its first pass signalled the keys.
