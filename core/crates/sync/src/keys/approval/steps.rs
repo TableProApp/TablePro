@@ -160,6 +160,16 @@ impl KeyService {
         }))
     }
 
+    // A confirmed N waits for the approval past `expires_at`, since the server may have taken it before then.
+    pub(super) async fn own_session_runs(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
+        let now = self.now_us();
+        Ok(self.session_records(txn).await?.iter().any(|record| {
+            record.role == Role::NewDevice
+                && record.live()
+                && (record.state == tablepro_keys::sas::SessionState::Confirmed || now < record.expires_at_us)
+        }))
+    }
+
     pub(super) async fn revoke_owed(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
         Ok(self
             .session_records(txn)

@@ -53,6 +53,10 @@ struct Pull {
     seen: HashSet<(String, String)>,
     // A locked or unapproved device holds no key to check an envelope with: it keeps each one until it can.
     can_open: bool,
+    // Such a device reads only the personal scope's key objects, whatever the server serves it: it takes no record, no
+    // refill and no held record again, counts no kind as read and settles no base, store or epoch, so the first pull
+    // once it can open reads the records again (0056, A locked device; 0051, Before approval).
+    keys_only: bool,
     // The bytes of key objects and envelopes a snapshot keeps until it is caught up.
     buffered: usize,
     // The kinds this build reads in the scope, which the row keeps once a snapshot read them all.
@@ -394,10 +398,11 @@ impl ServiceSync {
             && waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
         // A build that reads a kind the last pull did not fetches again what it held for it (0054, Rules).
         // A kind this device turned off is not read, so turning it on reads it again the same way.
+        let keys_only = scope == ScopeName::Personal && !can_open;
         let mut reading: Vec<KindName> = adapters
             .iter()
             .map(|adapter| adapter.kind())
-            .filter(|kind| categories.syncs(*kind))
+            .filter(|kind| categories.syncs(*kind) && !keys_only)
             .map(KindName::of)
             .collect();
         reading.sort();
@@ -416,6 +421,7 @@ impl ServiceSync {
             held_envelopes: Vec::new(),
             seen: HashSet::new(),
             can_open,
+            keys_only,
             buffered: 0,
             reading,
             new_waits: false,
@@ -445,7 +451,7 @@ impl ServiceSync {
         if stored.as_ref() != Some(&row) {
             self.commit_page(PageWrites::default(), Some(&row)).await?;
         }
-        if !pull.snapshot {
+        if !pull.snapshot && !pull.keys_only {
             self.retry_held(ctx, &mut pull, &adapters).await?;
         }
         let caught_up = self.pull_pages(ctx, &mut pull, &adapters, &mut row).await?;
@@ -712,6 +718,9 @@ impl ServiceSync {
         // Sealed personal records in order since the last run of key objects, each judged at its place.
         let mut sealed: Vec<(PulledRecord, Place)> = Vec::new();
         for mut record in records {
+            if pull.keys_only && family(pull.scope, &record.kind).is_none() {
+                continue;
+            }
             pull.seen
                 .insert((record.kind.as_str().to_owned(), record.record_id.clone()));
             // A personal record is read only sealed, and only by a pull that can open it (0114). A kind turned off is read
@@ -1494,7 +1503,7 @@ impl ServiceSync {
         self.take_sealed(pull, adapters, sealed, &mut writes, &mut opened)
             .await?;
         // Before approval a personal pull serves key objects only: it settles no base, store or epoch.
-        let whole = pull.scope != ScopeName::Personal || info.approved == Some(true);
+        let whole = (pull.scope != ScopeName::Personal || info.approved == Some(true)) && !pull.keys_only;
         if whole {
             self.refill_from_floors(pull, adapters, &mut writes).await?;
         }
@@ -1600,6 +1609,7 @@ impl ServiceSync {
             held_envelopes: Vec::new(),
             seen: HashSet::new(),
             can_open: self.history_opens_now().await,
+            keys_only: false,
             buffered: 0,
             reading: Vec::new(),
             new_waits: false,

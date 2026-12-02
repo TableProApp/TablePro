@@ -18,8 +18,8 @@ use tablepro_sync::api::error::{AdapterError, StateError, SyncError};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, ArrivalOrder, DeviceFlows, KeyApplied, KeyArrival,
-    KeyChangeSet, KeyState, OpenedEnvelope, OpenedRecords, PushBackVerdict, RecordBody, RecordIds, RecordToOpen,
-    RecordToSeal, ResetFlows, RestoreFlows, Roster, SealedOut, StopAction, StopFlows, TeamFlows,
+    KeyChangeSet, KeyState, LockCause, OpenedEnvelope, OpenedRecords, PushBackVerdict, RecordBody, RecordIds,
+    RecordToOpen, RecordToSeal, ResetFlows, RestoreFlows, Roster, SealedOut, StopAction, StopFlows, TeamFlows,
 };
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::state::{
@@ -568,6 +568,9 @@ pub struct KeyLog {
     newest: Mutex<BTreeMap<String, u32>>,
     waiting_for_approval: AtomicBool,
     rebuilding: AtomicBool,
+    // A lock the flows report, and whether this device's own approval session runs meanwhile.
+    locked: Mutex<Option<LockCause>>,
+    asking: AtomicBool,
     // The device's key, which the builder sets.
     proof: Mutex<Option<DpopKey>>,
     // The key devices the account certifies, as another device's approval or removal leaves them.
@@ -607,6 +610,12 @@ impl KeyLog {
         self.waiting_for_approval.store(false, Ordering::SeqCst);
     }
 
+    // Locked for `cause`, asking to be approved again when `asking`; `None` clears the lock as an approval does.
+    pub fn lock_for(&self, cause: Option<LockCause>, asking: bool) {
+        *lock(&self.locked) = cause;
+        self.asking.store(asking, Ordering::SeqCst);
+    }
+
     // The personal keys this device holds: PK at each version up to the newest, a rotation's version record included.
     pub fn personal(&self) -> TestPersonalKeys {
         let applied = lock(&self.newest)
@@ -634,6 +643,9 @@ impl KeyLog {
     }
 
     fn can_open_records(&self) -> Result<(), SyncError> {
+        if let Some(cause) = *lock(&self.locked) {
+            return Err(SyncError::Locked { cause });
+        }
         if self.waiting_for_approval.load(Ordering::SeqCst) || self.rebuilding.load(Ordering::SeqCst) {
             return Err(SyncError::NotAllowed {
                 what: "open a personal record before holding the personal key",
@@ -752,6 +764,9 @@ impl KeyLog {
 #[async_trait]
 impl AccountFlows for KeyLog {
     async fn key_state(&self) -> Result<KeyState, SyncError> {
+        if let Some(cause) = *lock(&self.locked) {
+            return Ok(KeyState::Locked { cause });
+        }
         Ok(if self.waiting_for_approval.load(Ordering::SeqCst) {
             KeyState::NeedsApproval { request: None }
         } else {
@@ -848,6 +863,10 @@ impl ApprovalFlows for KeyLog {
 
     async fn approval_requests(&self) -> Result<Vec<ApprovalRequest>, SyncError> {
         Ok(lock(&self.requests).clone())
+    }
+
+    async fn asks_for_approval(&self) -> Result<bool, SyncError> {
+        Ok(self.asking.load(Ordering::SeqCst))
     }
 }
 
