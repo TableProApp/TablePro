@@ -59,7 +59,7 @@ impl ServiceSync {
         let envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
         let read = self.policy_read().await?;
         self.write_planned(scope, &planned, &read).await?;
-        self.write_envelopes(scope, &envelopes).await?;
+        self.write_envelopes(scope, &envelopes, Some(&read)).await?;
         drop(read);
         drop(session);
         if planned.is_empty() && envelopes.is_empty() {
@@ -178,12 +178,14 @@ impl ServiceSync {
                 .collect();
             if !changes.is_empty() {
                 self.team_commit_check()?;
-                adapter.apply(scope, changes).await?;
+                adapter
+                    .apply_holding(scope, changes, Box::new(Arc::clone(read)))
+                    .await?;
             }
         }
         let claims = claims_of(planned);
         self.team_commit_check()?;
-        self.update_local(scope, move |local| {
+        self.update_local_holding(scope, read, move |local| {
             for (kind, id, claim) in claims {
                 local
                     .claims

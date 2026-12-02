@@ -50,6 +50,19 @@ pub trait RecordAdapter: Send + Sync {
     // Writes what a pull of `scope` settled, in one store write, and answers the identity after it.
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError>;
 
+    // As `apply`, keeping `held` until the write lands, even past a caller that was dropped: the policy read a Team
+    // Library write is checked under (0055).
+    async fn apply_holding(
+        &self,
+        scope: ScopeName,
+        changes: Vec<LocalChange>,
+        held: Box<dyn Send>,
+    ) -> Result<StoreStamp, AdapterError> {
+        let applied = self.apply(scope, changes).await;
+        drop(held);
+        applied
+    }
+
     // A create-once kind's tombstones the provider took, which the store drops.
     async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError>;
 

@@ -281,6 +281,32 @@ impl ServiceSync {
             .await
     }
 
+    // As `store_call` for a write checked under `read`, which it keeps until the write lands (0055).
+    async fn store_call_holding<T: Send + 'static>(
+        &self,
+        read: Option<&Arc<tablepro_account::PolicyRead>>,
+        work: impl FnOnce(&TeamLibraryStore) -> Result<T, StorageError> + Send + 'static,
+    ) -> Result<T, SyncError> {
+        let held = read.cloned();
+        self.store_call(move |store| {
+            let written = work(store);
+            drop(held);
+            written
+        })
+        .await
+    }
+
+    async fn update_local_holding<T: Send + 'static>(
+        &self,
+        scope: ScopeName,
+        read: &Arc<tablepro_account::PolicyRead>,
+        change: impl FnOnce(&mut TeamLibraryLocal) -> T + Send + 'static,
+    ) -> Result<T, SyncError> {
+        let team = scope.wire();
+        self.store_call_holding(Some(read), move |store| store.update_local_blocking(&team, change))
+            .await
+    }
+
     async fn team_bases(&self, scope: ScopeName) -> Result<Vec<(TeamLibraryKind, BaseRow)>, SyncError> {
         let mut bases = Vec::new();
         for kind in LIBRARY_KINDS {

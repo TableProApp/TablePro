@@ -193,7 +193,9 @@ impl ServiceSync {
             if !changes.is_empty() {
                 let (written, deleted) = changed_ids(&changes);
                 self.team_commit_check()?;
-                adapter.apply(scope, changes).await?;
+                adapter
+                    .apply_holding(scope, changes, Box::new(Arc::clone(read)))
+                    .await?;
                 // The next pass sends them, as a store's own write would ask for it (0060).
                 self.journal.changed(&[JournalEntry {
                     kind: adapter.kind(),
@@ -203,7 +205,7 @@ impl ServiceSync {
             }
         }
         self.team_commit_check()?;
-        self.update_local(scope, move |local| {
+        self.update_local_holding(scope, read, move |local| {
             local.imports.retain(|held| !done.contains(held));
             for (import, code) in refused {
                 if let Some(held) = local.imports.iter_mut().find(|held| **held == import) {
