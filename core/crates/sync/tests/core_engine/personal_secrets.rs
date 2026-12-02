@@ -128,3 +128,30 @@ async fn a_sealed_copy_moves_the_envelope_s_floor_only_once_the_server_takes_it(
     assert_eq!(sealed_only, Some(1));
     assert_eq!(floor(&mini).await, Some(2));
 }
+
+#[tokio::test]
+async fn a_write_the_server_took_without_a_change_tag_still_moves_the_envelope_s_floor() {
+    let server = FakeServer::new();
+    let library = PersonalLibrary::new();
+    let mini = Device::with_library(&server, new_account(), "dev_mini", library.clone()).await;
+    let recovery = mini.genesis().await;
+    let record = Uuid::from_u128(0xC5);
+    let id = tablepro_records::record_id::uuid_id(record);
+    library.connections.put(&id, pointing_at("db.internal"));
+    library.vault.set(record, "hunter2");
+    mini.pass().await;
+    mini.replace(recovery).await;
+
+    mini.wire.untag_next_answer();
+    mini.pass().await;
+
+    let floor = mini
+        .state
+        .begin()
+        .await
+        .unwrap()
+        .get(&RowKey::KeyEnvelope(ScopeName::Personal, envelope_of(&id).to_wire()))
+        .await
+        .unwrap();
+    assert!(matches!(floor, Some(Row::KeyEnvelope(row)) if row.kv.get() == 2));
+}

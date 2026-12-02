@@ -25,8 +25,8 @@ use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
-    Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice,
+    ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -51,6 +51,7 @@ pub struct Wire {
     client: FakeClient,
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
+    untagged: AtomicBool,
 }
 
 impl Wire {
@@ -59,6 +60,7 @@ impl Wire {
             client,
             held: Mutex::new(None),
             cut: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
     }
 
@@ -72,6 +74,11 @@ impl Wire {
     // The next push never reaches the server.
     pub fn cut_next_push(&self) {
         self.cut.store(true, Ordering::SeqCst);
+    }
+
+    // The next push's answer names no change tag for the writes it applied.
+    pub fn untag_next_answer(&self) {
+        self.untagged.store(true, Ordering::SeqCst);
     }
 }
 
@@ -92,7 +99,15 @@ impl Transport for Wire {
             reached.notify_one();
             release.notified().await;
         }
-        self.client.push(batch).await
+        let mut answer = self.client.push(batch).await?;
+        if self.untagged.swap(false, Ordering::SeqCst) {
+            for outcome in &mut answer.outcomes {
+                if let ChangeOutcome::Applied { tag, .. } = outcome {
+                    *tag = None;
+                }
+            }
+        }
+        Ok(answer)
     }
 }
 

@@ -1204,17 +1204,15 @@ impl ServiceSync {
             }
         }
         // The server now holds the value the person set over one a row held back, so the row has nothing left to ask.
+        // It holds this device's copy of a personal secret now, with or without a tag in the answer, so the envelope's
+        // floor moves to it.
         for (key, sent, base) in &written {
             approval::answered(txn.as_mut(), key, sent, base.as_ref()).await?;
+            if key.scope == ScopeName::Personal && key.kind == KindName::of(Kind::SecretEnvelope) {
+                crate::keys::keep_taken_envelope(txn.as_mut(), &key.record_id, sent).await?;
+            }
         }
         for base in puts {
-            // The server holds this device's copy of a personal secret now, so the envelope's floor moves to it.
-            if base.key.scope == ScopeName::Personal
-                && base.key.kind == KindName::of(Kind::SecretEnvelope)
-                && let Some(fields) = &base.fields
-            {
-                crate::keys::keep_taken_envelope(txn.as_mut(), &base.key.record_id, fields).await?;
-            }
             txn.put(Row::Base(base)).await?;
         }
         // The person deleted these entries: their ids never come back (0051, Tombstones).

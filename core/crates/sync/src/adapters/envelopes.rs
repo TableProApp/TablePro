@@ -120,6 +120,14 @@ struct Taken {
     value: SecretString,
 }
 
+// Where a secret a landing took out stands once its record is read again.
+enum PutBack {
+    // Back in the store, or nothing is left to give back: the mark ends.
+    Done,
+    // Still out, as its record points elsewhere than the envelope was sealed for: the mark stays.
+    Out,
+}
+
 // A landing in progress, kept in the state file before any secret leaves the store: a held row beside the envelope's
 // own id, which no pull offers again and which leaves an envelope held for its record as it is. It keeps where the
 // record pointed, so a crash before the record's write puts the synced value back there. Until it is settled, `records`
@@ -128,6 +136,12 @@ const LANDING: &str = "#landing";
 
 // Each marked envelope, with where its record pointed when the landing took its secret out.
 type Marks = HashMap<String, Option<Value>>;
+
+// A landing mark is this adapter's bookkeeping, no record the person can act on, so the status neither counts nor lists
+// it.
+pub fn is_landing_mark(key: &RecordKey) -> bool {
+    key.kind == KindName::of(Kind::SecretEnvelope) && key.record_id.ends_with(LANDING)
+}
 
 fn landing_key(envelope_id: &str) -> RecordKey {
     RecordKey::new(
@@ -425,8 +439,9 @@ impl EnvelopeAdapter {
     }
 
     // Each marked secret of a record goes back when the record points where it was taken from or where its envelope
-    // was sealed for, and is then unmarked; one whose record points elsewhere stays out, its envelope held back by
-    // `records`. A mark whose envelope does not open now stays, so the missing secret is never read as a deletion.
+    // was sealed for, and is then unmarked. One whose record points elsewhere stays out and keeps its mark, its envelope
+    // held back by `records`, until its record points where the envelope was sealed for again, by a pull, a restore or
+    // an edit here. A mark whose envelope does not open now stays, so the missing secret is never read as a deletion.
     async fn settle_landing(
         &self,
         kind: Kind,
@@ -440,6 +455,7 @@ impl EnvelopeAdapter {
         };
         let current = stored(adapter, ScopeName::Personal, record_id).await?;
         let mut settled = Vec::new();
+        let mut out = Vec::new();
         let mut outcome = Ok(());
         for secret in self.secrets.kinds(kind) {
             let Some(envelope) = envelope_of(kind, record_id, &secret) else {
@@ -465,7 +481,12 @@ impl EnvelopeAdapter {
                 )
                 .await;
             match back {
-                Ok(()) => settled.push(envelope_id),
+                Ok(PutBack::Done) => settled.push(envelope_id),
+                Ok(PutBack::Out) => {
+                    if held.is_some() {
+                        out.push(envelope_id);
+                    }
+                }
                 Err(error) => {
                     lock(&self.taken).entry(reference).or_default().extend(taken);
                     outcome = Err(error);
@@ -474,7 +495,30 @@ impl EnvelopeAdapter {
             }
         }
         self.unmark_landing(&settled).await?;
+        self.keep_out(&out).await?;
         outcome
+    }
+
+    // A secret that stays out once its record landed elsewhere keeps its mark, which no longer names where the record
+    // pointed: from then on it goes back only where its envelope was sealed for, as a pulled envelope lands.
+    async fn keep_out(&self, envelope_ids: &[String]) -> Result<(), AdapterError> {
+        if envelope_ids.is_empty() {
+            return Ok(());
+        }
+        let mut txn = self.state.begin().await.map_err(state_error)?;
+        for envelope_id in envelope_ids {
+            txn.put(Row::Held(landing_row(envelope_id, None)))
+                .await
+                .map_err(state_error)?;
+        }
+        txn.commit().await.map_err(state_error)?;
+        let mut marking = lock(&self.marking);
+        for envelope_id in envelope_ids {
+            if let Some(held) = marking.get_mut(envelope_id) {
+                *held = None;
+            }
+        }
+        Ok(())
     }
 
     // Each landing a crash, a stop or a failed write left unsettled, settled now; what stays marked is returned.
@@ -500,7 +544,8 @@ impl EnvelopeAdapter {
     }
 
     // The value taken out when the record still points where it did, else the envelope's: it was taken out only while
-    // it equalled the envelope's, and goes back where the record pointed or where the envelope was sealed for.
+    // it equalled the envelope's, and goes back where the record pointed or where the envelope was sealed for. Nothing
+    // is left to give back once the record or the envelope is gone or the store holds a secret again.
     async fn put_back(
         &self,
         (envelope, envelope_id): (&EnvelopeId, &str),
@@ -508,32 +553,34 @@ impl EnvelopeAdapter {
         current: Option<&LocalRecord>,
         (taken, held): (&[Taken], Option<&Value>),
         base: Option<&Value>,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<PutBack, AdapterError> {
         let Some(current) = current else {
-            return Ok(());
+            return Ok(PutBack::Done);
         };
         if self.secrets.load(reference).await?.is_some() {
-            return Ok(());
+            return Ok(PutBack::Done);
         }
         let dest = destination(reference.parent, &reference.secret, &current.fields);
         if let Some(taken) = taken.iter().rev().find(|taken| taken.dest == dest) {
-            return self.secrets.store(reference, &taken.value).await;
+            self.secrets.store(reference, &taken.value).await?;
+            return Ok(PutBack::Done);
         }
         let Some(base) = base else {
-            return Ok(());
+            return Ok(PutBack::Done);
         };
         let Some(known) = self.known(envelope, envelope_id, base).await else {
             return Err(unreadable("an envelope that does not open now"));
         };
         if known.dest != dest && held != Some(&dest) {
-            return Ok(());
+            return Ok(PutBack::Out);
         }
         let opened = self
             .keys
             .open_personal_envelope(envelope.clone(), base.clone(), None)
             .await
             .map_err(|error: SyncError| unreadable(error.code()))?;
-        self.secrets.store(reference, &opened.secret).await
+        self.secrets.store(reference, &opened.secret).await?;
+        Ok(PutBack::Done)
     }
 
     // The live bases of these envelopes only, read one by one, as a pull lands each record.

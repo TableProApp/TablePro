@@ -212,7 +212,7 @@ impl KeyService {
 }
 
 // The server took this device's copy of a personal envelope, so the copy held is that one: the envelope's floor moves up
-// to its version in the commit that writes its base, and never down (0056, Rollback, Per envelope).
+// to its version in the commit that takes the answer, and never down (0056, Rollback, Per envelope).
 pub(crate) async fn keep_taken_envelope(
     txn: &mut dyn StateTxn,
     record_id: &str,

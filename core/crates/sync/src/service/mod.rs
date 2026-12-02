@@ -27,6 +27,7 @@ use tablepro_records::Kind;
 use crate::adapters::approval::{self, Earlier, Queue};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::conflict::Conflicts;
+use crate::adapters::envelopes;
 use crate::api::adapter::StoreStamp;
 use crate::api::control::{
     ConflictChoice, HeldRecord, HeldRecordReason, MovePlan, NewIdentityChoice, NewIdentityPlan, PassReason,
@@ -1467,7 +1468,7 @@ impl ServiceSync {
         let shown = |rows: Vec<Row>| -> Vec<Row> {
             rows.into_iter()
                 .filter(|row| match row {
-                    Row::Held(row) => self.shows(&row.key),
+                    Row::Held(row) => self.shows(&row.key) && !envelopes::is_landing_mark(&row.key),
                     Row::Conflict(row) => self.shows(&row.key),
                     Row::Approval(row) => self.shows(&row.key),
                     Row::Refused(row) => self.shows(&row.key),
@@ -1767,7 +1768,7 @@ impl SyncControl for ServiceSync {
             .await?
             .into_iter()
             .filter_map(|row| match row {
-                Row::Held(row) => Some(HeldRecord {
+                Row::Held(row) if !envelopes::is_landing_mark(&row.key) => Some(HeldRecord {
                     key: row.key,
                     reason: HeldRecordReason::Held(row.reason),
                 }),
