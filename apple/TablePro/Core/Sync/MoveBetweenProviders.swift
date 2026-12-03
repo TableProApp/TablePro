@@ -85,6 +85,8 @@ internal struct ProviderMoveHost {
     var engine: @MainActor (SyncProviderTag) async throws -> any SyncMoveEngine
     var openedEngine: @MainActor (SyncProviderTag) -> (any SyncMoveEngine)?
     var engineChanges: AnyPublisher<Void, Never>
+    var keyChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    var keyState: @MainActor () async throws -> KeyStateInfo? = { nil }
     var iCloudRuns: @MainActor () -> Bool
     // Why the coordinator keeps iCloud stopped here; nil while it runs.
     var iCloudStopReason: @MainActor () -> DisableReason? = { nil }
@@ -118,6 +120,7 @@ internal final class ProviderMoves: ObservableObject {
     // A move this Mac started that the core holds and the stored provider has not taken up (core ADR 0054, Moving
     // between providers). One that went through is taken up as it is read; an open move back waits for the person.
     @Published private(set) var openMove: OpenMoveInfo?
+    @Published private(set) var keyState: KeyStateInfo?
 
     private let makeHost: () -> ProviderMoveHost
     private lazy var host = makeHost()
@@ -129,6 +132,10 @@ internal final class ProviderMoves: ObservableObject {
     private var reconciling: Task<Void, Never>?
     private var openMoveRead: Task<Void, Never>?
     private var readsOpenMoveAgain = false
+    private var keyRead: Task<Void, Never>?
+    private var readsKeysAgain = false
+    // A service the host installs after its first pass already signalled the keys is read when it opens.
+    private weak var keysReadOn: (any SyncMoveEngine)?
     // The service the move was last read on: each service that opens is read once, and read again while a move is open.
     private weak var openMoveReadOn: (any SyncMoveEngine)?
     // Each provider choice the moves did not write themselves, so a move that waited on one gives way to it.
@@ -178,6 +185,9 @@ internal final class ProviderMoves: ObservableObject {
         guard observers.isEmpty else { return }
         host.engineChanges
             .sink { [weak self] in self?.engineChanged() }
+            .store(in: &observers)
+        host.keyChanges
+            .sink { [weak self] in self?.readKeyState() }
             .store(in: &observers)
         guard settings.value.provider == .tableproSync else { return }
         Task { [weak self] in
@@ -500,7 +510,40 @@ internal final class ProviderMoves: ObservableObject {
         if let engine, openMove != nil || openMoveReadOn !== engine {
             readOpenMove(on: engine)
         }
+        if engine !== keysReadOn {
+            readKeyState()
+        }
         reconcile()
+    }
+
+    // One read at a time so an older answer never lands last; the core signals once its first pass reads the keys.
+    private func readKeyState() {
+        guard keyRead == nil else {
+            readsKeysAgain = true
+            return
+        }
+        keyRead = Task { [weak self] in
+            while let self {
+                readsKeysAgain = false
+                let engine = host.openedEngine(.off)
+                keysReadOn = engine
+                do {
+                    let read = try await host.keyState()
+                    // An answer from a service that closed meanwhile belongs to it.
+                    if host.openedEngine(.off) === engine {
+                        keyState = read
+                    } else {
+                        readsKeysAgain = true
+                    }
+                } catch {
+                    // The core signals only a change, so the next status reads again.
+                    keysReadOn = nil
+                    Self.logger.debug("The key state was not read: \(error.publicLogShape, privacy: .public)")
+                }
+                guard readsKeysAgain else { break }
+            }
+            self?.keyRead = nil
+        }
     }
 
     // One read at a time; one asked for meanwhile runs after it, on the service open then. A read that fails keeps what
@@ -722,6 +765,8 @@ extension ProviderMoveHost {
             },
             openedEngine: { provider in engines.openedEngine(for: provider) as? any SyncMoveEngine },
             engineChanges: engines.statusChanges.eraseToAnyPublisher(),
+            keyChanges: engines.keyChanges.eraseToAnyPublisher(),
+            keyState: { try await (engines.openedEngine(for: .off) as? any SyncMoveEngine)?.keyState() },
             iCloudRuns: { coordinator.syncStatus.isEnabled },
             iCloudStopReason: {
                 guard case .disabled(let reason) = coordinator.syncStatus else { return nil }

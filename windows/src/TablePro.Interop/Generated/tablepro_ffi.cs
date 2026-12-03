@@ -2147,6 +2147,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -2290,6 +2292,17 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_accountservice_license(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_accountservice_plan_for(ulong @ptr,RustBuffer @feature,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -9043,6 +9056,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_accountservice_plan_for(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_accountservice_profile(
     );
 
@@ -14091,6 +14115,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_plan_for();
+            if (checksum != 10929) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_plan_for` checksum `10929`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_profile();
             if (checksum != 61215) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_profile` checksum `61215`, library returned `{checksum}`");
@@ -16958,6 +16988,7 @@ internal interface IAccountService {
     /// <exception cref="CoreException"></exception>
     Task ImportOfflineFile(string @path);
     ServerLicenseInfo? License();
+    string? PlanFor(string @feature);
     /// <exception cref="CoreException"></exception>
     Task<ProfileInfo> Profile();
     /// <exception cref="CoreException"></exception>
@@ -17207,6 +17238,14 @@ internal class AccountService : IAccountService, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterOptionalTypeServerLicenseInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_license(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public string? PlanFor(string @feature) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_plan_for(thisPtr, FfiConverterString.INSTANCE.Lower(@feature), ref _status)
 )));
     }
     
@@ -38094,7 +38133,8 @@ internal record SyncStatusInfo (
     uint WaitingApprovals, 
     uint Conflicts, 
     uint Held, 
-    uint QueuedChanges
+    uint QueuedChanges, 
+    UnsyncedInfo Unsynced
 ) {
 }
 
@@ -38111,7 +38151,8 @@ class FfiConverterTypeSyncStatusInfo: FfiConverterRustBuffer<SyncStatusInfo> {
             WaitingApprovals: FfiConverterUInt32.INSTANCE.Read(stream),
             Conflicts: FfiConverterUInt32.INSTANCE.Read(stream),
             Held: FfiConverterUInt32.INSTANCE.Read(stream),
-            QueuedChanges: FfiConverterUInt32.INSTANCE.Read(stream)
+            QueuedChanges: FfiConverterUInt32.INSTANCE.Read(stream),
+            Unsynced: FfiConverterTypeUnsyncedInfo.INSTANCE.Read(stream)
         );
     }
 
@@ -38125,7 +38166,8 @@ class FfiConverterTypeSyncStatusInfo: FfiConverterRustBuffer<SyncStatusInfo> {
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.WaitingApprovals)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Conflicts)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Held)
-            + FfiConverterUInt32.INSTANCE.AllocationSize(value.QueuedChanges);
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.QueuedChanges)
+            + FfiConverterTypeUnsyncedInfo.INSTANCE.AllocationSize(value.Unsynced);
     }
 
     public override void Write(SyncStatusInfo value, BigEndianStream stream) {
@@ -38138,6 +38180,7 @@ class FfiConverterTypeSyncStatusInfo: FfiConverterRustBuffer<SyncStatusInfo> {
             FfiConverterUInt32.INSTANCE.Write(value.Conflicts, stream);
             FfiConverterUInt32.INSTANCE.Write(value.Held, stream);
             FfiConverterUInt32.INSTANCE.Write(value.QueuedChanges, stream);
+            FfiConverterTypeUnsyncedInfo.INSTANCE.Write(value.Unsynced, stream);
     }
 }
 
@@ -39576,6 +39619,56 @@ class FfiConverterTypeUnsentTeamEditInfo: FfiConverterRustBuffer<UnsentTeamEditI
             FfiConverterOptionalString.INSTANCE.Write(value.Name, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Deletion, stream);
             FfiConverterTypeUnsentTeamEditTag.INSTANCE.Write(value.State, stream);
+    }
+}
+
+
+
+internal record UnsyncedInfo (
+    uint ChangedOnServer, 
+    uint ReplacedKeys, 
+    uint OlderCopy, 
+    uint Unreadable, 
+    uint Other, 
+    uint TooLarge, 
+    uint Refused
+) {
+}
+
+class FfiConverterTypeUnsyncedInfo: FfiConverterRustBuffer<UnsyncedInfo> {
+    public static FfiConverterTypeUnsyncedInfo INSTANCE = new FfiConverterTypeUnsyncedInfo();
+
+    public override UnsyncedInfo Read(BigEndianStream stream) {
+        return new UnsyncedInfo(
+            ChangedOnServer: FfiConverterUInt32.INSTANCE.Read(stream),
+            ReplacedKeys: FfiConverterUInt32.INSTANCE.Read(stream),
+            OlderCopy: FfiConverterUInt32.INSTANCE.Read(stream),
+            Unreadable: FfiConverterUInt32.INSTANCE.Read(stream),
+            Other: FfiConverterUInt32.INSTANCE.Read(stream),
+            TooLarge: FfiConverterUInt32.INSTANCE.Read(stream),
+            Refused: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(UnsyncedInfo value) {
+        return 0
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.ChangedOnServer)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.ReplacedKeys)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.OlderCopy)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Unreadable)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Other)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.TooLarge)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.Refused);
+    }
+
+    public override void Write(UnsyncedInfo value, BigEndianStream stream) {
+            FfiConverterUInt32.INSTANCE.Write(value.ChangedOnServer, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.ReplacedKeys, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.OlderCopy, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Unreadable, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Other, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.TooLarge, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.Refused, stream);
     }
 }
 

@@ -255,8 +255,8 @@ public sealed partial class MainWindow
             RequestedTheme = Root.ActualTheme,
             Title = LicenseText.Title(notice, feature),
             Content = new TextBlock { Text = LicenseText.Message(notice, feature), TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = LicenseText.Action(notice.Action),
-            SecondaryButtonText = notice.Alternative is { } alternative ? LicenseText.Action(alternative) : string.Empty,
+            PrimaryButtonText = LicenseText.Action(notice, notice.Action),
+            SecondaryButtonText = notice.Alternative is { } alternative ? LicenseText.Action(notice, alternative) : string.Empty,
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };

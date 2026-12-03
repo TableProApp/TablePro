@@ -513,6 +513,80 @@ async fn a_pass_asked_for_while_the_service_before_closes_waits_for_it() {
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 
+// E2E F2: Off and back on the same account asked to Move My Data. The app closed the upload's service while a pass, here
+// the one an edit wakes, was inside a commit, and TablePro Sync's service read the half-done commit as a restored file.
+#[tokio::test]
+async fn a_service_closed_during_a_commit_leaves_the_next_one_nothing_to_ask() {
+    use tablepro_sync::api::device_store::DeviceItem;
+
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    server.add_team(TeamId(Uuid::new_v4()), &[(account, Role::Owner)]);
+    let dir = tempfile::tempdir().unwrap();
+    let device_store = Arc::new(FakeDeviceStore::new());
+    let files: Arc<dyn StateFiles> = Arc::new(SqliteStateFiles::at(dir.path().join("sync"), device_store.clone()));
+    let paths = tablepro_storage::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+    let saved = tablepro_storage::SavedQueryDatabase::open(&paths).await.unwrap();
+    let mac = |provider| {
+        let parts = on_one_mac(&files, &device_store, link(&server, account), provider);
+        let saved = saved.clone();
+        move |opened| OpenParts {
+            saved_queries: Some(saved),
+            ..parts(opened)
+        }
+    };
+    let off = open(&tasks, mac(SyncProviderTag::Off)).await;
+    first_upload(&off.service).await;
+    off.service.sync_now(PassReasonTag::Person).await.unwrap();
+
+    let held = device_store.hold_write(|item| matches!(item, DeviceItem::AnchorRoot { .. }), 1);
+    saved
+        .saved_queries()
+        .write(&tablepro_storage::SavedQueryWrite {
+            queries: vec![tablepro_storage::saved_queries::SavedQuery {
+                id: Uuid::new_v4(),
+                name: "Daily".to_owned(),
+                query: "SELECT 1".to_owned(),
+                connection_id: None,
+                connection_name: String::new(),
+                keyword: None,
+                folder_id: None,
+                order: 0,
+                created_at: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+                updated_at: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+            }],
+            ..tablepro_storage::SavedQueryWrite::default()
+        })
+        .await
+        .unwrap();
+    let reached = tokio::time::timeout(Duration::from_secs(30), held.landed).await;
+    assert!(matches!(reached, Ok(Ok(()))), "the scheduler's pass committed nothing");
+    let engine = off.service.host.slot().now().unwrap();
+    let service = Arc::clone(&off.service);
+    let closing = tasks.spawn_task(async move { service.close().await });
+    engine.sync.stop_signal().stopped().await;
+    // It takes the pass's lock, so the pass that held the write is gone.
+    engine.sync.hold_for_account_choice().await.unwrap();
+    let _ = held.release.send(());
+    let closed = closing.await.unwrap();
+    drop((engine, off));
+    let moved = open(&tasks, mac(SyncProviderTag::TableproSync)).await;
+    let waited = moved.service.host.slot().waits_for_file();
+    let passed = moved.service.sync_now(PassReasonTag::Person).await;
+    let asked = moved.service.plan_new_identity().await;
+    let status = moved.service.status();
+
+    assert!(closed.is_ok());
+    assert!(!waited, "the closed service still held the file");
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+    assert_eq!(
+        asked.map_err(|error| code(&error).to_owned()).err().as_deref(),
+        Some("sync.not_allowed")
+    );
+    assert_ne!(status.phase, SyncPhaseTag::NewIdentity, "{status:?}");
+}
+
 // E2E F8: a second Mac signs in with sync off to an account whose first Mac set up keys. Its engine reads the scopes
 // once it starts, with no pass asked for, and tells the app the key state moved to needing approval.
 #[tokio::test]
@@ -1622,6 +1696,111 @@ async fn a_move_from_icloud_left_open_under_off_ends_as_sync_opens() {
 
     assert_eq!(opened_with, None);
     assert!(mac.icloud_file_exists());
+    assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
+}
+
+// The state files of one Mac, each open of the iCloud file holding it a moment before it answers, as the downgrade
+// marks hold it while they read their owners.
+struct SlowICloudFile(Arc<SqliteStateFiles>);
+
+#[async_trait::async_trait]
+impl StateFiles for SlowICloudFile {
+    async fn open(
+        &self,
+        identity: tablepro_sync::api::state::StateIdentity,
+    ) -> Result<Arc<dyn tablepro_sync::api::state::StateStore>, tablepro_sync::api::StateError> {
+        let icloud = matches!(identity, tablepro_sync::api::state::StateIdentity::ICloud { .. });
+        let opened = self.0.open(identity).await?;
+        if icloud {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        Ok(opened)
+    }
+
+    async fn delete(
+        &self,
+        identity: tablepro_sync::api::state::StateIdentity,
+    ) -> Result<(), tablepro_sync::api::StateError> {
+        self.0.delete(identity).await
+    }
+
+    async fn delete_holding(
+        &self,
+        identity: tablepro_sync::api::state::StateIdentity,
+        held: Box<dyn Send>,
+    ) -> Result<(), tablepro_sync::api::StateError> {
+        self.0.delete_holding(identity, held).await
+    }
+
+    async fn other_row(
+        &self,
+        identity: &tablepro_sync::api::state::StateIdentity,
+    ) -> Result<Option<tablepro_sync::api::state::StateIdentity>, tablepro_sync::api::StateError> {
+        self.0.other_row(identity).await
+    }
+
+    async fn settled(&self) {
+        self.0.settled().await;
+    }
+}
+
+// Under TablePro Sync no iCloud move counts, so the launch's read answers while the iCloud file is held, as by the
+// downgrade marks reading their owners.
+#[tokio::test]
+async fn the_open_move_answers_under_tablepro_sync_while_the_icloud_file_is_held() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let mac = OneMac::new();
+    let held = mac
+        .files
+        .open(tablepro_sync::api::state::StateIdentity::ICloud {
+            user_record_name: "_a".to_owned(),
+        })
+        .await
+        .unwrap();
+
+    let opened = open(
+        &tasks,
+        mac.parts(SyncProviderTag::TableproSync, link(&server, AccountId(Uuid::new_v4()))),
+    )
+    .await;
+    let read = Arc::clone(&opened.service)
+        .open_move()
+        .await
+        .map_err(|error| code(&error).to_owned());
+    drop(held);
+
+    assert_eq!(read, Ok(None));
+}
+
+// The downgrade marks read their owners from the iCloud file as sync opens Off. The move from iCloud left open still
+// ends then, once they let go of the file.
+#[tokio::test]
+async fn a_move_from_icloud_left_open_under_off_ends_once_the_downgrade_marks_let_go_of_the_icloud_file() {
+    let tasks = runtime::tasks().unwrap();
+    let server = FakeServer::new();
+    let account = AccountId(Uuid::new_v4());
+    let mac = OneMac::new();
+    let first = a_move_that_stops_short(&mac, &tasks, &server, account).await;
+    first.service.close().await.unwrap();
+    drop(first);
+
+    let slow = Arc::new(SlowICloudFile(Arc::clone(&mac.files))) as Arc<dyn StateFiles>;
+    let mirror = Arc::new(tablepro_sync_testing::FakeLegacyMirror::new()) as Arc<dyn tablepro_sync::api::LegacyMirror>;
+    let opened_off = mac.parts(SyncProviderTag::Off, link(&server, account));
+    let off = open(&tasks, move |parts| OpenParts {
+        files: Some(slow),
+        legacy_mirror: Some(mirror),
+        ..opened_off(parts)
+    })
+    .await;
+    let opened_with = Arc::clone(&off.service).open_move().await.unwrap();
+    off.service.close().await.unwrap();
+    drop(off);
+    let icloud = open(&tasks, mac.parts(SyncProviderTag::Icloud, link(&server, account))).await;
+    let passed = icloud.service.sync_now(PassReasonTag::Person).await;
+
+    assert_eq!(opened_with, None);
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
 

@@ -57,7 +57,8 @@ final class FakeSyncApprovalEngine: SyncApprovalEngine, @unchecked Sendable {
             waitingApprovals: count,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
     }
 

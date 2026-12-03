@@ -37,12 +37,22 @@ public sealed partial class LocalizationTests
             .Concat(Enum.GetValues<ResetKind>().SelectMany(kind =>
                 new[] { "KeysResetExplain_" + kind, "KeysResetCard_" + kind }))
             .Concat(Enum.GetValues<AccountKeyNoticeKind>().Select(kind => "KeysNotice_" + kind))
-            .Concat(["KeysDismissFailedTitle"]);
+            .Concat(["KeysDismissFailedTitle"])
+            .Concat(["SyncStatusApproveAgain", "SyncStatusRemoved", "SyncStatusKeysLost"])
+            .Concat(UnsyncedReasons.SelectMany(reason =>
+                new[] { "SyncUnsynced" + reason + "_one", "SyncUnsynced" + reason + "_other" }))
+            .Concat(["SyncUnsyncedApproveLeftOut", "SyncUnsyncedAskAdministrator", "SyncUnsyncedContactSupport"])
+            .Concat(["SyncUnsyncedReportSecurity", "SyncUnsyncedRestSynced"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 
         Assert.Empty(missing);
     }
+
+    // Each count of SyncUnsynced, which SyncText.Unsynced words in a line of its own.
+    private static readonly string[] UnsyncedReasons = [.. typeof(SyncUnsynced).GetProperties()
+        .Where(property => property.PropertyType == typeof(int) && property.Name != nameof(SyncUnsynced.Total))
+        .Select(property => property.Name)];
 
     // The team library record fields a conflict can name.
     private static readonly string[] TeamFields =

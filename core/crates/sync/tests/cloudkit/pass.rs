@@ -8,7 +8,7 @@ use serde_json::json;
 use tablepro_records::Kind;
 use tablepro_sync::api::SyncError;
 use tablepro_sync::api::cloudkit::{CloudKitFailure, CloudKitOutcome, CloudKitTransport};
-use tablepro_sync::api::control::{HeldRecordReason, PassReason, SyncCategories, SyncControl, SyncPhase};
+use tablepro_sync::api::control::{HeldRecordReason, PassReason, SyncCategories, SyncControl, SyncPhase, Unsynced};
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::state::{HeldReason, Opened, StateFiles, SyncTrust};
 use tablepro_sync::cloudkit::fetch::Categories;
@@ -398,6 +398,7 @@ async fn a_pass_that_holds_a_value_the_store_refused_says_so() {
     sync.run_pass(PassReason::Launch).await.unwrap();
     let problem = sync.status().problem;
     let held = sync.status().held;
+    let unreadable = sync.status().unsynced;
     sync.run_pass(PassReason::Poll).await.unwrap();
     let still = sync.status().problem;
     rig.store(Kind::Connection).refuse_value(A, false);
@@ -405,7 +406,15 @@ async fn a_pass_that_holds_a_value_the_store_refused_says_so() {
 
     assert_eq!(problem, Some("sync.adapter.unreadable"));
     assert_eq!(held, 1);
+    assert_eq!(
+        unreadable,
+        Unsynced {
+            unreadable: 1,
+            ..Unsynced::NONE
+        }
+    );
     assert_eq!(still, Some("sync.adapter.unreadable"));
     assert_eq!(sync.status().problem, None);
+    assert_eq!(sync.status().unsynced, Unsynced::NONE);
     assert!(rig.store(Kind::Connection).holds(A));
 }

@@ -330,13 +330,15 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         guard let nameIndex = columnIndex(of: "name", in: result) else { return [] }
         let kindIndex = columnIndex(of: "kind", in: result)
+        let commentIndex = columnIndex(of: "comment", in: result)
         return result.rows.compactMap { row in
             guard let name = Self.text(row, nameIndex) else { return nil }
             let kind = kindIndex.flatMap { Self.text(row, $0) } ?? "TABLE"
             return PluginTableInfo(
                 name: name,
                 type: SnowflakeSchemaQueries.objectType(forKind: kind),
-                schema: targetSchema
+                schema: targetSchema,
+                comment: commentIndex.flatMap { Self.text(row, $0) }?.nilIfEmpty
             )
         }.sorted { $0.name < $1.name }
     }

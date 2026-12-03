@@ -11,7 +11,8 @@ struct SyncPaneLayoutTests {
         _ provider: SyncProviderTag?,
         _ phase: SyncPhaseTag = .idle,
         problem: String? = nil,
-        lastSyncedMs: Int64? = nil
+        lastSyncedMs: Int64? = nil,
+        unsynced: UnsyncedInfo = .zero
     ) -> SyncStatusInfo {
         SyncStatusInfo(
             provider: provider,
@@ -22,7 +23,8 @@ struct SyncPaneLayoutTests {
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: unsynced
         )
     }
 
@@ -40,7 +42,9 @@ struct SyncPaneLayoutTests {
         serverLicense: AccountServerLicense? = nil,
         waitingApprovals: Int = 0,
         waitingConflicts: Int = 0,
-        unfinishedMoveBack: Bool = false
+        unfinishedMoveBack: Bool = false,
+        keys: KeyStateInfo? = nil,
+        iCloudUnsynced: UnsyncedInfo? = nil
     ) -> SyncPaneLayout {
         SyncPaneLayout(SyncPaneInputs(
             provider: provider,
@@ -52,7 +56,9 @@ struct SyncPaneLayoutTests {
             serverLicense: serverLicense,
             waitingApprovals: waitingApprovals,
             waitingConflicts: waitingConflicts,
-            unfinishedMoveBack: unfinishedMoveBack
+            unfinishedMoveBack: unfinishedMoveBack,
+            keys: keys,
+            iCloudUnsynced: iCloudUnsynced
         ))
     }
 
@@ -675,4 +681,185 @@ struct SyncPaneLayoutTests {
             #expect(layout.serverPolicies.isEmpty)
         }
     }
+
+    // MARK: - What stays out of sync (E2E 0114 O1)
+
+    private static let refused = UnsyncedInfo(
+        changedOnServer: 2, replacedKeys: 1, olderCopy: 0, unreadable: 0, other: 0, tooLarge: 1, refused: 0
+    )
+
+    @Test("Copies the pull refused take the place of Up to Date, each reason with its count, then who can look into it")
+    func refusedCopiesAreNotUpToDate() {
+        let cloud = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, unsynced: Self.refused))
+        let license = AccountServerLicense(seats: 5, isTrial: false, expiresAt: .distantFuture, graceEndsAt: nil, state: .active)
+        let company = Self.layout(
+            provider: .tableproSync,
+            engine: Self.engine(.tableproSync, unsynced: Self.refused),
+            serverLicense: license
+        )
+
+        #expect(cloud.serviceStatus == .notSynced)
+        #expect(cloud.offersSyncNow)
+        #expect(!cloud.offersUpdateCheck)
+        #expect(cloud.unsyncedLines == Self.refused.lines(selfHosted: false, restSynced: true))
+        #expect(cloud.unsyncedLines.count == 6)
+        #expect(cloud.unsyncedLines.last == String(localized: "Everything else is up to date."))
+        #expect(cloud.unsyncedLines.contains(Self.security))
+        #expect(!cloud.unsyncedLines.contains(Self.support))
+        #expect(company.unsyncedLines.contains(Self.administrator))
+        #expect(!company.unsyncedLines.contains(Self.security))
+        #expect(cloud.statusDetail == cloud.unsyncedLines.joined(separator: "\n"))
+    }
+
+    private static let security = String(localized: "Report this to TablePro at security@tablepro.app.")
+    private static let support = String(localized: "If this keeps happening, contact TablePro support at hello@tablepro.app.")
+    private static let administrator = String(localized: "If this keeps happening, ask your administrator to check the server.")
+
+    @Test("On tablepro.app what points at tampering goes to security, the rest to support; a company server asks its administrator")
+    func eachCauseNamesWhoLooksIntoIt() {
+        func lines(_ unsynced: UnsyncedInfo, selfHosted: Bool = false) -> [String] {
+            unsynced.lines(selfHosted: selfHosted, restSynced: false)
+        }
+        let older = UnsyncedInfo(changedOnServer: 0, replacedKeys: 0, olderCopy: 1, unreadable: 0, other: 0, tooLarge: 0, refused: 0)
+        let replaced = UnsyncedInfo(changedOnServer: 0, replacedKeys: 1, olderCopy: 0, unreadable: 0, other: 0, tooLarge: 0, refused: 0)
+        let refused = UnsyncedInfo(changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 0, other: 0, tooLarge: 0, refused: 2)
+        let both = UnsyncedInfo(changedOnServer: 1, replacedKeys: 0, olderCopy: 0, unreadable: 0, other: 1, tooLarge: 0, refused: 0)
+        let unreadable = UnsyncedInfo(changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 1, other: 0, tooLarge: 1, refused: 0)
+
+        #expect(lines(older).contains(Self.security))
+        #expect(lines(replaced).contains(Self.security))
+        #expect(!lines(refused).contains(Self.security))
+        #expect(lines(refused).contains(Self.support))
+        #expect(lines(both).contains(Self.security) && lines(both).contains(Self.support))
+        #expect(lines(both, selfHosted: true).filter { $0 == Self.administrator }.count == 1)
+        #expect(!lines(both, selfHosted: true).contains(Self.security))
+        #expect(lines(replaced, selfHosted: true).contains(Self.administrator))
+        #expect(![Self.security, Self.support, Self.administrator].contains { lines(unreadable).contains($0) })
+    }
+
+    @Test("Waiting values keep the title, and what stays out of sync joins the detail without saying the rest synced")
+    func waitingValuesKeepTheTitleOverRefusedCopies() {
+        let layout = Self.layout(
+            provider: .tableproSync,
+            engine: Self.engine(.tableproSync, .needsApproval, unsynced: Self.refused),
+            waitingApprovals: 2
+        )
+
+        #expect(layout.serviceStatus == .notSynced)
+        #expect(layout.waitsInStatus)
+        #expect(layout.waitingTitle == SyncApprovalPresentation.waitingLine(2))
+        #expect(layout.unsyncedLines == Self.refused.lines(selfHosted: false, restSynced: false))
+        #expect(!layout.unsyncedLines.contains(String(localized: "Everything else is up to date.")))
+    }
+
+    @Test("A copy this version can't read offers the update, and a running pass shows no count")
+    func unreadableCopiesOfferAnUpdate() {
+        let unreadable = UnsyncedInfo(
+            changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 1, other: 0, tooLarge: 0, refused: 0
+        )
+        let idle = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, unsynced: unreadable))
+        let syncing = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, .syncing, unsynced: unreadable))
+        let stored = Self.layout(
+            provider: .tableproSync,
+            engine: Self.engine(.tableproSync, problem: "sync.adapter.unreadable", unsynced: unreadable)
+        )
+
+        #expect(idle.offersUpdateCheck)
+        #expect(idle.unsyncedLines.first == String(localized: "1 item is in a form this version of TablePro can't read. Update TablePro to apply it."))
+        #expect(syncing.serviceStatus == .syncing)
+        #expect(syncing.unsyncedLines.isEmpty)
+        #expect(stored.serviceStatus == .notSynced)
+        #expect(stored.serviceProblem == nil)
+    }
+
+    @Test("On iCloud a record the store refused reads Some Changes Not Synced, not Up to Date")
+    func iCloudRefusedRecordsAreNotUpToDate() {
+        let unreadable = UnsyncedInfo(
+            changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 2, other: 0, tooLarge: 0, refused: 0
+        )
+        let layout = Self.layout(provider: .iCloud, status: .idle, iCloudUnsynced: unreadable)
+        let syncing = Self.layout(provider: .iCloud, status: .syncing, iCloudUnsynced: unreadable)
+
+        #expect(layout.iCloudNotSynced)
+        #expect(layout.offersUpdateCheck)
+        #expect(layout.unsyncedLines == unreadable.lines(selfHosted: false, restSynced: true))
+        #expect(!syncing.iCloudNotSynced)
+    }
+
+    // MARK: - Keys that keep personal data off this Mac (E2E 0114 O2)
+
+    @Test("A Mac left out of a key change needs approval again, with Approve This Mac and the recovery key")
+    func leftOutMacNeedsApprovalAgain() {
+        let layout = Self.layout(
+            provider: .tableproSync,
+            engine: Self.engine(.tableproSync),
+            keys: .locked(cause: .leftOutOfRotation)
+        )
+
+        #expect(layout.serviceStatus == .locked(.leftOutOfRotation))
+        #expect(layout.serviceStatus?.title == String(localized: "Needs Approval Again"))
+        #expect(layout.serviceStatus?.detail == AccountKeysText.lockMessage(.leftOutOfRotation))
+        #expect(layout.keyActions == [.useRecoveryKey, .approveThisMac(request: nil)])
+        #expect(layout.serviceStatus?.isWarning == true)
+    }
+
+    @Test("Each lock offers only the ways back End-to-End Encryption offers for it")
+    func eachLockOffersItsWaysBack() {
+        let expected: [LockCauseTag: [SyncKeyAction]] = [
+            .leftOutOfRotation: [.useRecoveryKey, .approveThisMac(request: nil)],
+            .unanchored: [.useRecoveryKey, .approveThisMac(request: nil)],
+            .personalStopped: [.useRecoveryKey, .approveThisMac(request: nil)],
+            .ownAccountReset: [.approveThisMac(request: nil)],
+            .deviceRemoved: [],
+            .accountEnded: []
+        ]
+        for (cause, actions) in expected {
+            let layout = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync), keys: .locked(cause: cause))
+            #expect(layout.serviceStatus == .locked(cause), "\(cause)")
+            #expect(layout.keyActions == actions, "\(cause)")
+        }
+    }
+
+    @Test("A Mac waiting for approval or a recovery key says so unless a pass runs; an approved one reads its phase")
+    func keyStatesSpeakBeforeTheResting() {
+        let waiting = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync), keys: .needsApproval(request: "R"))
+        let keyless = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync), keys: .noKeys)
+        let syncing = Self.layout(provider: .tableproSync, engine: Self.engine(.tableproSync, .syncing), keys: .noKeys)
+        let approved = Self.layout(
+            provider: .tableproSync,
+            engine: Self.engine(.tableproSync),
+            keys: .approved(av: 1, keyDevice: "D")
+        )
+        let iCloud = Self.layout(provider: .iCloud, status: .idle, keys: .locked(cause: .leftOutOfRotation))
+
+        #expect(waiting.serviceStatus == .needsApproval)
+        #expect(waiting.keyActions == [.useRecoveryKey, .approveThisMac(request: "R")])
+        #expect(keyless.serviceStatus == .needsRecoveryKey)
+        #expect(keyless.keyActions == [.setUpRecoveryKey])
+        #expect(syncing.serviceStatus == .syncing)
+        #expect(syncing.keyActions.isEmpty)
+        #expect(approved.serviceStatus == .upToDate)
+        #expect(approved.keyActions.isEmpty)
+        #expect(iCloud.serviceStatus == nil)
+        #expect(iCloud.keyActions.isEmpty)
+    }
+
+
+    @Test("The Welcome window names a key state that keeps personal data off a Mac on TablePro Sync, and nothing else")
+    func welcomeNamesOnlyAKeyBlocker() {
+        let service = Self.engine(.tableproSync)
+
+        #expect(SyncPaneLayout.keyBlocker(engine: service, keys: .locked(cause: .leftOutOfRotation)) == .locked(.leftOutOfRotation))
+        #expect(SyncPaneLayout.keyBlocker(engine: service, keys: .needsApproval(request: nil)) == .needsApproval)
+        #expect(SyncPaneLayout.keyBlocker(engine: service, keys: .approved(av: 1, keyDevice: "D")) == nil)
+        #expect(SyncPaneLayout.keyBlocker(engine: service, keys: .noDeviceStore) == nil)
+        #expect(SyncPaneLayout.keyBlocker(engine: Self.engine(.icloud), keys: .locked(cause: .leftOutOfRotation)) == nil)
+        #expect(SyncPaneLayout.keyBlocker(engine: nil, keys: .noKeys) == nil)
+    }
+}
+
+extension UnsyncedInfo {
+    static let zero = UnsyncedInfo(
+        changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 0, other: 0, tooLarge: 0, refused: 0
+    )
 }

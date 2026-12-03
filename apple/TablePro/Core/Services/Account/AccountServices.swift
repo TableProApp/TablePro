@@ -415,8 +415,10 @@ internal final class AccountServices: AccountBackendListener {
         let snapshot = backend.status()
         let entitlement = Entitlement(snapshot)
         var features: [ProFeature: ProFeatureAccess] = [:]
+        var plans: [ProFeature: String] = [:]
         for feature in ProFeature.allCases {
             features[feature] = backend.featureAccess(code: feature.rawValue)
+            plans[feature] = backend.planFor(code: feature.rawValue)
         }
         let refresh: EntitlementRefreshState
         switch snapshot.problem {
@@ -439,6 +441,7 @@ internal final class AccountServices: AccountBackendListener {
             server: backend.server(),
             serverLicense: license,
             features: features,
+            plans: plans,
             verifiedAt: verifiedAt,
             isRestored: isRestored,
             sessionID: snapshot.sessionID,

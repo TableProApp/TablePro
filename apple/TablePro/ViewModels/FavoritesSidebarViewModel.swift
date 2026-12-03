@@ -389,8 +389,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
     }
 
     func filteredNodes(searchText: String) -> [FavoriteNode] {
-        let allNodes = nodes
-        guard !searchText.isEmpty else { return allNodes }
-        return FavoritesTreeFilter.filterTree(allNodes, searchText: searchText)
+        FavoritesTreeFilter.filterTree(nodes, searchText: searchText)
     }
 }

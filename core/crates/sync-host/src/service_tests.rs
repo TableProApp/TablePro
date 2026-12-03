@@ -1,5 +1,5 @@
 use tablepro_account::SyncProvider;
-use tablepro_sync::api::control::{SyncPhase, SyncStatus};
+use tablepro_sync::api::control::{SyncPhase, SyncStatus, Unsynced};
 
 use super::{HostStatus, with_teams};
 
@@ -14,6 +14,7 @@ fn status(provider: SyncProvider, phase: SyncPhase, waiting: u32) -> HostStatus 
         conflicts: 0,
         held: 0,
         queued_changes: 0,
+        unsynced: Unsynced::NONE,
     }
 }
 
@@ -42,4 +43,33 @@ fn values_waiting_in_a_team_show_as_needing_approval_in_place_of_a_resting_phase
     assert_eq!((icloud.phase, icloud.waiting_approvals), (SyncPhase::NeedsApproval, 2));
     assert_eq!(nothing.phase, SyncPhase::Off);
     assert_eq!(syncing.phase, SyncPhase::Syncing);
+}
+
+// Team Library words its own refusals and collisions.
+#[test]
+fn what_stays_unsynced_is_the_personal_provider_s() {
+    let unsynced = Unsynced {
+        changed_on_server: 2,
+        too_large: 1,
+        ..Unsynced::NONE
+    };
+    let personal = HostStatus::from(SyncStatus {
+        provider: None,
+        phase: SyncPhase::Idle,
+        problem: None,
+        unsynced,
+        ..SyncStatus::UNAVAILABLE
+    });
+    let team = SyncStatus {
+        unsynced: Unsynced {
+            refused: 3,
+            ..Unsynced::NONE
+        },
+        ..SyncStatus::UNAVAILABLE
+    };
+
+    let shown = with_teams(personal, Some(&team));
+
+    assert_eq!(shown.unsynced, unsynced);
+    assert_eq!(shown.phase, SyncPhase::Idle);
 }

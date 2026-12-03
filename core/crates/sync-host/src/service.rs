@@ -9,7 +9,7 @@ use tablepro_sync::SyncError;
 use tablepro_sync::adapters::library::DriverNames;
 use tablepro_sync::api::control::{
     ConflictChoice, HeldRecord, NewIdentityChoice, NewIdentityPlan, PassReason, RecordApproval, SyncCategories,
-    SyncControl, SyncPhase, SyncStatus, TeamConflict,
+    SyncControl, SyncPhase, SyncStatus, TeamConflict, Unsynced,
 };
 use tablepro_sync::api::state::Provider;
 use tablepro_sync::api::{RecordKey, ScopeInfo, ScopeName, TransportError};
@@ -111,6 +111,8 @@ pub struct HostStatus {
     pub conflicts: u32,
     pub held: u32,
     pub queued_changes: u32,
+    // The personal provider's only: Team Library words its own.
+    pub unsynced: Unsynced,
 }
 
 impl From<SyncStatus> for HostStatus {
@@ -128,6 +130,7 @@ impl From<SyncStatus> for HostStatus {
             conflicts: status.conflicts,
             held: status.held,
             queued_changes: status.queued_changes,
+            unsynced: status.unsynced,
         }
     }
 }
@@ -276,6 +279,7 @@ impl SyncHost {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             };
         }
         match self.control_now() {
@@ -298,6 +302,7 @@ impl SyncHost {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             },
         }
     }
@@ -537,7 +542,8 @@ impl SyncHost {
     // The app is done with the host: no pass runs from now on, the one in flight has ended once the call has, and no
     // engine starts again. iCloud's engine lets go of its state file then, TablePro Sync's once the app lets go of the
     // host, which no scheduler holds any more, so a host opened next starts on them at once. A call that is no pass, as
-    // Team Library's delete after a sign-out, still runs. Calling it again waits as the first does.
+    // Team Library's delete after a sign-out, still runs. Calling it again waits as the first does, and both wait for a
+    // change to a state file that a dropped call left landing, so a quit right after cuts none.
     pub fn close(&self) -> Call<()> {
         drop(
             self._policy
@@ -546,12 +552,15 @@ impl SyncHost {
                 .take(),
         );
         let icloud = self.icloud.as_ref().ok().map(IcloudEngine::close);
-        let slot = Arc::clone(&self.service);
+        let (slot, files) = (Arc::clone(&self.service), self.files.clone());
         Call::run(async move {
             if let Some(icloud) = icloud {
                 icloud.await;
             }
             slot.close().await;
+            if let Some(files) = files {
+                files.settled().await;
+            }
             Ok(())
         })
     }

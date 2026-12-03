@@ -4,7 +4,7 @@
 use tablepro_sync::SyncError;
 use tablepro_sync::api::control::{
     ConflictChoice, HeldRecord, HeldRecordReason, MoveBackPlan, MovePlan, NewIdentityChoice, NewIdentityPlan,
-    PassReason, PendingApproval, ProviderChoice, RecordApproval, SyncCategories, SyncPhase, TeamConflict,
+    PassReason, PendingApproval, ProviderChoice, RecordApproval, SyncCategories, SyncPhase, TeamConflict, Unsynced,
 };
 use tablepro_sync::api::state::HeldReason;
 use tablepro_sync::api::{KindName, RecordKey, ScopeName};
@@ -13,7 +13,7 @@ use tablepro_sync_host::HostStatus;
 use super::service::{
     ConflictChoiceTag, FieldApprovalInfo, HeldReasonTag, HeldRecordInfo, MoveBackPlanInfo, MovePlanInfo,
     NewIdentityChoiceTag, NewIdentityPlanInfo, PassReasonTag, RecordApprovalInfo, ScopeStatusInfo, SyncCategoriesArg,
-    SyncPhaseTag, SyncRecordRef, SyncStatusInfo, TeamConflictInfo,
+    SyncPhaseTag, SyncRecordRef, SyncStatusInfo, TeamConflictInfo, UnsyncedInfo,
 };
 use crate::account::SyncProviderTag;
 
@@ -95,6 +95,21 @@ impl From<HostStatus> for SyncStatusInfo {
             conflicts: status.conflicts,
             held: status.held,
             queued_changes: status.queued_changes,
+            unsynced: status.unsynced.into(),
+        }
+    }
+}
+
+impl From<Unsynced> for UnsyncedInfo {
+    fn from(unsynced: Unsynced) -> Self {
+        Self {
+            changed_on_server: unsynced.changed_on_server,
+            replaced_keys: unsynced.replaced_keys,
+            older_copy: unsynced.older_copy,
+            unreadable: unsynced.unreadable,
+            other: unsynced.other,
+            too_large: unsynced.too_large,
+            refused: unsynced.refused,
         }
     }
 }

@@ -33,7 +33,8 @@ internal struct FavoritesTabView: View {
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
 
-    private var searchText: String { sharedSidebarState.favoritesSearchText }
+    // Trimmed once here, so the filters, the empty state and the database narrowing agree that a blank field is no search.
+    private var searchText: String { sharedSidebarState.favoritesSearchText.trimmingCharacters(in: .whitespaces) }
     private var activeDatabase: String? {
         let name = coordinator?.browseDatabaseName ?? ""
         return name.isEmpty ? nil : name
@@ -262,10 +263,9 @@ internal struct FavoritesTabView: View {
 
     private var teamLibraryQueries: [TeamLibraryQuery] {
         let all = allTeamLibraryQueries
-        guard !searchText.isEmpty else { return all }
-        return all.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText) || $0.query.localizedCaseInsensitiveContains(searchText)
-        }
+        let query = SidebarNameQuery(searchText)
+        guard !query.isEmpty else { return all }
+        return all.filter { query.tier(of: $0.name) != nil || query.tier(of: $0.query) != nil }
     }
 
     private func teamFavorite(from query: TeamLibraryQuery) -> SQLFavorite {

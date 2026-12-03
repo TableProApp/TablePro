@@ -32,6 +32,7 @@ mod company_tests;
 mod install_tests;
 #[cfg(test)]
 mod mac_tests;
+mod plan_calls;
 mod server_calls;
 mod server_state;
 mod share_calls;
@@ -129,6 +130,8 @@ struct Inner {
     sign_outs: broadcast::Sender<SignOutCause>,
     // A company server's verified license, kept apart from the entitlement, which can fail after it.
     license: watch::Sender<Option<Arc<License>>>,
+    // Which plan unlocks each feature, once tablepro.app's catalog was read.
+    plans: watch::Sender<Option<Arc<crate::plans::PlanCatalog>>>,
     // The managed values the host passed last (core ADR 0055).
     policy: watch::Sender<ManagedPolicy>,
     // A change of them waits for the commits that act on them (`PolicyGate`).
@@ -296,6 +299,7 @@ impl Account {
                 attempts: AtomicU64::new(0),
                 sign_outs: broadcast::Sender::new(SIGN_OUT_BACKLOG),
                 license: watch::Sender::new(None),
+                plans: watch::Sender::new(None),
                 policy: watch::Sender::new(policy),
                 gate: Arc::default(),
                 held: AtomicBool::new(held),
@@ -407,6 +411,10 @@ impl Account {
 
     pub async fn run(&self) {
         self.restore().await;
+        tokio::join!(self.keep_refreshing(), self.read_plans_once_signed_in());
+    }
+
+    async fn keep_refreshing(&self) {
         let mut due = self.inner.due.subscribe();
         loop {
             let refreshed = self.refresh_entitlement().await;
@@ -416,6 +424,28 @@ impl Account {
                 tracing::warn!(code = error.code(), %error, "the entitlement refresh failed");
             }
             wait_until_due(&mut due, Utc::now).await;
+        }
+    }
+
+    // A sign-in with a current entitlement reads the catalog, so a gate can name the plan. Signed out, the app makes no
+    // call. A read that failed is tried again at the status's next change.
+    async fn read_plans_once_signed_in(&self) {
+        let mut status = self.status();
+        loop {
+            let current = matches!(
+                &*status.borrow_and_update(),
+                AccountStatus::SignedIn(held) if held.problem.is_none() && held.entitlement.is_some()
+            );
+            if current {
+                match self.read_plans().await {
+                    Ok(()) if self.inner.plans.borrow().is_some() => return,
+                    Ok(()) => {}
+                    Err(error) => tracing::debug!(code = error.code(), %error, "the plan catalog was not read"),
+                }
+            }
+            if status.changed().await.is_err() {
+                return;
+            }
         }
     }
 
@@ -2627,5 +2657,95 @@ mod tests {
             Some("earlier-refresh")
         );
         assert!(signed_in(&account).entitlement.is_some());
+    }
+
+    const PRICING: &str = r#"{"country":"VN","on_sale":true,"education":{"open":false},"plans":[
+        {"plan":"starter","cycle":"yearly","kind":"license","currency":"USD","amount":3900,"per_seat":false,
+         "min_seats":1,"max_seats":1,"features":["data_rewind"],"discount_percent":0,"discounted_amount":3900,
+         "discounted_total":3900},
+        {"plan":"team","cycle":"yearly","kind":"license","currency":"USD","amount":12000,"per_seat":true,
+         "min_seats":2,"max_seats":null,"features":["data_rewind","team_library"],"discount_percent":0,
+         "discounted_amount":12000,"discounted_total":24000}]}"#;
+
+    // A sign-in the server answered reads the catalog on its own; signed out, nothing is asked.
+    #[tokio::test]
+    async fn a_current_sign_in_reads_the_plan_catalog_while_the_account_runs() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        keep(dir.path(), None).await;
+        let answer = format!(
+            r#"{{"token":"{}","expires_at":"2026-11-12T00:00:00Z","refresh_after":"2026-10-30T00:00:00Z"}}"#,
+            entitlement(Utc::now())
+        );
+        let endpoints = cloud(move |method, path| match (method, path) {
+            ("POST", "/oauth/token") => (200, TOKENS.to_owned()),
+            ("POST", "/v2/devices/dev_01k8d6wpggfd68tbhz818p4ww4/entitlement") => (200, answer.clone()),
+            ("GET", "/v2/pricing") => (200, PRICING.to_owned()),
+            _ => (404, String::new()),
+        });
+        let account = account_at(dir.path(), Keyring::holding(Some("refresh")), endpoints);
+        let mut plans = account.plans();
+
+        let running = tokio::spawn({
+            let account = account.clone();
+            async move { account.run().await }
+        });
+        let read = tokio::time::timeout(Duration::from_secs(20), plans.wait_for(Option::is_some)).await;
+        running.abort();
+
+        assert!(matches!(read, Ok(Ok(_))), "the catalog was not read");
+        assert_eq!(account.plan_for("team_library").as_deref(), Some("team"));
+    }
+
+    #[tokio::test]
+    async fn signed_out_the_plan_catalog_is_not_asked_for() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let asked = Arc::new(AtomicUsize::new(0));
+        let endpoints = cloud({
+            let asked = Arc::clone(&asked);
+            move |_, _| {
+                asked.fetch_add(1, Ordering::SeqCst);
+                (404, String::new())
+            }
+        });
+        let account = account_at(dir.path(), Keyring::holding(None), endpoints);
+
+        let running = tokio::spawn({
+            let account = account.clone();
+            async move { account.run().await }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        running.abort();
+
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        assert_eq!(account.plan_for("team_library"), None);
+    }
+
+    // The catalog is asked for once, unsigned, and names the smallest plan that unlocks a feature.
+    #[tokio::test]
+    async fn the_plan_catalog_is_read_once_and_names_the_plan_that_unlocks_a_feature() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let asked = Arc::new(AtomicUsize::new(0));
+        let endpoints = cloud({
+            let asked = Arc::clone(&asked);
+            move |method, path| match (method, path) {
+                ("GET", "/v2/pricing") => {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    (200, PRICING.to_owned())
+                }
+                _ => (404, String::new()),
+            }
+        });
+        let account = account_at(dir.path(), Keyring::holding(None), endpoints);
+        let before = account.plan_for("team_library");
+
+        account.read_plans().await.expect("the catalog");
+        account.read_plans().await.expect("the catalog kept");
+
+        assert_eq!(before, None);
+        assert_eq!(account.plan_for("team_library").as_deref(), Some("team"));
+        assert_eq!(account.plan_for("data_rewind").as_deref(), Some("starter"));
+        assert_eq!(account.plan_for("newer_feature"), None);
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        assert!(account.plans().borrow().is_some());
     }
 }

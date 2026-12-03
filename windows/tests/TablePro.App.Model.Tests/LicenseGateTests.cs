@@ -31,6 +31,23 @@ public sealed class LicenseGateTests
         Assert.Equal(new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade), notice);
     }
 
+    // E2E 0.89.0-beta.4: a Pro account read "Team Library needs a paid plan".
+    [Fact]
+    public void AGateCarriesThePlanTheCatalogNamesAndWhetherTheAccountHasPaid()
+    {
+        var pro = SignedIn() with { HasPaid = true };
+
+        Assert.Equal(
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade, Plan: "team", Paid: true),
+            LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.NotIncluded, pro, "team"));
+        Assert.Equal(
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.Upgrade, Paid: true),
+            LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.NotIncluded, pro));
+        Assert.Equal(
+            new LicenseNotice(LicenseNoticeKind.NeedsPlan, LicenseAction.SignIn, LicenseAction.Purchase, Plan: "team"),
+            LicenseGate.For(PlanFeatures.TeamLibrary, FeatureAccess.SignedOut, AccountStatus.SignedOut, "team"));
+    }
+
     [Fact]
     public void APlanHeldOnOtherDevicesPointsAtTheDevicesNotAtAPurchase()
     {

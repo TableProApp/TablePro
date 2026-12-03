@@ -524,13 +524,13 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         let ks = resolveKeyspace(schema)
 
         let tablesQuery = """
-            SELECT table_name FROM system_schema.tables WHERE keyspace_name = \(SQLQuoting.stringLiteral(ks))
+            SELECT table_name, comment FROM system_schema.tables WHERE keyspace_name = \(SQLQuoting.stringLiteral(ks))
         """
         let tablesResult = try await executeCatalogQuery(tablesQuery)
 
         let tables = tablesResult.rows.compactMap { row -> PluginTableInfo? in
             guard let name = row[safe: 0]?.asText else { return nil }
-            return PluginTableInfo(name: name, type: "TABLE")
+            return PluginTableInfo(name: name, type: "TABLE", comment: row[safe: 1]?.asText?.nilIfEmpty)
         }
 
         return tables.sorted { $0.name < $1.name }

@@ -361,7 +361,9 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
         guard let sidebarState else { return }
         switch sidebarState.selectedSidebarTab {
         case .tables:
-            InteractionTracer.shared.begin(.sidebarFilter, key: sidebarState.connectionId.uuidString, subject: text)
+            // The outline settles on the trimmed text the filter applies, so the trace waits for that.
+            let applied = text.trimmingCharacters(in: .whitespaces)
+            InteractionTracer.shared.begin(.sidebarFilter, key: sidebarState.connectionId.uuidString, subject: applied)
             sidebarState.searchText = text
         case .favorites:
             sidebarState.favoritesSearchText = text

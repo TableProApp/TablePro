@@ -12,6 +12,7 @@
 )]
 
 mod digests;
+mod dropped;
 mod freshness;
 mod newer_format;
 mod rebuild;

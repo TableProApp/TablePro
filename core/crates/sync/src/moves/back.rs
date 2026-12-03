@@ -118,8 +118,7 @@ impl MoveBack {
                     CloudKitOutcome::Saved { .. } | CloudKitOutcome::ServerChanged { .. } => {}
                 }
             }
-            let _held = fence.hold().await?;
-            txn.commit().await?;
+            txn.commit_holding(Box::new(fence.hold().await?)).await?;
         }
         // What did go is settled above; the rest is the person's to try again.
         match failed {
@@ -142,8 +141,7 @@ impl MoveBack {
         };
         let mut txn = state.begin().await?;
         reopen_for_icloud(txn.as_mut(), &self.held).await?;
-        let _held = fence.hold().await?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(fence.hold().await?)).await?;
         Ok(())
     }
 }

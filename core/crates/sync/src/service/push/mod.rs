@@ -17,6 +17,7 @@ use super::scopes::kind_off;
 use super::sealed::{Sealing, SentPlain};
 use super::team_library::{colliding_ids, library_kind};
 use super::{PassCtx, ServiceSync, begin};
+use crate::adapters::categories::DeviceCategories;
 use crate::adapters::{approval, envelopes, local_view};
 use crate::api::adapter::LocalRecords;
 use crate::api::error::SyncError;
@@ -263,6 +264,34 @@ fn hold_colliding(diffed: &mut Diffed, kind: Kind, local: &LocalRecords, bases: 
     }
 }
 
+// A record whose category is off stays on the device: the diff reads neither its copy nor its base, so it is neither sent
+// nor deleted, and a refusal of it stands. That is an envelope whose record's kind the person turned off, while its
+// own kind is on (0114, An envelope follows its record's category). Returns the ids set aside.
+fn set_aside_off(
+    categories: &DeviceCategories,
+    kind: Kind,
+    records: &mut LocalRecords,
+    bases: &mut Vec<BaseRow>,
+) -> HashSet<String> {
+    let aside: HashSet<String> = records
+        .records
+        .iter()
+        .map(|record| &record.record_id)
+        .chain(&records.unreadable)
+        .chain(&records.tombstones)
+        .chain(bases.iter().map(|base| &base.key.record_id))
+        .filter(|id| !categories.syncs_record(kind, id))
+        .cloned()
+        .collect();
+    if !aside.is_empty() {
+        records.records.retain(|record| !aside.contains(&record.record_id));
+        records.unreadable.retain(|id| !aside.contains(id));
+        records.tombstones.retain(|id| !aside.contains(id));
+        bases.retain(|base| !aside.contains(&base.key.record_id));
+    }
+    aside
+}
+
 fn pending_bytes(pending: &Pending) -> usize {
     change_bytes(&pending.change())
 }
@@ -452,13 +481,14 @@ impl ServiceSync {
             };
             // A journal pass reads only what it named, as the history is too large to read whole on every run; a team
             // library kind still reads every id, which a collision is judged against (0105).
-            let (records, bases) = match named.as_ref().filter(|_| library_kind(kind).is_none()) {
+            let (mut records, mut bases) = match named.as_ref().filter(|_| library_kind(kind).is_none()) {
                 Some(ids) => (
                     adapter.records_named(scope, ids).await?,
                     self.bases_named(scope, kind, ids).await?,
                 ),
                 None => (adapter.records(scope).await?, self.bases_in(scope, kind).await?),
             };
+            let aside = set_aside_off(&categories, kind, &mut records, &mut bases);
             let floors = match (&ctx.sealing, sealed) {
                 (Some(_), true) => {
                     super::sealed::floors(begin(&self.state).await?.as_mut(), scope, &KindName::of(kind)).await?
@@ -527,6 +557,7 @@ impl ServiceSync {
                     .into_iter()
                     .flatten()
                     .chain(&local.unreadable)
+                    .chain(&aside)
                     .map(|id| RecordKey::new(scope, kind, id.clone())),
             );
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
@@ -615,12 +646,14 @@ impl ServiceSync {
             if kind_off(row.policies, scope, kind) || !categories.syncs(kind) {
                 continue;
             }
-            let bases = self.bases_in(scope, kind).await?;
+            let mut bases = self.bases_in(scope, kind).await?;
             let mut floors = HashMap::new();
             if super::sealed::is_sealed(scope, &KindName::of(kind)) {
                 floors = super::sealed::floors(begin(&self.state).await?.as_mut(), scope, &KindName::of(kind)).await?;
             }
-            let records = seal::carry_floors(kind, adapter.records(scope).await?, &floors);
+            let mut records = adapter.records(scope).await?;
+            set_aside_off(&categories, kind, &mut records, &mut bases);
+            let records = seal::carry_floors(kind, records, &floors);
             let local = going_up(kind, scope, records, &bases, &held);
             let mut diffed = diff(
                 scope,
@@ -1171,8 +1204,13 @@ impl ServiceSync {
             }
         }
         // The server now holds the value the person set over one a row held back, so the row has nothing left to ask.
+        // It holds this device's copy of a personal secret now, with or without a tag in the answer, so the envelope's
+        // floor moves to it.
         for (key, sent, base) in &written {
             approval::answered(txn.as_mut(), key, sent, base.as_ref()).await?;
+            if key.scope == ScopeName::Personal && key.kind == KindName::of(Kind::SecretEnvelope) {
+                crate::keys::keep_taken_envelope(txn.as_mut(), &key.record_id, sent).await?;
+            }
         }
         for base in puts {
             txn.put(Row::Base(base)).await?;

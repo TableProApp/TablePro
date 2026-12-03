@@ -31,6 +31,18 @@ struct AccountServicesTests {
         }
     }
 
+    @Test("Each gate gets the plan the core's catalog names for its feature")
+    func publishesThePlanEachFeatureNeeds() async throws {
+        let fixture = try AccountFixture()
+        fixture.backend.sellPlans(["team_library": "team", "compare_sync": "starter"])
+
+        try await fixture.signIn()
+
+        #expect(fixture.access.state.plans[.teamLibrary] == "team")
+        #expect(fixture.access.state.plans[.compareSync] == "starter")
+        #expect(fixture.access.state.plans[.teamCatalog] == nil)
+    }
+
     @Test("Closing the browser sheet signs nothing in")
     func canceledSignIn() async throws {
         let fixture = try AccountFixture()

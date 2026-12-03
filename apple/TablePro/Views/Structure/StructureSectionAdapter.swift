@@ -56,7 +56,7 @@ final class StructureSectionAdapter {
     // MARK: - State
 
     var serverSupport: StructureServerSupport { editor?.serverSupport ?? .unrestricted }
-    private var searchText: String { editor?.searchText ?? "" }
+    private var searchText: String { editor?.filterText ?? "" }
     private var coordinator: MainContentCoordinator? { editor?.coordinator }
 
     var characterSetContext: ColumnCharacterSetMenus.Context {
@@ -128,7 +128,11 @@ final class StructureSectionAdapter {
     }
 
     func select(entity id: UUID) {
-        model.selectRows([rowID(forEntity: id)])
+        select(entities: [id])
+    }
+
+    func select(entities ids: [UUID]) {
+        model.selectRows(ids.map { rowID(forEntity: $0) })
     }
 
     // MARK: - Refresh

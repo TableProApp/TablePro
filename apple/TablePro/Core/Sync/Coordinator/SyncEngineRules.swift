@@ -56,7 +56,8 @@ nonisolated enum SyncEngineRules {
         // A newer build's state file, kept for it (core ADR 0105).
         case "sync.state.newer_format":
             return .blocked(.appUpdateRequired)
-        case "sync.icloud.account_changed", "sync.cancelled":
+        // The pass synced the rest; the count of what stays out says what it held.
+        case "sync.icloud.account_changed", "sync.cancelled", "sync.adapter.unreadable":
             return nil
         // A contract the engine's lanes have not filled yet.
         case "sync.unimplemented":

@@ -43,6 +43,7 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
 
     func status() -> AccountSnapshot { state.withLock { $0.snapshot } }
     func featureAccess(code: String) -> ProFeatureAccess { .signedOut }
+    func planFor(code: String) -> String? { nil }
     func server() -> AccountServer { state.withLock { $0.server } }
     func license() -> AccountServerLicense? { nil }
 

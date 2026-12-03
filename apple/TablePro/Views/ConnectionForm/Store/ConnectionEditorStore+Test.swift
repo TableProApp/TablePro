@@ -112,20 +112,25 @@ extension ConnectionEditorStore {
         let record = testRecord(testId: testId)
         // A linked profile owns the decision, so a profile set to ask every time asks here too.
         let prompts = ConnectionCredentialResolver.promptsForPassword(record)
-        let password = draft.credentials.password
-        let receipt = persistTestSecrets(for: testId, prompts: prompts)
+        let missing = secretsReadingAsMissing()
+        var tested = draft
+        for item in missing {
+            ConnectionEditorEngine.setSecretValue(item, to: "", in: &tested)
+        }
+        let receipt = persistTestSecrets(of: tested, for: testId, prompts: prompts)
         pendingTestReceipts[testId] = receipt
 
         let context = TestContext(
             runId: runId,
             record: record,
-            password: password,
+            password: tested.credentials.password,
             prompts: prompts,
-            sshPassword: draft.usesSSHServer && draft.ssh.profileId == nil ? draft.ssh.password : nil,
+            sshPassword: tested.usesSSHServer && tested.ssh.profileId == nil ? tested.ssh.password : nil,
             displayName: effectiveName,
             isAPIToken: traits.connectionMode == .apiOnly,
-            signInFields: draft.fieldValues,
-            typeName: traits.displayName
+            signInFields: tested.fieldValues,
+            typeName: traits.displayName,
+            readings: secretReadings.filter { !missing.contains($0.key) }
         )
         testState = .running
         var run = TestRun(
@@ -171,6 +176,8 @@ extension ConnectionEditorStore {
         let isAPIToken: Bool
         let signInFields: [String: String]
         let typeName: String
+        // What Test took from a read, checked again right before the dial.
+        let readings: [SecretWritePlan.Item: SecretReading]
     }
 
     private func isCurrent(_ runId: UUID) -> Bool {
@@ -200,13 +207,21 @@ extension ConnectionEditorStore {
             }
         }
 
+        // Nothing suspends from here to where `testConnection` takes the SSH profile as it stands.
+        guard let moved = withdrawMovedReads(context.readings, stagedFor: testId) else {
+            endRun(context, testId: testId, state: .idle)
+            return
+        }
+        if moved.contains(.password) {
+            passwordOverride = nil
+        }
         let clock = ContinuousClock()
         let start = clock.now
         do {
             // No sign-in consent: the person is looking at the settings Test signs in with.
             let result = try await services.databaseManager.testConnection(
                 context.record,
-                sshPassword: context.sshPassword,
+                sshPassword: moved.contains(.sshPassword) ? nil : context.sshPassword,
                 passwordOverride: passwordOverride
             )
             let elapsed = start.duration(to: clock.now)
@@ -366,14 +381,30 @@ extension ConnectionEditorStore {
         return true
     }
 
+    // A read the library moved away from while Test prepared reads as missing: its staged copy goes before the dial.
+    // Nil when one is still there after its delete, read as the dial would read it: the test must not dial.
+    func withdrawMovedReads(
+        _ readings: [SecretWritePlan.Item: SecretReading],
+        stagedFor testId: UUID
+    ) -> Set<SecretWritePlan.Item>? {
+        let moved = Set(readings.compactMap { item, read in
+            DialedSecrets.holds(read.reading, storage: storage) ? nil : item
+        })
+        let staged = moved.filter { pendingTestReceipts[testId]?.items.contains($0) == true }
+        for item in staged {
+            deleteSecret(item, for: testId)
+        }
+        return staged.contains { storedSecret($0, for: testId) != nil } ? nil : moved
+    }
+
     // A test's copies never leave this Mac, whatever the password sync setting says.
-    private func persistTestSecrets(for testId: UUID, prompts: Bool) -> TestSecretReceipt {
+    private func persistTestSecrets(of draft: ConnectionDraft, for testId: UUID, prompts: Bool) -> TestSecretReceipt {
         var receipt = TestSecretReceipt(testId: testId)
         func write(_ item: SecretWritePlan.Item, _ value: String) {
             writeSecret(item, value: value, for: testId)
             receipt.items.append(item)
         }
-        let draft = ConnectionEditorEngine.normalized(self.draft, traits)
+        let draft = ConnectionEditorEngine.normalized(draft, traits)
         _ = storage.stagingSecretEdits(for: testId, deviceOnly: true) {
             if !draft.credentials.password.isEmpty, !prompts {
                 write(.password, draft.credentials.password)

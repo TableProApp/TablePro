@@ -326,7 +326,8 @@ async fn the_anchored_versions_stand_in_the_key_tables_from_the_open_on() {
     assert_eq!(installed, anchored);
 }
 
-// An envelope below its anchored `kv` is refused after the restore, though the copy the file went back to held it.
+// An envelope below its anchored `kv` is refused after the restore, though the copy the file went back to held it. Each
+// copy is taken, as a pull takes one, since sealing one moves no floor until the server takes it.
 #[tokio::test]
 async fn after_a_restore_an_envelope_below_its_anchored_kv_is_refused() {
     let server = FakeServer::new();
@@ -337,12 +338,14 @@ async fn after_a_restore_an_envelope_below_its_anchored_kv_is_refused() {
     let recovery = mac.genesis().await;
     mac.pass().await;
     let older = mac.seal_at(envelope.clone()).await.unwrap();
+    mac.open(envelope.clone(), older.clone()).await.unwrap();
     drop(mac);
     let copy = disk.copy(&identity(account)).await;
     let mac = Device::launch(&disk, &server, account).await;
     mac.replace(recovery).await;
     mac.pass().await;
     let newer = mac.seal_at(envelope.clone()).await.unwrap();
+    mac.open(envelope.clone(), newer.clone()).await.unwrap();
     drop(mac);
 
     disk.restore(&identity(account), &copy).await;

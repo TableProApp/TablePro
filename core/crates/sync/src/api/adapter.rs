@@ -50,6 +50,19 @@ pub trait RecordAdapter: Send + Sync {
     // Writes what a pull of `scope` settled, in one store write, and answers the identity after it.
     async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError>;
 
+    // As `apply`, keeping `held` until the write lands, even past a caller that was dropped: the policy read a Team
+    // Library write is checked under (0055).
+    async fn apply_holding(
+        &self,
+        scope: ScopeName,
+        changes: Vec<LocalChange>,
+        held: Box<dyn Send>,
+    ) -> Result<StoreStamp, AdapterError> {
+        let applied = self.apply(scope, changes).await;
+        drop(held);
+        applied
+    }
+
     // A create-once kind's tombstones the provider took, which the store drops.
     async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError>;
 
@@ -81,8 +94,9 @@ pub trait RecordAdapter: Send + Sync {
     }
 
     // The record's store took the copy `parent_landing` was asked about, or refused it: a secret for where the record
-    // points now comes back, the one taken out or the one its envelope was sealed for. An error keeps the secret out
-    // and its envelope held back until a later pass puts it back.
+    // points now comes back, the one taken out or the one its envelope was sealed for. One for where it no longer points
+    // stays out, its envelope held back, until the record points there again (0117). An error keeps the secret out and
+    // its envelope held back until a later pass puts it back.
     async fn parent_landed(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Result<(), AdapterError> {
         let _ = (scope, kind, record_id);
         Ok(())

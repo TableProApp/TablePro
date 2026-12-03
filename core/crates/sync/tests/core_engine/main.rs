@@ -14,9 +14,17 @@
 #[expect(dead_code, reason = "the shared harness carries helpers only the account tests use")]
 mod harness;
 
+#[path = "../engine/harness.rs"]
+#[expect(
+    dead_code,
+    reason = "the engine tests' harness, of which these tests use the in-memory stores"
+)]
+mod stores;
+
 mod approval;
 mod device;
 mod key_state;
+mod personal_secrets;
 mod push_back;
 mod replay;
 mod team_secrets;

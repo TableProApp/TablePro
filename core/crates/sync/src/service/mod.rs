@@ -27,18 +27,19 @@ use tablepro_records::Kind;
 use crate::adapters::approval::{self, Earlier, Queue};
 use crate::adapters::categories::DeviceCategories;
 use crate::adapters::conflict::Conflicts;
+use crate::adapters::envelopes;
 use crate::api::adapter::StoreStamp;
 use crate::api::control::{
     ConflictChoice, HeldRecord, HeldRecordReason, MovePlan, NewIdentityChoice, NewIdentityPlan, PassReason,
-    RecordApproval, SyncCategories, SyncControl, SyncPhase, SyncStatus, TeamConflict,
+    RecordApproval, SyncCategories, SyncControl, SyncPhase, SyncStatus, TeamConflict, Unsynced,
 };
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyFlows, KeyState, LockCause};
 use crate::api::scopes::{LineageEpoch, ScopeInfo, ScopesBody, SignInMethod};
 use crate::api::state::{
-    KeyVersionState, MovePhase, MoveRow, Provider, Row, RowKey, RowRange, Standing, StateIdentity, StateStore,
-    StateTxn, StoppedCause, StoreRow, StoresKindRow, Table,
+    HeldReason, KeyVersionState, MovePhase, MoveRow, Provider, Row, RowKey, RowRange, Standing, StateIdentity,
+    StateStore, StateTxn, StoppedCause, StoreRow, StoresKindRow, Table,
 };
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
@@ -358,6 +359,7 @@ impl ServiceSync {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             }),
             approvals_mark: Mutex::new(approval::tally(std::iter::empty()).mark),
             waiting_logged: Mutex::default(),
@@ -510,6 +512,7 @@ impl ServiceSync {
             state: &self.state,
             adapters: self.decided_adapters(),
             fence: self,
+            held: None,
         }
     }
 
@@ -531,9 +534,12 @@ impl ServiceSync {
         &self.stop
     }
 
-    // Returns once no pass runs, so after a stop nothing more commits.
+    // Returns once no pass runs and nothing a stopped one began is still landing, a state file commit or a Team Library
+    // store call, so after a stop nothing more commits or writes.
     pub async fn idle(&self) {
         drop(self.session.lock().await);
+        self.state.settled().await;
+        self.team_library_settled().await;
     }
 
     // Where each store's write path tells what it wrote (0060).
@@ -641,9 +647,9 @@ impl ServiceSync {
             phase: MovePhase::Done,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(report)
     }
 
@@ -708,9 +714,9 @@ impl ServiceSync {
             phase: MovePhase::Open,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -728,9 +734,9 @@ impl ServiceSync {
         // What this file agreed of personal data now says nothing of the stores iCloud fills, so TablePro Sync chosen
         // later starts over, never goes on from it (0104).
         drop_personal_rows(txn.as_mut()).await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -748,8 +754,7 @@ impl ServiceSync {
         txn.delete(&RowKey::Move).await?;
         let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
-        drop(held);
+        txn.commit_holding(Box::new(held)).await?;
         self.set_mode(ServiceMode::Personal).await;
         Ok(())
     }
@@ -799,17 +804,18 @@ impl ServiceSync {
         let mut plan = MovePlan::default();
         for adapter in self.adapters.in_scope(ScopeName::Personal) {
             let kind = adapter.kind();
-            let on = categories.syncs(kind);
             let local = adapter.records(ScopeName::Personal).await?;
             // Before the keys exist nothing is sealed yet, so the secrets the move will seal read as held.
             if kind == Kind::SecretEnvelope {
-                let held = u64::try_from(local.unreadable.len()).unwrap_or(u64::MAX);
-                match on {
-                    true => plan.secrets_to_seal += held,
-                    false => plan.turned_off += held,
+                for id in &local.unreadable {
+                    match categories.syncs_record(kind, id) {
+                        true => plan.secrets_to_seal += 1,
+                        false => plan.turned_off += 1,
+                    }
                 }
             }
             for record in local.records {
+                let on = categories.syncs_record(kind, &record.record_id);
                 match (record.standing, on, kind) {
                     (Standing::Syncs, true, Kind::SecretEnvelope) => plan.secrets_to_seal += 1,
                     (Standing::Syncs, true, _) => plan.records += 1,
@@ -849,9 +855,9 @@ impl ServiceSync {
             phase: MovePhase::Open,
         }))
         .await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -887,9 +893,9 @@ impl ServiceSync {
             }
         }
         drop_personal_rows(txn.as_mut()).await?;
-        let _held = fence.hold().await?;
+        let held = fence.hold().await?;
         self.check_stop()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(held)).await?;
         Ok(())
     }
 
@@ -1392,7 +1398,7 @@ impl ServiceSync {
 
     // A journal pass diffs only what it was told of, so the count it saw is not what waits.
     async fn finish(&self, outcome: &Result<PassReport, SyncError>, journal_only: bool) {
-        let counts = self.counts().await;
+        let counts = self.counts(Naming::Opened).await;
         if let (Ok(report), false) = (outcome, journal_only) {
             self.queued
                 .lock()
@@ -1457,14 +1463,15 @@ impl ServiceSync {
         }
     }
 
-    async fn counts(&self) -> Result<Counts, SyncError> {
+    async fn counts(&self, naming: Naming) -> Result<Counts, SyncError> {
         let mut txn = begin(&self.state).await?;
         let shown = |rows: Vec<Row>| -> Vec<Row> {
             rows.into_iter()
                 .filter(|row| match row {
-                    Row::Held(row) => self.shows(&row.key),
+                    Row::Held(row) => self.shows(&row.key) && !envelopes::is_landing_mark(&row.key),
                     Row::Conflict(row) => self.shows(&row.key),
                     Row::Approval(row) => self.shows(&row.key),
+                    Row::Refused(row) => self.shows(&row.key),
                     _ => false,
                 })
                 .collect()
@@ -1472,6 +1479,7 @@ impl ServiceSync {
         let held = shown(txn.scan(&RowRange::Table(Table::Held)).await?);
         let conflicts = shown(txn.scan(&RowRange::Table(Table::Conflicts)).await?);
         let approvals = shown(txn.scan(&RowRange::Table(Table::Approvals)).await?);
+        let refused = shown(txn.scan(&RowRange::Table(Table::Refused)).await?);
         drop(txn);
         let counted = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Ok(Counts {
@@ -1481,8 +1489,58 @@ impl ServiceSync {
                 Row::Approval(row) => Some(row),
                 _ => None,
             })),
+            unsynced: self.unsynced(&held, &refused, naming).await,
             waiting: Waiting::of(held.iter().chain(&approvals)),
         })
+    }
+
+    // Personal and history only, since Team Library words its own; a wait is kept for later and not counted.
+    async fn unsynced(&self, held: &[Row], refused: &[Row], naming: Naming) -> Unsynced {
+        let personal = |key: &RecordKey| matches!(key.scope, ScopeName::Personal | ScopeName::History);
+        let mut unsynced = Unsynced::NONE;
+        let mut copies = Vec::new();
+        for row in held {
+            let Row::Held(row) = row else { continue };
+            if !personal(&row.key) {
+                continue;
+            }
+            match row.reason {
+                _ if sealed::is_refused_copy(row) => copies.push(row),
+                // The keys refused these, so an update would not read them.
+                HeldReason::Unreadable
+                    if row.record.fields.is_none()
+                        || matches!(row.key.kind.known(), Some(Kind::SecretEnvelope | Kind::HistoryEntry)) =>
+                {
+                    unsynced.other += 1;
+                }
+                HeldReason::Unreadable | HeldReason::RefusedInRefill => unsynced.unreadable += 1,
+                HeldReason::Collides => unsynced.other += 1,
+                HeldReason::UnknownKind
+                | HeldReason::AwaitingApproval
+                | HeldReason::AwaitingDeviceApproval
+                | HeldReason::AwaitingStore => {}
+            }
+        }
+        for row in refused {
+            if let Row::Refused(row) = row
+                && personal(&row.key)
+            {
+                unsynced.count_refusal(&row.code);
+            }
+        }
+        if copies.is_empty() {
+            return unsynced;
+        }
+        match naming {
+            Naming::Opened => unsynced.plus(self.refused_copies(&copies).await),
+            // Opening calls no key, which could finish a cut-off Sign Out over the network; the first pass names them.
+            Naming::Unnamed => Unsynced {
+                other: unsynced
+                    .other
+                    .saturating_add(u32::try_from(copies.len()).unwrap_or(u32::MAX)),
+                ..unsynced
+            },
+        }
     }
 
     // Into the status; the app hears of a change to the values waiting, whatever their count.
@@ -1491,6 +1549,7 @@ impl ServiceSync {
             let mut status = self.status_lock();
             status.held = counts.held;
             status.conflicts = counts.conflicts;
+            status.unsynced = counts.unsynced;
             status.waiting_approvals = counts.approvals.records;
         }
         let changed = {
@@ -1504,20 +1563,30 @@ impl ServiceSync {
 
     // The status counts from the state file as it opens, before the first pass ends.
     pub async fn read_counts(&self) {
-        self.refresh_counts().await;
-    }
-
-    async fn refresh_counts(&self) {
-        if let Ok(counts) = self.counts().await {
+        if let Ok(counts) = self.counts(Naming::Unnamed).await {
             self.take_counts(&counts);
         }
     }
+
+    async fn refresh_counts(&self) {
+        if let Ok(counts) = self.counts(Naming::Opened).await {
+            self.take_counts(&counts);
+        }
+    }
+}
+
+// Naming why a refused copy stays out opens it again under the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Naming {
+    Opened,
+    Unnamed,
 }
 
 struct Counts {
     held: u32,
     conflicts: u32,
     approvals: approval::Tally,
+    unsynced: Unsynced,
     waiting: Waiting,
 }
 
@@ -1653,16 +1722,22 @@ impl SyncControl for ServiceSync {
             });
         }
         let mine = self.team_conflict_side(&key).await?;
+        // Keep Mine on a team's conflict writes what goes up, a kept password put back first: the read is taken before
+        // any of it, so a policy that forbids the server refuses it with the store as it was (0055).
+        let read = match (&mine, keep) {
+            (Some(_), ConflictChoice::KeepMine) => Some(self.team_keep_mine().await?),
+            _ => None,
+        };
         if mine.is_some() {
-            self.team_choosing(&key, seen, keep).await?;
+            self.team_choosing(&key, seen, keep, read.as_ref()).await?;
         }
-        if let (Some(_), ConflictChoice::KeepMine) = (&mine, keep) {
-            let _read = self.team_keep_mine().await?;
+        if let Some(read) = &read {
             let fence = team_library::TeamCommitFence(self);
             Conflicts {
                 state: &self.state,
                 adapters: self.decided_adapters(),
                 fence: &fence,
+                held: Some(Arc::clone(read) as Arc<dyn Send + Sync>),
             }
             .resolve(&key, seen, keep)
             .await?;
@@ -1670,9 +1745,9 @@ impl SyncControl for ServiceSync {
             self.conflict_table().resolve(&key, seen, keep).await?;
         }
         if let Some(mine) = mine {
-            self.team_resolved(&key, keep, mine).await?;
+            self.team_resolved(&key, keep, mine, read.as_ref()).await?;
         }
-        drop(session);
+        drop((read, session));
         self.refresh_counts().await;
         self.decided(&key);
         Ok(())
@@ -1693,7 +1768,7 @@ impl SyncControl for ServiceSync {
             .await?
             .into_iter()
             .filter_map(|row| match row {
-                Row::Held(row) => Some(HeldRecord {
+                Row::Held(row) if !envelopes::is_landing_mark(&row.key) => Some(HeldRecord {
                     key: row.key,
                     reason: HeldRecordReason::Held(row.reason),
                 }),
