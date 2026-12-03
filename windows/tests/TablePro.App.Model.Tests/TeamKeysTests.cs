@@ -95,6 +95,26 @@ public sealed class TeamKeysTests
     }
 
     [Fact]
+    public async Task TeamsAPageShowsUnreadShareOnePass()
+    {
+        _calls.Keys = Keys(version: null, holder: false) with { RosterKnown = false };
+        _calls.KeysAfterPass = Keys(version: null, holder: false);
+        var gate = new TaskCompletionSource();
+        _calls.KeysPassGate = gate;
+        var pass = new SharedKeysPass(() => Task.FromResult<ITeamCalls>(_calls));
+        var first = new TeamKeysModel(Owner, () => Task.FromResult<ITeamCalls>(_calls), new StepUpRetry(_ => Task.CompletedTask), pass);
+        var second = new TeamKeysModel(Admin, () => Task.FromResult<ITeamCalls>(_calls), new StepUpRetry(_ => Task.CompletedTask), pass);
+
+        var refreshes = Task.WhenAll(first.RefreshAsync(), second.RefreshAsync());
+        gate.SetResult();
+        await refreshes;
+
+        Assert.Equal(1, _calls.Calls.Count(call => call == "keys now"));
+        Assert.Equal(TeamKeyStatus.NoKeys, first.Status);
+        Assert.Equal(TeamKeyStatus.NoKeys, second.Status);
+    }
+
+    [Fact]
     public async Task ShowingATeamThisComputerHasReadRunsNoPass()
     {
         _calls.Keys = Keys();

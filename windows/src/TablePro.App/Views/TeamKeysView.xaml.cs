@@ -16,6 +16,7 @@ public sealed partial class TeamKeysView : UserControl
     private readonly Workbench _workbench;
     private readonly Dictionary<string, TeamKeysModel> _models = new(StringComparer.Ordinal);
     private string? _session;
+    private SharedKeysPass _pass;
     private bool _busy;
 
     internal TeamKeysView(Workbench workbench)
@@ -23,6 +24,7 @@ public sealed partial class TeamKeysView : UserControl
         _workbench = workbench;
         InitializeComponent();
         _session = workbench.SignInSession;
+        _pass = new SharedKeysPass(CallsFor(_session));
         Loaded += (_, _) =>
         {
             _workbench.TeamLibraryChanged -= OnTeamsChanged;
@@ -79,6 +81,7 @@ public sealed partial class TeamKeysView : UserControl
         }
 
         _session = _workbench.SignInSession;
+        _pass = new SharedKeysPass(CallsFor(_session));
         foreach (var model in _models.Values)
         {
             model.Changed -= OnModelChanged;
@@ -112,13 +115,7 @@ public sealed partial class TeamKeysView : UserControl
                 shown.Changed -= OnModelChanged;
             }
 
-            var session = _session;
-            var model = new TeamKeysModel(
-                keysTeam,
-                () => _workbench.SignInSession == session
-                    ? _workbench.Sync.GetTeamCallsAsync()
-                    : Task.FromException<ITeamCalls>(new TableProException(KeyErrors.Changed)),
-                _workbench.StepUp);
+            var model = new TeamKeysModel(keysTeam, CallsFor(_session), _workbench.StepUp, _pass);
             model.Changed += OnModelChanged;
             _models[team.TeamId] = model;
             _ = model.RefreshAsync();
@@ -126,6 +123,11 @@ public sealed partial class TeamKeysView : UserControl
 
         Render();
     }
+
+    // A call made under a sign-in that ended reads as the change it was.
+    private Func<Task<ITeamCalls>> CallsFor(string? session) => () => _workbench.SignInSession == session
+        ? _workbench.Sync.GetTeamCallsAsync()
+        : Task.FromException<ITeamCalls>(new TableProException(KeyErrors.Changed));
 
     private void OnModelChanged(object? sender, EventArgs e) => Render();
 
