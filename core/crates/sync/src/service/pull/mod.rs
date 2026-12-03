@@ -392,13 +392,16 @@ impl ServiceSync {
         // Envelopes and sealed records kept while the device could not check them are read again in a snapshot once it
         // can, which serves each one's current copy after the key objects (0051, Pull). Once a snapshot judged them,
         // only a change of the keys reads them again, so one under a key this account was never given refills nothing.
-        // While their kind is off nothing reads them, and turning it on reads them again.
+        // While their kind is off nothing reads them, and turning it on reads them again. A team's version in force that
+        // a pull could not place is read again the same way, or every envelope the team serves after it in order is held
+        // as unreadable (0119).
         let waiting = can_open
             && self.holds_scope_key(scope).await?
-            && !self
+            && (!self
                 .waiting_envelopes(scope, &categories, sealing.is_some())
                 .await?
                 .is_empty()
+                || self.in_force_short(scope, row.key_version).await?)
             && waited.get(&scope) != Some(&key_mark(&self.state, scope, can_open, rebuilding).await?);
         // A build that reads a kind the last pull did not fetches again what it held for it (0054, Rules).
         // A kind this device turned off is not read, so turning it on reads it again the same way.
@@ -465,6 +468,7 @@ impl ServiceSync {
                 .waiting_envelopes(scope, &pull.categories, pull.sealing.is_some())
                 .await?
                 .is_empty()
+                && !self.in_force_short(scope, row.key_version).await?
             {
                 waited.remove(&scope);
             } else {

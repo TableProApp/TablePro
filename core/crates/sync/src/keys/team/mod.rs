@@ -109,6 +109,11 @@ impl TeamFlows for KeyService {
         self.apply_team(arrival).await
     }
 
+    async fn team_replay(&self, team: TeamId, from: Option<Version>) -> Result<Option<Version>, SyncError> {
+        let _serial = self.serialized().await;
+        self.replay_served(team, from).await
+    }
+
     async fn team_writing_version(&self, team: TeamId) -> Result<Version, SyncError> {
         let _serial = self.serialized().await;
         self.team_sealing_version(team).await
