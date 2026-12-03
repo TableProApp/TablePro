@@ -327,4 +327,43 @@ struct StructureDefinitionPasteTests {
         manager.undo()
         #expect(manager.workingColumns.count == 2)
     }
+
+    @Test("Pasting under a filter that hides the pasted columns clears it and selects them, as Add does")
+    func pasteRevealsHiddenRows() throws {
+        let suite = try EphemeralDefaults()
+        let manager = StructureChangeManager()
+        manager.loadSchema(
+            tableName: "t",
+            columns: [
+                ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: false,
+                           defaultValue: nil, extra: nil, charset: nil, collation: nil, comment: nil),
+                ColumnInfo(name: "email", dataType: "TEXT", isNullable: true, isPrimaryKey: false,
+                           defaultValue: nil, extra: nil, charset: nil, collation: nil, comment: nil)
+            ],
+            indexes: [],
+            foreignKeys: [],
+            primaryKey: []
+        )
+        let editor = StructureDefinitionEditor(
+            manager: manager,
+            context: .newTable(connection: TestFixtures.makeConnection(type: .postgresql), databaseName: "db", schemaName: nil),
+            defaults: suite.defaults
+        )
+        editor.refresh()
+        let adapter = editor.adapter(for: .columns)
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("structure-paste-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let email = try #require(manager.workingColumns.last)
+        adapter.copyRows([adapter.rowID(forEntity: email.id)], to: pasteboard)
+        editor.searchText = "id"
+        #expect(adapter.model.rowCount == 1)
+
+        adapter.pasteRows(from: pasteboard)
+
+        let pasted = try #require(manager.workingColumns.last)
+        #expect(pasted.id != email.id)
+        #expect(editor.searchText.isEmpty)
+        #expect(adapter.model.displayIndex(of: adapter.rowID(forEntity: pasted.id)) != nil)
+        #expect(adapter.selectedEntityIDs == [pasted.id])
+    }
 }

@@ -186,6 +186,8 @@ pub struct SyncStatus {
     pub conflicts: u32,
     pub held: u32,
     pub queued_changes: u32,
+    // From the state file, so it outlives the pass that held it.
+    pub unsynced: Unsynced,
 }
 
 impl SyncStatus {
@@ -199,7 +201,70 @@ impl SyncStatus {
         conflicts: 0,
         held: 0,
         queued_changes: 0,
+        unsynced: Unsynced::NONE,
     };
+}
+
+// Pulled copies this device did not apply (0114, Reading) and its own changes kept here (0066); a wait is neither.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unsynced {
+    pub changed_on_server: u32,
+    // Sealed under a key version a rotation replaced since.
+    pub replaced_keys: u32,
+    pub older_copy: u32,
+    pub unreadable: u32,
+    // Held for a reason this device cannot name now.
+    pub other: u32,
+    pub too_large: u32,
+    pub refused: u32,
+}
+
+impl Unsynced {
+    pub const NONE: Self = Self {
+        changed_on_server: 0,
+        replaced_keys: 0,
+        older_copy: 0,
+        unreadable: 0,
+        other: 0,
+        too_large: 0,
+        refused: 0,
+    };
+
+    pub fn total(&self) -> u32 {
+        [
+            self.changed_on_server,
+            self.replaced_keys,
+            self.older_copy,
+            self.unreadable,
+            self.other,
+            self.too_large,
+            self.refused,
+        ]
+        .into_iter()
+        .fold(0, u32::saturating_add)
+    }
+
+    #[must_use]
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            changed_on_server: self.changed_on_server.saturating_add(other.changed_on_server),
+            replaced_keys: self.replaced_keys.saturating_add(other.replaced_keys),
+            older_copy: self.older_copy.saturating_add(other.older_copy),
+            unreadable: self.unreadable.saturating_add(other.unreadable),
+            other: self.other.saturating_add(other.other),
+            too_large: self.too_large.saturating_add(other.too_large),
+            refused: self.refused.saturating_add(other.refused),
+        }
+    }
+
+    // `key_version_stale` and `rotation_due` clear on a later pass, and the app states `policy` on its own.
+    pub fn count_refusal(&mut self, code: &str) {
+        match code {
+            "too_large" => self.too_large = self.too_large.saturating_add(1),
+            "key_version_stale" | "rotation_due" | "policy" => {}
+            _ => self.refused = self.refused.saturating_add(1),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

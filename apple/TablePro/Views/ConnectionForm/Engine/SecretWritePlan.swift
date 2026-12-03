@@ -178,6 +178,21 @@ extension ConnectionEditorEngine {
         }
     }
 
+    static func setSecretValue(_ item: SecretWritePlan.Item, to value: String, in draft: inout ConnectionDraft) {
+        switch item {
+        case .password: draft.credentials.password = value
+        case .sshPassword: draft.ssh.password = value
+        case .sshKeyPassphrase: draft.ssh.keyPassphrase = value
+        case .totpSecret: draft.ssh.totpSecret = value
+        case .sslClientKeyPassphrase: draft.ssl.clientKeyPassphrase = value
+        case .cloudflareTokenId: draft.cloudflare.serviceTokenId = value
+        case .cloudflareTokenSecret: draft.cloudflare.serviceTokenSecret = value
+        case .cloudSQLServiceAccountKey: draft.cloudSQLProxy.serviceAccountKeyJSON = value
+        case .socksPassword: draft.socksProxy.password = value
+        case .pluginField(let fieldId): draft.fieldValues[fieldId] = value
+        }
+    }
+
     static func delegatesToProfile(_ item: SecretWritePlan.Item, _ record: DatabaseConnection, _ context: EditorContext) -> Bool {
         guard let profileId = record.credentialMode.profileId else { return false }
         switch item {

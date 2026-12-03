@@ -133,6 +133,9 @@ nonisolated internal protocol AccountBackend: AnyObject, Sendable {
     func status() -> AccountSnapshot
     // By the entitlement's feature code, ProFeature's raw value on the Mac.
     func featureAccess(code: String) -> ProFeatureAccess
+    // The plan code the server's catalog says unlocks the feature, for a gate to name; nil on a company server, before
+    // the catalog is read, or for a code no plan unlocks.
+    func planFor(code: String) -> String?
     func server() -> AccountServer
     func license() -> AccountServerLicense?
 

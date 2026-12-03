@@ -10,8 +10,9 @@
 import Foundation
 
 enum SnowflakeSchemaQueries {
+    // TERSE leaves out the comment column.
     static func showObjects(database: String, schema: String) -> String {
-        "SHOW TERSE OBJECTS IN SCHEMA \(qualified(database, schema))"
+        "SHOW OBJECTS IN SCHEMA \(qualified(database, schema))"
     }
 
     static func showPrimaryKeysInSchema(database: String, schema: String) -> String {

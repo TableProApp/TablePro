@@ -47,6 +47,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     private var restoreWaiters: [CheckedContinuation<Void, Never>] = []
     private var pendingRestore: AccountSnapshot?
     private var serverLicense: AccountServerLicense?
+    private var catalog: [String: String] = [:]
     private var refusedAddresses: [String: AccountError.CompanyServerProblem] = [:]
     private var rejectedTokens: [String] = []
     private var tokenCount = 0
@@ -84,6 +85,11 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
 
     func refuse(_ host: String, with problem: AccountError.CompanyServerProblem) {
         locked { refusedAddresses[host] = problem }
+    }
+
+    // The plan the server's catalog names for each feature code.
+    func sellPlans(_ plans: [String: String]) {
+        locked { catalog = plans }
     }
 
     func installLicense(_ license: AccountServerLicense?) {
@@ -166,6 +172,10 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
 
     func status() -> AccountSnapshot {
         locked { snapshot }
+    }
+
+    func planFor(code: String) -> String? {
+        locked { catalog[code] }
     }
 
     func featureAccess(code: String) -> ProFeatureAccess {

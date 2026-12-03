@@ -284,7 +284,11 @@ fn keep_repairs(pull: &Pull, locals: &HashMap<usize, LocalIndex>, writes: &mut P
             .get(index)
             .and_then(|local| local.records.get(&record.record_id))
             .is_some_and(|stored| stored.standing == Standing::LocalOnly);
-        !kept_here && record.kind.known().is_some_and(|kind| pull.categories.syncs(kind))
+        !kept_here
+            && record
+                .kind
+                .known()
+                .is_some_and(|kind| pull.categories.syncs_record(kind, &record.record_id))
     });
 }
 
@@ -748,9 +752,14 @@ impl ServiceSync {
                 arrival.marked(&key, marker);
             }
             // A kind this device turned off takes nothing of its store, so the snapshot that follows turning it on
-            // settles what came meanwhile, deletions included (0054, Rules for both providers). Only a refill reads it
-            // now, for what the refill decides that the store need not take yet.
-            if let Some(kind) = record.kind.known().filter(|kind| !pull.categories.syncs(*kind)) {
+            // settles what came meanwhile, deletions included (0054, Rules for both providers). An envelope goes with its
+            // record's kind, which reads it again the same way (0114). Only a refill reads it now, for what the refill
+            // decides that the store need not take yet.
+            if let Some(kind) = record
+                .kind
+                .known()
+                .filter(|kind| !pull.categories.syncs_record(*kind, &record.record_id))
+            {
                 if pull.cut.is_some() || pull.pull_wins.contains(&kind) {
                     to_settle.push(record);
                 }
@@ -987,7 +996,8 @@ impl ServiceSync {
                 .deferred
                 .get(&key)
                 .is_some_and(|deferred| deferred.fields.is_some());
-            if judgement == Judgement::PullWins && kept_copy && pull.categories.syncs(kind) {
+            let on = pull.categories.syncs_record(kind, &key.record_id);
+            if judgement == Judgement::PullWins && kept_copy && on {
                 judgement = Judgement::Merge;
             }
             // An open conflict waits for the person in a personal record too, whatever pass brings it (0104).
@@ -995,7 +1005,7 @@ impl ServiceSync {
                 judgement = Judgement::Contest;
             }
             let stored = local.and_then(|local| local.records.get(&key.record_id));
-            if !pull.categories.syncs(kind) {
+            if !on {
                 Self::while_off(&key, kind, judgement, base, stored, &record, writes);
                 continue;
             }
@@ -1676,7 +1686,7 @@ impl ServiceSync {
                 _ => None,
             })
             .filter(|key| {
-                (key.kind == KindName::of(sealed) && categories.syncs(sealed))
+                (key.kind == KindName::of(sealed) && categories.syncs_record(sealed, &key.record_id))
                     || (records && is_sealed(scope, &key.kind))
             })
             .collect())

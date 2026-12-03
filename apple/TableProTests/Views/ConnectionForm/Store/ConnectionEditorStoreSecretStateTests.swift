@@ -10,6 +10,36 @@ import Testing
 
 @testable import TablePro
 
+// A Keychain whose deletes can be refused, as a delete the Keychain fails is only logged.
+private final class UndeletableKeychain: KeychainStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: String] = [:]
+    private var refuses = false
+
+    var refusesDeletes: Bool {
+        get { lock.withLock { refuses } }
+        set { lock.withLock { refuses = newValue } }
+    }
+
+    @discardableResult
+    func writeString(_ value: String, forKey key: String) -> Bool {
+        lock.withLock { items[key] = value }
+        return true
+    }
+
+    func readStringResult(forKey key: String) -> KeychainStringResult {
+        lock.withLock { items[key].map(KeychainStringResult.found) ?? .notFound }
+    }
+
+    func delete(forKey key: String) {
+        lock.withLock {
+            if !refuses {
+                items[key] = nil
+            }
+        }
+    }
+}
+
 // Emptying a password field must delete the stored secret, or the next connect, an export and a duplicate still carry it.
 @MainActor
 struct ConnectionEditorStoreSecretStateTests {
@@ -243,6 +273,214 @@ struct ConnectionEditorStoreSecretStateTests {
 
         #expect(store.draft.host == "new.example.com")
         #expect(store.draft.credentials.password == "new")
+    }
+
+    // MARK: - Where a read secret goes
+
+    private func synced(_ fixture: ConnectionEditorStoreFixture) -> KeychainSyncedSecrets {
+        KeychainSyncedSecrets(keychain: fixture.keychain, landings: fixture.storage.library.secretLandings)
+    }
+
+    private func passwordReference(_ id: UUID) -> SyncedSecretRef {
+        SyncedSecretRef(parent: .connection, parentId: id.uuidString, kind: "password")
+    }
+
+    private func postgres(host: String = "db.example.com") -> DatabaseConnection {
+        DatabaseConnection(name: "Orders", host: host, port: 5_432, database: "orders", username: "app", type: .postgresql)
+    }
+
+    // A connection that tunnels through a saved SSH profile, its own password stored as "loaded".
+    private func behindBastion(_ fixture: ConnectionEditorStoreFixture) -> (DatabaseConnection, SSHProfile) {
+        let bastion = SSHProfile(name: "Bastion", host: "bastion-a.example.com", username: "deploy")
+        #expect(fixture.sshProfiles.addProfile(bastion))
+        var connection = postgres()
+        connection.sshProfileId = bastion.id
+        connection.sshTunnelMode = .profile(id: bastion.id, snapshot: bastion.toSSHConfiguration())
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        return (connection, bastion)
+    }
+
+    // The password a Test run staged for its throwaway id; the run itself never starts, since this test never yields.
+    private func testedPassword(_ store: ConnectionEditorStore, _ fixture: ConnectionEditorStoreFixture) -> String? {
+        #expect(store.canTest)
+        store.test()
+        let testIds = Array(store.pendingTestReceipts.keys)
+        #expect(testIds.count == 1)
+        let staged = testIds.first.flatMap { fixture.keychain.value(forKey: "com.TablePro.password.\($0.uuidString)") }
+        store.teardown()
+        return staged
+    }
+
+    @Test("Test Connection signs in with the password the editor read while nothing moved")
+    func testUsesTheReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, _) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+
+        #expect(testedPassword(store, fixture) == "loaded")
+    }
+
+    @Test("Test Connection sends no password the editor read before the connection's SSH profile moved")
+    func testDropsAPasswordReadBeforeTheProfileMoved() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+
+        #expect(testedPassword(store, fixture) == nil)
+        #expect(store.draft.credentials.password == "loaded")
+    }
+
+    @Test("Test Connection sends no password the editor read before a pull landed one for the connection")
+    func testDropsAPasswordReadBeforeALanding() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        try synced(fixture).store(secret: passwordReference(connection.id), value: "pulled")
+
+        #expect(testedPassword(store, fixture) == nil)
+    }
+
+    @Test("A password typed after the SSH profile moved is the person's and goes to Test Connection")
+    func testSendsAPasswordTypedAfterTheMove() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+        store.update { $0.credentials.password = "typed" }
+
+        #expect(testedPassword(store, fixture) == "typed")
+    }
+
+    @Test("A password cleared and typed again after the SSH profile moved is the person's and goes to Test Connection")
+    func testSendsTheReadPasswordTypedAgain() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+        store.update { $0.credentials.password = "" }
+        store.update { $0.credentials.password = "loaded" }
+
+        #expect(testedPassword(store, fixture) == "loaded")
+    }
+
+    @Test("A move after Test Connection staged a read password takes it back before the dial")
+    func moveWhileTestPreparesWithdrawsTheReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let readings = store.secretReadings
+        #expect(store.canTest)
+        store.test()
+        let testId = try #require(store.pendingTestReceipts.keys.first)
+        let key = "com.TablePro.password.\(testId.uuidString)"
+        let staged = fixture.keychain.value(forKey: key)
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+
+        let withdrawn = store.withdrawMovedReads(readings, stagedFor: testId)
+        let left = fixture.keychain.value(forKey: key)
+        store.teardown()
+
+        #expect(staged == "loaded")
+        #expect(withdrawn?.contains(.password) == true)
+        #expect(left == nil)
+    }
+
+    @Test("Test Connection does not dial when a moved read password it staged cannot be taken back")
+    func undeletableStagedReadStopsTheTest() throws {
+        let keychain = UndeletableKeychain()
+        let fixture = try ConnectionEditorStoreFixture(storageKeychain: keychain)
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let readings = store.secretReadings
+        #expect(store.canTest)
+        store.test()
+        let testId = try #require(store.pendingTestReceipts.keys.first)
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+        keychain.refusesDeletes = true
+
+        let withdrawn = store.withdrawMovedReads(readings, stagedFor: testId)
+        store.teardown()
+
+        #expect(withdrawn == nil)
+    }
+
+    @Test("An SSH profile the person edits from this editor keeps the read password for Test Connection")
+    func profileEditedHereKeepsTheReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        store.presentSSHProfileEditing()
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+        store.didSaveSSHProfile(moved)
+
+        #expect(testedPassword(store, fixture) == "loaded")
+    }
+
+    @Test("An SSH profile the person deletes from this editor keeps the read password for Test Connection")
+    func profileDeletedHereKeepsTheReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        store.presentSSHProfileEditing()
+        #expect(fixture.sshProfiles.deleteProfile(bastion))
+        store.didDeleteSSHProfile()
+
+        #expect(store.draft.ssh.profileId == nil)
+        #expect(testedPassword(store, fixture) == "loaded")
+    }
+
+    @Test("A Save retried after a failed write writes no read password back to its item, whatever the check saw")
+    func retriedSaveWritesNoReadPasswordBack() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "old"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        // Taken out where no landing tells of it, as a core thread could between a check and a write.
+        fixture.storage.deletePassword(for: connection.id)
+
+        store.update { $0.name = "Orders (renamed)" }
+        try fixture.makeLibraryReadOnly(true)
+        #expect(store.save() == .failure(.recordWriteFailed))
+        try fixture.makeLibraryReadOnly(false)
+        _ = try store.save().get()
+
+        #expect(fixture.storage.loadPassword(for: connection.id) == nil)
+    }
+
+    @Test("A Save retried after a failed write never puts back a password a pull took out of a moved connection")
+    func retriedSaveKeepsAPulledRemoval() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres(host: "old.example.com")
+        #expect(fixture.storage.addConnection(connection, password: "old"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        // The pull takes the old password out before the moved record lands (core ADR 0114).
+        try synced(fixture).delete(secret: passwordReference(connection.id))
+        var moved = connection
+        moved.host = "new.example.com"
+        fixture.storage.updateConnection(moved, byUser: false)
+
+        store.update { $0.name = "Orders (renamed)" }
+        try fixture.makeLibraryReadOnly(true)
+        #expect(store.save() == .failure(.recordWriteFailed))
+        try fixture.makeLibraryReadOnly(false)
+        _ = try store.save().get()
+
+        #expect(fixture.storage.loadConnection(id: connection.id)?.host == "new.example.com")
+        #expect(fixture.storage.loadPassword(for: connection.id) == nil)
     }
 }
 

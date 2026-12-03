@@ -26,6 +26,10 @@ extension DatabaseConnection {
         if let remote = remoteFileOrigin {
             return remote
         }
+        // A file engine saves Host as localhost, which its driver never reads.
+        if let file = localDatabaseFiles.first {
+            return (file as NSString).abbreviatingWithTildeInPath
+        }
         if let socketPath = sshForwardUnixSocketPath, resolvedSSHConfig.enabled {
             return (socketPath as NSString).abbreviatingWithTildeInPath
         }
@@ -67,7 +71,7 @@ extension DatabaseConnection {
     }
 
     private var databaseDescriptor: String? {
-        guard activeServerEndpointFields == nil else { return nil }
+        guard activeServerEndpointFields == nil, localDatabaseFiles.isEmpty else { return nil }
         guard !host.isEmpty || hostListDescription != nil || localSocketPath != nil else { return nil }
         switch type.pathFieldRole {
         case .database, .serviceName:

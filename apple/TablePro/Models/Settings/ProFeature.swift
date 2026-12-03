@@ -98,8 +98,14 @@ internal enum ProFeature: String, CaseIterable {
         }
     }
 
-    // Which plan includes a feature is the server's to say (GET /v2/pricing), so this names none.
-    var paidPlanRequirement: String {
-        String(format: String(localized: "%@ needs a paid plan"), displayName)
+    // Which plan includes a feature is the server's to say (GET /v2/pricing). Without a plan this build can name, an
+    // account that has paid hears the feature is not in its plan, never that it needs one.
+    func planRequirement(plan: String?, hasPaid: Bool) -> String {
+        if let name = plan.flatMap(AccountCodes.knownPlanName) {
+            return String(format: String(localized: "%1$@ needs a %2$@ plan"), displayName, name)
+        }
+        return hasPaid
+            ? String(format: String(localized: "%@ isn't included in your plan"), displayName)
+            : String(format: String(localized: "%@ needs a paid plan"), displayName)
     }
 }

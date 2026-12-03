@@ -52,6 +52,7 @@ use crate::state::integrity::{Reading, rebuild_shown};
 
 pub use account::{AccountObjectsPlan, HeldDeviceKeys, KeptDevice, OwnAccount, ResetKeys};
 pub use personal::{CurrentPersonal, ScopeKeyPlan};
+pub(crate) use personal_envelopes::keep_taken_envelope;
 pub use pins::{IkStanding, PinChange};
 pub use replaced_row::{erase_left_sign_in, open_service_state};
 // The restore tests' state in memory and the vectors' world, for the unit tests of other modules.

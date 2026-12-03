@@ -159,9 +159,10 @@ internal sealed partial class Workbench : IDisposable
     public bool? HasPaid => _readAccount is null ? null : AccountStatus.HasPaid;
 
     // The one gate every paid feature asks: the core's answer for its code (core ADR 0016), and what to show instead,
-    // null when the feature is available. AccountChanged says when to ask again.
+    // null when the feature is available, naming the plan the server's catalog has it in (core ADR 0113).
+    // AccountChanged says when to ask again.
     public LicenseNotice? Gate(string feature) =>
-        LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus);
+        LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus, _readAccount?.PlanFor(feature));
 
     public DatabaseEngine? Engine(string id) => Engines.FirstOrDefault(engine => engine.Id == id);
 

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tablepro_account::{Account, SyncProvider};
-use tablepro_session::runtime::Tasks;
+use tablepro_session::runtime::{TaskResult, Tasks};
 use tablepro_storage::{ChangeJournal, ConnectionStore, QueryHistory, SavedQueryDatabase};
 use tablepro_sync::SyncError;
 use tablepro_sync::adapters::library::{DriverNames, StoreStanding};
@@ -16,7 +16,7 @@ use tablepro_sync::engine::{EngineEvents, JournalObserver, SystemClock};
 use tablepro_sync::service::ServiceMode;
 
 use crate::engines::{
-    Hosts, IcloudEngine, Restart, ServiceEngine, ServiceLink, ServiceSlot, WaitingStart, identity_of,
+    Hosts, IcloudEngine, Restart, ServiceEngine, ServiceLink, ServiceSlot, WaitingStart, identity_of, open_when_free,
 };
 use crate::moves::{PolicyFenced, allowed, hold_to_policy, settle_open_move};
 use crate::service::SyncHost;
@@ -173,39 +173,68 @@ impl OpenParts {
 // The previous stable marks every write whatever its provider, so with no iCloud engine to carry the marks they go on
 // their own (0054, Downgrade mirror). The core stores' writes mark it too, as the app's own stores' do, each deletion
 // of an owned record with the connection the last iCloud file's base names.
+struct MarksAlone {
+    marks: Option<Arc<LegacyMarks>>,
+    hear: Option<Listening>,
+    // The read of those owners, which holds the iCloud file while it runs.
+    owners_read: Option<TaskResult<()>>,
+}
+
+impl MarksAlone {
+    const NONE: Self = Self {
+        marks: None,
+        hear: None,
+        owners_read: None,
+    };
+}
+
 fn marks_alone(
     tasks: &Tasks,
     mirror: Option<Arc<dyn sync::LegacyMirror>>,
     hosts: &Result<Hosts, SyncError>,
     files: Option<Arc<dyn StateFiles>>,
     icloud_account: Option<String>,
-) -> (Option<Arc<LegacyMarks>>, Option<Listening>) {
+) -> MarksAlone {
     let Some(mirror) = mirror else {
-        return (None, None);
+        return MarksAlone::NONE;
     };
     let marks = Arc::new(LegacyMarks::new(mirror, Arc::new(SystemClock)));
     let hear = hosts
         .as_ref()
         .ok()
         .and_then(|hosts| hosts.listen(Arc::clone(&marks) as Arc<dyn JournalObserver>));
-    match (files, icloud_account) {
+    let owners_read = match (files, icloud_account) {
         (Some(files), Some(account)) => {
             let marks = Arc::clone(&marks);
-            drop(tasks.spawn_task(async move {
-                let state = files
-                    .open(tablepro_sync::api::state::StateIdentity::ICloud {
-                        user_record_name: account,
-                    })
-                    .await
-                    .ok();
+            Some(tasks.spawn_task(async move {
+                let identity = tablepro_sync::api::state::StateIdentity::ICloud {
+                    user_record_name: account,
+                };
+                let state = match open_when_free(files.as_ref(), &identity).await {
+                    Ok(state) => Some(state),
+                    Err(error) => {
+                        tracing::warn!(
+                            code = SyncError::from(error).code(),
+                            "the downgrade marks read no iCloud file"
+                        );
+                        None
+                    }
+                };
                 if let Err(error) = marks.owners_from(state.as_deref()).await {
                     tracing::warn!(code = error.code(), "the downgrade marks read no owners");
                 }
-            }));
+            }))
         }
-        _ => marks.no_owners(),
+        _ => {
+            marks.no_owners();
+            None
+        }
+    };
+    MarksAlone {
+        marks: Some(marks),
+        hear,
+        owners_read,
     }
-    (Some(marks), hear)
 }
 
 // The service engine's first start, with what it ran over for the slot to start it again under the same sign-in.
@@ -268,7 +297,7 @@ impl SyncHost {
                 what: "sync with iCloud while it is not the chosen provider",
             }),
         };
-        let (legacy_marks, marks_hear_stores) = match &icloud {
+        let alone = match &icloud {
             Err(_) => marks_alone(
                 &tasks,
                 mirror,
@@ -276,7 +305,7 @@ impl SyncHost {
                 files.clone(),
                 parts.config.icloud_account.clone(),
             ),
-            Ok(_) => (None, None),
+            Ok(_) => MarksAlone::NONE,
         };
         let kept = categories.clone().unwrap_or_default();
         let last = parts.config.service_account.as_deref().and_then(identity_of);
@@ -304,8 +333,8 @@ impl SyncHost {
             service: Arc::new(slot),
             connections: parts.connections,
             secrets,
-            legacy_marks,
-            _marks_hear_stores: marks_hear_stores,
+            legacy_marks: alone.marks,
+            _marks_hear_stores: alone.hear,
             cloudkit,
             files,
             _kept: parts.kept,
@@ -317,11 +346,10 @@ impl SyncHost {
         if host.service.waits_for_file() {
             drop(
                 host.tasks
-                    .spawn_task(settle_when_free(Arc::downgrade(&host), settle_done)),
+                    .spawn_task(settle_when_free(Arc::downgrade(&host), settle_done, alone.owners_read)),
             );
         } else {
-            host.acknowledge_moves().await;
-            settle_open_move(&host).await;
+            settle(&host, alone.owners_read).await;
             settle_done.send_replace(true);
         }
         host
@@ -330,14 +358,32 @@ impl SyncHost {
 
 // The service before this one still holds the state files the move rows are in: they are read once it lets go and
 // this one starts.
-async fn settle_when_free(host: std::sync::Weak<SyncHost>, settle_done: tokio::sync::watch::Sender<bool>) {
+async fn settle_when_free(
+    host: std::sync::Weak<SyncHost>,
+    settle_done: tokio::sync::watch::Sender<bool>,
+    owners_read: Option<TaskResult<()>>,
+) {
     let Some(slot) = host.upgrade().map(|held| Arc::downgrade(&held.service)) else {
         return;
     };
     ServiceSlot::start_when_free(slot).await;
     if let Some(held) = host.upgrade() {
-        held.acknowledge_moves().await;
-        settle_open_move(&held).await;
+        settle(&held, owners_read).await;
     }
     settle_done.send_replace(true);
+}
+
+// One process holds a state file at a time, so the moves are settled once the downgrade marks let go of the iCloud
+// file they read their owners from.
+async fn settle(host: &Arc<SyncHost>, owners_read: Option<TaskResult<()>>) {
+    host.acknowledge_moves().await;
+    if let Some(owners_read) = owners_read
+        && let Err(failure) = owners_read.await
+    {
+        tracing::warn!(
+            panicked = failure.is_panic(),
+            "the downgrade marks' read of the owners ended early"
+        );
+    }
+    settle_open_move(host).await;
 }

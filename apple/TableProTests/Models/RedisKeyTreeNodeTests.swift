@@ -302,6 +302,21 @@ struct RedisKeyTreeDisplayTests {
         }
     }
 
+    @Test("The Keys section answers a search: a matching key, none, a load still running, a failed load")
+    func searchAnswer() {
+        let content = RedisKeyTreeContent(
+            database: "0",
+            separator: ":",
+            keys: [(key: "user:1", type: "string"), (key: "session:abc", type: "string")]
+        )
+        #expect(RedisKeyTreeRows.searchAnswer(for: .loaded(content), searchText: "user") == .match)
+        #expect(RedisKeyTreeRows.searchAnswer(for: .loaded(content), searchText: " USER ") == .match)
+        #expect(RedisKeyTreeRows.searchAnswer(for: .loaded(content), searchText: "xyz") == .noMatch)
+        #expect(RedisKeyTreeRows.searchAnswer(for: .loading, searchText: "user") == .pending)
+        #expect(RedisKeyTreeRows.searchAnswer(for: .idle, searchText: "user") == .noMatch)
+        #expect(RedisKeyTreeRows.searchAnswer(for: .failed("denied"), searchText: "user") == .match)
+    }
+
     @Test("displayNodes returns empty for no match")
     func noMatch() {
         let content = RedisKeyTreeContent(database: "0", separator: ":", keys: [(key: "user:1", type: "string")])

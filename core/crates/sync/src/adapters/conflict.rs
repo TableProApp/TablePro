@@ -158,6 +158,8 @@ pub struct Conflicts<'a> {
     pub adapters: &'a Adapters,
     // Checked before each store write and the commit, as the approval queue does.
     pub fence: &'a dyn Fence,
+    // Kept until each write lands: the policy read a Team Library Keep Mine writes under (0055).
+    pub held: Option<Arc<dyn Send + Sync>>,
 }
 
 impl Conflicts<'_> {
@@ -232,23 +234,25 @@ impl Conflicts<'_> {
             Outcome::Delete if stored.is_some() => {
                 self.fence.check()?;
                 adapter
-                    .apply(
+                    .apply_holding(
                         key.scope,
                         vec![LocalChange::Delete {
                             record_id: key.record_id.clone(),
                         }],
+                        Box::new(self.held.clone()),
                     )
                     .await?;
             }
             Outcome::Put(fields, _) if stored.as_ref() != Some(fields) => {
                 self.fence.check()?;
                 adapter
-                    .apply(
+                    .apply_holding(
                         key.scope,
                         vec![LocalChange::Put {
                             record_id: key.record_id.clone(),
                             fields: fields.clone(),
                         }],
+                        Box::new(self.held.clone()),
                     )
                     .await?;
             }
@@ -278,7 +282,7 @@ impl Conflicts<'_> {
         }
         txn.delete(&RowKey::Conflict(key.clone())).await?;
         self.fence.check()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(self.held.clone())).await?;
         Ok(())
     }
 }

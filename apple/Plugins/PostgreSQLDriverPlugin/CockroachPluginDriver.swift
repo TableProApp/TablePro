@@ -190,8 +190,10 @@ final class CockroachPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        let comment = try await fetchRelationComment(table: table, schema: schema ?? core.currentSchema)
-        return PluginTableMetadata(tableName: table, comment: comment)
+        let result = try await catalogRead(
+            CockroachRelationSQL.relationCommentQuery(name: table, schema: schema ?? core.currentSchema)
+        )
+        return PluginTableMetadata(tableName: table, comment: result.rows.first?.first?.asText?.nilIfEmpty)
     }
 
     // COMMENT ON names no VIEW: https://docs.cockroachlabs.com/docs/stable/comment-on

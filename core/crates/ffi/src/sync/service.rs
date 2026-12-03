@@ -167,6 +167,21 @@ pub struct SyncStatusInfo {
     pub conflicts: u32,
     pub held: u32,
     pub queued_changes: u32,
+    pub unsynced: UnsyncedInfo,
+}
+
+// Pulled copies this device did not apply and its own changes kept here, by why; the app words each count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
+pub struct UnsyncedInfo {
+    pub changed_on_server: u32,
+    // Sealed under a key version a rotation replaced since.
+    pub replaced_keys: u32,
+    pub older_copy: u32,
+    pub unreadable: u32,
+    // Held for a reason the core cannot name now.
+    pub other: u32,
+    pub too_large: u32,
+    pub refused: u32,
 }
 
 // A scope as the server's last scopes body named it (core ADR 0051, Scopes; Policies). A switch is None where the scope

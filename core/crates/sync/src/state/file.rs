@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions, TryLockError};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -10,6 +11,7 @@ use sqlx::sqlite::{
 use sqlx::{AssertSqlSafe, ConnectOptions, Sqlite, Transaction};
 use tablepro_keys::encoding::Origin;
 use tablepro_storage::StoragePaths;
+use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use super::codec;
@@ -63,6 +65,8 @@ pub struct SqliteStateFiles {
     // keeps an open file from being deleted, and a dropped pool closes in the background.
     pools: Arc<Mutex<HashMap<PathBuf, SqlitePool>>>,
     device_store: Arc<dyn HostDeviceStore>,
+    // Each change in flight holds it for reading.
+    landing: Arc<RwLock<()>>,
 }
 
 impl std::fmt::Debug for SqliteStateFiles {
@@ -83,6 +87,7 @@ impl SqliteStateFiles {
             root,
             pools: Arc::default(),
             device_store,
+            landing: Arc::default(),
         }
     }
 
@@ -113,6 +118,24 @@ impl SqliteStateFiles {
 
 fn lock_path(path: &Path) -> PathBuf {
     path.with_extension("lock")
+}
+
+// A dropped caller, as a closed service's pass, must not leave the anchor a step ahead of the file (E2E F2). The change
+// holds `landing` for reading until it ends, so `settled` waits for it.
+async fn whole<T: Send + 'static>(
+    landing: &Arc<RwLock<()>>,
+    change: impl Future<Output = Result<T, StateError>> + Send + 'static,
+) -> Result<T, StateError> {
+    let landing = Arc::clone(landing).read_owned().await;
+    // Returned beside the outcome, so a store the dropped caller never took goes before `settled` returns.
+    match tokio::spawn(async move { (change.await, landing) }).await {
+        Ok((done, landing)) => {
+            drop(landing);
+            done
+        }
+        Err(failed) if failed.is_panic() => std::panic::resume_unwind(failed.into_panic()),
+        Err(_) => Err(io("the runtime ended a change to the state file")),
+    }
 }
 
 // One process per state file (0054, Scheduling). The lock lives beside the file, so deleting the file never frees it.
@@ -401,11 +424,10 @@ async fn open_sealed(
     integrity::open(tx, identity, bound, Arc::clone(device_store)).await
 }
 
-#[async_trait]
-impl StateFiles for SqliteStateFiles {
-    async fn open(&self, identity: StateIdentity) -> Result<Arc<dyn StateStore>, StateError> {
+impl SqliteStateFiles {
+    async fn open_whole(self, identity: StateIdentity) -> Result<SqliteState, StateError> {
         let path = self.path(&identity);
-        let lock = take_lock(&path)?;
+        let lock = Arc::new(take_lock(&path)?);
         self.close(&path).await;
         let (pool, newer) = connect(&path).await?;
         let (seal, opened) = match open_sealed(&pool, &identity, &self.device_store, newer).await {
@@ -418,16 +440,17 @@ impl StateFiles for SqliteStateFiles {
             }
         };
         self.pools().insert(path, pool.clone());
-        Ok(Arc::new(SqliteState {
+        Ok(SqliteState {
             identity,
             opened,
             pool,
             seal,
-            _lock: lock,
-        }))
+            lock,
+            landing: self.landing,
+        })
     }
 
-    async fn delete(&self, identity: StateIdentity) -> Result<(), StateError> {
+    async fn delete_whole(self, identity: StateIdentity) -> Result<(), StateError> {
         let path = self.path(&identity);
         let lock = take_lock(&path)?;
         self.close(&path).await;
@@ -444,6 +467,32 @@ impl StateFiles for SqliteStateFiles {
         integrity::forget(self.device_store.as_ref(), &identity).await?;
         drop(lock);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl StateFiles for SqliteStateFiles {
+    async fn open(&self, identity: StateIdentity) -> Result<Arc<dyn StateStore>, StateError> {
+        let opened = whole(&self.landing, self.clone().open_whole(identity)).await?;
+        Ok(Arc::new(opened))
+    }
+
+    async fn delete(&self, identity: StateIdentity) -> Result<(), StateError> {
+        whole(&self.landing, self.clone().delete_whole(identity)).await
+    }
+
+    async fn delete_holding(&self, identity: StateIdentity, held: Box<dyn Send>) -> Result<(), StateError> {
+        let deleting = self.clone().delete_whole(identity);
+        whole(&self.landing, async move {
+            let deleted = deleting.await;
+            drop(held);
+            deleted
+        })
+        .await
+    }
+
+    async fn settled(&self) {
+        drop(self.landing.write().await);
     }
 
     async fn other_row(&self, identity: &StateIdentity) -> Result<Option<StateIdentity>, StateError> {
@@ -494,7 +543,9 @@ pub struct SqliteState {
     opened: Opened,
     pool: SqlitePool,
     seal: Arc<Seal>,
-    _lock: File,
+    // A commit in flight holds it too, so the file stays locked until the commit lands, even past the store.
+    lock: Arc<File>,
+    landing: Arc<RwLock<()>>,
 }
 
 #[async_trait]
@@ -514,7 +565,13 @@ impl StateStore for SqliteState {
             tx,
             seal: Arc::clone(&self.seal),
             written: Written::default(),
+            lock: Arc::clone(&self.lock),
+            landing: Arc::clone(&self.landing),
         }))
+    }
+
+    async fn settled(&self) {
+        drop(self.landing.write().await);
     }
 
     // `secure_delete` zeroes what a delete removes in its pages, but a page freed before it was on can still hold
@@ -557,24 +614,36 @@ impl StateStore for SqliteState {
         if self.seal.provider() != Provider::Service {
             return Err(StateError::WrongIdentity);
         }
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
-        if integrity::holds_row_key_state(&mut tx).await? {
-            return Err(StateError::WrongIdentity);
-        }
-        let Some(Row::Binding(mut binding)) = read(&mut tx, &RowKey::Binding).await? else {
-            return Err(StateError::Integrity);
-        };
-        binding.device = device_row.0;
-        write(&mut tx, &Row::Binding(binding)).await?;
-        integrity::commit(&self.seal, tx, Written::default()).await?;
-        Ok(())
+        let (pool, seal, lock) = (self.pool.clone(), Arc::clone(&self.seal), Arc::clone(&self.lock));
+        whole(&self.landing, async move {
+            let moved = move_binding(&pool, &seal, device_row).await;
+            drop(lock);
+            moved
+        })
+        .await
     }
+}
+
+async fn move_binding(pool: &SqlitePool, seal: &Seal, device_row: DeviceRowId) -> Result<(), StateError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(sql)?;
+    if integrity::holds_row_key_state(&mut tx).await? {
+        return Err(StateError::WrongIdentity);
+    }
+    let Some(Row::Binding(mut binding)) = read(&mut tx, &RowKey::Binding).await? else {
+        return Err(StateError::Integrity);
+    };
+    binding.device = device_row.0;
+    write(&mut tx, &Row::Binding(binding)).await?;
+    integrity::commit(seal, tx, Written::default()).await?;
+    Ok(())
 }
 
 struct SqliteTxn {
     tx: Transaction<'static, Sqlite>,
     seal: Arc<Seal>,
     written: Written,
+    lock: Arc<File>,
+    landing: Arc<RwLock<()>>,
 }
 
 impl SqliteTxn {
@@ -698,7 +767,22 @@ impl StateTxn for SqliteTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
-        let Self { tx, seal, written } = *self;
-        integrity::commit(&seal, tx, written).await
+        self.commit_holding(Box::new(())).await
+    }
+
+    async fn commit_holding(self: Box<Self>, held: Box<dyn Send>) -> Result<Committed, StateError> {
+        let Self {
+            tx,
+            seal,
+            written,
+            lock,
+            landing,
+        } = *self;
+        whole(&landing, async move {
+            let committed = integrity::commit(&seal, tx, written).await;
+            drop((lock, held));
+            committed
+        })
+        .await
     }
 }

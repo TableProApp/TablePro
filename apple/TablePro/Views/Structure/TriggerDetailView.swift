@@ -6,6 +6,7 @@
 import Combine
 import SwiftUI
 import TableProPluginKit
+import TableProUtilities
 
 @MainActor
 final class TriggerInspectorState: ObservableObject {
@@ -14,9 +15,8 @@ final class TriggerInspectorState: ObservableObject {
     @Published var selectedIDs: Set<TriggerInfo.ID> = []
 
     func displayed(_ triggers: [TriggerInfo]) -> [TriggerInfo] {
-        let filtered = searchText.isEmpty
-            ? triggers
-            : triggers.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        let query = SidebarNameQuery(searchText)
+        let filtered = query.isEmpty ? triggers : triggers.filter { query.tier(of: $0.name) != nil }
         return TriggerListColumns.sorted(filtered, by: sortState)
     }
 

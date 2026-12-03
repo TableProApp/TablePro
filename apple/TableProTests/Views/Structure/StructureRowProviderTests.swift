@@ -77,6 +77,33 @@ struct StructureRowProviderTests {
         #expect(provider.filteredToSourceMap == [2])
     }
 
+    @Test("Filter matches a column's comment when the name misses, drawn or not")
+    func filterMatchesColumnComment() {
+        let manager = makeManager(columnNames: ["id", "name", "created"])
+        manager.workingColumns[0].comment = "客户编号"
+        manager.workingColumns[2].comment = "khách hàng tạo lúc"
+        for fields: Set<StructureColumnField> in [[.name, .type], [.name, .type, .comment]] {
+            let byCJK = StructureRowProvider(
+                changeManager: manager, tab: .columns, databaseType: .mysql, additionalFields: fields,
+                serverSupport: .unrestricted, filterText: "客户"
+            )
+            #expect(names(byCJK) == ["id"])
+            let byFolded = StructureRowProvider(
+                changeManager: manager, tab: .columns, databaseType: .mysql, additionalFields: fields,
+                serverSupport: .unrestricted, filterText: "khach hang"
+            )
+            #expect(names(byFolded) == ["created"])
+        }
+    }
+
+    @Test("Filter ignores accents and surrounding spaces, like the sidebar filter")
+    func filterFoldsAccentsAndTrims() {
+        let provider = makeProvider(columnNames: ["id", "café_total", "email"], filterText: " cafe ")
+        #expect(names(provider) == ["café_total"])
+        #expect(makeProvider(columnNames: ["id", "email"], filterText: " ").totalRowCount == 2)
+        #expect(makeProvider(columnNames: ["id", "email"], filterText: "id ").filteredToSourceMap == [0])
+    }
+
     @Test("A filter that matches nothing yields an empty display set")
     func filterMatchesNothing() {
         let provider = makeProvider(columnNames: ["id", "username", "email", "created"], filterText: "zzz")

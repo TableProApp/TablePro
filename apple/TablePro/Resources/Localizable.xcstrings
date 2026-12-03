@@ -5027,6 +5027,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ isn't included in your plan" : {
+
+    },
     "%@ isn't installed. Grids use System Mono." : {
       "localizations" : {
         "fr" : {
@@ -8612,6 +8615,9 @@
       }
     },
     "%1$@ must not repeat, but its generator makes only %2$@ different values." : {
+
+    },
+    "%1$@ needs a %2$@ plan" : {
 
     },
     "%1$@ of %2$@" : {
@@ -12230,7 +12236,13 @@
     "%lld change could not be uploaded to iCloud. It stays on this Mac and goes again on the next sync. Everything else is up to date." : {
 
     },
+    "%lld changes are too large to sync and stay on this Mac." : {
+
+    },
     "%lld changes could not be uploaded to iCloud. They stay on this Mac and go again on the next sync. Everything else is up to date." : {
+
+    },
+    "%lld changes couldn't be uploaded and stay on this Mac." : {
 
     },
     "%lld changes here were never uploaded to the earlier account." : {
@@ -12664,7 +12676,13 @@
         }
       }
     },
+    "%lld items are in a form this version of TablePro can't read. Update TablePro to apply them." : {
+
+    },
     "%lld items deleted on TablePro Sync since this Mac moved are deleted from iCloud too, unless another device changed them there." : {
+
+    },
+    "%lld items from TablePro Sync couldn't be read, so this Mac didn't apply them." : {
 
     },
     "%lld items go up." : {
@@ -12674,6 +12692,12 @@
 
     },
     "%lld items stay on this Mac: Local only and sample connections, and categories you turned off." : {
+
+    },
+    "%lld items were changed on the server after your devices sent them, so this Mac didn't apply them." : {
+
+    },
+    "%lld items were sent with keys your account has since replaced, so this Mac didn't apply them." : {
 
     },
     "%lld keys" : {
@@ -15411,7 +15435,13 @@
         }
       }
     },
+    "1 change couldn't be uploaded and stays on this Mac." : {
+
+    },
     "1 change here was never uploaded to the earlier account." : {
+
+    },
+    "1 change is too large to sync and stays on this Mac." : {
 
     },
     "1 change needs your approval" : {
@@ -15696,13 +15726,25 @@
     "1 item deleted on TablePro Sync since this Mac moved is deleted from iCloud too, unless another device changed it there." : {
 
     },
+    "1 item from TablePro Sync couldn't be read, so this Mac didn't apply it." : {
+
+    },
     "1 item goes up." : {
 
     },
     "1 item in a category you turned off stays on this Mac." : {
 
     },
+    "1 item is in a form this version of TablePro can't read. Update TablePro to apply it." : {
+
+    },
     "1 item stays on this Mac: a Local only or sample connection, or a category you turned off." : {
+
+    },
+    "1 item was changed on the server after your devices sent it, so this Mac didn't apply it." : {
+
+    },
+    "1 item was sent with keys your account has since replaced, so this Mac didn't apply it." : {
 
     },
     "1 key" : {
@@ -31883,6 +31925,9 @@
     "Approve this Mac from another device signed in to your account, or use your recovery key, then check again." : {
 
     },
+    "Approve this Mac from another device signed in to your account, or use your recovery key." : {
+
+    },
     "Approve this Mac from another of your devices first." : {
 
     },
@@ -32014,6 +32059,9 @@
           }
         }
       }
+    },
+    "Approves this Mac with your recovery key" : {
+
     },
     "Approving %lld changes…" : {
 
@@ -33446,6 +33494,9 @@
       }
     },
     "Asks for approval again" : {
+
+    },
+    "Asks one of your other devices to approve this Mac" : {
 
     },
     "Assistant" : {
@@ -86602,6 +86653,9 @@
         }
       }
     },
+    "Everything else is up to date." : {
+
+    },
     "Everything else keeps working without a license, with nothing counting down." : {
       "localizations" : {
         "fr" : {
@@ -104367,6 +104421,9 @@
         }
       }
     },
+    "If one of your devices was left out when your keys changed, approve it again." : {
+
+    },
     "If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release." : {
       "localizations" : {
         "fr" : {
@@ -104576,6 +104633,9 @@
         }
       }
     },
+    "If this keeps happening, ask your administrator to check the server." : {
+
+    },
     "If this keeps happening, check for a VPN, firewall or connection manager between you and the server that drops sessions." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -104587,6 +104647,9 @@
           }
         }
       }
+    },
+    "If this keeps happening, contact TablePro support at hello@tablepro.app." : {
+
     },
     "If this server uses Redis 6 or later ACL users, fill in the Username field." : {
       "extractionState" : "manual",
@@ -114660,6 +114723,9 @@
       }
     },
     "Keys changed" : {
+
+    },
+    "Keys Couldn't Be Restored" : {
 
     },
     "Keys listed with lru_crawler metadump" : {
@@ -130818,6 +130884,9 @@
       }
     },
     "Needs an API key" : {
+
+    },
+    "Needs Approval Again" : {
 
     },
     "Needs attention" : {
@@ -165993,6 +166062,9 @@
     "Recovery Key" : {
 
     },
+    "Recovery Key Needed" : {
+
+    },
     "Recovery Key Replaced" : {
 
     },
@@ -169776,6 +169848,9 @@
     "Removed from the team library" : {
 
     },
+    "Removed from Your Account" : {
+
+    },
     "Removed plugins stay loaded until TablePro relaunches." : {
       "localizations" : {
         "fr" : {
@@ -170980,6 +171055,9 @@
           }
         }
       }
+    },
+    "Report this to TablePro at security@tablepro.app." : {
+
     },
     "Report whether a connection is open, which database and schema it is on, and the server version." : {
       "localizations" : {
@@ -188541,6 +188619,9 @@
     "Set Up a Recovery Key" : {
 
     },
+    "Set up a recovery key for your account before this Mac syncs." : {
+
+    },
     "Set up a recovery key for your account before this Mac uploads, then check again." : {
 
     },
@@ -195771,6 +195852,9 @@
           }
         }
       }
+    },
+    "Some Changes Not Synced" : {
+
     },
     "Some Changes Not Uploaded" : {
       "extractionState" : "manual",
@@ -221822,6 +221906,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The server sent an older version of 1 item, so this Mac kept the one it has." : {
+
+    },
     "The server sent an unexpected message and the connection was reset. Run the query again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -221865,6 +221952,9 @@
       }
     },
     "The server sent keys that differ from ones this Mac already checked, so TablePro took the approval back and kept its own." : {
+
+    },
+    "The server sent older versions of %lld items, so this Mac kept the ones it has." : {
 
     },
     "The server showed keys this Mac couldn't verify, so nothing personal syncs here. Approve it again or use your recovery key." : {
@@ -241489,6 +241579,9 @@
           }
         }
       }
+    },
+    "Upgrade to %@" : {
+
     },
     "Upgrade…" : {
       "localizations" : {

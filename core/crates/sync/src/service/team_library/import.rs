@@ -4,6 +4,8 @@
 // Keep Mine or Keep Theirs. Nothing is lost offline, and nothing goes up without its base (0054, The offline queue is
 // on disk).
 
+use std::sync::Arc;
+
 use serde_json::Value;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryImported, TeamLibraryKind, TeamLibraryLocal, TeamLibraryRef};
@@ -106,14 +108,19 @@ impl ServiceSync {
         if !self.team_pulled(scope).await? || !self.team_sign_in_holds() {
             return Ok(());
         }
-        let _read = self.policy_read().await?;
+        let read = self.policy_read().await?;
         let local = self.team_local(scope).await?;
-        self.apply_each(scope, local.imports).await
+        self.apply_each(scope, local.imports, &read).await
     }
 
     // Only the imports applied here leave the list, matched whole, so one kept again meanwhile stays. A member that
     // waits for the person keeps the store's value, so an import approves nothing.
-    async fn apply_each(&self, scope: ScopeName, imports: Vec<TeamLibraryImported>) -> Result<(), SyncError> {
+    async fn apply_each(
+        &self,
+        scope: ScopeName,
+        imports: Vec<TeamLibraryImported>,
+        read: &Arc<tablepro_account::PolicyRead>,
+    ) -> Result<(), SyncError> {
         let bases = self.team_bases(scope).await?;
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let mut stores = Vec::new();
@@ -181,12 +188,14 @@ impl ServiceSync {
                     txn.put(Row::Conflict(conflict)).await?;
                 }
                 self.team_commit_check()?;
-                txn.commit().await?;
+                txn.commit_holding(Box::new(Arc::clone(read))).await?;
             }
             if !changes.is_empty() {
                 let (written, deleted) = changed_ids(&changes);
                 self.team_commit_check()?;
-                adapter.apply(scope, changes).await?;
+                adapter
+                    .apply_holding(scope, changes, Box::new(Arc::clone(read)))
+                    .await?;
                 // The next pass sends them, as a store's own write would ask for it (0060).
                 self.journal.changed(&[JournalEntry {
                     kind: adapter.kind(),
@@ -196,7 +205,7 @@ impl ServiceSync {
             }
         }
         self.team_commit_check()?;
-        self.update_local(scope, move |local| {
+        self.update_local_holding(scope, Some(read), move |local| {
             local.imports.retain(|held| !done.contains(held));
             for (import, code) in refused {
                 if let Some(held) = local.imports.iter_mut().find(|held| **held == import) {

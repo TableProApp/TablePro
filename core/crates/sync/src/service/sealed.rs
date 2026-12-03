@@ -6,15 +6,20 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+use tablepro_keys::KeysError;
+use tablepro_keys::body::parse_sealed;
 use tablepro_keys::encoding::Version;
 use tablepro_records::move_marker;
+use tablepro_records::schema::readable;
 
 use super::{PassCtx, ServiceMode, ServiceSync, begin};
+use crate::api::control::Unsynced;
 use crate::api::error::SyncError;
 use crate::api::ids::{ChangeTag, EpochId, KindName, RecordKey, ScopeName};
-use crate::api::key_flows::{OpenedRecord, RecordBody, RecordIds};
+use crate::api::key_flows::{OpenedRecord, RecordBody, RecordIds, RecordToOpen};
 use crate::api::state::{
-    BaseRow, FloorCopy, HeldReason, Row, RowKey, RowRange, SealedFloorRow, SealedIdRow, SealedMarkRow, StateTxn, Table,
+    BaseRow, FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, SealedFloorRow, SealedIdRow, SealedMarkRow,
+    StateTxn, Table,
 };
 use crate::api::transport::{DeletedReason, PulledRecord};
 
@@ -249,16 +254,112 @@ pub(super) async fn held_stale(txn: &mut dyn StateTxn, scope: ScopeName) -> Resu
         .await?
         .into_iter()
         .filter_map(|row| match row {
-            Row::Held(row)
-                if row.reason == HeldReason::Unreadable
-                    && is_sealed(row.key.scope, &row.key.kind)
-                    && tablepro_keys::record::is_wire_id(&row.key.record_id) =>
-            {
-                Some(row.key)
-            }
+            Row::Held(row) if is_refused_copy(&row) => Some(row.key),
             _ => None,
         })
         .collect())
+}
+
+// Under the id it was served at, which a server that renamed the row left malformed, never under a local id.
+pub(super) fn is_refused_copy(row: &HeldRow) -> bool {
+    row.reason == HeldReason::Unreadable
+        && is_sealed(row.key.scope, &row.key.kind)
+        && row.key.record_id.starts_with('~')
+}
+
+impl ServiceSync {
+    // Opened again by the pull's rules (0114, Reading), since a new held reason would raise the oldest reader (0105).
+    pub(super) async fn refused_copies(&self, rows: &[&HeldRow]) -> Unsynced {
+        let mut out = Unsynced::NONE;
+        let mut asked = Vec::new();
+        let mut kinds = Vec::new();
+        for row in rows {
+            let (Some(fields), None) = (&row.record.fields, row.record.deleted) else {
+                out.changed_on_server += 1;
+                continue;
+            };
+            // Before the tag only the server can have shaped the body; a suite this build does not know is a newer
+            // build's.
+            match serde_json::to_vec(fields).ok().map(|text| parse_sealed(&text)) {
+                Some(Ok(_)) => {
+                    asked.push(RecordToOpen {
+                        kind: row.key.kind.clone(),
+                        wire_id: row.key.record_id.clone(),
+                        fields: fields.clone(),
+                    });
+                    kinds.push(row.key.kind.clone());
+                }
+                Some(Err(KeysError::Suite { .. })) => out.unreadable += 1,
+                _ => out.changed_on_server += 1,
+            }
+        }
+        if asked.is_empty() {
+            return out;
+        }
+        let unnamed = u32::try_from(asked.len()).unwrap_or(u32::MAX);
+        // A locked device names no reason: its lock says why nothing personal syncs.
+        if self.hooks.locked().is_some() {
+            out.other = out.other.saturating_add(unnamed);
+            return out;
+        }
+        let opened = match self.keys.open_personal_records(asked).await {
+            Ok(opened) if opened.records.len() == kinds.len() => opened,
+            Ok(_) => {
+                out.other = out.other.saturating_add(unnamed);
+                return out;
+            }
+            Err(error) => {
+                tracing::debug!(code = error.code(), "the refused copies are not named now");
+                out.other = out.other.saturating_add(unnamed);
+                return out;
+            }
+        };
+        let mut floors: HashMap<RecordKey, Option<FloorCopy>> = HashMap::new();
+        if let Ok(mut txn) = begin(&self.state).await {
+            for (kind, record) in kinds.iter().zip(&opened.records) {
+                if let Ok(record) = record {
+                    let local = RecordKey::new(ScopeName::Personal, kind.clone(), record.local_id.clone());
+                    let copy = floor(txn.as_mut(), &local)
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|floor| floor.copy);
+                    floors.insert(local, copy);
+                }
+            }
+        }
+        for (kind, record) in kinds.into_iter().zip(opened.records) {
+            let record = match record {
+                Ok(record) => record,
+                Err(SyncError::Keys(KeysError::Open)) => {
+                    out.changed_on_server += 1;
+                    continue;
+                }
+                // Past the tag a device holding the key wrote it, so the server is not the one to name.
+                Err(_) => {
+                    out.other += 1;
+                    continue;
+                }
+            };
+            // The pull's order: readable before the version.
+            let local = RecordKey::new(ScopeName::Personal, kind, record.local_id.clone());
+            if let (Some(known), RecordBody::Fields(fields)) = (local.kind.known(), &record.body)
+                && !readable(known, &local.record_id, &store_fields(fields))
+            {
+                out.unreadable += 1;
+                continue;
+            }
+            if record.kv < opened.newest {
+                out.replaced_keys += 1;
+                continue;
+            }
+            match floors.get(&local).and_then(Option::as_ref) {
+                Some(copy) if (record.kv, record.rv) < (copy.kv, copy.rv) => out.older_copy += 1,
+                _ => out.other += 1,
+            }
+        }
+        out
+    }
 }
 
 // The rows a start-over drops: every personal row but the key objects', the floors, the wire ids, the batch in flight

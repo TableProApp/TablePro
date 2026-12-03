@@ -29,6 +29,11 @@ final class StructureDefinitionEditor: ObservableObject {
             refresh()
         }
     }
+
+    // What the filter applies: a blank field filters nothing and opens no collapsed section.
+    var filterText: String {
+        searchText.trimmingCharacters(in: .whitespaces)
+    }
     @Published private(set) var inspectorTarget: InspectorTarget = .table
     @Published private(set) var collapsedSections: Set<StructureSection>
     @Published var serverSupport = StructureServerSupport.unrestricted {
@@ -138,7 +143,7 @@ final class StructureDefinitionEditor: ObservableObject {
     }
 
     func isExpanded(_ section: StructureSection) -> Bool {
-        !collapsedSections.contains(section) || !searchText.isEmpty
+        !collapsedSections.contains(section) || !filterText.isEmpty
     }
 
     func setExpanded(_ section: StructureSection, _ isExpanded: Bool) {
@@ -228,19 +233,24 @@ final class StructureDefinitionEditor: ObservableObject {
         }
     }
 
-    // A filter that hides the definition is cleared first, or the selection would land on nothing.
     func reveal(section: StructureSection, entity id: UUID) {
+        reveal(section: section, entities: [id])
+    }
+
+    // A filter that hides a definition is cleared first, or the selection would land on nothing.
+    func reveal(section: StructureSection, entities ids: [UUID]) {
+        guard let last = ids.last else { return }
         if collapsedSections.contains(section) {
             setExpanded(section, true)
         }
         let adapter = adapter(for: section)
-        if adapter.model.displayIndex(of: adapter.rowID(forEntity: id)) == nil {
+        if ids.contains(where: { adapter.model.displayIndex(of: adapter.rowID(forEntity: $0)) == nil }) {
             if !searchText.isEmpty { searchText = "" }
             if adapter.store.valueFilter.isActive { adapter.model.setValueFilter(GridValueFilterState()) }
         }
-        adapter.select(entity: id)
+        adapter.select(entities: ids)
         // The section may have just expanded, so its grid scrolls the page once it is on screen.
-        let rowID = adapter.rowID(forEntity: id)
+        let rowID = adapter.rowID(forEntity: last)
         DispatchQueue.main.async { adapter.model.reveal(rowID: rowID) }
     }
 

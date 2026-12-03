@@ -96,6 +96,10 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
         return CoreAccountMapping.access(service.featureAccess(feature: code))
     }
 
+    func planFor(code: String) -> String? {
+        service?.planFor(feature: code)
+    }
+
     func server() -> AccountServer {
         guard let service else { return .production }
         return CoreAccountMapping.server(service.server(), isDevelopmentStack: isDevelopmentStack) ?? .production

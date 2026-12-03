@@ -281,13 +281,13 @@ struct FoundMove {
 
 impl SyncHost {
     async fn open_move_now(&self) -> Result<Option<FoundMove>, SyncError> {
-        let moved_out = match &self.icloud {
-            Ok(engine) => engine.sync.open_move().await?,
-            // The values forbid iCloud or it is not the provider: the file it used last is read, with no CloudKit call.
-            Err(_) => self.icloud_file_move().await?,
-        };
+        // Only iCloud's move counts under iCloud, so another provider never fails on the iCloud file.
         if self.config.provider == SyncProvider::ICloud
-            && let Some(row) = moved_out
+            && let Some(row) = match &self.icloud {
+                Ok(engine) => engine.sync.open_move().await?,
+                // The values forbid iCloud: the file it used last is read, with no CloudKit call.
+                Err(_) => self.icloud_file_move().await?,
+            }
         {
             return Ok(Some(FoundMove {
                 open: OpenMove {
@@ -338,11 +338,13 @@ impl SyncHost {
         let (Some(files), Some(account)) = (&self.files, &self.config.icloud_account) else {
             return Ok(None);
         };
-        let state = files
-            .open(tablepro_sync::api::state::StateIdentity::ICloud {
+        let state = crate::engines::open_when_free(
+            files.as_ref(),
+            &tablepro_sync::api::state::StateIdentity::ICloud {
                 user_record_name: account.clone(),
-            })
-            .await?;
+            },
+        )
+        .await?;
         // A restored file's move is no consent to move today's data.
         if state.opened().sync_tables == tablepro_sync::api::state::SyncTrust::Refill {
             let mut txn = state.begin().await?;

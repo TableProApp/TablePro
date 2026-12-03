@@ -22,14 +22,14 @@ use crate::api::adapter::RecordAdapter;
 use crate::api::cloudkit::{CloudKitFailure, CloudKitTransport};
 use crate::api::control::{
     HeldRecord, HeldRecordReason, NewIdentityChoice, NewIdentityPlan, PassReason, RecordApproval, SyncCategories,
-    SyncControl, SyncPhase, SyncStatus,
+    SyncControl, SyncPhase, SyncStatus, Unsynced,
 };
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey};
 use crate::api::legacy::LegacyMirror;
 use crate::api::state::{
-    BaseRow, MovePhase, MoveRow, Provider, PushWait, Row, RowKey, RowRange, Standing, StateFiles, StateIdentity,
-    StateStore, SyncTrust, Table,
+    BaseRow, HeldReason, MovePhase, MoveRow, Provider, PushWait, Row, RowKey, RowRange, Standing, StateFiles,
+    StateIdentity, StateStore, SyncTrust, Table,
 };
 use crate::cloudkit::fetch::{Categories, FetchReport, Fetcher, SCOPE, listed_key, read_everything_again};
 use crate::cloudkit::legacy::{Context, LegacyLink};
@@ -230,6 +230,7 @@ impl CloudKitSync {
                 conflicts: 0,
                 held: 0,
                 queued_changes: 0,
+                unsynced: Unsynced::NONE,
             }),
             approvals_mark: Mutex::new(approval::tally(std::iter::empty()).mark),
             waiting_logged: Mutex::default(),
@@ -303,11 +304,12 @@ impl CloudKitSync {
     }
 
     // The app is done with the engine: it stops, the pass in flight ends, and the state file goes, opened for it no
-    // more.
+    // more, once what the pass left of a change to it landed.
     pub async fn close(&self) {
         self.stop.stop();
         self.closed.store(true, Ordering::SeqCst);
         self.session.lock().await.state = None;
+        self.files.settled().await;
     }
 
     // The state file of the account this engine syncs, opened if no pass opened it yet: a move reads and marks it
@@ -343,8 +345,7 @@ impl CloudKitSync {
             phase,
         }))
         .await?;
-        let _held = fence.hold().await?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(fence.hold().await?)).await?;
         Ok(())
     }
 
@@ -922,7 +923,7 @@ impl CloudKitSync {
     }
 
     // The records held by id and the values waiting for the person.
-    async fn counts(&self, session: &Session) -> Option<(u32, Tally, Waiting)> {
+    async fn counts(&self, session: &Session) -> Option<(u32, Tally, Waiting, Unsynced)> {
         let state = session.state.as_ref()?;
         let mut txn = state.begin().await.ok()?;
         let held = txn.scan(&RowRange::Scope(Table::Held, SCOPE)).await.ok()?;
@@ -933,12 +934,17 @@ impl CloudKitSync {
             _ => None,
         }));
         let waiting = Waiting::of(held.iter().chain(&approvals));
-        Some((u32::try_from(held.len()).unwrap_or(u32::MAX), tally, waiting))
+        Some((
+            u32::try_from(held.len()).unwrap_or(u32::MAX),
+            tally,
+            waiting,
+            unsynced(&held),
+        ))
     }
 
     // A decision changed the values waiting and maybe a store: the counts and the app follow.
     async fn decided(&self, session: &Session) {
-        if let Some((_, tally, _)) = self.counts(session).await {
+        if let Some((_, tally, _, _)) = self.counts(session).await {
             self.take_tally(tally);
         }
         if let Some(events) = &self.events {
@@ -996,11 +1002,12 @@ impl CloudKitSync {
                 };
             }
         }
-        if let Some((held, _, _)) = &held {
+        if let Some((held, _, _, unsynced)) = &held {
             status.held = *held;
+            status.unsynced = *unsynced;
         }
         drop(status);
-        if let Some((_, tally, waiting)) = held {
+        if let Some((_, tally, waiting, _)) = held {
             let mut logged = lock(&self.waiting_logged);
             waiting.log(&logged);
             *logged = waiting;
@@ -1011,6 +1018,24 @@ impl CloudKitSync {
             events.status_changed();
         }
     }
+}
+
+// A wait, as a value for the person or a kind this build does not know, is not counted.
+fn unsynced(held: &[Row]) -> Unsynced {
+    let mut unsynced = Unsynced::NONE;
+    for row in held {
+        if let Row::Held(row) = row {
+            match row.reason {
+                HeldReason::Unreadable | HeldReason::RefusedInRefill => unsynced.unreadable += 1,
+                HeldReason::Collides => unsynced.other += 1,
+                HeldReason::UnknownKind
+                | HeldReason::AwaitingApproval
+                | HeldReason::AwaitingDeviceApproval
+                | HeldReason::AwaitingStore => {}
+            }
+        }
+    }
+    unsynced
 }
 
 #[async_trait]

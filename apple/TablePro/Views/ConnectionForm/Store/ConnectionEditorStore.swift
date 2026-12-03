@@ -105,6 +105,9 @@ final class ConnectionEditorStore: ObservableObject {
     // Keys a load could not read are never deleted; values it read are not written back unchanged.
     var unreadableSecretKeys: Set<String> = []
     var loadedSecrets: [String: String] = [:]
+    // The secrets a connect checks against where it dials, as a read put them in the draft, with where the library
+    // pointed the connection then.
+    var secretReadings: [SecretWritePlan.Item: SecretReading] = [:]
 
     var testRun: TestRun?
     var lastTestedFingerprint: ConnectionEditorEngine.TestFingerprint?
@@ -194,6 +197,7 @@ final class ConnectionEditorStore: ObservableObject {
     func commit(_ next: ConnectionDraft) {
         let normalized = ConnectionEditorEngine.normalized(next, traits)
         if normalized != draft {
+            forgetSecretReadings(changedFrom: draft, to: normalized)
             draft = normalized
             if pastedURLSnapshot != nil, !isApplyingPaste {
                 dismissPastedURLNotice()

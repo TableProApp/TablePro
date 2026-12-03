@@ -246,6 +246,17 @@ struct FavoriteNodeTests {
         }
     }
 
+    @Test("Filter tree ignores accents and surrounding spaces, like the table rows beside it")
+    func filterFoldsAccentsAndTrims() {
+        let fav1 = makeFavorite(name: "Café report")
+        let fav2 = makeFavorite(name: "Sales Data")
+        let nodes: [FavoriteNode] = [.favorite(fav1), .favorite(fav2)]
+
+        #expect(FavoritesTreeFilter.filterTree(nodes, searchText: "cafe").compactMap(\.asFavorite?.id) == [fav1.id])
+        #expect(FavoritesTreeFilter.filterTree(nodes, searchText: "report ").compactMap(\.asFavorite?.id) == [fav1.id])
+        #expect(FavoritesTreeFilter.filterTree(nodes, searchText: " ").count == 2)
+    }
+
     @Test("Filter tree by keyword")
     func filterByKeyword() {
         let fav1 = makeFavorite(name: "A", keyword: "usr")

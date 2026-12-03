@@ -40,6 +40,9 @@ public enum SyncStatusKind
 {
     Starting,
     UpToDate,
+
+    // Everything else synced; Unsynced says what stays out and why.
+    NotSynced,
     Syncing,
     Waiting,
     DownloadingOnly,
@@ -85,7 +88,7 @@ public sealed record SyncPane(
     // The code that explains the status, which the page words.
     string? Problem,
     SyncLockCause? LockCause,
-    DateTimeOffset? LastPass,
+    DateTimeOffset? LastSynced,
     bool OffersSyncNow,
     bool ShowsCategories,
     IReadOnlyList<SyncServerPolicy> ServerPolicies,
@@ -93,6 +96,18 @@ public sealed record SyncPane(
     // Records whose pulled values wait for the person, on any provider, Team Library's included.
     int WaitingApprovals = 0)
 {
+    // Only under a status that says the rest synced.
+    public SyncUnsynced Unsynced { get; init; } = SyncUnsynced.None;
+
+    // Gated as the Account keys page gates them.
+    public bool OffersApproval => Status == SyncStatusKind.NeedsApproval
+        || (Status == SyncStatusKind.Locked && LockCause is { } cause && AccountKeysPage.CanAskForApproval(cause));
+
+    public bool OffersRecovery => Status == SyncStatusKind.NeedsApproval
+        || (Status == SyncStatusKind.Locked && LockCause is { } cause && AccountKeysPage.CanRecover(cause));
+
+    public bool OffersRecoveryKeySetup => Status == SyncStatusKind.NeedsRecoveryKey;
+
     public const string Feature = "service_sync";
 
     // One choice or none: the picker shows the organization's, takes no other and says it is managed, as on the Mac.
@@ -119,8 +134,8 @@ public sealed record SyncPane(
         _ => [],
     };
 
-    // Up to date gives its place to the first of what waits.
-    public bool WaitsInStatus => Status == SyncStatusKind.UpToDate && Waits.Count > 0;
+    // Up to date, or the rest synced, gives its place to the first of what waits.
+    public bool WaitsInStatus => (Status is SyncStatusKind.UpToDate or SyncStatusKind.NotSynced) && Waits.Count > 0;
 
     // With no status, as with sync off and Team Library values waiting, what waits gets a card of its own.
     public bool ShowsWaitingCard => Status is null && Waits.Count > 0;
@@ -128,7 +143,7 @@ public sealed record SyncPane(
     // What the status or the card lists under its title, so what waits stays in sight while a pass runs.
     public IReadOnlyList<SyncWaiting> WaitsUnderTitle => Status switch
     {
-        null or SyncStatusKind.UpToDate => [.. Waits.Skip(1)],
+        null or SyncStatusKind.UpToDate or SyncStatusKind.NotSynced => [.. Waits.Skip(1)],
         SyncStatusKind.ChangesNeedApproval => [.. Waits.Where(waiting => waiting != SyncWaiting.Approvals)],
         _ => Waits,
     };
@@ -196,6 +211,7 @@ public sealed record SyncPane(
             : null;
         var live = licensed && !newIdentity && !refused;
         var (status, problem) = live ? StatusOf(inputs) : default;
+        var rested = status is SyncStatusKind.UpToDate or SyncStatusKind.NotSynced or SyncStatusKind.ChangesNeedApproval;
         return new SyncPane(
             true,
             inputs.Access != FeatureAccess.Available,
@@ -203,7 +219,7 @@ public sealed record SyncPane(
             status,
             problem,
             status == SyncStatusKind.Locked && inputs.Keys is KeyState.Locked locked ? locked.Cause : null,
-            live ? inputs.Status?.LastPass : null,
+            live ? inputs.Status?.LastSynced : null,
             live && status is not (SyncStatusKind.Syncing or SyncStatusKind.Starting),
             licensed,
             policies,
@@ -214,6 +230,7 @@ public sealed record SyncPane(
             SelfHosted = selfHosted,
             GraceEndsAt = notice == SyncNotice.Grace ? inputs.ServerLicense?.GraceEndsAt : null,
             WaitingConflicts = Math.Max(inputs.WaitingConflicts, 0),
+            Unsynced = rested ? inputs.Status?.Unsynced ?? SyncUnsynced.None : SyncUnsynced.None,
         };
     }
 
@@ -280,8 +297,17 @@ public sealed record SyncPane(
             return (SyncStatusKind.Waiting, status.Problem);
         }
 
+        // The core leaves a pass that failed for good at rest with its code.
+        if (status.Phase is SyncPhase.Idle or SyncPhase.NeedsApproval
+            && status.Problem is { } code
+            && AfterFailedPass(code) is { } failed)
+        {
+            return (failed, code);
+        }
+
         return status.Phase switch
         {
+            SyncPhase.Idle when status.Unsynced.Total > 0 => (SyncStatusKind.NotSynced, null),
             SyncPhase.Idle => (SyncStatusKind.UpToDate, null),
             SyncPhase.Waiting => (SyncStatusKind.Waiting, status.Problem),
             SyncPhase.PullOnly => (SyncStatusKind.DownloadingOnly, null),
@@ -290,6 +316,15 @@ public sealed record SyncPane(
             _ => (SyncStatusKind.Unavailable, status.Problem),
         };
     }
+
+    // The core's scheduler tries the failures it can get past by itself again; any other waits for the person.
+    private static SyncStatusKind? AfterFailedPass(string code) => code switch
+    {
+        "sync.cancelled" or "sync.adapter.unreadable" => null,
+        "sync.network" or "sync.server" or "sync.rate_limited" or "sync.restore_check_unavailable"
+            or "sync.state.busy" or "account.unreachable" => SyncStatusKind.Waiting,
+        _ => SyncStatusKind.Unavailable,
+    };
 }
 
 // What the upload dialog asks for before anything goes up (core ADR 0055, PersonalSyncProvider; 0056).

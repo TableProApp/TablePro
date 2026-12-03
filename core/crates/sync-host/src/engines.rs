@@ -483,6 +483,23 @@ pub(crate) const FILE_POLL: Duration = Duration::from_millis(100);
 const FILE_WAIT_TRIES: u32 = 50;
 const FILE_POLL_MAX: Duration = Duration::from_secs(5);
 
+// A state file read outside its engine, as the iCloud file once iCloud stopped, waits as a call does for one a closing
+// service or another read in this process still holds.
+pub(crate) async fn open_when_free(
+    files: &dyn StateFiles,
+    identity: &StateIdentity,
+) -> Result<Arc<dyn StateStore>, StateError> {
+    let mut opened = files.open(identity.clone()).await;
+    for _ in 1..FILE_WAIT_TRIES {
+        if !matches!(opened, Err(StateError::Busy)) {
+            break;
+        }
+        tokio::time::sleep(FILE_POLL).await;
+        opened = files.open(identity.clone()).await;
+    }
+    opened
+}
+
 // The TablePro Sync engine, or why it is not running. It starts with the server out of reach, since the transport binds
 // to the sign-in the account holds; a start that failed for a reason that passes, as a locked device store, is tried
 // again by the next call that needs the engine, for the same sign-in only; any other failure holds until the app opens

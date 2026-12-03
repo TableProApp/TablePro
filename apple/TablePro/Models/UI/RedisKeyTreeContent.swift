@@ -5,11 +5,10 @@
 
 import Foundation
 import TableProPluginKit
+import TableProUtilities
 
-/// One successful key tree load: the keys one database answered with, and the tree built from them.
-///
-/// The database travels with the keys so a later load can tell a refresh of the same database, whose
-/// rows it keeps while it runs, from a move to another one, whose rows describe a scope it has left.
+// The database travels with the keys so a later load can tell a refresh of the same database, whose rows it keeps
+// while it runs, from a move to another one, whose rows describe a scope it has left.
 internal struct RedisKeyTreeContent: Sendable {
     let database: String
     let separator: String
@@ -43,11 +42,19 @@ internal struct RedisKeyTreeContent: Sendable {
     }
 
     func displayNodes(searchText: String) -> [RedisKeyNode] {
-        guard !searchText.isEmpty else { return rootNodes }
+        let query = SidebarNameQuery(searchText)
+        guard !query.isEmpty else { return rootNodes }
 
-        let filtered = keys.filter { $0.key.localizedCaseInsensitiveContains(searchText) }
+        let filtered = keys.filter { query.tier(of: $0.key) != nil }
         if filtered.isEmpty { return [] }
 
         return RedisKeyTreeViewModel.buildTree(keys: filtered, separator: separator)
+    }
+
+    // What `displayNodes` would show anything for, without building the tree.
+    func hasMatch(searchText: String) -> Bool {
+        let query = SidebarNameQuery(searchText)
+        guard !query.isEmpty else { return !keys.isEmpty }
+        return keys.contains { query.tier(of: $0.key) != nil }
     }
 }
