@@ -3,9 +3,11 @@
 //  TableProTests
 //
 
+import Combine
 import Foundation
 import TableProFFI
 import TableProSSHConfig
+import TableProSSHTransport
 import Testing
 
 @testable import TablePro
@@ -330,7 +332,7 @@ struct ConnectionEditorStoreSecretStateTests {
         #expect(fixture.sshProfiles.updateProfile(moved))
 
         #expect(testedPassword(store, fixture) == nil)
-        #expect(store.draft.credentials.password == "loaded")
+        #expect(store.draft.credentials.password.isEmpty)
     }
 
     @Test("Test Connection sends no password the editor read before a pull landed one for the connection")
@@ -481,6 +483,237 @@ struct ConnectionEditorStoreSecretStateTests {
 
         #expect(fixture.storage.loadConnection(id: connection.id)?.host == "new.example.com")
         #expect(fixture.storage.loadPassword(for: connection.id) == nil)
+    }
+
+    // MARK: - What the form shows of a read secret that moved
+
+    private static var clearedNote: String {
+        String(localized: "This connection changed outside this window. Enter it again.")
+    }
+
+    private func movesBastion(_ bastion: SSHProfile, _ fixture: ConnectionEditorStoreFixture) {
+        var moved = bastion
+        moved.host = "bastion-b.example.com"
+        #expect(fixture.sshProfiles.updateProfile(moved))
+    }
+
+    @Test("A password read before the SSH profile moved leaves its field, which says why, and Save keeps the stored one")
+    func profileMoveClearsTheReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        movesBastion(bastion, fixture)
+
+        let note = store.issue(for: .builtIn(.password))
+        store.update { $0.name = "Orders (renamed)" }
+        _ = try store.save().get()
+
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(note?.severity == .warning)
+        #expect(note?.message == Self.clearedNote)
+        #expect(fixture.storage.loadPassword(for: connection.id) == "loaded")
+    }
+
+    @Test("A password typed before the SSH profile moved is the person's and stays, with no note")
+    func profileMoveKeepsATypedPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        store.update { $0.credentials.password = "typed" }
+        movesBastion(bastion, fixture)
+
+        #expect(store.draft.credentials.password == "typed")
+        #expect(store.issue(for: .builtIn(.password)) == nil)
+    }
+
+    @Test("The note on a cleared password goes once the person types one, and stays gone when they empty it again")
+    func typingRemovesTheNote() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        movesBastion(bastion, fixture)
+        let cleared = store.issue(for: .builtIn(.password))
+
+        store.update { $0.credentials.password = "typed" }
+        let typed = store.issue(for: .builtIn(.password))
+        store.update { $0.credentials.password = "" }
+
+        #expect(cleared != nil)
+        #expect(typed == nil)
+        #expect(store.issue(for: .builtIn(.password)) == nil)
+    }
+
+    @Test("A password that lands with no record change clears the read one once the pass is read back, and Save keeps it")
+    func landingReadBackClearsTheReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        try synced(fixture).store(secret: passwordReference(connection.id), value: "pulled")
+
+        let beforeReadBack = store.draft.credentials.password
+        fixture.storage.readCoreWrites()
+        let note = store.issue(for: .builtIn(.password))
+        let dirty = store.hasUnsavedChanges
+        store.update { $0.name = "Orders (renamed)" }
+        _ = try store.save().get()
+
+        #expect(beforeReadBack == "loaded")
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(note?.message == Self.clearedNote)
+        #expect(!dirty)
+        #expect(fixture.storage.loadPassword(for: connection.id) == "pulled")
+    }
+
+    @Test("SSH secrets read before a pull moved the connection leave their fields, each shown one saying why")
+    func connectionMoveClearsTheReadSSHSecrets() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        var connection = postgres()
+        connection.sshTunnelMode = .inline(SSHConfiguration(
+            enabled: true,
+            host: "bastion.example.com",
+            username: "deploy",
+            authMethod: .password,
+            totpMode: .autoGenerate
+        ))
+        #expect(fixture.storage.addConnection(connection))
+        fixture.storage.saveSSHPassword("ssh-loaded", for: connection.id)
+        fixture.storage.saveKeyPassphrase("phrase-loaded", for: connection.id)
+        fixture.storage.saveTOTPSecret("JBSWY3DPEHPK3PXP", for: connection.id)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let loaded = [store.draft.ssh.password, store.draft.ssh.keyPassphrase, store.draft.ssh.totpSecret]
+        var moved = connection
+        moved.host = "new.example.com"
+        fixture.storage.updateConnection(moved, byUser: false)
+        fixture.events.connectionUpdated.send(nil)
+
+        #expect(loaded == ["ssh-loaded", "phrase-loaded", "JBSWY3DPEHPK3PXP"])
+        #expect(store.draft.ssh.password.isEmpty)
+        #expect(store.draft.ssh.keyPassphrase.isEmpty)
+        #expect(store.draft.ssh.totpSecret.isEmpty)
+        #expect(store.issue(for: .builtIn(.sshPassword))?.message == Self.clearedNote)
+        #expect(store.issue(for: .builtIn(.sshTOTPSecret))?.message == Self.clearedNote)
+        #expect(!store.hasUnsavedChanges)
+    }
+
+    @Test("Ask Every Time chosen after a cleared password still takes the stored one out on Save")
+    func askEveryTimeAfterAClearDeletesTheStoredPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        try synced(fixture).store(secret: passwordReference(connection.id), value: "pulled")
+        fixture.storage.readCoreWrites()
+        let cleared = store.draft.credentials.password
+
+        store.setPasswordPrompt(true)
+        _ = try store.save().get()
+
+        #expect(cleared.isEmpty)
+        #expect(fixture.storage.loadPassword(for: connection.id) == nil)
+    }
+
+    @Test("After a pull clears the SSH secrets, turning TOTP off takes its stored secret out and keeps the SSH password")
+    func totpOffAfterAClearDeletesOnlyTheTOTPSecret() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        var connection = postgres()
+        connection.sshTunnelMode = .inline(SSHConfiguration(
+            enabled: true,
+            host: "bastion.example.com",
+            username: "deploy",
+            authMethod: .password,
+            totpMode: .autoGenerate
+        ))
+        #expect(fixture.storage.addConnection(connection))
+        fixture.storage.saveSSHPassword("ssh-loaded", for: connection.id)
+        fixture.storage.saveTOTPSecret("JBSWY3DPEHPK3PXP", for: connection.id)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        var moved = connection
+        moved.host = "new.example.com"
+        fixture.storage.updateConnection(moved, byUser: false)
+        fixture.events.connectionUpdated.send(nil)
+        let cleared = [store.draft.ssh.password, store.draft.ssh.totpSecret]
+
+        store.update { $0.ssh.totpMode = .none }
+        _ = try store.save().get()
+
+        #expect(cleared == ["", ""])
+        #expect(fixture.storage.loadTOTPSecret(for: connection.id) == nil)
+        #expect(fixture.storage.loadSSHPassword(for: connection.id) == "ssh-loaded")
+    }
+
+    @Test("Undo of a URL pasted before a clear brings back no read password for Test Connection to send")
+    func undoAfterAClearRestoresNoReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        undoManager.beginUndoGrouping()
+        store.applyPastedURL("postgresql://app@db2.example.com:5432/orders", undoManager: undoManager)
+        undoManager.endUndoGrouping()
+        let pasteCanUndo = undoManager.canUndo
+        let pastedPassword = store.draft.credentials.password
+        movesBastion(bastion, fixture)
+
+        let canUndo = undoManager.canUndo
+        if canUndo {
+            undoManager.undo()
+        }
+
+        #expect(pasteCanUndo)
+        #expect(pastedPassword == "loaded")
+        #expect(!canUndo)
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(testedPassword(store, fixture) == nil)
+    }
+
+    @Test("A URL pasted over a cleared password leaves it cleared, so an edit, Undo and Save still keep the stored password")
+    func pasteLeavesAClearedFieldAlone() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        try synced(fixture).store(secret: passwordReference(connection.id), value: "pulled")
+        fixture.storage.readCoreWrites()
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        undoManager.beginUndoGrouping()
+        store.applyPastedURL("postgresql://app:pasted@db2.example.com:5432/orders", undoManager: undoManager)
+        undoManager.endUndoGrouping()
+        let pasted = (host: store.draft.host, password: store.draft.credentials.password)
+        store.update { $0.name = "Orders 2" }
+
+        undoManager.undo()
+        let note = store.issue(for: .builtIn(.password))
+        store.update { $0.name = "Orders (renamed)" }
+        _ = try store.save().get()
+
+        #expect(pasted.host == "db2.example.com")
+        #expect(pasted.password.isEmpty)
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(note?.message == Self.clearedNote)
+        #expect(fixture.storage.loadPassword(for: connection.id) == "pulled")
+    }
+
+    @Test("A move that comes while the SSH profile sheet is open clears the read password once the sheet closes unsaved")
+    func moveDuringTheProfileSheetWaitsForItToClose() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, _) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        store.presentSSHProfileEditing()
+        var moved = try #require(fixture.storage.loadConnection(id: connection.id))
+        moved.host = "new.example.com"
+        fixture.storage.updateConnection(moved, byUser: false)
+        fixture.events.connectionUpdated.send(nil)
+
+        let whileOpen = store.draft.credentials.password
+        store.sshProfileSheet = nil
+        store.clearSecretsReadingAsMissing()
+
+        #expect(whileOpen == "loaded")
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(store.issue(for: .builtIn(.password)) != nil)
     }
 }
 

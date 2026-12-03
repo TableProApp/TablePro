@@ -25,7 +25,8 @@ extension ConnectionEditorEngine {
         layout: EditorLayout? = nil
     ) -> [FieldIssue] {
         let layout = layout ?? self.layout(draft, traits, context)
-        var pending: [PendingIssue] = []
+        // First, so a row says why it is empty before it says it needs a value.
+        var pending = clearedSecretIssues(draft, context)
         pending += generalIssues(draft, traits, context, layout: layout)
         pending += transportIssues(draft, traits, context)
         pending += sslIssues(draft, traits)
@@ -41,6 +42,20 @@ extension ConnectionEditorEngine {
             }
         }
         return issues
+    }
+
+    private static func clearedSecretIssues(_ draft: ConnectionDraft, _ context: EditorContext) -> [PendingIssue] {
+        context.clearedSecrets
+            .filter { secretValue($0, in: draft).isEmpty }
+            .map(row(for:))
+            .sorted { $0.accessibilityIdentifier < $1.accessibilityIdentifier }
+            .map { row in
+                PendingIssue(
+                    row: row,
+                    message: String(localized: "This connection changed outside this window. Enter it again."),
+                    severity: .warning
+                )
+            }
     }
 
     // MARK: - General

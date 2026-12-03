@@ -156,4 +156,64 @@ struct SecretWritePlanTests {
         let plan = ConnectionEditorEngine.secretPlan(draft, mysql, originalTraits: snowflake, EditorContext())
         #expect(plan.stagedDeletes.contains(.pluginField(fieldId)))
     }
+
+    // MARK: - Fields the store cleared
+
+    private func probe(_ name: String, _ fields: [ConnectionField]) -> ConnectionTypeTraits {
+        var traits = ConnectionTypeTraits(type: DatabaseType(rawValue: name))
+        traits.fields = fields
+        return traits
+    }
+
+    @Test("A field the store cleared deletes nothing while the record still has a place for it")
+    func clearedFieldDeletesNothing() {
+        let vault = probe("Probe", [ConnectionField(id: "vaultToken", label: "Vault Token", secure: true)])
+        var baseline = ConnectionDraft.new(type: vault.type, traits: vault)
+        baseline.credentials.storedPasswordState = .stored
+        baseline.credentials.password = "loaded"
+        baseline.setFieldValue("token-loaded", for: "vaultToken")
+        var draft = baseline
+        draft.credentials.password = ""
+        draft.setFieldValue("", for: "vaultToken")
+        var context = EditorContext()
+        context.clearedSecrets = [.password, .pluginField("vaultToken")]
+        let merged = DatabaseConnection(name: "Orders", host: "db.example.com", type: vault.type)
+
+        let plan = ConnectionEditorEngine.secretPlan(
+            draft, vault, originalTraits: vault, context, since: baseline, mergedInto: merged
+        )
+
+        #expect(!plan.deletesAfterRecord.contains(.password))
+        #expect(!plan.stagedDeletes.contains(.pluginField("vaultToken")))
+    }
+
+    @Test("A field the store cleared is deleted once the person moves the record off it: Ask Every Time, or a type without it")
+    func clearedFieldGoesWithItsPlace() {
+        let vault = probe("Probe", [ConnectionField(id: "vaultToken", label: "Vault Token", secure: true)])
+        let plain = probe("Plain", [])
+        var baseline = ConnectionDraft.new(type: vault.type, traits: vault)
+        baseline.credentials.storedPasswordState = .stored
+        baseline.credentials.password = "loaded"
+        baseline.setFieldValue("token-loaded", for: "vaultToken")
+        var prompted = baseline
+        prompted.credentials.password = ""
+        prompted.credentials.promptsForPassword = true
+        var retyped = ConnectionDraft.new(type: plain.type, traits: plain)
+        retyped.setFieldValue("", for: "vaultToken")
+        var context = EditorContext()
+        context.clearedSecrets = [.password, .pluginField("vaultToken")]
+        var promptedRecord = DatabaseConnection(name: "Orders", host: "db.example.com", type: vault.type)
+        promptedRecord.promptForPassword = true
+
+        let askEveryTime = ConnectionEditorEngine.secretPlan(
+            prompted, vault, originalTraits: vault, context, since: baseline, mergedInto: promptedRecord
+        )
+        let otherType = ConnectionEditorEngine.secretPlan(
+            retyped, plain, originalTraits: vault, context, since: baseline,
+            mergedInto: DatabaseConnection(name: "Orders", host: "db.example.com", type: plain.type)
+        )
+
+        #expect(askEveryTime.deletesAfterRecord.contains(.password))
+        #expect(otherType.stagedDeletes.contains(.pluginField("vaultToken")))
+    }
 }
