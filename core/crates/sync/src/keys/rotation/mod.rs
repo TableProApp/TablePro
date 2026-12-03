@@ -915,6 +915,7 @@ impl KeyService {
                     SyncError::Rejected { .. }
                     | SyncError::Keys(_)
                     | SyncError::NotAllowed { .. }
+                    | SyncError::TeamNotRead { .. }
                     | SyncError::Locked { .. },
                 ) => {
                     if !steps.stuck.contains(&team) {

@@ -47,7 +47,7 @@ internal struct TeamKeysPage: View {
         .accessibilityIdentifier("settings-page-team-keys")
         .task(id: signedInWithLicenseKey) {
             guard !signedInWithLicenseKey else { return }
-            await model.load()
+            await model.refresh()
         }
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
@@ -171,7 +171,7 @@ private struct TeamKeyStatusSection: View {
                             .controlSize(.small)
                             .accessibilityLabel(Text("Loading"))
                     } else {
-                        Button(String(localized: "Try Again")) { Task { await model.load() } }
+                        Button(String(localized: "Try Again")) { Task { await model.refresh() } }
                             .fixedSize()
                     }
                 }

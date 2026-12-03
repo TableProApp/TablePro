@@ -7685,6 +7685,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_not_allowed" xml:space="preserve">
     <value>This computer can't do this now. It may need approval from another device first.</value>
   </data>
+  <data name="Error_sync_team_not_read" xml:space="preserve">
+    <value>This computer is still reading the team from the server. Try again in a moment.</value>
+  </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
   </data>

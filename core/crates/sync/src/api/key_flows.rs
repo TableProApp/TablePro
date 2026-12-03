@@ -1011,6 +1011,10 @@ pub struct TeamKeys {
     // The device read who holds the current version. False while it has the version, as an approval brings it, but not
     // yet the key objects that say who holds it: no holder is left only once that is read (E2E W12).
     pub holders_known: bool,
+    // The device read the team's roster in the epoch it syncs the team in. Until then it can tell neither whether the
+    // team has a key nor who is on it, and creating, confirming, rotating or restarting its key answers
+    // `sync.team_not_read` (E2E O5).
+    pub roster_known: bool,
     pub members: Vec<MemberKeys>,
     // The stop reports owners and admins see (0051, A stopped device).
     pub stopped: Vec<StoppedDevice>,

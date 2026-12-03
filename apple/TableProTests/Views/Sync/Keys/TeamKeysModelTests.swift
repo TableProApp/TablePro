@@ -51,6 +51,47 @@ struct TeamKeysModelTests {
         #expect(model.loadFailure == TeamKeysFailureText.message(code: "sync.network"))
     }
 
+    // E2E O5: the web portal made the team after this Mac's last pass.
+    @Test("Opening a team this Mac has not read runs one pass, then offers Create")
+    func openingAnUnreadTeamRunsAPass() async {
+        let read = F.snapshot(version: nil, holder: false, members: [F.member(F.you, isYou: true, role: .owner, status: .noKeys)])
+        service.update { state in
+            state.snapshot = F.snapshot(version: nil, holder: false, members: [], rosterKnown: false)
+            state.afterPass = read
+        }
+        let model = model(role: .owner)
+
+        await model.refresh()
+
+        #expect(service.calls == [.syncKeys])
+        #expect(model.snapshot == read)
+        #expect(model.status == .noKeys(canCreate: true))
+    }
+
+    @Test("Opening a team this Mac has read runs no pass")
+    func openingAReadTeamRunsNoPass() async {
+        let model = model()
+
+        await model.refresh()
+
+        #expect(service.calls.isEmpty)
+        #expect(model.status == .holder(version: 3))
+    }
+
+    @Test("A pass that fails while the team is unread says why and offers no key action")
+    func failedPassForAnUnreadTeamSaysWhy() async {
+        service.update { state in
+            state.snapshot = F.snapshot(version: nil, holder: false, members: [], rosterKnown: false)
+            state.failures["syncKeysNow"] = F.failure("sync.network")
+        }
+        let model = model(role: .owner)
+
+        await model.refresh()
+
+        #expect(model.status == .readingKeys)
+        #expect(model.loadFailure == TeamKeysFailureText.message(code: "sync.network"))
+    }
+
     @Test("Confirming wraps to that member and reloads")
     func confirmsAndReloads() async {
         let model = model()

@@ -497,6 +497,9 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public TeamKeys? Keys { get; set; }
 
+    // What a keys pass leaves the team at, when it reads something new.
+    public TeamKeys? KeysAfterPass { get; set; }
+
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
 
     // An upload clears the unsent edits only while this holds.
@@ -605,6 +608,17 @@ internal sealed class FakeTeamCalls : ITeamCalls
         if (answer.IsCompletedSuccessfully && UploadSends)
         {
             Unsent.Clear();
+        }
+
+        return answer;
+    }
+
+    public Task SyncKeysNowAsync()
+    {
+        var answer = Answer("keys now", true);
+        if (answer.IsCompletedSuccessfully && KeysAfterPass is { } read)
+        {
+            Keys = read;
         }
 
         return answer;

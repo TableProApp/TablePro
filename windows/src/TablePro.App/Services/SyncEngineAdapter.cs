@@ -173,6 +173,8 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task SyncNowAsync() => sync.SyncNowAsync(SyncPassReason.Person);
 
+    public Task SyncKeysNowAsync() => sync.SyncKeysNowAsync();
+
     public Task<TeamKeys> GetTeamKeysAsync(string team) => sync.GetTeamKeysAsync(team);
 
     public Task CreateTeamKeysAsync(string team) => sync.CreateTeamKeysAsync(team);

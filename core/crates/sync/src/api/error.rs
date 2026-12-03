@@ -53,6 +53,10 @@ pub enum SyncError {
     // The call needs an approved device, a device store or keys this device does not hold.
     #[error("this device cannot {what} now")]
     NotAllowed { what: &'static str },
+    // A team call before this device read what it acts on: the roster in the epoch it syncs the team in, or who holds
+    // the key. The next pass of the team reads it (0051, `members`).
+    #[error("this device has not read the team's {what} yet")]
+    TeamNotRead { what: &'static str },
     // An approval or a conflict a pull changed since the person was shown it: nothing is decided, and the app shows
     // it again (0066, Rules).
     #[error("the {what} changed since it was shown")]
@@ -89,6 +93,7 @@ impl SyncError {
             Self::EarlierChangeApplied => "sync.earlier_change_applied",
             Self::Unknown { .. } => "sync.unknown",
             Self::NotAllowed { .. } => "sync.not_allowed",
+            Self::TeamNotRead { .. } => "sync.team_not_read",
             Self::Changed { .. } => "sync.changed",
             Self::Cancelled => "sync.cancelled",
             Self::MoveIncomplete => "sync.move_incomplete",

@@ -15,7 +15,8 @@ internal enum TeamKeyStatus: Equatable {
     case restoreWait
     case restartHeld
     case noKeys(canCreate: Bool)
-    // This Mac has the version but has not read yet who holds it, so no restart is offered (core ADR 0118).
+    // This Mac has not read the team's roster yet, or has the version but not yet who holds it, so no key action is
+    // offered (core ADR 0118, 0120).
     case readingKeys
     case noHolderLeft(canRestart: Bool)
     case awaitingConfirmation
@@ -55,6 +56,10 @@ internal enum TeamKeysPresentation {
             }
         case .ok:
             break
+        }
+        // Before the roster is read, no version can mean a team with no keys or one this Mac has not pulled yet.
+        guard snapshot.rosterKnown else {
+            return .readingKeys
         }
         guard let version = snapshot.version else {
             return .noKeys(canCreate: team.role == .owner)
@@ -266,6 +271,8 @@ internal enum TeamKeysFailureText {
             return String(localized: "This Mac is locked. Approve it again from another of your devices.")
         case "sync.not_allowed":
             return String(localized: "This Mac can't do that right now.")
+        case "sync.team_not_read":
+            return String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":

@@ -59,6 +59,8 @@ impl TeamFlows for FakeKeyFlows {
             rotation_due: held.rotation_due,
             holder: held.holder,
             holders_known: held.version.is_some(),
+            // A team this fake holds came with its roster.
+            roster_known: true,
             members: held
                 .members
                 .iter()

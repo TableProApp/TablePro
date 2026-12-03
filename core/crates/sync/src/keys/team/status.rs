@@ -65,6 +65,7 @@ impl KeyService {
             // Who holds a version always takes in its signer once read, so none names a version an approval brought
             // whose key objects the device has not judged yet.
             holders_known: book.row().is_some_and(|row| !row.holders.is_empty()),
+            roster_known: roster.is_some(),
             members,
             stopped,
         })

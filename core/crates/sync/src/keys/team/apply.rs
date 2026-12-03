@@ -699,9 +699,9 @@ impl KeyService {
     }
 
     pub(super) async fn roster_of(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<Roster, SyncError> {
-        self.current_roster(txn, team).await?.ok_or(SyncError::NotAllowed {
-            what: "act on a team before its roster is read in the epoch it syncs in",
-        })
+        self.current_roster(txn, team)
+            .await?
+            .ok_or(SyncError::TeamNotRead { what: "roster" })
     }
 }
 
