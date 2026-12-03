@@ -106,31 +106,28 @@ extension ConnectionEditorStore {
 
     func test() {
         revealAllIssues()
+        // The person sees what Test signs in without before it starts.
+        clearSecretsReadingAsMissing()
         guard canTest else { return }
         let runId = UUID()
         let testId = UUID()
         let record = testRecord(testId: testId)
         // A linked profile owns the decision, so a profile set to ask every time asks here too.
         let prompts = ConnectionCredentialResolver.promptsForPassword(record)
-        let missing = secretsReadingAsMissing()
-        var tested = draft
-        for item in missing {
-            ConnectionEditorEngine.setSecretValue(item, to: "", in: &tested)
-        }
-        let receipt = persistTestSecrets(of: tested, for: testId, prompts: prompts)
+        let receipt = persistTestSecrets(of: draft, for: testId, prompts: prompts)
         pendingTestReceipts[testId] = receipt
 
         let context = TestContext(
             runId: runId,
             record: record,
-            password: tested.credentials.password,
+            password: draft.credentials.password,
             prompts: prompts,
-            sshPassword: tested.usesSSHServer && tested.ssh.profileId == nil ? tested.ssh.password : nil,
+            sshPassword: draft.usesSSHServer && draft.ssh.profileId == nil ? draft.ssh.password : nil,
             displayName: effectiveName,
             isAPIToken: traits.connectionMode == .apiOnly,
-            signInFields: tested.fieldValues,
+            signInFields: draft.fieldValues,
             typeName: traits.displayName,
-            readings: secretReadings.filter { !missing.contains($0.key) }
+            readings: secretReadings
         )
         testState = .running
         var run = TestRun(

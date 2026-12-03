@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import Combine
 import Foundation
 import os
 @testable import TablePro
@@ -461,6 +462,28 @@ struct CoreLibraryStoreTests {
 
         #expect(reopened.addConnection(connection("beta")))
         #expect(reopened.storeIsTrusted)
+    }
+
+    @Test("A sync pass that lands only a secret still tells the app a connection changed, and one with nothing new does not")
+    func aLandedSecretAloneIsAnnounced() throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        #expect(storage.addConnection(alpha))
+        var announcements: [UUID?] = []
+        let subscription = fixture.events.connectionUpdated.sink { announcements.append($0) }
+        defer { subscription.cancel() }
+
+        storage.readCoreWrites()
+        let quiet = announcements
+        let synced = KeychainSyncedSecrets(keychain: fixture.keychain, landings: storage.library.secretLandings)
+        try synced.store(
+            secret: SyncedSecretRef(parent: .connection, parentId: alpha.id.uuidString, kind: "password"),
+            value: "pulled"
+        )
+        storage.readCoreWrites()
+
+        #expect(quiet.isEmpty)
+        #expect(announcements == [nil])
     }
 
     @Test("A connection save over a core file changed since a trusted read keeps the values only the core names")

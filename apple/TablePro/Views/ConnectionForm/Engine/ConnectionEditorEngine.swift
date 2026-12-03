@@ -22,6 +22,9 @@ struct EditorContext: Equatable, Sendable {
     var sshProfiles: [SSHProfile] = []
     var sshProfilesLoadFailed = false
     var sshConfigEntries: [SSHConfigEntry] = []
+    // Read secrets the store took out of the form once they stopped going where the connection points (core ADR
+    // 0116), until the person types a value.
+    var clearedSecrets: Set<SecretWritePlan.Item> = []
 
     func credentialProfile(_ id: UUID?) -> CredentialProfile? {
         guard let id else { return nil }

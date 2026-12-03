@@ -135,12 +135,39 @@ extension ConnectionEditorStore {
         }
     }
 
-    // A field the person changed holds their own value from then on, even when they type the read one again.
+    // A field the person changed holds their own value from then on, even when they type the read one again. A cleared
+    // field's mark goes once it holds a value.
     func forgetSecretReadings(changedFrom old: ConnectionDraft, to new: ConnectionDraft) {
         for item in Array(secretReadings.keys)
         where ConnectionEditorEngine.secretValue(item, in: old) != ConnectionEditorEngine.secretValue(item, in: new) {
             secretReadings[item] = nil
         }
+        let filled = context.clearedSecrets.filter { !ConnectionEditorEngine.secretValue($0, in: new).isEmpty }
+        if !filled.isEmpty {
+            context.clearedSecrets.subtract(filled)
+        }
+    }
+
+    // A read secret that reads as missing leaves its field, which notes why, so a value Test and Save no longer use
+    // never looks used. While the field stays empty it is no edit: the window has nothing more to save, and Save
+    // deletes its item only when the record no longer uses it.
+    func clearSecretsReadingAsMissing() {
+        let missing = secretsReadingAsMissing()
+        guard !missing.isEmpty else { return }
+        var next = draft
+        for item in missing {
+            ConnectionEditorEngine.setSecretValue(item, to: "", in: &next)
+        }
+        // A snapshot taken before holds the read values, which no reading would stop once Undo restored them.
+        if var pending = pendingPastedURL {
+            for item in missing {
+                ConnectionEditorEngine.setSecretValue(item, to: "", in: &pending.snapshot)
+            }
+            pendingPastedURL = pending
+        }
+        undoManager?.removeAllActions(withTarget: self)
+        context.clearedSecrets.formUnion(missing)
+        commit(next)
     }
 
     // A secret read here reads as missing once the library points its connection elsewhere than it did at the read,
@@ -178,12 +205,18 @@ extension ConnectionEditorStore {
         context.sshProfiles = sshStorage.loadProfiles()
         context.sshProfilesLoadFailed = sshStorage.lastLoadFailed
         context.sshConfigEntries = self.context.sshConfigEntries
+        context.clearedSecrets = self.context.clearedSecrets
         return context
     }
 
+    // Every change to the library or its profiles comes through here. The profile sheet's own save moves the
+    // connection on the person's word, so its readings are renewed before the check, once the sheet is done.
     func refreshContext() {
         context = makeContext()
         refreshDerivedState()
+        if sshProfileSheet == nil {
+            clearSecretsReadingAsMissing()
+        }
     }
 
     // The config parse runs off the main thread; the matching host is picked once the entries arrive.

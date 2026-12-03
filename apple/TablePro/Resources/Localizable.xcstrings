@@ -226260,6 +226260,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "This connection changed outside this window. Enter it again." : {
+
+    },
     "This connection comes from a file in a linked folder, so its author chose the database file it opens." : {
 
     },

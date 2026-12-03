@@ -89,6 +89,11 @@ extension ConnectionEditorStore {
         }
         var next = draft
         next.apply(parsed, traits: traits, policy: isNew ? .newConnection : .existingConnection, safeModeFloor: safeModeFloor)
+        // A cleared field stays out of a paste: its Undo would bring the field back empty without the mark, and Save would
+        // read that as the person's clear.
+        for item in context.clearedSecrets where ConnectionEditorEngine.secretValue(item, in: draft).isEmpty {
+            ConnectionEditorEngine.setSecretValue(item, to: "", in: &next)
+        }
         commit(next)
         let notice = PastedURLNotice(
             changes: ConnectionDraft.changedValues(from: snapshot, to: draft, traits: traits),
