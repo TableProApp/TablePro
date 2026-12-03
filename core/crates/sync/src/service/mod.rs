@@ -193,6 +193,8 @@ struct PassCtx {
     keys_ready: bool,
     // A journal pass diffs only these records.
     named: Option<JournalIds>,
+    // An approval sheet's poll, which reads the personal scope and sends nothing a pass over everything owes.
+    approval_poll: bool,
     // The categories as the pass began.
     categories: DeviceCategories,
     // What each history entry sealed this pass was before sealing, so a refusal is remembered by it.
@@ -996,6 +998,7 @@ impl ServiceSync {
             approved,
             keys_ready: false,
             named,
+            approval_poll: why == PassReason::ApprovalPoll,
             categories: self.categories(),
             sealed_prints: HashMap::new(),
             awaiting_copies: HashSet::new(),
@@ -1011,7 +1014,7 @@ impl ServiceSync {
         let mut scopes = self.reachable(&ctx);
         // The session's steps and the approval arrive in the personal scope alone (0056), so the sheet's poll costs the
         // scopes body and one pull whatever the teams (0051, Rate limits).
-        if why == PassReason::ApprovalPoll {
+        if ctx.approval_poll {
             scopes.retain(|info| info.scope == ScopeName::Personal);
         }
         self.read_stores(&mut ctx, &scopes).await?;
@@ -1024,8 +1027,13 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
-        // A key flow's failure ends the pass only after the rest of it ran, so the records still go up.
-        let flows = self.resume_flows().await;
+        // A key flow's failure ends the pass only after the rest of it ran, so the records still go up. The sheet's own
+        // session moves on at each of its polls (`approval_session`), so its poll resumes no flow.
+        let flows = if ctx.approval_poll {
+            Ok(())
+        } else {
+            self.resume_flows().await
+        };
         let pushed = self.push_and_write(&mut ctx, session, &names).await;
         match (pushed, flows) {
             (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
@@ -1047,7 +1055,10 @@ impl ServiceSync {
             }
         }
         self.write_stores(ctx).await?;
-        self.stop_actions(ctx).await?;
+        // A team's stop report goes again on every pass that sends them, so the sheet's poll leaves them to the others.
+        if !ctx.approval_poll {
+            self.stop_actions(ctx).await?;
+        }
         self.transfers.pass_ended(&ctx.body.limits);
         match ctx.cut_off.first() {
             Some((_, error)) => Err(error.clone()),
