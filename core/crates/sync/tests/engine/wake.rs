@@ -244,3 +244,48 @@ async fn journal_wakes_that_never_stop_do_not_hold_off_the_poll() {
         .collect();
     assert!(polls.len() >= 2, "{:?}", pass.reasons());
 }
+
+// A pass over everything covers a journal wake and an approval poll asked with it, and a journal pass, which pulls
+// every scope, covers an approval poll.
+#[tokio::test(start_paused = true)]
+async fn an_approval_poll_runs_only_when_nothing_wider_asked() {
+    let pass = Recorder::new(Vec::new(), DAY, None);
+    let wake = Wake::new();
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+
+    for asked in [
+        vec![PassReason::ApprovalPoll, PassReason::Journal, PassReason::KeyFlow],
+        vec![PassReason::ApprovalPoll, PassReason::Journal],
+        vec![PassReason::ApprovalPoll],
+    ] {
+        for why in asked {
+            wake.pass_soon(why);
+        }
+        pass.done.notified().await;
+    }
+
+    assert_eq!(
+        pass.reasons(),
+        [PassReason::KeyFlow, PassReason::Journal, PassReason::ApprovalPoll]
+    );
+}
+
+// An approval sheet polls every 1.5 s while it is open, and the poll still reads every scope when it falls due.
+#[tokio::test(start_paused = true)]
+async fn approval_polls_that_never_stop_do_not_hold_off_the_poll() {
+    let pass = Recorder::new(Vec::new(), Duration::from_secs(10), None);
+    let wake = Wake::new();
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+
+    for _ in 0..30 {
+        wake.pass_soon(PassReason::ApprovalPoll);
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+    }
+
+    let polls = pass
+        .reasons()
+        .into_iter()
+        .filter(|why| *why == PassReason::Poll)
+        .count();
+    assert!(polls >= 4, "{:?}", pass.reasons());
+}

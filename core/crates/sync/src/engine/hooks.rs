@@ -181,4 +181,8 @@ impl KeyHooks for EngineHooks {
     fn pass_soon(&self) {
         self.wake.pass_soon(PassReason::KeyFlow);
     }
+
+    fn approval_poll_soon(&self) {
+        self.wake.pass_soon(PassReason::ApprovalPoll);
+    }
 }

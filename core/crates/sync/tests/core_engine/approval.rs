@@ -6,7 +6,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_records::envelope::SecretKind;
-use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{ApprovalFlows, KeyState, LockCause, MemberKeyStatus, SessionPhase, TeamFlows};
 use tablepro_sync::api::scopes::Role;
@@ -16,7 +16,7 @@ use tablepro_sync::api::transport::{Proof, PullRequest, Transport};
 use tablepro_sync_testing::FakeServer;
 use uuid::Uuid;
 
-use super::device::Device;
+use super::device::{Device, Read};
 use super::harness::new_account;
 
 #[tokio::test]
@@ -47,6 +47,54 @@ async fn an_approval_confirmed_before_it_arrived_is_taken_by_the_pass_after_a_re
         "{:?}",
         n.key_state().await
     );
+}
+
+// E2E O9: the server allows 120 calls a minute per sign-in and the sheet polls every 1.5 s, so each poll reads the
+// scopes body and the personal scope only, where the session's steps arrive, whatever teams the account is in. A pass
+// over everything also reads the team.
+#[tokio::test]
+async fn an_approval_poll_reads_the_scopes_body_and_the_personal_scope_alone() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let team = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    server.add_team(team, &[(account, Role::Owner)]);
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::with_team_library(&server, account, "dev_a", dir.path()).await;
+    a.genesis().await;
+    a.pass().await;
+    let n = Device::with_team_library(&server, account, "dev_n", dir.path()).await;
+    n.try_pass().await.unwrap();
+    let request = n.keys.request_approval().await.unwrap();
+    a.pass().await;
+    a.keys.choose_request(request).await.unwrap();
+    let reads_of = |pass: PassReason| {
+        let n = &n;
+        async move {
+            let before = n.wire.reads().len();
+            n.sync.run_pass(pass).await.unwrap();
+            n.wire.reads()[before..].to_vec()
+        }
+    };
+
+    // The first brings A's `nonce` step, after which this pass sends N's `reveal`; the second brings that back.
+    let mut polls = Vec::new();
+    for _ in 0..3 {
+        polls.push(reads_of(PassReason::ApprovalPoll).await);
+    }
+    let words = n.keys.approval_session(request).await.unwrap().phase;
+    let full = reads_of(PassReason::KeyFlow).await;
+
+    // A page that brings records is followed by the one that says the pull caught up.
+    for polled in &polls {
+        assert_eq!(polled.first(), Some(&Read::Scopes), "{polled:?}");
+        assert!(
+            polled[1..].iter().all(|read| *read == Read::Pull(ScopeName::Personal)),
+            "{polled:?}"
+        );
+    }
+    assert_eq!(polls[2], [Read::Scopes, Read::Pull(ScopeName::Personal)]);
+    assert!(matches!(words, SessionPhase::Compare { .. }), "{words:?}");
+    assert!(full.contains(&Read::Pull(ScopeName::Team(team))), "{full:?}");
 }
 
 // The same for an account in a team whose key another of its devices made: the team scope holds that device's copy of

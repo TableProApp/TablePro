@@ -147,14 +147,15 @@ impl Wake {
         }
     }
 
-    // One pass covers every reason asked for since the last take. It is a journal pass only when nothing else asked,
-    // since a journal pass diffs only the records the journal named.
+    // One pass covers every reason asked for since the last take. A journal pass, which pulls every scope, runs only
+    // when no reason that covers all asked, and an approval poll only when nothing else did.
     fn take(&self) -> Option<PassReason> {
         let mut reasons = self.reasons();
         let why = reasons
             .iter()
             .copied()
-            .find(|why| *why != PassReason::Journal)
+            .find(|why| why.covers_all())
+            .or_else(|| reasons.iter().copied().find(|why| *why == PassReason::Journal))
             .or_else(|| reasons.first().copied());
         reasons.clear();
         why
@@ -193,7 +194,7 @@ pub fn spawn(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, backoff: Backoff
 }
 
 // The poll falls due a poll interval after the last full pass, so journal passes, which diff only what they were told
-// of, never put it off.
+// of, and approval polls, which read only the personal scope, never put it off.
 async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Backoff) {
     let mut poll_at = tokio::time::Instant::now() + pass.poll_interval();
     // The code of the failure the passes are in, so a device offline for hours warns once, not on every retry.
@@ -208,7 +209,7 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
             }
             why = wake.next() => why,
         };
-        if why != PassReason::Journal {
+        if why.covers_all() {
             poll_at = tokio::time::Instant::now() + pass.poll_interval();
         }
         if stop.is_stopped() {

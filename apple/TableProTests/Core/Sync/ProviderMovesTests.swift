@@ -1149,6 +1149,25 @@ struct ProviderMovesTests {
         ))
     }
 
+    // E2E O9: the server answered, so a Mac it asked to wait is online.
+    @Test("A wait the server named is never worded as being offline", arguments: [
+        "sync.rate_limited", "sync.restore_check_unavailable"
+    ])
+    func serverWaitIsNotOffline(code: String) {
+        let message = ProviderMoves.message(forCode: code)
+
+        #expect(message == String(
+            localized: "TablePro Sync asked this Mac to wait. Your data stays on this Mac; try again in a minute."
+        ))
+        #expect(message != ProviderMoves.message(forCode: "sync.network"))
+    }
+
+    @Test("A server error is not worded as being offline")
+    func serverErrorIsNotOffline() {
+        #expect(ProviderMoves.message(forCode: "sync.server") == ProviderMoves.message(forCode: ""))
+        #expect(ProviderMoves.message(forCode: "sync.server") != ProviderMoves.message(forCode: "sync.network"))
+    }
+
     // E2E F33: approval can't help a removed Mac, so its words are its own.
     @Test("A removed Mac is told it was removed, not to ask for approval")
     func removedMacHasItsOwnWords() {

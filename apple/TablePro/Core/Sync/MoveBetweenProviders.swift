@@ -728,8 +728,11 @@ extension ProviderMoves {
             return String(localized: "This Mac was removed from your account. Sign in again to use TablePro Sync here.")
         case "sync.locked", "sync.not_allowed", "sync.device_not_approved":
             return String(localized: "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key.")
-        case "sync.network", "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "account.unreachable":
+        case "sync.network", "account.unreachable":
             return String(localized: "TablePro Sync cannot be reached. Your data stays on this Mac; try again once you are online.")
+        // The server answered and named a wait (core ADR 0051, Rate limits), so this Mac is online.
+        case "sync.rate_limited", "sync.restore_check_unavailable":
+            return String(localized: "TablePro Sync asked this Mac to wait. Your data stays on this Mac; try again in a minute.")
         case "sync.feature_required", "sync.license_expired", "sync.seat_required":
             return String(localized: "Your account no longer includes TablePro Sync uploads. Your data stays on this Mac.")
         case "sync.signed_out":

@@ -784,3 +784,49 @@ async fn a_removal_sends_the_key_device_it_expects_and_reads_the_one_the_server_
     assert_eq!(unsaid, Ok(ClearedKeyDevice::NotSaid));
     assert_eq!(refused, Err(TransportError::KeyDeviceChanged));
 }
+
+// The server's limit counts every `/v2` call of the sign-in, so after its 429 no call of any kind goes out until the
+// `Retry-After` passes, and each answers the wait left (0051, Rate limits; E2E O9).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_429_holds_every_call_of_the_sign_in_until_its_retry_after_passes() {
+    let (api, log) = server(|index, _| match index {
+        0 => (
+            429,
+            "retry-after: 1\r\n".to_owned(),
+            r#"{"type":"about:blank","title":"Rate limited","status":429,"code":"rate_limited"}"#.to_owned(),
+        ),
+        _ => ok(r#"{"records":[],"cursor":"c9"}"#.to_owned()),
+    });
+    let (transport, _) = transport(&api).await;
+    let team = ScopeName::parse(TEAM).unwrap();
+    let read = |scope| PullRequest {
+        scope,
+        cursor: None,
+        limit: None,
+        proof: Proof::None,
+    };
+
+    let limited = transport.pull(read(team)).await;
+    let pull_held = transport.pull(read(team)).await;
+    let scopes_held = transport.scopes(None, Proof::None).await;
+    let sent_while_held = log.lock().unwrap().len();
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    let after = transport.pull(read(team)).await;
+
+    assert_eq!(
+        limited,
+        Err(TransportError::RateLimited {
+            retry_after_ms: Some(1_000)
+        })
+    );
+    for held in [pull_held.map(|_| ()), scopes_held.map(|_| ())] {
+        let wait = match held {
+            Err(TransportError::RateLimited { retry_after_ms }) => retry_after_ms,
+            other => panic!("{other:?}"),
+        };
+        assert!(wait.is_some_and(|wait| (1..=1_000).contains(&wait)), "{wait:?}");
+    }
+    assert_eq!(sent_while_held, 1);
+    assert!(after.expect("a page after the wait").caught_up);
+    assert_eq!(log.lock().unwrap().len(), 2);
+}

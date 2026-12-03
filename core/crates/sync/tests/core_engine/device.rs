@@ -46,12 +46,19 @@ impl Clock for ServerClock {
 }
 
 // The device's client, which can hold its next push until the test lets it go, as when another device writes between
-// this one's pull and its push, or lose it to the network.
+// this one's pull and its push, or lose it to the network. It keeps the reads it sent, in order.
 pub struct Wire {
     client: FakeClient,
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
     untagged: AtomicBool,
+    reads: Mutex<Vec<Read>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Read {
+    Scopes,
+    Pull(ScopeName),
 }
 
 impl Wire {
@@ -61,7 +68,12 @@ impl Wire {
             held: Mutex::new(None),
             cut: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            reads: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn reads(&self) -> Vec<Read> {
+        self.reads.lock().unwrap().clone()
     }
 
     // The first notify says the push was reached; the push goes once the second is notified.
@@ -85,6 +97,7 @@ impl Wire {
 #[async_trait]
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
+        self.reads.lock().unwrap().push(Read::Pull(request.scope));
         self.client.pull(request).await
     }
 
@@ -114,6 +127,7 @@ impl Transport for Wire {
 #[async_trait]
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        self.reads.lock().unwrap().push(Read::Scopes);
         self.client.scopes(if_none_match, proof).await
     }
 
