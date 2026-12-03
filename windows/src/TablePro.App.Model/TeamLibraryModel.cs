@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using TablePro.Interop;
 
@@ -950,6 +952,120 @@ public static class TeamConflicts
     {
         ArgumentNullException.ThrowIfNull(conflict);
         return Value(conflict.Mine, "name") ?? Value(conflict.Theirs, "name");
+    }
+
+    // A team connection's members that name a server or URL, which a team member may have typed with a password in it.
+    private static readonly string[] Destinations = ["host", "database", "sshConfig", "additionalFields"];
+
+    // The record's type names its engine, as on the review page: a file engine keeps a path in database.
+    public static bool OpensFile(TeamConflict conflict, ApprovalLookup lookup)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(lookup);
+        return (Value(conflict.Theirs, "type") ?? Value(conflict.Mine, "type")) is { } type
+            && lookup.Engine(type) is { DefaultPort: null };
+    }
+
+    // One field's value as the dialog shows it. A team connection's server or URL is named as the review page names it,
+    // without userinfo, query or fragment. Its driver fields stay JSON, since this app has no words for the macOS
+    // drivers' fields, but a URL among them is named the same way. A personal record shows the person's own values.
+    public static string? Shown(TeamConflict conflict, string? side, string field, bool opensFile)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(field);
+        if (conflict.Record.Kind != "library_connection" || Element(side, field) is not { } value)
+        {
+            return Value(side, field);
+        }
+
+        return (field, value.ValueKind) switch
+        {
+            ("host", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
+            ("database", JsonValueKind.String) when opensFile => DestinationText.ShownFile(value.GetString() ?? string.Empty),
+            ("database", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
+            ("sshConfig", JsonValueKind.Object) => Json(value, (name, text) => name == "host" ? DestinationText.Shown(text) : text),
+            ("additionalFields", JsonValueKind.Object) => Json(
+                value,
+                (_, text) => text.Contains("://", StringComparison.Ordinal) ? DestinationText.Shown(text) : text),
+            _ => Value(side, field),
+        };
+    }
+
+    // The two versions read alike because they differ only in a part the dialog never shows, such as a URL's password.
+    public static bool ChangedOutOfSight(TeamConflict conflict, string field, bool opensFile)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(field);
+        return conflict.Mine is not null && conflict.Theirs is not null
+            && conflict.Record.Kind == "library_connection" && Destinations.Contains(field)
+            && string.Equals(Shown(conflict, conflict.Mine, field, opensFile), Shown(conflict, conflict.Theirs, field, opensFile), StringComparison.Ordinal)
+            && !string.Equals(Value(conflict.Mine, field), Value(conflict.Theirs, field), StringComparison.Ordinal);
+    }
+
+    private static JsonElement? Element(string? json, string field)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty(field, out var value)
+                && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+                ? value.Clone()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The value's JSON with each string as `shown` names it, given the member that holds it.
+    private static string Json(JsonElement value, Func<string?, string, string> shown)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            Write(writer, value, null, shown);
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static void Write(Utf8JsonWriter writer, JsonElement value, string? member, Func<string?, string, string> shown)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in value.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    Write(writer, property.Value, property.Name, shown);
+                }
+
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in value.EnumerateArray())
+                {
+                    Write(writer, item, member, shown);
+                }
+
+                writer.WriteEndArray();
+                break;
+            case JsonValueKind.String:
+                writer.WriteStringValue(shown(member, value.GetString() ?? string.Empty));
+                break;
+            default:
+                value.WriteTo(writer);
+                break;
+        }
     }
 
     // One field's value as text: a string as it is, a number or a boolean as JSON writes it, an object or a list as its
