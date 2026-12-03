@@ -59,8 +59,12 @@ internal static class ApprovalText
     public static string Spoken(ApprovalRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.From is { } from
-            ? Strings.Format("SyncApprovalSpokenChange", Label(row), Value(from), Value(row.To))
-            : Strings.Format("SyncApprovalMember", Label(row), Value(row.To));
+        if (row.From is not { } from)
+        {
+            return Strings.Format("SyncApprovalMember", Label(row), Value(row.To));
+        }
+
+        var change = Strings.Format("SyncApprovalSpokenChange", Label(row), Value(from), Value(row.To));
+        return row.ChangedOutOfSight ? Strings.Format("SyncApprovalSpokenOutOfSight", change) : change;
     }
 }

@@ -471,6 +471,57 @@ struct SyncApprovalPresentationTests {
         #expect(Self.row(item, "/host")?.to == .text("evil.example.com<U+202E>moc.elpmaxe"))
     }
 
+    @Test("A server or URL a teammate typed shows no userinfo, query or fragment")
+    func destinationsWithoutSecrets() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-url"),
+            name: "Turso Shop",
+            isNew: false,
+            fields: [
+                ("/host", "\"db.example.com\"", "\"admin:s3cret@db.example.net\""),
+                ("/sshConfig/host", "\"bastion.example.com\"", "\"deploy@jump.example.com\""),
+                ("/sshConfig/jumpHosts", "[]", "[{\"id\":\"a\",\"host\":\"ops:pw@hop.example.com\",\"port\":22}]"),
+                ("/networkOptions/moreHosts", "[]", "[\"u:p@replica-1:27017\",\"replica-2:27017\"]"),
+                ("/additionalFields/databaseUrl", nil, "\"libsql://shop.turso.io?authToken=eyJ.secret\""),
+                ("/additionalFields/warehouse", nil, "\"user@small?x\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+
+        #expect(Self.row(item, "/host")?.to == .text("db.example.net"))
+        #expect(Self.row(item, "/sshConfig/host")?.to == .text("jump.example.com"))
+        guard case .lines(let hops)? = Self.row(item, "/sshConfig/jumpHosts")?.to else {
+            Issue.record("jump hosts read as one line per hop")
+            return
+        }
+        #expect(hops.allSatisfy { !$0.contains("pw") && $0.contains("hop.example.com") })
+        #expect(Self.row(item, "/networkOptions/moreHosts")?.to == .text("replica-1:27017, replica-2:27017"))
+        #expect(Self.row(item, "/additionalFields/databaseUrl")?.to == .text("libsql://shop.turso.io"))
+        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text("user@small?x"))
+    }
+
+    @Test("A change only in a URL's hidden part says so, since both values read alike")
+    func changedOutOfSight() throws {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-token"),
+            name: "Turso Shop",
+            isNew: false,
+            fields: [
+                ("/additionalFields/databaseUrl", "\"libsql://shop.turso.io?authToken=old\"", "\"libsql://shop.turso.io?authToken=new\""),
+                ("/host", "\"db.example.com\"", "\"db.example.net\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+        let url = try #require(Self.row(item, "/additionalFields/databaseUrl"))
+
+        #expect(url.from == url.to)
+        #expect(url.changedOutOfSight)
+        #expect(Self.row(item, "/host")?.changedOutOfSight == false)
+        #expect(SyncApprovalPresentation.spoken(url).hasSuffix(", changed in a part not shown"))
+    }
+
     @Test("VoiceOver reads a field's label with the change, and only the value for a new record")
     func spokenRows() {
         let changed = SyncApprovalItem.Row(id: "/host", label: "Host", from: .text("a"), to: .text("b"))

@@ -255,6 +255,7 @@ private struct SyncApprovalChange: View {
                         .accessibilityHidden(true)
                 }
                 SyncApprovalValueView(value: row.to, isOld: false)
+                outOfSightNote
             }
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -266,7 +267,17 @@ private struct SyncApprovalChange: View {
                         .accessibilityHidden(true)
                 }
                 SyncApprovalValueView(value: row.to, isOld: false)
+                outOfSightNote
             }
+        }
+    }
+
+    // Without it the two values read alike and the row seems to change nothing.
+    @ViewBuilder private var outOfSightNote: some View {
+        if row.changedOutOfSight {
+            Text(SyncApprovalPresentation.changedOutOfSightNote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -282,7 +293,8 @@ private struct SyncApprovalValueView: View {
     let value: SyncApprovalItem.Value
     let isOld: Bool
 
-    // Never cut short: a value the person approves is shown whole, however long.
+    // Never cut short: a value the person approves is shown whole, however long, but for a URL's userinfo, query and
+    // fragment.
     var body: some View {
         switch value {
         case .text(let text):

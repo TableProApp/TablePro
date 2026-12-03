@@ -7178,6 +7178,14 @@ New fingerprint: {2}</value>
     <value>{0}, from {1} to {2}</value>
     <comment>{0} is a value's name, {1} this computer's value, {2} the value another device sent.</comment>
   </data>
+  <data name="SyncApprovalOutOfSight" xml:space="preserve">
+    <value>(changed in a part not shown)</value>
+    <comment>After a value that reads the same before and after, because only a hidden part of it changed, such as a URL's password or token.</comment>
+  </data>
+  <data name="SyncApprovalSpokenOutOfSight" xml:space="preserve">
+    <value>{0}, changed in a part not shown</value>
+    <comment>{0} is the spoken change of a value whose only change is in a hidden part, such as a URL's password or token.</comment>
+  </data>
   <data name="SyncApprovalLabel_Type" xml:space="preserve">
     <value>Type</value>
   </data>

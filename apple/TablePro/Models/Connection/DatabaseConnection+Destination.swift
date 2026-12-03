@@ -73,7 +73,7 @@ extension DatabaseConnection {
     // The file a file engine opens; otherwise host and port first, then every other server or project the connection
     // may sign in to, so a prompt never hides the real host behind a value the engine ignores, or a server behind
     // "(+N more)". Where plugin fields name the server, as DuckDB's Remote fields do, they stand in for Host, which
-    // nothing dials.
+    // nothing dials. Each server is named without a URL's userinfo, query or fragment.
     var destinationSummary: String {
         if let file = localDatabaseFiles.first {
             return file
@@ -104,13 +104,15 @@ extension DatabaseConnection {
             servers = [endpointDescription]
         }
         var seen: Set<String> = []
-        let server = servers.filter { seen.insert($0).inserted }.joined(separator: ", ")
+        let server = servers.map(ConnectionDestinationText.shown)
+            .filter { seen.insert($0).inserted }
+            .joined(separator: ", ")
         let ssh = resolvedSSHConfig
         guard ssh.enabled, !ssh.host.isEmpty, opensSSHServer else { return server }
         return String(
             format: String(localized: "%1$@ through the SSH server %2$@"),
             server,
-            "\(ssh.host):\(ssh.port ?? 22)"
+            ConnectionDestinationText.shown("\(ssh.host):\(ssh.port ?? 22)")
         )
     }
 

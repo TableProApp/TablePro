@@ -247,6 +247,11 @@ public sealed partial class SyncApprovalsView : UserControl
             }
 
             stacked.Children.Add(Block(row.To, isOld: false));
+            if (row.ChangedOutOfSight)
+            {
+                stacked.Children.Add(Text(Strings.Get("SyncApprovalOutOfSight"), isOld: true, code: false));
+            }
+
             return stacked;
         }
 
@@ -258,6 +263,13 @@ public sealed partial class SyncApprovalsView : UserControl
         }
 
         line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To) });
+        // Without it the two values read alike and the row seems to change nothing.
+        if (row.ChangedOutOfSight)
+        {
+            line.Inlines.Add(new LineBreak());
+            line.Inlines.Add(new Run { Text = Strings.Get("SyncApprovalOutOfSight"), Foreground = Secondary() });
+        }
+
         return line;
     }
 

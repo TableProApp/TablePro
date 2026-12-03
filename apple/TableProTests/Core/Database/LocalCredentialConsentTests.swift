@@ -359,6 +359,16 @@ struct LocalCredentialConsentTests {
         #expect(undeclared == "authMechanism: MONGODB-AWS")
     }
 
+    @Test("An SSH use names its server without a user typed into the host, and its key path as typed")
+    func sshUseNamesOnlyTheServer() {
+        let key = LocalCredentialConsent.describe(SharedRowLocalUse.key(path: "~/.ssh/a@b", server: "deploy@bastion.example.com:22"))
+        let agent = LocalCredentialConsent.describe(SharedRowLocalUse.agent(socket: "", server: "ops:pw@hop.example.com:2222"))
+
+        #expect(key.hasSuffix("~/.ssh/a@b, bastion.example.com:22"))
+        #expect(agent.hasSuffix(": hop.example.com:2222"))
+        #expect(!agent.contains("pw"))
+    }
+
     @Test("A MongoDB row that signs in with this Mac's AWS environment asks")
     func mongoAWSAsks() async {
         var connection = DatabaseConnection(

@@ -50,6 +50,8 @@ internal struct SyncApprovalItem: Identifiable, Equatable {
         // Nil for a record new to this Mac, which has no value of its own.
         let from: Value?
         let to: Value
+        // The two values read alike because what changed is a part the review never shows, such as a URL's password.
+        var changedOutOfSight = false
     }
 
     let id: SyncRecordRef
@@ -91,11 +93,14 @@ internal enum SyncApprovalPresentation {
                !SyncApprovalVisibility.shows(parts, state: state, traits: traits, sshProfileResolves: sshProfileResolves) {
                 return nil
             }
+            let from = record.newRecord ? nil : value(field.current, at: parts, context: context)
+            let to = value(field.pulled, at: parts, context: context)
             return SyncApprovalItem.Row(
                 id: field.field,
                 label: label(of: parts, context: context),
-                from: record.newRecord ? nil : value(field.current, at: parts, context: context),
-                to: value(field.pulled, at: parts, context: context)
+                from: from,
+                to: to,
+                changedOutOfSight: from == to && field.current != field.pulled && namesDestination(parts)
             )
         }
         return SyncApprovalItem(
@@ -214,7 +219,8 @@ internal enum SyncApprovalPresentation {
                 id: row.id,
                 label: String(format: String(localized: "%1$@ (%2$@)"), row.label, member),
                 from: row.from,
-                to: row.to
+                to: row.to,
+                changedOutOfSight: row.changedOutOfSight
             )
         }
     }
@@ -294,7 +300,8 @@ internal enum SyncApprovalPresentation {
     }
 
     // In the words the form shows it in: a choice by its label, a switch On or Off, and a field left unset at the
-    // driver's default, which is what the form shows and the connection uses.
+    // driver's default, which is what the form shows and the connection uses. A server or URL reads as the consent
+    // prompts name it.
     private static func driverValue(_ json: String?, id: String, context: Context) -> SyncApprovalItem.Value {
         let field = context.traits?.field(id)
         let given = SyncApprovalVisibility.entryValue(json.flatMap(parse)).flatMap { $0.isEmpty ? nil : $0 }
@@ -307,9 +314,29 @@ internal enum SyncApprovalPresentation {
             return .text(visible(options.first { $0.value == text }?.label ?? text))
         case .toggle?:
             return .text(text == "true" ? String(localized: "On") : String(localized: "Off"))
+        case .hostList? where namesDestination(["additional_fields", id]):
+            return .text(visible(destinations(text.split(separator: ",").map(String.init))))
         default:
-            return .text(visible(text))
+            return .text(visible(namesDestination(["additional_fields", id]) ? ConnectionDestinationText.shown(text) : text))
         }
+    }
+
+    // A value that names a server or a URL, which a team member may have typed with a password or token in it.
+    private static func namesDestination(_ path: [String]) -> Bool {
+        switch path.joined(separator: "/") {
+        case "host", "database", "ssh_config/host", "ssh_config/jump_hosts", "network_options/more_hosts":
+            return true
+        default:
+            // Attached databases are a JSON list of files, not one destination.
+            guard path.count == 2, path[0] == "additional_fields", path[1] != AttachedDatabaseList.fieldId else {
+                return false
+            }
+            return ConnectionFieldCatalog.trust(of: path[1]) == .destination
+        }
+    }
+
+    private static func destinations(_ values: [String]) -> String {
+        values.map(ConnectionDestinationText.shown).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private static func isSecret(_ id: String, value: String, field: ConnectionField?) -> Bool {
@@ -331,6 +358,8 @@ internal enum SyncApprovalPresentation {
                 context.lookup.sshProfileName(text).map(TeamLibraryConflictText.name)
                     ?? String(localized: "A profile not on this Mac")
             )
+        case "host", "database", "ssh_config/host":
+            return .text(visible(ConnectionDestinationText.shown(text)))
         default:
             return .text(visible(text))
         }
@@ -341,7 +370,7 @@ internal enum SyncApprovalPresentation {
             return .text(String(localized: "None"))
         }
         if let texts = list as? [String] {
-            return .text(visible(texts.joined(separator: ", ")))
+            return .text(visible(key == "network_options/more_hosts" ? destinations(texts) : texts.joined(separator: ", ")))
         }
         guard let objects = list as? [[String: Any]] else { return code(list) }
         return .lines(objects.map { object in members(of: object, key: key) })
@@ -375,6 +404,8 @@ internal enum SyncApprovalPresentation {
             return number.stringValue
         case let text as String where key == "authMethod":
             return SSHAuthMethod(rawValue: text)?.displayName ?? visible(text)
+        case let text as String where key == "host" && !text.isEmpty:
+            return visible(ConnectionDestinationText.shown(text))
         case let text as String:
             return text.isEmpty ? String(localized: "Empty") : visible(text)
         default:
@@ -442,6 +473,12 @@ internal enum SyncApprovalPresentation {
         guard let from = row.from else {
             return String(format: String(localized: "%1$@: %2$@"), row.label, spoken(row.to))
         }
-        return String(format: String(localized: "%1$@, from %2$@ to %3$@"), row.label, spoken(from), spoken(row.to))
+        let change = String(format: String(localized: "%1$@, from %2$@ to %3$@"), row.label, spoken(from), spoken(row.to))
+        guard row.changedOutOfSight else { return change }
+        return String(format: String(localized: "%@, changed in a part not shown"), change)
+    }
+
+    static var changedOutOfSightNote: String {
+        String(localized: "(changed in a part not shown)")
     }
 }
