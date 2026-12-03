@@ -145,6 +145,13 @@ internal sealed partial class Workbench
         _sync?.Dispose();
     }
 
+    // At the quit: TablePro Sync's passes end and their commits land before the process does.
+    public Task CloseSyncAsync()
+    {
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        return _sync?.CloseAsync() ?? Task.CompletedTask;
+    }
+
     // The first word from the account starts sync, and each sign-in, sign-out or switch after opens it again.
     private void FollowSignIn(AccountStatus status)
     {
