@@ -1,6 +1,6 @@
 # 0118: An approved device reads who holds a team key from what it already pulled, and starts no key over before it has
 
-- **Status**: Accepted; amends 0056
+- **Status**: Accepted; amends 0056; a team's version in force a pull could not place amended by 0119
 - **Date**: 2026-12-03
 
 ## Context

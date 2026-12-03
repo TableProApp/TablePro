@@ -31,9 +31,9 @@ pub(super) enum Opens {
     Waits,
 }
 
-// What a scope's waiting envelopes were judged against: its key rows and the personal scope's, a digest of the key
-// objects both hold, the pins, whether the device could check envelopes at all, and whether its key tables still
-// rebuilt. Only a change here can let a waiting envelope open.
+// What a scope's waiting envelopes and its version in force were judged against: its key rows and the personal scope's,
+// a digest of the key objects both hold, the pins, whether the device could check envelopes at all, and whether its key
+// tables still rebuilt. Only a change here can let a waiting envelope open or a version in force be placed.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct KeyMark {
     rows: Vec<Row>,
@@ -239,6 +239,17 @@ impl ServiceSync {
             .get(&RowKey::KeyVersion(scope, purpose))
             .await?;
         Ok(matches!(row, Some(Row::KeyVersion(row)) if row.state == KeyVersionState::Ok))
+    }
+
+    // A team's version in force at the cursor falls short when the version records the server served this device place
+    // a later one now: a pull met one it could not verify then, as a record its own account signed before the approval
+    // brought the account's pin (0119). Nothing moves it in place, since a page's key objects commit before its cursor
+    // does; a snapshot places it, judging the key objects as one set.
+    pub(super) async fn in_force_short(&self, scope: ScopeName, in_force: Option<Version>) -> Result<bool, SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(false);
+        };
+        Ok(self.keys.team_replay(team, in_force).await? > in_force)
     }
 
     // On a new epoch, before any other record: the key objects this account signed that the server lacks, one change

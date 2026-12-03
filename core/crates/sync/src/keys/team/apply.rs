@@ -187,6 +187,29 @@ impl KeyService {
         Ok(applied)
     }
 
+    // The replay over every version record of the team the server served this device, as a pull replays those its pages
+    // serve. A record this device wrote counts only once a pull served it back at its place.
+    pub(super) async fn replay_served(
+        &self,
+        team: TeamId,
+        from: Option<Version>,
+    ) -> Result<Option<Version>, SyncError> {
+        let scope = ScopeName::Team(team);
+        let mut txn = self.begin().await?;
+        let served: BTreeMap<Version, KeyObject> = self
+            .held_objects(&mut *txn, scope, KeyKind::Version)
+            .await?
+            .into_iter()
+            .filter(|held| held.applied && held.served.is_some())
+            .filter_map(|held| match held.object.id {
+                KeyRecordId::Version(key) => Some((key.version, held.object)),
+                _ => None,
+            })
+            .collect();
+        let mut cache = FactsCache::default();
+        self.replay(&mut *txn, &mut cache, scope, from, &served).await
+    }
+
     // The replay position moves one version at a time, to each next version record served that verifies under its
     // signer's certificate, as the honest server writes them; a record far above or one no certificate signs leaves
     // it where it is.
