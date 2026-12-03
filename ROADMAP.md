@@ -24,6 +24,7 @@ awk '/^## /{p=$0} /^ *- \[[ x]\]/{t[p]++} /^ *- \[x\]/{d[p]++} END{for(k in t) p
 1. Linux 0.1.0: the Linux items of Phase 0.
 2. Phase 1, then Windows: the Windows items of Phase 0 and every CORE item of Phase 2, then the first public Windows release (D-04).
 3. Phases 3 to 8, by tier and demand.
+4. Android (Phase 9): its own lane, a fast-follow after Linux 0.1.0 and the first public Windows release (D-07).
 
 Phase 7 runs now as its own lane, ahead of this order (D-06).
 
@@ -38,17 +39,22 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 | Phase 4: Advanced tier | 57 | 0 |
 | Phase 5: Engines | 27 | 0 |
 | Phase 6: Quality bars | 8 | 0 |
-| Phase 7: Sync and teams | 24 | 0 |
+| Phase 7: Sync and teams | 30 | 2 |
 | Phase 8: Beyond the market | 40 | 0 |
-| Total | 375 | 61 |
+| Phase 9: Android app | 70 | 0 |
+| Total | 451 | 63 |
 
 ## Where each app stands
 
 **macOS**, the reference: 48 engine types (5 bundled driver plugins, 31 in the registry), and every survey tier up to ADV. Compare & Sync, Server Dashboard, Table Health, Query Insights, Data Rewind, EXPLAIN diagrams, charts, map mode, routine debugger, users and roles, backup and restore, an agent-mode AI with 15 providers, an MCP server with 47 tools, iCloud sync and Team features.
 
+**iOS** (iPhone and iPad), 1.2.0: a native SwiftUI app with 14 engines compiled in, the mobile reference for Android. Has the connection library (groups, tags, favourites, projects, colours and icons), SSH with jump hosts, key and TOTP auth and a followed Mac SSH profile, TLS with PKCS#12, cloud IAM sign-in (RDS, Cloud SQL, Entra ID, AWS SSO), Safe Mode, an Environment label, paging and per-column filters, foreign-key navigation, value viewers, row edit, insert and delete, a touch SQL editor with completion, history and saved queries in folders, a read-only structure view, export to 6 formats and CSV, JSON, XLSX and SQL import with background transfer, iCloud sync including passwords, account and company sign-in, a widget, Live Activities, App Intents and five localizations. Missing: AI, the TablePro sync service and Team, a formatter, find and replace, a table designer, type editors, undo, query-result editing, raw-WHERE and cell filters, routine, trigger and sequence browsing, and Cassandra and other cloud engines.
+
 **Linux**, 0.1.0-beta.5: 9 engines from the core. Covers most of the CORE tier: connections with SSH, TLS and sockets, filters, editing with undo, completion, formatter, snippets, Vim, history, saved queries, structure editing, ER diagram, 7 export formats, dump and SQL import, AI chat, MCP with 11 tools and client setup, a CLI, share links. Missing: all of admin and monitoring, query parameters, drawn plans, charts, schema compare, data transfer, backup through native tools, SOCKS, cloud IAM, users and roles, view and routine editing, the 10 paid features. 0.1.0 waits on [release criteria](linux/docs/releasing.md#release-criteria) 8 and 10.
 
 **Windows**, unreleased: 9 engines through the FFI. Has the connection library (groups, tags, favourites), in-process SSH, TLS with remedies, paging, sort and filters, a row estimate before an optional count, table-row editing with SQL review, read-only structure and routine, trigger and sequence definitions, export to 7 formats with progress and Stop, CSV import, filters kept per table and by a cell, create and drop of databases and schemas, Truncate and Drop, query history with search and pins, saved queries in folders, value viewers, FK navigation, a production cue, database switchers, a Direct2D editor with highlighting, multiple cursors, find and replace and .sql files, run statement, selection or script with transactions, Redis key tabs, Cassandra paging, Safe Mode (3 levels), tab tear-out, session restore with pending edits, account sign-in, share links, and an MSIX build whose release dry run passes. Missing from the CORE tier: copy formats, completion, formatter, a script runner, SQL dump and import, the table designer, Truncate and Drop held until Save, undo of edits.
+
+**Android**, unreleased: nothing built yet. It will be native Kotlin and Jetpack Compose on the shared Rust core through Kotlin FFI bindings, at the iPhone and iPad app's bar in a mobile shape ([Phase 9](#phase-9-android-app)), so it builds on the same FFI surface as Linux and Windows rather than the iOS app's Swift path.
 
 **Core**: the FFI exposes filters, table structure and object definitions, export, query history, the account and share links. `ddl` drafts and plans, `import`, `dump`, saved queries, `ai`, `mcp`, `cli` and `foreign-import` are core code the FFI does not expose yet. The formatter, completion scope, script runner, key-based change tracker, copy renderer, highlight rules, Open Quickly and ER layout sit in `linux/crates/app`, GTK-free. Phase 1 moves both down so Windows builds on the code Linux already runs.
 
@@ -63,9 +69,9 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 ## Principles
 
 - Core first: logic both apps need lands in a core crate and the FFI before a Windows UI uses it. A Linux move keeps Linux's behavior and switches Linux to the core version in the same PR.
-- Native UI per platform (`AGENTS.md`), no shared UI layer.
-- Linux and Windows link their drivers at compile time for good ([core ADR 0025](core/docs/decisions/0025-linux-and-windows-link-their-drivers.md)). Oracle is blocked on a client library.
-- One license and one feature gate on every platform: what is paid on macOS is paid on Linux and Windows (D-02).
+- Native UI per platform (`AGENTS.md`), no shared UI layer. Android is Kotlin and Jetpack Compose on the core through Kotlin FFI bindings, as Linux and Windows build on it.
+- Linux and Windows link their drivers at compile time for good ([core ADR 0025](core/docs/decisions/0025-linux-and-windows-link-their-drivers.md)); iOS and Android link theirs in too. Oracle is blocked on a client library.
+- One license and one feature gate on every platform: what is paid on macOS is paid on Linux, Windows and Android (D-02).
 - A new question that would reverse a decision goes under [Decisions](#decisions) as the next D item, and waits for the maintainer.
 
 ## Phase 0: Release blockers
@@ -560,7 +566,7 @@ Linux already holds each bar; these bring Windows to it, plus one shared item.
 
 A TablePro sync service on every platform (D-01), run by us or on a customer's servers, as [core ADR 0044](core/docs/decisions/0044-sync-through-one-service-run-by-us-or-on-premises.md) designs it. macOS and iOS keep iCloud beside it, and each device picks one. One engine in the core runs both, with CloudKit as a Swift transport, and iCloud gains no new kind ([core ADR 0054](core/docs/decisions/0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md)). It syncs connections and groups, secrets encrypted end to end, saved queries, query history and settings, and Team Library; Team Catalog stays a shared folder. iCloud Sync, Team Library and Team Catalog are 3 of the 10 paid features.
 
-Phase 7 runs now as its own lane, ahead of [Order](#order) (D-06). The account slice of [core ADR 0010](core/docs/decisions/0010-macos-on-the-core.md) moved the Mac's account onto `tablepro-account` through TableProFFI in #4470. macOS comes first, then iOS. Linux comes after its 0.1.0, and Windows after its first public release. Every part is built first, and how releases stage it is decided later.
+Phase 7 runs now as its own lane, ahead of [Order](#order) (D-06). The account slice of [core ADR 0010](core/docs/decisions/0010-macos-on-the-core.md) moved the Mac's account onto `tablepro-account` through TableProFFI in #4470. macOS comes first, then iOS. Linux comes after its 0.1.0, Windows after its first public release, and Android after its first release. Every part is built first, and how releases stage it is decided later.
 
 - **T-01** Design ADR: the data model, conflict rules (field by field, as core ADR 0010 merges CloudKit records), end-to-end encryption of secrets and key recovery, whether query history syncs, and iCloud beside the service on macOS
   - [ ] core
@@ -572,21 +578,25 @@ Phase 7 runs now as its own lane, ahead of [Order](#order) (D-06). The account s
   - [ ] Linux
   - [ ] Windows
   - [ ] iOS
+  - [ ] Android
 - **T-05** Secrets encrypted on the device before they leave it, never readable on the server; part of the first self-hosted release
   - [ ] core
   - [ ] Linux
   - [ ] Windows
   - [ ] iOS
+  - [ ] Android
 - **T-06** Saved queries with their keywords, query history, favourites and settings
   - [ ] Linux
   - [ ] Windows
   - [ ] iOS
+  - [ ] Android
 - **T-07** Team Library and Team Catalog: shared connections and queries with roles, as on macOS
   - [ ] core
   - [ ] server
   - [ ] Linux
   - [ ] Windows
   - [ ] iOS
+  - [ ] Android
 - **T-08** macOS and iOS on the service: everything T-04 to T-07 sync, beside iCloud, a setting to pick one, and a move from iCloud to the service and back. iCloud sync itself moves onto the core engine first, with the Swift sync metadata still written while the previous stable reads it
   - [ ] macOS
   - [ ] iOS
@@ -597,6 +607,9 @@ Phase 7 runs now as its own lane, ahead of [Order](#order) (D-06). The account s
   - [ ] core
 - **T-11** Keys in the core (`tablepro-keys`): the end-to-end crypto, with signed logs, envelopes and recovery
   - [ ] core
+- **T-12** Android account: sign-in through `tablepro-account` via the Kotlin FFI bindings, the `tablepro-android` OAuth client and the `android` device platform
+  - [ ] server
+  - [ ] Android
 
 ## Phase 8: Beyond the market
 
@@ -655,9 +668,124 @@ Survey features no client covers on every platform, and the macOS app lacks them
   - [ ] macOS
 - **G-12** Not taken (D-05): a browser-hosted edition (CloudBeaver, DbGate, pgAdmin server mode)
 
+## Phase 9: Android app
+
+A native Android app in Kotlin and Jetpack Compose on the shared Rust core through Kotlin FFI bindings, the way Linux and Windows build on the core (D-07). The bar is the iPhone and iPad app in a mobile shape: the same connections, browsing, editing, SQL, transfer and account, adapted to touch and to phones, tablets and foldables, with Material 3, dynamic colour and dark mode, and without the desktop admin and paid tiers. A fast-follow lane after Linux 0.1.0 and the first public Windows release.
+
+Core first, as everywhere: logic lands in a core crate and the FFI before the Android UI uses it, so Android shares the surface Phase 1 built and does not repeat the iOS app's Swift path. Sync and Team for Android are in [Phase 7](#phase-7-sync-and-teams) (T-04 to T-07 and T-12); Android has no iCloud. `iOS: yes` marks a feature the iPhone and iPad app already has, the mobile reference; `macOS: yes` marks one only the desktop apps have; `needs C-xx` names the core surface the item builds on.
+
+### Core and build
+
+- [ ] **AND-01** Kotlin bindings for the FFI: the uniffi Kotlin backend over `core/crates/ffi`, the JNI loader and the async and callback runtime, so Android calls the same surface as Linux and Windows · CORE
+- [ ] **AND-02** The core's drivers built for Android: the NDK targets (arm64-v8a and x86_64), TLS through aws-lc-rs, the in-process libssh2 transport, SQLite and DuckDB bundled, linked at compile time ([core ADR 0025](core/docs/decisions/0025-linux-and-windows-link-their-drivers.md)) · CORE
+- [ ] **AND-03** Secret store on the Android Keystore, device-only by default, with a biometric app lock and auto-lock, as the iPhone and iPad app gates with Face ID · CORE · iOS: yes
+- [ ] **AND-04** Background transfer and lifecycle: a foreground service and WorkManager so an export or import keeps running off screen, with scene state restored · STD · iOS: yes
+
+### First public release
+
+- [ ] **AND-05** Maintainer setup: the Play Console app, Play App Signing and an upload key, the package name, the `android-release` secrets, and the publishing service account · CORE
+- [ ] **AND-06** Distribution: Google Play as an AAB and a sideload APK from the site, an in-app update check through the Play in-app-update API, with stable and beta tracks · STD
+- [ ] **AND-07** The Android version floor, 64-bit only, and the phone, tablet, foldable and ChromeOS form factors in both orientations · CORE
+- [ ] **AND-08** CI: build the AAB and APK and run unit and instrumented tests on an emulator matrix · CORE
+
+### Connections
+
+- [ ] **AND-09** Connection library: groups and subgroups, tags, favourites, colour and icon, manual sort, drag into groups, Recent and Projects · CORE · iOS: yes · needs C-22
+- [ ] **AND-10** Connection form: host, port, user, password and database; SQLite and DuckDB file picker and Create New; Cloudflare D1; MongoDB hosts, auth and SRV; Oracle service and role; Test Connection · CORE · iOS: yes
+- [ ] **AND-11** Password kept in the Keystore or asked every time, a Safe Mode level and an Environment label per connection (the production cue) · CORE · iOS: yes
+- [ ] **AND-12** TLS: the SSL mode per engine, CA and client certificate and key by file or paste, and PKCS#12 import · CORE · iOS: yes
+- [ ] **AND-13** SSH: a tunnel with password, private-key or keyboard-interactive auth, TOTP 2FA, jump hosts, host-key verification, and following an SSH profile defined on the Mac · CORE · iOS: yes
+- [ ] **AND-14** Cloud IAM sign-in: AWS RDS and Aurora, Google Cloud SQL, Microsoft Entra ID and AWS SSO · STD · iOS: yes
+- [ ] **AND-15** Import and export the connections file without secrets, and import TablePro's connection-share bundle · STD · iOS: yes · needs C-22
+- [ ] **AND-16** Paste a database URL on the list to start a connection (the iPhone and iPad app lacks it) · STD · macOS: yes
+
+### Sidebar
+
+- [ ] **AND-17** Object list: tables and views with a row-count badge, search and pull to refresh, with the database and schema switchers per connection · CORE · iOS: yes
+- [ ] **AND-18** Object actions through Safe Mode: Copy Name, Show CREATE, Truncate, Drop and Export · CORE · iOS: yes · needs C-05
+- [ ] **AND-19** Routine, trigger and sequence nodes, their definition read-only (the iPhone and iPad app lacks them) · STD · macOS: yes · needs C-05
+- [ ] **AND-20** Columns, indexes and keys under a table node (the iPhone and iPad app lacks them) · STD · macOS: yes · needs C-05
+
+### Grid
+
+- [ ] **AND-21** Browsing in a card list or a grid with the key column frozen, paging with a page size and Go to Page, and a row count · CORE · iOS: yes
+- [ ] **AND-22** Filters: per-column operators, match any or all, kept per table, plus a raw WHERE and filter by a cell's value (the iPhone and iPad app has only structured filters) · CORE · iOS: yes · needs C-01
+- [ ] **AND-23** Value viewers for long text, JSON as a tree and as text, binary as hex and images, with lazy load of a truncated cell · CORE · iOS: yes
+- [ ] **AND-24** Follow a foreign key to the referenced row, and show referencing rows · CORE · iOS: yes
+- [ ] **AND-25** Selection: a summary of count, sum, average, min and max, and Copy, Export or Delete the selection (the iPhone and iPad app has only a count) · STD · iOS: yes · needs C-11
+- [ ] **AND-26** Copy as CSV, TSV, JSON, Markdown, SQL INSERT or an IN clause, to the clipboard or the share sheet · CORE · iOS: yes · needs C-11
+- [ ] **AND-27** Column reorder, hide and freeze kept per table, and multi-column sort (the iPhone and iPad app pins only the first column) · STD · macOS: yes
+- [ ] **AND-28** Find in the grid · STD · needs C-12
+- [ ] **AND-29** Grid display settings: NULL text, date format, font and row height · STD · needs C-11
+
+### Editing
+
+- [ ] **AND-30** Edit a browsed row and insert a row: per-column value with a DEFAULT, NULL, empty and value state, a JSON editor, and read-only keyed and generated columns, under Safe Mode · CORE · iOS: yes · needs C-10
+- [ ] **AND-31** Type editors: a date and time picker, an enum menu and a boolean toggle (the iPhone and iPad app has text and JSON only) · STD · macOS: yes
+- [ ] **AND-32** Undo and redo of pending edits (the iPhone and iPad app has none) · STD · needs C-10
+- [ ] **AND-33** Edit query results that read one keyed table (the iPhone and iPad app's results are read-only) · STD · needs C-21
+- [ ] **AND-34** Paste rows from the clipboard · STD · needs C-03, C-10
+
+### SQL editor
+
+- [ ] **AND-35** A touch editor: syntax highlighting, an input-accessory bar with completion and quick keywords, run statement, selection or all with Stop, and the current-statement band · CORE · iOS: yes · needs C-08
+- [ ] **AND-36** Completion: tables, columns, aliases, schemas, functions and keywords · CORE · iOS: yes · needs C-08
+- [ ] **AND-37** Query history with search and rerun, and saved queries in folders · CORE · iOS: yes · needs C-06
+- [ ] **AND-38** Formatter (the iPhone and iPad app lacks it) · STD · needs C-07
+- [ ] **AND-39** Find and replace (the iPhone and iPad app lacks it) · STD
+- [ ] **AND-40** Run a whole script with an error policy, one entry per result (the iPhone and iPad app runs all as one) · STD · needs C-09
+- [ ] **AND-41** Snippets with tab stops (the iPhone and iPad app has only a SELECT template) · STD · needs C-15
+- [ ] **AND-42** Open and save .sql files, with recent files (the iPhone and iPad app only imports them) · STD · needs C-04
+
+### Structure
+
+- [ ] **AND-43** Structure view: columns, indexes, foreign keys, comments and the CREATE statement (the iPhone and iPad app shows columns, indexes and keys only) · CORE · iOS: yes · needs C-05
+- [ ] **AND-44** Table designer: create and alter columns, indexes and foreign keys with the SQL reviewed (the iPhone and iPad app is read-only) · STD · macOS: yes · needs C-05
+
+### Import and export
+
+- [ ] **AND-45** Export a table, a view or a result to CSV, JSON, XLSX, SQL INSERT, Markdown and MQL, with progress and Stop, in the background · CORE · iOS: yes · needs C-02
+- [ ] **AND-46** Import CSV, JSON and XLSX into a table with a column mapping · CORE · iOS: yes · needs C-03
+- [ ] **AND-47** Import a SQL file and export a database dump · CORE · iOS: yes · needs C-04
+- [ ] **AND-48** HTML, XML and JSON Lines export (the iPhone and iPad app lacks them) · STD · needs C-02
+
+### NoSQL
+
+- [ ] **AND-49** Redis key tabs: the value by type, length, TTL and paging, and raw commands · CORE · iOS: yes
+- [ ] **AND-50** MongoDB: documents as JSON with a tree view, a document count, raw filters and MQL export · STD · iOS: yes
+- [ ] **AND-51** Cassandra and ScyllaDB paging, which the iPhone and iPad app does not open · STD · macOS: yes
+
+### Workspace
+
+- [ ] **AND-52** A connection in Tables, Query, History and Info tabs, with a per-connection scene and multiple windows on tablets and foldables · CORE · iOS: yes
+- [ ] **AND-53** Adaptive layout for phones, tablets and foldables, a pointer and external-keyboard shortcuts, and both orientations · CORE · iOS: yes
+- [ ] **AND-54** Settings: account, security, sync, new-connection defaults, privacy and about, with grid and editor display settings · CORE · iOS: yes
+- [ ] **AND-55** Every string localizable: English, Korean, Vietnamese and Simplified and Traditional Chinese, as the iPhone and iPad app ships · STD · iOS: yes
+- [ ] **AND-56** Accessibility: TalkBack labels and hints, large display size and reduce motion · CORE · iOS: yes
+- [ ] **AND-57** A home-screen widget for quick connect and a live notification for a running query, as the iPhone and iPad app has a widget and a Live Activity · STD · iOS: yes
+- [ ] **AND-58** App Actions and Assistant shortcuts to open a connection and add rows, and app links, as the iPhone and iPad app has App Intents · STD · iOS: yes
+- [ ] **AND-59** Open Quickly: objects, saved and past queries (the iPhone and iPad app lacks it) · STD · needs C-13
+- [ ] **AND-60** A toast when a long query finishes in a background tab (the iPhone and iPad app lacks it) · STD
+
+### AI, account, integration
+
+- [ ] **AND-61** AI assistant: providers, chat with schema context, Explain, Review, Optimize and Fix, and an AI policy per connection (the iPhone and iPad app has no AI) · STD · macOS: yes · needs C-17
+- [ ] **AND-62** Account page: sign in to a TablePro account or a company server, the device list, and the paid-feature gate on the macOS license (D-02) · STD · iOS: yes · needs C-19
+- [ ] **AND-63** `tablepro://` and database URL links, file associations for .sql, SQLite and DuckDB files, and share-sheet export · STD · iOS: yes
+
+### Quality bars
+
+- [ ] **AND-64** Real-hardware pass: a phone, a tablet or foldable, the oldest supported Android, and a signed Play build
+- [ ] **AND-65** Accessibility pass: TalkBack, the keyboard alone, large text and high contrast
+- [ ] **AND-66** Cold start and memory budgets in CI (survey reason 1)
+- [ ] **AND-67** The value corpus on Android: dates at their extremes, decimals, JSON, UUIDs, Unicode and binary read back per engine
+- [ ] **AND-68** Kill-during-save recovery test
+- [ ] **AND-69** A dated week of daily use
+- [ ] **AND-70** Security review of the Android surfaces in `.oss-scanner/threat_model.md` before the first release
+
 ## Decisions
 
-Answered by the maintainer on 2026-11-13, D-08 on 2026-11-14, and D-06 amended on 2026-11-24.
+Answered by the maintainer on 2026-11-13, D-08 on 2026-11-14, D-06 amended on 2026-11-24, and D-07 amended on 2026-12-03.
 
 | ID | Question | Decision |
 |---|---|---|
@@ -667,7 +795,7 @@ Answered by the maintainer on 2026-11-13, D-08 on 2026-11-14, and D-06 amended o
 | D-04 | The bar for the first public Windows release | Phase 0 plus every CORE item in Phase 2, with no public build before |
 | D-05 | Which survey gaps to take | All but G-06 and G-12 ([Phase 8](#phase-8-beyond-the-market)) |
 | D-06 | Which comes first | Linux 0.1.0, then Phase 1 and Windows ([Order](#order)). Amended 2026-11-24: Phase 7 runs now as its own lane, ahead of this order ([Phase 7](#phase-7-sync-and-teams)) |
-| D-07 | An Android app | Not now |
+| D-07 | An Android app | Yes. Native Kotlin and Jetpack Compose on the shared Rust core, at the iPhone and iPad app's bar in a mobile shape, as a fast-follow lane after Linux 0.1.0 and the first public Windows release ([Phase 9](#phase-9-android-app)). Amended 2026-12-03, reversing the earlier "Not now" |
 | D-08 | Masking on Linux and Windows | In share links only: no rules per connection, and no masking in the grid, exports, MCP or the assistant ([core ADR 0028](core/docs/decisions/0028-data-masking.md)) |
 
 ## Out of scope
@@ -676,7 +804,6 @@ Answered by the maintainer on 2026-11-13, D-08 on 2026-11-14, and D-06 amended o
 - Embedded scripting: JavaScript, Python, Lua. SQL is enough, and a scripting engine widens the attack surface
 - AppImage and Snap ([Linux ADR 0018](linux/docs/decisions/0018-ppa-copr-and-flathub-later.md), [0041](linux/docs/decisions/0041-beta-repositories-and-release-packages.md))
 - KDE-native styling: the Linux app runs with the Adwaita style everywhere
-- An Android app, for now (D-07)
 - G-06 and G-12 (D-05)
 - A-12 on Linux and Windows (D-08)
 
