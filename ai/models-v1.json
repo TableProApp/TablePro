@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-02T19:28:35Z",
+  "generated": "2026-12-03T19:25:42Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -1634,46 +1634,6 @@
           "id": "gpt-5.6-luna",
           "images": true,
           "name": "GPT-5.6 Luna",
-          "output": 128000,
-          "reasoning": {
-            "efforts": [
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ]
-          },
-          "released": "2026-07-09"
-        },
-        {
-          "apis": [
-            "responses"
-          ],
-          "deprecated": true,
-          "id": "gpt-5.6-sol",
-          "images": true,
-          "name": "GPT-5.6 Sol",
-          "output": 128000,
-          "reasoning": {
-            "efforts": [
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ]
-          },
-          "released": "2026-07-09"
-        },
-        {
-          "apis": [
-            "responses"
-          ],
-          "deprecated": true,
-          "id": "gpt-5.6-terra",
-          "images": true,
-          "name": "GPT-5.6 Terra",
           "output": 128000,
           "reasoning": {
             "efforts": [
