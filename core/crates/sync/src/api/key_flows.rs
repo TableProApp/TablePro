@@ -478,6 +478,14 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.apply_team_objects")
     }
 
+    // Where the replay of the team's version records this device holds as the server served them reaches from `from`
+    // (0056, Rollback, In order). Past the version a pull left in force when that pull met a record it could not verify
+    // then, as one its own account signed before the approval brought the account's pin (0119).
+    async fn team_replay(&self, team: TeamId, from: Option<Version>) -> Result<Option<Version>, SyncError> {
+        let _ = (team, from);
+        unimplemented("keys.team_replay")
+    }
+
     // The version a team secret is sealed under now, refused for the reason a seal would be: the team due a rotation,
     // a role that writes no envelope, or no current version this account holds.
     async fn team_writing_version(&self, team: TeamId) -> Result<Version, SyncError> {
