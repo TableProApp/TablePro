@@ -104,7 +104,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
                     canReconfirm: $0.canReconfirm
                 )
             },
-            soleConfirmer: info.soleConfirmer
+            soleConfirmer: info.soleConfirmer,
+            holdersKnown: info.holdersKnown
         )
     }
 }

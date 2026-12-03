@@ -85,6 +85,8 @@ nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     let stoppedDevices: [TeamStoppedDevice]
     // This account is the team's only owner or admin while another member holds the key (core ADR 0106).
     var soleConfirmer = false
+    // False while this Mac has the version but not yet the key objects that say who holds it (core ADR 0118).
+    var holdersKnown = true
 
     func member(_ account: String) -> TeamMemberKeys? {
         members.first { $0.account == account }
