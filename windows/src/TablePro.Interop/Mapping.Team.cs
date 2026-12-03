@@ -157,6 +157,7 @@ internal static partial class Mapping
     {
         SoleConfirmer = keys.SoleConfirmer,
         HoldersKnown = keys.HoldersKnown,
+        RosterKnown = keys.RosterKnown,
     };
 
     private static TeamItemKind Kind(Native.TeamLibraryKindTag kind) => kind switch

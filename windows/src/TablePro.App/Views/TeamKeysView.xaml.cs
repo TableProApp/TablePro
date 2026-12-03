@@ -46,7 +46,7 @@ public sealed partial class TeamKeysView : UserControl
         FollowTeams();
         foreach (var model in _models.Values)
         {
-            _ = model.LoadAsync();
+            _ = model.RefreshAsync();
         }
 
         _workbench.RefreshTeamLibrary();
@@ -121,7 +121,7 @@ public sealed partial class TeamKeysView : UserControl
                 _workbench.StepUp);
             model.Changed += OnModelChanged;
             _models[team.TeamId] = model;
-            _ = model.LoadAsync();
+            _ = model.RefreshAsync();
         }
 
         Render();
@@ -245,6 +245,8 @@ public sealed partial class TeamKeysView : UserControl
         {
             TeamKeyStatus.NoKeys when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoKeysCreate"),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoHolderLeftRestart"),
+            // The pass that reads the team failed, as offline.
+            TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
             _ => TeamText.KeyStatus(status),
         };
@@ -255,12 +257,14 @@ public sealed partial class TeamKeysView : UserControl
         if (model.Snapshot is not { } snapshot)
         {
             return model.LoadFailure is not null
-                ? ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.LoadAsync)
+                ? ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.RefreshAsync)
                 : null;
         }
 
         return TeamKeysModel.StatusOf(snapshot, model.Team) switch
         {
+            TeamKeyStatus.ReadingKeys when model.LoadFailure is not null =>
+                ActionButton("TeamKeysTryAgain", "AccountTryAgain", model.RefreshAsync),
             TeamKeyStatus.RestartHeld =>
                 ActionButton("TeamKeysCompare", "TeamCompareWords", () => TeamDialogs.HeldRestartAsync(this, _workbench, model)),
             TeamKeyStatus.NoKeys when model.Team.IsOwner =>

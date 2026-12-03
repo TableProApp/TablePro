@@ -70,6 +70,55 @@ public sealed class TeamKeysTests
         Assert.Equal(TeamKeyStatus.NoHolderLeft, TeamKeysModel.StatusOf(unread with { HoldersKnown = true }, Owner));
     }
 
+    // E2E O5: the web portal made the team after this computer's last pass, so no version yet says nothing about its keys.
+    [Fact]
+    public void AnOwnerWhoseComputerHasNotReadTheTeamIsOfferedNoCreate()
+    {
+        var unread = Keys(version: null, holder: false) with { RosterKnown = false };
+
+        Assert.Equal(TeamKeyStatus.ReadingKeys, TeamKeysModel.StatusOf(unread, Owner));
+        Assert.Equal(TeamKeyStatus.NoKeys, TeamKeysModel.StatusOf(unread with { RosterKnown = true }, Owner));
+    }
+
+    [Fact]
+    public async Task ShowingATeamThisComputerHasNotReadRunsOnePassThenOffersCreate()
+    {
+        _calls.Keys = Keys(version: null, holder: false) with { RosterKnown = false };
+        _calls.KeysAfterPass = Keys(version: null, holder: false);
+        var owner = Model(Owner);
+
+        await owner.RefreshAsync();
+
+        Assert.Equal(1, _calls.Calls.Count(call => call == "keys now"));
+        Assert.Equal(TeamKeyStatus.NoKeys, owner.Status);
+        Assert.Null(owner.LoadFailure);
+    }
+
+    [Fact]
+    public async Task ShowingATeamThisComputerHasReadRunsNoPass()
+    {
+        _calls.Keys = Keys();
+        var admin = Model(Admin);
+
+        await admin.RefreshAsync();
+
+        Assert.DoesNotContain("keys now", _calls.Calls);
+        Assert.Equal(TeamKeyStatus.Holder, admin.Status);
+    }
+
+    [Fact]
+    public async Task APassThatFailsWhileTheTeamIsUnreadSaysWhyAndOffersNoKeyAction()
+    {
+        _calls.Keys = Keys(version: null, holder: false) with { RosterKnown = false };
+        _calls.Fails["keys"] = SyncErrors.Of("sync.network");
+        var owner = Model(Owner);
+
+        await owner.RefreshAsync();
+
+        Assert.Equal(TeamKeyStatus.ReadingKeys, owner.Status);
+        Assert.Equal("sync.network", owner.LoadFailure?.Code);
+    }
+
     [Fact]
     public void AComputerWaitingWhileItIsTheOnlyOwnerOrAdminIsToldToMakeAnAdmin()
     {

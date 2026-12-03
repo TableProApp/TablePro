@@ -199,7 +199,7 @@ async fn a_device_that_has_not_read_who_holds_a_team_key_starts_none_over() {
         (Some(v(1)), false),
         "{unread:?}"
     );
-    assert!(matches!(restart, Err(SyncError::NotAllowed { .. })), "{restart:?}");
+    assert!(matches!(restart, Err(SyncError::TeamNotRead { .. })), "{restart:?}");
     assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 2)));
     assert!(read.holders_known && read.holder, "{read:?}");
 }

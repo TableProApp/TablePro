@@ -37,6 +37,16 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: .admin)) == .noKeys(canCreate: false))
     }
 
+    // E2E O5: the web portal made the team after this Mac's last pass, so no version yet says nothing about its keys.
+    @Test("An owner whose Mac has not read the team yet is offered no Create")
+    func unreadRosterOffersNoCreate() {
+        let unread = F.snapshot(version: nil, holder: false, members: [], rosterKnown: false)
+        let read = F.snapshot(version: nil, holder: false, members: [F.member(F.you, isYou: true, role: .owner, status: .noKeys)])
+
+        #expect(TeamKeysPresentation.status(unread, team: F.keysTeam(role: .owner)) == .readingKeys)
+        #expect(TeamKeysPresentation.status(read, team: F.keysTeam(role: .owner)) == .noKeys(canCreate: true))
+    }
+
     @Test("With no holder on the roster only an owner is offered the restart")
     func noHolderLeftOffersTheOwnerARestart() {
         let snapshot = F.snapshot(holder: false, members: [
@@ -196,6 +206,10 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysFailureText.message(F.rejected("create_only")) == TeamKeysFailureText.rejected("create_only"))
         #expect(TeamKeysFailureText.message(F.failure("sync.typed_back_wrong")) == TeamKeysFailureText.message(code: "sync.typed_back_wrong"))
         #expect(TeamKeysFailureText.message(F.failure("keys.kid")) == TeamKeysFailureText.message(code: "keys.signature"))
+        #expect(
+            TeamKeysFailureText.message(F.failure("sync.team_not_read"))
+                == String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
+        )
         #expect(TeamKeysFailureText.message(CoreError.Cancelled) == nil)
         #expect(TeamKeysFailureText.message(AccountError.canceled) == nil)
     }

@@ -87,6 +87,8 @@ nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     var soleConfirmer = false
     // False while this Mac has the version but not yet the key objects that say who holds it (core ADR 0118).
     var holdersKnown = true
+    // False until a pass read the team's roster, as right after the web portal made the team (core ADR 0120).
+    var rosterKnown = true
 
     func member(_ account: String) -> TeamMemberKeys? {
         members.first { $0.account == account }
@@ -110,4 +112,5 @@ nonisolated internal protocol TeamKeysService: AnyObject, Sendable {
     func credentialsToRotate(team: String) async throws -> [TeamCredentialToRotate]
     func keyNotices() async throws -> [KeyNoticeInfo]
     func dismissKeyNotice(notice: String) async throws
+    func syncKeysNow() async throws
 }

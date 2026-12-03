@@ -26,7 +26,8 @@ public enum TeamKeyStatus
     RestartHeld,
     NoKeys,
 
-    // This computer has the key's version but has not read yet who holds it, so no restart is offered.
+    // This computer has not read the team's roster yet, or has the key's version but not yet who holds it, so no key
+    // action is offered.
     ReadingKeys,
     NoHolderLeft,
     AwaitingConfirmation,
@@ -76,6 +77,7 @@ public sealed class TeamKeysModel
     private readonly StepUpRetry _stepUp;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
+    private bool _passing;
 
     public TeamKeysModel(KeysTeam team, Func<Task<ITeamCalls>> calls, StepUpRetry stepUp)
     {
@@ -124,6 +126,12 @@ public sealed class TeamKeysModel
                     StopCause.RestoreWait => TeamKeyStatus.RestoreWait,
                     _ => TeamKeyStatus.StoppedCatchUp,
                 };
+        }
+
+        // Before the roster is read, no version can mean a team with no key or one this computer has not pulled yet.
+        if (!snapshot.RosterKnown)
+        {
+            return TeamKeyStatus.ReadingKeys;
         }
 
         if (snapshot.Version is null)
@@ -239,6 +247,37 @@ public sealed class TeamKeysModel
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    // As the page shows the team: what this computer holds, then one pass while it has not read the team, as right after
+    // the web portal made it, so the page offers no key action the core would refuse (E2E O5). A pass that fails says
+    // why as a failed load.
+    public async Task RefreshAsync()
+    {
+        await LoadAsync().ConfigureAwait(true);
+        if (Snapshot is not { RosterKnown: false } || _passing)
+        {
+            return;
+        }
+
+        _passing = true;
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            await calls.SyncKeysNowAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            LoadFailure = error;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+        finally
+        {
+            _passing = false;
+        }
+
+        await LoadAsync().ConfigureAwait(true);
     }
 
     // The notices about this team and its members; a stopped or ended team key shows in the status instead.

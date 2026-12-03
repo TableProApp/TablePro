@@ -46,6 +46,9 @@ public interface ITeamCalls
     // One pass now, as Upload before a sign-out asks.
     Task SyncNowAsync();
 
+    // One pass of the engine that holds the account's keys, as a key page asks for when it opens.
+    Task SyncKeysNowAsync();
+
     Task<TeamKeys> GetTeamKeysAsync(string team);
 
     Task CreateTeamKeysAsync(string team);

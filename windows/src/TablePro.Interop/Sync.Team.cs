@@ -212,6 +212,9 @@ public sealed record TeamKeys(
 
     // False while this computer has the version but not yet the key objects that say who holds it.
     public bool HoldersKnown { get; init; } = true;
+
+    // False until a pass read the team's roster, as right after the web portal made the team (core ADR 0120).
+    public bool RosterKnown { get; init; } = true;
 }
 
 // A secret a member or device that left could read before it left, to change on the server it signs in to (core

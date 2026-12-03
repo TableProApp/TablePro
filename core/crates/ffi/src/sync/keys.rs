@@ -313,6 +313,9 @@ pub struct TeamKeysInfo {
     pub holder: bool,
     // The device read who holds the version; until then no holder is known to be left, and no restart is offered.
     pub holders_known: bool,
+    // The device read the team's roster; until then it cannot tell whether the team has a key, and no team key action is
+    // offered (E2E O5).
+    pub roster_known: bool,
     // This account is the team's only owner or admin while another member holds the key: no one else there confirms
     // it after a reset of this account (core ADR 0106).
     pub sole_confirmer: bool,
@@ -410,6 +413,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         rotation_due: keys.rotation_due,
         holder: keys.holder,
         holders_known: keys.holders_known,
+        roster_known: keys.roster_known,
         sole_confirmer: keys.sole_confirmer(me),
         members: keys
             .members
