@@ -7,6 +7,7 @@ import Foundation
 import SwiftUI
 import TableProConnectionLibrary
 import TableProFFI
+import TableProPluginKit
 
 // One team conflict as the sheet shows it: only the fields both sides changed, or, against a deletion, the fields the
 // side that kept the item changed.
@@ -110,19 +111,21 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             )
         }
         let kind = conflict.record.kind
-        let team = Team(kind: kind, mine: mine, theirs: theirs, lookup: lookup)
+        let connection = Team(kind: kind, mine: mine, theirs: theirs, lookup: lookup)
         let compares = shape == .bothChanged
         rows = Self.ordered(conflict.fields, kind: kind).flatMap { field -> [Row] in
-            if let team, field == "additionalFields", let rows = team.driverRows(compares: compares) {
+            if let connection, field == "additionalFields", let rows = connection.driverRows(compares: compares) {
                 return rows
             }
             var row = Row(
                 field: field,
                 label: Self.label(of: field, kind: kind),
-                mine: mine.map { Self.value(of: field, in: $0, kind: kind, team: team, traits: team?.mineTraits) },
-                theirs: theirs.map { Self.value(of: field, in: $0, kind: kind, team: team, traits: team?.theirsTraits) }
+                mine: mine.map { Self.value(of: field, in: $0, kind: kind, team: connection, traits: connection?.mineTraits) },
+                theirs: theirs.map {
+                    Self.value(of: field, in: $0, kind: kind, team: connection, traits: connection?.theirsTraits)
+                }
             )
-            row.changedOutOfSight = compares && team != nil && Self.destinationFields.contains(field)
+            row.changedOutOfSight = compares && connection != nil && Self.destinationFields.contains(field)
                 && row.mine == row.theirs && Self.raw(mine?[field]) != Self.raw(theirs?[field])
             return [row]
         }
