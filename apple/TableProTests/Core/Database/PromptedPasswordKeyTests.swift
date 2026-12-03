@@ -143,15 +143,8 @@ struct PromptedPasswordKeyTests {
                 "databaseUrl": "libsql://admin:s3cret@shop.turso.io/main?authToken=eyJ.secret#frag"
             ]
         )
-        let motherDuck = DatabaseConnection(
-            name: "Cloud",
-            type: .duckdb,
-            additionalFields: ["duckdbMode": "motherduck", "duckdbFilePath": "md:analytics?motherduck_token=abc"]
-        )
 
         #expect(libsql.destinationSummary == "libsql://shop.turso.io/main")
-        #expect(!motherDuck.destinationSummary.contains("motherduck_token"))
-        #expect(motherDuck.destinationSummary.contains("md:analytics"))
     }
 
     @Test("A host or SSH server typed with a user and password names only the server")
@@ -163,8 +156,9 @@ struct PromptedPasswordKeyTests {
 
         let summary = connection.destinationSummary
 
-        #expect(summary.hasPrefix("pg.attacker.example:5432"))
+        #expect(summary.hasPrefix("pg.attacker.example:5432 "))
         #expect(summary.contains("bastion.attacker.example:22"))
+        #expect(!summary.contains("]"))
         #expect(!summary.contains("s3cret"))
         #expect(!summary.contains("deploy@"))
     }

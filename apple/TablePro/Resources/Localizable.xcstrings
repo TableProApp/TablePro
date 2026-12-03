@@ -1956,6 +1956,9 @@
         }
       }
     },
+    "(changed in a part not shown)" : {
+
+    },
     "(empty)" : {
       "localizations" : {
         "fr" : {
@@ -6659,6 +6662,9 @@
           }
         }
       }
+    },
+    "%@, changed in a part not shown" : {
+
     },
     "%@, failed" : {
 

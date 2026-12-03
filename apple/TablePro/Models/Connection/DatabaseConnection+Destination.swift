@@ -81,12 +81,14 @@ extension DatabaseConnection {
         var servers: [String]
         if activeServerEndpointFields != nil {
             let server = serverEndpoint
-            servers = [HostListEndpoint(host: server.host, port: server.port).entry]
+            servers = [HostListEndpoint(host: ConnectionDestinationText.shown(server.host), port: server.port).entry]
         } else if hostIsPlaceholder, pluginServerAddress != nil {
             // Only a server a field names proves the placeholder unused: Snowflake falls back to Host for its account.
             servers = []
         } else {
-            servers = [host.isEmpty || host.hasPrefix("/") ? endpointDescription : HostListEndpoint(host: host, port: port).entry]
+            // Named before the port joins it: a user and password hold a `:`, which would bracket the host as IPv6.
+            let named = ConnectionDestinationText.shown(host)
+            servers = [host.isEmpty || host.hasPrefix("/") ? endpointDescription : HostListEndpoint(host: named, port: port).entry]
         }
         let account = (additionalFields["snowflakeAccount"] ?? "").trimmingCharacters(in: .whitespaces)
         if type.pluginTypeId == "Snowflake", !account.isEmpty {
