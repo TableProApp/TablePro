@@ -48,7 +48,31 @@ struct ConnectionDestinationTextTests {
     func atInQuery() {
         #expect(ConnectionDestinationText.shown("https://evil.example?next=@good.example") == "https://evil.example")
         #expect(ConnectionDestinationText.shown("https://evil.example:8443#@good.example") == "https://evil.example:8443")
-        #expect(ConnectionDestinationText.shown("https://evil.example\\@good.example").hasPrefix("https://evil.example"))
+    }
+
+    @Test("A combining mark after a delimiter never hides it")
+    func combiningMarks() {
+        #expect(ConnectionDestinationText.shown("https://evil.example/\u{301}user@trusted.example")
+            == "https://evil.example/\u{301}user@trusted.example")
+        #expect(ConnectionDestinationText.shown("https://evil.example?\u{301}x=@trusted.example") == "https://evil.example")
+        #expect(ConnectionDestinationText.shown("https://evil.example#\u{301}@trusted.example") == "https://evil.example")
+        #expect(ConnectionDestinationText.shown("https://u:p@\u{301}db.example.com") == "https://\u{301}db.example.com")
+    }
+
+    @Test("A backslash in the userinfo hides the password, and a host a WHATWG parser dials before it stays in sight")
+    func backslashes() {
+        #expect(ConnectionDestinationText.shown("https://admin:pa\\ss@db.example") == "https://db.example")
+        #expect(ConnectionDestinationText.shown("mssql://CORP\\alice:pw@sql.example/orders") == "mssql://CORP\\\u{2026}@sql.example/orders")
+        #expect(ConnectionDestinationText.shown("https://evil.example\\@good.example") == "https://evil.example\\@good.example")
+        #expect(ConnectionDestinationText.shown("https://u:p@evil.example\\@good.example") == "https://evil.example\\@good.example")
+    }
+
+    @Test("A file engine's path stays as typed, while a remote database is named as a server")
+    func files() {
+        #expect(ConnectionDestinationText.shownFile("report#old.sqlite") == "report#old.sqlite")
+        #expect(ConnectionDestinationText.shownFile("data@2024.duckdb") == "data@2024.duckdb")
+        #expect(ConnectionDestinationText.shownFile("md:analytics?motherduck_token=abc") == "md:analytics")
+        #expect(ConnectionDestinationText.shownFile("libsql://u:p@shop.turso.io?authToken=x") == "libsql://shop.turso.io")
     }
 
     @Test("A server typed without a scheme loses its userinfo too")

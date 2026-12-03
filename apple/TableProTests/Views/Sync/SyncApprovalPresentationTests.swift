@@ -501,6 +501,29 @@ struct SyncApprovalPresentationTests {
         #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text("user@small?x"))
     }
 
+    @Test("A file driver's relative path shows as typed, even with a # or @ in its name")
+    func fileDriverPathAsTyped() throws {
+        var traits = ConnectionTypeTraits(type: DatabaseType(rawValue: "SQLite"))
+        traits.connectionMode = .fileBased
+        traits.localFilePathField = .database
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record("lib-file"),
+            name: "Reports",
+            isNew: false,
+            fields: [
+                ("/type", "\"SQLite\"", "\"SQLite\""),
+                ("/database", "\"report#old@2024.sqlite\"", "\"report#new@2024.sqlite\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
+        let file = try #require(Self.row(item, "/database"))
+
+        #expect(file.from == .text("report#old@2024.sqlite"))
+        #expect(file.to == .text("report#new@2024.sqlite"))
+        #expect(!file.changedOutOfSight)
+    }
+
     @Test("A change only in a URL's hidden part says so, since both values read alike")
     func changedOutOfSight() throws {
         let record = SyncApprovalFixture.approval(

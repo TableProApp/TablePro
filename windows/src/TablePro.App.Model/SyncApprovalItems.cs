@@ -242,8 +242,9 @@ public static class SyncApprovalItems
             }
 
             var (label, key) = LabelOf(path, engine);
-            var from = record.NewRecord ? null : ValueOf(field.Current, path);
-            var to = ValueOf(field.Pulled, path);
+            var fileEngine = engine is { DefaultPort: null };
+            var from = record.NewRecord ? null : ValueOf(field.Current, path, fileEngine);
+            var to = ValueOf(field.Pulled, path, fileEngine);
             rows.Add(new ApprovalRow(field.Field, label, key, from, to)
             {
                 ChangedOutOfSight = from is not null && Destinations.Contains(string.Join('/', path)) && Same(from, to),
@@ -461,7 +462,7 @@ public static class SyncApprovalItems
         };
     }
 
-    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path)
+    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path, bool fileEngine)
     {
         var parsed = Parse(json);
         if (path is ["additional_fields", _])
@@ -483,14 +484,14 @@ public static class SyncApprovalItems
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
             // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
-                ? TextValue(given, key)
+                ? TextValue(given, key, fileEngine)
                 : Word(ApprovalWord.Empty),
             { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
     }
 
-    private static ApprovalValue TextValue(string text, string key)
+    private static ApprovalValue TextValue(string text, string key, bool fileEngine)
     {
         ApprovalWord? word = key switch
         {
@@ -530,7 +531,9 @@ public static class SyncApprovalItems
             "startup_commands" or "ai_rules" => new ApprovalValue.Code(Visible(text, keepLineBreaks: true)),
             // A team syncs no profiles, so the profile is another device's.
             "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),
-            "host" or "database" or "ssh_config/host" => new ApprovalValue.Text(Visible(DestinationText.Shown(text))),
+            "host" or "ssh_config/host" => new ApprovalValue.Text(Visible(DestinationText.Shown(text))),
+            // A file engine keeps its path there, which may name a file with a # or @ in it.
+            "database" => new ApprovalValue.Text(Visible(fileEngine ? DestinationText.ShownFile(text) : DestinationText.Shown(text))),
             _ => new ApprovalValue.Text(Visible(text)),
         };
     }

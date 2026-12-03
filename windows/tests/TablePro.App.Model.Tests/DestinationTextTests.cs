@@ -38,9 +38,29 @@ public sealed class DestinationTextTests
     public void AnAtInTheQueryNeverPicksTheHostShown(string value, string shown) =>
         Assert.Equal(shown, DestinationText.Shown(value));
 
-    [Fact]
-    public void ABackslashEndsTheHostAsWhatwgReadsIt() =>
-        Assert.StartsWith("https://evil.example", DestinationText.Shown(@"https://evil.example\@good.example"), StringComparison.Ordinal);
+    [Theory]
+    [InlineData("https://evil.example/\u0301user@trusted.example", "https://evil.example/\u0301user@trusted.example")]
+    [InlineData("https://evil.example?\u0301x=@trusted.example", "https://evil.example")]
+    [InlineData("https://evil.example#\u0301@trusted.example", "https://evil.example")]
+    [InlineData("https://u:p@\u0301db.example.com", "https://\u0301db.example.com")]
+    public void ACombiningMarkAfterADelimiterNeverHidesIt(string value, string shown) =>
+        Assert.Equal(shown, DestinationText.Shown(value));
+
+    [Theory]
+    [InlineData(@"https://admin:pa\ss@db.example", "https://db.example")]
+    [InlineData(@"mssql://CORP\alice:pw@sql.example/orders", "mssql://CORP\\\u2026@sql.example/orders")]
+    [InlineData(@"https://evil.example\@good.example", @"https://evil.example\@good.example")]
+    [InlineData(@"https://u:p@evil.example\@good.example", @"https://evil.example\@good.example")]
+    public void ABackslashHidesThePasswordAndKeepsAWhatwgHostInSight(string value, string shown) =>
+        Assert.Equal(shown, DestinationText.Shown(value));
+
+    [Theory]
+    [InlineData("report#old.sqlite", "report#old.sqlite")]
+    [InlineData("data@2024.duckdb", "data@2024.duckdb")]
+    [InlineData("md:analytics?motherduck_token=abc", "md:analytics")]
+    [InlineData("libsql://u:p@shop.turso.io?authToken=x", "libsql://shop.turso.io")]
+    public void AFileEnginesPathStaysAsTypedAndARemoteDatabaseIsNamedAsAServer(string value, string shown) =>
+        Assert.Equal(shown, DestinationText.ShownFile(value));
 
     [Theory]
     [InlineData("admin:pw@db.internal:5432", "db.internal:5432")]
@@ -78,6 +98,7 @@ public sealed class DestinationTextTests
         var connection = Connection("localhost", 0, @"C:\data\shop@2024.db");
 
         Assert.Equal(@"C:\data\shop@2024.db", DestinationText.Connection(connection, isFileEngine: true));
+        Assert.Equal("report#old.sqlite", DestinationText.Connection(connection with { Database = "report#old.sqlite" }, isFileEngine: true));
     }
 
     private static SavedConnection Connection(string host, int port, string database) =>

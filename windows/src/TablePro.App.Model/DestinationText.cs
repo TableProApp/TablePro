@@ -22,19 +22,29 @@ public static class DestinationText
         return end < 0 ? named : named[..end];
     }
 
+    // A file engine's database: a path stays as typed, even with a # or @ in its name, while MotherDuck's md: and a URL
+    // name a server and carry a token in the query.
+    public static string ShownFile(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var trimmed = value.Trim();
+        var remote = trimmed.Contains("://", StringComparison.Ordinal) || trimmed.StartsWith("md:", StringComparison.OrdinalIgnoreCase);
+        return remote ? Shown(trimmed) : trimmed;
+    }
+
     // The server and database a team row's question names, with no user name: the file a file engine opens, else
     // host, port and database.
     public static string Connection(SavedConnection connection, bool isFileEngine)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        var database = Shown(connection.Database);
         if (isFileEngine)
         {
-            return database;
+            return ShownFile(connection.Database);
         }
 
         var host = Shown(connection.Host);
         var server = connection.Port > 0 ? host + ":" + connection.Port.ToString(CultureInfo.InvariantCulture) : host;
+        var database = Shown(connection.Database);
         return database.Length == 0 ? server : server + "/" + database;
     }
 
@@ -50,10 +60,11 @@ public static class DestinationText
             || (text.Length >= 3 && char.IsAsciiLetter(text[0]) && text[1] == ':' && text[2] is '\\' or '/');
     }
 
-    // The authority ends at a /, or a \ as WHATWG reads one, and its userinfo at the last @ before the query.
+    // The userinfo ends at the last @ before the path, as Foundation and libmongoc read it, so a password with a \ stays
+    // hidden. An @ after a ? or # sits in the query when the host before it is one a parser dials.
     private static string WithoutUserInfo(string segment)
     {
-        var regionEnd = segment.AsSpan().IndexOfAny('/', '\\');
+        var regionEnd = segment.IndexOf('/', StringComparison.Ordinal);
         var region = regionEnd < 0 ? segment : segment[..regionEnd];
         var lastAt = region.LastIndexOf('@');
         if (lastAt < 0)
@@ -66,8 +77,6 @@ public static class DestinationText
         var at = authority.LastIndexOf('@');
         if (at < 0)
         {
-            // An @ in the query leaves the host before it, the one a parser dials. A password with a bare ? or # leaves
-            // no host before it, so nothing before the last @ shows.
             if (IsDialable(authority))
             {
                 return segment;
@@ -76,7 +85,23 @@ public static class DestinationText
             at = lastAt;
         }
 
-        return segment[(at + 1)..];
+        var rest = segment[(at + 1)..];
+        // A WHATWG parser ends the host at a \, so the host it would dial stays in sight, its own userinfo dropped.
+        var dropped = segment[..at];
+        var slash = dropped.IndexOf('\\', StringComparison.Ordinal);
+        if (slash < 0)
+        {
+            return rest;
+        }
+
+        var before = dropped[..slash];
+        var host = before[(before.LastIndexOf('@') + 1)..];
+        if (!IsDialable(host))
+        {
+            return rest;
+        }
+
+        return host + "\\" + (slash + 1 < dropped.Length ? "…" : string.Empty) + "@" + rest;
     }
 
     // A host, with a port of digits when it names one, as a URL parser takes an authority.

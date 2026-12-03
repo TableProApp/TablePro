@@ -409,6 +409,21 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
+    public void AFileEnginesRelativePathShowsAsTypedEvenWithAHashOrAt()
+    {
+        var item = Item(Record(
+            "relative",
+            newRecord: false,
+            Field("/type", "\"SQLite\"", "\"SQLite\""),
+            Field("/database", "\"report#old@2024.sqlite\"", "\"report#new@2024.sqlite\"")));
+
+        var row = Row(item, ApprovalLabel.File);
+        Assert.Equal(new ApprovalValue.Text("report#old@2024.sqlite"), row.From);
+        Assert.Equal(new ApprovalValue.Text("report#new@2024.sqlite"), row.To);
+        Assert.False(row.ChangedOutOfSight);
+    }
+
+    [Fact]
     public void ANameIsCutAtEightyCharactersAndAnEmptyOneHasNone()
     {
         var item = Item(Record("long", newRecord: false, name: new string('x', 100)));

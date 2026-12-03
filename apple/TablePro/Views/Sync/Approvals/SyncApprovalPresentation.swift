@@ -317,7 +317,9 @@ internal enum SyncApprovalPresentation {
         case .hostList? where namesDestination(["additional_fields", id]):
             return .text(visible(destinations(text.split(separator: ",").map(String.init))))
         default:
-            return .text(visible(namesDestination(["additional_fields", id]) ? ConnectionDestinationText.shown(text) : text))
+            guard namesDestination(["additional_fields", id]) else { return .text(visible(text)) }
+            let isFile = context.traits?.localFilePathField == .additionalField(id)
+            return .text(visible(isFile ? ConnectionDestinationText.shownFile(text) : ConnectionDestinationText.shown(text)))
         }
     }
 
@@ -358,7 +360,12 @@ internal enum SyncApprovalPresentation {
                 context.lookup.sshProfileName(text).map(TeamLibraryConflictText.name)
                     ?? String(localized: "A profile not on this Mac")
             )
-        case "host", "database", "ssh_config/host":
+        case "host", "ssh_config/host":
+            return .text(visible(ConnectionDestinationText.shown(text)))
+        // A file driver keeps a path there, which may name a file with a `#` or `@` in it.
+        case "database" where context.traits?.connectionMode == .fileBased:
+            return .text(visible(ConnectionDestinationText.shownFile(text)))
+        case "database":
             return .text(visible(ConnectionDestinationText.shown(text)))
         default:
             return .text(visible(text))
