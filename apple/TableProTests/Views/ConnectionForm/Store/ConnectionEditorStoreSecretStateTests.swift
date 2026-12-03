@@ -642,58 +642,181 @@ struct ConnectionEditorStoreSecretStateTests {
         #expect(fixture.storage.loadSSHPassword(for: connection.id) == "ssh-loaded")
     }
 
-    @Test("Undo of a URL pasted before a clear brings back no read password for Test Connection to send")
+    // A paste as one undo step, the way a window's manager groups an event.
+    private func paste(_ url: String, into store: ConnectionEditorStore) -> UndoManager {
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        undoManager.beginUndoGrouping()
+        store.applyPastedURL(url, undoManager: undoManager)
+        undoManager.endUndoGrouping()
+        return undoManager
+    }
+
+    private func clearedByALanding(_ fixture: ConnectionEditorStoreFixture, _ connection: DatabaseConnection) throws {
+        try synced(fixture).store(secret: passwordReference(connection.id), value: "pulled")
+        fixture.storage.readCoreWrites()
+    }
+
+    @Test("Undo of a URL pasted before a clear keeps the clear, so Test Connection sends no read password")
     func undoAfterAClearRestoresNoReadPassword() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let (connection, bastion) = behindBastion(fixture)
         let store = fixture.makeStore(.edit(connectionId: connection.id))
-        let undoManager = UndoManager()
-        undoManager.groupsByEvent = false
-        undoManager.beginUndoGrouping()
-        store.applyPastedURL("postgresql://app@db2.example.com:5432/orders", undoManager: undoManager)
-        undoManager.endUndoGrouping()
-        let pasteCanUndo = undoManager.canUndo
+        let undoManager = paste("postgresql://app@db2.example.com:5432/orders", into: store)
         let pastedPassword = store.draft.credentials.password
         movesBastion(bastion, fixture)
 
-        let canUndo = undoManager.canUndo
-        if canUndo {
-            undoManager.undo()
-        }
+        undoManager.undo()
 
-        #expect(pasteCanUndo)
         #expect(pastedPassword == "loaded")
-        #expect(!canUndo)
+        #expect(store.draft.host == "db.example.com")
         #expect(store.draft.credentials.password.isEmpty)
+        #expect(store.issue(for: .builtIn(.password))?.message == Self.clearedNote)
         #expect(testedPassword(store, fixture) == nil)
     }
 
-    @Test("A URL pasted over a cleared password leaves it cleared, so an edit, Undo and Save still keep the stored password")
-    func pasteLeavesAClearedFieldAlone() throws {
+    // What the person does between the paste and its Undo.
+    enum EditBeforeUndo: CaseIterable {
+        case nothing
+        case rename
+        case typePassword
+    }
+
+    @Test(
+        "A URL pasted over a cleared password fills it, and Undo brings the clear back, with or without an edit since",
+        arguments: EditBeforeUndo.allCases
+    )
+    func undoOfAPasteRestoresTheClearedPassword(_ edit: EditBeforeUndo) throws {
         let fixture = try ConnectionEditorStoreFixture()
         let connection = postgres()
         #expect(fixture.storage.addConnection(connection, password: "loaded"))
         let store = fixture.makeStore(.edit(connectionId: connection.id))
-        try synced(fixture).store(secret: passwordReference(connection.id), value: "pulled")
-        fixture.storage.readCoreWrites()
-        let undoManager = UndoManager()
-        undoManager.groupsByEvent = false
-        undoManager.beginUndoGrouping()
-        store.applyPastedURL("postgresql://app:pasted@db2.example.com:5432/orders", undoManager: undoManager)
-        undoManager.endUndoGrouping()
-        let pasted = (host: store.draft.host, password: store.draft.credentials.password)
-        store.update { $0.name = "Orders 2" }
+        try clearedByALanding(fixture, connection)
+        let undoManager = paste("postgresql://app:pasted@db2.example.com:5432/orders", into: store)
+        let pasted = (password: store.draft.credentials.password, note: store.issue(for: .builtIn(.password)))
+        switch edit {
+        case .nothing:
+            break
+        case .rename:
+            store.update { $0.name = "Orders 2" }
+        case .typePassword:
+            store.update { $0.credentials.password = "typed" }
+        }
 
         undoManager.undo()
         let note = store.issue(for: .builtIn(.password))
+        let dirty = store.hasUnsavedChanges
         store.update { $0.name = "Orders (renamed)" }
         _ = try store.save().get()
 
-        #expect(pasted.host == "db2.example.com")
-        #expect(pasted.password.isEmpty)
+        #expect(pasted.password == "pasted")
+        #expect(pasted.note == nil)
+        #expect(store.draft.host == "db.example.com")
         #expect(store.draft.credentials.password.isEmpty)
         #expect(note?.message == Self.clearedNote)
+        #expect(!dirty)
         #expect(fixture.storage.loadPassword(for: connection.id) == "pulled")
+    }
+
+    @Test("Redo of that paste fills the cleared password again with no note, and Save stores it")
+    func redoOfAPasteFillsTheClearedPasswordAgain() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        try clearedByALanding(fixture, connection)
+        let undoManager = paste("postgresql://app:pasted@db2.example.com:5432/orders", into: store)
+
+        undoManager.undo()
+        undoManager.redo()
+        let note = store.issue(for: .builtIn(.password))
+        _ = try store.save().get()
+
+        #expect(store.draft.credentials.password == "pasted")
+        #expect(note == nil)
+        #expect(fixture.storage.loadPassword(for: connection.id) == "pasted")
+    }
+
+    @Test("The paste notice's Undo brings a cleared password back cleared")
+    func noticeUndoRestoresTheClearedPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        try clearedByALanding(fixture, connection)
+        store.applyPastedURL("postgresql://app:pasted@db2.example.com:5432/orders", undoManager: nil)
+        let listed = store.pastedURLNotice?.changes ?? []
+
+        store.undoPastedURL()
+
+        #expect(listed.contains(String(localized: "Password")))
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(store.issue(for: .builtIn(.password))?.message == Self.clearedNote)
+        #expect(!store.hasUnsavedChanges)
+    }
+
+    @Test("Undo of a URL that replaced a read password brings it back read, so a move after the Undo clears it")
+    func undoBringsAReplacedReadPasswordBackRead() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let undoManager = paste("postgresql://app:pasted@db2.example.com:5432/orders", into: store)
+
+        undoManager.undo()
+        let restored = store.draft.credentials.password
+        movesBastion(bastion, fixture)
+
+        #expect(restored == "loaded")
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(store.issue(for: .builtIn(.password))?.message == Self.clearedNote)
+        #expect(testedPassword(store, fixture) == nil)
+    }
+
+    @Test("Undo after the SSH profile moved brings back no read password the paste had replaced")
+    func undoAfterAMoveClearsAReplacedReadPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let (connection, bastion) = behindBastion(fixture)
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let undoManager = paste("postgresql://app:pasted@db2.example.com:5432/orders", into: store)
+        movesBastion(bastion, fixture)
+        let afterMove = store.draft.credentials.password
+
+        undoManager.undo()
+
+        #expect(afterMove == "pasted")
+        #expect(store.draft.host == "db.example.com")
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(store.issue(for: .builtIn(.password))?.message == Self.clearedNote)
+        #expect(testedPassword(store, fixture) == nil)
+    }
+
+    @Test("A paste confirmed for another type after a pull cleared the password fills it, and Undo brings the clear back")
+    func confirmedRetypePasteRestoresTheClearedPassword() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        var connection = postgres()
+        connection.additionalFields["connectionOptions"] = "--cluster=orders"
+        #expect(fixture.storage.addConnection(connection, password: "loaded"))
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.applyPastedURL("mysql://app:pasted@db2.example.com:3306/orders", undoManager: undoManager)
+        let asked = store.pendingRetype != nil
+        try clearedByALanding(fixture, connection)
+        let cleared = store.draft.credentials.password
+
+        undoManager.beginUndoGrouping()
+        store.confirmPendingRetype()
+        undoManager.endUndoGrouping()
+        let pasted = (type: store.draft.type, password: store.draft.credentials.password)
+        undoManager.undo()
+
+        #expect(asked)
+        #expect(cleared.isEmpty)
+        #expect(pasted.type == .mysql)
+        #expect(pasted.password == "pasted")
+        #expect(store.draft.type == .postgresql)
+        #expect(store.draft.credentials.password.isEmpty)
+        #expect(store.issue(for: .builtIn(.password))?.message == Self.clearedNote)
     }
 
     @Test("A move that comes while the SSH profile sheet is open clears the read password once the sheet closes unsaved")

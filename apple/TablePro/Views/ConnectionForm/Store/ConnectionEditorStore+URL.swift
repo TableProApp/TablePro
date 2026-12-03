@@ -52,6 +52,18 @@ extension ConnectionEditorStore {
         update { $0.host = text }
     }
 
+    // What Undo of a paste puts back. A secret's value comes back with how the form got it, so a read one is checked
+    // again and a field the store cleared stays marked.
+    struct EditState {
+        let draft: ConnectionDraft
+        let clearedSecrets: Set<SecretWritePlan.Item>
+        let secretReadings: [SecretWritePlan.Item: SecretReading]
+    }
+
+    func captureEditState() -> EditState {
+        EditState(draft: draft, clearedSecrets: context.clearedSecrets, secretReadings: secretReadings)
+    }
+
     // Import from URL's mapping; a saved connection is never renamed, downgraded or given raw options, and a retype asks.
     @discardableResult
     func applyPastedURL(_ text: String, undoManager: UndoManager?) -> PastedURLOutcome {
@@ -61,27 +73,22 @@ extension ConnectionEditorStore {
         guard case .success(let parsed) = ConnectionURLParser.parse(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return .notAURL
         }
-        let snapshot = draft
         let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if parsed.type != draft.type {
             let proposal = proposeRetype(to: parsed.type)
             if !isNew, proposal.needsConfirmation {
-                pendingPastedURL = (parsed, snapshot)
+                pendingPastedURL = parsed
                 pendingRetype = proposal
                 return .needsRetypeConfirmation(proposal)
             }
-            return .applied(applyPasted(parsed, snapshot: snapshot, retypeTo: parsed.type, sourceText: source))
+            return .applied(applyPasted(parsed, retypeTo: parsed.type, sourceText: source))
         }
-        return .applied(applyPasted(parsed, snapshot: snapshot, retypeTo: nil, sourceText: source))
+        return .applied(applyPasted(parsed, retypeTo: nil, sourceText: source))
     }
 
     @discardableResult
-    func applyPasted(
-        _ parsed: ParsedConnectionURL,
-        snapshot: ConnectionDraft,
-        retypeTo type: DatabaseType?,
-        sourceText: String = ""
-    ) -> PastedURLNotice {
+    func applyPasted(_ parsed: ParsedConnectionURL, retypeTo type: DatabaseType?, sourceText: String = "") -> PastedURLNotice {
+        let before = captureEditState()
         isApplyingPaste = true
         defer { isApplyingPaste = false }
         if let type {
@@ -89,54 +96,48 @@ extension ConnectionEditorStore {
         }
         var next = draft
         next.apply(parsed, traits: traits, policy: isNew ? .newConnection : .existingConnection, safeModeFloor: safeModeFloor)
-        // A cleared field stays out of a paste: its Undo would bring the field back empty without the mark, and Save would
-        // read that as the person's clear.
-        for item in context.clearedSecrets where ConnectionEditorEngine.secretValue(item, in: draft).isEmpty {
-            ConnectionEditorEngine.setSecretValue(item, to: "", in: &next)
-        }
         commit(next)
         let notice = PastedURLNotice(
-            changes: ConnectionDraft.changedValues(from: snapshot, to: draft, traits: traits),
+            changes: ConnectionDraft.changedValues(from: before.draft, to: draft, traits: traits),
             sourceText: sourceText
         )
-        pastedURLSnapshot = snapshot
+        pastedURLSnapshot = before
         pastedURLNotice = notice
-        registerPasteUndo(restoring: snapshot)
+        registerPasteUndo(restoring: before)
         return notice
     }
 
-    private func registerPasteUndo(restoring snapshot: ConnectionDraft) {
+    private func registerPasteUndo(restoring state: EditState) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { store in
-            MainActor.assumeIsolated { store.restore(snapshot) }
+            MainActor.assumeIsolated { store.restore(state) }
         }
         undoManager.setActionName(Self.pasteActionName)
     }
 
-    // Restores the whole draft, password and type included, and registers the way back.
-    func restore(_ snapshot: ConnectionDraft) {
-        let current = draft
-        if snapshot.type != traits.type {
+    // Restores the whole draft, password and type included, and registers the way back. No edit: a value it brings
+    // back keeps the reading or the cleared mark it had.
+    func restore(_ state: EditState) {
+        let current = captureEditState()
+        if state.draft.type != traits.type {
             cancelTest()
-            traits = ConnectionTypeTraits.live(for: snapshot.type, pluginManager: services.pluginManager)
+            traits = ConnectionTypeTraits.live(for: state.draft.type, pluginManager: services.pluginManager)
         }
-        isApplyingPaste = true
-        commit(snapshot)
-        isApplyingPaste = false
+        draft = ConnectionEditorEngine.normalized(state.draft, traits)
+        secretReadings = state.secretReadings
+        context.clearedSecrets = state.clearedSecrets
+        refreshDerivedState()
         dismissPastedURLNotice()
-        if let undoManager {
-            undoManager.registerUndo(withTarget: self) { store in
-                MainActor.assumeIsolated { store.restore(current) }
-            }
-            undoManager.setActionName(Self.pasteActionName)
-        }
+        registerPasteUndo(restoring: current)
+        // A read the library moved away from since the state was taken reads as missing, as one never undone.
+        clearSecretsReadingAsMissing()
     }
 
-    // The notice's Undo button: the snapshot, whatever the undo stack holds above it.
+    // The notice's Undo button: the state before the paste, whatever the undo stack holds above it.
     func undoPastedURL() {
-        guard let snapshot = pastedURLSnapshot else { return }
+        guard let before = pastedURLSnapshot else { return }
         undoManager?.removeAllActions(withTarget: self)
-        restore(snapshot)
+        restore(before)
     }
 
     func dismissPastedURLNotice() {
