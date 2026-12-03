@@ -210,6 +210,11 @@ private struct TeamKeyStatusSection: View {
                 Text("The team's owner hasn't set up its keys yet.")
                     .foregroundStyle(.secondary)
             }
+        case .readingKeys:
+            NoticeLabel(
+                String(localized: "This Mac is still reading the team's keys from the server, and carries on by itself."),
+                severity: .info
+            )
         case .noHolderLeft(let canRestart):
             if canRestart {
                 actionRow(

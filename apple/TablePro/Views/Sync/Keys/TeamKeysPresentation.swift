@@ -15,6 +15,8 @@ internal enum TeamKeyStatus: Equatable {
     case restoreWait
     case restartHeld
     case noKeys(canCreate: Bool)
+    // This Mac has the version but has not read yet who holds it, so no restart is offered (core ADR 0118).
+    case readingKeys
     case noHolderLeft(canRestart: Bool)
     case awaitingConfirmation
     // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
@@ -56,6 +58,10 @@ internal enum TeamKeysPresentation {
         }
         guard let version = snapshot.version else {
             return .noKeys(canCreate: team.role == .owner)
+        }
+        // A restart before this Mac read who holds the version would replace a key the account may hold.
+        if !snapshot.holdersKnown {
+            return .readingKeys
         }
         // 0056, Teams, No holder left: only an owner restarts, and only while no one on the roster holds the key.
         if !snapshot.holder, !snapshot.members.contains(where: { $0.status == .holder }) {

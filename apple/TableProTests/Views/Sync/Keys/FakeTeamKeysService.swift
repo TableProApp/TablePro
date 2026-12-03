@@ -40,7 +40,8 @@ enum TeamKeysFixtures {
         holder: Bool = true,
         members: [TeamMemberKeys]? = nil,
         stoppedDevices: [TeamStoppedDevice] = [],
-        soleConfirmer: Bool = false
+        soleConfirmer: Bool = false,
+        holdersKnown: Bool = true
     ) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: version,
@@ -54,7 +55,8 @@ enum TeamKeysFixtures {
                 member(bo, name: "Bo", status: .alert),
             ],
             stoppedDevices: stoppedDevices,
-            soleConfirmer: soleConfirmer
+            soleConfirmer: soleConfirmer,
+            holdersKnown: holdersKnown
         )
     }
 
