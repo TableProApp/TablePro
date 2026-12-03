@@ -311,6 +311,8 @@ pub struct TeamKeysInfo {
     pub stopped_cause: Option<StopCauseTag>,
     pub rotation_due: bool,
     pub holder: bool,
+    // The device read who holds the version; until then no holder is known to be left, and no restart is offered.
+    pub holders_known: bool,
     // This account is the team's only owner or admin while another member holds the key: no one else there confirms
     // it after a reset of this account (core ADR 0106).
     pub sole_confirmer: bool,
@@ -407,6 +409,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         stopped_cause: keys.stopped_cause.map(StopCauseTag::from),
         rotation_due: keys.rotation_due,
         holder: keys.holder,
+        holders_known: keys.holders_known,
         sole_confirmer: keys.sole_confirmer(me),
         members: keys
             .members
