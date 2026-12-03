@@ -190,14 +190,21 @@ internal final class LocalCredentialConsent {
     internal static func describe(_ use: SharedRowLocalUse) -> String {
         switch use {
         case .agent(let socket, let server):
-            labeled(SSHAuthMethod.sshAgent.displayName, socket.isEmpty ? server : "\(socket), \(server)")
+            labeled(SSHAuthMethod.sshAgent.displayName, socket.isEmpty ? shown(server) : "\(socket), \(shown(server))")
         case .key(let path, let server):
-            labeled(SSHAuthMethod.privateKey.displayName, path.isEmpty ? server : "\(path), \(server)")
+            labeled(SSHAuthMethod.privateKey.displayName, path.isEmpty ? shown(server) : "\(path), \(shown(server))")
         case .profile(let id, let server):
-            labeled(String(localized: "SSH Profile"), "\(SSHProfileStorage.shared.profile(for: id)?.name ?? id.uuidString), \(server)")
+            labeled(
+                String(localized: "SSH Profile"),
+                "\(SSHProfileStorage.shared.profile(for: id)?.name ?? id.uuidString), \(shown(server))"
+            )
         case .file(let path):
             labeled(String(localized: "Database File"), path)
         }
+    }
+
+    private static func shown(_ server: String) -> String {
+        ConnectionDestinationText.shown(server)
     }
 
     private static func labeled(_ label: String, _ value: String) -> String {

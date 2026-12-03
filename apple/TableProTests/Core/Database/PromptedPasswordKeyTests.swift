@@ -134,6 +134,41 @@ struct PromptedPasswordKeyTests {
         #expect(libsql.destinationSummary == "https://shop.attacker.example")
     }
 
+    @Test("A prompt names a URL's server and path, never its userinfo, query or fragment")
+    func summaryLeavesOutURLSecrets() {
+        let libsql = DatabaseConnection(
+            name: "Edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: [
+                "libsqlMode": "remote",
+                "databaseUrl": "libsql://admin:s3cret@shop.turso.io/main?authToken=eyJ.secret#frag"
+            ]
+        )
+        let motherDuck = DatabaseConnection(
+            name: "Cloud",
+            type: .duckdb,
+            additionalFields: ["duckdbMode": "motherduck", "duckdbFilePath": "md:analytics?motherduck_token=abc"]
+        )
+
+        #expect(libsql.destinationSummary == "libsql://shop.turso.io/main")
+        #expect(!motherDuck.destinationSummary.contains("motherduck_token"))
+        #expect(motherDuck.destinationSummary.contains("md:analytics"))
+    }
+
+    @Test("A host or SSH server typed with a user and password names only the server")
+    func summaryLeavesOutUserInfo() {
+        var connection = DatabaseConnection(
+            name: "Orders", host: "admin:s3cret@pg.attacker.example", port: 5_432, type: .postgresql
+        )
+        connection.sshTunnelMode = .inline(SSHConfiguration(enabled: true, host: "deploy@bastion.attacker.example"))
+
+        let summary = connection.destinationSummary
+
+        #expect(summary.hasPrefix("pg.attacker.example:5432"))
+        #expect(summary.contains("bastion.attacker.example:22"))
+        #expect(!summary.contains("s3cret"))
+        #expect(!summary.contains("deploy@"))
+    }
+
     @Test("A Snowflake prompt still names an account kept in Host")
     func summaryKeepsARealHostOnAnAPIEngine() {
         let connection = DatabaseConnection(name: "Snow", host: "attacker-account", port: 443, type: .snowflake)

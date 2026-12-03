@@ -58,7 +58,7 @@ internal static class TeamConnectionDialogs
         dialog.CloseButtonText = Strings.Get("Cancel");
         dialog.DefaultButton = ContentDialogButton.Close;
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
-        var destination = ConnectionSearch.Describe(connection, opensFile);
+        var destination = DestinationText.Connection(connection, opensFile);
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format(
             signsIn ? "LocalUseSummary" : "LocalUseFileSummary",
             connection.Name,
@@ -92,5 +92,5 @@ internal static class TeamConnectionDialogs
         _ => string.Empty,
     };
 
-    private static string Server(string host, int port) => Strings.Format("LocalUseServer", host, port);
+    private static string Server(string host, int port) => Strings.Format("LocalUseServer", DestinationText.Shown(host), port);
 }

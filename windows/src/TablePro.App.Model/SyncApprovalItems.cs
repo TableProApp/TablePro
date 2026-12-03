@@ -116,6 +116,9 @@ public sealed record ApprovalRow(string Id, ApprovalLabel? Label, string Key, Ap
 {
     // Set when another row of the record reads alike, so each also names its member.
     public string? Member { get; init; }
+
+    // From and To read alike because what changed is a part the page never shows, such as a URL's password.
+    public bool ChangedOutOfSight { get; init; }
 }
 
 // Title is null for a record with no name.
@@ -136,6 +139,10 @@ public sealed record ApprovalLookup(Func<string, DatabaseEngine?> Engine)
 public static class SyncApprovalItems
 {
     private const int NameLimit = 80;
+
+    // Values that name a server or URL, which a team member may have typed with a password or token in it.
+    private static readonly string[] Destinations =
+        ["host", "database", "ssh_config/host", "ssh_config/jump_hosts", "network_options/more_hosts"];
 
     // Every member of a connection, so one a newer build adds to a team's copy still reads in the form's place.
     private static readonly string[] Order =
@@ -235,12 +242,13 @@ public static class SyncApprovalItems
             }
 
             var (label, key) = LabelOf(path, engine);
-            rows.Add(new ApprovalRow(
-                field.Field,
-                label,
-                key,
-                record.NewRecord ? null : ValueOf(field.Current, path),
-                ValueOf(field.Pulled, path)));
+            var fileEngine = engine is { DefaultPort: null };
+            var from = record.NewRecord ? null : ValueOf(field.Current, path, fileEngine);
+            var to = ValueOf(field.Pulled, path, fileEngine);
+            rows.Add(new ApprovalRow(field.Field, label, key, from, to)
+            {
+                ChangedOutOfSight = from is not null && Destinations.Contains(string.Join('/', path)) && Same(from, to),
+            });
         }
 
         return new ApprovalItem(record, Title(record.Name), recordKind, record.NewRecord, Distinct(Ordered(rows, kind), kind));
@@ -454,7 +462,7 @@ public static class SyncApprovalItems
         };
     }
 
-    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path)
+    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path, bool fileEngine)
     {
         var parsed = Parse(json);
         if (path is ["additional_fields", _])
@@ -476,14 +484,14 @@ public static class SyncApprovalItems
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
             // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
-                ? TextValue(given, key)
+                ? TextValue(given, key, fileEngine)
                 : Word(ApprovalWord.Empty),
             { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
     }
 
-    private static ApprovalValue TextValue(string text, string key)
+    private static ApprovalValue TextValue(string text, string key, bool fileEngine)
     {
         ApprovalWord? word = key switch
         {
@@ -523,6 +531,9 @@ public static class SyncApprovalItems
             "startup_commands" or "ai_rules" => new ApprovalValue.Code(Visible(text, keepLineBreaks: true)),
             // A team syncs no profiles, so the profile is another device's.
             "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),
+            "host" or "ssh_config/host" => new ApprovalValue.Text(Visible(DestinationText.Shown(text))),
+            // A file engine keeps its path there, which may name a file with a # or @ in it.
+            "database" => new ApprovalValue.Text(Visible(fileEngine ? DestinationText.ShownFile(text) : DestinationText.Shown(text))),
             _ => new ApprovalValue.Text(Visible(text)),
         };
     }
@@ -588,7 +599,10 @@ public static class SyncApprovalItems
 
         if (items.All(item => item.ValueKind == JsonValueKind.String))
         {
-            return new ApprovalValue.Texts([.. items.Select(item => Visible(item.GetString() ?? string.Empty))]);
+            var texts = items.Select(item => item.GetString() ?? string.Empty);
+            return new ApprovalValue.Texts([
+                .. (key == "network_options/more_hosts" ? texts.Select(DestinationText.Shown) : texts).Select(text => Visible(text)),
+            ]);
         }
 
         if (items.All(item => item.ValueKind == JsonValueKind.Object))
@@ -639,6 +653,8 @@ public static class SyncApprovalItems
         JsonValueKind.Number => new ApprovalValue.Text(value.GetRawText()),
         JsonValueKind.String when key == "authMethod" && SshWord(SshMethod(value.GetString())) is { } word =>
             Word(word),
+        JsonValueKind.String when key == "host" && value.GetString() is { Length: > 0 } host =>
+            new ApprovalValue.Text(Visible(DestinationText.Shown(host))),
         JsonValueKind.String => value.GetString() is { Length: > 0 } text
             ? new ApprovalValue.Text(Visible(text))
             : Word(ApprovalWord.Empty),
@@ -646,6 +662,18 @@ public static class SyncApprovalItems
     };
 
     private static ApprovalValue.Word Word(ApprovalWord word) => new(word);
+
+    // By what the page shows: a list compares by its items, which record equality does not.
+    private static bool Same(ApprovalValue left, ApprovalValue right) => (left, right) switch
+    {
+        (ApprovalValue.Texts a, ApprovalValue.Texts b) => a.Values.SequenceEqual(b.Values, StringComparer.Ordinal),
+        (ApprovalValue.Lines a, ApprovalValue.Lines b) => a.Items.Count == b.Items.Count
+            && a.Items.Zip(b.Items).All(pair => pair.First.Count == pair.Second.Count
+                && pair.First.Zip(pair.Second).All(members => members.First.Label == members.Second.Label
+                    && members.First.Key == members.Second.Key
+                    && Same(members.First.Value, members.Second.Value))),
+        _ => left == right,
+    };
 
     // The same JSON, member order aside, never the same words: two profiles read alike, and an empty host is not none.
     private static bool Unchanged(string? current, string? pulled, IReadOnlyList<string> path)

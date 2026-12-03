@@ -368,6 +368,62 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
+    public void AServerATeamMemberTypedShowsNoUserInfoQueryOrFragment()
+    {
+        var item = Item(Record(
+            "urls",
+            newRecord: false,
+            StillPostgres,
+            Field("/host", "\"db.local\"", "\"admin:s3cret@db.other\""),
+            Field("/database", "\"billing\"", "\"orders?sslpassword=x\""),
+            Field("/sshConfig/enabled", "true", "true"),
+            Field("/sshConfig/host", "\"bastion\"", "\"deploy@jump\""),
+            Field("/sshConfig/jumpHosts", "[]", "[{\"id\":\"a\",\"host\":\"ops:pw@hop\",\"port\":22}]"),
+            Field("/networkOptions/moreHosts", "[]", "[\"u:p@replica-1:27017\",\"replica-2:27017\"]")));
+
+        Assert.Equal(new ApprovalValue.Text("db.other"), Row(item, ApprovalLabel.Host).To);
+        Assert.Equal(new ApprovalValue.Text("orders"), Row(item, ApprovalLabel.Database).To);
+        Assert.Equal(new ApprovalValue.Text("jump"), Row(item, ApprovalLabel.SshHost).To);
+        var hops = Assert.IsType<ApprovalValue.Lines>(Row(item, ApprovalLabel.JumpHosts).To);
+        Assert.Contains(Assert.Single(hops.Items), member => member.Value == new ApprovalValue.Text("hop"));
+        var more = Assert.IsType<ApprovalValue.Texts>(Row(item, ApprovalLabel.MoreHosts).To);
+        Assert.Equal(["replica-1:27017", "replica-2:27017"], more.Values);
+        Assert.All(item.Rows, row => Assert.False(row.ChangedOutOfSight));
+    }
+
+    [Fact]
+    public void AChangeOnlyInAHiddenPartSaysSoSinceBothValuesReadAlike()
+    {
+        var item = Item(Record(
+            "token",
+            newRecord: false,
+            Field("/host", "\"u:old@db.example.com\"", "\"u:new@db.example.com\""),
+            Field("/networkOptions/moreHosts", "[\"a:1@r1:27017\"]", "[\"a:2@r1:27017\"]"),
+            Field("/username", "\"reader\"", "\"writer\"")));
+
+        var host = Row(item, ApprovalLabel.Host);
+        Assert.Equal(host.From, host.To);
+        Assert.True(host.ChangedOutOfSight);
+        Assert.True(Row(item, ApprovalLabel.MoreHosts).ChangedOutOfSight);
+        Assert.False(Row(item, ApprovalLabel.UserName).ChangedOutOfSight);
+    }
+
+    [Fact]
+    public void AFileEnginesRelativePathShowsAsTypedEvenWithAHashOrAt()
+    {
+        var item = Item(Record(
+            "relative",
+            newRecord: false,
+            Field("/type", "\"SQLite\"", "\"SQLite\""),
+            Field("/database", "\"report#old@2024.sqlite\"", "\"report#new@2024.sqlite\"")));
+
+        var row = Row(item, ApprovalLabel.File);
+        Assert.Equal(new ApprovalValue.Text("report#old@2024.sqlite"), row.From);
+        Assert.Equal(new ApprovalValue.Text("report#new@2024.sqlite"), row.To);
+        Assert.False(row.ChangedOutOfSight);
+    }
+
+    [Fact]
     public void ANameIsCutAtEightyCharactersAndAnEmptyOneHasNone()
     {
         var item = Item(Record("long", newRecord: false, name: new string('x', 100)));
