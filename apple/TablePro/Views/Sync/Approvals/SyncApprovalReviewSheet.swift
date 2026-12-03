@@ -245,6 +245,19 @@ private struct SyncApprovalChange: View {
     let row: SyncApprovalItem.Row
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            change
+            // Without it the two values read alike and the row seems to change nothing.
+            if row.changedOutOfSight {
+                Text(SyncApprovalPresentation.changedOutOfSightNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var change: some View {
         if Self.isBlock(row.to) || row.from.map(Self.isBlock) == true {
             VStack(alignment: .leading, spacing: 4) {
                 if let from = row.from {
@@ -255,7 +268,6 @@ private struct SyncApprovalChange: View {
                         .accessibilityHidden(true)
                 }
                 SyncApprovalValueView(value: row.to, isOld: false)
-                outOfSightNote
             }
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -267,17 +279,7 @@ private struct SyncApprovalChange: View {
                         .accessibilityHidden(true)
                 }
                 SyncApprovalValueView(value: row.to, isOld: false)
-                outOfSightNote
             }
-        }
-    }
-
-    // Without it the two values read alike and the row seems to change nothing.
-    @ViewBuilder private var outOfSightNote: some View {
-        if row.changedOutOfSight {
-            Text(SyncApprovalPresentation.changedOutOfSightNote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
