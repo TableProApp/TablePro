@@ -68,6 +68,29 @@ public enum TeamKeysWork
     Dismissing,
 }
 
+// One keys pass for every team a page shows: a call while one runs joins it, so several teams the computer has not read
+// cost one pass. Everything runs on the UI thread.
+public sealed class SharedKeysPass(Func<Task<ITeamCalls>> calls)
+{
+    private Task? _running;
+
+    public Task RunAsync()
+    {
+        if (_running is not { IsCompleted: false })
+        {
+            _running = RunOnceAsync();
+        }
+
+        return _running;
+    }
+
+    private async Task RunOnceAsync()
+    {
+        var team = await calls().ConfigureAwait(true);
+        await team.SyncKeysNowAsync().ConfigureAwait(true);
+    }
+}
+
 // One team's keys (core ADR 0056, Pins and Teams), ported from the macOS app's TeamKeysModel and TeamKeysPresentation.
 // Every action reads again after it ends, since a refusal such as create_only means the state moved on. Everything runs
 // on the UI thread.
@@ -75,11 +98,11 @@ public sealed class TeamKeysModel
 {
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly StepUpRetry _stepUp;
+    private readonly SharedKeysPass _pass;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
-    private bool _passing;
 
-    public TeamKeysModel(KeysTeam team, Func<Task<ITeamCalls>> calls, StepUpRetry stepUp)
+    public TeamKeysModel(KeysTeam team, Func<Task<ITeamCalls>> calls, StepUpRetry stepUp, SharedKeysPass? pass = null)
     {
         ArgumentNullException.ThrowIfNull(team);
         ArgumentNullException.ThrowIfNull(calls);
@@ -87,6 +110,7 @@ public sealed class TeamKeysModel
         Team = team;
         _calls = calls;
         _stepUp = stepUp;
+        _pass = pass ?? new SharedKeysPass(calls);
     }
 
     public event EventHandler? Changed;
@@ -249,32 +273,26 @@ public sealed class TeamKeysModel
         }
     }
 
-    // As the page shows the team: what this computer holds, then one pass while it has not read the team, as right after
-    // the web portal made it, so the page offers no key action the core would refuse (E2E O5). A pass that fails says
-    // why as a failed load.
+    // As the page shows the team: what this computer holds, then the page's one pass while it has not read the team, as
+    // right after the web portal made it, so the page offers no key action the core would refuse (E2E O5). A pass that
+    // fails says why as a failed load.
     public async Task RefreshAsync()
     {
         await LoadAsync().ConfigureAwait(true);
-        if (Snapshot is not { RosterKnown: false } || _passing)
+        if (Snapshot is not { RosterKnown: false })
         {
             return;
         }
 
-        _passing = true;
         try
         {
-            var calls = await _calls().ConfigureAwait(true);
-            await calls.SyncKeysNowAsync().ConfigureAwait(true);
+            await _pass.RunAsync().ConfigureAwait(true);
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
             LoadFailure = error;
             Changed?.Invoke(this, EventArgs.Empty);
             return;
-        }
-        finally
-        {
-            _passing = false;
         }
 
         await LoadAsync().ConfigureAwait(true);

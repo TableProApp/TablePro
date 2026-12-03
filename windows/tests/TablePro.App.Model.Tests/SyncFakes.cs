@@ -500,6 +500,9 @@ internal sealed class FakeTeamCalls : ITeamCalls
     // What a keys pass leaves the team at, when it reads something new.
     public TeamKeys? KeysAfterPass { get; set; }
 
+    // Holds a keys pass until it completes.
+    public TaskCompletionSource? KeysPassGate { get; set; }
+
     public IReadOnlyList<KeyNotice> Notices { get; set; } = [];
 
     // An upload clears the unsent edits only while this holds.
@@ -613,15 +616,18 @@ internal sealed class FakeTeamCalls : ITeamCalls
         return answer;
     }
 
-    public Task SyncKeysNowAsync()
+    public async Task SyncKeysNowAsync()
     {
-        var answer = Answer("keys now", true);
-        if (answer.IsCompletedSuccessfully && KeysAfterPass is { } read)
+        await Answer("keys now", true).ConfigureAwait(true);
+        if (KeysPassGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(true);
+        }
+
+        if (KeysAfterPass is { } read)
         {
             Keys = read;
         }
-
-        return answer;
     }
 
     public Task<TeamKeys> GetTeamKeysAsync(string team) =>
