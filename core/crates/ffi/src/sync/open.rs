@@ -304,6 +304,10 @@ mod synced_secrets_tests {
         fn delete(&self, _: SyncedSecretRef) -> Result<(), HostSecretError> {
             Ok(())
         }
+
+        fn writes(&self, _: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+            Ok(None)
+        }
     }
 
     fn named(chosen: Option<Arc<dyn HostSyncedSecrets>>) -> Option<Vec<String>> {

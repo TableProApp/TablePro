@@ -4,7 +4,7 @@
 // go of a secret holds the record with every secret it had.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -77,11 +77,12 @@ impl TeamFlows for Sealer {}
 impl RestoreFlows for Sealer {}
 impl StopFlows for Sealer {}
 
-// The device's secret store: each secret by its record, a switch that makes every removal fail, and one that makes the
-// SSL key passphrase's removal fail.
+// The device's secret store: each secret by its record, the count of each one's writes, a switch that makes every
+// removal fail, and one that makes the SSL key passphrase's removal fail.
 #[derive(Default)]
 struct Vault {
     held: Mutex<HashMap<SecretRef, String>>,
+    writes: Mutex<HashMap<SecretRef, u64>>,
     refuse_removal: AtomicBool,
     refuse_passphrase_removal: AtomicBool,
 }
@@ -95,8 +96,20 @@ impl Vault {
         self.held.lock().unwrap().get(&passphrase(record)).cloned()
     }
 
+    // The person saves the password, which the store counts as it counts its own writes.
     fn set(&self, record: Uuid, secret: &str) {
         self.held.lock().unwrap().insert(reference(record), secret.to_owned());
+        self.wrote(&reference(record));
+    }
+
+    // The person clears the password.
+    fn clear(&self, record: Uuid) {
+        self.held.lock().unwrap().remove(&reference(record));
+        self.wrote(&reference(record));
+    }
+
+    fn wrote(&self, secret: &SecretRef) {
+        *self.writes.lock().unwrap().entry(secret.clone()).or_default() += 1;
     }
 
     fn ssh_password(&self, profile: Uuid) -> Option<String> {
@@ -158,6 +171,7 @@ impl DeviceSecrets for Vault {
             .lock()
             .unwrap()
             .insert(secret.clone(), value.expose_secret().to_owned());
+        self.wrote(secret);
         Ok(())
     }
 
@@ -170,7 +184,14 @@ impl DeviceSecrets for Vault {
             });
         }
         self.held.lock().unwrap().remove(secret);
+        self.wrote(secret);
         Ok(())
+    }
+
+    async fn writes(&self, secret: &SecretRef) -> Result<Option<u64>, AdapterError> {
+        Ok(Some(
+            self.writes.lock().unwrap().get(secret).copied().unwrap_or_default(),
+        ))
     }
 }
 
@@ -694,12 +715,22 @@ async fn a_password_the_person_types_for_the_new_destination_goes_up_sealed_for_
 
 // A device whose connections' secrets sync through the engine from `vault`.
 async fn with_secrets(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<Vault>) {
+    let (device, vault, _) = with_counted_secrets(server, row).await;
+    (device, vault)
+}
+
+// As `with_secrets`, with each read the secrets make of the connections' store counted.
+async fn with_counted_secrets(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<Vault>, Arc<Counted>) {
     let state = MemoryStateFiles::new().open(identity(row)).await.unwrap();
     let file = StoreFile::new();
     let connections = MemoryAdapter::new(Kind::Connection, "connections", Arc::clone(&file));
+    let counted = Arc::new(Counted {
+        inner: Arc::clone(&connections),
+        reads: AtomicUsize::new(0),
+    });
     let vault = Arc::new(Vault::default());
     let envelopes = EnvelopeAdapter::over(
-        vec![Arc::clone(&connections) as Arc<dyn RecordAdapter>],
+        vec![Arc::clone(&counted) as Arc<dyn RecordAdapter>],
         Arc::clone(&vault) as Arc<dyn DeviceSecrets>,
         Arc::new(Sealer),
         Arc::clone(&state),
@@ -710,7 +741,41 @@ async fn with_secrets(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<Vault
         .extra_adapter(Arc::new(envelopes) as Arc<dyn RecordAdapter>)
         .build()
         .await;
-    (device, vault)
+    (device, vault, counted)
+}
+
+// The connections' store as the secrets read it, each read counted.
+struct Counted {
+    inner: Arc<MemoryAdapter>,
+    reads: AtomicUsize,
+}
+
+#[async_trait]
+impl RecordAdapter for Counted {
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+
+    fn store(&self) -> &str {
+        self.inner.store()
+    }
+
+    async fn identity(&self) -> Result<StoreStamp, AdapterError> {
+        self.inner.identity().await
+    }
+
+    async fn records(&self, scope: ScopeName) -> Result<LocalRecords, AdapterError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.records(scope).await
+    }
+
+    async fn apply(&self, scope: ScopeName, changes: Vec<LocalChange>) -> Result<StoreStamp, AdapterError> {
+        self.inner.apply(scope, changes).await
+    }
+
+    async fn tombstones_pushed(&self, scope: ScopeName, record_ids: Vec<String>) -> Result<(), AdapterError> {
+        self.inner.tombstones_pushed(scope, record_ids).await
+    }
 }
 
 // The password and destination the server's envelope of `record` holds.
@@ -983,6 +1048,44 @@ async fn a_password_another_device_sent_for_the_new_destination_and_removed_here
 }
 
 // A password the person types for the new destination goes up, and removing it then is a removal.
+// The person types a password for the new destination and clears it again before the store is read. The clear is theirs,
+// as it would be after a read in between, so pointing the connection back puts nothing back and its envelope goes.
+#[tokio::test]
+async fn a_password_typed_and_cleared_again_between_two_reads_is_the_person_s_removal() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xCC)).await;
+    moved.vault.set(moved.record, "typed on the mini");
+    moved.vault.clear(moved.record);
+
+    moved.mini.connections.put(&moved.id, pointing_at("db.old"));
+    moved.mini.sync().await;
+    moved.mini.sync().await;
+
+    assert_eq!(moved.vault.password(moved.record), None);
+    assert_eq!(sealed_on_server(&moved.server, &moved.id), None);
+    assert!(!marked(&moved.mini, &envelope_of(&moved.id)).await);
+}
+
+// The same, with another device moving the connection back before the mini reads its store again: a pulled move back
+// lands the envelope's password, as it does after a read in between (0114), since the clear never reached the envelope.
+#[tokio::test]
+async fn a_pulled_move_back_after_a_password_typed_and_cleared_lands_the_envelope_s_password() {
+    let moved = moved_by_a_pull(Uuid::from_u128(0xCD)).await;
+    moved.vault.set(moved.record, "typed on the mini");
+    moved.vault.clear(moved.record);
+    moved.mac.connections.put(&moved.id, pointing_at("db.old"));
+    moved.mac.sync().await;
+
+    moved.mini.sync().await;
+
+    assert_eq!(moved.mini.connections.get(&moved.id), Some(pointing_at("db.old")));
+    assert_eq!(moved.vault.password(moved.record).as_deref(), Some("hunter2"));
+    assert_eq!(
+        sealed_on_server(&moved.server, &moved.id),
+        Some(("hunter2".to_owned(), password_destination("db.old")))
+    );
+    assert!(!marked(&moved.mini, &envelope_of(&moved.id)).await);
+}
+
 #[tokio::test]
 async fn a_password_typed_here_for_the_new_destination_and_removed_deletes_its_envelope() {
     let moved = moved_by_a_pull(Uuid::from_u128(0xCB)).await;
@@ -1477,4 +1580,78 @@ async fn with_ssh_profiles_off_a_password_a_pulled_move_took_out_goes_back_when_
     assert_eq!(sent_while_off, synced);
     assert_eq!(mini.vault.ssh_password(profile).as_deref(), Some("hunter2"));
     assert_eq!(ssh_sealed_on_server(&server, &id), synced);
+}
+
+// Whether the device's state file keeps the landing mark of the envelope.
+async fn marked(device: &Device, envelope: &str) -> bool {
+    let key = RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, format!("{envelope}#landing"));
+    device.row(RowKey::Held(key)).await.is_some()
+}
+
+// The iPad moved the connection and sealed its password for the new destination. The mini pulls both while it can only
+// pull, so no read of its store follows: the copy that landed ends the mark the record's landing wrote.
+#[tokio::test]
+async fn a_newer_envelope_that_lands_in_the_same_pull_ends_the_mark_with_no_push_after_it() {
+    let server = FakeServer::new();
+    let (mini, vault) = with_secrets(&server, "dev_mini").await;
+    let (ipad, ipad_vault) = with_secrets(&server, "dev_ipad").await;
+    let record = Uuid::from_u128(0xE1);
+    let id = tablepro_records::record_id::uuid_id(record);
+    mini.connections.put(&id, pointing_at("db.old"));
+    vault.set(record, "hunter2");
+    mini.sync().await;
+    ipad.sync().await;
+    ipad.connections.put(&id, pointing_at("db.new"));
+    ipad.sync().await;
+    assert_eq!(ipad_vault.password(record).as_deref(), Some("hunter2"));
+    assert_eq!(
+        sealed_on_server(&server, &id),
+        Some(("hunter2".to_owned(), password_destination("db.new")))
+    );
+
+    server.set_lapsed(true);
+    let report = mini.sync().await;
+
+    assert!(report.pull_only);
+    assert_eq!(mini.connections.get(&id), Some(pointing_at("db.new")));
+    assert_eq!(vault.password(record).as_deref(), Some("hunter2"));
+    assert!(!marked(&mini, &envelope_of(&id)).await);
+}
+
+// How often one pass reads the connections' store for the device's secrets, after a pull moved `moved` connections
+// whose passwords then stay out.
+async fn reads_with_marks(moved: u128) -> usize {
+    let server = FakeServer::new();
+    let (mini, vault, counted) = with_counted_secrets(&server, "dev_mini").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let records: Vec<Uuid> = (0..moved).map(|n| Uuid::from_u128(0xF0 + n)).collect();
+    for record in &records {
+        let id = tablepro_records::record_id::uuid_id(*record);
+        mini.connections.put(&id, pointing_at("db.old"));
+        vault.set(*record, "hunter2");
+    }
+    mini.sync().await;
+    mac.sync().await;
+    for record in &records {
+        let id = tablepro_records::record_id::uuid_id(*record);
+        mac.connections.put(&id, pointing_at("db.new"));
+    }
+    mac.sync().await;
+    mini.sync().await;
+    for record in &records {
+        let id = tablepro_records::record_id::uuid_id(*record);
+        assert_eq!(vault.password(*record), None);
+        assert!(marked(&mini, &envelope_of(&id)).await);
+    }
+
+    counted.reads.store(0, Ordering::SeqCst);
+    mini.sync().await;
+    counted.reads.load(Ordering::SeqCst)
+}
+
+// A mark stays while its record points elsewhere, so a read of the secrets settles every open mark from one read of
+// each parent's store, however many there are.
+#[tokio::test]
+async fn a_pass_reads_the_connections_store_as_often_with_many_open_marks_as_with_one() {
+    assert_eq!(reads_with_marks(5).await, reads_with_marks(1).await);
 }

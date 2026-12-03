@@ -33,4 +33,12 @@ pub trait DeviceSecrets: Send + Sync {
     async fn store(&self, secret: &SecretRef, value: &SecretString) -> Result<(), AdapterError>;
 
     async fn delete(&self, secret: &SecretRef) -> Result<(), AdapterError>;
+
+    // How many times the store has written or removed `secret`, by the app or through the calls above. It never goes
+    // back unless the count itself was lost. A secret saved and cleared again between two reads reads the same, while
+    // its count moved (0121). None from a store that does not count.
+    async fn writes(&self, secret: &SecretRef) -> Result<Option<u64>, AdapterError> {
+        let _ = secret;
+        Ok(None)
+    }
 }

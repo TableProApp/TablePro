@@ -49,6 +49,8 @@ protocol KeychainStoring: Sendable {
     // Gives each iCloud Keychain item an item of this Mac's own where it has none, and leaves the iCloud item in place.
     // False when an item could not be read or written, so the caller tries again.
     func addDeviceOnlyCopies() -> Bool
+    // How many times the item was written or removed here, never going back; nil from a store that does not count.
+    func writes(forKey key: String) -> UInt64?
 }
 
 extension KeychainStoring {
@@ -83,6 +85,44 @@ extension KeychainStoring {
 
     func addDeviceOnlyCopies() -> Bool {
         true
+    }
+
+    func writes(forKey key: String) -> UInt64? {
+        nil
+    }
+}
+
+// Each item's count of writes and removals, kept beside the Keychain because a removed item keeps nothing. It only
+// grows, so a secret saved and cleared again between two of the core's reads still reads as changed (core ADR 0121).
+nonisolated protocol KeychainWriteCounting: Sendable {
+    func count(forKey key: String) -> UInt64
+    func noteWrite(forKey key: String)
+}
+
+nonisolated final class DefaultsKeychainWriteCounts: KeychainWriteCounting, @unchecked Sendable {
+    static let countsKeyPrefix = "com.TablePro.keychainWrites."
+
+    // One entry per item, so a write of one item never rewrites another's count. Every helper of a service shares the
+    // entries, so one lock covers them all.
+    private static let lock = NSLock()
+
+    private let prefix: String
+    private let defaults: @Sendable () -> UserDefaults
+
+    init(service: String, defaults: @escaping @Sendable () -> UserDefaults = { AppStorageEnvironment.shared.defaults }) {
+        prefix = Self.countsKeyPrefix + service + "/"
+        self.defaults = defaults
+    }
+
+    func count(forKey key: String) -> UInt64 {
+        Self.lock.withLock { UInt64(max(0, defaults().integer(forKey: prefix + key))) }
+    }
+
+    func noteWrite(forKey key: String) {
+        Self.lock.withLock {
+            let store = defaults()
+            store.set(store.integer(forKey: prefix + key) + 1, forKey: prefix + key)
+        }
     }
 }
 
@@ -190,6 +230,7 @@ final class KeychainHelper: KeychainStoring {
     private let passwordSyncSetting: @Sendable () -> Bool
     private let provider: any KeychainProviderRecord
     private let items: any KeychainItemStore
+    private let writeCounts: any KeychainWriteCounting
     // A removal and a copy of the same item never interleave, so a copy cannot bring back what was just removed.
     private let copyLock = NSLock()
 
@@ -216,13 +257,15 @@ final class KeychainHelper: KeychainStoring {
         followsPasswordSync: Bool = true,
         passwordSyncSetting: @escaping @Sendable () -> Bool = { KeychainHelper.storedPasswordSyncSetting() },
         provider: any KeychainProviderRecord = DefaultsKeychainProviderRecord(),
-        items: any KeychainItemStore = SystemKeychainItemStore()
+        items: any KeychainItemStore = SystemKeychainItemStore(),
+        writeCounts: (any KeychainWriteCounting)? = nil
     ) {
         self.service = service
         self.followsPasswordSync = followsPasswordSync
         self.passwordSyncSetting = passwordSyncSetting
         self.provider = provider
         self.items = items
+        self.writeCounts = writeCounts ?? DefaultsKeychainWriteCounts(service: service)
     }
 
     // MARK: - Data API
@@ -259,6 +302,7 @@ final class KeychainHelper: KeychainStoring {
             log(status: status, operation: "write", key: key)
             return false
         }
+        writeCounts.noteWrite(forKey: key)
 
         if tableProSync != nil {
             provider.noteSavedHere(key)
@@ -368,6 +412,7 @@ final class KeychainHelper: KeychainStoring {
         }
     }
 
+    // Only a removal that took an item counts: an editor that saves an empty field deletes what was never there.
     @discardableResult
     private func deleteItems(_ query: [String: Any], key: String) -> Bool {
         let status = items.delete(query)
@@ -375,7 +420,14 @@ final class KeychainHelper: KeychainStoring {
             log(status: status, operation: "delete", key: key)
             return false
         }
+        if status == errSecSuccess {
+            writeCounts.noteWrite(forKey: key)
+        }
         return true
+    }
+
+    func writes(forKey key: String) -> UInt64? {
+        writeCounts.count(forKey: key)
     }
 
     @discardableResult
@@ -436,6 +488,9 @@ final class KeychainHelper: KeychainStoring {
         guard status == errSecSuccess || status == errSecDuplicateItem else {
             log(status: status, operation: "copy an iCloud Keychain item to this Mac", key: key)
             return false
+        }
+        if status == errSecSuccess {
+            writeCounts.noteWrite(forKey: key)
         }
         return true
     }

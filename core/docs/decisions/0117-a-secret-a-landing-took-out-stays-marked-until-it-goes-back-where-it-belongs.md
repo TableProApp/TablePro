@@ -1,6 +1,6 @@
 # 0117: A secret a landing took out stays marked until it goes back where it belongs
 
-- **Status**: Accepted; amends 0114
+- **Status**: Accepted; amends 0114; a mark's end at the write it waited for and its bound by the envelope's copy amended by 0121
 - **Date**: 2026-12-03
 
 ## Context

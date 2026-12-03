@@ -30,6 +30,12 @@ pub trait KeptSecrets: Send + Sync {
 
     // Deleting a secret that is not there succeeds.
     async fn delete(&self, secret: &SecretRef) -> Result<(), AdapterError>;
+
+    // As `DeviceSecrets::writes`: every write or removal of the item, the app's own included, never going back.
+    async fn writes(&self, secret: &SecretRef) -> Result<Option<u64>, AdapterError> {
+        let _ = secret;
+        Ok(None)
+    }
 }
 
 // The parents whose secrets the app may keep itself.
@@ -220,5 +226,13 @@ impl DeviceSecrets for CoreSecrets {
                 .map_err(|error| secret_error(&error));
         }
         Err(unkept())
+    }
+
+    // The host's vault counts no writes, so a mark over one of its secrets reads only what it holds.
+    async fn writes(&self, secret: &SecretRef) -> Result<Option<u64>, AdapterError> {
+        match self.host_for(secret) {
+            Some(host) => host.writes(secret).await,
+            None => Ok(None),
+        }
     }
 }

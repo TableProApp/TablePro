@@ -34,6 +34,11 @@ pub trait HostSyncedSecrets: Send + Sync {
 
     // Deleting a secret that is not there succeeds.
     fn delete(&self, secret: SyncedSecretRef) -> Result<(), HostSecretError>;
+
+    // How many times the app has written or removed this item, through `store` and `delete` and its own saves alike,
+    // never going back, or None when it does not count. A secret saved and cleared again between two of the core's
+    // reads reads the same, while its count moved (core ADR 0121).
+    fn writes(&self, secret: SyncedSecretRef) -> Result<Option<u64>, HostSecretError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -118,6 +123,11 @@ impl KeptSecrets for HostKept {
     async fn delete(&self, secret: &SecretRef) -> Result<(), AdapterError> {
         let (host, named) = self.named(secret)?;
         self.on_host(move || host.delete(named)).await
+    }
+
+    async fn writes(&self, secret: &SecretRef) -> Result<Option<u64>, AdapterError> {
+        let (host, named) = self.named(secret)?;
+        self.on_host(move || host.writes(named)).await
     }
 }
 
