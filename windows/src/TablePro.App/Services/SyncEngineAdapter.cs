@@ -48,6 +48,8 @@ internal sealed class SyncEngineAdapter(TableProSync sync, ConnectionLibrary lib
     public Task ChooseForNewIdentityAsync(NewIdentityChoice choice, string account) =>
         sync.ChooseForNewIdentityAsync(choice, account);
 
+    public Task CloseAsync() => sync.CloseAsync();
+
     public void Dispose() => sync.Dispose();
 }
 

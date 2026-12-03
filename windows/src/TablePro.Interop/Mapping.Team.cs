@@ -156,6 +156,7 @@ internal static partial class Mapping
             stopped.CanReconfirm))])
     {
         SoleConfirmer = keys.SoleConfirmer,
+        HoldersKnown = keys.HoldersKnown,
     };
 
     private static TeamItemKind Kind(Native.TeamLibraryKindTag kind) => kind switch

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
-use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::Recipient;
 
@@ -14,7 +14,7 @@ use super::service_facts::{FactsCache, ServiceFacts};
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster};
-use crate::api::state::{KeyVersionState, PendingFlow, Row, RowRange, StateTxn, StoppedCause, Table};
+use crate::api::state::{KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
 use crate::api::transport::{PulledRecord, RejectedCode};
 use crate::engine::Backoff;
 use crate::keys::KeyService;
@@ -475,6 +475,7 @@ impl KeyService {
         if !roster.caught_up() {
             return Ok(());
         }
+        self.judge_unread(team).await?;
         // The engine reads a team's roster again from the body the pass started with, as after a push conflict. A body
         // whose horizon is below this device's own rotation, in the epoch it was pushed in, was read before that
         // rotation met the mark, so its mark no longer stands. Revisions of another epoch say nothing (0051, Epochs).
@@ -524,6 +525,26 @@ impl KeyService {
             }
         }
         Ok(())
+    }
+
+    // A version whose holders were never read, as an approval left one before its merge judged the teams (E2E W12), is
+    // judged on the key objects the device holds, since the team may send none for a long time. A stale file judges its
+    // teams when its rebuild ends.
+    async fn judge_unread(&self, team: TeamId) -> Result<(), SyncError> {
+        if self.is_rebuilding() {
+            return Ok(());
+        }
+        let mut txn = self.begin().await?;
+        let unread = matches!(
+            txn.get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team)).await?,
+            Some(Row::KeyVersion(row)) if row.state == KeyVersionState::Ok && row.holders.is_empty()
+        );
+        if !unread {
+            return Ok(());
+        }
+        let judged = self.judge_team(&mut *txn, team).await?;
+        txn.commit().await?;
+        self.tell_judged(&judged).await
     }
 
     async fn team_version(&self, team: TeamId) -> Result<Option<Version>, SyncError> {

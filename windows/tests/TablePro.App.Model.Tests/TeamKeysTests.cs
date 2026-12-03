@@ -58,6 +58,18 @@ public sealed class TeamKeysTests
         Assert.Equal(2, _calls.Calls.Count(call => call == "credentials " + Team));
     }
 
+    // E2E W12: the approval brought the team's version before this computer read who holds it. No one on the roster reads
+    // as holding it yet, and Start over then would replace a key the account holds, so an owner is offered none.
+    [Fact]
+    public void AnOwnerWhoseComputerHasNotReadWhoHoldsTheKeyIsOfferedNoRestart()
+    {
+        var unread = Keys(holder: false, members: [Member("A", MemberKeyStatus.AwaitingConfirmation, self: true)])
+            with { HoldersKnown = false };
+
+        Assert.Equal(TeamKeyStatus.ReadingKeys, TeamKeysModel.StatusOf(unread, Owner));
+        Assert.Equal(TeamKeyStatus.NoHolderLeft, TeamKeysModel.StatusOf(unread with { HoldersKnown = true }, Owner));
+    }
+
     [Fact]
     public void AComputerWaitingWhileItIsTheOnlyOwnerOrAdminIsToldToMakeAnAdmin()
     {

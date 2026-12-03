@@ -148,6 +148,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConnectionStorage.shared.keepLocalOnlySecretsOnDeviceIfNeeded()
         FavoriteTablesStorage.shared.migrateSyncIdentityIfNeeded()
         SoftwareUpdater.shared.start()
+        AppUpdatePluginStager.shared.follow(SoftwareUpdater.shared.$preparedUpdate.eraseToAnyPublisher())
         ManagedPolicyCenter.shared.startMonitoring()
         // Before the account starts, so a stored key's migration reaches it as a sign-in.
         Telemetry.shared.start(

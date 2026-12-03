@@ -26,6 +26,7 @@ private actor GatedRegistryInstaller: RegistryPluginInstalling {
         release: RegistryRelease,
         pluginId: String,
         bundleName: String,
+        kits: ClosedRange<Int>,
         into userPluginsDir: URL,
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> URL {

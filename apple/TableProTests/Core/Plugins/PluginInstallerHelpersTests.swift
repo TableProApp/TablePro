@@ -267,6 +267,26 @@ struct PluginInstallerHelpersTests {
         #expect(error?.isOutdated == true)
     }
 
+    @Test("validateBundle checks a build staged for the app update against its release's kit, not this app's")
+    func validateBundleTakesTheReleaseKit() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let nextKit = PluginManager.currentPluginKitVersion + 1
+
+        let bundle = try makeBundle(in: dir, kitVersion: nextKit, build: 900_000)
+        try PluginInstaller.validateBundle(
+            bundle, against: makeRelease(build: 900_000), pluginId: "com.example.Kit", kits: nextKit...nextKit
+        )
+        #expect(throws: PluginError.self) {
+            try PluginInstaller.validateBundle(bundle, against: makeRelease(build: 900_000), pluginId: "com.example.Kit")
+        }
+        #expect(throws: PluginError.self) {
+            try PluginInstaller.validateBundle(
+                bundle, against: makeRelease(build: 900_000), pluginId: "com.example.Kit", kits: (nextKit + 1)...(nextKit + 1)
+            )
+        }
+    }
+
     @Test("isCompatibleKit accepts the floor through the current kit and nothing outside it")
     func compatibleKitRange() {
         let minimumKit = PluginManager.minimumCompatiblePluginKitVersion
@@ -366,7 +386,8 @@ struct PluginInstallerHelpersTests {
             do {
                 if stage {
                     _ = try await installer.stage(
-                        plugin, release: release, pluginId: plugin.id, bundleName: "Driver.tableplugin", into: pluginsDir
+                        plugin, release: release, pluginId: plugin.id, bundleName: "Driver.tableplugin",
+                        kits: PluginManager.compatibleKits, into: pluginsDir
                     ) { _ in }
                 } else {
                     _ = try await installer.install(plugin, release: release, into: pluginsDir) { _ in }

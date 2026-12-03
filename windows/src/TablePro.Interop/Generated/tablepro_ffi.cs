@@ -38980,6 +38980,7 @@ internal record TeamKeysInfo (
     StopCauseTag? StoppedCause, 
     bool RotationDue, 
     bool Holder, 
+    bool HoldersKnown, 
     bool SoleConfirmer, 
     MemberKeysInfo[] Members, 
     StoppedDeviceInfo[] Stopped
@@ -38998,6 +38999,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             StoppedCause: FfiConverterOptionalTypeStopCauseTag.INSTANCE.Read(stream),
             RotationDue: FfiConverterBoolean.INSTANCE.Read(stream),
             Holder: FfiConverterBoolean.INSTANCE.Read(stream),
+            HoldersKnown: FfiConverterBoolean.INSTANCE.Read(stream),
             SoleConfirmer: FfiConverterBoolean.INSTANCE.Read(stream),
             Members: FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Read(stream),
             Stopped: FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Read(stream)
@@ -39013,6 +39015,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             + FfiConverterOptionalTypeStopCauseTag.INSTANCE.AllocationSize(value.StoppedCause)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.RotationDue)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Holder)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HoldersKnown)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SoleConfirmer)
             + FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.AllocationSize(value.Members)
             + FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.AllocationSize(value.Stopped);
@@ -39026,6 +39029,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             FfiConverterOptionalTypeStopCauseTag.INSTANCE.Write(value.StoppedCause, stream);
             FfiConverterBoolean.INSTANCE.Write(value.RotationDue, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Holder, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HoldersKnown, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SoleConfirmer, stream);
             FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Write(value.Members, stream);
             FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Write(value.Stopped, stream);

@@ -19,7 +19,8 @@ struct ConnectionEditorPresentations: ViewModifier {
                     onCancel: { store.isChoosingType = false }
                 )
             }
-            .sheet(item: $store.sshProfileSheet) { sheet in
+            // A move that came while the sheet was open is checked once it closes, saved or not.
+            .sheet(item: $store.sshProfileSheet, onDismiss: { store.clearSecretsReadingAsMissing() }) { sheet in
                 sshProfileEditor(sheet)
             }
             .sheet(item: $store.credentialProfileToSave) { profile in

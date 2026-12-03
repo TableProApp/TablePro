@@ -11,11 +11,13 @@ protocol RegistryPluginInstalling: Sendable {
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> URL
 
+    // kits is the range the build must fall in: the running app's, or the release's own for the app update.
     func stage(
         _ registryPlugin: RegistryPlugin,
         release: RegistryRelease,
         pluginId: String,
         bundleName: String,
+        kits: ClosedRange<Int>,
         into userPluginsDir: URL,
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> URL
@@ -48,6 +50,7 @@ actor PluginInstaller: RegistryPluginInstalling {
         let extracted = try await downloadExtractVerify(
             registryPlugin,
             release: release,
+            kits: PluginManager.compatibleKits,
             into: userPluginsDir,
             progress: progress
         )
@@ -62,12 +65,14 @@ actor PluginInstaller: RegistryPluginInstalling {
         release: RegistryRelease,
         pluginId: String,
         bundleName: String,
+        kits: ClosedRange<Int>,
         into userPluginsDir: URL,
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> URL {
         let extracted = try await downloadExtractVerify(
             registryPlugin,
             release: release,
+            kits: kits,
             into: userPluginsDir,
             progress: progress
         )
@@ -91,6 +96,7 @@ actor PluginInstaller: RegistryPluginInstalling {
     private func downloadExtractVerify(
         _ registryPlugin: RegistryPlugin,
         release: RegistryRelease,
+        kits: ClosedRange<Int>,
         into userPluginsDir: URL,
         progress: @escaping @Sendable (Double) async -> Void
     ) async throws -> ExtractedBundle {
@@ -130,7 +136,7 @@ actor PluginInstaller: RegistryPluginInstalling {
             }
 
             try PluginCodeSignatureVerifier.verify(bundle: stagedBundle)
-            try Self.validateBundle(stagedBundle, against: release, pluginId: registryPlugin.id)
+            try Self.validateBundle(stagedBundle, against: release, pluginId: registryPlugin.id, kits: kits)
             Self.stripQuarantine(at: bundleURL)
             try Task.checkCancellation()
 
@@ -221,8 +227,13 @@ actor PluginInstaller: RegistryPluginInstalling {
     }
 
     // The archive must be the build and the plugin its manifest entry names, as registry.py checks when it publishes.
-    nonisolated static func validateBundle(_ bundle: Bundle, against release: RegistryRelease, pluginId: String) throws {
-        try PluginManager.validateBundleVersions(bundle)
+    nonisolated static func validateBundle(
+        _ bundle: Bundle,
+        against release: RegistryRelease,
+        pluginId: String,
+        kits: ClosedRange<Int> = PluginManager.compatibleKits
+    ) throws {
+        try PluginManager.validateBundleVersions(bundle, kits: kits)
         let info = PluginManager.infoPlist(at: bundle.bundleURL)
         let identifier = info["CFBundleIdentifier"] as? String ?? ""
         guard identifier == pluginId else {

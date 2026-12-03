@@ -25,6 +25,9 @@ public enum TeamKeyStatus
     RestoreWait,
     RestartHeld,
     NoKeys,
+
+    // This computer has the key's version but has not read yet who holds it, so no restart is offered.
+    ReadingKeys,
     NoHolderLeft,
     AwaitingConfirmation,
 
@@ -126,6 +129,12 @@ public sealed class TeamKeysModel
         if (snapshot.Version is null)
         {
             return TeamKeyStatus.NoKeys;
+        }
+
+        // A restart now would replace a key the account may hold (E2E W12).
+        if (!snapshot.HoldersKnown)
+        {
+            return TeamKeyStatus.ReadingKeys;
         }
 
         // Only an owner restarts, and only while no one on the roster holds the key.

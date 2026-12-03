@@ -209,6 +209,9 @@ public sealed record TeamKeys(
 {
     // This account is the team's only owner or admin while another member holds the key (core ADR 0106).
     public bool SoleConfirmer { get; init; }
+
+    // False while this computer has the version but not yet the key objects that say who holds it.
+    public bool HoldersKnown { get; init; } = true;
 }
 
 // A secret a member or device that left could read before it left, to change on the server it signs in to (core
