@@ -1,6 +1,6 @@
 # 0077: The app lands every synced secret it names
 
-- **Status**: Accepted; amends 0076; Windows' profile secrets amended by 0088
+- **Status**: Accepted; amends 0076; Windows' profile secrets amended by 0088; the count of an item's writes amended by 0121
 - **Date**: 2026-11-28
 
 ## Context

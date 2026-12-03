@@ -464,6 +464,11 @@ impl HostSyncedSecrets for ProfileSecrets {
         let (target, _) = self.target(&secret)?;
         locked(|| delete(&target))
     }
+
+    // Credential Manager counts no writes, so a mark over a profile's secret reads only what it holds.
+    fn writes(&self, _: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        Ok(None)
+    }
 }
 
 // The sync engine's device store on Windows (core ARCHITECTURE.md, Platforms): the device and account keys and the

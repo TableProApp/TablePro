@@ -898,6 +898,10 @@ static class _UniFFILib {
         ulong @uniffiHandle,RustBuffer @secret,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceHostSyncedSecretsMethod4(
+        ulong @uniffiHandle,RustBuffer @secret,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void UniffiCallbackInterfaceSyncListenerMethod0(
         ulong @uniffiHandle,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
@@ -1061,6 +1065,7 @@ static class _UniFFILib {
         public IntPtr @load;
         public IntPtr @store;
         public IntPtr @delete;
+        public IntPtr @writes;
     }
     [StructLayout(LayoutKind.Sequential)]
     public struct UniffiVTableCallbackInterfaceSyncListener
@@ -1091,6 +1096,7 @@ static class _UniFFILib {
         public IntPtr @categories;
         public IntPtr @apply;
     }
+    
     
     
     
@@ -13775,6 +13781,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_hostsyncedsecrets_writes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_synclistener_status_changed(
     );
 
@@ -16686,6 +16703,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostsyncedsecrets_delete();
             if (checksum != 35532) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostsyncedsecrets_delete` checksum `35532`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostsyncedsecrets_writes();
+            if (checksum != 19376) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostsyncedsecrets_writes` checksum `19376`, library returned `{checksum}`");
             }
         }
         {
@@ -52656,6 +52679,8 @@ internal interface HostSyncedSecrets {
     void Store(SyncedSecretRef @secret, SecretString @value);
     /// <exception cref="HostSecretException"></exception>
     void Delete(SyncedSecretRef @secret);
+    /// <exception cref="HostSecretException"></exception>
+    ulong? Writes(SyncedSecretRef @secret);
 }
 
 class UniffiCallbackInterfaceHostSyncedSecrets {
@@ -52772,6 +52797,38 @@ class UniffiCallbackInterfaceHostSyncedSecrets {
             }
         }
     }
+    static void Writes(ulong @uniffiHandle,RustBuffer @secret,IntPtr /*RustBuffer*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeHostSyncedSecrets.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            var result =
+            uniffiObject.Writes(
+                FfiConverterTypeSyncedSecretRef.INSTANCE.Lift(@secret));
+            unsafe {
+                *(RustBuffer*)uniffiOutReturn = FfiConverterOptionalUInt64.INSTANCE.Lower(result);
+            }
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (HostSecretException e) {
+            try {
+                _uniffi_out_err.code = UniffiCallbackResponseStatus.ERROR;
+                _uniffi_out_err.error_buf = FfiConverterTypeHostSecretError.INSTANCE.Lower(e);
+            } catch {
+                _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            }
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
 
     static void UniffiFree(ulong @handle) {
         FfiConverterTypeHostSyncedSecrets.INSTANCE.handleMap.Remove(@handle);
@@ -52791,6 +52848,7 @@ class UniffiCallbackInterfaceHostSyncedSecrets {
     static _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod1 _m1 = new _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod1(Load);
     static _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod2 _m2 = new _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod2(Store);
     static _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod3 _m3 = new _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod3(Delete);
+    static _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod4 _m4 = new _UniFFILib.UniffiCallbackInterfaceHostSyncedSecretsMethod4(Writes);
     static _UniFFILib.UniffiCallbackInterfaceFree _callback_interface_free = new _UniFFILib.UniffiCallbackInterfaceFree(UniffiFree);
     static _UniFFILib.UniffiCallbackInterfaceClone _callback_interface_clone = new _UniFFILib.UniffiCallbackInterfaceClone(UniffiClone);
 
@@ -52803,6 +52861,7 @@ class UniffiCallbackInterfaceHostSyncedSecrets {
             @load = Marshal.GetFunctionPointerForDelegate(_m1),
             @store = Marshal.GetFunctionPointerForDelegate(_m2),
             @delete = Marshal.GetFunctionPointerForDelegate(_m3),
+            @writes = Marshal.GetFunctionPointerForDelegate(_m4),
             @uniffiFree = Marshal.GetFunctionPointerForDelegate(_callback_interface_free),
             @uniffiClone = Marshal.GetFunctionPointerForDelegate(_callback_interface_clone),
         };

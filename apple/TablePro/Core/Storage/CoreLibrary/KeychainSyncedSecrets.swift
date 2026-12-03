@@ -60,6 +60,11 @@ nonisolated internal final class KeychainSyncedSecrets: HostSyncedSecrets, @unch
         }
     }
 
+    // The keychain counts this Mac's saves and removals of the item, the person's and the core's alike.
+    func writes(secret: SyncedSecretRef) throws -> UInt64? {
+        keychain.writes(forKey: try Self.key(secret))
+    }
+
     private static let password = "password"
     private static let sshPassword = "ssh_password"
     private static let sshKeyPassphrase = "ssh_key_passphrase"

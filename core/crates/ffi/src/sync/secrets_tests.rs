@@ -118,6 +118,10 @@ impl HostSyncedSecrets for ProfileSecrets {
         self.0.lock().unwrap().remove(&(secret.parent_id, secret.kind));
         Ok(())
     }
+
+    fn writes(&self, _: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        Ok(None)
+    }
 }
 
 // The Core's own store for the profiles' secrets where the app names none, with the kinds Windows keeps (0088).
@@ -138,6 +142,10 @@ impl HostSyncedSecrets for CoreKept {
 
     fn delete(&self, secret: SyncedSecretRef) -> Result<(), HostSecretError> {
         self.0.delete(secret)
+    }
+
+    fn writes(&self, secret: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        self.0.writes(secret)
     }
 }
 
@@ -718,9 +726,12 @@ async fn secrets_are_read_between_library_writes_never_during_one() {
     assert_eq!(after.secrets_to_seal, 1);
 }
 
-// The Mac's host for every secret it syncs, its connections' own among them.
+// The Mac's host for every secret it syncs, its connections' own among them, counting each item's writes.
 #[derive(Default, Clone)]
-struct EverySecret(Arc<Mutex<HashMap<(String, String), SecretString>>>);
+struct EverySecret(
+    Arc<Mutex<HashMap<(String, String), SecretString>>>,
+    Arc<Mutex<HashMap<(String, String), u64>>>,
+);
 
 impl HostSyncedSecrets for EverySecret {
     fn kinds(&self, parent: SyncedSecretParentTag) -> Vec<String> {
@@ -739,13 +750,28 @@ impl HostSyncedSecrets for EverySecret {
     }
 
     fn store(&self, secret: SyncedSecretRef, value: SecretString) -> Result<(), HostSecretError> {
-        self.0.lock().unwrap().insert((secret.parent_id, secret.kind), value);
+        let item = (secret.parent_id, secret.kind);
+        *self.1.lock().unwrap().entry(item.clone()).or_default() += 1;
+        self.0.lock().unwrap().insert(item, value);
         Ok(())
     }
 
     fn delete(&self, secret: SyncedSecretRef) -> Result<(), HostSecretError> {
-        self.0.lock().unwrap().remove(&(secret.parent_id, secret.kind));
+        let item = (secret.parent_id, secret.kind);
+        *self.1.lock().unwrap().entry(item.clone()).or_default() += 1;
+        self.0.lock().unwrap().remove(&item);
         Ok(())
+    }
+
+    fn writes(&self, secret: SyncedSecretRef) -> Result<Option<u64>, HostSecretError> {
+        Ok(Some(
+            self.1
+                .lock()
+                .unwrap()
+                .get(&(secret.parent_id, secret.kind))
+                .copied()
+                .unwrap_or_default(),
+        ))
     }
 }
 
@@ -818,6 +844,9 @@ async fn a_connection_secret_the_app_names_goes_through_the_app_and_never_this_c
             .as_deref(),
         Some("tunnel")
     );
+    // The app counts the writes of what it keeps, and this Core's own store counts none.
+    assert_eq!(secrets.writes(&of(SecretKind::Password)).await.unwrap(), Some(1));
+    assert_eq!(secrets.writes(&of(SecretKind::SshPassword)).await.unwrap(), None);
 }
 
 impl Mac {
