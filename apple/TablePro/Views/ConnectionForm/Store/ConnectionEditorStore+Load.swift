@@ -150,7 +150,8 @@ extension ConnectionEditorStore {
 
     // A read secret that reads as missing leaves its field, which notes why, so a value Test and Save no longer use
     // never looks used. While the field stays empty it is no edit: the window has nothing more to save, and Save
-    // deletes its item only when the record no longer uses it.
+    // deletes its item only when the record no longer uses it. Undo keeps its steps: a read value it brings back
+    // comes with its reading and is checked again.
     func clearSecretsReadingAsMissing() {
         let missing = secretsReadingAsMissing()
         guard !missing.isEmpty else { return }
@@ -158,14 +159,6 @@ extension ConnectionEditorStore {
         for item in missing {
             ConnectionEditorEngine.setSecretValue(item, to: "", in: &next)
         }
-        // A snapshot taken before holds the read values, which no reading would stop once Undo restored them.
-        if var pending = pendingPastedURL {
-            for item in missing {
-                ConnectionEditorEngine.setSecretValue(item, to: "", in: &pending.snapshot)
-            }
-            pendingPastedURL = pending
-        }
-        undoManager?.removeAllActions(withTarget: self)
         context.clearedSecrets.formUnion(missing)
         commit(next)
     }

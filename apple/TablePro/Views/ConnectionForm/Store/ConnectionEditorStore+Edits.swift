@@ -32,9 +32,9 @@ extension ConnectionEditorStore {
     func confirmPendingRetype() {
         guard let proposal = pendingRetype else { return }
         pendingRetype = nil
-        if let pending = pendingPastedURL {
+        if let parsed = pendingPastedURL {
             pendingPastedURL = nil
-            applyPasted(pending.parsed, snapshot: pending.snapshot, retypeTo: proposal.to)
+            applyPasted(parsed, retypeTo: proposal.to)
             return
         }
         retype(to: proposal.to)

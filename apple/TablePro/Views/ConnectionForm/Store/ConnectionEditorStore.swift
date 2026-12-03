@@ -112,8 +112,9 @@ final class ConnectionEditorStore: ObservableObject {
     var testRun: TestRun?
     var lastTestedFingerprint: ConnectionEditorEngine.TestFingerprint?
     var pendingTestReceipts: [UUID: TestSecretReceipt] = [:]
-    var pendingPastedURL: (parsed: ParsedConnectionURL, snapshot: ConnectionDraft)?
-    var pastedURLSnapshot: ConnectionDraft?
+    // Applied once the person confirms the retype it needs, over the form as it stands then.
+    var pendingPastedURL: ParsedConnectionURL?
+    var pastedURLSnapshot: EditState?
     var isApplyingPaste = false
     var pgpassLookup: PgpassLookup?
     var cloudflareLogin: CloudflareAccessLogin?
