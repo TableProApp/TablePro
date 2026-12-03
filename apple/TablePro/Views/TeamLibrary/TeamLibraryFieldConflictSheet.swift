@@ -119,8 +119,8 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             var row = Row(
                 field: field,
                 label: Self.label(of: field, kind: kind),
-                mine: mine.map { Self.value(of: field, in: $0, kind: kind, team: team) },
-                theirs: theirs.map { Self.value(of: field, in: $0, kind: kind, team: team) }
+                mine: mine.map { Self.value(of: field, in: $0, kind: kind, team: team, traits: team?.mineTraits) },
+                theirs: theirs.map { Self.value(of: field, in: $0, kind: kind, team: team, traits: team?.theirsTraits) }
             )
             row.changedOutOfSight = compares && team != nil && Self.destinationFields.contains(field)
                 && row.mine == row.theirs && Self.raw(mine?[field]) != Self.raw(theirs?[field])
@@ -131,24 +131,21 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     // A team connection's members that name a server or URL, which a team member may have typed with a password in it.
     private static let destinationFields: Set<String> = ["host", "database", "sshConfig"]
 
-    // What a team connection's values are read with: its driver's form, from the type either side names.
+    // What a team connection's values are read with: each side's driver form, from the type that side names, since a
+    // conflict can change the type too.
     @MainActor
     private struct Team {
         let mine: [String: Any]?
         let theirs: [String: Any]?
-        let traits: ConnectionTypeTraits?
+        let mineTraits: ConnectionTypeTraits?
+        let theirsTraits: ConnectionTypeTraits?
 
         init?(kind: String, mine: [String: Any]?, theirs: [String: Any]?, lookup: SyncApprovalLookup) {
             guard kind == "library_connection" else { return nil }
             self.mine = mine
             self.theirs = theirs
-            let type = TeamLibraryFieldConflictPresentation.text(theirs?["type"])
-                ?? TeamLibraryFieldConflictPresentation.text(mine?["type"])
-            traits = type.flatMap(lookup.traits)
-        }
-
-        var opensFile: Bool {
-            traits?.connectionMode == .fileBased
+            mineTraits = TeamLibraryFieldConflictPresentation.text(mine?["type"]).flatMap(lookup.traits)
+            theirsTraits = TeamLibraryFieldConflictPresentation.text(theirs?["type"]).flatMap(lookup.traits)
         }
 
         // One row per driver field the two versions hold differently, in the Review sheet's words, so no field reads as
@@ -162,12 +159,13 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
                 if compares, left == right { return nil }
                 var row = Row(
                     field: "additionalFields/" + id,
-                    label: SyncApprovalPresentation.driverLabel(id, traits: traits),
-                    mine: mine.map { _ in value(left, id: id) },
-                    theirs: theirs.map { _ in value(right, id: id) }
+                    label: SyncApprovalPresentation.driverLabel(id, traits: theirsTraits ?? mineTraits),
+                    mine: mine.map { _ in value(left, id: id, traits: mineTraits) },
+                    theirs: theirs.map { _ in value(right, id: id, traits: theirsTraits) }
                 )
-                row.changedOutOfSight = compares && SyncApprovalPresentation.namesDestination(["additional_fields", id])
-                    && row.mine == row.theirs
+                let named = SyncApprovalPresentation.namesDestination(["additional_fields", id])
+                    || [left, right].contains { $0?.contains("://") == true }
+                row.changedOutOfSight = compares && named && row.mine == row.theirs
                 return row
             }
         }
@@ -184,7 +182,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             return .some(fields)
         }
 
-        private func value(_ text: String?, id: String) -> Value {
+        private func value(_ text: String?, id: String, traits: ConnectionTypeTraits?) -> Value {
             let given = text.flatMap { $0.isEmpty ? nil : $0 }
             switch SyncApprovalPresentation.driverValue(given, id: id, traits: traits) {
             case .text(let shown): return .text(shown)
@@ -219,7 +217,13 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
 
     // A team connection's server or URL reads as the Review sheet names it: no userinfo, query or fragment.
     @MainActor
-    private static func value(of field: String, in members: [String: Any], kind: String, team: Team?) -> Value {
+    private static func value(
+        of field: String,
+        in members: [String: Any],
+        kind: String,
+        team: Team?,
+        traits: ConnectionTypeTraits?
+    ) -> Value {
         guard let value = members[field], !(value is NSNull) else { return .notSet }
         if let text = value as? String {
             if text.isEmpty { return .empty }
@@ -227,7 +231,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
                 return .code(TeamLibraryConflictText.visible(text, keepingLineBreaks: true))
             }
             let shown: String = switch (team, field) {
-            case (let team?, "database") where team.opensFile: ConnectionDestinationText.shownFile(text)
+            case (.some, "database") where traits?.connectionMode == .fileBased: ConnectionDestinationText.shownFile(text)
             case (.some, "host"), (.some, "database"): ConnectionDestinationText.shown(text)
             default: text
             }

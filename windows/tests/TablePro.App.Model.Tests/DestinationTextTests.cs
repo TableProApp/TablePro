@@ -48,6 +48,8 @@ public sealed class DestinationTextTests
 
     [Theory]
     [InlineData(@"https://admin:pa\ss@db.example", "https://db.example")]
+    [InlineData(@"https://admin:123\@db.example", "https://db.example")]
+    [InlineData(@"https://[::1]\@db.example", @"https://[::1]\@db.example")]
     [InlineData(@"mssql://CORP\alice:pw@sql.example/orders", "mssql://CORP\\\u2026@sql.example/orders")]
     [InlineData(@"https://evil.example\@good.example", @"https://evil.example\@good.example")]
     [InlineData(@"https://u:p@evil.example\@good.example", @"https://evil.example\@good.example")]

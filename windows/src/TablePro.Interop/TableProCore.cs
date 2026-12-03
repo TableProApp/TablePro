@@ -53,6 +53,14 @@ public sealed class TableProCore : IDisposable
         return Mapping.Url(CoreCall.Run(() => Native.CoreMethods.ParseConnectionUrl(url)));
     }
 
+    // Whether a connection's additional field names where it goes, as the core's field trust says, so a value this app
+    // has no words for is still named as a destination.
+    public static bool FieldNamesDestination(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Native.CoreMethods.ConnectionFieldNamesDestination(key);
+    }
+
     // Jump hosts as OpenSSH's -J takes them, user@host:port separated by commas; throws TableProException with code
     // ssh.invalid_destination for a list a connect would refuse.
     public static void CheckJumpHosts(string list)

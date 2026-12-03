@@ -229,6 +229,35 @@ struct TeamLibraryFieldConflictSheetTests {
         #expect(personal.rows.map { $0.theirs } == [.text("admin:theirs@db.example.com")])
     }
 
+    @Test("Each side reads by the driver its own type names, and a URL in a field the catalog does not know is named")
+    func perSideDriversAndUnknownURLs() {
+        var sqlite = ConnectionTypeTraits(type: DatabaseType(rawValue: "SQLite"))
+        sqlite.connectionMode = .fileBased
+        let fileDriver = sqlite
+        let lookup = SyncApprovalLookup(sshProfileName: { _ in nil }, traits: { $0 == "SQLite" ? fileDriver : nil })
+        let presentation = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "library_connection",
+                fields: ["database", "additionalFields"],
+                mine: ["name": "Reports", "type": "SQLite", "database": "report#2024.sqlite"],
+                theirs: [
+                    "name": "Reports", "type": "PostgreSQL", "database": "orders",
+                    "additionalFields": ["futureEndpoint": "https://user:secret@db.example/?token=abc"]
+                ]
+            ),
+            teamName: "Acme",
+            lookup: lookup
+        )
+
+        let database = presentation.rows.first { $0.field == "database" }
+        #expect(database?.mine == .text("report#2024.sqlite"))
+        #expect(database?.theirs == .text("orders"))
+        let endpoint = presentation.rows.first { $0.field == "additionalFields/futureEndpoint" }
+        #expect(endpoint?.theirs == .text("https://db.example/"))
+        #expect(endpoint?.mine == .notSet)
+    }
+
     @Test("Against a deletion only the side that kept the item has values, and the wording says who deleted it")
     func deletionsShowTheKeptSide() {
         let youDeleted = Presentation(

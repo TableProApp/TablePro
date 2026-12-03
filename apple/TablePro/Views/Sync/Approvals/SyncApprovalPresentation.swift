@@ -100,7 +100,8 @@ internal enum SyncApprovalPresentation {
                 label: label(of: parts, context: context),
                 from: from,
                 to: to,
-                changedOutOfSight: from == to && field.current != field.pulled && namesDestination(parts)
+                changedOutOfSight: from == to && field.current != field.pulled
+                    && (namesDestination(parts) || [field.current, field.pulled].contains { $0?.contains("://") == true })
             )
         }
         return SyncApprovalItem(
@@ -326,7 +327,8 @@ internal enum SyncApprovalPresentation {
         case .hostList? where namesDestination(["additional_fields", id]):
             return .text(visible(destinations(text.split(separator: ",").map(String.init))))
         default:
-            guard namesDestination(["additional_fields", id]) else { return .text(visible(text)) }
+            // A field the catalog does not know, such as one a newer build added, can still hold a URL.
+            guard namesDestination(["additional_fields", id]) || text.contains("://") else { return .text(visible(text)) }
             let isFile = traits?.localFilePathField == .additionalField(id)
             return .text(visible(isFile ? ConnectionDestinationText.shownFile(text) : ConnectionDestinationText.shown(text)))
         }

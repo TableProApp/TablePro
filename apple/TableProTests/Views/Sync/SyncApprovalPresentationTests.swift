@@ -483,11 +483,13 @@ struct SyncApprovalPresentationTests {
                 ("/sshConfig/jumpHosts", "[]", "[{\"id\":\"a\",\"host\":\"ops:pw@hop.example.com\",\"port\":22}]"),
                 ("/networkOptions/moreHosts", "[]", "[\"u:p@replica-1:27017\",\"replica-2:27017\"]"),
                 ("/additionalFields/databaseUrl", nil, "\"libsql://shop.turso.io?authToken=eyJ.secret\""),
-                ("/additionalFields/warehouse", nil, "\"user@small?x\"")
+                ("/additionalFields/warehouse", nil, "\"user@small?x\""),
+                ("/additionalFields/futureEndpoint", nil, "\"https://u:p@x.example/?token=abc\"")
             ]
         )
 
         let item = SyncApprovalPresentation.item(record, lookup: .none)
+        #expect(Self.row(item, "/additionalFields/futureEndpoint")?.to == .text("https://x.example/"))
 
         #expect(Self.row(item, "/host")?.to == .text("db.example.net"))
         #expect(Self.row(item, "/sshConfig/host")?.to == .text("jump.example.com"))

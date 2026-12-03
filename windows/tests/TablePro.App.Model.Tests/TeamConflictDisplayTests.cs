@@ -9,8 +9,13 @@ public sealed class TeamConflictDisplayTests
 
     private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite"]);
 
-    private static readonly ApprovalLookup Lookup = new(type =>
-        string.Equals(type, Sqlite.DisplayName, StringComparison.OrdinalIgnoreCase) ? Sqlite : null);
+    private static readonly DatabaseEngine Postgres = new("postgres", "PostgreSQL", DataModel.Relational, 5432, []);
+
+    // The core's field trust for the fields these cases hold.
+    private static readonly ConflictReading Reading = new(
+        new ApprovalLookup(type => new[] { Sqlite, Postgres }.FirstOrDefault(engine =>
+            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase))),
+        key => key is "mongoHosts" or "databaseUrl");
 
     [Fact]
     public void ATeamConnectionsServerDatabaseAndSshHostsShowNoUserInfoQueryOrFragment()
@@ -23,12 +28,12 @@ public sealed class TeamConflictDisplayTests
              "sshConfig":{"host":"deploy@bastion-2.example.com","port":22,"jumpHosts":[{"host":"ops:pw@hop.example.com","port":22}]}}
             """);
 
-        Assert.Equal("db.example.net", TeamConflicts.Shown(conflict, conflict.Theirs, "host", opensFile: false));
-        Assert.Equal("md:reports", TeamConflicts.Shown(conflict, conflict.Theirs, "database", opensFile: false));
+        Assert.Equal("db.example.net", TeamConflicts.Shown(conflict, conflict.Theirs, "host", Reading));
+        Assert.Equal("md:reports", TeamConflicts.Shown(conflict, conflict.Theirs, "database", Reading));
         Assert.Equal(
             """{"host":"bastion-2.example.com","port":22,"jumpHosts":[{"host":"hop.example.com","port":22}]}""",
-            TeamConflicts.Shown(conflict, conflict.Theirs, "sshConfig", opensFile: false));
-        Assert.All(conflict.Fields, field => Assert.False(TeamConflicts.ChangedOutOfSight(conflict, field, opensFile: false)));
+            TeamConflicts.Shown(conflict, conflict.Theirs, "sshConfig", Reading));
+        Assert.All(conflict.Fields, field => Assert.False(TeamConflicts.ChangedOutOfSight(conflict, field, Reading)));
     }
 
     [Fact]
@@ -41,8 +46,8 @@ public sealed class TeamConflictDisplayTests
 
         Assert.Equal(
             """{"databaseUrl":"libsql://shop.turso.io","libsqlMode":"remote"}""",
-            TeamConflicts.Shown(conflict, conflict.Theirs, "additionalFields", opensFile: false));
-        Assert.True(TeamConflicts.ChangedOutOfSight(conflict, "additionalFields", opensFile: false));
+            TeamConflicts.Shown(conflict, conflict.Theirs, "additionalFields", Reading));
+        Assert.True(TeamConflicts.ChangedOutOfSight(conflict, "additionalFields", Reading));
     }
 
     [Fact]
@@ -54,11 +59,11 @@ public sealed class TeamConflictDisplayTests
             """{"name":"Production","host":"app:new-pass@db.example.com"}""");
 
         Assert.Equal(
-            TeamConflicts.Shown(conflict, conflict.Mine, "host", opensFile: false),
-            TeamConflicts.Shown(conflict, conflict.Theirs, "host", opensFile: false));
-        Assert.True(TeamConflicts.ChangedOutOfSight(conflict, "host", opensFile: false));
-        Assert.False(TeamConflicts.ChangedOutOfSight(conflict, "name", opensFile: false));
-        Assert.False(TeamConflicts.ChangedOutOfSight(conflict with { Theirs = null }, "host", opensFile: false));
+            TeamConflicts.Shown(conflict, conflict.Mine, "host", Reading),
+            TeamConflicts.Shown(conflict, conflict.Theirs, "host", Reading));
+        Assert.True(TeamConflicts.ChangedOutOfSight(conflict, "host", Reading));
+        Assert.False(TeamConflicts.ChangedOutOfSight(conflict, "name", Reading));
+        Assert.False(TeamConflicts.ChangedOutOfSight(conflict with { Theirs = null }, "host", Reading));
     }
 
     [Fact]
@@ -68,12 +73,35 @@ public sealed class TeamConflictDisplayTests
             ["database"],
             """{"name":"Reports","type":"SQLite","database":"report#old@2024.sqlite"}""",
             """{"name":"Reports","type":"SQLite","database":"report#new@2024.sqlite"}""");
-        var opensFile = TeamConflicts.OpensFile(conflict, Lookup);
 
-        Assert.True(opensFile);
-        Assert.Equal("report#new@2024.sqlite", TeamConflicts.Shown(conflict, conflict.Theirs, "database", opensFile));
-        Assert.False(TeamConflicts.ChangedOutOfSight(conflict, "database", opensFile));
-        Assert.False(TeamConflicts.OpensFile(conflict with { Mine = """{"type":"PostgreSQL"}""", Theirs = null }, Lookup));
+        Assert.Equal("report#new@2024.sqlite", TeamConflicts.Shown(conflict, conflict.Theirs, "database", Reading));
+        Assert.False(TeamConflicts.ChangedOutOfSight(conflict, "database", Reading));
+    }
+
+    [Fact]
+    public void EachSideIsReadByTheEngineItsOwnTypeNames()
+    {
+        var conflict = Conflict(
+            ["type", "database"],
+            """{"name":"Reports","type":"SQLite","database":"report#2024.sqlite"}""",
+            """{"name":"Reports","type":"PostgreSQL","database":"orders?sslpassword=x"}""");
+
+        Assert.Equal("report#2024.sqlite", TeamConflicts.Shown(conflict, conflict.Mine, "database", Reading));
+        Assert.Equal("orders", TeamConflicts.Shown(conflict, conflict.Theirs, "database", Reading));
+    }
+
+    [Fact]
+    public void ADriverFieldTheCoreNamesADestinationLosesItsUserInfoWithNoScheme()
+    {
+        var conflict = Conflict(
+            ["additionalFields"],
+            """{"name":"Docs","additionalFields":{"mongoHosts":"admin:secret@db.example:27017","entraAccount":"ana@corp.example"}}""",
+            """{"name":"Docs","additionalFields":{"mongoHosts":"admin:other@db.example:27017","entraAccount":"ana@corp.example"}}""");
+
+        Assert.Equal(
+            """{"mongoHosts":"db.example:27017","entraAccount":"ana@corp.example"}""",
+            TeamConflicts.Shown(conflict, conflict.Theirs, "additionalFields", Reading));
+        Assert.True(TeamConflicts.ChangedOutOfSight(conflict, "additionalFields", Reading));
     }
 
     [Fact]
@@ -86,8 +114,8 @@ public sealed class TeamConflictDisplayTests
             """{"name":"Prod","host":"admin:theirs@db.example.com"}""",
             "ab");
 
-        Assert.Equal("admin:theirs@db.example.com", TeamConflicts.Shown(conflict, conflict.Theirs, "host", opensFile: false));
-        Assert.False(TeamConflicts.ChangedOutOfSight(conflict, "host", opensFile: false));
+        Assert.Equal("admin:theirs@db.example.com", TeamConflicts.Shown(conflict, conflict.Theirs, "host", Reading));
+        Assert.False(TeamConflicts.ChangedOutOfSight(conflict, "host", Reading));
     }
 
     private static TeamConflict Conflict(IReadOnlyList<string> fields, string mine, string theirs) =>

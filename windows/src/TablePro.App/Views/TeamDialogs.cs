@@ -83,7 +83,7 @@ internal static class TeamDialogs
             dialog.SecondaryButtonText = Strings.Get("TeamKeepTheirs");
             dialog.CloseButtonText = Strings.Get("TeamDecideLater");
             dialog.DefaultButton = ContentDialogButton.Close;
-            dialog.Content = ConflictBody(library, conflict, TeamConflicts.OpensFile(conflict, Lookup(workbench)));
+            dialog.Content = ConflictBody(library, conflict, new ConflictReading(Lookup(workbench), TableProCore.FieldNamesDestination));
             ContentDialogResult answer;
             using (new KeyDialogs.SessionGuard(workbench, dialog))
             {
@@ -116,7 +116,7 @@ internal static class TeamDialogs
         string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
         || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
 
-    private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, bool opensFile)
+    private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ConflictReading reading)
     {
         var body = new StackPanel { Spacing = 12, MaxWidth = 560 };
         body.Children.Add(KeyDialogs.Paragraph(TeamText.ConflictMessage(conflict, library.TeamName(conflict.Record.Scope))));
@@ -144,10 +144,10 @@ internal static class TeamDialogs
                 fields,
                 row++,
                 new TextBlock { Text = TeamText.Field(field), TextWrapping = TextWrapping.Wrap },
-                Value(conflict, conflict.Mine, field, opensFile),
-                Value(conflict, conflict.Theirs, field, opensFile));
+                Value(conflict, conflict.Mine, field, reading),
+                Value(conflict, conflict.Theirs, field, reading));
             // Without it the two versions read alike and the choice seems to change nothing.
-            if (TeamConflicts.ChangedOutOfSight(conflict, field, opensFile))
+            if (TeamConflicts.ChangedOutOfSight(conflict, field, reading))
             {
                 var note = Caption(Strings.Get("SyncApprovalOutOfSight"));
                 fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -179,11 +179,11 @@ internal static class TeamDialogs
     }
 
     // A side that deleted the record holds no field.
-    private static TextBlock Value(TeamConflict conflict, string? side, string field, bool opensFile)
+    private static TextBlock Value(TeamConflict conflict, string? side, string field, ConflictReading reading)
     {
         var text = side is null
             ? Strings.Get("TeamValueDeleted")
-            : TeamText.Value(TeamConflicts.Shown(conflict, side, field, opensFile));
+            : TeamText.Value(TeamConflicts.Shown(conflict, side, field, reading));
         var block = new TextBlock
         {
             Text = text,

@@ -62,6 +62,8 @@ struct ConnectionDestinationTextTests {
     @Test("A backslash in the userinfo hides the password, and a host a WHATWG parser dials before it stays in sight")
     func backslashes() {
         #expect(ConnectionDestinationText.shown("https://admin:pa\\ss@db.example") == "https://db.example")
+        #expect(ConnectionDestinationText.shown("https://admin:123\\@db.example") == "https://db.example")
+        #expect(ConnectionDestinationText.shown("https://[::1]\\@db.example") == "https://[::1]\\@db.example")
         #expect(ConnectionDestinationText.shown("mssql://CORP\\alice:pw@sql.example/orders") == "mssql://CORP\\\u{2026}@sql.example/orders")
         #expect(ConnectionDestinationText.shown("https://evil.example\\@good.example") == "https://evil.example\\@good.example")
         #expect(ConnectionDestinationText.shown("https://u:p@evil.example\\@good.example") == "https://evil.example\\@good.example")
