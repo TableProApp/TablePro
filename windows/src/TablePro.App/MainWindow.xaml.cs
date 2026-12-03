@@ -1888,9 +1888,23 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
 
         await CloseConnectionsAsync(windows);
+        await CloseSyncAsync();
         foreach (var window in _tabWindows.ToList())
         {
             window.CloseForGood();
+        }
+    }
+
+    // A pass the quit woke, as the settings save does, may be inside a commit, which the exit would cut (E2E F2).
+    private async Task CloseSyncAsync()
+    {
+        try
+        {
+            await _workbench.CloseSyncAsync().WaitAsync(CloseLimit).ConfigureAwait(true);
+        }
+        catch (TimeoutException)
+        {
+            // The process ends a close still running.
         }
     }
 

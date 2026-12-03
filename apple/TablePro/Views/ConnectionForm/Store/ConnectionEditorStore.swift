@@ -230,9 +230,15 @@ final class ConnectionEditorStore: ObservableObject {
         refreshPgpassStatus()
     }
 
+    // A field the store cleared counts as it loaded while it stays empty.
     func dirtyFingerprint() -> ConnectionEditorEngine.TestFingerprint {
+        var compared = draft
+        for item in context.clearedSecrets where ConnectionEditorEngine.secretValue(item, in: draft).isEmpty {
+            let loaded = ConnectionEditorEngine.secretValue(item, in: baseline)
+            ConnectionEditorEngine.setSecretValue(item, to: loaded, in: &compared)
+        }
         let edits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
-        let secrets = ConnectionEditorEngine.testFingerprint(draft, traits, originalTraits: originalTraits, context).secrets
+        let secrets = ConnectionEditorEngine.testFingerprint(compared, traits, originalTraits: originalTraits, context).secrets
         return ConnectionEditorEngine.TestFingerprint(edits: edits, secrets: secrets)
     }
 

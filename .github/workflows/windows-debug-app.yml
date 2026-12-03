@@ -1,0 +1,101 @@
+name: Windows Debug app
+
+# Dispatch only: the app in Debug, to copy to a Windows machine and run against a development server (windows/AGENTS.md,
+# Commands). It trusts development servers and keys, so it is never published.
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: The architecture to build
+        required: true
+        type: choice
+        options: [both, x64, Arm64]
+        default: both
+
+permissions:
+  contents: read
+
+env:
+  # As windows.yml sets it: rust-cache keys on it, and this job reads that workflow's cache.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  app:
+    name: Debug app (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.architecture == 'both' && '["x64", "Arm64"]' || format('["{0}"]', inputs.architecture)) }}
+    runs-on: ${{ matrix.name == 'Arm64' && 'windows-11-arm' || 'windows-2025' }}
+    # A cache miss builds DuckDB's C++, which MSVC builds slowly.
+    timeout-minutes: 150
+    env:
+      # As windows.yml's test job sets it, for the same cache key.
+      RUSTFLAGS: -D warnings
+      # aws-lc-sys assembles x64 with NASM, which the Windows runner lacks; its prebuilt objects stand in.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      TARGET: ${{ matrix.name == 'Arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+      RID: ${{ matrix.name == 'Arm64' && 'win-arm64' || 'win-x64' }}
+      PLATFORM: ${{ matrix.name == 'Arm64' && 'ARM64' || 'x64' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.98"
+          targets: ${{ env.TARGET }}
+      # windows.yml's test job builds the same core with the dev profile and saves it from main; this job only reads it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-${{ env.TARGET }}-test
+          save-if: false
+      # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
+      - name: Drop the emptied DuckDB sources
+        shell: bash
+        run: rm -rf "target/$TARGET/duckdb-sources" target/duckdb-sources
+      # windows/global.json takes the newest 10.0 SDK.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      # Debug reads the development server from the environment (AccountSetup.cs) and builds the core with Cargo's dev
+      # profile, whose debug assertions let it take one. JIT rather than Native AOT, as dotnet build makes it, so
+      # dotnet-dump and dotnet-stack read it; self-contained with the Windows App SDK, as the csproj sets.
+      - name: Publish the app in Debug
+        working-directory: windows
+        run: >-
+          dotnet publish src/TablePro.App -c Debug -r $env:RID "-p:Platform=$env:PLATFORM" -p:PublishAot=false
+          -o "$env:RUNNER_TEMP/app"
+      - name: The publish carries its runtimes
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP app
+          $needed = 'TablePro.exe', 'TablePro.dll', 'tablepro_ffi.dll', 'tablepro-cli.exe', 'coreclr.dll', 'Microsoft.WindowsAppRuntime.dll'
+          $missing = @($needed | Where-Object { -not (Test-Path (Join-Path $app $_)) })
+          if ($missing) { throw "The publish lacks $($missing -join ', ')" }
+          $options = (Get-Content -Raw (Join-Path $app TablePro.runtimeconfig.json) | ConvertFrom-Json).runtimeOptions
+          if ($options.framework -or $options.frameworks) { throw 'The app needs a .NET runtime installed' }
+          $size = (Get-ChildItem -Recurse -File $app | Measure-Object -Sum Length).Sum
+          "$env:RID Debug: $('{0:N0}' -f ($size / 1MB)) MB unpacked" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+      - name: The app starts
+        run: |
+          $env:TABLEPRO_DATA_DIR = Join-Path $env:RUNNER_TEMP data
+          $process = Start-Process -PassThru (Join-Path $env:RUNNER_TEMP app/TablePro.exe)
+          $deadline = (Get-Date).AddMinutes(2)
+          while (-not $process.HasExited -and $process.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 1
+            $process.Refresh()
+          }
+          if ($process.HasExited) { throw "The app quit with $($process.ExitCode)" }
+          if ($process.MainWindowHandle -eq 0) { throw 'The app showed no window in 2 minutes' }
+          Stop-Process -Id $process.Id
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-debug-app-${{ matrix.name }}
+          path: ${{ runner.temp }}/app
+          if-no-files-found: error
+          retention-days: 3

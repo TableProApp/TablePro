@@ -5,6 +5,19 @@ struct UpdateRelease: Equatable, Sendable {
     let releaseNotesURL: URL?
 }
 
+// The app build Sparkle downloaded and installs on quit or on the user's Install.
+struct PreparedAppUpdate: Equatable, Sendable {
+    let build: Int
+    let pluginChannel: UpdateChannel
+
+    // sparkle:version is the new app's CFBundleVersion, the build every registry plugin of its release carries.
+    init?(sparkleVersion: String, displayVersion: String) {
+        guard let build = Int(sparkleVersion), build > 0 else { return nil }
+        self.build = build
+        pluginChannel = .plugins(ofAppVersion: displayVersion)
+    }
+}
+
 enum AppUpdatePhase: Equatable, Sendable {
     case idle
     case available(UpdateRelease)

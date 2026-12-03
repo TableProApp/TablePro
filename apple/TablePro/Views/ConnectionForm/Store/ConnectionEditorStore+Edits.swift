@@ -248,21 +248,19 @@ extension ConnectionEditorStore {
     func didSaveSSHProfile(_ profile: SSHProfile) {
         let sheet = sshProfileSheet
         sshProfileSheet = nil
-        refreshContext()
-        switch sheet {
-        case .saveCurrent:
-            selectSSHProfile(profile.id)
-        case .edit:
+        if case .edit = sheet {
             renewSecretReadings()
-        case .create, nil:
-            break
+        }
+        refreshContext()
+        if case .saveCurrent = sheet {
+            selectSSHProfile(profile.id)
         }
     }
 
     func didDeleteSSHProfile() {
         sshProfileSheet = nil
-        refreshContext()
         renewSecretReadings()
+        refreshContext()
     }
 
     // MARK: - Derived values for rows

@@ -25,6 +25,7 @@ final class SoftwareUpdater: ObservableObject {
     private var installOnQuitNow: (() -> Void)?
 
     @Published private(set) var phase: AppUpdatePhase = .idle
+    @Published private(set) var preparedUpdate: PreparedAppUpdate?
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var automaticallyChecksForUpdates = true
     @Published private(set) var automaticallyDownloadsUpdates = true
@@ -104,6 +105,15 @@ final class SoftwareUpdater: ObservableObject {
         phase = next
     }
 
+    fileprivate func recordUpdatePrepared(_ item: SUAppcastItem) {
+        guard let update = PreparedAppUpdate(sparkleVersion: item.versionString, displayVersion: item.displayVersionString) else {
+            Self.logger.error("Update \(item.versionString, privacy: .public) has no numeric build")
+            return
+        }
+        guard update != preparedUpdate else { return }
+        preparedUpdate = update
+    }
+
     fileprivate func recordReadyToInstallOnQuit(_ release: UpdateRelease, install: @escaping () -> Void) {
         installOnQuitNow = install
         apply(.readyToInstallOnQuit(release))
@@ -123,10 +133,19 @@ final class SoftwareUpdater: ObservableObject {
         let nsError = error as NSError
         guard nsError.code != Int(SUError.noUpdateError.rawValue) else { return }
         installOnQuitNow = nil
+        preparedUpdate = nil
         // A relaunch handed to Sparkle never quit, so its approval must not cover a later Quit.
         AppRelauncher.shared.terminationWasCancelled()
         apply(.updateAborted)
         Self.logger.error("Update driver aborted: \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public)")
+    }
+
+    // Skipping an update Sparkle already prepared cancels its install and reports no error, so no abort follows.
+    fileprivate func recordPreparedUpdateSkipped() {
+        installOnQuitNow = nil
+        preparedUpdate = nil
+        apply(.updateAborted)
+        Self.logger.info("The prepared update was skipped")
     }
 
     private func observeUpdater() {
@@ -181,6 +200,21 @@ extension SoftwareUpdaterDelegate: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         owner?.recordUpdateAborted(error: error)
+    }
+
+    func updater(
+        _ updater: SPUUpdater,
+        userDidMake choice: SPUUserUpdateChoice,
+        forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        guard choice == .skip, state.stage == .installing else { return }
+        owner?.recordPreparedUpdateSkipped()
+    }
+
+    // Before willInstallUpdateOnQuit for an update downloaded on its own, and the only call for one chosen in Sparkle's window.
+    func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) {
+        owner?.recordUpdatePrepared(item)
     }
 
     // The update Sparkle downloaded on its own; returning true keeps the handler for Relaunch to Update.

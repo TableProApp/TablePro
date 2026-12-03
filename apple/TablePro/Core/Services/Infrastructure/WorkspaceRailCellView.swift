@@ -276,8 +276,9 @@ internal final class WorkspaceRailCellView: NSTableCellView {
     internal static func tooltipText(for entry: WorkspaceRailEntry) -> String {
         let connection = entry.connection
         var parts = [connection.name, connection.type.displayName]
-        if !connection.host.isEmpty {
-            parts.append(connection.host)
+        let server = connection.hostIsPlaceholder ? connection.pluginDestinationDescription : connection.host
+        if let server, !server.isEmpty {
+            parts.append(server)
         }
         if !entry.container.isEmpty {
             parts.append(entry.container)

@@ -367,6 +367,13 @@ impl KeyService {
         if roster.role != Some(Role::Owner) {
             return Err(rejected(RejectedCode::Role));
         }
+        // Until the device read who holds the version, no holder reads as on the roster, and a restart then would
+        // replace a key the account may hold (E2E W12).
+        if row.holders.is_empty() {
+            return Err(SyncError::NotAllowed {
+                what: "restart a team key before this device read who holds it",
+            });
+        }
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,

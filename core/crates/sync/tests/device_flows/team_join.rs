@@ -7,13 +7,14 @@ use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, random_uuid};
 use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::KeyRef;
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::{DeviceFlows, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 
-use crate::harness::{Device, approve, new_account, stored_in_team, team_pass, v};
+use crate::harness::{Device, approve, new_account, owned_team, stored_in_team, team_pass, v};
 use crate::rotation::rotate_keeping_only_self;
 
 fn version_id(team: TeamId, number: u32) -> String {
@@ -173,4 +174,32 @@ async fn a_catch_up_stop_takes_a_re_confirmation_the_same_pull_brought() {
         (keys.version, keys.state, keys.stopped_cause, keys.holder),
         (Some(v(3)), KeyVersionState::Ok, None, true)
     );
+}
+
+// E2E W12: the approval brings a team's version before this device pulled that team's key objects, so it does not know
+// yet who holds the key. It reads as no one known, not as no holder left, and it starts no key over meanwhile, which
+// would replace the key its account holds. The team's pull settles it.
+#[tokio::test]
+async fn a_device_that_has_not_read_who_holds_a_team_key_starts_none_over() {
+    let server = FakeServer::new();
+    let a = Device::new(&server, new_account(), "dev_a").await;
+    a.genesis().await;
+    let team = owned_team(&a).await;
+    let n = Device::new(&server, a.account, "dev_n").await;
+    approve(&n, &a).await;
+    n.join_team(team, &[(a.account, Role::Owner)]).await;
+
+    let unread = n.service.team_keys(team).await.unwrap();
+    let restart = n.service.restart_team(team, Vec::new()).await;
+    team_pass(&n, team).await;
+    let read = n.service.team_keys(team).await.unwrap();
+
+    assert_eq!(
+        (unread.version, unread.holders_known),
+        (Some(v(1)), false),
+        "{unread:?}"
+    );
+    assert!(matches!(restart, Err(SyncError::NotAllowed { .. })), "{restart:?}");
+    assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+    assert!(read.holders_known && read.holder, "{read:?}");
 }

@@ -226260,6 +226260,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "This connection changed outside this window. Enter it again." : {
+
+    },
     "This connection comes from a file in a linked folder, so its author chose the database file it opens." : {
 
     },
@@ -229924,6 +229927,9 @@
 
     },
     "This Mac is not signed in to iCloud." : {
+
+    },
+    "This Mac is still reading the team's keys from the server, and carries on by itself." : {
 
     },
     "This Mac isn't approved for your keys yet." : {

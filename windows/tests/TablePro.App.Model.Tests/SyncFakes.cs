@@ -38,6 +38,11 @@ internal sealed class FakeSyncEngine : ISyncEngine
 
     public bool IsDisposed { get; private set; }
 
+    public bool IsClosed { get; private set; }
+
+    // While set, a close returns once the test completes it.
+    public Task? Closing { get; set; }
+
     public int? HistoryWindow { get; private set; }
 
     public FakeKeyFlows KeyFlows { get; } = new();
@@ -135,6 +140,16 @@ internal sealed class FakeSyncEngine : ISyncEngine
         return Task.CompletedTask;
     }
 
+    public async Task CloseAsync()
+    {
+        if (Closing is { } closing)
+        {
+            await closing;
+        }
+
+        IsClosed = true;
+    }
+
     public void Dispose()
     {
         IsDisposed = true;
@@ -170,6 +185,9 @@ internal sealed class FakeSyncApp : ISyncHostApp
 
     // What an open waits for before it reaches the core, as the Team Library cleanup a sign-in started.
     public Task BeforeOpen { get; set; } = Task.CompletedTask;
+
+    // While set, an open reaches the core and answers once the test completes it.
+    public Task? Opening { get; set; }
 
     // Each open's engine, set up before it is handed over.
     public Action<FakeSyncEngine> Prepare { get; set; } = _ => { };
@@ -230,7 +248,13 @@ internal sealed class FakeSyncApp : ISyncHostApp
             _opened.Add(engine);
         }
 
-        return Task.FromResult<ISyncEngine>(engine);
+        return Opening is { } opening ? AnswerAsync(opening, engine) : Task.FromResult<ISyncEngine>(engine);
+    }
+
+    private static async Task<ISyncEngine> AnswerAsync(Task opening, FakeSyncEngine engine)
+    {
+        await opening;
+        return engine;
     }
 
     public void Note(string what, CoreError failure)

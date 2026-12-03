@@ -48,6 +48,18 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: .admin)) == .noHolderLeft(canRestart: false))
     }
 
+    // E2E W12: an approval brought the version before this Mac read who holds it, so no one on the roster reads as a
+    // holder yet, and Start Over then would replace a key the account holds.
+    @Test("An owner whose Mac has not read who holds the key is offered no restart")
+    func unreadHoldersOfferNoRestart() {
+        let members = [F.member(F.you, isYou: true, role: .owner, status: .awaitingConfirmation)]
+        let unread = F.snapshot(holder: false, members: members, holdersKnown: false)
+        let read = F.snapshot(holder: false, members: members)
+
+        #expect(TeamKeysPresentation.status(unread, team: F.keysTeam(role: .owner)) == .readingKeys)
+        #expect(TeamKeysPresentation.status(read, team: F.keysTeam(role: .owner)) == .noHolderLeft(canRestart: true))
+    }
+
     @Test("A Mac that holds no version while a teammate does waits to be confirmed")
     func waitsForConfirmationWhileATeammateHolds() {
         let snapshot = F.snapshot(holder: false, members: [

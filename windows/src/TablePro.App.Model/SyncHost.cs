@@ -49,6 +49,9 @@ public interface ISyncEngine : ISyncApprovals, IDisposable
 
     // The same service's Team Library and team key calls.
     ITeamCalls Team { get; }
+
+    // No pass runs after it, and it returns once the one in flight ended and its commits landed.
+    Task CloseAsync();
 }
 
 // The parts of the app the host reads and writes: the sync settings in settings.json, the history the PC keeps, and
@@ -133,6 +136,9 @@ public sealed class SyncHost : IDisposable
     // Services a lease keeps past a sign-in change, and those closed meanwhile, disposed once their last lease ends.
     private readonly Dictionary<ISyncEngine, int> _leases = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<ISyncEngine> _retired = new(ReferenceEqualityComparer.Instance);
+    // Opens still running, one a sign-in change overtook included, and closes of services let go, for the quit.
+    private readonly List<Task> _opens = [];
+    private readonly List<Task> _closing = [];
 
     public SyncHost(ISyncHostApp app)
     {
@@ -210,6 +216,8 @@ public sealed class SyncHost : IDisposable
         if (!started.IsCompleted)
         {
             _opening = started;
+            _opens.RemoveAll(open => open.IsCompleted);
+            _opens.Add(started);
         }
 
         return started;
@@ -479,7 +487,7 @@ public sealed class SyncHost : IDisposable
         _leases.Remove(engine);
         if (_retired.Remove(engine))
         {
-            engine.Dispose();
+            LetGo(engine);
         }
     }
 
@@ -559,15 +567,28 @@ public sealed class SyncHost : IDisposable
         _watch?.Cancel();
         _watch?.Dispose();
         _watch = null;
-        _engine?.Dispose();
+        if (_engine is { } engine)
+        {
+            LetGo(engine);
+        }
+
         _engine = null;
         foreach (var retired in _retired)
         {
-            retired.Dispose();
+            LetGo(retired);
         }
 
         _retired.Clear();
         _leases.Clear();
+    }
+
+    // The quit: a commit the exit cut would leave the state file behind its anchor, a restore at next launch (E2E F2).
+    public async Task CloseAsync()
+    {
+        Dispose();
+        // An open still running lands after the dispose, which lets its service go.
+        await Task.WhenAll(_opens).ConfigureAwait(true);
+        await Task.WhenAll(_closing).ConfigureAwait(true);
     }
 
     // An open that a sign-in change overtook has no failure of its own.
@@ -679,6 +700,28 @@ public sealed class SyncHost : IDisposable
             _retired.Add(engine);
         }
         else
+        {
+            LetGo(engine);
+        }
+    }
+
+    private void LetGo(ISyncEngine engine)
+    {
+        _closing.RemoveAll(closing => closing.IsCompleted);
+        _closing.Add(CloseAndDisposeAsync(engine));
+    }
+
+    private static async Task CloseAndDisposeAsync(ISyncEngine engine)
+    {
+        try
+        {
+            await engine.CloseAsync().ConfigureAwait(true);
+        }
+        catch (TableProException)
+        {
+            // A close the core refused still lets the service go.
+        }
+        finally
         {
             engine.Dispose();
         }

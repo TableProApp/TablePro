@@ -62,6 +62,9 @@ impl KeyService {
             stopped_cause: book.row().and_then(|row| row.stopped_cause),
             rotation_due: rotation_due || roster.as_ref().is_some_and(|roster| roster.rotation_due),
             holder,
+            // Who holds a version always takes in its signer once read, so none names a version an approval brought
+            // whose key objects the device has not judged yet.
+            holders_known: book.row().is_some_and(|row| !row.holders.is_empty()),
             members,
             stopped,
         })

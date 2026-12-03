@@ -9026,6 +9026,9 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_NoKeysCreate" xml:space="preserve">
     <value>This team has no keys yet. Create them to share passwords with the team end-to-end.</value>
   </data>
+  <data name="TeamKeyStatus_ReadingKeys" xml:space="preserve">
+    <value>This computer is still reading the team's keys from the server, and carries on by itself.</value>
+  </data>
   <data name="TeamKeyStatus_NoHolderLeft" xml:space="preserve">
     <value>No one on this team holds the current team key. An owner needs to start it over.</value>
   </data>
