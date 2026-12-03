@@ -908,6 +908,12 @@ impl TeamFlows for KeyLog {
         Ok(self.applied(&arrival, "team"))
     }
 
+    // Each arrival placed the version records it carried, so the replay goes no further.
+    async fn team_replay(&self, team: TeamId, from: Option<Version>) -> Result<Option<Version>, SyncError> {
+        let _ = team;
+        Ok(from)
+    }
+
     async fn open_team_envelope(
         &self,
         team: TeamId,

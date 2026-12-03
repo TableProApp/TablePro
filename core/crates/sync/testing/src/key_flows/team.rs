@@ -270,6 +270,12 @@ impl TeamFlows for FakeKeyFlows {
         })
     }
 
+    // Each arrival already carried the version in force, and no version record is kept, so the replay goes no further.
+    async fn team_replay(&self, id: TeamId, from: Option<Version>) -> Result<Option<Version>, SyncError> {
+        let _ = id;
+        Ok(from)
+    }
+
     async fn seal_team_envelope(
         &self,
         id: TeamId,
