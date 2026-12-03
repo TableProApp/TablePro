@@ -670,14 +670,14 @@ Survey features no client covers on every platform, and the macOS app lacks them
 
 ## Phase 9: Android app
 
-A native Android app in Kotlin and Jetpack Compose on the shared Rust core through Kotlin FFI bindings, the way Linux and Windows build on the core (D-07). The bar is the iPhone and iPad app in a mobile shape: the same connections, browsing, editing, SQL, transfer and account, adapted to touch and to phones, tablets and foldables, with Material 3, dynamic colour and dark mode, and without the desktop admin and paid tiers. A fast-follow lane after Linux 0.1.0 and the first public Windows release.
+A native Android app in Kotlin and Jetpack Compose on the shared Rust core through Kotlin FFI bindings, the way Linux and Windows build on the core (D-07). The bar is the iPhone and iPad app in a mobile shape: the same connections, browsing, editing, SQL, transfer and account, adapted to touch and to phones, tablets and foldables, with Material 3, dynamic colour and dark mode, and without the desktop admin and paid tiers. A fast-follow lane after Linux 0.1.0 and the first public Windows release. The first release opens PostgreSQL, MySQL and MariaDB, SQLite, MongoDB and Redis; DuckDB, SQL Server, ClickHouse and Cloudflare D1 follow, since each C driver is its own NDK build.
 
 Core first, as everywhere: logic lands in a core crate and the FFI before the Android UI uses it, so Android shares the surface Phase 1 built and does not repeat the iOS app's Swift path. Sync and Team for Android are in [Phase 7](#phase-7-sync-and-teams) (T-04 to T-07 and T-12); Android has no iCloud. `iOS: yes` marks a feature the iPhone and iPad app already has, the mobile reference; `macOS: yes` marks one only the desktop apps have; `needs C-xx` names the core surface the item builds on.
 
 ### Core and build
 
 - [ ] **AND-01** Kotlin bindings for the FFI: the uniffi Kotlin backend over `core/crates/ffi`, the JNI loader and the async and callback runtime, so Android calls the same surface as Linux and Windows · CORE
-- [ ] **AND-02** The core's drivers built for Android: the NDK targets (arm64-v8a and x86_64), TLS through aws-lc-rs, the in-process libssh2 transport, SQLite and DuckDB bundled, linked at compile time ([core ADR 0025](core/docs/decisions/0025-linux-and-windows-link-their-drivers.md)) · CORE
+- [ ] **AND-02** The core's drivers built for Android: 64-bit NDK targets (arm64-v8a, with x86_64 for the emulator), 16 KB page alignment (required from Android 15), TLS through aws-lc-rs, the in-process libssh2 transport, and SQLite bundled, the other C drivers added as their engines land, linked at compile time ([core ADR 0025](core/docs/decisions/0025-linux-and-windows-link-their-drivers.md)) · CORE
 - [ ] **AND-03** Secret store on the Android Keystore, device-only by default, with a biometric app lock and auto-lock, as the iPhone and iPad app gates with Face ID · CORE · iOS: yes
 - [ ] **AND-04** Background transfer and lifecycle: a foreground service and WorkManager so an export or import keeps running off screen, with scene state restored · STD · iOS: yes
 
@@ -685,7 +685,7 @@ Core first, as everywhere: logic lands in a core crate and the FFI before the An
 
 - [ ] **AND-05** Maintainer setup: the Play Console app, Play App Signing and an upload key, the package name, the `android-release` secrets, and the publishing service account · CORE
 - [ ] **AND-06** Distribution: Google Play as an AAB and a sideload APK from the site, an in-app update check through the Play in-app-update API, with stable and beta tracks · STD
-- [ ] **AND-07** The Android version floor, 64-bit only, and the phone, tablet, foldable and ChromeOS form factors in both orientations · CORE
+- [ ] **AND-07** An Android 9 (API 28) floor, 64-bit only, and the phone, tablet, foldable and ChromeOS form factors in both orientations · CORE
 - [ ] **AND-08** CI: build the AAB and APK and run unit and instrumented tests on an emulator matrix · CORE
 
 ### Connections
