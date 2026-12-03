@@ -92,6 +92,72 @@ public sealed class SyncHostTests
         Assert.Equal(2, _app.Opened.Count);
     }
 
+    // E2E F2 on Windows: the quit ended the process under a pass it woke, inside a commit, and the next launch read the
+    // state file as restored and asked Move my data or Start empty. The quit waits for every service to close.
+    [Fact]
+    public async Task TheQuitReturnsOnceTheOpenServiceAndOneALeaseKeptHaveClosed()
+    {
+        using var host = new SyncHost(_app);
+        host.Start();
+        var first = (FakeSyncEngine)(await host.GetEngineAsync())!;
+        using var lease = await host.LeaseAsync();
+        _app.SignIn = "account-2";
+        host.SignInChanged();
+        var second = (FakeSyncEngine)(await host.GetEngineAsync())!;
+        var closing = new TaskCompletionSource();
+        first.Closing = closing.Task;
+        second.Closing = closing.Task;
+
+        var quit = host.CloseAsync();
+        var waited = !quit.IsCompleted && !first.IsDisposed && !second.IsDisposed;
+        closing.SetResult();
+        await quit;
+
+        Assert.True(waited);
+        Assert.True(first.IsClosed && first.IsDisposed);
+        Assert.True(second.IsClosed && second.IsDisposed);
+    }
+
+    [Fact]
+    public async Task AServiceAnOpenBringsAfterTheQuitHasClosedWhenTheQuitReturns()
+    {
+        var opening = new TaskCompletionSource();
+        _app.Opening = opening.Task;
+        using var host = new SyncHost(_app);
+        host.Start();
+
+        var quit = host.CloseAsync();
+        var waited = !quit.IsCompleted;
+        opening.SetResult();
+        await quit;
+
+        Assert.True(waited);
+        var engine = Assert.Single(_app.Opened);
+        Assert.True(engine.IsClosed && engine.IsDisposed);
+    }
+
+    [Fact]
+    public async Task TheQuitWaitsForTheServiceOfAnOpenASignInChangeOvertook()
+    {
+        var opening = new TaskCompletionSource();
+        _app.Opening = opening.Task;
+        using var host = new SyncHost(_app);
+        host.Start();
+        _app.Opening = null;
+        _app.SignIn = "account-2";
+        host.SignInChanged();
+        await host.GetEngineAsync();
+
+        var quit = host.CloseAsync();
+        var waited = !quit.IsCompleted;
+        opening.SetResult();
+        await quit;
+
+        Assert.True(waited);
+        Assert.Equal(2, _app.Opened.Count);
+        Assert.All(_app.Opened, engine => Assert.True(engine.IsClosed && engine.IsDisposed));
+    }
+
     [Fact]
     public async Task ALeaseKeepsTheServiceOfASignInThatEndedUntilItIsReleased()
     {
