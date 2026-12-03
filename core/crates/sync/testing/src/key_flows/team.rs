@@ -58,6 +58,7 @@ impl TeamFlows for FakeKeyFlows {
             stopped_cause: if held.ended { None } else { held.stopped_cause },
             rotation_due: held.rotation_due,
             holder: held.holder,
+            holders_known: held.version.is_some(),
             members: held
                 .members
                 .iter()

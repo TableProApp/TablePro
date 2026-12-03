@@ -882,6 +882,7 @@ fn a_team_s_rows_carry_the_names_the_account_could_read_and_none_for_the_rest() 
         stopped_cause: None,
         rotation_due: false,
         holder: true,
+        holders_known: true,
         members: vec![
             MemberKeys {
                 account: ana,

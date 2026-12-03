@@ -23,7 +23,7 @@ use crate::api::ids::ScopeName;
 use crate::api::key_flows::{KeyNoticeKind, SessionEnd, SessionPhase};
 use crate::api::state::{KeyDevicePinRow, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
-use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change};
+use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change, key_teams};
 
 async fn scan_rows(txn: &mut dyn StateTxn, table: Table) -> Result<Vec<Row>, SyncError> {
     Ok(txn.scan(&RowRange::Table(table)).await?)
@@ -464,10 +464,22 @@ impl KeyService {
             }
         }
         self.write_merged(txn.as_mut(), &merged).await?;
+        // A team version the merge brought takes its holders from the key objects the device's pulls kept while it
+        // waited, in this commit: the team may send nothing new for a long time (E2E W12). A stale file judges its teams
+        // when its rebuild ends.
+        let mut judged = Vec::new();
+        if !self.is_rebuilding() {
+            for team in key_teams(txn.as_mut()).await? {
+                judged.push(self.judge_team(txn.as_mut(), team).await?);
+            }
+        }
         self.put_session(txn.as_mut(), record).await?;
         // The approver's view replaces what a file with no anchor held, so the anchor stops owing it with this commit.
         txn.settle_keys(KeysSettled::Reapproved);
         txn.commit().await?;
+        for judged in &judged {
+            self.tell_judged(judged).await?;
+        }
         Ok(Merging::Merged(merged))
     }
 

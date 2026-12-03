@@ -1000,6 +1000,9 @@ pub struct TeamKeys {
     pub rotation_due: bool,
     // This account holds the current version.
     pub holder: bool,
+    // The device read who holds the current version. False while it has the version, as an approval brings it, but not
+    // yet the key objects that say who holds it: no holder is left only once that is read (E2E W12).
+    pub holders_known: bool,
     pub members: Vec<MemberKeys>,
     // The stop reports owners and admins see (0051, A stopped device).
     pub stopped: Vec<StoppedDevice>,
