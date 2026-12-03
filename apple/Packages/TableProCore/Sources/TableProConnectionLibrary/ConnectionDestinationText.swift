@@ -74,12 +74,13 @@ public enum ConnectionDestinationText {
             at = lastAt
         }
         let rest = Array(segment[(at + 1)...])
-        // A WHATWG parser ends the host at a `\`, so the host it would dial stays in sight, its own userinfo dropped.
+        // A WHATWG parser ends the host at a `\`, so the host it would dial stays in sight, its own userinfo dropped. One
+        // with a port could as well be a user and a password, so it stays hidden.
         let dropped = segment[segment.startIndex ..< at]
         guard let slash = dropped.firstIndex(of: "\\") else { return rest }
         let before = dropped[..<slash]
         let host = before.lastIndex(of: "@").map { before[($0 + 1)...] } ?? before
-        guard isDialable(host) else { return rest }
+        guard isDialable(host), !namesPort(host) else { return rest }
         let elided: [Unicode.Scalar] = slash + 1 < dropped.endIndex ? ["\u{2026}"] : []
         return Array(host) + ["\\"] + elided + ["@"] + rest
     }
@@ -92,6 +93,11 @@ public enum ConnectionDestinationText {
         }
         guard let colon = authority.lastIndex(of: ":") else { return !authority.isEmpty }
         return colon > authority.startIndex && authority[(colon + 1)...].allSatisfy(isASCIIDigit)
+    }
+
+    private static func namesPort(_ authority: ArraySlice<Unicode.Scalar>) -> Bool {
+        let afterAddress = authority.first == "[" ? authority.drop { $0 != "]" } : authority
+        return afterAddress.contains(":")
     }
 
     private static func isASCIIDigit(_ scalar: Unicode.Scalar) -> Bool {

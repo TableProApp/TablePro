@@ -8,6 +8,7 @@ import Foundation
 import SwiftUI
 @testable import TablePro
 import TableProFFI
+import TableProPluginKit
 import TableProTestSupport
 import Testing
 
@@ -94,6 +95,167 @@ struct TeamLibraryFieldConflictSheetTests {
             .text("5432"), .empty, .code(#"{"host":"bastion","port":22}"#), .text(String(localized: "Yes")), .text("eu")
         ])
         #expect(theirs == [.text("5433"), .text("prod"), .notSet, .notSet, .notSet])
+    }
+
+    @Test("A team connection's server, database and SSH hosts show no userinfo, query or fragment")
+    func destinationsWithoutSecrets() {
+        let presentation = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "library_connection",
+                fields: ["host", "database", "sshConfig"],
+                mine: [
+                    "name": "Prod", "host": "db.example.com", "database": "orders",
+                    "sshConfig": ["host": "bastion.example.com", "port": 22, "jumpHosts": [["host": "hop.example.com", "port": 22]]]
+                ],
+                theirs: [
+                    "name": "Prod", "host": "admin:s3cret@db.example.net", "database": "md:reports?motherduck_token=abc",
+                    "sshConfig": [
+                        "host": "deploy@bastion-2.example.com", "port": 22,
+                        "jumpHosts": [["host": "ops:pw@hop.example.com", "port": 22]]
+                    ]
+                ]
+            ),
+            teamName: "Acme"
+        )
+
+        let theirs = presentation.rows.map { $0.theirs }
+        #expect(theirs[0] == .text("db.example.net"))
+        #expect(theirs[1] == .text("md:reports"))
+        guard case .code(let ssh)? = theirs[2] else {
+            Issue.record("SSH reads as its JSON")
+            return
+        }
+        #expect(ssh.contains(#""host":"bastion-2.example.com""#))
+        #expect(ssh.contains(#""host":"hop.example.com""#))
+        #expect(!ssh.contains("deploy@") && !ssh.contains("pw"))
+        #expect(presentation.rows.allSatisfy { !$0.changedOutOfSight })
+    }
+
+    @Test("Two versions that differ only in a hidden part say so, and one that visibly differs does not")
+    func changedOutOfSight() {
+        let presentation = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "library_connection",
+                fields: ["host", "name"],
+                mine: ["name": "Prod", "host": "app:old-pass@db.example.com"],
+                theirs: ["name": "Production", "host": "app:new-pass@db.example.com"]
+            ),
+            teamName: "Acme"
+        )
+
+        let host = presentation.rows.first { $0.field == "host" }
+        #expect(host?.mine == .text("db.example.com"))
+        #expect(host?.mine == host?.theirs)
+        #expect(host?.changedOutOfSight == true)
+        #expect(presentation.rows.first { $0.field == "name" }?.changedOutOfSight == false)
+    }
+
+    @Test("Driver fields read one per row in the Review sheet's words, never as JSON")
+    func driverFieldsInTheFormsWords() {
+        var traits = ConnectionTypeTraits(type: DatabaseType(rawValue: "libSQL"))
+        traits.fields = [
+            ConnectionField(
+                id: "libsqlMode",
+                label: "Mode",
+                fieldType: .dropdown(options: [.init(value: "local", label: "Local File"), .init(value: "remote", label: "Remote")])
+            ),
+            ConnectionField(id: "databaseUrl", label: "Database URL")
+        ]
+        let libsql = traits
+        let lookup = SyncApprovalLookup(sshProfileName: { _ in nil }, traits: { $0 == "libSQL" ? libsql : nil })
+        let presentation = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "library_connection",
+                fields: ["additionalFields"],
+                mine: [
+                    "name": "Shop", "type": "libSQL",
+                    "additionalFields": ["libsqlMode": "local", "databaseUrl": "libsql://shop.turso.io?authToken=old", "region": "eu"]
+                ],
+                theirs: [
+                    "name": "Shop", "type": "libSQL",
+                    "additionalFields": ["libsqlMode": "remote", "databaseUrl": "libsql://shop.turso.io?authToken=new", "region": "eu"]
+                ]
+            ),
+            teamName: "Acme",
+            lookup: lookup
+        )
+
+        #expect(presentation.rows == [
+            Presentation.Row(
+                field: "additionalFields/databaseUrl",
+                label: "Database URL",
+                mine: .text("libsql://shop.turso.io"),
+                theirs: .text("libsql://shop.turso.io"),
+                changedOutOfSight: true
+            ),
+            Presentation.Row(field: "additionalFields/libsqlMode", label: "Mode", mine: .text("Local File"), theirs: .text("Remote"))
+        ])
+    }
+
+    @Test("A file driver's path shows as typed, and a personal record's values stay as this Mac and its devices wrote them")
+    func filesAndPersonalRecordsAsTyped() {
+        var traits = ConnectionTypeTraits(type: DatabaseType(rawValue: "SQLite"))
+        traits.connectionMode = .fileBased
+        let sqlite = traits
+        let lookup = SyncApprovalLookup(sshProfileName: { _ in nil }, traits: { $0 == "SQLite" ? sqlite : nil })
+        let file = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "library_connection",
+                fields: ["database"],
+                mine: ["name": "Reports", "type": "SQLite", "database": "report#old@2024.sqlite"],
+                theirs: ["name": "Reports", "type": "SQLite", "database": "report#new@2024.sqlite"]
+            ),
+            teamName: "Acme",
+            lookup: lookup
+        )
+        let personal = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c2",
+                kind: "connection",
+                scope: "personal",
+                fields: ["host"],
+                mine: ["name": "Prod", "host": "admin:mine@db.example.com"],
+                theirs: ["name": "Prod", "host": "admin:theirs@db.example.com"]
+            ),
+            teamName: nil
+        )
+
+        #expect(file.rows.map { $0.theirs } == [.text("report#new@2024.sqlite")])
+        #expect(file.rows.allSatisfy { !$0.changedOutOfSight })
+        #expect(personal.rows.map { $0.theirs } == [.text("admin:theirs@db.example.com")])
+    }
+
+    @Test("Each side reads by the driver its own type names, and a URL in a field the catalog does not know is named")
+    func perSideDriversAndUnknownURLs() {
+        var sqlite = ConnectionTypeTraits(type: DatabaseType(rawValue: "SQLite"))
+        sqlite.connectionMode = .fileBased
+        let fileDriver = sqlite
+        let lookup = SyncApprovalLookup(sshProfileName: { _ in nil }, traits: { $0 == "SQLite" ? fileDriver : nil })
+        let presentation = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                "c1",
+                kind: "library_connection",
+                fields: ["database", "additionalFields"],
+                mine: ["name": "Reports", "type": "SQLite", "database": "report#2024.sqlite"],
+                theirs: [
+                    "name": "Reports", "type": "PostgreSQL", "database": "orders",
+                    "additionalFields": ["futureEndpoint": "https://user:secret@db.example/?token=abc"]
+                ]
+            ),
+            teamName: "Acme",
+            lookup: lookup
+        )
+
+        let database = presentation.rows.first { $0.field == "database" }
+        #expect(database?.mine == .text("report#2024.sqlite"))
+        #expect(database?.theirs == .text("orders"))
+        let endpoint = presentation.rows.first { $0.field == "additionalFields/futureEndpoint" }
+        #expect(endpoint?.theirs == .text("https://db.example/"))
+        #expect(endpoint?.mine == .notSet)
     }
 
     @Test("Against a deletion only the side that kept the item has values, and the wording says who deleted it")

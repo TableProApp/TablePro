@@ -100,7 +100,8 @@ internal enum SyncApprovalPresentation {
                 label: label(of: parts, context: context),
                 from: from,
                 to: to,
-                changedOutOfSight: from == to && field.current != field.pulled && namesDestination(parts)
+                changedOutOfSight: from == to && field.current != field.pulled
+                    && (namesDestination(parts) || [field.current, field.pulled].contains { $0?.contains("://") == true })
             )
         }
         return SyncApprovalItem(
@@ -203,7 +204,7 @@ internal enum SyncApprovalPresentation {
             }
         case "additional_fields":
             guard let id = sub else { return verbatim(path) }
-            return context.traits?.field(id)?.label ?? visible(id)
+            return driverLabel(id, traits: context.traits)
         default:
             return verbatim(path)
         }
@@ -299,12 +300,21 @@ internal enum SyncApprovalPresentation {
         }
     }
 
+    private static func driverValue(_ json: String?, id: String, context: Context) -> SyncApprovalItem.Value {
+        let given = SyncApprovalVisibility.entryValue(json.flatMap(parse)).flatMap { $0.isEmpty ? nil : $0 }
+        return driverValue(given, id: id, traits: context.traits)
+    }
+
+    // A driver field by the label its form gives it; a field this Mac's driver does not declare by its id.
+    static func driverLabel(_ id: String, traits: ConnectionTypeTraits?) -> String {
+        traits?.field(id)?.label ?? visible(id)
+    }
+
     // In the words the form shows it in: a choice by its label, a switch On or Off, and a field left unset at the
     // driver's default, which is what the form shows and the connection uses. A server or URL reads as the consent
     // prompts name it.
-    private static func driverValue(_ json: String?, id: String, context: Context) -> SyncApprovalItem.Value {
-        let field = context.traits?.field(id)
-        let given = SyncApprovalVisibility.entryValue(json.flatMap(parse)).flatMap { $0.isEmpty ? nil : $0 }
+    static func driverValue(_ given: String?, id: String, traits: ConnectionTypeTraits?) -> SyncApprovalItem.Value {
+        let field = traits?.field(id)
         if isSecret(id, value: given ?? "", field: field) {
             return .hidden
         }
@@ -317,14 +327,15 @@ internal enum SyncApprovalPresentation {
         case .hostList? where namesDestination(["additional_fields", id]):
             return .text(visible(destinations(text.split(separator: ",").map(String.init))))
         default:
-            guard namesDestination(["additional_fields", id]) else { return .text(visible(text)) }
-            let isFile = context.traits?.localFilePathField == .additionalField(id)
+            // A field the catalog does not know, such as one a newer build added, can still hold a URL.
+            guard namesDestination(["additional_fields", id]) || text.contains("://") else { return .text(visible(text)) }
+            let isFile = traits?.localFilePathField == .additionalField(id)
             return .text(visible(isFile ? ConnectionDestinationText.shownFile(text) : ConnectionDestinationText.shown(text)))
         }
     }
 
     // A value that names a server or a URL, which a team member may have typed with a password or token in it.
-    private static func namesDestination(_ path: [String]) -> Bool {
+    static func namesDestination(_ path: [String]) -> Bool {
         switch path.joined(separator: "/") {
         case "host", "database", "ssh_config/host", "ssh_config/jump_hosts", "network_options/more_hosts":
             return true

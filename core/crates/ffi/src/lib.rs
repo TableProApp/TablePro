@@ -24,6 +24,7 @@ mod editor;
 mod error;
 mod export;
 mod favourites;
+mod field_trust;
 mod filter;
 mod foreign_import;
 mod history;

@@ -86,7 +86,8 @@ public static class DestinationText
         }
 
         var rest = segment[(at + 1)..];
-        // A WHATWG parser ends the host at a \, so the host it would dial stays in sight, its own userinfo dropped.
+        // A WHATWG parser ends the host at a \, so the host it would dial stays in sight, its own userinfo dropped. One
+        // with a port could as well be a user and a password, so it stays hidden.
         var dropped = segment[..at];
         var slash = dropped.IndexOf('\\', StringComparison.Ordinal);
         if (slash < 0)
@@ -96,12 +97,20 @@ public static class DestinationText
 
         var before = dropped[..slash];
         var host = before[(before.LastIndexOf('@') + 1)..];
-        if (!IsDialable(host))
+        if (!IsDialable(host) || NamesPort(host))
         {
             return rest;
         }
 
         return host + "\\" + (slash + 1 < dropped.Length ? "…" : string.Empty) + "@" + rest;
+    }
+
+    private static bool NamesPort(string authority)
+    {
+        var afterAddress = authority.StartsWith('[') && authority.IndexOf(']', StringComparison.Ordinal) is var close and >= 0
+            ? authority[close..]
+            : authority;
+        return afterAddress.Contains(':', StringComparison.Ordinal);
     }
 
     // A host, with a port of digits when it names one, as a URL parser takes an authority.
