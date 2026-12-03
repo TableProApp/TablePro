@@ -494,6 +494,7 @@ pub enum HookCall {
     End(ScopeName, Option<tablepro_sync::api::ids::EpochId>),
     Notice(KeyNotice),
     PassSoon,
+    ApprovalPoll,
 }
 
 impl RecordingHooks {
@@ -529,5 +530,9 @@ impl KeyHooks for RecordingHooks {
 
     fn pass_soon(&self) {
         self.record(HookCall::PassSoon);
+    }
+
+    fn approval_poll_soon(&self) {
+        self.record(HookCall::ApprovalPoll);
     }
 }

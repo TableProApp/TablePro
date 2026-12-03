@@ -158,7 +158,7 @@ impl ApprovalFlows for KeyService {
         let mut record = self.require_session(request).await?;
         self.drive(&mut record).await?;
         if record.live() {
-            self.hooks().pass_soon();
+            self.hooks().approval_poll_soon();
         }
         self.session_view(&mut record).await
     }

@@ -13,6 +13,7 @@ use tablepro_sync::api::key_flows::{
 };
 use tablepro_sync::api::transport::{PulledRecord, RejectedCode};
 use tablepro_sync_testing::FakeServer;
+use tablepro_sync_testing::key_flows::HookCall;
 
 use crate::harness::{Device, approve, new_account, stored};
 
@@ -76,6 +77,49 @@ async fn an_approved_device_approves_a_new_one_after_both_see_the_same_words() {
         a.service.approval_session(request).await.unwrap().phase,
         SessionPhase::Approved
     );
+}
+
+// Each side's sheet polls every 1.5 s while its session runs, and each poll asks only for the personal scope's pull
+// that brings the other side's step, never a pass over every scope (0051, Rate limits). An ended session asks for none.
+#[tokio::test]
+async fn a_running_session_s_poll_asks_only_for_the_personal_scope() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let request = n.service.request_approval().await.unwrap();
+    a.pull().await;
+    a.service.choose_request(request).await.unwrap();
+    let (n_before, a_before) = (n.hooks.calls().len(), a.hooks.calls().len());
+
+    n.service.approval_session(request).await.unwrap();
+    a.service.approval_session(request).await.unwrap();
+
+    let (n_asked, a_asked) = (
+        n.hooks.calls()[n_before..].to_vec(),
+        a.hooks.calls()[a_before..].to_vec(),
+    );
+    assert_eq!(n_asked, [HookCall::ApprovalPoll]);
+    assert_eq!(a_asked, [HookCall::ApprovalPoll]);
+}
+
+#[tokio::test]
+async fn an_ended_session_s_poll_asks_for_no_pull() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    let request = approve(&n, &a).await;
+    let (n_before, a_before) = (n.hooks.calls().len(), a.hooks.calls().len());
+
+    n.service.approval_session(request).await.unwrap();
+    a.service.approval_session(request).await.unwrap();
+
+    assert!(!n.hooks.calls()[n_before..].contains(&HookCall::ApprovalPoll));
+    assert!(!a.hooks.calls()[a_before..].contains(&HookCall::ApprovalPoll));
 }
 
 // The approver lists the request with the row that wrote it, which the server serves beside it and the app names.

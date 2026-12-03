@@ -193,6 +193,8 @@ struct PassCtx {
     keys_ready: bool,
     // A journal pass diffs only these records.
     named: Option<JournalIds>,
+    // An approval sheet's poll, which reads the personal scope and sends nothing a pass over everything owes.
+    approval_poll: bool,
     // The categories as the pass began.
     categories: DeviceCategories,
     // What each history entry sealed this pass was before sealing, so a refusal is remembered by it.
@@ -927,11 +929,18 @@ impl ServiceSync {
             SyncPhase::Syncing
         });
         self.before_team_pass().await;
-        let taken = self.journal.take();
+        // An approval poll diffs no store outside the personal scope, so the journal keeps what it named for a pass
+        // that does.
+        let taken = match why {
+            PassReason::ApprovalPoll => JournalIds::default(),
+            _ => self.journal.take(),
+        };
         let named = (why == PassReason::Journal).then(|| taken.clone());
-        let journal_only = named.is_some();
-        let outcome = self.run(session, named, arrival).await;
-        self.after_team_pass(session, &outcome).await;
+        let outcome = self.run(session, why, named, arrival).await;
+        // An approval poll reads no team scope, so it says nothing of the teams' last pull.
+        if why != PassReason::ApprovalPoll {
+            self.after_team_pass(session, &outcome).await;
+        }
         if let Ok(keys) = self.keys.key_state().await {
             self.hooks.read_keys(keys);
         }
@@ -948,13 +957,14 @@ impl ServiceSync {
         if let Err(SyncError::Transport(TransportError::DeviceRemoved)) = &outcome {
             crate::api::key_flows::KeyHooks::lock(self.hooks.as_ref(), LockCause::DeviceRemoved);
         }
-        self.finish(&outcome, journal_only).await;
+        self.finish(&outcome, !why.covers_all()).await;
         outcome
     }
 
     async fn run(
         &self,
         session: &mut Session,
+        why: PassReason,
         named: Option<JournalIds>,
         arrival: Option<Arc<Arrival>>,
     ) -> Result<PassReport, SyncError> {
@@ -988,6 +998,7 @@ impl ServiceSync {
             approved,
             keys_ready: false,
             named,
+            approval_poll: why == PassReason::ApprovalPoll,
             categories: self.categories(),
             sealed_prints: HashMap::new(),
             awaiting_copies: HashSet::new(),
@@ -1000,7 +1011,12 @@ impl ServiceSync {
         self.read_key_state(&mut ctx).await?;
         self.read_sealing(&mut ctx).await?;
         ctx.report.unsealed_server = ctx.unsealed_server;
-        let scopes = self.reachable(&ctx);
+        let mut scopes = self.reachable(&ctx);
+        // The session's steps and the approval arrive in the personal scope alone (0056), so the sheet's poll costs the
+        // scopes body and one pull whatever the teams (0051, Rate limits).
+        if ctx.approval_poll {
+            scopes.retain(|info| info.scope == ScopeName::Personal);
+        }
         self.read_stores(&mut ctx, &scopes).await?;
         // Each scope as the newest scopes body says, which a re-read after an expired cursor may have replaced.
         let names: Vec<ScopeName> = scopes.iter().map(|info| info.scope).collect();
@@ -1011,8 +1027,13 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
-        // A key flow's failure ends the pass only after the rest of it ran, so the records still go up.
-        let flows = self.resume_flows().await;
+        // A key flow's failure ends the pass only after the rest of it ran, so the records still go up. The sheet's own
+        // session moves on at each of its polls (`approval_session`), so its poll resumes no flow.
+        let flows = if ctx.approval_poll {
+            Ok(())
+        } else {
+            self.resume_flows().await
+        };
         let pushed = self.push_and_write(&mut ctx, session, &names).await;
         match (pushed, flows) {
             (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
@@ -1034,7 +1055,10 @@ impl ServiceSync {
             }
         }
         self.write_stores(ctx).await?;
-        self.stop_actions(ctx).await?;
+        // A team's stop report goes again on every pass that sends them, so the sheet's poll leaves them to the others.
+        if !ctx.approval_poll {
+            self.stop_actions(ctx).await?;
+        }
         self.transfers.pass_ended(&ctx.body.limits);
         match ctx.cut_off.first() {
             Some((_, error)) => Err(error.clone()),
@@ -1396,10 +1420,11 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A journal pass diffs only what it was told of, so the count it saw is not what waits.
-    async fn finish(&self, outcome: &Result<PassReport, SyncError>, journal_only: bool) {
+    // A journal pass diffs only what it was told of and an approval poll reads only the personal scope, so the count
+    // either saw is not what waits.
+    async fn finish(&self, outcome: &Result<PassReport, SyncError>, partial: bool) {
         let counts = self.counts(Naming::Opened).await;
-        if let (Ok(report), false) = (outcome, journal_only) {
+        if let (Ok(report), false) = (outcome, partial) {
             self.queued
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -1426,7 +1451,7 @@ impl ServiceSync {
                 } else {
                     (!report.store_refused.is_empty()).then_some(crate::api::error::UNREADABLE)
                 };
-                if !journal_only {
+                if !partial {
                     status.queued_changes = queued;
                 }
                 status.phase = if report.push_wait.is_some() {

@@ -141,6 +141,9 @@ pub enum PassReason {
     Journal,
     // A key flow wrote something a pass should carry (`KeyHooks::pass_soon`).
     KeyFlow,
+    // An open approval sheet's poll (`KeyHooks::approval_poll_soon`): it reads only the personal scope, where the
+    // session's steps and the approval arrive, so a poll every 1 to 2 seconds stays inside the rate limit (0051).
+    ApprovalPoll,
     // `CKAccountChanged`: the engine reads the account status and opens that account's state file.
     AccountChanged,
     Launch,
@@ -149,6 +152,14 @@ pub enum PassReason {
     CloudKitPush,
     Poll,
     Person,
+}
+
+impl PassReason {
+    // A journal pass diffs only the records the journal named and an approval poll reads only the personal scope, so
+    // neither stands in for a pass over everything.
+    pub const fn covers_all(self) -> bool {
+        !matches!(self, Self::Journal | Self::ApprovalPoll)
+    }
 }
 
 // The kinds turned off on this device, and the password switch.

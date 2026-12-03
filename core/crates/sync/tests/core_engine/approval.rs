@@ -6,17 +6,19 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_records::envelope::SecretKind;
-use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::ids::{KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{ApprovalFlows, KeyState, LockCause, MemberKeyStatus, SessionPhase, TeamFlows};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{HeldReason, HeldRow, KeyVersionRow, Row, RowKey, RowRange, ScopeRow, Table};
+use tablepro_sync::api::state::{
+    HeldReason, HeldRow, KeyVersionRow, Row, RowKey, RowRange, ScopeRow, StoppedCause, Table,
+};
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecret, TeamSecrets};
 use tablepro_sync::api::transport::{Proof, PullRequest, Transport};
 use tablepro_sync_testing::FakeServer;
 use uuid::Uuid;
 
-use super::device::Device;
+use super::device::{Call, Device};
 use super::harness::new_account;
 
 #[tokio::test]
@@ -47,6 +49,78 @@ async fn an_approval_confirmed_before_it_arrived_is_taken_by_the_pass_after_a_re
         "{:?}",
         n.key_state().await
     );
+}
+
+// E2E O9: the server allows 120 calls a minute per sign-in and the sheet polls every 1.5 s, so each poll reads the
+// scopes body and the personal scope only, where the session's steps arrive, whatever teams the account is in. A pass
+// over everything also reads the team.
+#[tokio::test]
+async fn an_approval_poll_reads_the_scopes_body_and_the_personal_scope_alone() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let team = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    server.add_team(team, &[(account, Role::Owner)]);
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::with_team_library(&server, account, "dev_a", dir.path()).await;
+    a.genesis().await;
+    a.pass().await;
+    let n = Device::with_team_library(&server, account, "dev_n", dir.path()).await;
+    n.try_pass().await.unwrap();
+    let request = n.keys.request_approval().await.unwrap();
+    a.pass().await;
+    a.keys.choose_request(request).await.unwrap();
+
+    let brought = calls_of(&n, PassReason::ApprovalPoll).await;
+    let idle = calls_of(&n, PassReason::ApprovalPoll).await;
+    let words = n.keys.approval_session(request).await.unwrap().phase;
+    let full = calls_of(&n, PassReason::KeyFlow).await;
+
+    // A page that brings records is followed by the one that says the pull caught up.
+    assert_eq!(brought.first(), Some(&Call::Scopes), "{brought:?}");
+    assert!(
+        brought[1..].iter().all(|call| *call == Call::Pull(ScopeName::Personal)),
+        "{brought:?}"
+    );
+    assert_eq!(idle, [Call::Scopes, Call::Pull(ScopeName::Personal)]);
+    assert!(matches!(words, SessionPhase::Compare { .. }), "{words:?}");
+    assert!(full.contains(&Call::Pull(ScopeName::Team(team))), "{full:?}");
+}
+
+// A team stopped on catching up has its report sent again on every pass that sends them; the approver's sheet poll
+// sends none, nor anything else beside its two reads.
+#[tokio::test]
+async fn an_approval_poll_sends_no_team_s_stop_report() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let team = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    server.add_team(team, &[(account, Role::Owner)]);
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::with_team_library(&server, account, "dev_a", dir.path()).await;
+    a.genesis().await;
+    a.pass().await;
+    a.keys.create_team_keys(team).await.unwrap();
+    a.pass().await;
+    let scope = ScopeName::Team(team);
+    let mut txn = a.state.begin().await.unwrap();
+    let Some(Row::KeyVersion(mut row)) = txn.get(&RowKey::KeyVersion(scope, KeyPurpose::Team)).await.unwrap() else {
+        panic!("no team version");
+    };
+    row.stop(StoppedCause::CatchUp);
+    txn.put(Row::KeyVersion(row)).await.unwrap();
+    txn.commit().await.unwrap();
+    calls_of(&a, PassReason::ApprovalPoll).await;
+
+    let polled = calls_of(&a, PassReason::ApprovalPoll).await;
+    let full = calls_of(&a, PassReason::KeyFlow).await;
+
+    assert_eq!(polled, [Call::Scopes, Call::Pull(ScopeName::Personal)]);
+    assert!(full.contains(&Call::ReportStopped(team)), "{full:?}");
+}
+
+async fn calls_of(device: &Device, why: PassReason) -> Vec<Call> {
+    let before = device.wire.calls().len();
+    device.sync.run_pass(why).await.unwrap();
+    device.wire.calls()[before..].to_vec()
 }
 
 // The same for an account in a team whose key another of its devices made: the team scope holds that device's copy of

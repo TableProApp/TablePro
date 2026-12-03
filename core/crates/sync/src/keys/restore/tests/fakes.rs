@@ -224,6 +224,7 @@ pub(crate) enum Hook {
     End(ScopeName, Option<EpochId>),
     Notice(KeyNotice),
     PassSoon,
+    ApprovalPoll,
 }
 
 #[derive(Default)]
@@ -237,7 +238,7 @@ impl Hooks {
     pub fn without_notices(&self) -> Vec<Hook> {
         self.calls()
             .into_iter()
-            .filter(|call| !matches!(call, Hook::Notice(_) | Hook::PassSoon))
+            .filter(|call| !matches!(call, Hook::Notice(_) | Hook::PassSoon | Hook::ApprovalPoll))
             .collect()
     }
 }
@@ -265,6 +266,10 @@ impl KeyHooks for Hooks {
 
     fn pass_soon(&self) {
         lock(&self.0).push(Hook::PassSoon);
+    }
+
+    fn approval_poll_soon(&self) {
+        lock(&self.0).push(Hook::ApprovalPoll);
     }
 }
 

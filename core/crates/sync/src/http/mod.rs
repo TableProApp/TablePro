@@ -24,6 +24,7 @@ use crate::api::transport::{
     ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ServiceTransport,
     Transport, TransportError,
 };
+use crate::engine::Backoff;
 
 // A page stops at 4 MiB of records but never inside a change set, which can itself take a 4 MiB push and its 10,000
 // records' columns (0051, Limits; Pull), so a page is bounded well above both. A push's answer holds one outcome per
@@ -151,6 +152,9 @@ pub struct HttpTransport {
     binding: Binding,
     // The server's last `DPoP-Nonce`, which the next proof carries (RFC 9449 section 8).
     nonce: Mutex<Option<String>>,
+    // Until when the last 429's `Retry-After` holds every call: the limit counts all of the sign-in's `/v2` calls, so
+    // one call's 429 is every call's (0051, Rate limits).
+    held_until: Mutex<Option<tokio::time::Instant>>,
     // How long the scopes body, a pass's first call, waits for its answer to start.
     answer_within: Duration,
     transfers: TransferBudget,
@@ -184,6 +188,7 @@ impl HttpTransport {
             http,
             binding,
             nonce: Mutex::new(None),
+            held_until: Mutex::new(None),
             answer_within: tablepro_cloud_api::ANSWER_TIMEOUT,
             transfers: TransferBudget::STANDARD,
         })
@@ -207,6 +212,31 @@ impl HttpTransport {
 
     fn nonce(&self) -> MutexGuard<'_, Option<String>> {
         self.nonce.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn held_until(&self) -> MutexGuard<'_, Option<tokio::time::Instant>> {
+        self.held_until.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // A call inside the hold answers the 429 again, with the wait left, and never reaches the server.
+    fn waited(&self) -> Result<(), TransportError> {
+        let now = tokio::time::Instant::now();
+        match *self.held_until() {
+            Some(until) if until > now => Err(TransportError::RateLimited {
+                retry_after_ms: Some(u64::try_from((until - now).as_millis()).unwrap_or(u64::MAX).max(1)),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    // The scheduler's wait has the same cap, so a hold never outlasts the retry it gates.
+    fn hold(&self, retry_after_ms: u64) {
+        let wait = Duration::from_millis(retry_after_ms.min(Backoff::MAX_RETRY_AFTER_MS));
+        let until = tokio::time::Instant::now() + wait;
+        let mut held = self.held_until();
+        if held.is_none_or(|held| held < until) {
+            *held = Some(until);
+        }
     }
 
     async fn token(&self) -> Result<SecretString, TransportError> {
@@ -284,6 +314,7 @@ impl HttpTransport {
     ) -> Result<(Response, SecretString), TransportError> {
         let (mut nonce_retried, mut token_retried) = (false, false);
         loop {
+            self.waited()?;
             let token = self.token().await?;
             let sent = self.request(call, &token)?.send();
             let sent = match within {
@@ -381,8 +412,12 @@ impl HttpTransport {
         body: &[u8],
     ) -> TransportError {
         let error = errors::refusal(status, headers, body);
-        if error == TransportError::DeviceRemoved {
-            self.sign_in.device_removed(token).await;
+        match &error {
+            TransportError::DeviceRemoved => self.sign_in.device_removed(token).await,
+            TransportError::RateLimited {
+                retry_after_ms: Some(wait),
+            } => self.hold(*wait),
+            _ => {}
         }
         error
     }

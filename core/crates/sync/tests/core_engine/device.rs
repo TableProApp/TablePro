@@ -46,12 +46,25 @@ impl Clock for ServerClock {
 }
 
 // The device's client, which can hold its next push until the test lets it go, as when another device writes between
-// this one's pull and its push, or lose it to the network.
+// this one's pull and its push, or lose it to the network. It keeps the calls it sent, in order.
 pub struct Wire {
     client: FakeClient,
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
     untagged: AtomicBool,
+    calls: Mutex<Vec<Call>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    Scopes,
+    Pull(ScopeName),
+    Push(ScopeName),
+    ReportStopped(TeamId),
+    WithdrawStopped(TeamId),
+    RevokeKeyDevice,
+    RemoveDeviceRow,
+    RowsWithKeyDevices,
 }
 
 impl Wire {
@@ -61,7 +74,16 @@ impl Wire {
             held: Mutex::new(None),
             cut: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            calls: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn sent(&self, call: Call) {
+        self.calls.lock().unwrap().push(call);
     }
 
     // The first notify says the push was reached; the push goes once the second is notified.
@@ -85,10 +107,12 @@ impl Wire {
 #[async_trait]
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
+        self.sent(Call::Pull(request.scope));
         self.client.pull(request).await
     }
 
     async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+        self.sent(Call::Push(batch.scope));
         if self.cut.swap(false, Ordering::SeqCst) {
             return Err(TransportError::Network {
                 detail: "the link went down".to_owned(),
@@ -114,18 +138,22 @@ impl Transport for Wire {
 #[async_trait]
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        self.sent(Call::Scopes);
         self.client.scopes(if_none_match, proof).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
+        self.sent(Call::RevokeKeyDevice);
         self.client.revoke_key_device(proof).await
     }
 
     async fn report_stopped(&self, team: TeamId, version: Version, proof: DpopKey) -> Result<(), TransportError> {
+        self.sent(Call::ReportStopped(team));
         self.client.report_stopped(team, version, proof).await
     }
 
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.sent(Call::WithdrawStopped(team));
         self.client.withdraw_stopped(team, proof).await
     }
 
@@ -135,10 +163,12 @@ impl ServiceTransport for Wire {
         expected: Option<KeyDeviceId>,
         proof: DpopKey,
     ) -> Result<ClearedKeyDevice, TransportError> {
+        self.sent(Call::RemoveDeviceRow);
         self.client.remove_device_row(device, expected, proof).await
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        self.sent(Call::RowsWithKeyDevices);
         self.client.rows_with_key_devices().await
     }
 }

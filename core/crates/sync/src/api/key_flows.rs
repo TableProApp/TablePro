@@ -592,6 +592,9 @@ pub trait KeyHooks: Send + Sync {
 
     // A flow wrote something a pass should carry.
     fn pass_soon(&self);
+
+    // An open approval session waits on the other side's step, which only a pull of the personal scope brings.
+    fn approval_poll_soon(&self);
 }
 
 // A draft, review or other flow step this service holds between two calls.
