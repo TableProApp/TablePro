@@ -24,6 +24,7 @@ members = [
     "core/crates/drivers/cassandra",
     "core/crates/drivers/clickhouse",
     "core/crates/drivers/duckdb",
+    "core/crates/drivers/hana",
     "core/crates/drivers/mongodb",
     "core/crates/drivers/mssql",
     "core/crates/drivers/mysql",
@@ -49,6 +50,7 @@ tablepro-core = { path = "core/crates/core" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
+tablepro-driver-hana = { path = "core/crates/drivers/hana" }
 tablepro-driver-mongodb = { path = "core/crates/drivers/mongodb" }
 tablepro-driver-mssql = { path = "core/crates/drivers/mssql" }
 tablepro-driver-mysql = { path = "core/crates/drivers/mysql" }

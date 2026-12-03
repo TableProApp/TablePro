@@ -7846,6 +7846,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-hana"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "tablepro-driver-mongodb"
 version = "0.0.0"
 dependencies = [
@@ -7999,6 +8013,7 @@ dependencies = [
  "tablepro-driver-cassandra",
  "tablepro-driver-clickhouse",
  "tablepro-driver-duckdb",
+ "tablepro-driver-hana",
  "tablepro-driver-mongodb",
  "tablepro-driver-mssql",
  "tablepro-driver-mysql",
