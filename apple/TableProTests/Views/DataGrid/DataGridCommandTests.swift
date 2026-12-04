@@ -913,6 +913,43 @@ struct DataGridHeaderMenuTests {
         #expect(grid.owner.staged(2, 1)?.value == .text("x"))
     }
 
+    // G4b reuses one grid controller across tabs, so a Fill Column sheet confirmed after an MCP-driven tab
+    // switch must drop rather than fill the tab now on screen. confirmFillColumn carries the adoption epoch.
+    @Test("A Fill Column confirm from before an adopt() fills neither model; a current one fills the grid on screen")
+    func fillColumnConfirmHonorsTheAdoptionEpoch() throws {
+        let grid = CommandGrid(TableRows.from(
+            queryRows: [[.text("1"), .text("old")]],
+            columns: ["id", "body"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+        ))
+        grid.host()
+        defer { grid.close() }
+        let outgoingColumnID = try #require(grid.model.columns.column(at: 1)).id
+        let staleEpoch = grid.controller.adoptionEpoch
+
+        let otherOwner = CommandGridOwner(TableRows.from(
+            queryRows: [[.text("1"), .text("other")]],
+            columns: ["id", "body"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+        ))
+        let other = DataGridModel(configuration: CommandGrid.editable())
+        other.dataSource = otherOwner
+        other.actions = otherOwner
+        otherOwner.model = other
+        other.reloadRows()
+        grid.controller.adopt(other)
+
+        grid.controller.confirmFillColumn(columnID: outgoingColumnID, choice: .value, text: "filled", epoch: staleEpoch)
+        #expect(grid.owner.commits.isEmpty)
+        #expect(otherOwner.commits.isEmpty)
+
+        let currentColumnID = try #require(other.columns.column(at: 1)).id
+        grid.controller.confirmFillColumn(columnID: currentColumnID, choice: .value, text: "filled", epoch: grid.controller.adoptionEpoch)
+        #expect(grid.owner.commits.isEmpty)
+        #expect(!otherOwner.commits.isEmpty)
+        withExtendedLifetime(otherOwner) {}
+    }
+
     @Test("Freeze Up to This Column and Unfreeze Columns write the frozen count")
     func freezeColumns() throws {
         var configuration = CommandGrid.editable()
@@ -1149,6 +1186,44 @@ extension GlobalStateSuites {
 
             #expect(grid.owner.loadRequests.count == 1)
             #expect(clipboard.text == nil)
+        }
+
+        // The grid reuses one controller across tabs (G4b), so a load in flight when the user switches would otherwise
+        // complete against the newly adopted model and copy its cells.
+        @Test("A deferred load that finishes after the grid adopts another model is dropped, not run against it")
+        func deferredLoadAfterAdoptIsDropped() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = CommandGrid(TableRows.from(
+                queryRows: [[.text("1"), .null]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")],
+                unloadedCells: [0: [1: 2_000_000]]
+            ))
+            grid.host()
+            defer { grid.close() }
+            grid.owner.loadableValues = [.existing(0): [1: .text("A body")]]
+            grid.owner.defersLoads = true
+            grid.selectCell(0, 1)
+            grid.controller.copy(nil)
+            #expect(clipboard.text == nil)
+
+            let otherOwner = CommandGridOwner(TableRows.from(
+                queryRows: [[.text("1"), .text("B body")]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+            ))
+            let other = DataGridModel(configuration: CommandGrid.editable())
+            other.dataSource = otherOwner
+            other.actions = otherOwner
+            otherOwner.model = other
+            other.reloadRows()
+            other.setSelection(GridSelectionReducer.single(GridCoord(row: 0, displayColumn: 1)))
+            grid.controller.adopt(other)
+
+            grid.owner.finishLoads()
+
+            #expect(clipboard.text == nil)
+            withExtendedLifetime(otherOwner) {}
         }
 
         @Test("Copy Column Values copies every displayed value of the column, NULL spelled out")

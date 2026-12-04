@@ -5,9 +5,10 @@
 
 import SwiftUI
 
-// The data tab's grid. onChange runs the closure of the body from before a tab switch, so it reads only the
-// presentation it is handed, which names its tab. Configuration is applied outside the update pass, since the model
-// publishes when it changes.
+// The data tab's grid. No `.id`: one DataGridViewController is reused across tabs, moved to the new tab's model by
+// DataGridRepresentable.updateNSViewController -> adopt(_:). onChange is handed the presentation that names its tab, so
+// it writes the incoming tab's configuration, and it claims focus through the coordinator's current grid, since onAppear
+// fires only on the first mount.
 struct DataTabGrid: View {
     let coordinator: MainContentCoordinator
     let model: DataGridModel
@@ -15,21 +16,24 @@ struct DataTabGrid: View {
 
     var body: some View {
         DataGridView(model: model)
-            .id(presentation.tabId)
             .frame(maxHeight: .infinity, alignment: .top)
             .onAppear {
                 coordinator.applyGridPresentation(presentation)
                 focusIfRequested()
             }
-            .onChange(of: presentation) { coordinator.applyGridPresentation($0) }
+            .onChange(of: presentation) {
+                coordinator.applyGridPresentation($0)
+                focusIfRequested()
+            }
     }
 
-    // An explicit open asks for the keyboard; the grid is in its window once this turn ends.
+    // An explicit open asks for the keyboard once the grid is in its window. onChange runs the previous body's closure,
+    // so `self.model` is the outgoing tab's; focus the coordinator's current grid, resolved when the task runs.
     private func focusIfRequested() {
         guard coordinator.consumePendingGridFocus() else { return }
-        let model = model
+        let coordinator = coordinator
         Task { @MainActor in
-            model.focus()
+            coordinator.focusActiveGrid()
         }
     }
 }

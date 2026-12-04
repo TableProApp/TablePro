@@ -75,6 +75,40 @@ struct DataGridFindBarFocusTests {
         #expect(holdsKeyboard(elsewhere, in: window))
     }
 
+    // The grid reuses one find bar across tabs (G4b); typing must reach the tab on screen, not the one it came from.
+    @Test("A find bar reused across a model switch writes the incoming model, not the outgoing one")
+    func reusedFindBarWritesIncomingModel() async throws {
+        let window = makeWindow()
+        defer { window.orderOut(nil); window.contentView = nil }
+        let outgoing = DataGridModel()
+        let incoming = DataGridModel()
+        outgoing.showFind()
+        incoming.showFind()
+        outgoing.find.term = "alpha"
+        incoming.find.term = "beta"
+
+        let host = NSHostingView(rootView: DataGridFindBar(model: outgoing))
+        host.frame = NSRect(x: 0, y: 200, width: 700, height: 60)
+        window.contentView?.addSubview(host)
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return host.firstDescendant(of: NSSearchField.self) != nil
+        }
+
+        host.rootView = DataGridFindBar(model: incoming)
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return host.firstDescendant(of: NSSearchField.self)?.stringValue == "beta"
+        }
+
+        let field = try #require(host.firstDescendant(of: NSSearchField.self))
+        field.stringValue = "typed"
+        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+
+        #expect(incoming.find.term == "typed")
+        #expect(outgoing.find.term == "alpha")
+    }
+
     @Test("Closing Find withdraws a request the bar never took")
     func hideFindWithdrawsTheRequest() {
         let model = DataGridModel()
