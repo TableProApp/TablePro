@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     # Deploys wait in turn instead of replacing each other, so a caller's later jobs (release.yml notify) always run.
     # The checkout runs inside the group too, so the last deploy is always the newest gh-pages.
     concurrency:
@@ -37,31 +37,29 @@ jobs:
           ref: gh-pages
           persist-credentials: false
 
-      - id: upload
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           name: ${{ env.ARTIFACT_NAME }}
           path: .
 
-      # deploy-pages lists the run's artifacts once, with no retry, and right after the upload that list missed
-      # the artifact in 4 of 14 release runs.
-      - name: Wait for the artifact to be listed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
-        run: |
-          for _ in $(seq 1 30); do
-            if gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?name=$ARTIFACT_NAME" -q '.artifacts[].id' | grep -qx "$ARTIFACT_ID"; then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::Artifact $ARTIFACT_NAME ($ARTIFACT_ID) is still not listed on run $RUN_ID."
-          exit 1
-
+      # deploy-pages looks the artifact up once, with no retry, and right after the upload that lookup missed it in 4
+      # of 14 release runs. A try that created a deployment sets page_url, so only a try that set none is retried.
       - id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ env.ARTIFACT_NAME }}
+
+      - if: steps.deploy.outcome == 'failure' && steps.deploy.outputs.page_url == ''
+        run: sleep 15
+
+      - id: retry
+        if: steps.deploy.outcome == 'failure' && steps.deploy.outputs.page_url == ''
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ env.ARTIFACT_NAME }}
+
+      - if: steps.deploy.outcome == 'failure' && steps.retry.outcome != 'success'
+        run: |
+          echo "::error::deploy-pages failed."
+          exit 1
