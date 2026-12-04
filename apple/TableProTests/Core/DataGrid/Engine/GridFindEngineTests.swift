@@ -135,7 +135,7 @@ struct GridFindEngineTests {
     @Test("A NULL cell is never read")
     func nullNeverRead() {
         let source = self.source()
-        let row = Self.people.rows[0]
+        let row = Self.people.materializedRow(at: 0)!
         let column = source.columns.column(id: Self.remark)
 
         #expect(column.flatMap { GridFindEngine.searchableText(in: row, column: $0, source: source) } == nil)
@@ -567,7 +567,7 @@ private final class FindGridOwner: DataGridDataSource, DataGridActions {
         commits.append((edits, actionName))
         for edit in edits {
             guard let index = tableRows.index(of: edit.rowID) else { continue }
-            tableRows.rows[index].values[edit.dataIndex] = edit.newValue
+            tableRows.edit(row: index, column: edit.dataIndex, value: edit.newValue)
         }
         return true
     }
@@ -670,7 +670,7 @@ struct DataGridModelFindTests {
         model.setSelection(cell(2, 0))
         await search(model, "acme")
 
-        owner.tableRows.rows[0].values[2] = .text("Acme Town")
+        owner.tableRows.edit(row: 0, column: 2, value: .text("Acme Town"))
         model.reloadRows()
         model.refreshFind()
         await model.findSearchSettled()
@@ -805,10 +805,10 @@ struct DataGridModelFindTests {
         let (model, owner) = mount()
         await search(model, "acme")
 
-        owner.tableRows.rows[2].values[1] = .text("Umbrella")
+        owner.tableRows.edit(row: 2, column: 1, value: .text("Umbrella"))
         model.apply(.cellChanged(row: 2, column: 1))
-        owner.tableRows.rows[0].values[2] = .text("Acme Heights")
-        owner.tableRows.rows[1].values[2] = .text("Falls")
+        owner.tableRows.edit(row: 0, column: 2, value: .text("Acme Heights"))
+        owner.tableRows.edit(row: 1, column: 2, value: .text("Falls"))
         model.apply(.cellsChanged([CellPosition(row: 0, column: 2), CellPosition(row: 1, column: 2)]))
 
         #expect(model.find.matches == [match(0, Self.city), match(3, Self.company), match(3, Self.city)])
@@ -852,14 +852,14 @@ struct DataGridModelFindTests {
         await search(model, "acme")
         #expect(model.find.matches == [match(1, Self.city), match(2, Self.company), match(3, Self.company), match(3, Self.city)])
 
-        owner.tableRows.rows[2].values[2] = .text("Lyon")
+        owner.tableRows.edit(row: 2, column: 2, value: .text("Lyon"))
         model.apply(.cellChanged(row: 2, column: 2))
         let firstRow = owner.tableRows.appendInsertedRow(values: [.text("5"), .text("Nova"), .text("Oslo")])
         model.apply(firstRow)
         #expect(model.displayIndex(of: .existing(2)) == nil)
         let firstRowID = owner.tableRows.rows[4].id
         model.apply(owner.tableRows.remove(rowIDs: [firstRowID]))
-        owner.tableRows.rows[2].values[2] = .text("Paris")
+        owner.tableRows.edit(row: 2, column: 2, value: .text("Paris"))
         model.apply(.cellChanged(row: 2, column: 2))
         let secondRow = owner.tableRows.appendInsertedRow(values: [.text("6"), .text("Vega"), .text("Oslo")])
         model.apply(secondRow)
@@ -875,7 +875,7 @@ struct DataGridModelFindTests {
         await search(model, "acme")
 
         model.find.term = "paris"
-        owner.tableRows.rows[0].values[2] = .text("Paris")
+        owner.tableRows.edit(row: 0, column: 2, value: .text("Paris"))
         model.apply(.cellChanged(row: 3, column: 1))
         await model.findSearchSettled()
 

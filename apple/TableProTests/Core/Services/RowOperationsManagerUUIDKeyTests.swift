@@ -58,7 +58,7 @@ struct RowOperationsManagerUUIDKeyTests {
         #expect(uuidText(second.values[0]) != firstKey)
         #expect(first.values[1] == .null)
         #expect(first.prefilledColumns == [0])
-        #expect(rows.rows[0].values[0] == .text(firstKey))
+        #expect(rows.value(at: 0, column: 0) == .text(firstKey))
         #expect(changeManager.isRowInserted(first.rowID))
     }
 

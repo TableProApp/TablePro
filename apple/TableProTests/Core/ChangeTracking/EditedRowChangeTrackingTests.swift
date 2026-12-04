@@ -130,7 +130,7 @@ struct EditedRowDeletionTests {
         let rowID = tableRows.rows[0].id
         manager.recordCellChange(
             rowID: rowID, columnIndex: 0, columnName: "code",
-            oldValue: "US", newValue: "UK", originalRow: Array(tableRows.rows[0].values)
+            oldValue: "US", newValue: "UK", originalRow: Array(tableRows.materializedRow(at: 0)!.values)
         )
         _ = tableRows.edit(row: 0, column: 0, value: "UK", isAbsent: false)
 

@@ -67,7 +67,9 @@ extension MainContentCoordinator {
         var detected: [ValueDisplayFormat?] = Array(repeating: nil, count: columns.count)
         if smartDetectionEnabled {
             let sampleRows: [[PluginCellValue]]? = {
-                let rows: [[PluginCellValue]] = tableRows?.rows.prefix(10).map { Array($0.values) } ?? []
+                guard let tableRows else { return nil }
+                let count = min(10, tableRows.count)
+                let rows = (0..<count).map { Array(tableRows.materializedRow(at: $0)?.values ?? []) }
                 return rows.isEmpty ? nil : rows
             }()
             detected = ValueDisplayDetector.detect(

@@ -179,8 +179,9 @@ extension GlobalStateSuites {
             adapter.gridPasteRows()
             await controller.waitForPendingWork()
 
-            #expect(controller.tableRows.rows.count == 2)
-            #expect(controller.tableRows.rows.last.map { Array($0.values) } == [.text("Bob"), .text("Oslo, NO")])
+            #expect(controller.tableRows.count == 2)
+            let lastRow = controller.tableRows.materializedRow(at: controller.tableRows.count - 1)
+            #expect(lastRow.map { Array($0.values) } == [.text("Bob"), .text("Oslo, NO")])
             withExtendedLifetime(undoManager) {}
         }
 

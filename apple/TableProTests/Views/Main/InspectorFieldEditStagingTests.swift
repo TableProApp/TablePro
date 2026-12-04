@@ -21,7 +21,7 @@ struct InspectorFieldEditStagingTests {
         }
 
         func value(row: Int, column: Int) -> PluginCellValue {
-            tableRows.rows[row].values[column]
+            tableRows.value(at: row, column: column)
         }
 
         func stage(
@@ -126,7 +126,7 @@ struct InspectorFieldEditStagingTests {
         fixture.stage(.text("Zed"))
 
         let editState = MultiRowEditState()
-        let row = fixture.tableRows.rows[1]
+        let row = fixture.tableRows.materializedRow(at: 1)!
         editState.configure(
             rowIDs: [row.id],
             allRows: [row.values.map(\.asText)],

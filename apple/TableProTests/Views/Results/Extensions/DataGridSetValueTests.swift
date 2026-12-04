@@ -146,7 +146,7 @@ struct DataGridSetValueTests {
     @Test("Cells that do not take the command, and deleted rows, are left as they were")
     func skipsCellsTheCommandDoesNotFit() {
         let grid = Fixture.grid()
-        grid.owner.changeManager.recordRowDeletion(rowID: .existing(1), originalRow: Array(grid.owner.tableRows.rows[1].values))
+        grid.owner.changeManager.recordRowDeletion(rowID: .existing(1), originalRow: Array(grid.owner.tableRows.materializedRow(at: 1)!.values))
         grid.select(rows: 0...2, columns: Fixture.note...Fixture.label)
 
         grid.commands.applySetValue(.null, to: grid.commands.cells(.current(grid.model.selection)))
@@ -395,7 +395,7 @@ struct DataGridSetValueTests {
         let staged = try #require(grid.owner.staged(0, 0)?.value.asText)
         #expect(staged == staged.lowercased())
         #expect(UUID(uuidString: staged) != nil)
-        #expect(grid.owner.tableRows.rows[0].values[0] == .text(staged))
+        #expect(grid.owner.tableRows.value(at: 0, column: 0) == .text(staged))
     }
 
     @Test("A NOT NULL number with no default still offers Set Cells to Value, alone")

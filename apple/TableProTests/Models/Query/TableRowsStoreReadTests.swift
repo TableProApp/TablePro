@@ -8,66 +8,78 @@ import Foundation
 import TableProPluginKit
 import Testing
 
-// The store-backed reads rebuild what the row buffer holds, so a reader can move off the buffer one path at a time:
-// value(at:) over the store and its masks, cold and after pagination or a replace. ADR 0063.
+// The store-backed reads rebuild the values the result arrived with, so a reader can move off the row buffer one path
+// at a time: value(at:) over the store and its masks, cold and after pagination, a replace, an edit or a remove. The
+// buffer no longer holds the values for a store-backed result, so the input rows are the independent truth. ADR 0063.
 struct TableRowsStoreReadTests {
-    // Compares the store-backed reads against the raw `rows` buffer, never against value(at:)/row(withID:): those now
-    // read the store too, so the buffer is the only independent truth that proves equivalence.
-    private func assertStoreMatchesBuffer(_ tableRows: TableRows) {
-        for position in 0..<tableRows.count {
-            let materialized = tableRows.materializedRow(at: position)
-            #expect(materialized != nil)
-            let bufferRow = tableRows.rows[position]
-            for column in 0..<tableRows.columns.count {
-                #expect(tableRows.storedValue(at: position, column: column) == bufferRow.values[column])
-                #expect(materialized?.values[column] == bufferRow.values[column])
-            }
-        }
-    }
+    private let rawSample: [[PluginCellValue]] = [
+        [.text("1"), .text("alice"), .bytes(Data([0xca, 0xfe]))],
+        [.text("2"), .null, .bytes(Data([0x00]))],
+        [.text("3"), .text("carol"), .null]
+    ]
 
     private func sample(masks: ColumnMasks = .none) -> TableRows {
         TableRows.from(
-            queryRows: [
-                [.text("1"), .text("alice"), .bytes(Data([0xca, 0xfe]))],
-                [.text("2"), .null, .bytes(Data([0x00]))],
-                [.text("3"), .text("carol"), .null]
-            ],
+            queryRows: rawSample,
             columns: ["id", "name", "blob"],
             columnTypes: [.text(rawType: "INTEGER"), .text(rawType: "TEXT"), .text(rawType: "BLOB")],
             masks: masks
         )
     }
 
+    // The input with the column masks applied, which is what every read must return.
+    private func masked(_ raw: [[PluginCellValue]], _ masks: ColumnMasks = .none) -> [[PluginCellValue]] {
+        raw.map { row in row.enumerated().map { masks.value($0.element, column: $0.offset) } }
+    }
+
+    // Every store-backed accessor returns the expected value, and the three paths agree.
+    private func assertStoreMatches(_ tableRows: TableRows, _ expected: [[PluginCellValue]]) {
+        #expect(tableRows.count == expected.count)
+        for position in 0..<expected.count {
+            let materialized = tableRows.materializedRow(at: position)
+            #expect(materialized != nil)
+            for column in 0..<tableRows.columns.count {
+                let want = column < expected[position].count ? expected[position][column] : .null
+                #expect(tableRows.storedValue(at: position, column: column) == want)
+                #expect(tableRows.value(at: position, column: column) == want)
+                #expect(materialized?.values[column] == want)
+            }
+        }
+    }
+
     @Test func storeReadMatchesBufferUnmasked() {
         let tableRows = sample()
         #expect(tableRows.count == 3)
-        assertStoreMatchesBuffer(tableRows)
+        assertStoreMatches(tableRows, rawSample)
         #expect(tableRows.storedValue(at: 0, column: 2) == .bytes(Data([0xca, 0xfe])))
         #expect(tableRows.storedValue(at: 1, column: 1) == .null)
         #expect(tableRows.storedValue(at: 2, column: 2) == .null)
     }
 
     @Test func storeReadMatchesBufferMasked() {
-        let tableRows = sample(masks: ColumnMasks(styles: [1: .full]))
-        assertStoreMatchesBuffer(tableRows)
+        let masks = ColumnMasks(styles: [1: .full])
+        let tableRows = sample(masks: masks)
+        assertStoreMatches(tableRows, masked(rawSample, masks))
     }
 
     @Test func storeReadMatchesAfterAppendPage() {
         var tableRows = sample()
-        _ = tableRows.appendPage(
-            [[.text("4"), .text("dave"), .null], [.text("5"), .text("erin"), .bytes(Data([0x01, 0x02]))]],
-            startingAt: tableRows.count
-        )
+        let page: [[PluginCellValue]] = [
+            [.text("4"), .text("dave"), .null],
+            [.text("5"), .text("erin"), .bytes(Data([0x01, 0x02]))]
+        ]
+        _ = tableRows.appendPage(page, startingAt: tableRows.count)
         #expect(tableRows.count == 5)
-        assertStoreMatchesBuffer(tableRows)
+        assertStoreMatches(tableRows, rawSample + page)
         #expect(tableRows.storedValue(at: 4, column: 2) == .bytes(Data([0x01, 0x02])))
     }
 
     @Test func storeReadMatchesAfterReplace() {
         var tableRows = sample()
-        _ = tableRows.replace(rows: [[.text("9"), .text("zoe"), .bytes(Data([0xff]))]])
+        let replacement: [[PluginCellValue]] = [[.text("9"), .text("zoe"), .bytes(Data([0xff]))]]
+        _ = tableRows.replace(rows: replacement)
         #expect(tableRows.count == 1)
-        assertStoreMatchesBuffer(tableRows)
+        assertStoreMatches(tableRows, replacement)
         #expect(tableRows.storedValue(at: 0, column: 1) == .text("zoe"))
     }
 
@@ -75,19 +87,20 @@ struct TableRowsStoreReadTests {
         var tableRows = sample()
         _ = tableRows.edit(row: 0, column: 1, value: .text("EDITED"))
         _ = tableRows.edit(row: 2, column: 0, value: .text("30"))
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.storedValue(at: 0, column: 1) == .text("EDITED"))
-        #expect(tableRows.storedValue(at: 2, column: 0) == .text("30"))
+        var expected = rawSample
+        expected[0][1] = .text("EDITED")
+        expected[2][0] = .text("30")
+        assertStoreMatches(tableRows, expected)
         // an untouched cell still reads the store
         #expect(tableRows.storedValue(at: 0, column: 0) == .text("1"))
     }
 
     @Test func storeReadMatchesAfterInsert() {
         var tableRows = sample()
-        _ = tableRows.appendInsertedRow(values: [.text("4"), .text("dan"), .bytes(Data([0xaa]))])
+        let inserted: [PluginCellValue] = [.text("4"), .text("dan"), .bytes(Data([0xaa]))]
+        _ = tableRows.appendInsertedRow(values: inserted)
         #expect(tableRows.count == 4)
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.storedValue(at: 3, column: 1) == .text("dan"))
+        assertStoreMatches(tableRows, rawSample + [inserted])
         #expect(tableRows.storedValue(at: 3, column: 2) == .bytes(Data([0xaa])))
     }
 
@@ -95,50 +108,54 @@ struct TableRowsStoreReadTests {
         var tableRows = sample()
         _ = tableRows.appendInsertedRow(values: [.text("4"), .text("dan"), .null])
         _ = tableRows.edit(row: 3, column: 1, value: .text("daniel"))
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.storedValue(at: 3, column: 1) == .text("daniel"))
+        assertStoreMatches(tableRows, rawSample + [[.text("4"), .text("daniel"), .null]])
     }
 
     @Test func storeReadMatchesAfterRemove() {
         var tableRows = sample()
         _ = tableRows.remove(at: IndexSet(integer: 1))
         #expect(tableRows.count == 2)
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.storedValue(at: 0, column: 0) == .text("1"))
-        #expect(tableRows.storedValue(at: 1, column: 0) == .text("3"))
+        assertStoreMatches(tableRows, [rawSample[0], rawSample[2]])
     }
 
     @Test func storeReadMatchesWhenMaskAddedAfterEditAndInsert() {
         var tableRows = sample()
         _ = tableRows.edit(row: 0, column: 1, value: .text("secret"))
         _ = tableRows.appendInsertedRow(values: [.text("4"), .text("dan"), .null])
-        // a rule added after the edit and the insert masks the buffer; the overlay must follow it
-        _ = tableRows.addMasks(ColumnMasks(styles: [1: .full]))
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.storedValue(at: 0, column: 1) == tableRows.value(at: 0, column: 1))
-        #expect(tableRows.storedValue(at: 3, column: 1) == tableRows.value(at: 3, column: 1))
+        // a rule added after the edit and the insert masks the held values; the overlay must follow it
+        let masks = ColumnMasks(styles: [1: .full])
+        _ = tableRows.addMasks(masks)
+        let preMask: [[PluginCellValue]] = [
+            [.text("1"), .text("secret"), .bytes(Data([0xca, 0xfe]))],
+            [.text("2"), .null, .bytes(Data([0x00]))],
+            [.text("3"), .text("carol"), .null],
+            [.text("4"), .text("dan"), .null]
+        ]
+        assertStoreMatches(tableRows, masked(preMask, masks))
     }
 
     @Test func coldAccessorsReadTheStoreWhenPresent() {
         let tableRows = sample()
         #expect(tableRows.store != nil)
         for position in 0..<tableRows.count {
-            let bufferRow = tableRows.rows[position]
-            #expect(tableRows.row(withID: bufferRow.id)?.values == bufferRow.values)
+            guard let id = tableRows.rowID(at: position) else { Issue.record("missing id"); return }
+            #expect(tableRows.row(withID: id).map { Array($0.values) } == rawSample[position])
             for column in 0..<tableRows.columns.count {
-                #expect(tableRows.value(at: position, column: column) == bufferRow.values[column])
+                #expect(tableRows.value(at: position, column: column) == rawSample[position][column])
             }
         }
     }
 
-    @Test func forEachRowStreamsRowsMatchingTheBuffer() {
-        let tableRows = sample(masks: ColumnMasks(styles: [1: .full]))
+    @Test func forEachRowStreamsRowsMatchingTheStore() {
+        let masks = ColumnMasks(styles: [1: .full])
+        let tableRows = sample(masks: masks)
+        let expected = masked(rawSample, masks)
         var streamed: [Row] = []
         tableRows.forEachRow { _, row in streamed.append(row) }
         #expect(streamed.count == tableRows.count)
         for position in 0..<tableRows.count {
-            #expect(streamed[position].id == tableRows.rows[position].id)
-            #expect(streamed[position].values == tableRows.rows[position].values)
+            #expect(streamed[position].id == tableRows.rowID(at: position))
+            #expect(Array(streamed[position].values) == expected[position])
         }
     }
 
@@ -173,41 +190,42 @@ struct TableRowsStoreReadTests {
         )
         _ = tableRows.appendPage([[.text("c")]], startingAt: 5)
         #expect(tableRows.count == 3)
-        #expect(tableRows.rows[2].id == .existing(5))
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.value(at: 2, column: 0) == .text("c"))
+        #expect(tableRows.rowID(at: 2) == .existing(5))
+        assertStoreMatches(tableRows, [[.text("a")], [.text("b")], [.text("c")]])
         #expect(tableRows.row(withID: .existing(5))?.values == [.text("c")])
     }
 
     @Test func storeReadMatchesWithNonzeroOffset() {
         var tableRows = sample()
-        _ = tableRows.replace(
-            rows: [[.text("50"), .text("mallory"), .null], [.text("51"), .text("niaj"), .bytes(Data([0x07]))]],
-            offset: 5
-        )
+        let replacement: [[PluginCellValue]] = [
+            [.text("50"), .text("mallory"), .null],
+            [.text("51"), .text("niaj"), .bytes(Data([0x07]))]
+        ]
+        _ = tableRows.replace(rows: replacement, offset: 5)
         #expect(tableRows.count == 2)
-        assertStoreMatchesBuffer(tableRows)
-        #expect(tableRows.storedValue(at: 0, column: 0) == .text("50"))
-        #expect(tableRows.storedValue(at: 1, column: 2) == .bytes(Data([0x07])))
+        assertStoreMatches(tableRows, replacement)
     }
 
-    @Test func rowIDAtMatchesBufferOrder() {
+    @Test func rowIDAtMatchesTheArrivalOrder() {
         var tableRows = sample()
         _ = tableRows.appendPage([[.text("4"), .text("dave"), .null]], startingAt: 9)
+        let expected: [RowID] = [.existing(0), .existing(1), .existing(2), .existing(9)]
         for position in 0..<tableRows.count {
-            #expect(tableRows.rowID(at: position) == tableRows.rows[position].id)
+            #expect(tableRows.rowID(at: position) == expected[position])
         }
         #expect(tableRows.rowID(at: -1) == nil)
         #expect(tableRows.rowID(at: tableRows.count) == nil)
     }
 
-    @Test func materializedRowsMatchTheBuffer() {
-        let tableRows = sample(masks: ColumnMasks(styles: [1: .full]))
+    @Test func materializedRowsMatchTheStore() {
+        let masks = ColumnMasks(styles: [1: .full])
+        let tableRows = sample(masks: masks)
+        let expected = masked(rawSample, masks)
         let all = tableRows.materializedRows()
         #expect(all.count == tableRows.count)
         for position in 0..<tableRows.count {
-            #expect(all[position].id == tableRows.rows[position].id)
-            #expect(all[position].values == tableRows.rows[position].values)
+            #expect(all[position].id == tableRows.rowID(at: position))
+            #expect(Array(all[position].values) == expected[position])
         }
     }
 }

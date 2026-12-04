@@ -379,9 +379,9 @@ struct TableRows: Sendable {
         for (id, columns) in values {
             guard let row = positions[id], var unloaded = sparse.unloadedColumns[id] else { continue }
             for (column, value) in columns where unloaded[column] != nil {
-                guard column < rows[row].values.count else { continue }
+                guard column < self.columns.count else { continue }
                 let masked = masks.value(value, column: column)
-                rows[row].values[column] = masked
+                if store == nil { rows[row].values[column] = masked }
                 overlay.setEdit(id, column: column, value: masked)
                 unloaded.removeValue(forKey: column)
                 changed.insert(CellPosition(row: row, column: column))
@@ -413,7 +413,6 @@ struct TableRows: Sendable {
     mutating func edit(row: Int, column: Int, value: PluginCellValue, isAbsent: Bool = false) -> Delta {
         guard row >= 0, row < rows.count else { return .none }
         guard column >= 0, column < columns.count else { return .none }
-        guard column < rows[row].values.count else { return .none }
         guard write(isAbsent ? .null : value, isAbsent: isAbsent, row: row, column: column) else { return .none }
         return .cellChanged(row: row, column: column)
     }
@@ -428,7 +427,6 @@ struct TableRows: Sendable {
         for edit in edits {
             guard edit.row >= 0, edit.row < rows.count else { continue }
             guard edit.column >= 0, edit.column < columns.count else { continue }
-            guard edit.column < rows[edit.row].values.count else { continue }
             let position = CellPosition(row: edit.row, column: edit.column)
             let isAbsent = absentCells.contains(position)
             guard write(isAbsent ? .null : edit.value, isAbsent: isAbsent, row: edit.row, column: edit.column) else {
@@ -442,11 +440,12 @@ struct TableRows: Sendable {
 
     private mutating func write(_ value: PluginCellValue, isAbsent: Bool, row: Int, column: Int) -> Bool {
         guard !masks.isMasked(column) else { return false }
-        let id = rows[row].id
+        guard let id = rowID(at: row) else { return false }
         let wasAbsent = sparse.absentColumns[id]?.contains(column) == true
         let wasUnloaded = sparse.removeUnloadedColumn(column, for: id)
-        guard rows[row].values[column] != value || wasAbsent != isAbsent || wasUnloaded else { return false }
-        rows[row].values[column] = value
+        guard self.value(at: row, column: column) != value || wasAbsent != isAbsent || wasUnloaded else { return false }
+        // The store holds the original; an edit lives in the overlay, so only a storeless buffer keeps the new value.
+        if store == nil { rows[row].values[column] = value }
         if case .inserted = id {
             overlay.editInserted(id, column: column, value: value)
         } else {
@@ -467,7 +466,7 @@ struct TableRows: Sendable {
         guard positions[id] == nil else { return .none }
         let normalized = Self.normalize(values: values, toCount: columns.count)
         let newIndex = rows.count
-        rows.append(Row(id: id, values: normalized))
+        rows.append(Row(id: id, values: store == nil ? normalized : []))
         positions.append(id, at: newIndex)
         overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
@@ -483,7 +482,7 @@ struct TableRows: Sendable {
     ) -> Delta {
         guard index >= 0, index <= rows.count, positions[id] == nil else { return .none }
         let normalized = Self.normalize(values: values, toCount: columns.count)
-        rows.insert(Row(id: id, values: normalized), at: index)
+        rows.insert(Row(id: id, values: store == nil ? normalized : []), at: index)
         positions.reindex(from: index, in: rows)
         overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
@@ -523,7 +522,7 @@ struct TableRows: Sendable {
                 for: id
             )
             let newIndex = firstIndex + idx
-            rows.append(Row(id: id, values: normalized))
+            rows.append(Row(id: id, values: store == nil ? normalized : []))
             positions.append(id, at: newIndex)
             storeIndexByID.append(id, storeIndex: firstStoreIndex + idx)
             storeBatch.append(Self.normalize(values: values, toCount: columns.count))
@@ -557,8 +556,9 @@ struct TableRows: Sendable {
     /// stays with its row. Assigning `rows` on its own leaves the positions pointing at the old order, which is what
     /// every lookup by `RowID` reads.
     mutating func reorderRows(_ reordered: ContiguousArray<Row>) {
-        rows = reordered
-        positions = RowPositions(of: reordered)
+        // A store-backed buffer carries ids only; the sort hands whole rows, so strip their values back out.
+        rows = store == nil ? reordered : ContiguousArray(reordered.map { Row(id: $0.id, values: []) })
+        positions = RowPositions(of: rows)
     }
 
     // For a result whose rows the tab's buffer took over: the columns and their metadata stay readable.
@@ -868,7 +868,8 @@ struct TableRows: Sendable {
                 ),
                 for: id
             )
-            rows.append(Row(id: id, values: normalized))
+            // The store holds the values; the buffer keeps only the id and order for a store-backed result.
+            rows.append(Row(id: id, values: []))
             positions.append(id, at: position)
             storeIndexByID.append(id, storeIndex: position)
             storeBatch.append(normalize(values: values, toCount: columnCount))

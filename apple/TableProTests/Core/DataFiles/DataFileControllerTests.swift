@@ -101,7 +101,8 @@ struct DataFileControllerTests {
     }
 
     private func column(_ controller: DataFileController, _ index: Int) -> [String] {
-        controller.tableRows.rows.map { row in
+        (0..<controller.tableRows.count).map { position in
+            let row = controller.tableRows.materializedRow(at: position)!
             guard case .text(let text) = row.values[index] else { return "" }
             return text
         }
@@ -633,7 +634,7 @@ struct DataFileControllerTests {
     func opensJSONLines() async throws {
         let (controller, _) = try await loaded("{\"id\":1,\"name\":null}\n{\"id\":2,\"city\":\"Hue\"}\n", fileExtension: "jsonl")
         #expect(controller.columnNames.displayNames == ["id", "name", "city"])
-        #expect(controller.tableRows.rows[0].values[1] == .null)
+        #expect(controller.tableRows.value(at: 0, column: 1) == .null)
         #expect(controller.tableRows.columnNullable["name"] == true)
         #expect(controller.isEditable)
     }

@@ -49,7 +49,7 @@ struct InspectorExpressionStagingTests {
     }
 
     private func value(_ tabId: UUID, row: Int, column: Int) -> PluginCellValue {
-        coordinator.tabSessionRegistry.tableRows(for: tabId).rows[row].values[column]
+        coordinator.tabSessionRegistry.tableRows(for: tabId).value(at: row, column: column)
     }
 
     // Wired the way `MainContentView.updateSidebarEditState` wires the inspector.
