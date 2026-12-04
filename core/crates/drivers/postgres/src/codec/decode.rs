@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use postgres_protocol::types as wire;
-use postgres_types::{Date, FromSql, Kind, Timestamp, Type};
+use postgres_types::{Date, Format, FromSql, Kind, Timestamp, Type};
 use tablepro_core::Value;
 use tablepro_core::export::value_to_text;
 use tablepro_core::value::{
@@ -89,6 +89,29 @@ pub(crate) fn decodes_natively(ty: &Type) -> bool {
                 | oid::PG_LSN
         ),
         _ => false,
+    }
+}
+
+/// The wire format a result column of this type comes back in when the
+/// caller picks per column: binary where the driver decodes it exactly
+/// so a number reads as a number, text otherwise. It matches `read_form`,
+/// so the editor reads values the way the generated-query path does
+/// without having to rewrite the user's SQL to cast every column.
+pub(crate) fn result_format(ty: &Type) -> Format {
+    if decodes_natively(ty) {
+        Format::Binary
+    } else {
+        Format::Text
+    }
+}
+
+/// A non-NULL value a result returned in text, kept as the server
+/// rendered it. Invalid UTF-8 reads back as undecodable, never as a NULL
+/// that would hide it.
+pub(crate) fn decode_text(ty: &Type, raw: &[u8]) -> Value {
+    match std::str::from_utf8(raw) {
+        Ok(text) => Value::Text(text.to_owned()),
+        Err(_) => undecodable(ty, UndecodableReason::InvalidEncoding),
     }
 }
 
@@ -507,6 +530,45 @@ mod tests {
             panic!("a range did not decode");
         };
         assert_eq!(read.text, "[1,5)");
+    }
+
+    #[test]
+    fn result_format_is_binary_for_types_decoded_exactly_and_text_otherwise() {
+        for ty in [
+            Type::INT2,
+            Type::INT4,
+            Type::INT8,
+            Type::OID,
+            Type::FLOAT8,
+            Type::NUMERIC,
+            Type::TEXT,
+            Type::UUID,
+            Type::POINT,
+            Type::INT4_ARRAY,
+        ] {
+            assert!(matches!(result_format(&ty), Format::Binary), "{ty}");
+        }
+        let mood = Type::new(
+            "mood".to_owned(),
+            99_999,
+            Kind::Enum(vec!["sad".to_owned(), "happy".to_owned()]),
+            "public".to_owned(),
+        );
+        for ty in [Type::MONEY, Type::INT4_RANGE, mood] {
+            assert!(matches!(result_format(&ty), Format::Text), "{ty}");
+        }
+    }
+
+    #[test]
+    fn a_text_cell_keeps_the_servers_rendering_and_marks_invalid_utf8() {
+        assert_eq!(
+            decode_text(&Type::INT4_RANGE, b"[1,5)"),
+            Value::Text("[1,5)".to_owned())
+        );
+        let Value::Undecodable(bad) = decode_text(&Type::MONEY, &[0xff, 0xfe]) else {
+            panic!("invalid UTF-8 decoded");
+        };
+        assert_eq!(bad.reason, UndecodableReason::InvalidEncoding);
     }
 
     #[test]
