@@ -63,6 +63,26 @@ struct StoredRowOverlay: Equatable, Sendable {
         }
     }
 
+    // Masks the overlay's own values for the given columns, as the row buffer masks its cells when a rule is added, so
+    // a read of an edited or inserted cell in a newly masked column matches the buffer.
+    mutating func maskValues<C: Sequence>(columns: C, _ mask: (PluginCellValue, Int) -> PluginCellValue)
+        where C.Element == Int {
+        let columns = Set(columns)
+        guard !columns.isEmpty else { return }
+        for id in Array(edits.keys) {
+            guard var cells = edits[id] else { continue }
+            for (column, value) in cells where columns.contains(column) {
+                cells[column] = mask(value, column)
+            }
+            edits[id] = cells
+        }
+        for index in inserted.indices {
+            for column in columns where column < inserted[index].values.count {
+                inserted[index].values[column] = mask(inserted[index].values[column], column)
+            }
+        }
+    }
+
     // MARK: Inserted rows
 
     mutating func appendInserted(id: RowID, values: ContiguousArray<PluginCellValue>) {

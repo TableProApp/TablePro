@@ -14,6 +14,9 @@ struct TableRows: Sendable {
     // read, so a mask saved after the fetch never has to rewrite it. The `rows` buffer mirrors store + mask + overlay
     // until it goes; store + mask + overlay is what the readers move onto. nil for a result with no store yet.
     private(set) var store: StoredResult?
+    // The fetch-order index of the store's first row. A load with a nonzero offset names rows `.existing(offset+i)`
+    // while the store fills from index 0, so a read maps identity to store index by subtracting this.
+    private(set) var storeBaseOffset = 0
     // The display delta the read composites over the store: edits, inserted rows, removed rows. Empty until the edit
     // path writes it (the grid-read migration).
     private(set) var overlay = StoredRowOverlay()
@@ -252,7 +255,9 @@ struct TableRows: Sendable {
             return column < inserted.values.count ? inserted.values[column] : .null
         }
         if let edited = overlay.editedValue(id, column: column) { return edited }
-        guard case .existing(let storeIndex) = id, let store else { return .null }
+        guard case .existing(let identity) = id, let store else { return .null }
+        let storeIndex = identity - storeBaseOffset
+        guard storeIndex >= 0, storeIndex < store.rowCount else { return .null }
         return masks.value(store.cell(row: storeIndex, column: column), column: column)
     }
 
@@ -294,6 +299,7 @@ struct TableRows: Sendable {
                 rows[index].values[column] = addedMasks.value(rows[index].values[column], column: column)
             }
         }
+        overlay.maskValues(columns: added.keys) { addedMasks.value($0, column: $1) }
         sparse.dropUnloadedHeads(inColumns: Set(added.keys))
         let columns = columns
         let policy = exportPolicy
@@ -326,15 +332,16 @@ struct TableRows: Sendable {
     }
 
     func externallyMasked(by external: ColumnMasks) -> TableRows {
-        let overlay = externalOverlay(external)
-        guard !overlay.isEmpty else { return self }
+        let extra = externalOverlay(external)
+        guard !extra.isEmpty else { return self }
         var copy = self
         for index in copy.rows.indices {
-            for column in overlay.styles.keys where column < copy.rows[index].values.count {
-                copy.rows[index].values[column] = overlay.value(copy.rows[index].values[column], column: column)
+            for column in extra.styles.keys where column < copy.rows[index].values.count {
+                copy.rows[index].values[column] = extra.value(copy.rows[index].values[column], column: column)
             }
         }
-        copy.masks = ColumnMasks(styles: masks.styles.merging(overlay.styles) { _, stricter in stricter })
+        copy.overlay.maskValues(columns: extra.styles.keys) { extra.value($0, column: $1) }
+        copy.masks = ColumnMasks(styles: masks.styles.merging(extra.styles) { _, stricter in stricter })
         return copy
     }
 
@@ -530,6 +537,7 @@ struct TableRows: Sendable {
         sparse = SparseRowState()
         rowLocators = [:]
         store = nil
+        storeBaseOffset = 0
         overlay = StoredRowOverlay()
     }
 
@@ -733,6 +741,7 @@ struct TableRows: Sendable {
         sparse = prepared.sparse
         rowLocators = prepared.rowLocators
         store = prepared.store
+        storeBaseOffset = prepared.storeBaseOffset
         overlay = StoredRowOverlay()
     }
 
@@ -808,7 +817,7 @@ struct TableRows: Sendable {
             if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
                 return PreparedRows(
                     shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
-                    store: nil, isComplete: false
+                    store: nil, storeBaseOffset: 0, isComplete: false
                 )
             }
             let unloaded = clamp(unloadedCells[position] ?? [:], toCount: columnCount)
@@ -845,6 +854,7 @@ struct TableRows: Sendable {
             sparse: sparse,
             rowLocators: locators(rowLocators, rowCount: count, offset: offset),
             store: store,
+            storeBaseOffset: offset,
             isComplete: true
         )
     }
@@ -982,6 +992,7 @@ extension TableRows {
         fileprivate let sparse: SparseRowState
         fileprivate let rowLocators: [RowID: String]
         fileprivate let store: StoredResult?
+        fileprivate let storeBaseOffset: Int
         // False when a Stop ended the build early: the rows are not the result.
         let isComplete: Bool
 

@@ -71,6 +71,29 @@ struct StoredRowOverlayTests {
         #expect([0, 1, 2].compactMap { overlay.insertedRow(at: $0)?.id } == [a, b, c])
     }
 
+    @Test func maskValuesMasksEditsAndInsertedRowsForGivenColumns() {
+        var overlay = StoredRowOverlay()
+        let stored = RowID.existing(2)
+        let inserted = RowID.inserted(UUID())
+        overlay.setEdit(stored, column: 0, value: .text("keep"))
+        overlay.setEdit(stored, column: 1, value: .text("hide"))
+        overlay.appendInserted(id: inserted, values: ContiguousArray([.text("keep"), .text("hide")]))
+
+        overlay.maskValues(columns: [1]) { _, _ in .text("•••") }
+
+        #expect(overlay.editedValue(stored, column: 0) == .text("keep"))
+        #expect(overlay.editedValue(stored, column: 1) == .text("•••"))
+        #expect(overlay.insertedRow(withID: inserted)?.values == ContiguousArray([.text("keep"), .text("•••")]))
+    }
+
+    @Test func maskValuesWithNoColumnsLeavesOverlayUntouched() {
+        var overlay = StoredRowOverlay()
+        let stored = RowID.existing(1)
+        overlay.setEdit(stored, column: 0, value: .text("v"))
+        overlay.maskValues(columns: []) { _, _ in .null }
+        #expect(overlay.editedValue(stored, column: 0) == .text("v"))
+    }
+
     @Test func deleteAndRestore() {
         var overlay = StoredRowOverlay()
         let x = RowID.existing(1)

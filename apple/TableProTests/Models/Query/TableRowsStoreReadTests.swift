@@ -104,4 +104,27 @@ struct TableRowsStoreReadTests {
         #expect(tableRows.storedValue(at: 0, column: 0) == .text("1"))
         #expect(tableRows.storedValue(at: 1, column: 0) == .text("3"))
     }
+
+    @Test func storeReadMatchesWhenMaskAddedAfterEditAndInsert() {
+        var tableRows = sample()
+        _ = tableRows.edit(row: 0, column: 1, value: .text("secret"))
+        _ = tableRows.appendInsertedRow(values: [.text("4"), .text("dan"), .null])
+        // a rule added after the edit and the insert masks the buffer; the overlay must follow it
+        _ = tableRows.addMasks(ColumnMasks(styles: [1: .full]))
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 0, column: 1) == tableRows.value(at: 0, column: 1))
+        #expect(tableRows.storedValue(at: 3, column: 1) == tableRows.value(at: 3, column: 1))
+    }
+
+    @Test func storeReadMatchesWithNonzeroOffset() {
+        var tableRows = sample()
+        _ = tableRows.replace(
+            rows: [[.text("50"), .text("mallory"), .null], [.text("51"), .text("niaj"), .bytes(Data([0x07]))]],
+            offset: 5
+        )
+        #expect(tableRows.count == 2)
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 0, column: 0) == .text("50"))
+        #expect(tableRows.storedValue(at: 1, column: 2) == .bytes(Data([0x07])))
+    }
 }
