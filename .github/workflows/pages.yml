@@ -43,7 +43,8 @@ jobs:
           path: .
 
       # deploy-pages looks the artifact up once, with no retry, and right after the upload that lookup missed it in 4
-      # of 14 release runs. A try that created a deployment sets page_url, so only a try that set none is retried.
+      # of 14 release runs. Only a try that set no page_url is retried. One whose deployment was made unseen gets a
+      # second deployment of the same artifact, and if that fails, `gh run rerun --failed` deploys it again.
       - id: deploy
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
