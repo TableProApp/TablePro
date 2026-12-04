@@ -159,6 +159,7 @@ struct TableRows: Sendable {
 
     func value(at row: Int, column: Int) -> PluginCellValue {
         guard row >= 0, row < rows.count else { return .null }
+        if store != nil { return storedValue(at: row, column: column) }
         return rows[row][column]
     }
 
@@ -370,6 +371,7 @@ struct TableRows: Sendable {
 
     func row(withID id: RowID) -> Row? {
         guard let index = positions[id] else { return nil }
+        if store != nil { return materializedRow(at: index) }
         return rows[index]
     }
 

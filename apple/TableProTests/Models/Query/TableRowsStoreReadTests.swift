@@ -11,13 +11,16 @@ import Testing
 // The store-backed reads rebuild what the row buffer holds, so a reader can move off the buffer one path at a time:
 // value(at:) over the store and its masks, cold and after pagination or a replace. ADR 0063.
 struct TableRowsStoreReadTests {
+    // Compares the store-backed reads against the raw `rows` buffer, never against value(at:)/row(withID:): those now
+    // read the store too, so the buffer is the only independent truth that proves equivalence.
     private func assertStoreMatchesBuffer(_ tableRows: TableRows) {
         for position in 0..<tableRows.count {
             let materialized = tableRows.materializedRow(at: position)
             #expect(materialized != nil)
+            let bufferRow = tableRows.rows[position]
             for column in 0..<tableRows.columns.count {
-                #expect(tableRows.storedValue(at: position, column: column) == tableRows.value(at: position, column: column))
-                #expect(materialized?.values[column] == tableRows.rows[position].values[column])
+                #expect(tableRows.storedValue(at: position, column: column) == bufferRow.values[column])
+                #expect(materialized?.values[column] == bufferRow.values[column])
             }
         }
     }
@@ -114,6 +117,29 @@ struct TableRowsStoreReadTests {
         assertStoreMatchesBuffer(tableRows)
         #expect(tableRows.storedValue(at: 0, column: 1) == tableRows.value(at: 0, column: 1))
         #expect(tableRows.storedValue(at: 3, column: 1) == tableRows.value(at: 3, column: 1))
+    }
+
+    @Test func coldAccessorsReadTheStoreWhenPresent() {
+        let tableRows = sample()
+        #expect(tableRows.store != nil)
+        for position in 0..<tableRows.count {
+            let bufferRow = tableRows.rows[position]
+            #expect(tableRows.row(withID: bufferRow.id)?.values == bufferRow.values)
+            for column in 0..<tableRows.columns.count {
+                #expect(tableRows.value(at: position, column: column) == bufferRow.values[column])
+            }
+        }
+    }
+
+    @Test func coldAccessorsFallBackToBufferWithoutAStore() {
+        let tableRows = TableRows(
+            rows: [Row(id: .existing(0), values: [.text("a"), .text("b")])],
+            columns: ["x", "y"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        #expect(tableRows.store == nil)
+        #expect(tableRows.value(at: 0, column: 1) == .text("b"))
+        #expect(tableRows.row(withID: .existing(0))?.values == [.text("a"), .text("b")])
     }
 
     @Test func storeReadMatchesWithNonzeroOffset() {
