@@ -33,6 +33,8 @@ mod sessions;
 #[cfg(test)]
 mod sqlite_engine;
 #[cfg(test)]
+mod stream_bound;
+#[cfg(test)]
 mod support;
 mod value_corpus;
 #[cfg(test)]

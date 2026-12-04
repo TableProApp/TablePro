@@ -31,6 +31,12 @@ extension DataGridMountedView {
     var isTrackingInteraction: Bool { false }
 }
 
+// The two revisions the status bar reads: the selected-row count rides `selection`, the displayed-row count `display`.
+struct DataGridStatusCountRevision: Equatable, Sendable {
+    let selection: Int
+    let display: Int
+}
+
 @MainActor
 final class DataGridModel: ObservableObject {
     let id = UUID()
@@ -92,6 +98,15 @@ final class DataGridModel: ObservableObject {
     var rows: TableRows { dataSource?.gridRows ?? TableRows() }
     var changeState: AnyChangeManager? { dataSource?.gridChangeState }
     var rowCount: Int { order.count(in: rows) }
+
+    // Fires when the selected-row count or the displayed-row set may have moved. A reader that shows only those, the
+    // status bar, subscribes here instead of observing the whole model, so an editability or fitting-height publish
+    // does not rebuild it. The value carries the two revisions so the subscriber needs no main-actor read of its own.
+    var statusCountRevisions: AnyPublisher<DataGridStatusCountRevision, Never> {
+        $selectionRevision.combineLatest($displayRevision)
+            .map { DataGridStatusCountRevision(selection: $0, display: $1) }
+            .eraseToAnyPublisher()
+    }
 
     func rowID(at displayIndex: Int) -> RowID? {
         order.rowID(at: displayIndex, in: rows)

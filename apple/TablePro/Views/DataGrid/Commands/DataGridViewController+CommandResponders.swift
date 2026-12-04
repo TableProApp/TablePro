@@ -91,11 +91,12 @@ extension DataGridViewController: SetValueCommandResponding {
         let cells = targets.filter { commands.typingCanEdit($0) }
         guard !cells.isEmpty, let window = view.window else { return }
         let records = DataGridCellRecords(cells, in: model)
+        let epoch = adoptionEpoch
         SetCellsToValuePrompt.present(
             informative: DataGridCommands.setCellsToValueImpact(cells: cells.count, targets: targets.count),
             window: window
         ) { [weak self] text in
-            guard let self, let text else { return }
+            guard let self, self.isCurrentAdoption(epoch), let text else { return }
             guard let current = records.current(in: self.model) else {
                 NSSound.beep()
                 return
@@ -177,19 +178,21 @@ extension DataGridViewController {
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.initialFirstResponder = accessory.firstResponderView
         let columnID = column.id
+        let epoch = adoptionEpoch
         alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self,
-                  let current = self.model.columns.column(id: columnID) else { return }
-            let commands = self.gridCommands
-            guard let content = commands.fillColumnContent(
-                choice: accessory.choice,
-                text: accessory.enteredText,
-                column: current
-            ) else {
-                NSSound.beep()
-                return
-            }
-            commands.applyFillColumn(current, content: content)
+            guard response == .alertFirstButtonReturn else { return }
+            self?.confirmFillColumn(columnID: columnID, choice: accessory.choice, text: accessory.enteredText, epoch: epoch)
         }
+    }
+
+    // The sheet's confirm, lifted out so a test can drive it: a tab switch bumped the epoch, so a confirm from the outgoing model drops.
+    func confirmFillColumn(columnID: DataGridColumnID, choice: FillColumnChoice, text: String, epoch: Int) {
+        guard isCurrentAdoption(epoch), let current = model.columns.column(id: columnID) else { return }
+        let commands = gridCommands
+        guard let content = commands.fillColumnContent(choice: choice, text: text, column: current) else {
+            NSSound.beep()
+            return
+        }
+        commands.applyFillColumn(current, content: content)
     }
 }

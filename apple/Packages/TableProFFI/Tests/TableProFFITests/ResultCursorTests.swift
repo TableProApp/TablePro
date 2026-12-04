@@ -7,8 +7,8 @@ import Testing
 struct ResultCursorTests {
     private func builder() -> HostResultBuilder {
         HostResultBuilder(index: 0, columns: [
-            HostColumn(name: "id", typeName: "int"),
-            HostColumn(name: "note", typeName: "text")
+            HostColumn(name: "id", typeName: "int", valueKind: .other),
+            HostColumn(name: "note", typeName: "text", valueKind: .other)
         ])
     }
 
@@ -52,7 +52,7 @@ struct ResultCursorTests {
     }
 
     @Test func aCellCutAtTheCharacterCapReadsAsTruncated() throws {
-        let builder = HostResultBuilder(index: 0, columns: [HostColumn(name: "note", typeName: "text")])
+        let builder = HostResultBuilder(index: 0, columns: [HostColumn(name: "note", typeName: "text", valueKind: .other)])
         _ = builder.append(rows: [[.text(text: "a long value")]])
         builder.finish(totalRows: 1, cut: false)
         let cursor = try #require(ResultCursor(builder.set()))
@@ -64,7 +64,7 @@ struct ResultCursorTests {
     }
 
     @Test func aSortedSetReadsThroughItsOrder() async throws {
-        let builder = HostResultBuilder(index: 0, columns: [HostColumn(name: "v", typeName: "text")])
+        let builder = HostResultBuilder(index: 0, columns: [HostColumn(name: "v", typeName: "text", valueKind: .other)])
         _ = builder.append(rows: [[.text(text: "cherry")], [.text(text: "apple")], [.text(text: "banana")]])
         builder.finish(totalRows: 3, cut: false)
 
@@ -74,6 +74,25 @@ struct ResultCursorTests {
 
         #expect(window.rowCount == 3)
         #expect((0..<3).map { window.text(row: $0, column: 0) } == ["apple", "banana", "cherry"])
+    }
+
+    // A typed column carries its kind and its cells sort by value, so an integer column orders -3 before 10, not by
+    // the digit-run text order a server-text column would use. This is the boundary the macOS plugin read path fills.
+    @Test func aTypedColumnSortsByValue() async throws {
+        let builder = HostResultBuilder(index: 0, columns: [HostColumn(name: "n", typeName: "int", valueKind: .integer)])
+        _ = builder.append(rows: [[.int(value: 10)], [.int(value: 2)], [.int(value: -3)], [.int(value: 100)]])
+        builder.finish(totalRows: 4, cut: false)
+
+        #expect(builder.set().columns()[0].valueKind == .integer)
+
+        let sorted = try await builder.set().sorted(column: 0, ascending: true, cancel: nil)
+        let cursor = try #require(ResultCursor(sorted))
+        let window = try #require(cursor.fetch(firstRow: 0, rowCount: 50, firstColumn: 0, columnCount: 1, maxCharacters: 100))
+
+        #expect((0..<4).map { window.text(row: $0, column: 0) } == ["-3", "2", "10", "100"])
+        #expect(window.columnKind(0) == .integer)
+        #expect(window.kind(row: 0, column: 0) == .integer)
+        #expect(window.raw(row: 0, column: 0) == -3)
     }
 
     // A window read into a wider column range keeps the range, so the grid can ask for a margin past the table.

@@ -33837,7 +33837,8 @@ class FfiConverterTypeHistoryRunDetails: FfiConverterRustBuffer<HistoryRunDetail
 
 internal record HostColumn (
     string Name, 
-    string TypeName
+    string TypeName, 
+    ValueKind ValueKind
 ) {
 }
 
@@ -33847,19 +33848,22 @@ class FfiConverterTypeHostColumn: FfiConverterRustBuffer<HostColumn> {
     public override HostColumn Read(BigEndianStream stream) {
         return new HostColumn(
             Name: FfiConverterString.INSTANCE.Read(stream),
-            TypeName: FfiConverterString.INSTANCE.Read(stream)
+            TypeName: FfiConverterString.INSTANCE.Read(stream),
+            ValueKind: FfiConverterTypeValueKind.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(HostColumn value) {
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Name)
-            + FfiConverterString.INSTANCE.AllocationSize(value.TypeName);
+            + FfiConverterString.INSTANCE.AllocationSize(value.TypeName)
+            + FfiConverterTypeValueKind.INSTANCE.AllocationSize(value.ValueKind);
     }
 
     public override void Write(HostColumn value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Name, stream);
             FfiConverterString.INSTANCE.Write(value.TypeName, stream);
+            FfiConverterTypeValueKind.INSTANCE.Write(value.ValueKind, stream);
     }
 }
 
@@ -44484,6 +44488,42 @@ internal record HostCell {
         byte[] BytesValue
     ) : HostCell {}
     
+    public record Bool (
+        bool Value
+    ) : HostCell {}
+    
+    public record Int (
+        long Value
+    ) : HostCell {}
+    
+    public record Int32 (
+        int Value
+    ) : HostCell {}
+    
+    public record UInt (
+        ulong Value
+    ) : HostCell {}
+    
+    public record WideInt (
+        string Text
+    ) : HostCell {}
+    
+    public record Float (
+        double Value
+    ) : HostCell {}
+    
+    public record Decimal (
+        string Text
+    ) : HostCell {}
+    
+    public record Date (
+        long Days
+    ) : HostCell {}
+    
+    public record Timestamp (
+        long Micros
+    ) : HostCell {}
+    
 
     
 }
@@ -44505,6 +44545,42 @@ class FfiConverterTypeHostCell : FfiConverterRustBuffer<HostCell>{
                 return new HostCell.Bytes(
                     FfiConverterByteArray.INSTANCE.Read(stream)
                 );
+            case 4:
+                return new HostCell.Bool(
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            case 5:
+                return new HostCell.Int(
+                    FfiConverterInt64.INSTANCE.Read(stream)
+                );
+            case 6:
+                return new HostCell.Int32(
+                    FfiConverterInt32.INSTANCE.Read(stream)
+                );
+            case 7:
+                return new HostCell.UInt(
+                    FfiConverterUInt64.INSTANCE.Read(stream)
+                );
+            case 8:
+                return new HostCell.WideInt(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 9:
+                return new HostCell.Float(
+                    FfiConverterDouble.INSTANCE.Read(stream)
+                );
+            case 10:
+                return new HostCell.Decimal(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 11:
+                return new HostCell.Date(
+                    FfiConverterInt64.INSTANCE.Read(stream)
+                );
+            case 12:
+                return new HostCell.Timestamp(
+                    FfiConverterInt64.INSTANCE.Read(stream)
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHostCell.Read()", value));
         }
@@ -44520,6 +44596,33 @@ class FfiConverterTypeHostCell : FfiConverterRustBuffer<HostCell>{
             case HostCell.Bytes variant_value:
                 return 4
                     + FfiConverterByteArray.INSTANCE.AllocationSize(variant_value.BytesValue);
+            case HostCell.Bool variant_value:
+                return 4
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Value);
+            case HostCell.Int variant_value:
+                return 4
+                    + FfiConverterInt64.INSTANCE.AllocationSize(variant_value.Value);
+            case HostCell.Int32 variant_value:
+                return 4
+                    + FfiConverterInt32.INSTANCE.AllocationSize(variant_value.Value);
+            case HostCell.UInt variant_value:
+                return 4
+                    + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Value);
+            case HostCell.WideInt variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text);
+            case HostCell.Float variant_value:
+                return 4
+                    + FfiConverterDouble.INSTANCE.AllocationSize(variant_value.Value);
+            case HostCell.Decimal variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text);
+            case HostCell.Date variant_value:
+                return 4
+                    + FfiConverterInt64.INSTANCE.AllocationSize(variant_value.Days);
+            case HostCell.Timestamp variant_value:
+                return 4
+                    + FfiConverterInt64.INSTANCE.AllocationSize(variant_value.Micros);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHostCell.AllocationSize()", value));
         }
@@ -44537,6 +44640,42 @@ class FfiConverterTypeHostCell : FfiConverterRustBuffer<HostCell>{
             case HostCell.Bytes variant_value:
                 stream.WriteInt(3);
                 FfiConverterByteArray.INSTANCE.Write(variant_value.BytesValue, stream);
+                break;
+            case HostCell.Bool variant_value:
+                stream.WriteInt(4);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case HostCell.Int variant_value:
+                stream.WriteInt(5);
+                FfiConverterInt64.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case HostCell.Int32 variant_value:
+                stream.WriteInt(6);
+                FfiConverterInt32.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case HostCell.UInt variant_value:
+                stream.WriteInt(7);
+                FfiConverterUInt64.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case HostCell.WideInt variant_value:
+                stream.WriteInt(8);
+                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                break;
+            case HostCell.Float variant_value:
+                stream.WriteInt(9);
+                FfiConverterDouble.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case HostCell.Decimal variant_value:
+                stream.WriteInt(10);
+                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                break;
+            case HostCell.Date variant_value:
+                stream.WriteInt(11);
+                FfiConverterInt64.INSTANCE.Write(variant_value.Days, stream);
+                break;
+            case HostCell.Timestamp variant_value:
+                stream.WriteInt(12);
+                FfiConverterInt64.INSTANCE.Write(variant_value.Micros, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeHostCell.Write()", value));

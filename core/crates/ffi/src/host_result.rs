@@ -1,28 +1,51 @@
 // A result the host fills, for an app with no engine in the library: the macOS app opens a builder, feeds it the
-// rows its plugin returns, and reads the set back through the window cursor (core ADR 0063). The sink of #4523 adds a
-// typed column entry per engine; until then a plugin's cells arrive as the server's text or bytes and convert once here.
+// rows its plugin returns, and reads the set back through the window cursor (core ADR 0063). A column carries a
+// `ValueKind` and a cell a typed value, so the store sorts and filters by value as the Linux and Windows core path
+// does; a cell left as the server's text or bytes still converts once here. Feeding each engine's typed cells in (the
+// plugin column-batch sink of #4523) is the adopters' follow-on; this is the typed boundary they fill.
 
+use std::str::FromStr;
 use std::sync::Arc;
 
+use chrono::{DateTime, TimeDelta};
 use tablepro_core::Value;
-use tablepro_core::column::{ColumnType, ResultColumn};
+use tablepro_core::column::{
+    BoolStorage, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, ResultColumn, TemporalZone,
+    has_dynamic_storage,
+};
+use tablepro_core::value::{SqlDecimal, Temporal, WideInteger};
 
 use crate::results::{ResultSet, ResultStore, ValueKind};
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct HostColumn {
     pub name: String,
-    // The engine's type name, shown as the column's type. The store reads the cells as the server's text, so the kind
-    // stays Other until the column-batch sink of #4523 carries a typed kind.
+    // The engine's type name, shown as the column's type.
     pub type_name: String,
+    // The value kind the host resolved. A kind with a typed cell (numbers, bool, date, timestamp) makes the column
+    // sort and filter by value and show that kind; any other kind reads as the server's text, as before #4523.
+    pub value_kind: ValueKind,
 }
 
-// One cell as a plugin's frozen `PluginCellValue` carries it: text already formatted by the engine, raw bytes, or null.
+// One cell: a typed value the host decoded off the wire, or the server's text or bytes, or null. A wide integer or a
+// decimal whose text does not parse stays text, so nothing shown changes.
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum HostCell {
     Null,
     Text { text: String },
     Bytes { bytes: Vec<u8> },
+    Bool { value: bool },
+    Int { value: i64 },
+    // MongoDB reads a 32-bit int apart from a long, so an edit writes it back as one.
+    Int32 { value: i32 },
+    UInt { value: u64 },
+    WideInt { text: String },
+    Float { value: f64 },
+    Decimal { text: String },
+    // Days from 1970-01-01, or the i64 limits for infinity.
+    Date { days: i64 },
+    // Microseconds from 1970-01-01 00:00 read as UTC, or the i64 limits for infinity.
+    Timestamp { micros: i64 },
 }
 
 impl From<HostCell> for Value {
@@ -31,7 +54,39 @@ impl From<HostCell> for Value {
             HostCell::Null => Value::Null,
             HostCell::Text { text } => Value::Text(text),
             HostCell::Bytes { bytes } => Value::Bytes(bytes),
+            HostCell::Bool { value } => Value::Bool(value),
+            HostCell::Int { value } => Value::Int(value),
+            HostCell::Int32 { value } => Value::Int32(value),
+            HostCell::UInt { value } => Value::UInt(value),
+            HostCell::WideInt { text } => WideInteger::from_str(&text).map_or(Value::Text(text), Value::WideInt),
+            HostCell::Float { value } => Value::Float64(value),
+            HostCell::Decimal { text } => SqlDecimal::from_str(&text).map_or(Value::Text(text), Value::Decimal),
+            HostCell::Date { days } => Value::Date(temporal_from_raw(days, |days| {
+                DateTime::UNIX_EPOCH
+                    .date_naive()
+                    .checked_add_signed(TimeDelta::try_days(days)?)
+            })),
+            HostCell::Timestamp { micros } => Value::Timestamp(temporal_from_raw(micros, |micros| {
+                Some(DateTime::from_timestamp_micros(micros)?.naive_utc())
+            })),
         }
+    }
+}
+
+// As `cell_view::from_raw` reads a temporal `raw` back: the i64 limits are infinity, and a value chrono cannot place
+// still orders past every finite one on the side its sign points to.
+fn temporal_from_raw<T>(raw: i64, finite: impl FnOnce(i64) -> Option<T>) -> Temporal<T> {
+    match raw {
+        i64::MAX => Temporal::Infinity,
+        i64::MIN => Temporal::NegInfinity,
+        raw => finite(raw).map_or(
+            if raw < 0 {
+                Temporal::NegInfinity
+            } else {
+                Temporal::Infinity
+            },
+            Temporal::Finite,
+        ),
     }
 }
 
@@ -88,8 +143,57 @@ impl HostResultBuilder {
 fn columns_of(columns: Vec<HostColumn>) -> Arc<[ResultColumn]> {
     columns
         .into_iter()
-        .map(|column| ResultColumn::new(column.name, ColumnType::untyped_text(column.type_name)))
+        .map(|column| ResultColumn::new(column.name, column_type(column.type_name, column.value_kind)))
         .collect()
+}
+
+// A typed `ColumnType` for a kind the host carries typed cells for, built the way a driver builds a result column
+// (`has_dynamic_storage`, `ReadForm::Native`), so the store sorts and filters by value and the header shows the kind.
+// Any other kind reads as the server's text, as before #4523.
+fn column_type(type_name: String, value_kind: ValueKind) -> ColumnType {
+    let Some(kind) = column_kind(value_kind) else {
+        return ColumnType::untyped_text(type_name);
+    };
+    ColumnType {
+        name: type_name,
+        dynamic_storage: has_dynamic_storage(&kind),
+        read_form: ReadForm::Native,
+        catalog: None,
+        kind,
+    }
+}
+
+// The representative `ColumnKind` for a value kind the host declared. Only the kinds with a typed `HostCell` are
+// placed; the widths and precisions the host lost do not change sort or display, since each cell carries its own
+// value. `None` leaves the column reading as the server's text.
+fn column_kind(value_kind: ValueKind) -> Option<ColumnKind> {
+    Some(match value_kind {
+        ValueKind::Bool => ColumnKind::Bool(BoolStorage::Native),
+        ValueKind::Integer => integer(true),
+        ValueKind::UnsignedInteger => integer(false),
+        ValueKind::WideInteger => ColumnKind::Integer(IntegerKind {
+            width: IntegerWidth::W128,
+            signed: true,
+        }),
+        ValueKind::Float => ColumnKind::Float(FloatWidth::F64),
+        ValueKind::Decimal => ColumnKind::Decimal {
+            precision: None,
+            scale: None,
+        },
+        ValueKind::Date => ColumnKind::Date,
+        ValueKind::Timestamp => ColumnKind::Timestamp {
+            fractional_digits: None,
+            zone: TemporalZone::Naive,
+        },
+        _ => return None,
+    })
+}
+
+fn integer(signed: bool) -> ColumnKind {
+    ColumnKind::Integer(IntegerKind {
+        width: IntegerWidth::W64,
+        signed,
+    })
 }
 
 // The `ValueKind` a window's `column_kinds`/`cell_kinds` byte names, so the Swift reader never copies the 0..22 map.
@@ -107,12 +211,27 @@ mod tests {
             HostColumn {
                 name: "id".to_owned(),
                 type_name: "int".to_owned(),
+                value_kind: ValueKind::Other,
             },
             HostColumn {
                 name: "note".to_owned(),
                 type_name: "text".to_owned(),
+                value_kind: ValueKind::Other,
             },
         ]
+    }
+
+    fn typed(value_kind: ValueKind) -> Vec<HostColumn> {
+        vec![HostColumn {
+            name: "c".to_owned(),
+            type_name: "t".to_owned(),
+            value_kind,
+        }]
+    }
+
+    async fn sorted_text(builder: &HostResultBuilder, ascending: bool) -> Vec<Option<String>> {
+        let set = builder.set().sorted(0, ascending, None).await.unwrap();
+        (0..set.row_count()).map(|row| set.cell_text(row, 0).unwrap()).collect()
     }
 
     fn rows() -> Vec<Vec<HostCell>> {
@@ -169,6 +288,7 @@ mod tests {
             vec![HostColumn {
                 name: "n".to_owned(),
                 type_name: "int".to_owned(),
+                value_kind: ValueKind::Other,
             }],
         );
 
@@ -195,5 +315,119 @@ mod tests {
         assert_eq!(value_kind_from_byte(7), ValueKind::Text);
         assert_eq!(value_kind_from_byte(22), ValueKind::Undecodable);
         assert_eq!(value_kind_from_byte(200), ValueKind::Other);
+    }
+
+    // A text column would order these by `natural_text_order`, which reads `-10` as greater than `-5`.
+    #[tokio::test]
+    async fn a_typed_integer_column_orders_by_value_not_by_text() {
+        let builder = HostResultBuilder::new(0, typed(ValueKind::Integer));
+        builder.append(
+            [3, -5, -10, 100]
+                .into_iter()
+                .map(|value| vec![HostCell::Int { value }])
+                .collect(),
+        );
+        builder.finish(Some(4), false);
+
+        let ascending = vec![s("-10"), s("-5"), s("3"), s("100")];
+        assert_eq!(sorted_text(&builder, true).await, ascending);
+        assert_eq!(
+            sorted_text(&builder, false).await,
+            ascending.into_iter().rev().collect::<Vec<_>>()
+        );
+    }
+
+    // `natural_text_order` reads `1.5` as less than `1.25`; the numeric order is the other way, and the server text is
+    // kept exactly (no padding).
+    #[tokio::test]
+    async fn a_typed_decimal_column_orders_numerically_and_keeps_its_text() {
+        let builder = HostResultBuilder::new(0, typed(ValueKind::Decimal));
+        builder.append(
+            ["1.5", "1.25", "-10"]
+                .into_iter()
+                .map(|text| vec![HostCell::Decimal { text: text.to_owned() }])
+                .collect(),
+        );
+        builder.finish(Some(3), false);
+
+        assert_eq!(sorted_text(&builder, true).await, vec![s("-10"), s("1.25"), s("1.5")]);
+    }
+
+    #[tokio::test]
+    async fn a_typed_date_column_orders_by_instant() {
+        let builder = HostResultBuilder::new(0, typed(ValueKind::Date));
+        builder.append(
+            [5, -3, 100]
+                .into_iter()
+                .map(|days| vec![HostCell::Date { days }])
+                .collect(),
+        );
+        builder.finish(Some(3), false);
+
+        assert_eq!(
+            sorted_text(&builder, true).await,
+            vec![s("1969-12-29"), s("1970-01-06"), s("1970-04-11")]
+        );
+    }
+
+    #[test]
+    fn a_column_shows_the_kind_the_host_resolved() {
+        let kinds = [
+            ValueKind::Bool,
+            ValueKind::Integer,
+            ValueKind::UnsignedInteger,
+            ValueKind::WideInteger,
+            ValueKind::Float,
+            ValueKind::Decimal,
+            ValueKind::Date,
+            ValueKind::Timestamp,
+        ];
+        for kind in kinds {
+            let set = HostResultBuilder::new(0, typed(kind)).set();
+            assert_eq!(set.columns()[0].value_kind, kind, "{kind:?}");
+        }
+        // A kind with no typed cell keeps reading as the server's text.
+        for kind in [ValueKind::Time, ValueKind::Text, ValueKind::Json] {
+            let set = HostResultBuilder::new(0, typed(kind)).set();
+            assert_eq!(set.columns()[0].value_kind, ValueKind::Other, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_wide_integer_past_i64_reads_back_and_an_unparsable_number_stays_text() {
+        let builder = HostResultBuilder::new(0, typed(ValueKind::WideInteger));
+        builder.append(vec![
+            vec![HostCell::WideInt {
+                text: "170141183460469231731687303715884105727".to_owned(),
+            }],
+            vec![HostCell::WideInt {
+                text: "not a number".to_owned(),
+            }],
+        ]);
+        builder.finish(Some(2), false);
+        let set = builder.set();
+
+        assert_eq!(
+            set.cell_text(0, 0).unwrap().as_deref(),
+            Some("170141183460469231731687303715884105727")
+        );
+        assert_eq!(set.cell_text(1, 0).unwrap().as_deref(), Some("not a number"));
+    }
+
+    #[test]
+    fn the_i64_limits_are_infinity() {
+        assert!(matches!(
+            temporal_from_raw::<i32>(i64::MAX, |_| None),
+            Temporal::Infinity
+        ));
+        assert!(matches!(
+            temporal_from_raw::<i32>(i64::MIN, |_| None),
+            Temporal::NegInfinity
+        ));
+        assert!(matches!(temporal_from_raw(0, Some), Temporal::Finite(0)));
+    }
+
+    fn s(text: &str) -> Option<String> {
+        Some(text.to_owned())
     }
 }

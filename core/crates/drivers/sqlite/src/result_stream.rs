@@ -17,13 +17,16 @@ use tablepro_core::sql_syntax::script::{
 };
 use tablepro_core::statement::{BoundParam, Statement};
 use tablepro_core::value::Value;
-use tablepro_core::{DriverError, QueryResult, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation};
+use tablepro_core::{
+    DriverError, QueryResult, ReadEmitter, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation,
+};
 
 use crate::catalog::{result_column_type, storage_class_type};
 use crate::column_origins::column_origins;
 use crate::decode::decode_row;
 use crate::encode::bind_all;
 use crate::errors::map_error;
+use crate::interrupt::InterruptFlag;
 
 /// What a run of statements did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -126,6 +129,73 @@ pub(crate) fn refuse_nul(sql: &str) -> Result<(), DriverError> {
         )),
         false => Ok(()),
     }
+}
+
+/// A generated read kept to `limit` rows, decoded straight into the sink
+/// in batches as sqlx hands each row over, rather than collected whole
+/// and replayed. One result set: `ResultSetStarted`, `Rows` as they
+/// decode, then `ResultSetFinished` (`ReadPastLimit` when rows followed).
+/// No `RowLimitReached`, so the browse sink reads the cut from the finish,
+/// as it does for the other engines (`Connection::stream_bound`).
+pub(crate) async fn stream_bound(
+    connection: &mut SqlxConnection,
+    statement: &Statement,
+    limit: RowLimit,
+    sink: &mut dyn ResultSink,
+    flag: &InterruptFlag,
+) -> Result<(), DriverError> {
+    let sql = statement.sql().to_owned();
+    let mut columns = prepare(connection, &sql).await?;
+    let query = bind_all(sqlx::query(AssertSqlSafe(sql)), statement.params())?;
+    let mut emitter = ReadEmitter::new(sink);
+    let mut more = false;
+    let mut failed = None;
+    {
+        let mut stream = query.fetch(&mut *connection);
+        loop {
+            let row = match stream.try_next().await {
+                Ok(Some(row)) => row,
+                Ok(None) => break,
+                Err(error) => {
+                    failed = Some(map_error(error));
+                    break;
+                }
+            };
+            if emitter.rows() >= limit.get() {
+                more = true;
+                break;
+            }
+            let values = decode_row(&row);
+            if !emitter.is_open() {
+                if columns.iter().any(|column| column.column_type.is_none()) {
+                    resolve(&mut columns, &values);
+                }
+                if let Err(error) = emitter.start(shared(&columns)).await {
+                    failed = Some(error);
+                    break;
+                }
+            }
+            if let Err(error) = emitter.row(values).await {
+                failed = Some(error);
+                break;
+            }
+        }
+        // sqlx steps on a worker thread that only notices the dropped stream once its
+        // current step returns, so a statement left mid-read (stopped at the limit or by
+        // a gone sink) could keep stepping an unbounded row off the clock with its read
+        // lock held. Raise the interrupt so the step gives way before the stream drops;
+        // the next call installs its own flag over this one.
+        if more || failed.is_some() {
+            flag.raise();
+        }
+    }
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    if !emitter.is_open() {
+        emitter.start(shared(&columns)).await?;
+    }
+    emitter.finish_with(more).await
 }
 
 pub(crate) async fn run_bound(
