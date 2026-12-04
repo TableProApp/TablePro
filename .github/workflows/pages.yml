@@ -11,41 +11,15 @@ permissions:
   contents: read
 
 jobs:
-  # deploy-pages lists the run's artifacts once, with no retry. Listed from the job that uploaded it, the
-  # artifact was missing in 4 of 14 release runs, and a re-run of that job uploads a second one, which
-  # deploy-pages refuses. Its README puts the upload in a job of its own.
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    outputs:
-      commit: ${{ steps.snapshot.outputs.commit }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: gh-pages
-          persist-credentials: false
-
-      - id: snapshot
-        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      # A week, so `gh run rerun --failed` can still deploy it (apple/RELEASING.md, When a run fails).
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: .
-          retention-days: 7
-
   deploy:
     name: Deploy
-    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     # Deploys wait in turn instead of replacing each other, so a caller's later jobs (release.yml notify) always run.
+    # The checkout runs inside the group too, so the last deploy is always the newest gh-pages.
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -54,23 +28,40 @@ jobs:
       contents: read
       pages: write
       id-token: write
+    env:
+      # One name per attempt: a re-run uploads again, and deploy-pages refuses two artifacts of one name.
+      ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
     steps:
-      # Build ran outside the group, so a newer snapshot may have deployed first. Every gh-pages writer runs this
-      # workflow after its push, so the run that moved the branch deploys it.
-      - id: current
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          persist-credentials: false
+
+      - id: upload
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: .
+
+      # deploy-pages lists the run's artifacts once, with no retry, and right after the upload that list missed
+      # the artifact in 4 of 14 release runs.
+      - name: Wait for the artifact to be listed
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SNAPSHOT: ${{ needs.build.outputs.commit }}
+          RUN_ID: ${{ github.run_id }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
         run: |
-          head="$(gh api "repos/$REPO/branches/gh-pages" -q .commit.sha)"
-          if [ "$head" = "$SNAPSHOT" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::gh-pages moved from $SNAPSHOT to $head; the run that moved it deploys it."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          fi
+          for _ in $(seq 1 30); do
+            if gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?name=$ARTIFACT_NAME" -q '.artifacts[].id' | grep -qx "$ARTIFACT_ID"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Artifact $ARTIFACT_NAME ($ARTIFACT_ID) is still not listed on run $RUN_ID."
+          exit 1
 
       - id: deploy
-        if: steps.current.outputs.deploy == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ env.ARTIFACT_NAME }}
