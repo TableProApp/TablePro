@@ -17,6 +17,7 @@ engines = [
     "dep:tablepro-driver-cassandra",
     "dep:tablepro-driver-clickhouse",
     "dep:tablepro-driver-duckdb",
+    "dep:tablepro-driver-hana",
     "dep:tablepro-driver-mongodb",
     "dep:tablepro-driver-mssql",
     "dep:tablepro-driver-mysql",
@@ -38,6 +39,7 @@ tablepro-core.workspace = true
 tablepro-driver-cassandra = { workspace = true, optional = true }
 tablepro-driver-clickhouse = { workspace = true, optional = true }
 tablepro-driver-duckdb = { workspace = true, optional = true }
+tablepro-driver-hana = { workspace = true, optional = true }
 tablepro-driver-mongodb = { workspace = true, optional = true }
 tablepro-driver-mssql = { workspace = true, optional = true }
 tablepro-driver-mysql = { workspace = true, optional = true }

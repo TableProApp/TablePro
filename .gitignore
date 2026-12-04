@@ -6,6 +6,9 @@
 # Cargo's output for the workspace at the top
 /target/
 
+# Local Windows build artifacts
+/windows/_build/
+
 # Claude Code worktrees and per-session state
 .claude/worktrees/
 
