@@ -346,7 +346,9 @@ struct TableRows: Sendable {
             guard let row = positions[id], var unloaded = sparse.unloadedColumns[id] else { continue }
             for (column, value) in columns where unloaded[column] != nil {
                 guard column < rows[row].values.count else { continue }
-                rows[row].values[column] = masks.value(value, column: column)
+                let masked = masks.value(value, column: column)
+                rows[row].values[column] = masked
+                overlay.setEdit(id, column: column, value: masked)
                 unloaded.removeValue(forKey: column)
                 changed.insert(CellPosition(row: row, column: column))
             }
@@ -410,6 +412,11 @@ struct TableRows: Sendable {
         let wasUnloaded = sparse.removeUnloadedColumn(column, for: id)
         guard rows[row].values[column] != value || wasAbsent != isAbsent || wasUnloaded else { return false }
         rows[row].values[column] = value
+        if case .inserted = id {
+            overlay.editInserted(id, column: column, value: value)
+        } else {
+            overlay.setEdit(id, column: column, value: value)
+        }
         if isAbsent != wasAbsent {
             sparse.setAbsent(isAbsent, column: column, for: id)
         }
@@ -427,6 +434,7 @@ struct TableRows: Sendable {
         let newIndex = rows.count
         rows.append(Row(id: id, values: normalized))
         positions.append(id, at: newIndex)
+        overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
         return .rowsInserted(IndexSet(integer: newIndex))
     }
@@ -442,6 +450,7 @@ struct TableRows: Sendable {
         let normalized = Self.normalize(values: values, toCount: columns.count)
         rows.insert(Row(id: id, values: normalized), at: index)
         positions.reindex(from: index, in: rows)
+        overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
         return .rowsInserted(IndexSet(integer: index))
     }
@@ -892,6 +901,7 @@ struct TableRows: Sendable {
         for index in indices.reversed() {
             let removedID = rows[index].id
             rows.remove(at: index)
+            overlay.removeRow(removedID)
             sparse.removeRow(removedID)
             rowLocators.removeValue(forKey: removedID)
         }

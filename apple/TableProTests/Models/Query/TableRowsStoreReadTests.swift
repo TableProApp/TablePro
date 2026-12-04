@@ -67,4 +67,41 @@ struct TableRowsStoreReadTests {
         assertStoreMatchesBuffer(tableRows)
         #expect(tableRows.storedValue(at: 0, column: 1) == .text("zoe"))
     }
+
+    @Test func storeReadMatchesAfterEdit() {
+        var tableRows = sample()
+        _ = tableRows.edit(row: 0, column: 1, value: .text("EDITED"))
+        _ = tableRows.edit(row: 2, column: 0, value: .text("30"))
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 0, column: 1) == .text("EDITED"))
+        #expect(tableRows.storedValue(at: 2, column: 0) == .text("30"))
+        // an untouched cell still reads the store
+        #expect(tableRows.storedValue(at: 0, column: 0) == .text("1"))
+    }
+
+    @Test func storeReadMatchesAfterInsert() {
+        var tableRows = sample()
+        _ = tableRows.appendInsertedRow(values: [.text("4"), .text("dan"), .bytes(Data([0xaa]))])
+        #expect(tableRows.count == 4)
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 3, column: 1) == .text("dan"))
+        #expect(tableRows.storedValue(at: 3, column: 2) == .bytes(Data([0xaa])))
+    }
+
+    @Test func storeReadMatchesAfterEditingAnInsertedRow() {
+        var tableRows = sample()
+        _ = tableRows.appendInsertedRow(values: [.text("4"), .text("dan"), .null])
+        _ = tableRows.edit(row: 3, column: 1, value: .text("daniel"))
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 3, column: 1) == .text("daniel"))
+    }
+
+    @Test func storeReadMatchesAfterRemove() {
+        var tableRows = sample()
+        _ = tableRows.remove(at: IndexSet(integer: 1))
+        #expect(tableRows.count == 2)
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 0, column: 0) == .text("1"))
+        #expect(tableRows.storedValue(at: 1, column: 0) == .text("3"))
+    }
 }
