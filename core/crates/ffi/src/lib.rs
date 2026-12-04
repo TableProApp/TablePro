@@ -30,6 +30,7 @@ mod foreign_import;
 mod history;
 mod host;
 mod host_key;
+mod host_result;
 mod host_stores;
 mod import;
 mod key_read;
@@ -163,6 +164,8 @@ pub use mcp::{
 };
 pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag, PromptReasonTag, PromptRequest};
 pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys};
+#[doc(hidden)]
+pub use results::bench;
 pub use results::{CellBytes, CellTextHead, GridCopy, GridCopyFormat, ResultColumnInfo, ResultSet, ValueKind};
 pub use row_edits::{
     CellEdit, EditColumnInfo, EditLock, EditStart, GridOverlay, OverlayCell, OverlayRow, PendingCell, PendingKind,

@@ -38,6 +38,11 @@ impl JsonText {
     pub fn as_str(&self) -> &str {
         &self.text
     }
+
+    // For text a batch kept from a `JsonText`, which was checked when it was made.
+    pub(crate) fn from_checked(text: &str) -> Self {
+        Self { text: text.into() }
+    }
 }
 
 #[cfg(test)]

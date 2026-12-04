@@ -496,7 +496,7 @@ mod tests {
     fn cut_set() -> ResultSet {
         let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("n", ColumnType::untyped_text("int"))].into();
         let store = Arc::new(ResultStore::new(columns));
-        store.append(&[vec![Value::Int(1)], vec![Value::Int(2)]]);
+        store.append_rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]]);
         store.finish_as(None, Truncation::ReadPastLimit);
         ResultSet::new(0, store)
     }
@@ -519,7 +519,7 @@ mod tests {
             .into();
         let store = Arc::new(ResultStore::new(columns));
         let text = |value: &str| Value::Text(value.to_owned());
-        store.append(&[
+        store.append_rows(vec![
             vec![text("1"), text("ann@example.com"), text("+1 555 0100"), text("vip")],
             vec![text("2"), Value::Null, Value::Null, Value::Null],
         ]);
@@ -575,7 +575,7 @@ mod tests {
         let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("note", ColumnType::untyped_text("text"))].into();
         let store = Arc::new(ResultStore::new(columns));
         let held: Vec<Vec<Value>> = (0..rows).map(|_| vec![Value::Text("x".repeat(chars))]).collect();
-        store.append(&held);
+        store.append_rows(held);
         store.finish();
         Arc::new(ResultSet::new(0, store))
     }

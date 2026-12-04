@@ -10,6 +10,8 @@ import Combine
 @MainActor
 final class DataGridViewController: NSViewController, DataGridMountedView {
     private(set) var model: DataGridModel
+    // Bumped by adopt(). A sheet or file-panel callback that began under the outgoing model captures this and drops when it no longer matches, so a tab switch mid-sheet never confirms into the new model.
+    private(set) var adoptionEpoch = 0
     let presenter: DataGridCellPresenter
     let container = DataGridContainerView()
     let editingState = DataGridEditingState()
@@ -119,9 +121,14 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     func adopt(_ newModel: DataGridModel) {
         guard newModel !== model else { return }
         _ = commitCellEditing()
+        // Its Apply resolves the column against `self.model`, so a filter left open would hit the new model's column.
+        dismissValueFilterPopover()
+        // A value load in flight for the outgoing model must not run its command's retry against the new one.
+        menuState.loader.invalidate()
         saveViewportAnchor()
         model.detach(self)
         model = newModel
+        adoptionEpoch &+= 1
         presenter.adopt(newModel)
         drawnSelection = .empty
         resultColumnIDs = []
@@ -131,7 +138,12 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
         pendingPageReveal = nil
         wrapState.geometry = nil
         mount()
+        // The summary state is shared across the tab models, so attach() no-ops on the swap; recompute for the new selection.
+        selectionSummaryTracker.selectionDidChange()
     }
+
+    // False once adopt() has swapped the model since `epoch` was captured: a sheet or file-panel callback that resolves through self.model must bail.
+    func isCurrentAdoption(_ epoch: Int) -> Bool { adoptionEpoch == epoch }
 
     // A new mount of the same model can arrive before this one goes, so only the current mount writes the anchor.
     func dismantle() {

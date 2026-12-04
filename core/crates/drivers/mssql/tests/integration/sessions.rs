@@ -143,6 +143,27 @@ async fn go_batches_run_in_order_and_continue_after_an_error() {
     assert_eq!(events.rows(), vec![vec![Value::Int(1)], vec![Value::Int(3)]]);
 }
 
+// The conversion fails at the sixth row, after the server sent the five before it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_statement_that_fails_partway_keeps_the_rows_sent_before_and_no_end() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let session = session(connection.as_ref()).await;
+
+    let (summary, events) = run(
+        session.as_ref(),
+        "SELECT n, CAST(CASE WHEN n < 6 THEN '1' ELSE 'x' END AS int) AS x \
+         FROM (VALUES (1), (2), (3), (4), (5), (6), (7)) AS s (n)",
+    )
+    .await;
+
+    assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
+    let kept: Vec<Value> = events.rows().into_iter().map(|row| row[0].clone()).collect();
+    assert_eq!(kept, (1..=5).map(Value::Int).collect::<Vec<_>>());
+    assert!(events.finished().is_empty(), "{:?}", events.finished());
+}
+
 const TRACED_SCHEMA: &str = "CREATE TABLE dbo.t (id int PRIMARY KEY, a nvarchar(20), b int)
 GO
 INSERT INTO dbo.t VALUES (1, N'one', 10)

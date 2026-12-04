@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tablepro_core::{DriverError, ReadStatement, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation, UserSql};
+use tablepro_core::{
+    DriverError, ReadStatement, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation, UserSql,
+};
 
 use crate::conformance::support::{CALL_DEADLINE, connect, expect, statement, within, writable};
 use crate::conformance::{ConformanceEngine, ConformanceFailure};
@@ -10,13 +12,13 @@ use crate::lock;
 
 const CASE: &str = "stream_read_streams_every_row_in_bounded_batches";
 
-/// Enough rows that a driver gathering the whole result before handing
-/// any of it on shows up as one oversized batch.
-const ROWS: u64 = 50_000;
+/// Over three of the largest batches, so a driver gathering the whole
+/// result before handing any of it on shows up as one oversized batch.
+const ROWS: u64 = 200_000;
 
-/// Far above the batch a driver sends and far below the whole read, so
-/// the rows held between two sink calls stay bounded.
-const MAX_BATCH_ROWS: usize = 4_096;
+/// The most rows a batch holds, far below the whole read, so the rows
+/// held between two sink calls stay bounded.
+const MAX_BATCH_ROWS: usize = ResultBatch::MAX_ROWS;
 
 /// A read long enough that running it to its end after the sink stopped
 /// would deliver far more than the one batch the sink took.
@@ -26,7 +28,7 @@ const STOPPED_ROWS: u64 = 1_000_000;
 /// from hanging the suite.
 const STREAM_DEADLINE: Duration = Duration::from_secs(120);
 
-/// Case 15: an export streams every row of a 50,000-row read through the
+/// Case 15: an export streams every row of a 200,000-row read through the
 /// sink in bounded batches, inside one started and finished result set,
 /// and a sink that stops reading ends the read without being reported
 /// as a whole one. The connection answers afterwards.
@@ -136,9 +138,9 @@ impl ResultSink for TallySink {
                 seen.started += 1;
                 seen.open = true;
             }
-            ResultEvent::Rows(rows) => {
+            ResultEvent::Rows(batch) => {
                 seen.out_of_set |= !seen.open;
-                seen.batches.push(rows.len());
+                seen.batches.push(batch.len());
             }
             ResultEvent::ResultSetFinished { truncation, .. } => {
                 seen.out_of_set |= !seen.open;
@@ -171,7 +173,10 @@ mod tests {
         let mut events = vec![ResultEvent::ResultSetStarted { columns }];
         let mut total = 0_u64;
         for rows in batches {
-            events.push(ResultEvent::Rows(vec![vec![Value::Int(1)]; *rows]));
+            events.push(ResultEvent::Rows(ResultBatch::from_rows(vec![
+                vec![Value::Int(1)];
+                *rows
+            ])));
             total += *rows as u64;
         }
         events.push(ResultEvent::ResultSetFinished {

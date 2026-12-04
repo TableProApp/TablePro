@@ -867,7 +867,9 @@ fn a_table_view_is_read_up_to_the_plans_rows_before_the_form_shows() {
     let mut script = ConnectionScript::default();
     script.stream_read.always(FakeReply::ok(vec![
         tablepro_core::ResultEvent::ResultSetStarted { columns },
-        tablepro_core::ResultEvent::Rows((0..7).map(|row| vec![Value::Text(format!("n{row}"))]).collect()),
+        tablepro_core::ResultEvent::Rows(tablepro_core::ResultBatch::from_rows(
+            (0..7).map(|row| vec![Value::Text(format!("n{row}"))]).collect(),
+        )),
         tablepro_core::ResultEvent::ResultSetFinished {
             retained: 7,
             total_rows: Some(7),

@@ -154,7 +154,10 @@ fn collector_maps_events() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["a"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![
+                vec![Value::Int(1)],
+                vec![Value::Int(2)],
+            ])),
             ResultEvent::RowLimitReached { retained: 2 },
             ResultEvent::ResultSetFinished {
                 retained: 2,
@@ -230,7 +233,7 @@ fn a_set_the_driver_cut_at_the_runs_room_names_the_run_limit() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["a"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(1)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![vec![Value::Int(1)]])),
             ResultEvent::RowLimitReached { retained: 1 },
             ResultEvent::ResultSetFinished {
                 retained: 1,
@@ -252,7 +255,10 @@ fn a_set_cut_for_size_says_so_before_and_after_it_ends() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["a"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(1)], vec![Value::Int(2)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![
+                vec![Value::Int(1)],
+                vec![Value::Int(2)],
+            ])),
             ResultEvent::ByteLimitReached { retained: 2 },
         ]
     };
@@ -302,7 +308,7 @@ fn a_batch_with_no_bytes_left_keeps_no_rows_and_says_why() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["a"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(1)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![vec![Value::Int(1)]])),
             ResultEvent::ByteLimitReached { retained: 1 },
             ResultEvent::ResultSetFinished {
                 retained: 1,
@@ -325,7 +331,7 @@ fn a_set_cut_by_the_limit_and_then_stopped_stays_truncated() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["a"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(1)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![vec![Value::Int(1)]])),
             ResultEvent::RowLimitReached { retained: 1 },
         ],
         RunEnd::Cancelled,
@@ -385,7 +391,7 @@ fn each_result_set_keeps_the_index_the_store_handed_back() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["a"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(1)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![vec![Value::Int(1)]])),
             ResultEvent::ResultSetFinished {
                 retained: 1,
                 total_rows: None,
@@ -394,7 +400,10 @@ fn each_result_set_keeps_the_index_the_store_handed_back() {
             ResultEvent::ResultSetStarted {
                 columns: columns(&["b"]),
             },
-            ResultEvent::Rows(vec![vec![Value::Int(2)], vec![Value::Int(3)]]),
+            ResultEvent::Rows(crate::ResultBatch::from_rows(vec![
+                vec![Value::Int(2)],
+                vec![Value::Int(3)],
+            ])),
             ResultEvent::ResultSetFinished {
                 retained: 2,
                 total_rows: None,

@@ -633,9 +633,12 @@ struct MainEditorContentView: View {
 
             if presentation.showsStatusBar {
                 if let model = coordinator.activeGridModel {
-                    DataGridModelReader(model: model) { model in
-                        statusBar(tab: tab, selectedRowCount: model.selection.affectedRows.count)
+                    // The results section is reused across tabs so the grid controller can be (G4b); key the reader to
+                    // the model so a tab switch resubscribes it to the new tab's revisions instead of the old tab's.
+                    StatusBarModelReader(model: model) { selectedRowCount in
+                        statusBar(tab: tab, selectedRowCount: selectedRowCount)
                     }
+                    .id(ObjectIdentifier(model))
                 } else {
                     statusBar(tab: tab, selectedRowCount: 0)
                 }

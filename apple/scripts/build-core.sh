@@ -115,6 +115,15 @@ cargo run --locked --quiet -p tablepro-bindgen --bin uniffi-bindgen-swift -- \
     "$(archive "${TRIPLES[0]}")" "$BUILD_DIR/include"
 mv "$BUILD_DIR/include/TableProFFI.swift" "$PACKAGE_DIR/Sources/TableProFFI/TableProFFI.swift"
 
+# The window cursor ABI (core/crates/ffi/src/window_abi.rs) is raw extern "C", not UniFFI, so its hand-written header
+# joins the generated TableProFFIC module. The header is pinned to the Rust structs by window_abi.rs's layout test.
+cp "$PACKAGE_DIR/CHeaders/window_abi.h" "$BUILD_DIR/include/window_abi.h"
+awk '{ print } /header "TableProFFIC.h"/ { print "    header \"window_abi.h\"" }' \
+    "$BUILD_DIR/include/module.modulemap" > "$BUILD_DIR/include/module.modulemap.tmp"
+mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
+grep -q 'header "window_abi.h"' "$BUILD_DIR/include/module.modulemap" \
+    || { echo "build-core.sh: could not add window_abi.h to the TableProFFIC module map" >&2; exit 1; }
+
 XCFRAMEWORK_ARGS=()
 for library in "${LIBRARIES[@]}"; do
     XCFRAMEWORK_ARGS+=(-library "$library" -headers "$BUILD_DIR/include")

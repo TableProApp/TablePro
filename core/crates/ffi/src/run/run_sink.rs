@@ -48,13 +48,13 @@ impl ResultSink for RunSink {
                     columns: infos,
                 }
             }
-            ResultEvent::Rows(rows) => {
+            ResultEvent::Rows(batch) => {
                 let Some((set_index, store)) = &self.current else {
                     return SinkFlow::Continue;
                 };
                 RunEvent::RowsAppended {
                     set_index: *set_index,
-                    row_count: store.append(&rows),
+                    row_count: store.append(batch),
                 }
             }
             ResultEvent::RowLimitReached { retained } => RunEvent::RowLimitReached {
@@ -101,7 +101,7 @@ impl RunSink {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{ColumnType, ResultColumn};
-    use tablepro_core::{ServerNotice, Truncation, Value};
+    use tablepro_core::{ResultBatch, ServerNotice, Truncation, Value};
 
     use super::*;
     use crate::run::{RunListener, RunOutcome, TransactionStateTag, TruncationTag};
@@ -120,8 +120,10 @@ mod tests {
         let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("blob", ColumnType::untyped_text(""))].into();
 
         sink.accept(ResultEvent::ResultSetStarted { columns }).await;
-        sink.accept(ResultEvent::Rows(vec![vec![Value::Text("a".repeat(5_000))]]))
-            .await;
+        sink.accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Text(
+            "a".repeat(5_000),
+        )]])))
+        .await;
         sink.accept(ResultEvent::ByteLimitReached { retained: 1 }).await;
         sink.accept(ResultEvent::ResultSetFinished {
             retained: 1,
@@ -159,7 +161,8 @@ mod tests {
             columns: columns.clone(),
         })
         .await;
-        sink.accept(ResultEvent::Rows(vec![vec![Value::Int(1)]])).await;
+        sink.accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Int(1)]])))
+            .await;
         sink.accept(ResultEvent::ResultSetFinished {
             retained: 1,
             total_rows: None,
@@ -169,7 +172,8 @@ mod tests {
         let cancelled = Arc::new(RunState::new(Box::new(Quiet)));
         let mut sink = RunSink::new(cancelled.clone(), ByteLimit::EDITOR_DEFAULT);
         sink.accept(ResultEvent::ResultSetStarted { columns }).await;
-        sink.accept(ResultEvent::Rows(vec![vec![Value::Int(1)]])).await;
+        sink.accept(ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Int(1)]])))
+            .await;
 
         cancelled.finish(RunOutcome::Completed { elapsed_ms: 0 }, TransactionStateTag::Idle);
 

@@ -8,7 +8,7 @@ use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 use tablepro_core::{DriverError, ReadEmitter, ReadOnlyRefusal, ReadStatement, ResultSink, StreamSummary};
 
 use crate::catalog::result_column;
-use crate::decode::decode_row;
+use crate::decode::push_cells;
 use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
@@ -161,9 +161,8 @@ async fn row_of(
             .collect();
         emitter.start(columns).await?;
     }
-    emitter
-        .row(decode_row(row, format, MySqlTimestampMode::WorkspaceUtc))
-        .await
+    push_cells(row, format, MySqlTimestampMode::WorkspaceUtc, emitter);
+    emitter.end_row().await
 }
 
 #[cfg(test)]

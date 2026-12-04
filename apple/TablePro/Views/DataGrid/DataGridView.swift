@@ -33,7 +33,9 @@ private struct DataGridFindBarSlot: View {
 
     var body: some View {
         if find.isVisible {
+            // The grid controller is reused across tabs; keying the bar to the model gives each tab its own status and pending-search state.
             DataGridFindBar(model: model)
+                .id(ObjectIdentifier(model))
         }
     }
 }

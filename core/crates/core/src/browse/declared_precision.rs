@@ -53,7 +53,7 @@ impl ResultSink for DeclaredPrecisionSink {
 }
 
 /// `None` when no column takes anything from the catalogue.
-fn declared_columns(columns: &[ResultColumn], catalog: &[ColumnInfo]) -> Option<Arc<[ResultColumn]>> {
+pub(super) fn declared_columns(columns: &[ResultColumn], catalog: &[ColumnInfo]) -> Option<Arc<[ResultColumn]>> {
     let refined: Vec<(usize, ColumnKind)> = columns
         .iter()
         .zip(catalog)
@@ -257,7 +257,10 @@ mod tests {
             columns: read,
         })
         .await;
-        sink.accept(ResultEvent::Rows(vec![vec![Value::Null]])).await;
+        sink.accept(ResultEvent::Rows(crate::ResultBatch::from_rows(vec![vec![
+            Value::Null,
+        ]])))
+        .await;
 
         let events = seen.0.lock().expect("the events");
         let columns: Vec<ColumnKind> = events

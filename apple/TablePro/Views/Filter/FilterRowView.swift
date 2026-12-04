@@ -411,6 +411,7 @@ struct FilterRowView: View {
             )
             .alignmentGuide(.filterRowLine) { _ in FilterValueTextField.singleLineHeight(for: .small) / 2 }
             .accessibilityLabel(String(localized: "WHERE clause"))
+            .help(String(localized: "A WHERE condition, e.g. status = 'active'. Sort by clicking a column header."))
         } else if filter.filterOperator.requiresValue {
             if let allowedValues = allowedValuesForCurrentColumn,
                pickerEligibleOperators.contains(filter.filterOperator) {

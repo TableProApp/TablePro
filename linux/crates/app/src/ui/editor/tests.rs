@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::column::{ColumnType, ResultColumn};
-use tablepro_core::{DriverError, EditorSession, QueryTimeout, ResultEvent, TransactionState, Truncation, Value};
+use tablepro_core::{
+    DriverError, EditorSession, QueryTimeout, ResultBatch, ResultEvent, TransactionState, Truncation, Value,
+};
 use tablepro_session::Session;
 use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
 use tablepro_session::operation::DefaultDeadlines;
@@ -750,7 +752,9 @@ fn result_set(rows: u64, total_rows: Option<u64>, truncation: Truncation) -> Fak
     let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("n", ColumnType::untyped_text("text"))].into();
     let mut events = vec![
         ResultEvent::ResultSetStarted { columns },
-        ResultEvent::Rows((0..rows).map(|row| vec![Value::Int(row as i64)]).collect()),
+        ResultEvent::Rows(ResultBatch::from_rows(
+            (0..rows).map(|row| vec![Value::Int(row as i64)]).collect(),
+        )),
     ];
     if truncation != Truncation::Complete {
         events.push(ResultEvent::RowLimitReached { retained: rows });
@@ -3263,7 +3267,7 @@ mod result_edits {
             ResultEvent::ResultSetStarted {
                 columns: columns.into(),
             },
-            ResultEvent::Rows(rows),
+            ResultEvent::Rows(ResultBatch::from_rows(rows)),
             ResultEvent::ResultSetFinished {
                 retained: 2,
                 total_rows: Some(2),

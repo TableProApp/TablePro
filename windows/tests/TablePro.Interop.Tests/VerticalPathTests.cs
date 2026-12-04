@@ -142,8 +142,9 @@ public sealed class VerticalPathTests
         using var set = run.GetResultSet(0);
         Assert.NotNull(set);
 
-        using var descending = await set.SortedAsync(0, ascending: false);
-        using var byNote = await set.SortedAsync(1, ascending: true);
+        var cancel = TestContext.Current.CancellationToken;
+        using var descending = await set.SortedAsync(0, ascending: false, cancel);
+        using var byNote = await set.SortedAsync(1, ascending: true, cancel);
         using var cursor = descending.OpenCursor();
         var window = cursor.Fetch(0, 10, 0, 1, 64);
 
@@ -153,7 +154,9 @@ public sealed class VerticalPathTests
         Assert.Null(byNote.GetCellText(0, 1));
         Assert.Equal("Ada", byNote.GetCellText(0, 0));
         Assert.Equal("Ada", set.GetCellText(0, 0));
-        await Assert.ThrowsAsync<TableProException>(() => set.SortedAsync(5, ascending: true));
+        await Assert.ThrowsAsync<TableProException>(() => set.SortedAsync(5, ascending: true, cancel));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => set.SortedAsync(0, ascending: true, new CancellationToken(canceled: true)));
     }
 
     private static async Task<List<string?>> Column(TablePageRun page, int column)

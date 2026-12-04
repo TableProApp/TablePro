@@ -20841,6 +20841,9 @@
         }
       }
     },
+    "A WHERE condition, e.g. status = 'active'. Sort by clicking a column header." : {
+
+    },
     "A write needs at least one cell. Bigtable does not store empty rows." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

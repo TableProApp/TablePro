@@ -19,6 +19,7 @@ mod row_reference;
 mod select_parts;
 mod sort_key;
 mod split_page;
+mod stream_page;
 #[cfg(test)]
 mod tests;
 
@@ -39,3 +40,4 @@ pub use row_key_layout::RowKeyLayout;
 pub use row_reference::{RowReference, filter_text};
 pub use sort_key::SortKey;
 pub use split_page::split_page;
+pub use stream_page::{StreamedPage, stream_page};

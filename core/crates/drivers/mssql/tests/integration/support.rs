@@ -227,7 +227,7 @@ impl Events {
         self.all()
             .into_iter()
             .filter_map(|event| match event {
-                ResultEvent::Rows(rows) => Some(rows),
+                ResultEvent::Rows(batch) => Some(batch.into_rows()),
                 _ => None,
             })
             .flatten()

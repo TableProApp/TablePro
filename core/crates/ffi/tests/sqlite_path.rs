@@ -523,8 +523,8 @@ async fn a_result_that_cannot_run_again_sorts_the_rows_it_holds() {
     assert!(matches!(run.outcome().await.unwrap(), RunOutcome::Completed { .. }));
     let set = run.result_set(0).unwrap();
 
-    let by_note = set.sorted(1, true).unwrap();
-    let by_number = set.sorted(2, false).unwrap();
+    let by_note = set.sorted(1, true, None).await.unwrap();
+    let by_number = set.sorted(2, false, None).await.unwrap();
     let notes: Vec<_> = (0..by_note.row_count())
         .map(|row| by_note.cell_text(row, 1).unwrap())
         .collect();
@@ -543,7 +543,7 @@ async fn a_result_that_cannot_run_again_sorts_the_rows_it_holds() {
         Some("Ada"),
         "the set itself keeps its order"
     );
-    assert!(set.sorted(3, true).is_err());
+    assert!(set.sorted(3, true, None).await.is_err());
 }
 
 #[tokio::test]

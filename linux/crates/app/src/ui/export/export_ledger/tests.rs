@@ -11,8 +11,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::export::CsvOptions;
 use tablepro_core::meta::{EngineRowId, RowIdentity, TableRef};
 use tablepro_core::{
-    ColumnInfo, DriverError, ErrorCategory, FilterSet, ReadOnlyRefusal, ResultEvent, ServerDiagnostics, ServerInfo,
-    Truncation, UserSql, Value,
+    ColumnInfo, DriverError, ErrorCategory, FilterSet, ReadOnlyRefusal, ResultBatch, ResultEvent, ServerDiagnostics,
+    ServerInfo, Truncation, UserSql, Value,
 };
 use tablepro_session::runtime::CountingHold;
 use tablepro_test_support::{ConnectionScript, FakeReply, StreamEnd};
@@ -211,7 +211,7 @@ fn streamed(batches: usize, size: usize) -> Vec<ResultEvent> {
                 vec![Value::Int(id), Value::Text(format!("user {id}"))]
             })
             .collect();
-        events.push(ResultEvent::Rows(rows));
+        events.push(ResultEvent::Rows(ResultBatch::from_rows(rows)));
     }
     events.push(finished((batches * size) as u64));
     events

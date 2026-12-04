@@ -245,7 +245,9 @@ async fn refuse(events: &mpsc::Sender<RunEvent>, message: String, lost: bool) {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{ColumnType, ResultColumn};
-    use tablepro_core::{ByteLimit, LossPhase, ResultEvent, RowLimit, RunEnd, TransactionState, Truncation, Value};
+    use tablepro_core::{
+        ByteLimit, LossPhase, ResultBatch, ResultEvent, RowLimit, RunEnd, TransactionState, Truncation, Value,
+    };
     use tablepro_test_support::{FakeEditorSession, FakeRun, Replies};
 
     use super::super::editor_session_slot::tests::session_opening;
@@ -662,7 +664,7 @@ mod tests {
         let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("n", ColumnType::untyped_text("int4"))].into();
         FakeRun::completed(vec![
             ResultEvent::ResultSetStarted { columns },
-            ResultEvent::Rows((0..60).map(|n| vec![Value::Int(n)]).collect()),
+            ResultEvent::Rows(ResultBatch::from_rows((0..60).map(|n| vec![Value::Int(n)]).collect())),
             ResultEvent::ResultSetFinished {
                 retained: 60,
                 total_rows: None,
@@ -697,7 +699,9 @@ mod tests {
         let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("blob", ColumnType::untyped_text("text"))].into();
         FakeRun::completed(vec![
             ResultEvent::ResultSetStarted { columns },
-            ResultEvent::Rows((0..rows).map(|_| vec![Value::Text("x".repeat(1_000))]).collect()),
+            ResultEvent::Rows(ResultBatch::from_rows(
+                (0..rows).map(|_| vec![Value::Text("x".repeat(1_000))]).collect(),
+            )),
             ResultEvent::ResultSetFinished {
                 retained: rows as u64,
                 total_rows: Some(rows as u64),
@@ -715,7 +719,7 @@ mod tests {
         let (session, _) = session_opening(vec![editor.clone()]);
         let slot = Arc::new(EditorSessionSlot::new());
         let (mut run, statements, warnings) = script("SELECT 1; SELECT 2; SELECT 3", SqlGrammar::PostgreSql);
-        let row = Value::Text("x".repeat(1_000)).retained_bytes() as u64;
+        let row = ResultBatch::from_rows(vec![vec![Value::Text("x".repeat(1_000))]]).row_bytes(0);
         run.byte_limit = ByteLimit::new(row * 100).unwrap();
         let limit = run.byte_limit.get();
 
