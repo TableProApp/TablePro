@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-03T19:25:42Z",
+  "generated": "2026-12-04T19:22:21Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -504,6 +504,7 @@
             "chat-completions",
             "generate-content"
           ],
+          "deprecated": true,
           "id": "gemini-4-argon",
           "images": true,
           "name": "Gemini 4 Argon",
@@ -1624,7 +1625,7 @@
       ]
     },
     "openai-codex": {
-      "client_version": "0.173.0",
+      "client_version": "0.174.0",
       "default": "gpt-6.2-sol",
       "models": [
         {
