@@ -22,11 +22,11 @@ internal enum GridDisplayOrderResolver {
         guard !active.isEmpty else { return nil }
 
         var result: [RowID] = []
-        result.reserveCapacity(tableRows.rows.count)
-        for row in tableRows.rows {
+        result.reserveCapacity(tableRows.count)
+        tableRows.forEachRow { _, row in
             if row.id.isInserted {
                 result.append(row.id)
-                continue
+                return
             }
             if passes(row, filters: active, tableRows: tableRows, displayFormats: displayFormats, databaseType: databaseType) {
                 result.append(row.id)
