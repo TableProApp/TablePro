@@ -336,6 +336,10 @@ public class TextViewController: NSViewController {
         parse: TreeSitterClient.ParkedParse?
     ) {
         endSnippetSession()
+        // A pending off-main find search holds offsets into the storage about to be replaced. Cancel it synchronously
+        // before the swap so its completion cannot publish them into the new storage; the deferred
+        // `documentDidReplace` below re-searches. `cancelResearch` publishes nothing, so it is safe inside the update.
+        findViewController?.viewModel.cancelResearch()
         self.textView.setTextStorage(storage, adopting: lines)
         // Before the highlighter is set up, which sets up the client with this storage.
         self.treeSitterClient?.adopt(parse)

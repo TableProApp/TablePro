@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 @testable import TableProEditorKit
+import TableProTestSupport
 import TableProTextEngine
 import Testing
 
@@ -86,6 +87,23 @@ struct FindPanelHiddenSearchTests {
         #expect(selection(controller) == [NSRange(location: 2, length: 1)])
     }
 
+    // The deferred search reads the caret the edit left, not the pre-edit one from mid-replacement. An insert before
+    // the caret pushes it, so the two differ and the recorded caret must be the post-edit one.
+    @Test
+    func hiddenEditRecordsTheCaretTheEditLeftNotThePreEditOne() throws {
+        let controller = Mock.loadedTextViewController(string: "a a a")
+        controller.setCursorPositions([CursorPosition(range: NSRange(location: 2, length: 0))])
+        let model = try #require(controller.findViewController?.viewModel)
+        model.findText = "a"
+        model.find()
+
+        controller.textView.replaceCharacters(in: NSRange(location: 0, length: 0), with: "XX")
+
+        let caretAfterEdit = try #require(controller.cursorPositions.first?.range.location)
+        #expect(caretAfterEdit == 4)
+        #expect(model.staleMatchesCaret?.location == 4)
+    }
+
     @Test
     func showingThePanelAfterHiddenEditsCountsTheTextAsItIs() throws {
         let (controller, model) = try editor("a a a", find: "a")
@@ -113,14 +131,16 @@ struct FindPanelHiddenSearchTests {
         #expect(model.matchCount == 2)
     }
 
+    // With the panel shown an edit re-searches off the main thread, so the matches land after the edit returns.
     @Test
-    func editsWithThePanelShownStillSearch() throws {
+    func editsWithThePanelShownStillSearch() async throws {
         let (controller, model) = try editor("a a a", find: "a")
         controller.findViewController?.showFindPanel(animated: false)
         let counter = SearchCounter(model)
 
         append(" a", to: controller)
 
+        try await waitUntil { model.matchCount == 4 }
         #expect(counter.searches == 1)
         #expect(model.matchCount == 4)
     }
