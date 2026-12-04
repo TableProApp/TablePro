@@ -122,35 +122,76 @@ struct FilterValueTextFieldTests {
         #expect(FilterValueTextField.escapeOutcome(popupVisible: false, recentlyDismissedPopup: false) == .closeBar)
     }
 
-    @Test("Arrow keys move the selection whether or not one is already made")
-    func testCommandOutcome_arrowKeysAlwaysMove() {
+    @Test("Arrow keys move a fresh list and are consumed while it is stale")
+    func testCommandOutcome_arrowKeys() {
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.moveDown(_:)), hasSelection: false, submitsOnAccept: false
+                for: #selector(NSResponder.moveDown(_:)),
+                itemsAreFresh: true, hasSelection: false, hasFirstItem: true, submitsOnAccept: false
             ) == .moveSelection(1)
         )
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.moveUp(_:)), hasSelection: true, submitsOnAccept: false
+                for: #selector(NSResponder.moveUp(_:)),
+                itemsAreFresh: true, hasSelection: true, hasFirstItem: true, submitsOnAccept: false
             ) == .moveSelection(-1)
+        )
+        #expect(
+            FilterValueTextField.suggestionCommandOutcome(
+                for: #selector(NSResponder.moveDown(_:)),
+                itemsAreFresh: false, hasSelection: false, hasFirstItem: true, submitsOnAccept: false
+            ) == .consume
         )
     }
 
-    @Test("Return and Tab reach the field until a suggestion is selected")
-    func testCommandOutcome_unselectedListPassesKeysThrough() {
+    // #4867: Tab accepts the first match with nothing selected, matching the query editor; Return keeps
+    // applying the filter.
+    @Test("Tab accepts the first match when nothing is selected, Return still applies the filter")
+    func testCommandOutcome_tabAcceptsFirstReturnApplies() {
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.insertNewline(_:)), hasSelection: false, submitsOnAccept: true
+                for: #selector(NSResponder.insertTab(_:)),
+                itemsAreFresh: true, hasSelection: false, hasFirstItem: true, submitsOnAccept: false
+            ) == .acceptFirst
+        )
+        #expect(
+            FilterValueTextField.suggestionCommandOutcome(
+                for: #selector(NSResponder.insertNewline(_:)),
+                itemsAreFresh: true, hasSelection: false, hasFirstItem: true, submitsOnAccept: true
             ) == .passThrough
         )
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.insertNewline(_:)), hasSelection: false, submitsOnAccept: false
+                for: #selector(NSResponder.insertNewline(_:)),
+                itemsAreFresh: true, hasSelection: false, hasFirstItem: true, submitsOnAccept: false
             ) == .passThrough
+        )
+    }
+
+    // A request still in flight shows rows from the previous keystroke, so Tab is consumed rather than
+    // accepting a stale row or moving focus, while Return still applies the current text.
+    @Test("A stale list owns no accept key: Tab is consumed, Return falls through")
+    func testCommandOutcome_staleListConsumesTabButNotReturn() {
+        #expect(
+            FilterValueTextField.suggestionCommandOutcome(
+                for: #selector(NSResponder.insertTab(_:)),
+                itemsAreFresh: false, hasSelection: false, hasFirstItem: true, submitsOnAccept: false
+            ) == .consume
         )
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.insertTab(_:)), hasSelection: false, submitsOnAccept: true
+                for: #selector(NSResponder.insertNewline(_:)),
+                itemsAreFresh: false, hasSelection: true, hasFirstItem: true, submitsOnAccept: false
+            ) == .passThrough
+        )
+    }
+
+    @Test("A fresh but empty list leaves Tab with the field")
+    func testCommandOutcome_tabPassesThroughWithNoItems() {
+        #expect(
+            FilterValueTextField.suggestionCommandOutcome(
+                for: #selector(NSResponder.insertTab(_:)),
+                itemsAreFresh: true, hasSelection: false, hasFirstItem: false, submitsOnAccept: false
             ) == .passThrough
         )
     }
@@ -159,17 +200,20 @@ struct FilterValueTextFieldTests {
     func testCommandOutcome_selectedSuggestionTakesReturn() {
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.insertNewline(_:)), hasSelection: true, submitsOnAccept: true
+                for: #selector(NSResponder.insertNewline(_:)),
+                itemsAreFresh: true, hasSelection: true, hasFirstItem: true, submitsOnAccept: true
             ) == .accept(submitting: true)
         )
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.insertNewline(_:)), hasSelection: true, submitsOnAccept: false
+                for: #selector(NSResponder.insertNewline(_:)),
+                itemsAreFresh: true, hasSelection: true, hasFirstItem: true, submitsOnAccept: false
             ) == .accept(submitting: false)
         )
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.insertTab(_:)), hasSelection: true, submitsOnAccept: true
+                for: #selector(NSResponder.insertTab(_:)),
+                itemsAreFresh: true, hasSelection: true, hasFirstItem: true, submitsOnAccept: true
             ) == .accept(submitting: false)
         )
     }
@@ -178,9 +222,37 @@ struct FilterValueTextFieldTests {
     func testCommandOutcome_passThrough() {
         #expect(
             FilterValueTextField.suggestionCommandOutcome(
-                for: #selector(NSResponder.moveLeft(_:)), hasSelection: true, submitsOnAccept: true
+                for: #selector(NSResponder.moveLeft(_:)),
+                itemsAreFresh: true, hasSelection: true, hasFirstItem: true, submitsOnAccept: true
             ) == .passThrough
         )
+    }
+
+    // #4867: a caret move off the token (arrow key, click) makes the list obsolete, so it is dismissed and
+    // Tab acts normally; a newer request only holds the keys until it lands.
+    @Test("A caret move off the token marks the list caretMoved")
+    func testCompletionCurrency_caretMove() {
+        #expect(FilterValueTextField.completionCurrency(
+            presentedGeneration: 3, generation: 3, presentedCaret: 10, currentCaret: 10) == .current)
+        #expect(FilterValueTextField.completionCurrency(
+            presentedGeneration: 3, generation: 3, presentedCaret: 10, currentCaret: 6) == .caretMoved)
+        // A selection (no single caret) counts as moved.
+        #expect(FilterValueTextField.completionCurrency(
+            presentedGeneration: 3, generation: 3, presentedCaret: 10, currentCaret: nil) == .caretMoved)
+    }
+
+    @Test("A newer request marks the shown list stalePending whatever the caret")
+    func testCompletionCurrency_generation() {
+        #expect(FilterValueTextField.completionCurrency(
+            presentedGeneration: 2, generation: 3, presentedCaret: 10, currentCaret: 10) == .stalePending)
+        #expect(FilterValueTextField.completionCurrency(
+            presentedGeneration: nil, generation: 3, presentedCaret: nil, currentCaret: nil) == .stalePending)
+    }
+
+    @Test("A static list is current whatever the caret")
+    func testCompletionCurrency_staticIgnoresCaret() {
+        #expect(FilterValueTextField.completionCurrency(
+            presentedGeneration: 1, generation: 1, presentedCaret: nil, currentCaret: 42) == .current)
     }
 
     @Test("An unselected list is entered from the end the arrow points away from")
@@ -229,15 +301,16 @@ struct FilterValueTextFieldTests {
         #expect(harness.submitted == "alpha")
     }
 
+    // #4867: Tab now accepts the first match with nothing selected, without applying the filter.
     @MainActor
-    @Test("Tab reaches the field until a suggestion is selected")
-    func testTab_leavesTheFieldWhileNothingIsSelected() throws {
+    @Test("Tab accepts the first match when nothing is selected")
+    func testTab_acceptsTheFirstMatchWhenNothingIsSelected() throws {
         let harness = try SuggestionHarness(values: ["alpha", "alphabet"])
         defer { harness.close() }
         harness.type("alph")
 
-        #expect(!harness.send(#selector(NSResponder.insertTab(_:))))
-        #expect(harness.text == "alph")
+        #expect(harness.send(#selector(NSResponder.insertTab(_:))))
+        #expect(harness.text == "alpha")
         #expect(harness.submitted == nil)
     }
 
@@ -372,5 +445,156 @@ struct FilterValueTextFieldTests {
     @Test("A clean Escape with no popup closes the filter bar")
     func testEscapeOutcome_closesBar() {
         #expect(FilterValueTextField.escapeOutcome(popupVisible: false, recentlyDismissedPopup: false) == .closeBar)
+    }
+
+    // MARK: - Auto-pairing (#4867)
+
+    private static let pairs: [(open: String, close: String)] = [
+        ("(", ")"), ("[", "]"), ("{", "}"), ("\"", "\""), ("'", "'")
+    ]
+
+    @Test("Typing an opener inserts its closer with the caret between")
+    func testAutoPair_insertsPair() {
+        for pair in Self.pairs {
+            let edit = FilterValueTextField.autoPair(
+                in: "" as NSString, selection: NSRange(location: 0, length: 0), typed: pair.open
+            )
+            #expect(edit?.replacement == pair.open + pair.close, "\(pair.open)")
+            #expect(edit?.range == NSRange(location: 0, length: 0))
+            #expect(edit?.selection == NSRange(location: 1, length: 0))
+        }
+    }
+
+    @Test("Typing a closer already under the caret steps over it")
+    func testAutoPair_stepsOverCloser() {
+        let edit = FilterValueTextField.autoPair(
+            in: "()" as NSString, selection: NSRange(location: 1, length: 0), typed: ")"
+        )
+        #expect(edit?.replacement == "")
+        #expect(edit?.selection == NSRange(location: 2, length: 0))
+    }
+
+    @Test("Typing a second quote under the caret steps over it instead of doubling")
+    func testAutoPair_stepsOverQuote() {
+        let edit = FilterValueTextField.autoPair(
+            in: "''" as NSString, selection: NSRange(location: 1, length: 0), typed: "'"
+        )
+        #expect(edit?.replacement == "")
+        #expect(edit?.selection == NSRange(location: 2, length: 0))
+    }
+
+    @Test("Typing an opener around a selection wraps it, keeping the selection inside")
+    func testAutoPair_wrapsSelection() {
+        let edit = FilterValueTextField.autoPair(
+            in: "abc" as NSString, selection: NSRange(location: 0, length: 3), typed: "'"
+        )
+        #expect(edit?.replacement == "'abc'")
+        #expect(edit?.range == NSRange(location: 0, length: 3))
+        #expect(edit?.selection == NSRange(location: 1, length: 3))
+    }
+
+    @Test("Typing a plain character or an unmatched closer falls through")
+    func testAutoPair_fallsThrough() {
+        #expect(FilterValueTextField.autoPair(
+            in: "" as NSString, selection: NSRange(location: 0, length: 0), typed: "a"
+        ) == nil)
+        #expect(FilterValueTextField.autoPair(
+            in: "a" as NSString, selection: NSRange(location: 1, length: 0), typed: ")"
+        ) == nil)
+    }
+
+    @Test("Backspace between an empty pair deletes both characters")
+    func testDeletePair_deletesEmptyPair() {
+        for pair in Self.pairs {
+            let text = (pair.open + pair.close) as NSString
+            let edit = FilterValueTextField.deletePair(in: text, selection: NSRange(location: 1, length: 0))
+            #expect(edit?.range == NSRange(location: 0, length: 2), "\(pair.open)")
+            #expect(edit?.replacement == "")
+            #expect(edit?.selection == NSRange(location: 0, length: 0))
+        }
+    }
+
+    @Test("Backspace that is not between a pair falls through")
+    func testDeletePair_fallsThrough() {
+        #expect(FilterValueTextField.deletePair(in: "ab" as NSString, selection: NSRange(location: 1, length: 0)) == nil)
+        #expect(FilterValueTextField.deletePair(in: "()" as NSString, selection: NSRange(location: 0, length: 0)) == nil)
+    }
+
+    // The field's own FilterFieldEditor, installed by makeFirstResponder through the cell. (Driving a
+    // keystroke end to end is not asserted here: the field editor's editing session is set up lazily and
+    // unreliably offscreen; the autoPair/deletePair tests above own the pairing behavior, and the real app
+    // always has a live session by the time the user types.)
+    @MainActor
+    private func rawSQLFieldEditor(
+        autoPairs: Bool
+    ) throws -> (window: NSWindow, editor: FilterValueTextField.FilterFieldEditor) {
+        let field = FilterValueTextField.SubstitutionDisabledTextField()
+        field.setAutoPairsBrackets(autoPairs)
+        field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 220, height: 60),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(field)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? FilterValueTextField.FilterFieldEditor)
+        return (window, editor)
+    }
+
+    private final class UndoFlag { var undone = false }
+
+    // ⌘Z is routed to its action, undo:, which the editor handles while first responder; it drives the
+    // field's own history, apart from the window's (which the browse Undo is retargeted to). So typing in
+    // the filter is not undone against the grid.
+    @MainActor
+    @Test("Edit > Undo in the raw-SQL field uses the field's own history, not the window's")
+    func testFieldEditor_undoRoutesToFieldHistory() throws {
+        let (window, editor) = try rawSQLFieldEditor(autoPairs: true)
+        defer { window.orderOut(nil) }
+
+        #expect(editor.allowsUndo)
+        #expect(editor.undoManager !== window.undoManager)
+
+        let flag = UndoFlag()
+        editor.undoManager?.beginUndoGrouping()
+        editor.undoManager?.registerUndo(withTarget: flag) { $0.undone = true }
+        editor.undoManager?.endUndoGrouping()
+
+        let item = NSMenuItem(
+            title: "", action: #selector(FilterValueTextField.FilterFieldEditor.undo(_:)), keyEquivalent: ""
+        )
+        #expect(editor.validateMenuItem(item))
+        editor.undo(nil)
+        #expect(flag.undone)
+    }
+
+    // An external value set and the end of editing clear the history; a completion commit does not call
+    // this, so ⌘Z still reverts an accepted completion.
+    @MainActor
+    @Test("Ending the editing session clears the field's typing-undo history")
+    func testFieldEditor_endUndoSessionClearsHistory() throws {
+        let (window, editor) = try rawSQLFieldEditor(autoPairs: true)
+        defer { window.orderOut(nil) }
+
+        editor.undoManager?.beginUndoGrouping()
+        editor.undoManager?.registerUndo(withTarget: UndoFlag()) { $0.undone = true }
+        editor.undoManager?.endUndoGrouping()
+        #expect(editor.undoManager?.canUndo == true)
+
+        editor.endUndoSession()
+        #expect(editor.undoManager?.canUndo == false)
+    }
+
+    @MainActor
+    @Test("Pairing is on for the raw-SQL field and off for a value field")
+    func testFieldEditor_pairingScopedToRawSQL() throws {
+        let (rawWindow, rawEditor) = try rawSQLFieldEditor(autoPairs: true)
+        defer { rawWindow.orderOut(nil) }
+        #expect(rawEditor.autoPairsBrackets)
+
+        let (valueWindow, valueEditor) = try rawSQLFieldEditor(autoPairs: false)
+        defer { valueWindow.orderOut(nil) }
+        #expect(!valueEditor.autoPairsBrackets)
     }
 }
