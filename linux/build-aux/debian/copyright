@@ -15461,7 +15461,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/pin-project-lite-0.2.17/*
+Files: vendor/pin-project-lite-0.2.19/*
 Copyright: the pin-project-lite authors
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0

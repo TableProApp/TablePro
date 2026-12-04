@@ -10192,7 +10192,7 @@ Used by:
 - parking 2.2.1
 - paste 1.0.15
 - pastey 0.2.3
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - piper 0.2.5
 - portable-atomic 1.15.0
 - proc-macro-crate 3.5.0
