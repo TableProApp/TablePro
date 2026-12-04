@@ -211,3 +211,53 @@ struct TableRowsStoreReadTests {
         }
     }
 }
+
+struct StoreIndexMapTests {
+    @Test func contiguousRunHashesNothing() {
+        var map = StoreIndexMap()
+        for position in 0..<1000 { map.append(.existing(position), storeIndex: position) }
+        #expect(map.hashedCount == 0)
+        #expect(map[.existing(0)] == 0)
+        #expect(map[.existing(999)] == 999)
+        #expect(map[.existing(1000)] == nil)
+        #expect(map[.inserted(UUID())] == nil)
+    }
+
+    @Test func offsetRunMapsIdToStoreIndex() {
+        var map = StoreIndexMap()
+        for index in 0..<3 { map.append(.existing(5 + index), storeIndex: index) }
+        #expect(map.hashedCount == 0)
+        #expect(map[.existing(5)] == 0)
+        #expect(map[.existing(7)] == 2)
+        #expect(map[.existing(4)] == nil)
+    }
+
+    @Test func noncontiguousPageStartsASecondRun() {
+        var map = StoreIndexMap()
+        map.append(.existing(0), storeIndex: 0)
+        map.append(.existing(1), storeIndex: 1)
+        map.append(.existing(5), storeIndex: 2)
+        #expect(map.hashedCount == 0)
+        #expect(map[.existing(1)] == 1)
+        #expect(map[.existing(5)] == 2)
+        #expect(map[.existing(2)] == nil)
+    }
+
+    @Test func removedIdResolvesToNil() {
+        var map = StoreIndexMap()
+        for position in 0..<3 { map.append(.existing(position), storeIndex: position) }
+        map.removeValue(forKey: .existing(1))
+        #expect(map[.existing(1)] == nil)
+        #expect(map[.existing(0)] == 0)
+        #expect(map[.existing(2)] == 2)
+        #expect(map.hashedCount == 1)
+    }
+
+    @Test func insertedIdNeverEntersTheMap() {
+        let inserted = RowID.inserted(UUID())
+        var map = StoreIndexMap()
+        map.append(inserted, storeIndex: 3)
+        #expect(map[inserted] == nil)
+        #expect(map.hashedCount == 0)
+    }
+}

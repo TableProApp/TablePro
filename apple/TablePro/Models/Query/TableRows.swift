@@ -16,7 +16,7 @@ struct TableRows: Sendable {
     private(set) var store: StoredResult?
     // Store index per fetched RowID. The store fills in append order, inserted rows never reach it, and a page can be
     // appended at an offset that is not the running row count, so the identity is not a store index by arithmetic.
-    private var storeIndexByID: [RowID: Int] = [:]
+    private var storeIndexByID = StoreIndexMap()
     // The display delta the read composites over the store: edits, inserted rows, removed rows. Empty until the edit
     // path writes it (the grid-read migration).
     private(set) var overlay = StoredRowOverlay()
@@ -525,7 +525,7 @@ struct TableRows: Sendable {
             let newIndex = firstIndex + idx
             rows.append(Row(id: id, values: normalized))
             positions.append(id, at: newIndex)
-            storeIndexByID[id] = firstStoreIndex + idx
+            storeIndexByID.append(id, storeIndex: firstStoreIndex + idx)
             storeBatch.append(Self.normalize(values: values, toCount: columns.count))
         }
         store?.append(storeBatch)
@@ -568,7 +568,7 @@ struct TableRows: Sendable {
         sparse = SparseRowState()
         rowLocators = [:]
         store = nil
-        storeIndexByID = [:]
+        storeIndexByID = StoreIndexMap()
         overlay = StoredRowOverlay()
     }
 
@@ -840,7 +840,7 @@ struct TableRows: Sendable {
         rows.reserveCapacity(count)
         var positions = RowPositions()
         var sparse = SparseRowState()
-        var storeIndexByID = [RowID: Int](minimumCapacity: count)
+        var storeIndexByID = StoreIndexMap()
         // The store holds the original values; masks apply at read. Type names are cosmetic here (columns stay untyped).
         let store = StoredResult.building(columns: shape.columns, columnTypeNames: [])
         var storeBatch: [ContiguousArray<PluginCellValue>] = []
@@ -849,7 +849,7 @@ struct TableRows: Sendable {
             if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
                 return PreparedRows(
                     shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
-                    store: nil, storeIndexByID: [:], isComplete: false
+                    store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
                 )
             }
             let unloaded = clamp(unloadedCells[position] ?? [:], toCount: columnCount)
@@ -870,7 +870,7 @@ struct TableRows: Sendable {
             )
             rows.append(Row(id: id, values: normalized))
             positions.append(id, at: position)
-            storeIndexByID[id] = position
+            storeIndexByID.append(id, storeIndex: position)
             storeBatch.append(normalize(values: values, toCount: columnCount))
             if storeBatch.count >= StoredResult.fillBatchRows {
                 store.append(storeBatch)
@@ -1026,7 +1026,7 @@ extension TableRows {
         fileprivate let sparse: SparseRowState
         fileprivate let rowLocators: [RowID: String]
         fileprivate let store: StoredResult?
-        fileprivate let storeIndexByID: [RowID: Int]
+        fileprivate let storeIndexByID: StoreIndexMap
         // False when a Stop ended the build early: the rows are not the result.
         let isComplete: Bool
 
