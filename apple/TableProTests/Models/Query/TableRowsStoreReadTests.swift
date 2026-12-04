@@ -1,0 +1,70 @@
+//
+//  TableRowsStoreReadTests.swift
+//  TableProTests
+//
+
+import Foundation
+@testable import TablePro
+import TableProPluginKit
+import Testing
+
+// The store-backed reads rebuild what the row buffer holds, so a reader can move off the buffer one path at a time:
+// value(at:) over the store and its masks, cold and after pagination or a replace. ADR 0063.
+struct TableRowsStoreReadTests {
+    private func assertStoreMatchesBuffer(_ tableRows: TableRows) {
+        for position in 0..<tableRows.count {
+            let materialized = tableRows.materializedRow(at: position)
+            #expect(materialized != nil)
+            for column in 0..<tableRows.columns.count {
+                #expect(tableRows.storedValue(at: position, column: column) == tableRows.value(at: position, column: column))
+                #expect(materialized?.values[column] == tableRows.rows[position].values[column])
+            }
+        }
+    }
+
+    private func sample(masks: ColumnMasks = .none) -> TableRows {
+        TableRows.from(
+            queryRows: [
+                [.text("1"), .text("alice"), .bytes(Data([0xca, 0xfe]))],
+                [.text("2"), .null, .bytes(Data([0x00]))],
+                [.text("3"), .text("carol"), .null]
+            ],
+            columns: ["id", "name", "blob"],
+            columnTypes: [.text(rawType: "INTEGER"), .text(rawType: "TEXT"), .text(rawType: "BLOB")],
+            masks: masks
+        )
+    }
+
+    @Test func storeReadMatchesBufferUnmasked() {
+        let tableRows = sample()
+        #expect(tableRows.count == 3)
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 0, column: 2) == .bytes(Data([0xca, 0xfe])))
+        #expect(tableRows.storedValue(at: 1, column: 1) == .null)
+        #expect(tableRows.storedValue(at: 2, column: 2) == .null)
+    }
+
+    @Test func storeReadMatchesBufferMasked() {
+        let tableRows = sample(masks: ColumnMasks(styles: [1: .full]))
+        assertStoreMatchesBuffer(tableRows)
+    }
+
+    @Test func storeReadMatchesAfterAppendPage() {
+        var tableRows = sample()
+        _ = tableRows.appendPage(
+            [[.text("4"), .text("dave"), .null], [.text("5"), .text("erin"), .bytes(Data([0x01, 0x02]))]],
+            startingAt: tableRows.count
+        )
+        #expect(tableRows.count == 5)
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 4, column: 2) == .bytes(Data([0x01, 0x02])))
+    }
+
+    @Test func storeReadMatchesAfterReplace() {
+        var tableRows = sample()
+        _ = tableRows.replace(rows: [[.text("9"), .text("zoe"), .bytes(Data([0xff]))]])
+        #expect(tableRows.count == 1)
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.storedValue(at: 0, column: 1) == .text("zoe"))
+    }
+}

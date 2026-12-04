@@ -52,6 +52,20 @@ final class StoredResult: @unchecked Sendable {
         return (try? set.cellText(row: UInt64(row), column: UInt32(column))) ?? nil
     }
 
+    // The original cell as a PluginCellValue, to rebuild a row off the store: bytes for a binary cell, text for any
+    // other value, null for SQL NULL. Two cold reads; `cellBytes` answers non-nil only for a binary value, so it sorts
+    // bytes from the hex text `cellText` would give them. The grid reads a window, not this.
+    func cell(row: Int, column: Int) -> PluginCellValue {
+        guard row >= 0, column >= 0, column < columnCount else { return .null }
+        if let bytes = (try? set.cellBytes(row: UInt64(row), column: UInt32(column), maxBytes: UInt64.max)) ?? nil {
+            return .bytes(Data(bytes.bytes))
+        }
+        if let text = (try? set.cellText(row: UInt64(row), column: UInt32(column))) ?? nil {
+            return .text(text)
+        }
+        return .null
+    }
+
     // The text a value filter on the cell's column reads back as the stored value, nil where none binds again.
     func filterText(row: Int, column: Int) -> String? {
         guard row >= 0, column >= 0, column < columnCount else { return nil }
