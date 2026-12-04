@@ -103955,6 +103955,9 @@
     "iCloud asked TablePro to wait. It tries again on its own shortly." : {
 
     },
+    "iCloud asked this Mac to wait. Try again in a minute." : {
+
+    },
     "iCloud cannot be reached." : {
 
     },
@@ -104008,6 +104011,9 @@
     "iCloud Is Not Ready" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "iCloud is not ready on this Mac yet." : {
+
     },
     "iCloud is not ready on this Mac yet. Sync resumes on its own when it is." : {
 
@@ -207535,6 +207541,9 @@
 
     },
     "TablePro cannot tell which Redshift cluster or workgroup \"%@\" is. Set Host to the endpoint AWS issued, such as my-cluster.abc123.us-east-1.redshift.amazonaws.com, or to a custom domain name that points to it, or enter that endpoint as the Redshift Endpoint." : {
+
+    },
+    "TablePro cannot upload changes until there is space in iCloud." : {
 
     },
     "TablePro cannot upload changes until there is space in iCloud. Changes from this Mac are kept here and upload once you free up space or add storage. To manage storage, open System Settings, click your name, then click iCloud." : {
