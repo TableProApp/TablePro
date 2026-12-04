@@ -236,3 +236,43 @@ pub unsafe extern "C" fn tablepro_script_statements(
         Ok(None) | Err(_) => 0,
     }
 }
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+    use std::mem::{align_of, offset_of, size_of};
+
+    use super::{TpCursor, TpWindow, tablepro_cursor_fetch, tablepro_cursor_fetch_lines, tablepro_cursor_free};
+
+    // Pins the three cursor signatures the hand-written header declares. A changed argument or return type stops this
+    // compiling, which is the cue to update apple/Packages/TableProFFI/CHeaders/window_abi.h in step.
+    #[test]
+    fn the_cursor_functions_keep_the_signatures_the_hand_written_header_declares() {
+        let fetch: unsafe extern "C" fn(*mut TpCursor, u64, u32, u32, u32, u32) -> *const TpWindow = tablepro_cursor_fetch;
+        let lines: unsafe extern "C" fn(*mut TpCursor, u64, u32, u32, u32, u32) -> *const TpWindow =
+            tablepro_cursor_fetch_lines;
+        let free: unsafe extern "C" fn(*mut TpCursor) = tablepro_cursor_free;
+        let _ = (fetch, lines, free);
+    }
+
+    // Pins the C layout that apple/Packages/TableProFFI/CHeaders/window_abi.h declares by hand. A field reordered,
+    // resized or added here without that header changing would let the Swift reader read a window wrong. Windows reads
+    // the same ABI through csbindgen, which regenerates from this struct. The Apple and Windows targets are 64-bit.
+    #[test]
+    fn tp_window_keeps_the_c_layout_the_hand_written_header_declares() {
+        assert_eq!(offset_of!(TpWindow, first_row), 0);
+        assert_eq!(offset_of!(TpWindow, total_rows), 8);
+        assert_eq!(offset_of!(TpWindow, row_count), 16);
+        assert_eq!(offset_of!(TpWindow, first_column), 20);
+        assert_eq!(offset_of!(TpWindow, column_count), 24);
+        assert_eq!(offset_of!(TpWindow, finished), 28);
+        assert_eq!(offset_of!(TpWindow, column_kinds), 32);
+        assert_eq!(offset_of!(TpWindow, cell_kinds), 40);
+        assert_eq!(offset_of!(TpWindow, nulls), 48);
+        assert_eq!(offset_of!(TpWindow, truncated), 56);
+        assert_eq!(offset_of!(TpWindow, raw), 64);
+        assert_eq!(offset_of!(TpWindow, offsets), 72);
+        assert_eq!(offset_of!(TpWindow, text), 80);
+        assert_eq!(size_of::<TpWindow>(), 88);
+        assert_eq!(align_of::<TpWindow>(), 8);
+    }
+}
