@@ -367,7 +367,7 @@ extension DataGridCommands {
     // MARK: - Columns
 
     func copyColumnValues(_ column: DataGridColumn) {
-        let rowCount = min(model.rowCount, PluginRowLimits.emergencyMax)
+        let rowCount = model.rowCount
         guard rowCount > 0 else { return }
         let tableRows = model.rows
         let ids = (0..<rowCount).compactMap { model.order.rowID(at: $0, in: tableRows) }
@@ -377,9 +377,11 @@ extension DataGridCommands {
         let current = model.rows
         var lines: [String] = []
         lines.reserveCapacity(ids.count)
+        // Read the one column per row, not the whole row: a column copy of a large result would materialize every cell.
         for rowID in ids {
-            guard let row = current.row(withID: rowID), column.dataIndex < row.values.count else { continue }
-            lines.append(RowValueCopyFormatter.copyText(cell: row.values[column.dataIndex], columnType: column.type) ?? "NULL")
+            guard let storageIndex = current.index(of: rowID) else { continue }
+            let cell = current.value(at: storageIndex, column: column.dataIndex)
+            lines.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type) ?? "NULL")
         }
         guard !lines.isEmpty else { return }
         ClipboardService.shared.writeText(lines.joined(separator: "\n"))
