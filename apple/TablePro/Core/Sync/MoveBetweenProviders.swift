@@ -33,6 +33,7 @@ internal enum ICloudUnavailable: Equatable {
     case noAccount
     case restricted
     case accountNotReady
+    case storageFull
     case throttled
     case unreachable
     case failed
@@ -47,6 +48,8 @@ internal enum ICloudUnavailable: Equatable {
             self = .restricted
         case "sync.icloud.account_temporarily_unavailable":
             self = .accountNotReady
+        case "sync.icloud.quota_exceeded":
+            self = .storageFull
         // iCloud answered and named a wait, so this Mac is online.
         case "sync.icloud.throttled":
             self = .throttled
@@ -74,6 +77,8 @@ internal enum ICloudUnavailable: Equatable {
             String(localized: "iCloud is restricted on this Mac.")
         case .accountNotReady:
             String(localized: "iCloud is not ready on this Mac yet.")
+        case .storageFull:
+            String(localized: "TablePro cannot upload changes until there is space in iCloud.")
         case .throttled:
             String(localized: "iCloud asked this Mac to wait. Try again in a minute.")
         case .unreachable:

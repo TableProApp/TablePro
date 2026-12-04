@@ -487,8 +487,8 @@ struct ProviderMovesTests {
         ("sync.icloud.network", .unreachable),
         ("sync.icloud.account_temporarily_unavailable", .accountNotReady),
         ("sync.icloud.throttled", .throttled),
+        ("sync.icloud.quota_exceeded", .storageFull),
         ("sync.icloud.other", .failed),
-        ("sync.icloud.quota_exceeded", .failed),
     ])
     func lastICloudPassFails(code: String, unavailable: ICloudUnavailable) async throws {
         let fixture = Fixture(provider: .iCloud, open: .icloud)
@@ -1122,7 +1122,7 @@ struct ProviderMovesTests {
 
     @Test("An iCloud code names its reason, never the move's catch-all", arguments: [
         "sync.icloud.no_account", "sync.icloud.restricted", "sync.icloud.network", "sync.icloud.other",
-        "sync.icloud.throttled", "sync.icloud.account_temporarily_unavailable"
+        "sync.icloud.throttled", "sync.icloud.account_temporarily_unavailable", "sync.icloud.quota_exceeded"
     ])
     func iCloudCodesNameTheReason(code: String) {
         let message = ProviderMoves.message(forCode: code)
@@ -1149,6 +1149,19 @@ struct ProviderMovesTests {
         // The Settings notice for the same account state opens with the same words.
         let notice = SyncStatusPresentation(.blocked(.accountNotReady)).notice?.message
         #expect(notice?.hasPrefix(notReady) == true)
+    }
+
+    @Test("Full iCloud storage during a move says so, never that the sync did not finish")
+    func iCloudStorageFullNamesItself() {
+        let full = ProviderMoves.message(forCode: "sync.icloud.quota_exceeded")
+
+        #expect(full == String(localized: "TablePro cannot upload changes until there is space in iCloud."))
+        #expect(full != ProviderMoves.message(forCode: "sync.icloud.other"))
+        #expect(ProviderMoves.message(for: ProviderMoveError.lastICloudPassFailed(.storageFull)) == full)
+        // Settings reads the same code as storage full, and its notice opens with the same words.
+        #expect(SyncEngineRules.error(forProblem: "sync.icloud.quota_exceeded") == .blocked(.storageFull))
+        let notice = SyncStatusPresentation(.blocked(.storageFull)).notice?.message
+        #expect(notice?.hasPrefix(full) == true)
     }
 
     // Core ADR 0105: a newer build's state file is kept for it, so the Mac says to update, never that it failed.
