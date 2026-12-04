@@ -485,7 +485,8 @@ struct ProviderMovesTests {
         ("sync.icloud.no_account", ICloudUnavailable.noAccount),
         ("sync.icloud.restricted", .restricted),
         ("sync.icloud.network", .unreachable),
-        ("sync.icloud.account_temporarily_unavailable", .unreachable),
+        ("sync.icloud.account_temporarily_unavailable", .accountNotReady),
+        ("sync.icloud.throttled", .throttled),
         ("sync.icloud.other", .failed),
         ("sync.icloud.quota_exceeded", .failed),
     ])
@@ -1120,7 +1121,8 @@ struct ProviderMovesTests {
     }
 
     @Test("An iCloud code names its reason, never the move's catch-all", arguments: [
-        "sync.icloud.no_account", "sync.icloud.restricted", "sync.icloud.network", "sync.icloud.other"
+        "sync.icloud.no_account", "sync.icloud.restricted", "sync.icloud.network", "sync.icloud.other",
+        "sync.icloud.throttled", "sync.icloud.account_temporarily_unavailable"
     ])
     func iCloudCodesNameTheReason(code: String) {
         let message = ProviderMoves.message(forCode: code)
@@ -1131,6 +1133,22 @@ struct ProviderMovesTests {
             ProviderMoves.message(for: ProviderMoveError.lastICloudPassFailed(.leftOutByLicense))
                 == ICloudUnavailable.leftOutByLicense.reason
         )
+    }
+
+    @Test("An iCloud wait or an iCloud account that is not ready is never worded as being offline")
+    func iCloudWaitIsNotOffline() {
+        let throttled = ProviderMoves.message(forCode: "sync.icloud.throttled")
+        let notReady = ProviderMoves.message(forCode: "sync.icloud.account_temporarily_unavailable")
+        let offline = ProviderMoves.message(forCode: "sync.icloud.network")
+
+        #expect(throttled == String(localized: "iCloud asked this Mac to wait. Try again in a minute."))
+        #expect(notReady == String(localized: "iCloud is not ready on this Mac yet."))
+        #expect(offline == String(localized: "iCloud cannot be reached."))
+        #expect(ProviderMoves.message(for: ProviderMoveError.lastICloudPassFailed(.throttled)) == throttled)
+        #expect(ProviderMoves.message(for: ProviderMoveError.lastICloudPassFailed(.accountNotReady)) == notReady)
+        // The Settings notice for the same account state opens with the same words.
+        let notice = SyncStatusPresentation(.blocked(.accountNotReady)).notice?.message
+        #expect(notice?.hasPrefix(notReady) == true)
     }
 
     // Core ADR 0105: a newer build's state file is kept for it, so the Mac says to update, never that it failed.
