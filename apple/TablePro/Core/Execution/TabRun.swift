@@ -23,7 +23,7 @@ struct TabRun {
         in coordinator: MainContentCoordinator
     ) -> TabRun? {
         guard let tab = coordinator.tabManager.tabs.first(where: { $0.id == tabId }) else { return nil }
-        if let missing = parameters.first(where: { !$0.isNull && $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        if let missing = parameters.first(where: { $0.isAwaitingValue }) {
             coordinator.tabManager.mutate(tabId: tabId) {
                 $0.execution.errorMessage = String(format: String(localized: "Missing value for parameter: %@"), ":\(missing.name)")
             }
