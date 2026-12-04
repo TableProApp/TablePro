@@ -26,47 +26,6 @@ fn texts(events: &Events) -> Vec<String> {
     events.rows().iter().flatten().map(text).collect()
 }
 
-/// A numeric column comes back decoded to its type, so the result store orders it by value ("10"
-/// after "9") rather than as the text the simple protocol used to return, which sorted "10" first.
-/// The store's own sort is pinned in `tablepro_ffi::results::store::tests`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires docker"]
-async fn a_numeric_column_reads_back_typed_not_as_text() {
-    let fixture = start().await;
-    let connection = connect(&fixture, false).await;
-    let session = session(connection.as_ref()).await;
-
-    let events = run_ok(
-        session.as_ref(),
-        "SELECT n, n::numeric / 2 AS half FROM (VALUES (2), (10), (9)) AS t(n)",
-    )
-    .await;
-
-    let rows = events.rows();
-    assert_eq!(
-        rows.iter().map(|row| row[0].clone()).collect::<Vec<_>>(),
-        [Value::Int(2), Value::Int(10), Value::Int(9)]
-    );
-    assert!(
-        rows.iter().all(|row| matches!(row[1], Value::Decimal(_))),
-        "a numeric expression reads back as a decimal: {rows:?}"
-    );
-}
-
-/// A type with no exact binary decoder still comes back as the server's own text, as before: the
-/// per-column format asks for it in text, not binary.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires docker"]
-async fn a_type_without_a_binary_decoder_reads_back_as_server_text() {
-    let fixture = start().await;
-    let connection = connect(&fixture, false).await;
-    let session = session(connection.as_ref()).await;
-
-    let events = run_ok(session.as_ref(), "SELECT '[1,5)'::int4range AS r").await;
-
-    assert_eq!(events.rows(), [[Value::Text("[1,5)".to_owned())]]);
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
 async fn begin_update_rollback_persists_state() {

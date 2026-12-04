@@ -3,7 +3,7 @@ use std::error::Error;
 use postgres_types::{FromSql, Type};
 use tablepro_core::Value;
 
-use super::decode::{decode_binary, decode_text};
+use super::decode::decode_binary;
 
 /// One cell of a binary result, whatever its type.
 ///
@@ -15,27 +15,6 @@ pub(crate) struct RawCell(pub(crate) Value);
 impl<'a> FromSql<'a> for RawCell {
     fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
         Ok(Self(decode_binary(ty, raw)))
-    }
-
-    fn from_sql_null(_: &Type) -> Result<Self, Box<dyn Error + Sync + Send>> {
-        Ok(Self(Value::Null))
-    }
-
-    fn accepts(_: &Type) -> bool {
-        true
-    }
-}
-
-/// One cell a result returned in text, whatever its type: the server's
-/// own rendering. It accepts every type, so a column read as text, which
-/// `result_format` picks for a type with no exact binary decoder, is read
-/// back by its bytes rather than by a Rust type.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TextCell(pub(crate) Value);
-
-impl<'a> FromSql<'a> for TextCell {
-    fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
-        Ok(Self(decode_text(ty, raw)))
     }
 
     fn from_sql_null(_: &Type) -> Result<Self, Box<dyn Error + Sync + Send>> {

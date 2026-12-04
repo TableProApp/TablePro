@@ -230,16 +230,15 @@ testcontainers = { version = "0.27", default-features = false, features = ["aws-
 testcontainers-modules = { version = "0.15", default-features = false, features = ["aws-lc-rs"] }
 oo7 = { version = "0.6", default-features = false, features = ["tokio", "native_crypto", "unstable"] }
 
-# TablePro's fork of rust-postgres, pinned by revision: the tokio-postgres-v0.7.18 tag, the copy_in
-# fix in rust-postgres/rust-postgres#1402 (without which a COPY the server refuses before copy-in
-# mode leaves the connection out of step), and query_typed_raw_with_formats, which picks text or
-# binary per result column so the editor reads numbers typed without rewriting the user's SQL. All
-# three crates come from the fork, so the driver's postgres-types and postgres-protocol stay the ones
-# tokio-postgres uses. Remove this once a tokio-postgres release has the fixes.
+# TablePro's fork of rust-postgres, pinned by revision: the tokio-postgres-v0.7.18 tag plus the
+# copy_in fix in rust-postgres/rust-postgres#1402, without which a COPY the server refuses before
+# copy-in mode leaves the connection out of step. All three crates come from the fork, so the
+# driver's postgres-types and postgres-protocol stay the ones tokio-postgres uses. Remove this
+# once a tokio-postgres release has the fix.
 [patch.crates-io]
-tokio-postgres = { git = "https://github.com/TableProApp/rust-postgres", rev = "ac80d06d2881b83a6a89a5a615f9016dce44212d" }
-postgres-types = { git = "https://github.com/TableProApp/rust-postgres", rev = "ac80d06d2881b83a6a89a5a615f9016dce44212d" }
-postgres-protocol = { git = "https://github.com/TableProApp/rust-postgres", rev = "ac80d06d2881b83a6a89a5a615f9016dce44212d" }
+tokio-postgres = { git = "https://github.com/TableProApp/rust-postgres", rev = "f8bdf78d12df410a1c1b485445a9d0683361a173" }
+postgres-types = { git = "https://github.com/TableProApp/rust-postgres", rev = "f8bdf78d12df410a1c1b485445a9d0683361a173" }
+postgres-protocol = { git = "https://github.com/TableProApp/rust-postgres", rev = "f8bdf78d12df410a1c1b485445a9d0683361a173" }
 # TablePro's fork of sqlx, pinned by revision: the v0.9.1 tag plus a sqlx-mysql fix that reads a
 # result set wider than 4096 columns, which 0.9.1 refuses though MySQL returns one. sqlx-core
 # comes from the fork too, unchanged, since sqlx-mysql takes it from its own repository and every

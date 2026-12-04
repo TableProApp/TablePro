@@ -13,8 +13,8 @@ mod temporal_wire;
 mod text_array;
 mod wire_error;
 
-pub(crate) use decode::{decodes_natively, result_format};
+pub(crate) use decode::decodes_natively;
 pub(crate) use pg_param::typed;
-pub(crate) use raw_cell::{RawCell, TextCell};
+pub(crate) use raw_cell::RawCell;
 pub(crate) use text_array::TextArray;
 pub(crate) use wire_error::WireError;
