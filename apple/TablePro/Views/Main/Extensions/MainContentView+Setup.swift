@@ -93,13 +93,19 @@ extension MainContentView {
             hasPrincipalChanges: toolbarState.hasPrincipalChanges,
             isFileDirty: selectedTab?.content.isFileDirty ?? false
         )
-        toolbarState.pendingChange = kind
-        toolbarState.hasPendingChanges = kind != nil
-        toolbarState.hasDataPendingChanges = PendingChangeKind.offersPreview(
+        let hasPending = kind != nil
+        let hasDataPending = PendingChangeKind.offersPreview(
             of: kind,
             hasDataChanges: hasDataChanges,
             previewsSchemaChanges: previewsSchemaChanges
         )
+        // Compared before writing: this runs on every selection and edit, and three unconditional
+        // `@Published` writes woke the toolbar even when the pending state had not moved.
+        if toolbarState.pendingChange != kind { toolbarState.pendingChange = kind }
+        if toolbarState.hasPendingChanges != hasPending { toolbarState.hasPendingChanges = hasPending }
+        if toolbarState.hasDataPendingChanges != hasDataPending {
+            toolbarState.hasDataPendingChanges = hasDataPending
+        }
     }
 
     var selectedStructureSession: StructureEditingSession? {

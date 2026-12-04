@@ -324,7 +324,7 @@ extension QueryExecutionCoordinator {
         }
         parent.dropEdits(ofReplacedResultIn: tabId)
         if parent.tabManager.selectedTabId == tabId {
-            parent.toolbarState.isResultsCollapsed = false
+            parent.toolbarState.expandResults()
         }
     }
 
@@ -351,7 +351,7 @@ extension QueryExecutionCoordinator {
         parent.seedBufferFromActiveResult(tabId: tabId)
         parent.dropEdits(ofReplacedResultIn: tabId)
         guard parent.tabManager.selectedTabId == tabId else { return }
-        parent.toolbarState.isResultsCollapsed = false
+        parent.toolbarState.expandResults()
         parent.toolbarState.recordQueryTiming(timing, for: tabId)
         parent.announceQueryError(message)
     }

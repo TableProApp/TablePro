@@ -12,6 +12,9 @@ internal final class EditorTabStripPaneController: NSViewController {
 
     private var subscriptions: Set<AnyCancellable> = []
     private var execution: TabExecutionObservation?
+    // The last applied snapshot, so a wake that changed none of the ids, titles, selection or busy set
+    // it reads rebuilds nothing. `onMainActorChange` already coalesces the wakes to one per turn.
+    private var lastStripSnapshot: [EditorTabItem]?
 
     override internal func loadView() {
         view = stripView
@@ -30,12 +33,16 @@ internal final class EditorTabStripPaneController: NSViewController {
 
         let refresh = { [weak self, weak tabManager, weak execution] in
             guard let self, let tabManager, let execution else { return }
-            self.stripView.apply(EditorTabStripSnapshot.items(
+            let snapshot = EditorTabStripSnapshot.items(
                 tabs: tabManager.visibleTabs,
                 selectedId: tabManager.selectedTab?.id,
                 target: target,
                 isBusy: { execution.isBusy($0) }
-            ))
+            )
+            guard snapshot != self.lastStripSnapshot else { return }
+            self.lastStripSnapshot = snapshot
+            self.stripView.apply(snapshot)
+            TabInvalidationSignposts.shared.record(.tabStripRefresh)
         }
         tabManager.onMainActorChange(refresh).store(in: &subscriptions)
         execution.onMainActorChange(refresh).store(in: &subscriptions)
@@ -46,6 +53,7 @@ internal final class EditorTabStripPaneController: NSViewController {
         subscriptions.removeAll()
         execution = nil
         stripView.commands = nil
+        lastStripSnapshot = nil
         stripView.apply([])
     }
 

@@ -229,6 +229,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         itemStateObservation = coordinator.toolbarState.onMainActorChange { [weak self] in
             guard let self, self.isObserving(generation, coordinatorIdentifier) else { return }
             self.refreshContext()
+            TabInvalidationSignposts.shared.record(.toolbarValidate)
             self.managedToolbar.validateVisibleItems()
         }
         tabStateObservation = coordinator.tabManager.onMainActorChange { [weak self] in
@@ -238,6 +239,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         rewindAvailabilityObservation = coordinator.services.queryHistoryManager.rewindAvailability
             .onMainActorChange { [weak self] in
                 guard let self, self.isObserving(generation, coordinatorIdentifier) else { return }
+                TabInvalidationSignposts.shared.record(.toolbarValidate)
                 self.managedToolbar.validateVisibleItems()
             }
     }
@@ -369,6 +371,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         for item in managedToolbar.items where hideable.contains(item.itemIdentifier) {
             item.isHidden = visibility.hides(item.itemIdentifier)
         }
+        TabInvalidationSignposts.shared.record(.toolbarValidate)
         managedToolbar.validateVisibleItems()
     }
 

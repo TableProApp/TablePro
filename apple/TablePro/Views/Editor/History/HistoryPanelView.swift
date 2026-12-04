@@ -12,7 +12,10 @@ struct HistoryPanelView: View {
     /// Held directly rather than resolved from a focused value. The app runs the AppKit lifecycle
     /// with no SwiftUI `Scene`, so `focusedSceneValue` has nothing to publish into and every action
     /// that read one was silently dead. Every other call site in the app reaches actions this way.
-    @ObservedObject var coordinator: MainContentCoordinator
+    ///
+    /// Unobserved: the drawer reads nothing published off the coordinator, only calls actions on it,
+    /// so observing it rebuilt the drawer on every unrelated coordinator change.
+    let coordinator: MainContentCoordinator
 
     /// Resolved once in `init`. The state is a per-connection singleton reached through a
     /// factory, so it cannot be a `@StateObject` (the view does not own it) and it cannot be
