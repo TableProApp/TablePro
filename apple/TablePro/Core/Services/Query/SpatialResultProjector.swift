@@ -43,11 +43,11 @@ actor SpatialResultProjector {
             if Task.isCancelled { return ResultMapProjection() }
             diagnostics.consideredRows += 1
             guard let index = tableRows.index(of: rowID),
-                  column.index < tableRows.rows[index].values.count
+                  column.index >= 0, column.index < tableRows.columns.count
             else {
                 continue
             }
-            guard let reading = tableRows.rows[index][column.index].spatialReading else {
+            guard let reading = tableRows.value(at: index, column: column.index).spatialReading else {
                 diagnostics.emptyRows += 1
                 continue
             }

@@ -95,7 +95,8 @@ final class RowOperationsManager {
         var results: [AddNewRowResult] = []
         var recorded: [DataChangeManager.InsertedRow] = []
         for sourceRowIndex in sourceRowIndices where sourceRowIndex >= 0 && sourceRowIndex < firstIndex {
-            let copy = duplicatedRow(of: tableRows.rows[sourceRowIndex], in: tableRows, uuidKeyForms: uuidKeyForms)
+            guard let sourceRow = tableRows.materializedRow(at: sourceRowIndex) else { continue }
+            let copy = duplicatedRow(of: sourceRow, in: tableRows, uuidKeyForms: uuidKeyForms)
             let rowID = RowID.inserted(UUID())
             let storageIndex = tableRows.count
             let delta = tableRows.appendInsertedRow(id: rowID, values: copy.values, absentColumns: copy.absentColumns)
@@ -188,7 +189,7 @@ final class RowOperationsManager {
 
         let storageIndices = Set(rowIDs.compactMap { tableRows.index(of: $0) })
         for storageIndex in storageIndices.sorted(by: >) {
-            let row = tableRows.rows[storageIndex]
+            guard let row = tableRows.materializedRow(at: storageIndex) else { continue }
             if row.id.isInserted {
                 insertedRowsToRemove.append(InsertedRowLocation(rowID: row.id, storageIndex: storageIndex))
             } else if !changeManager.isRowDeleted(row.id) {
