@@ -30,6 +30,7 @@ mod foreign_import;
 mod history;
 mod host;
 mod host_key;
+mod host_result;
 mod host_stores;
 mod import;
 mod key_read;
