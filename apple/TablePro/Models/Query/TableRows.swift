@@ -14,9 +14,9 @@ struct TableRows: Sendable {
     // read, so a mask saved after the fetch never has to rewrite it. The `rows` buffer mirrors store + mask + overlay
     // until it goes; store + mask + overlay is what the readers move onto. nil for a result with no store yet.
     private(set) var store: StoredResult?
-    // The fetch-order index of the store's first row. A load with a nonzero offset names rows `.existing(offset+i)`
-    // while the store fills from index 0, so a read maps identity to store index by subtracting this.
-    private(set) var storeBaseOffset = 0
+    // Store index per fetched RowID. The store fills in append order, inserted rows never reach it, and a page can be
+    // appended at an offset that is not the running row count, so the identity is not a store index by arithmetic.
+    private var storeIndexByID: [RowID: Int] = [:]
     // The display delta the read composites over the store: edits, inserted rows, removed rows. Empty until the edit
     // path writes it (the grid-read migration).
     private(set) var overlay = StoredRowOverlay()
@@ -252,13 +252,12 @@ struct TableRows: Sendable {
     // Matches `value(at:)`; absence is read apart, through `isAbsent`.
     func storedValue(for id: RowID, column: Int) -> PluginCellValue {
         guard column >= 0, column < columns.count else { return .null }
-        if let inserted = overlay.insertedRow(withID: id) {
+        if case .inserted = id {
+            guard let inserted = overlay.insertedRow(withID: id) else { return .null }
             return column < inserted.values.count ? inserted.values[column] : .null
         }
         if let edited = overlay.editedValue(id, column: column) { return edited }
-        guard case .existing(let identity) = id, let store else { return .null }
-        let storeIndex = identity - storeBaseOffset
-        guard storeIndex >= 0, storeIndex < store.rowCount else { return .null }
+        guard let store, let storeIndex = storeIndexByID[id], storeIndex < store.rowCount else { return .null }
         return masks.value(store.cell(row: storeIndex, column: column), column: column)
     }
 
@@ -475,6 +474,8 @@ struct TableRows: Sendable {
     ) -> Delta {
         guard !pageRows.isEmpty else { return .none }
         let firstIndex = rows.count
+        // The store appends after the loop, so its current count is the index the first appended row lands at.
+        let firstStoreIndex = store?.rowCount ?? 0
         rows.reserveCapacity(rows.count + pageRows.count)
         var storeBatch: [ContiguousArray<PluginCellValue>] = []
         storeBatch.reserveCapacity(pageRows.count)
@@ -497,6 +498,7 @@ struct TableRows: Sendable {
             let newIndex = firstIndex + idx
             rows.append(Row(id: id, values: normalized))
             positions.append(id, at: newIndex)
+            storeIndexByID[id] = firstStoreIndex + idx
             storeBatch.append(Self.normalize(values: values, toCount: columns.count))
         }
         store?.append(storeBatch)
@@ -539,7 +541,7 @@ struct TableRows: Sendable {
         sparse = SparseRowState()
         rowLocators = [:]
         store = nil
-        storeBaseOffset = 0
+        storeIndexByID = [:]
         overlay = StoredRowOverlay()
     }
 
@@ -743,7 +745,7 @@ struct TableRows: Sendable {
         sparse = prepared.sparse
         rowLocators = prepared.rowLocators
         store = prepared.store
-        storeBaseOffset = prepared.storeBaseOffset
+        storeIndexByID = prepared.storeIndexByID
         overlay = StoredRowOverlay()
     }
 
@@ -811,6 +813,7 @@ struct TableRows: Sendable {
         rows.reserveCapacity(count)
         var positions = RowPositions()
         var sparse = SparseRowState()
+        var storeIndexByID = [RowID: Int](minimumCapacity: count)
         // The store holds the original values; masks apply at read. Type names are cosmetic here (columns stay untyped).
         let store = StoredResult.building(columns: shape.columns, columnTypeNames: [])
         var storeBatch: [ContiguousArray<PluginCellValue>] = []
@@ -819,7 +822,7 @@ struct TableRows: Sendable {
             if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
                 return PreparedRows(
                     shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
-                    store: nil, storeBaseOffset: 0, isComplete: false
+                    store: nil, storeIndexByID: [:], isComplete: false
                 )
             }
             let unloaded = clamp(unloadedCells[position] ?? [:], toCount: columnCount)
@@ -840,6 +843,7 @@ struct TableRows: Sendable {
             )
             rows.append(Row(id: id, values: normalized))
             positions.append(id, at: position)
+            storeIndexByID[id] = position
             storeBatch.append(normalize(values: values, toCount: columnCount))
             if storeBatch.count >= StoredResult.fillBatchRows {
                 store.append(storeBatch)
@@ -856,7 +860,7 @@ struct TableRows: Sendable {
             sparse: sparse,
             rowLocators: locators(rowLocators, rowCount: count, offset: offset),
             store: store,
-            storeBaseOffset: offset,
+            storeIndexByID: storeIndexByID,
             isComplete: true
         )
     }
@@ -916,6 +920,7 @@ struct TableRows: Sendable {
             overlay.removeRow(removedID)
             sparse.removeRow(removedID)
             rowLocators.removeValue(forKey: removedID)
+            storeIndexByID.removeValue(forKey: removedID)
         }
         if let minRemoved = indices.min() {
             positions.reindex(from: minRemoved, in: rows)
@@ -994,7 +999,7 @@ extension TableRows {
         fileprivate let sparse: SparseRowState
         fileprivate let rowLocators: [RowID: String]
         fileprivate let store: StoredResult?
-        fileprivate let storeBaseOffset: Int
+        fileprivate let storeIndexByID: [RowID: Int]
         // False when a Stop ended the build early: the rows are not the result.
         let isComplete: Bool
 

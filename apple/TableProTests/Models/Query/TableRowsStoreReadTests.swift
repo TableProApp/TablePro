@@ -142,6 +142,20 @@ struct TableRowsStoreReadTests {
         #expect(tableRows.row(withID: .existing(0))?.values == [.text("a"), .text("b")])
     }
 
+    @Test func storeReadMatchesAfterNoncontiguousAppendPage() {
+        var tableRows = TableRows.from(
+            queryRows: [[.text("a")], [.text("b")]],
+            columns: ["c1"],
+            columnTypes: [.text(rawType: nil)]
+        )
+        _ = tableRows.appendPage([[.text("c")]], startingAt: 5)
+        #expect(tableRows.count == 3)
+        #expect(tableRows.rows[2].id == .existing(5))
+        assertStoreMatchesBuffer(tableRows)
+        #expect(tableRows.value(at: 2, column: 0) == .text("c"))
+        #expect(tableRows.row(withID: .existing(5))?.values == [.text("c")])
+    }
+
     @Test func storeReadMatchesWithNonzeroOffset() {
         var tableRows = sample()
         _ = tableRows.replace(

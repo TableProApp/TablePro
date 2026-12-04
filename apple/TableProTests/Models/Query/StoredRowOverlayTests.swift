@@ -94,6 +94,28 @@ struct StoredRowOverlayTests {
         #expect(overlay.editedValue(stored, column: 0) == .text("v"))
     }
 
+    @Test func insertedLookupByIDStaysCorrectAfterReindex() {
+        var overlay = StoredRowOverlay()
+        let a = RowID.inserted(UUID())
+        let b = RowID.inserted(UUID())
+        let c = RowID.inserted(UUID())
+        overlay.appendInserted(id: a, values: ContiguousArray([.text("a")]))
+        overlay.appendInserted(id: b, values: ContiguousArray([.text("b")]))
+        overlay.appendInserted(id: c, values: ContiguousArray([.text("c")]))
+
+        overlay.removeInserted(b)
+        #expect(overlay.insertedRow(withID: b) == nil)
+        #expect(overlay.insertedRow(withID: a)?.values == ContiguousArray([.text("a")]))
+        #expect(overlay.insertedRow(withID: c)?.values == ContiguousArray([.text("c")]))
+
+        overlay.insertInserted(id: b, values: ContiguousArray([.text("b")]), at: 1)
+        #expect(overlay.insertedRow(withID: b)?.values == ContiguousArray([.text("b")]))
+        #expect(overlay.insertedRow(withID: c)?.values == ContiguousArray([.text("c")]))
+
+        overlay.editInserted(c, column: 0, value: .text("C"))
+        #expect(overlay.insertedRow(withID: c)?.values == ContiguousArray([.text("C")]))
+    }
+
     @Test func deleteAndRestore() {
         var overlay = StoredRowOverlay()
         let x = RowID.existing(1)

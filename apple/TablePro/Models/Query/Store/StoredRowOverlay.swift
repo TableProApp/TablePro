@@ -23,6 +23,9 @@ struct StoredRowOverlay: Equatable, Sendable {
     private(set) var edits: [RowID: [Int: PluginCellValue]] = [:]
     private(set) var inserted: [InsertedRow] = []
     private(set) var deleted: Set<RowID> = []
+    // Offset into `inserted` per id, so a lookup by id is O(1): a read composites the overlay for every drawn and copied
+    // row, and a linear scan made that O(inserted) per cell.
+    private var insertedIndexByID: [RowID: Int] = [:]
 
     var isEmpty: Bool { edits.isEmpty && inserted.isEmpty && deleted.isEmpty }
     var insertedCount: Int { inserted.count }
@@ -39,7 +42,8 @@ struct StoredRowOverlay: Equatable, Sendable {
     }
 
     func insertedRow(withID id: RowID) -> InsertedRow? {
-        inserted.first { $0.id == id }
+        guard let index = insertedIndexByID[id], inserted.indices.contains(index) else { return nil }
+        return inserted[index]
     }
 
     func insertedRow(at offset: Int) -> InsertedRow? {
@@ -86,27 +90,38 @@ struct StoredRowOverlay: Equatable, Sendable {
     // MARK: Inserted rows
 
     mutating func appendInserted(id: RowID, values: ContiguousArray<PluginCellValue>) {
-        guard !inserted.contains(where: { $0.id == id }) else { return }
+        guard insertedIndexByID[id] == nil else { return }
+        insertedIndexByID[id] = inserted.count
         inserted.append(InsertedRow(id: id, values: values))
     }
 
     // Puts a removed inserted row back where it was, for an undo. Clamped to the ends.
     mutating func insertInserted(id: RowID, values: ContiguousArray<PluginCellValue>, at offset: Int) {
-        guard !inserted.contains(where: { $0.id == id }) else { return }
+        guard insertedIndexByID[id] == nil else { return }
         inserted.insert(InsertedRow(id: id, values: values), at: min(max(offset, 0), inserted.count))
+        reindexInserted()
     }
 
     mutating func editInserted(_ id: RowID, column: Int, value: PluginCellValue) {
-        guard let index = inserted.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = insertedIndexByID[id], inserted.indices.contains(index) else { return }
         guard column >= 0, column < inserted[index].values.count else { return }
         inserted[index].values[column] = value
     }
 
     @discardableResult
     mutating func removeInserted(_ id: RowID) -> Int? {
-        guard let index = inserted.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let index = insertedIndexByID[id] else { return nil }
         inserted.remove(at: index)
+        reindexInserted()
         return index
+    }
+
+    // Offsets past an insert or remove shifted, so the id index is rebuilt. Both are undo-rare, unlike a plain append.
+    private mutating func reindexInserted() {
+        insertedIndexByID.removeAll(keepingCapacity: true)
+        for (offset, row) in inserted.enumerated() {
+            insertedIndexByID[row.id] = offset
+        }
     }
 
     // MARK: Deletes
