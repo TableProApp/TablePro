@@ -48138,6 +48138,10 @@
         }
       }
     },
+    "Client Tags" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Client:" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -91183,6 +91187,10 @@
           }
         }
       }
+    },
+    "Extra Credentials" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Extra High" : {
       "localizations" : {
