@@ -1358,7 +1358,7 @@ mod tests {
             ),
         ];
         let store = Arc::new(ResultStore::new(read.clone()));
-        store.append(&[
+        store.append_rows(vec![
             vec![Value::Text("0.1".to_owned()), Value::Text("7".to_owned())],
             vec![Value::Null, Value::Text("8".to_owned())],
         ]);

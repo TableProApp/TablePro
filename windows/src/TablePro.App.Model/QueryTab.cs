@@ -466,8 +466,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             : SortedQuery(_statement, columns, sort.Column, sort.Direction == SortDirection.Ascending);
         if (sorted is null)
         {
-            // The close waits for it, since it clears the sets the sort reads.
-            await _work.RunAsync(_ => SortHeldRowsAsync(sort)).ConfigureAwait(true);
+            // The close cancels it and waits for it, since it clears the sets the sort reads.
+            await _work.RunAsync(token => SortHeldRowsAsync(sort, token)).ConfigureAwait(true);
             return;
         }
 
@@ -1184,12 +1184,12 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
     }
 
-    private async Task SortHeldRowsAsync(GridSort sort)
+    private async Task SortHeldRowsAsync(GridSort sort, CancellationToken cancellationToken)
     {
         _sorting = true;
         try
         {
-            if (await _results.SortHeldRowsAsync(sort).ConfigureAwait(true))
+            if (await _results.SortHeldRowsAsync(sort, cancellationToken).ConfigureAwait(true))
             {
                 _sort = sort;
                 _view.ShowSortedHeld(_results.ShownRowCount);

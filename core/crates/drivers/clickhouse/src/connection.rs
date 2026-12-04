@@ -14,9 +14,9 @@ use tablepro_core::meta::{
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, QueryResult,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
-    WriteBatch, WriteKind, WriteLedger, WriteReport,
+    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, ReadStatement,
+    ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch,
+    WriteKind, WriteLedger, WriteReport,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -31,9 +31,10 @@ use crate::editor_session::ClickHouseEditorSession;
 use crate::endpoint::ClickHouseEndpoint;
 use crate::http_call::HttpCall;
 use crate::metadata;
-use crate::result_reader::read_table;
+use crate::result_reader::{read_table, stream_table};
 use crate::stream_read::stream;
 use crate::write_batch::{WritePlan, perform, precheck};
+use tablepro_core::bridged_sink;
 
 /// A workspace's link to one ClickHouse server: hyper's pool behind the
 /// sidebar, the grid and every save.
@@ -425,16 +426,18 @@ impl Connection for ClickHouseConnection {
         .await
     }
 
-    async fn query_bound(
+    async fn stream_bound(
         &self,
         statement: &Statement,
         limit: RowLimit,
+        sink: &mut dyn ResultSink,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
+    ) -> Result<(), DriverError> {
         let statement = statement.clone();
-        self.workspace_read(options, move |calls| async move {
-            let table = read_table(calls.statement(&statement)?, Some(limit.get())).await?;
-            Ok(QueryResult::new(table.columns, table.rows).truncated(table.truncated))
+        bridged_sink(sink, |mut relay| {
+            self.workspace_read(options, move |calls| async move {
+                stream_table(calls.statement(&statement)?, limit.get(), relay.as_mut()).await
+            })
         })
         .await
     }

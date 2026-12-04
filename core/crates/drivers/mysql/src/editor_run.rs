@@ -10,13 +10,13 @@ use tablepro_core::sql_syntax::{
     SourceTable, SqlGrammar, StatementAccess, source_table, statement_access, turns_read_write,
 };
 use tablepro_core::{
-    DriverError, ErrorCategory, ReadOnlyRefusal, ResultEvent, ResultSink, RowBatch, RowLimit, SinkFlow, Truncation,
+    DriverError, ErrorCategory, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::catalog::result_column;
 use crate::column_origins::TracedSet;
-use crate::decode::decode_row;
+use crate::decode::push_row;
 use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
@@ -136,6 +136,7 @@ pub(crate) async fn run_script(
                 .read(results, flavour, stopped, kind == TextKind::PlainRead)
                 .await;
             if read.is_err() {
+                emitter.cut().await;
                 emitter.release().await;
             }
             read?;
@@ -290,7 +291,7 @@ async fn described(
 }
 
 struct OpenSet {
-    batch: RowBatch,
+    batch: ResultBatch,
     retained: u64,
     seen: u64,
 }
@@ -341,7 +342,7 @@ impl Emitter<'_> {
             self.release().await;
             self.open_set(row.columns()).await;
             self.open = Some(OpenSet {
-                batch: RowBatch::new(),
+                batch: ResultBatch::new(row.columns().len()),
                 retained: 0,
                 seen: 0,
             });
@@ -354,9 +355,12 @@ impl Emitter<'_> {
         if set.retained >= limit {
             return;
         }
-        let full = set
-            .batch
-            .push(decode_row(row, MySqlWireFormat::Text, MySqlTimestampMode::SessionLocal));
+        let full = push_row(
+            row,
+            MySqlWireFormat::Text,
+            MySqlTimestampMode::SessionLocal,
+            &mut set.batch,
+        );
         set.retained += 1;
         if full {
             let rows = set.batch.take();
@@ -393,6 +397,19 @@ impl Emitter<'_> {
             truncation,
         })
         .await;
+    }
+
+    // An error or a stop ended the set: the rows it read still go, and it gets no end, since it was not read to one.
+    async fn cut(&mut self) {
+        let Some(mut set) = self.open.take() else {
+            return;
+        };
+        if !set.batch.is_empty() {
+            self.send(ResultEvent::Rows(set.batch.take())).await;
+        }
+        if set.seen > set.retained {
+            self.send(ResultEvent::RowLimitReached { retained: set.retained }).await;
+        }
     }
 
     async fn answered(&mut self, rows_affected: u64, columns: &[MySqlColumn]) {
@@ -484,11 +501,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn an_ok_held_back_for_its_columns_keeps_its_place() {
-        let mut kept = Kept::default();
-        let mut emitter = Emitter {
-            sink: &mut kept,
+    fn emitter(sink: &mut Kept) -> Emitter<'_> {
+        Emitter {
+            sink,
             limit: 100,
             open: None,
             held_back: None,
@@ -496,7 +511,17 @@ mod tests {
             gone: false,
             trace: None,
             traced: None,
-        };
+        }
+    }
+
+    fn numbers(range: std::ops::Range<i64>) -> ResultBatch {
+        ResultBatch::with_rows(1, range.map(|n| vec![tablepro_core::Value::Int(n)]).collect())
+    }
+
+    #[tokio::test]
+    async fn an_ok_held_back_for_its_columns_keeps_its_place() {
+        let mut kept = Kept::default();
+        let mut emitter = emitter(&mut kept);
 
         emitter.done(0, true).await;
         let held = emitter.held_back;
@@ -507,6 +532,44 @@ mod tests {
 
         assert_eq!(held, Some(0));
         assert_eq!(kept.0, [command(0), command(2), command(5)]);
+    }
+
+    // The server failed the statement, or a stop killed it, after 3 rows and before the set's own end.
+    #[tokio::test]
+    async fn a_set_an_error_cuts_sends_the_rows_it_read_and_no_end() {
+        let mut kept = Kept::default();
+        let mut emitter = emitter(&mut kept);
+        emitter.open = Some(OpenSet {
+            batch: numbers(0..3),
+            retained: 3,
+            seen: 3,
+        });
+
+        emitter.cut().await;
+        emitter.cut().await;
+
+        assert_eq!(kept.0, [ResultEvent::Rows(numbers(0..3))]);
+    }
+
+    #[tokio::test]
+    async fn a_set_cut_past_its_limit_says_it_reached_the_limit() {
+        let mut kept = Kept::default();
+        let mut emitter = emitter(&mut kept);
+        emitter.open = Some(OpenSet {
+            batch: numbers(0..2),
+            retained: 2,
+            seen: 5,
+        });
+
+        emitter.cut().await;
+
+        assert_eq!(
+            kept.0,
+            [
+                ResultEvent::Rows(numbers(0..2)),
+                ResultEvent::RowLimitReached { retained: 2 }
+            ]
+        );
     }
 
     #[test]

@@ -14,7 +14,7 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::sql_syntax::{SqlGrammar, StatementAccess, statement_access};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionState, EditorSessionStatus, ErrorCategory,
-    LossPhase, ReadOnlyRefusal, ResultEvent, ResultSink, RowBatch, RowLimit, RunEnd, RunOptions, RunSummary,
+    LossPhase, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions, RunSummary,
     ServerNotice, SinkFlow, TransactionState, Truncation, UserSql, deadline_elapsed,
 };
 use tokio::time::Instant;
@@ -260,6 +260,7 @@ impl Run {
         let mut statement = CqlStatement::new(text);
         let mut paging = PagingState::start();
         let mut read: Option<ColumnsRead> = None;
+        let mut batch = ResultBatch::new(0);
         let mut retained: u64 = 0;
         loop {
             let wanted = (limit.get().saturating_sub(retained) + 1).min(MAX_PAGE_ROWS);
@@ -302,15 +303,21 @@ impl Run {
                         columns: columns.columns.clone(),
                     })
                     .await;
+                batch = ResultBatch::new(columns.columns.len());
                 read = Some(columns);
             }
             let decoded = read.as_ref().map_or(Ok(Vec::new()), |columns| columns.decode(&rows))?;
             let room = usize::try_from(limit.get().saturating_sub(retained)).unwrap_or(usize::MAX);
             let past_limit = decoded.len() > room;
-            let kept: Vec<_> = decoded.into_iter().take(room).collect();
-            retained += kept.len() as u64;
-            for batch in kept.chunks(RowBatch::MAX_ROWS) {
-                emitter.send(ResultEvent::Rows(batch.to_vec())).await;
+            for row in decoded.into_iter().take(room) {
+                retained += 1;
+                if batch.push_row(row) {
+                    emitter.send(ResultEvent::Rows(batch.take())).await;
+                }
+            }
+            // A page's last rows go before the next page is asked for, so a stop or an error there keeps them.
+            if !batch.is_empty() {
+                emitter.send(ResultEvent::Rows(batch.take())).await;
             }
             if past_limit {
                 emitter.send(ResultEvent::RowLimitReached { retained }).await;

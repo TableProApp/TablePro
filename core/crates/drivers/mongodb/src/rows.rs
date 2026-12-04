@@ -7,11 +7,12 @@ use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::document::NUMBER_TYPE;
 use tablepro_core::value::Value;
 use tablepro_core::{
-    DriverError, QueryResult, ResultEvent, ResultSink, RowBatch, RowLimit, ServerNotice, SinkFlow, Truncation,
+    DriverError, QueryResult, ResultBatch, ResultEvent, ResultSink, RowLimit, ServerNotice, SinkFlow, Truncation,
+    send_query_result,
 };
 
 use crate::call::ReadStop;
-use crate::cells::cell;
+use crate::cells::{cell, push_cell};
 use crate::cursor_rows::{EditorLimits, Read};
 use crate::endpoint::MongoEndpoint;
 use crate::execute::Source;
@@ -92,6 +93,22 @@ impl Layout {
             .collect()
     }
 
+    // As `row`, with a string or bytes going into the batch from the document. Returns whether the batch is full.
+    pub(crate) fn push_row(&self, document: &Document, batch: &mut ResultBatch) -> bool {
+        for (column, (key, json)) in self.keys.iter().zip(&self.json).enumerate() {
+            match (document.get(key), json) {
+                (None, _) => batch.push_null(column),
+                (Some(value), true) => batch.push_value(column, crate::cells::json(value)),
+                (Some(value), false) => push_cell(batch, column, value),
+            }
+        }
+        batch.end_row()
+    }
+
+    pub(crate) fn width(&self) -> usize {
+        self.keys.len()
+    }
+
     pub(crate) fn columns(&self) -> Arc<[ResultColumn]> {
         self.names
             .iter()
@@ -156,6 +173,25 @@ pub(crate) async fn collect(
     }
     let rows = documents.iter().map(|document| layout.row(document)).collect();
     Ok(QueryResult::new(layout.columns(), rows).truncated(truncated))
+}
+
+// `collect` a batch at a time, for `Connection::stream_bound`. Columns found from the documents are known only once
+// every one is read, so such a read is held whole, as are the documents a reply already holds.
+pub(crate) async fn emit_page(
+    endpoint: &MongoEndpoint,
+    source: Source,
+    session: &mut ClientSession,
+    limit: RowLimit,
+    stop: &ReadStop,
+    sink: &mut dyn ResultSink,
+) -> Result<(), DriverError> {
+    match source {
+        Source::Cursor { cursor, columns } if !matches!(columns, Columns::Discovered) => {
+            let read = Read::new(endpoint, *cursor, session, stop);
+            crate::cursor_rows::stream_page(read, &columns, sink, limit).await
+        }
+        source => send_query_result(collect(endpoint, source, session, limit, stop).await?, sink).await,
+    }
 }
 
 /// Stream a source into `sink`, keeping at most `limit` rows when there
@@ -247,19 +283,19 @@ async fn emit_documents(
     {
         return (SinkFlow::ConsumerGone, 0);
     }
-    // Rows made before the first await: an iterator whose closure lives
+    // Batches made before the first await: an iterator whose closure lives
     // across one leaves the future no longer `Send` for every lifetime.
-    let mut rows = documents
-        .iter()
-        .take(usize::try_from(retained).unwrap_or(usize::MAX))
-        .map(|document| layout.row(document))
-        .collect::<Vec<_>>()
-        .into_iter();
-    loop {
-        let batch: Vec<_> = rows.by_ref().take(RowBatch::MAX_ROWS).collect();
-        if batch.is_empty() {
-            break;
+    let mut batches = Vec::new();
+    let mut batch = ResultBatch::new(layout.width());
+    for document in documents.iter().take(usize::try_from(retained).unwrap_or(usize::MAX)) {
+        if layout.push_row(document, &mut batch) {
+            batches.push(batch.take());
         }
+    }
+    if !batch.is_empty() {
+        batches.push(batch);
+    }
+    for batch in batches {
         if sink.accept(ResultEvent::Rows(batch)).await == SinkFlow::ConsumerGone {
             return (SinkFlow::ConsumerGone, retained);
         }

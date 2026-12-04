@@ -443,8 +443,8 @@ mod tests {
     use tablepro_core::column::{ColumnType, ResultColumn};
     use tablepro_core::value::Value;
     use tablepro_core::{
-        ByteLimit, DriverError, LivenessPolicy, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, Truncation,
-        UserSql,
+        ByteLimit, DriverError, LivenessPolicy, ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow,
+        Truncation, UserSql,
     };
     use tablepro_test_support::{
         CallCounters, CloseBehaviour, ConnectionScript, FakeConnection, FakeEditorSession, FakeReply, FakeRun, Replies,
@@ -701,7 +701,7 @@ mod tests {
         let mut runs = Replies::default();
         runs.always(FakeRun::completed(vec![
             ResultEvent::ResultSetStarted { columns },
-            ResultEvent::Rows(vec![wide("a"), wide("b"), wide("c")]),
+            ResultEvent::Rows(ResultBatch::from_rows(vec![wide("a"), wide("b"), wide("c")])),
             ResultEvent::ResultSetFinished {
                 retained: 3,
                 total_rows: Some(3),
@@ -730,7 +730,10 @@ mod tests {
 
         assert_eq!(summary.end, RunEnd::Completed);
         let events = seen.0.lock().unwrap().clone();
-        assert_eq!(events[1], ResultEvent::Rows(vec![wide("a"), wide("b")]));
+        assert_eq!(
+            events[1],
+            ResultEvent::Rows(ResultBatch::from_rows(vec![wide("a"), wide("b")]))
+        );
         assert_eq!(events[2], ResultEvent::ByteLimitReached { retained: 2 });
         assert_eq!(
             events[3],

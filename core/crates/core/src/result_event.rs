@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use crate::column::ResultColumn;
 use crate::error::DriverError;
+use crate::result_batch::ResultBatch;
 use crate::server_diagnostics::ServerCode;
 use crate::transaction_state::TransactionState;
-use crate::value::Value;
 
 /// Something the server said about a message that is not an error, such
 /// as a RAISE NOTICE or a warning a statement raised.
@@ -48,7 +48,8 @@ pub enum ResultEvent {
         set_index: usize,
         columns: Arc<[ResultColumn]>,
     },
-    Rows(Vec<Vec<Value>>),
+    // Rows of the set last started, decoded into the columns the store keeps.
+    Rows(ResultBatch),
     RowLimitReached {
         retained: u64,
     },

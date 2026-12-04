@@ -17,7 +17,7 @@ use tablepro_core::sql_syntax::script::{
 };
 use tablepro_core::statement::{BoundParam, Statement};
 use tablepro_core::value::Value;
-use tablepro_core::{DriverError, QueryResult, ResultEvent, ResultSink, RowBatch, RowLimit, SinkFlow, Truncation};
+use tablepro_core::{DriverError, QueryResult, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation};
 
 use crate::catalog::{result_column_type, storage_class_type};
 use crate::column_origins::column_origins;
@@ -240,7 +240,7 @@ async fn run_statement(
     }
 
     let mut stream = query.fetch(&mut *connection);
-    let mut batch = RowBatch::new();
+    let mut batch = ResultBatch::new(columns.len());
     let mut retained = 0u64;
     let mut truncation = Truncation::Complete;
     while let Some(row) = stream.try_next().await.map_err(map_error)? {
@@ -260,7 +260,7 @@ async fn run_statement(
                 return Ok(());
             }
         }
-        let full = batch.push(values);
+        let full = batch.push_row(values);
         retained += 1;
         if full && gone(sink.accept(ResultEvent::Rows(batch.take())).await) {
             outcome.rows += retained;

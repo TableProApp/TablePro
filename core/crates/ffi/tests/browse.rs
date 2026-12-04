@@ -744,7 +744,7 @@ async fn a_null_part_leads_nowhere_an_empty_text_is_a_value_and_a_sorted_set_rea
             .is_empty()
     );
     // Descending by id, so the sorted set's first row is the last one read.
-    let sorted = children.sorted(0, false).unwrap();
+    let sorted = children.sorted(0, false, None).await.unwrap();
     let first = keys.row_references(sorted.clone(), 0, None).unwrap();
     let (_, filter) = filter_of(followed(&keys, sorted, 0, &first.referenced[0])).unwrap();
     assert_eq!(filter.rules[0], rule("code", FilterOpTag::Eq, Some("")));

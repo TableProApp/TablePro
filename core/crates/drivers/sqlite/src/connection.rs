@@ -18,6 +18,7 @@ use tablepro_core::{
     EditorSessionOptions, FileEndpoint, FileOpenMode, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase,
     OwnedCalls, QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary,
     TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, deadline_elapsed,
+    send_query_result,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -502,6 +503,24 @@ impl Connection for SqliteConnection {
             Box::pin(async move { collect(connection, &statement, Some(limit)).await })
         })
         .await
+    }
+
+    // sqlx decodes the page whole before it hands it over, so the page is replayed into the sink
+    // rather than streamed off the wire; the store still keeps it as typed columns.
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError> {
+        let statement = statement.clone();
+        let result = self
+            .read(options, move |connection| {
+                Box::pin(async move { collect(connection, &statement, Some(limit)).await })
+            })
+            .await?;
+        send_query_result(result, sink).await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

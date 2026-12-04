@@ -15,7 +15,7 @@ use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
     ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, QueryResult, ReadStatement, ResultSink,
     RowLimit, ServerInfo, ServerPage, ServerPageRequest, StopRequest, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteAtomicity, WriteBatch, WriteLedger, WriteReport,
+    WriteAtomicity, WriteBatch, WriteLedger, WriteReport, send_query_result,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -364,17 +364,21 @@ impl Connection for CqlConnection {
         .await
     }
 
-    async fn query_bound(
+    // scylla decodes a page whole before handing it over, so the read is held and then sent.
+    async fn stream_bound(
         &self,
         statement: &Statement,
         limit: RowLimit,
+        sink: &mut dyn ResultSink,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
+    ) -> Result<(), DriverError> {
         let statement = statement.clone();
-        self.read(options, move |link, _| async move {
-            bounded_read(&link, &statement, limit).await
-        })
-        .await
+        let read = self
+            .read(options, move |link, _| async move {
+                bounded_read(&link, &statement, limit).await
+            })
+            .await?;
+        send_query_result(read, sink).await
     }
 
     async fn query_server_page(

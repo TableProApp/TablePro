@@ -5,7 +5,7 @@ use tablepro_core::{DriverError, ReadEmitter, ReadStatement, ResultSink, StreamS
 use tiberius::QueryItem;
 
 use crate::catalog::result_column;
-use crate::decode::decode_row;
+use crate::decode::push_cells;
 use crate::encode::{as_sql, encode_params};
 use crate::in_band_request::{Interrupt, Watch};
 use crate::physical::MssqlClient;
@@ -40,7 +40,10 @@ pub(crate) async fn stream(
                 let columns: Arc<[ResultColumn]> = metadata.columns().iter().map(result_column).collect();
                 next_set(&mut emitter, columns).await
             }
-            QueryItem::Row(row) => emitter.row(decode_row(&row)).await,
+            QueryItem::Row(row) => {
+                push_cells(&row, &mut emitter);
+                emitter.end_row().await
+            }
         };
         // The emitter fails only when the consumer went away. The
         // connection is closed after this call, which ends the response

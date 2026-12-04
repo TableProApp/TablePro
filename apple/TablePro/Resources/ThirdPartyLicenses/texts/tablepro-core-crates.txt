@@ -7371,7 +7371,7 @@ Used by:
   once_cell 1.21.4
   parking 2.2.1
   pastey 0.2.3
-  pin-project-lite 0.2.17
+  pin-project-lite 0.2.19
   proc-macro2 1.0.107
   quote 1.0.47
   ref-cast-impl 1.0.27

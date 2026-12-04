@@ -482,8 +482,8 @@ impl ResultSink for RowsSink {
                 self.columns = columns;
                 SinkFlow::Continue
             }
-            ResultEvent::Rows(rows) => {
-                let statements = self.encode(&rows);
+            ResultEvent::Rows(batch) => {
+                let statements = self.encode(&batch.into_rows());
                 self.send(statements).await
             }
             ResultEvent::ResultSetFinished { .. } => {

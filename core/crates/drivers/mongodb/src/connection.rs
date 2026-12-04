@@ -20,9 +20,9 @@ use tablepro_core::sql_syntax::mongo::access_of;
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, QueryResult, ReadOnlyRefusal,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, StopRequest, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteAtomicity, WriteBatch, WriteLedger, WriteReport,
+    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadOnlyRefusal, ReadStatement,
+    ResultSink, RowLimit, ServerInfo, StopRequest, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
+    WriteBatch, WriteLedger, WriteReport,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -33,9 +33,10 @@ use crate::dialect::MongoDialect;
 use crate::editor_session::MongoEditorSession;
 use crate::endpoint::MongoEndpoint;
 use crate::execute::{Source, start};
-use crate::rows::collect;
+use crate::rows::emit_page;
 use crate::stream_read::ExportScope;
 use crate::write_batch::{WritePlan, perform, precheck};
+use tablepro_core::bridged_sink;
 
 /// A workspace call's work, which borrows the call's session.
 type Work<'s, T> = Pin<Box<dyn Future<Output = Result<T, DriverError>> + Send + 's>>;
@@ -453,23 +454,26 @@ impl Connection for MongoConnection {
         .await
     }
 
-    async fn query_bound(
+    async fn stream_bound(
         &self,
         statement: &Statement,
         limit: RowLimit,
+        sink: &mut dyn ResultSink,
         options: CallOptions,
-    ) -> Result<QueryResult, DriverError> {
+    ) -> Result<(), DriverError> {
         let mut planned = self.generated_read(statement)?;
         let (known_fields, deadline) = (self.known_fields.clone(), options.deadline());
-        self.read(options, move |context, session| {
-            Box::pin(async move {
-                let known = known_fields.of(&planned, &mut reader(&context, session)).await?;
-                planned.show_as_json(&known);
-                // After the census, which the page's deadline also bounds.
-                planned.limit_time(remaining_millis(deadline));
-                context.stop.before_command().await?;
-                let source = start(&context.endpoint, &context.client, session, planned).await?;
-                collect(&context.endpoint, source, session, limit, &context.stop).await
+        bridged_sink(sink, |mut relay| {
+            self.read(options, move |context, session| {
+                Box::pin(async move {
+                    let known = known_fields.of(&planned, &mut reader(&context, session)).await?;
+                    planned.show_as_json(&known);
+                    // After the census, which the page's deadline also bounds.
+                    planned.limit_time(remaining_millis(deadline));
+                    context.stop.before_command().await?;
+                    let source = start(&context.endpoint, &context.client, session, planned).await?;
+                    emit_page(&context.endpoint, source, session, limit, &context.stop, relay.as_mut()).await
+                })
             })
         })
         .await

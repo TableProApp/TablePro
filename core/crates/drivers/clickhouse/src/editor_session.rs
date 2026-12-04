@@ -211,8 +211,11 @@ mod tests {
     #[async_trait]
     impl ResultSink for Collect {
         async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
-            if let ResultEvent::Rows(rows) = event {
-                self.0.lock().unwrap_or_else(PoisonError::into_inner).extend(rows);
+            if let ResultEvent::Rows(batch) = event {
+                self.0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend(batch.into_rows());
             }
             SinkFlow::Continue
         }

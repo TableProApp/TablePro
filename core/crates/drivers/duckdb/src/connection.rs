@@ -14,7 +14,7 @@ use tablepro_core::{
     EditorSessionOptions, FileEndpoint, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls,
     QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, SinkFlow, StopRequest,
     StreamSummary, TimeoutPhase, TransactionState, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind,
-    WriteLedger, WriteReport,
+    WriteLedger, WriteReport, send_query_result,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -412,6 +412,22 @@ impl Connection for DuckDbConnection {
         let statement = statement.clone();
         self.read(options, move |link, _| collect(link, &statement, Some(limit)))
             .await
+    }
+
+    // The driver reads the Arrow chunks of a page whole before handing it over, so the page is
+    // replayed into the sink; the store keeps it as typed columns.
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError> {
+        let statement = statement.clone();
+        let result = self
+            .read(options, move |link, _| collect(link, &statement, Some(limit)))
+            .await?;
+        send_query_result(result, sink).await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

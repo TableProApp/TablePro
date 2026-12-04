@@ -18,7 +18,7 @@ use tablepro_core::sql_syntax::script::text_offsets::CharCounter;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::value::Value;
 use tablepro_core::{
-    ByteLimit, DriverError, EditorSession, LossPhase, ResultEvent, RowLimit, TransactionState, Truncation,
+    ByteLimit, DriverError, EditorSession, LossPhase, ResultBatch, ResultEvent, RowLimit, TransactionState, Truncation,
 };
 use tablepro_test_support::{FakeEditorSession, FakeRun, Replies};
 
@@ -325,7 +325,7 @@ fn sixty_rows() -> FakeRun {
     let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("n", ColumnType::untyped_text("int4"))].into();
     FakeRun::completed(vec![
         ResultEvent::ResultSetStarted { columns },
-        ResultEvent::Rows((0..60).map(|n| vec![Value::Int(n)]).collect()),
+        ResultEvent::Rows(ResultBatch::from_rows((0..60).map(|n| vec![Value::Int(n)]).collect())),
         ResultEvent::ResultSetFinished {
             retained: 60,
             total_rows: None,

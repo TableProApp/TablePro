@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use tablepro_core::meta::TableRef;
 use tablepro_core::value::Value;
 use tablepro_core::{
-    ByteLimit, ByteLimitSink, EditorSessionOptions, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow, Truncation,
-    UserSql, WriteKind,
+    ByteLimit, ByteLimitSink, EditorSessionOptions, ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, SinkFlow,
+    Truncation, UserSql, WriteKind,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -38,10 +38,6 @@ fn text_of(value: &Value) -> Option<&str> {
     }
 }
 
-fn row_bytes(row: &[Value]) -> u64 {
-    row.iter().map(|value| value.retained_bytes() as u64).sum()
-}
-
 #[derive(Clone, Default)]
 struct Events(Arc<Mutex<Vec<ResultEvent>>>);
 
@@ -58,7 +54,19 @@ impl Events {
         lock(&self.0)
             .iter()
             .filter_map(|event| match event {
-                ResultEvent::Rows(rows) => Some(rows.clone()),
+                ResultEvent::Rows(batch) => Some(batch.rows()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    // What the byte limit charged for each row: the bytes the store keeps, in the batch the row came in.
+    fn row_bytes(&self) -> Vec<u64> {
+        lock(&self.0)
+            .iter()
+            .filter_map(|event| match event {
+                ResultEvent::Rows(batch) => Some((0..batch.len()).map(move |row| batch.row_bytes(row))),
                 _ => None,
             })
             .flatten()
@@ -112,7 +120,7 @@ pub async fn byte_limit_keeps_whole_rows_and_later_statements<E: ConformanceEngi
     let session = connection
         .open_editor_session(EditorSessionOptions::default(), CancellationToken::new())
         .await?;
-    let row = (2 * size_of::<Value>() + LABEL_CHARS) as u64;
+    let row = ResultBatch::from_rows(vec![vec![Value::Int(1), Value::Text(label(1))]]).row_bytes(0);
     let limit = ByteLimit::new(row * KEPT_ROWS).ok_or_else(|| ConformanceFailure::setup("a byte limit of zero"))?;
     let select = format!(
         "SELECT {}, {} FROM {}",
@@ -134,8 +142,9 @@ pub async fn byte_limit_keeps_whole_rows_and_later_statements<E: ConformanceEngi
     expect(CASE, kept > 0 && kept < ROWS, || {
         format!("the read kept {kept} of {ROWS} rows")
     })?;
-    let before_last: u64 = rows.iter().take(kept - 1).map(|row| row_bytes(row)).sum();
-    let with_last = rows.iter().map(|row| row_bytes(row)).sum::<u64>();
+    let charged = events.row_bytes();
+    let before_last: u64 = charged.iter().take(kept - 1).sum();
+    let with_last = charged.iter().sum::<u64>();
     expect(CASE, before_last < limit.get() && with_last >= limit.get(), || {
         format!(
             "{kept} rows were kept: {before_last} bytes before the last and {with_last} with it, under {}",

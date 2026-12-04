@@ -3,11 +3,11 @@ use std::pin::Pin;
 
 use tablepro_core::column::ResultColumn;
 use tablepro_core::statement::Statement;
-use tablepro_core::{DriverError, QueryResult, RowLimit, Value};
+use tablepro_core::{DriverError, ReadEmitter, ResultSink, RowLimit, Value};
 use tiberius::{ColumnData, QueryItem};
 
 use crate::catalog::result_column;
-use crate::decode::decode_row;
+use crate::decode::{decode_row, push_cells};
 use crate::encode::{as_sql, encode_params};
 use crate::in_band_request::{Interrupt, Watch, cut_short};
 use crate::physical::MssqlClient;
@@ -56,23 +56,81 @@ impl Guard {
     }
 }
 
-/// Read at most `limit` rows of a generated statement, and one more to
-/// learn whether the result was cut short. Only the first result set is
-/// kept; a statement that stacks more is read to its end, so the guard's
-/// own ROLLBACK runs.
-pub(crate) fn query_bound_op(statement: Statement, limit: RowLimit, guard: Guard) -> ReadOp<QueryResult> {
+// At most `limit` rows of the first result set, a batch at a time, and one more, left undecoded, to learn whether the
+// result was cut short. A statement that stacks more sets is read to its end, so the guard's own ROLLBACK runs.
+pub(crate) fn stream_bound_op(
+    statement: Statement,
+    limit: RowLimit,
+    guard: Guard,
+    mut sink: Box<dyn ResultSink>,
+) -> ReadOp<()> {
     read_op(move |client, watch| {
         Box::pin(async move {
             let params = encode_params(statement.params())?;
             let sql = guard.sql(statement.sql());
-            let read = first_result(client, watch, &sql, &params, limit).await;
-            let (columns, rows, truncated) = read.map_err(|interrupt| guard.error(interrupt))?;
-            if truncated {
-                cut_short(client, watch, true).await;
+            let mut emitter = ReadEmitter::new(sink.as_mut());
+            let streamed = stream_first(client, watch, &sql, &params, limit, &mut emitter).await;
+            match streamed.map_err(|interrupt| guard.error(interrupt))? {
+                Streamed::Ended => Ok(emitter.finish_with(false).await?),
+                Streamed::More => {
+                    cut_short(client, watch, true).await;
+                    Ok(emitter.finish_with(true).await?)
+                }
+                Streamed::ConsumerGone => {
+                    cut_short(client, watch, true).await;
+                    Err(Interrupt::Failed(DriverError::Cancelled))
+                }
             }
-            Ok(QueryResult::new(columns, rows).truncated(truncated))
         })
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Streamed {
+    Ended,
+    // A row past the limit was there.
+    More,
+    ConsumerGone,
+}
+
+async fn stream_first(
+    client: &mut MssqlClient,
+    watch: &Watch,
+    sql: &str,
+    params: &[ColumnData<'static>],
+    limit: RowLimit,
+    emitter: &mut ReadEmitter<'_>,
+) -> Result<Streamed, Interrupt> {
+    let refs = as_sql(params);
+    let mut stream = watch.start(client.query(sql, &refs)).await?;
+    let mut sets = 0usize;
+    while let Some(item) = watch.next(&mut stream).await? {
+        let sent = match item {
+            QueryItem::Metadata(metadata) => {
+                sets += 1;
+                match sets {
+                    1 => {
+                        emitter
+                            .start(metadata.columns().iter().map(result_column).collect())
+                            .await
+                    }
+                    _ => Ok(()),
+                }
+            }
+            QueryItem::Row(row) if sets <= 1 => {
+                if emitter.rows() >= limit.get() {
+                    return Ok(Streamed::More);
+                }
+                push_cells(&row, emitter);
+                emitter.end_row().await
+            }
+            QueryItem::Row(_) => Ok(()),
+        };
+        if sent.is_err() {
+            return Ok(Streamed::ConsumerGone);
+        }
+    }
+    Ok(Streamed::Ended)
 }
 
 /// The single number a count query returned.

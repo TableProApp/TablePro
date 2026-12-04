@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tablepro_core::column::ResultColumn;
 use tablepro_core::export::RenderError;
-use tablepro_core::{ResultEvent, ResultSink, SinkFlow, Value};
+use tablepro_core::{ResultBatch, ResultEvent, ResultSink, SinkFlow};
 use tablepro_session::runtime::Tasks;
 use tokio::sync::mpsc;
 
@@ -78,20 +78,22 @@ impl DocumentSink {
         }
     }
 
-    async fn take(&mut self, rows: Vec<Vec<Value>>) -> SinkFlow {
+    async fn take(&mut self, batch: ResultBatch) -> SinkFlow {
         let Some(mut writer) = self.writer.take() else {
             tracing::warn!("rows arrived before their result set started");
             return SinkFlow::ConsumerGone;
         };
         let before = self.rows;
-        let now = before + rows.len() as u64;
+        let now = before + batch.len() as u64;
         // The sheet refuses a row past its last, so the read stops here
         // rather than reading the rest.
         if now > self.limit {
             let limit = self.limit as usize;
             return self.fail(ExportStreamFailure::SheetFull { limit }).await;
         }
-        let written = self.in_pool(move || writer.write_rows(&rows).map(|()| writer)).await;
+        let written = self
+            .in_pool(move || writer.write_rows(&batch.into_rows()).map(|()| writer))
+            .await;
         match written {
             Ok(writer) => self.writer = Some(writer),
             Err(flow) => return flow,
@@ -130,7 +132,7 @@ impl ResultSink for DocumentSink {
                 }
                 self.start(columns).await
             }
-            ResultEvent::Rows(rows) => self.take(rows).await,
+            ResultEvent::Rows(batch) => self.take(batch).await,
             ResultEvent::ResultSetFinished { .. } => self.finish().await,
             _ => SinkFlow::Continue,
         }
@@ -139,8 +141,8 @@ impl ResultSink for DocumentSink {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::Truncation;
     use tablepro_core::column::ColumnType;
+    use tablepro_core::{Truncation, Value};
 
     use super::*;
     use crate::test_support::paused_tasks;
@@ -159,8 +161,8 @@ mod tests {
         }
     }
 
-    fn rows(count: usize) -> Vec<Vec<Value>> {
-        (0..count).map(|row| vec![Value::Int(row as i64)]).collect()
+    fn rows(count: usize) -> ResultBatch {
+        ResultBatch::from_rows((0..count).map(|row| vec![Value::Int(row as i64)]).collect())
     }
 
     fn sheet() -> DocumentFormat {
