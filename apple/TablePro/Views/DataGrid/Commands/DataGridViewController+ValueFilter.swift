@@ -27,10 +27,9 @@ struct ColumnValueTally: Sendable {
     ) -> ColumnValueTally? {
         var counted = ColumnValueTally()
         guard dataIndex >= 0, dataIndex < rows.columns.count else { return counted }
-        for (offset, row) in rows.rows.enumerated() {
+        for offset in 0..<rows.count {
             if offset % cancellationInterval == 0, isCancelled() { return nil }
-            guard dataIndex < row.values.count else { continue }
-            let raw = row.values[dataIndex]
+            let raw = rows.value(at: offset, column: dataIndex)
             if case .null = raw {
                 counted.nullCount += 1
                 continue
@@ -105,7 +104,7 @@ extension DataGridViewController {
         let rows = model.rows
         let dataIndex = column.dataIndex
         let unloaded = rows.hasUnloadedValues
-            ? rows.rows.filter { rows.unloadedByteCount($0.id, column: dataIndex) != nil }.map(\.id)
+            ? rows.rowIDsWithUnloadedValues.filter { rows.unloadedByteCount($0, column: dataIndex) != nil }
             : []
         let columnID = column.id
         guard menuState.loader.ensureLoaded(unloaded, columns: IndexSet(integer: dataIndex), in: model, retry: { [weak self] in
