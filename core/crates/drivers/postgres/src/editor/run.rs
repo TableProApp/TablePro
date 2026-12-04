@@ -7,7 +7,8 @@ use tablepro_core::sql_syntax::{SourceTable, SqlGrammar, turns_read_write};
 use tablepro_core::{
     DriverError, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunEnd, SinkFlow, Truncation, Value,
 };
-use tokio_postgres::{SimpleQueryMessage, SimpleQueryStream};
+use tokio_postgres::types::{Format, Type};
+use tokio_postgres::{Column, Row, RowStream, SimpleQueryMessage, SimpleQueryStream};
 use tracing::debug;
 
 use super::cursor_flight::{
@@ -21,7 +22,8 @@ use super::statement_class::{StatementClass, classify};
 use super::stop_watch::{Interrupt, StopWatch};
 use super::transaction_tracker::{KnownState, Next, PROBE_RELEASE, PROBE_SAVEPOINT, probe_answer};
 use crate::cancel::acknowledges_stop;
-use crate::catalog::text_column;
+use crate::catalog::{result_column, text_column};
+use crate::codec::{RawCell, TextCell, result_format};
 use crate::errors::{map_error, read_only_refusal, sqlstate};
 
 /// What a message is for.
@@ -214,7 +216,7 @@ impl<'a> Run<'a> {
             self.abandon_cursor(owner, true).await?;
             return Ok(Some(DriverError::Cancelled));
         }
-        self.fetch_rows(class, owner, traced).await
+        self.fetch_rows(owner, traced).await
     }
 
     // A failed open fails the DECLARE before it plans anything, so no part of the statement runs outside the
@@ -282,16 +284,18 @@ impl<'a> Run<'a> {
         })
     }
 
-    // COMMIT closes a cursor declared without HOLD and ends a block the FETCH aborted as a rollback, so it needs no
-    // answer before it goes. RELEASE leaves a cursor open, so the savepoint's cursor is closed first. The connection
-    // reads ahead into the notice queue, so a notice the COMMIT raises can reach the sink before the last rows.
+    // The FETCH goes through the extended protocol so each result column comes back binary where the driver decodes
+    // it exactly and text otherwise: a numeric column reads as a number, not as the text that sorts "10" before "9".
+    // Its describe round trip is why it cannot share the open's flight. COMMIT closes a cursor declared without HOLD
+    // and ends a block the FETCH aborted as a rollback, so it needs no answer before it goes; RELEASE leaves a cursor
+    // open, so the savepoint's cursor is closed first. Both pipeline behind the FETCH's Execute. The connection reads
+    // ahead into the notice queue, so a notice the COMMIT raises can reach the sink before the last rows.
     async fn fetch_rows(
         &mut self,
-        class: StatementClass,
         owner: CursorOwner,
         traced: Option<TracedTable>,
     ) -> Result<Option<DriverError>, Lost> {
-        let fetching = self.queue(&fetch(self.limit)).await?;
+        let opened = self.open_fetch().await?;
         let closing = match owner {
             CursorOwner::Driver { .. } => None,
             CursorOwner::Savepoint => Some(self.queue(CLOSE).await?),
@@ -301,7 +305,11 @@ impl<'a> Run<'a> {
             CursorOwner::Savepoint => self.queue(RELEASE_SAVEPOINT).await?,
         };
         self.traced = traced;
-        let fetched = self.drain(fetching, Role::User { class, cursor: true }).await;
+        let fetched = match opened {
+            Ok(stream) => self.drain_rows(stream).await,
+            // The FETCH failed before any row; the cursor's end still runs to undo its transaction or savepoint.
+            Err(error) => Ok(Some(error)),
+        };
         self.traced = None;
         let fetched = fetched?;
         self.forward_notices().await;
@@ -508,6 +516,117 @@ impl<'a> Run<'a> {
         }
     }
 
+    // Open the FETCH as a typed query. `result_format` picks text or binary for each column from its description,
+    // so a cancel that fires during the describe round trip sends its request while this keeps reading, as a drain
+    // does. The cursor is already declared, so the FETCH carries no parameters.
+    async fn open_fetch(&mut self) -> Result<Result<RowStream, DriverError>, Lost> {
+        self.watch.settle().await;
+        let sql = fetch(self.limit);
+        let client = &self.core.client;
+        let mut flight = std::pin::pin!(client.query_typed_raw_with_formats(
+            &sql,
+            Vec::<(i32, Type)>::new(),
+            |column: &Column| result_format(column.type_()),
+        ));
+        let opened = loop {
+            tokio::select! {
+                biased;
+                opened = &mut flight => break opened,
+                interrupt = self.watch.triggered(), if self.watch.fired().is_none() => {
+                    let running = Some((Arc::clone(&self.core.endpoint), self.core.cancel_token.clone()));
+                    self.watch.fire(interrupt, running);
+                }
+                () = self.watch.gave_up(), if self.watch.fired().is_some() => return Err(Lost),
+            }
+        };
+        Ok(opened.map_err(|error| map_error(&error)))
+    }
+
+    // Read the FETCH's rows, keeping the first error and stopping on a cancel the same way `drain` does. The columns
+    // are known from the describe before any row, so the set opens even when none come back.
+    async fn drain_rows(&mut self, stream: RowStream) -> Result<Option<DriverError>, Lost> {
+        let mut stream = std::pin::pin!(stream);
+        let mut set = ResultSet::default();
+        let natives = self.start_set(&mut set, stream.columns()).await;
+        let mut first_error = None;
+        loop {
+            let next = tokio::select! {
+                biased;
+                next = stream.next() => next,
+                interrupt = self.watch.triggered(), if !self.stopped() => {
+                    let running = Some((Arc::clone(&self.core.endpoint), self.core.cancel_token.clone()));
+                    self.watch.fire(interrupt, running);
+                    continue;
+                }
+                () = self.watch.gave_up(), if self.stopped() => return Err(Lost),
+            };
+            match next {
+                None => break,
+                Some(Ok(row)) => {
+                    if let Err(error) = self.deliver_row(&mut set, &row, &natives).await {
+                        first_error.get_or_insert(error);
+                    }
+                }
+                // Anything but a server error means the connection itself failed.
+                Some(Err(error)) if error.as_db_error().is_none() => return Err(Lost),
+                Some(Err(error)) => {
+                    first_error.get_or_insert_with(|| map_error(&error));
+                }
+            }
+        }
+        // An error leaves the set open, as the simple path does when no CommandComplete closes it.
+        if first_error.is_none() {
+            self.flush(&mut set).await;
+            let truncated = set.total > set.retained;
+            self.send(ResultEvent::ResultSetFinished {
+                retained: set.retained,
+                // A cursor stops one row past the limit, so how many rows there were in all is not known.
+                total_rows: (!truncated).then_some(set.total),
+                truncation: truncation(truncated, true),
+            })
+            .await;
+        }
+        Ok(first_error)
+    }
+
+    // Start the set from the FETCH's columns, typed from their OIDs, and return which columns came back binary.
+    async fn start_set(&mut self, set: &mut ResultSet, columns: &[Column]) -> Vec<bool> {
+        set.open = true;
+        let names: Vec<String> = columns.iter().map(|column| column.name().to_owned()).collect();
+        let mut origins = self
+            .traced
+            .take()
+            .map(|traced| traced.origins(&names))
+            .unwrap_or_default()
+            .into_iter();
+        let started = columns
+            .iter()
+            .map(|column| result_column(column).with_origin(origins.next().flatten()))
+            .collect();
+        set.batch.set_width(columns.len());
+        self.send(ResultEvent::ResultSetStarted { columns: started }).await;
+        columns
+            .iter()
+            .map(|column| matches!(result_format(column.type_()), Format::Binary))
+            .collect()
+    }
+
+    async fn deliver_row(&mut self, set: &mut ResultSet, row: &Row, natives: &[bool]) -> Result<(), DriverError> {
+        set.total += 1;
+        if set.retained < self.limit.get() {
+            let full = set.batch.push_row(decode_fetch_row(row, natives)?);
+            set.retained += 1;
+            if full {
+                self.flush(set).await;
+            }
+        } else if !set.limit_reported {
+            set.limit_reported = true;
+            self.flush(set).await;
+            self.send(ResultEvent::RowLimitReached { retained: set.retained }).await;
+        }
+        Ok(())
+    }
+
     async fn flush(&mut self, set: &mut ResultSet) {
         if set.batch.is_empty() {
             return;
@@ -560,6 +679,22 @@ type TraceAnswers = (
     Result<Option<TracedTable>, DriverError>,
     Result<(), tokio_postgres::Error>,
 );
+
+/// The values of one FETCH row: each cell read binary where its column came back binary, text otherwise. Neither
+/// decoder refuses a type or returns an error, so a cell that will not decode becomes an undecodable value, not a
+/// failure of the whole row.
+fn decode_fetch_row(row: &Row, natives: &[bool]) -> Result<Vec<Value>, DriverError> {
+    (0..row.len())
+        .map(|index| {
+            let cell = if natives.get(index).copied().unwrap_or(false) {
+                row.try_get::<_, RawCell>(index).map(|cell| cell.0)
+            } else {
+                row.try_get::<_, TextCell>(index).map(|cell| cell.0)
+            };
+            cell.map_err(|error| map_error(&error))
+        })
+        .collect()
+}
 
 /// The first error of a driver message that returns no rows.
 async fn answer(stream: SimpleQueryStream) -> Result<Option<DriverError>, Lost> {
