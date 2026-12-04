@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 use crate::document::VersionedDocument;
 use crate::error::StorageError;
@@ -117,7 +118,9 @@ pub struct TeamLibraryWriter {
 
 // What only this device knows of a team, never synced: the team's name for an offline launch, its last pull, the items
 // this device put there (so a later publish removes only those), the copies a publish wrote that the team has not
-// taken yet, the copies Keep Theirs turned down, 0.88's edits still to apply, and who last wrote each item.
+// taken yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
+// envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core
+// ADR 0085).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -135,6 +138,8 @@ pub struct TeamLibraryLocal {
     pub imports: Vec<TeamLibraryImported>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub writers: Vec<TeamLibraryWriter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_envelopes: Vec<TeamLibraryEnvelope>,
 }
 
 impl TeamLibraryLocal {
@@ -178,7 +183,13 @@ struct Inner {
     owner: TeamLibraryOwner,
     lock: Mutex<()>,
     journal: JournalSlot,
+    // Each write a caller hands to a blocking thread holds it for reading until the write returns.
+    in_flight: Arc<RwLock<()>>,
 }
+
+// Taken before a write goes to a blocking thread and moved into it, so `settled` waits for a write its caller stopped
+// waiting for, as a pass an engine's close drops.
+pub type InFlight = OwnedRwLockReadGuard<()>;
 
 impl TeamLibraryStore {
     pub fn new(paths: &StoragePaths, owner: TeamLibraryOwner) -> Self {
@@ -188,6 +199,7 @@ impl TeamLibraryStore {
                 owner,
                 lock: Mutex::new(()),
                 journal: JournalSlot::default(),
+                in_flight: Arc::default(),
             }),
         }
     }
@@ -218,6 +230,15 @@ impl TeamLibraryStore {
 
     pub fn set_journal(&self, journal: Option<Arc<dyn ChangeJournal>>) {
         self.inner.journal.set(journal);
+    }
+
+    pub async fn in_flight(&self) -> InFlight {
+        Arc::clone(&self.inner.in_flight).read_owned().await
+    }
+
+    // Returns once no write taken with `in_flight` is still running.
+    pub async fn settled(&self) {
+        drop(self.inner.in_flight.write().await);
     }
 
     // Beside the file and named after it, so it outlives the file it marks. The owner's marker is a cleanup's, which any

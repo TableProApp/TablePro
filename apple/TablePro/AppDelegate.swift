@@ -10,6 +10,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     nonisolated static let lifecycleLogger = Logger(subsystem: "com.TablePro", category: "NativeTabLifecycle")
 
     private var hasRunPostLaunchActivation = false
+    private var pendingQuit: Task<Void, Never>?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         LaunchTracer.shared.mark(.willFinishLaunchingBegan)
@@ -29,6 +30,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Before any window exists, so the bar is right from the first frame.
         MainMenuBuilder.install(keyboard: AppSettingsManager.shared.keyboard)
         MainMenuBuilder.syncKeyEquivalentsOnKeyWindowChange()
+        MainMenuBuilder.syncKeyEquivalentsOnKeyboardLayoutChange()
         LaunchTracer.shared.mark(.menuInstalled)
 
         _ = DataFileDocumentController()
@@ -94,6 +96,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         PluginNotificationService.shared.setUp()
         OperationCompletionReporter.shared.setUp()
         AgentAttentionNotifier.shared.setUp()
+        ApprovalRequestNotifier.shared.setUp()
         ChatToolBootstrap.register()
 
         // Not post-launch work: a crashed run's tunnel still holds its port when a restored connection reconnects.
@@ -145,6 +148,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConnectionStorage.shared.keepLocalOnlySecretsOnDeviceIfNeeded()
         FavoriteTablesStorage.shared.migrateSyncIdentityIfNeeded()
         SoftwareUpdater.shared.start()
+        AppUpdatePluginStager.shared.follow(SoftwareUpdater.shared.$preparedUpdate.eraseToAnyPublisher())
         ManagedPolicyCenter.shared.startMonitoring()
         // Before the account starts, so a stored key's migration reaches it as a sign-in.
         Telemetry.shared.start(
@@ -162,6 +166,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ProviderMoves.shared.start()
         SyncApprovalsModel.shared.start()
         SyncPassFollower.shared.start(host: .shared)
+        ApprovalRequestNotifier.shared.start()
         // Its gate reads the sign-in the core restores after launch.
         Task {
             await AccountServices.shared.waitUntilRestored()
@@ -194,15 +199,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // The connection editors first: their Cancel keeps the app open before anything else is asked or stopped.
-        guard ConnectionEditorWindowController.prepareToTerminate(), let plan = QuitApproval.approve() else {
-            AppRelauncher.shared.terminationWasCancelled()
-            return .terminateCancel
-        }
-
-        Task {
-            // Before anything the app could not take back if it stays open.
-            guard await QuitApproval.commitBeforeQuitting(plan) else {
+        // A Quit chosen again while this one still asks is the same quit.
+        guard pendingQuit == nil else { return .terminateCancel }
+        pendingQuit = Task {
+            defer { pendingQuit = nil }
+            // The commit runs before anything the app could not take back if it stays open.
+            guard let plan = await QuitApproval.approve(), await QuitApproval.commitBeforeQuitting(plan) else {
                 NSApp.reply(toApplicationShouldTerminate: false)
                 AppRelauncher.shared.terminationWasCancelled()
                 return

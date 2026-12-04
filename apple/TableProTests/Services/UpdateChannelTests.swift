@@ -57,4 +57,10 @@ struct UpdateChannelTests {
         #expect(!UpdateChannel.beta.accepts("nightly"))
         #expect(!UpdateChannel.beta.accepts("Beta"))
     }
+
+    @Test("A prerelease app version takes beta plugins, a release version stable ones")
+    func pluginChannelFollowsTheAppVersion() {
+        #expect(UpdateChannel.plugins(ofAppVersion: "0.82.0-beta.1") == .beta)
+        #expect(UpdateChannel.plugins(ofAppVersion: "0.82.0") == .stable)
+    }
 }

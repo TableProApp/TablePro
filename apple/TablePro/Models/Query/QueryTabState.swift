@@ -64,6 +64,8 @@ struct PersistedTab: Codable {
     var objectRef: DatabaseObjectRef?
     var versionHistorySubject: VersionHistorySubject?
     var queryParameters: [QueryParameter]?
+    // Run binds only while the panel shows, so a tab restored with it closed opened it on the first press instead.
+    var isParameterPanelVisible: Bool = false
     var sortColumns: [PersistedSortColumn]?
     // Nil in files written before this existed: decodes to .user when columns were saved, .unset when none were.
     var sortSource: SortSource?
@@ -100,6 +102,7 @@ struct PersistedTab: Codable {
         objectRef: DatabaseObjectRef? = nil,
         versionHistorySubject: VersionHistorySubject? = nil,
         queryParameters: [QueryParameter]? = nil,
+        isParameterPanelVisible: Bool = false,
         sortColumns: [PersistedSortColumn]? = nil,
         sortSource: SortSource? = nil,
         restoredPage: Int? = nil,
@@ -130,6 +133,7 @@ struct PersistedTab: Codable {
         self.objectRef = objectRef
         self.versionHistorySubject = versionHistorySubject
         self.queryParameters = queryParameters
+        self.isParameterPanelVisible = isParameterPanelVisible
         self.sortColumns = sortColumns
         self.sortSource = sortSource
         self.restoredPage = restoredPage
@@ -148,6 +152,7 @@ struct PersistedTab: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, automaticTitle, query, tabType, tableName, isView, objectTypeRawValue, databaseName, schemaName
         case sourceFileURL, sourceFileEncoding, erDiagramSchemaKey, objectRef, versionHistorySubject, queryParameters
+        case isParameterPanelVisible
         case sortColumns, sortSource, restoredPage, restoredPageSize, cursorOffset, cursorLength
         case collapsedFoldRanges
         case columnWidths, columnContentWidths, wrapsText, windowGroupIndex
@@ -174,6 +179,7 @@ struct PersistedTab: Codable {
         objectRef = try container.decodeIfPresent(DatabaseObjectRef.self, forKey: .objectRef)
         versionHistorySubject = try container.decodeIfPresent(VersionHistorySubject.self, forKey: .versionHistorySubject)
         queryParameters = try container.decodeIfPresent([QueryParameter].self, forKey: .queryParameters)
+        isParameterPanelVisible = try container.decodeIfPresent(Bool.self, forKey: .isParameterPanelVisible) ?? false
         sortColumns = try container.decodeIfPresent([PersistedSortColumn].self, forKey: .sortColumns)
         sortSource = try container.decodeIfPresent(SortSource.self, forKey: .sortSource)
         restoredPage = try container.decodeIfPresent(Int.self, forKey: .restoredPage)
@@ -457,6 +463,16 @@ struct PaginationState: Equatable {
         isLoadingMore = false
         baseQueryForMore = nil
         baseQueryParameterValues = nil
+    }
+
+    // Every read that installs a result takes this from what the read reported, so a cut one keeps Fetch All offered.
+    mutating func followRead(isTruncated: Bool) {
+        if isTruncated {
+            hasMoreRows = true
+            isLoadingMore = false
+        } else {
+            resetLoadMore()
+        }
     }
 
     // Goes through setPage to re-derive the offset; setting currentPage alone ran LIMIT 100 OFFSET 40 shown as page 1.

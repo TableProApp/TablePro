@@ -107,7 +107,7 @@ struct ConnectionEditorStoreTests {
         store.lastTestedFingerprint = ConnectionEditorEngine.testFingerprint(
             store.draft, store.traits, originalTraits: store.originalTraits, store.context
         )
-        let success = ConnectionTestSuccess(typeName: "PostgreSQL", serverVersion: "16.4", elapsedMilliseconds: 42, warning: nil)
+        let success = ConnectionTestSuccess(serverName: "PostgreSQL 16.4", elapsedMilliseconds: 42, warning: nil)
         store.testState = .succeeded(success)
         store.update { $0.name = "Renamed" }
         #expect(store.testState == .succeeded(success))

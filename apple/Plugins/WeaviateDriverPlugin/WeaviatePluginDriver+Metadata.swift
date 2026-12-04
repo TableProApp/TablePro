@@ -67,7 +67,7 @@ extension WeaviatePluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: "Weaviate")
+        PluginTableMetadata(tableName: table)
     }
 
     func buildBrowseQuery(

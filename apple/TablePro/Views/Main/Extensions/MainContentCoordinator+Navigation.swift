@@ -494,14 +494,12 @@ extension MainContentCoordinator {
 
     // MARK: - Database Switching
 
-    private func keepsShownCatalog() -> Bool {
-        let schemaService = services.schemaService
-        guard schemaService.hasLoadedContent(for: connectionId),
-              schemaService.isCatalogCurrent(for: connectionId),
-              let scope = services.databaseManager.browseScope(for: connectionId),
-              schemaService.loadedScope(for: connectionId) == scope
-        else { return false }
-        return SchemaProviderRegistry.shared.isPopulated(scope)
+    func keepsShownCatalog() -> Bool {
+        services.schemaService.keepsCurrentCatalog(
+            for: connectionId,
+            browsing: services.databaseManager.browseScope(for: connectionId),
+            providers: SchemaProviderRegistry.shared
+        )
     }
 
     /// Moves the browse cursor: what the sidebar lists and which database a new tab

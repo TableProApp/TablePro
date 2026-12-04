@@ -9,10 +9,12 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_account::{AccountError, AccountStatus, Device, Profile, read_offline_file_blocking};
+use tablepro_account::support::{self, Referrer, SupportPage};
+use tablepro_account::{AccountError, AccountStatus, Device, ManagedPolicy, Profile, read_offline_file_blocking};
 use tablepro_session::runtime::Tasks;
 use tokio_util::sync::CancellationToken;
 
+use super::account_server;
 use super::account_view::{
     self, Facts, FeatureRow, Fetch, Listing, Mode, Notice, NoticeAction, Plan, PlanRow, Removal,
 };
@@ -25,11 +27,6 @@ use crate::ui::icons;
 
 const CANCEL: &str = "cancel";
 const REMOVE: &str = "remove";
-// The source macOS's Settings > Account sends, so upgrade_clicked and the pricing page's referrer read the same
-// from both apps; the query goes before the fragment, where the site reads it.
-const UPGRADE_SOURCE: &str = "app-settings";
-const PRICING: &str = "https://tablepro.app/?ref=app-settings#pricing";
-const LICENSING_GUIDE: &str = "https://docs.tablepro.app/features/licensing";
 
 mod imp {
     use libadwaita::subclass::prelude::*;
@@ -69,6 +66,8 @@ mod imp {
         pub(super) signed_in_pending: Cell<bool>,
         pub(super) limit_dialog: RefCell<Option<Rc<DeviceLimitDialog>>>,
         pub(super) following: RefCell<Vec<glib::JoinHandle<()>>>,
+        // The organization's values change without a status change, as a refused file while signed out.
+        pub(super) follows_policy: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -413,6 +412,22 @@ impl AccountPage {
 
     fn status_changed(&self) {
         let imp = self.imp();
+        if !imp.follows_policy.get()
+            && let Some((_, account)) = self.ready()
+        {
+            imp.follows_policy.set(true);
+            let mut policy = account.watch_policy();
+            let page = self.downgrade();
+            let following = glib::spawn_future_local(async move {
+                while policy.changed().await.is_ok() {
+                    let Some(page) = page.upgrade() else {
+                        return;
+                    };
+                    page.render();
+                }
+            });
+            imp.following.borrow_mut().push(following);
+        }
         let mode = account_view::mode(&self.status());
         if imp.shown_mode.replace(Some(mode)) != Some(mode) {
             imp.profile.replace(Fetch::Idle);
@@ -503,7 +518,10 @@ impl AccountPage {
         }
         self.render_features(&account_view::features(&facts));
         if mode == Mode::SignedOut {
-            let buy = self.web_row(&gettext("Buy a License"), PRICING);
+            let buy = self.web_row(
+                &gettext("Buy a License"),
+                support::page_url(SupportPage::Pricing, &Referrer::Settings),
+            );
             let page = self.downgrade();
             buy.connect_activated(move |_| {
                 if let Some(page) = page.upgrade() {
@@ -512,7 +530,10 @@ impl AccountPage {
             });
             self.add(&imp.license_group, &buy);
         }
-        let guide = self.web_row(&gettext("Learn More About Licensing"), LICENSING_GUIDE);
+        let guide = self.web_row(
+            &gettext("Learn More About Licensing"),
+            support::LICENSING_GUIDE.to_owned(),
+        );
         self.add(&imp.license_group, &guide);
         imp.devices_group.set_visible(mode == Mode::SignedIn);
         imp.teams_group.set_visible(mode == Mode::SignedIn);
@@ -540,6 +561,15 @@ impl AccountPage {
         let unavailable = start.as_ref().and_then(account_unavailable_message);
         if let Some(reason) = unavailable {
             self.add(&group, &warning_row(&gettext("Accounts Unavailable"), &reason));
+            return;
+        }
+        let account = self.ready().map(|(_, account)| account);
+        // A refused source is not absence: the core withholds every sign-in and account call (core ADR 0055).
+        if account
+            .as_ref()
+            .is_some_and(|account| account.policy() == ManagedPolicy::Refused)
+        {
+            self.add(&group, &account_server::policy_refused_row());
             return;
         }
         let ready = matches!(start, Some(AccountStart::Ready(_)));
@@ -587,6 +617,9 @@ impl AccountPage {
             }
             (Mode::SignedOut, _) => self.render_sign_in(&group, ready),
         }
+        if let Some(account) = account {
+            self.render_server(&group, &account, mode);
+        }
         if let Some(failure) = imp.failure.borrow().as_ref() {
             self.add(&group, &warning_row(&gettext("Sign-In Failed"), failure));
         }
@@ -594,11 +627,17 @@ impl AccountPage {
 
     fn render_sign_in(&self, group: &adw::PreferencesGroup, ready: bool) {
         let signing_in = self.imp().signing_in.borrow().is_some();
+        let server = self.ready().map(|(_, account)| account.server());
         let row = adw::ActionRow::builder()
-            .title(gettext("Sign In to TablePro"))
-            .subtitle(match signing_in {
-                true => gettext("Finish signing in in the web browser that opened."),
-                false => gettext("Use your plan on this computer. Everything else works without an account."),
+            .title(
+                server
+                    .as_ref()
+                    .map_or_else(|| gettext("Sign In to TablePro"), account_server::sign_in_title),
+            )
+            .subtitle(match (signing_in, &server) {
+                (true, _) => gettext("Finish signing in in the web browser that opened."),
+                (false, Some(server)) => account_server::sign_in_subtitle(server),
+                (false, None) => gettext("Use your plan on this computer. Everything else works without an account."),
             })
             .build();
         if signing_in {
@@ -607,6 +646,49 @@ impl AccountPage {
             row.add_suffix(&self.sign_in_button(ready, true));
         }
         self.add(group, &row);
+    }
+
+    fn render_server(&self, group: &adw::PreferencesGroup, account: &tablepro_account::Account, mode: Mode) {
+        let server = account.server();
+        let choice = account_server::server_choice(&server, mode == Mode::SignedOut);
+        let page = self.downgrade();
+        let chosen: Rc<dyn Fn(Option<String>)> = Rc::new(move |origin| {
+            if let Some(page) = page.upgrade() {
+                page.choose_server(origin);
+            }
+        });
+        let free = !self.imp().busy.get() && self.imp().signing_in.borrow().is_none();
+        if let Some(row) = account_server::choice_row(&choice, free, chosen) {
+            self.add(group, &row);
+        }
+        if !server.is_company || mode == Mode::SignedOut {
+            return;
+        }
+        let subtitle = account.license().map_or_else(
+            || gettext("Not verified yet"),
+            |license| account_server::license_subtitle(&license, Utc::now()),
+        );
+        let row = adw::ActionRow::builder()
+            .title(gettext("Server License"))
+            .subtitle(subtitle)
+            .build();
+        self.add(group, &row);
+    }
+
+    // A server other than the one signed in to signs out of that one first, which the status then shows.
+    fn choose_server(&self, origin: Option<String>) {
+        let Some((_, account)) = self.ready() else {
+            return;
+        };
+        self.imp().failure.replace(None);
+        self.run(
+            async move { account.choose_server(origin.as_deref()).await },
+            |page, result| {
+                if let Err(error) = result {
+                    page.imp().failure.replace(Some(account_error_message(&error)));
+                }
+            },
+        );
     }
 
     fn add_sign_in_progress(&self, row: &adw::ActionRow) {
@@ -881,7 +963,7 @@ impl AccountPage {
         row
     }
 
-    fn web_row(&self, title: &str, address: &'static str) -> adw::ActionRow {
+    fn web_row(&self, title: &str, address: String) -> adw::ActionRow {
         let row = plain_row(title, None);
         row.set_activatable(true);
         row.add_suffix(&decoration(icons::WEB_BROWSER));
@@ -889,7 +971,7 @@ impl AccountPage {
         let page = self.downgrade();
         row.connect_activated(move |_| {
             if let Some(page) = page.upgrade() {
-                page.open_uri(address.to_owned());
+                page.open_uri(address.clone());
             }
         });
         row
@@ -1001,7 +1083,12 @@ impl AccountPage {
         let Some(deps) = self.imp().deps.get() else {
             return;
         };
-        self.open_uri(format!("{}{path}", deps.handle.portal));
+        match deps.handle.account_portal() {
+            Some(portal) => self.open_uri(format!("{portal}{path}")),
+            None => self.toast(&gettext(
+                "Your organization’s account page opens once TablePro reaches your organization’s server.",
+            )),
+        }
     }
 
     fn open_uri(&self, address: String) {
@@ -1017,7 +1104,7 @@ impl AccountPage {
 
     fn upgrade_clicked(&self) {
         if let Some(deps) = self.imp().deps.get() {
-            deps.telemetry.upgrade_clicked(UPGRADE_SOURCE);
+            deps.telemetry.upgrade_clicked(&Referrer::Settings.code());
         }
     }
 
@@ -1112,9 +1199,9 @@ mod tests {
     use async_trait::async_trait;
     use chrono::TimeDelta;
     use tablepro_account::{
-        Account, AccountSettings, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-        EntitlementClaims, EntitlementProblem, FixedServer, LicenseClaim, MachineId, Membership, ServerSettings,
-        SignedIn, TeamClaim, Url, fakes,
+        Account, AccountHosts, AccountSettings, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
+        EntitlementClaims, EntitlementProblem, FixedServer, InstallId, LicenseClaim, LicenseKeys, MachineId,
+        Membership, PolicyValues, ServerPolicy, ServerSettings, SignedIn, SingleVault, TeamClaim, Url, fakes,
     };
 
     // A stand-in for tablepro.app that signs with the test key, as `fakes::claims` names it.
@@ -1179,6 +1266,7 @@ mod tests {
                 AccountHandle {
                     status: status_receiver,
                     start: start_receiver,
+                    restored: watch::channel(false).1,
                     portal: PORTAL.to_owned(),
                 },
                 runtime.tasks(),
@@ -1213,6 +1301,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     os_version: "Ubuntu 26.04".to_owned(),
                 },
+                install_id: InstallId::derive(&machine_id, b"1000"),
                 machine_id,
                 account_file: self.dir.path().join("account.json"),
                 callback_page: CallbackPage {
@@ -1228,6 +1317,40 @@ mod tests {
                 self.status.clone(),
             )
             .expect("an account");
+            self.start.send_replace(AccountStart::Ready(account));
+            self.settle();
+        }
+
+        // tablepro.app or a company server, as a release build picks under the organization's values. Nothing is
+        // called before a sign-in, so no server answers.
+        fn ready_resolved(&self, managed: ManagedPolicy) {
+            let machine = MachineId::derive("4c4f5e2a0b6d4f3c9e8a7b6c5d4e3f20\n").expect("a machine ID");
+            let settings = AccountSettings {
+                client: AppClient::LINUX,
+                server: ServerSettings::Resolved(ServerPolicy {
+                    managed,
+                    license_keys: LicenseKeys::release(),
+                }),
+                device: DeviceDescription {
+                    name: "Ada's laptop".to_owned(),
+                    app_version: "0.1.0".to_owned(),
+                    os_version: "Ubuntu 26.04".to_owned(),
+                },
+                install_id: InstallId::derive(&machine, b"1000"),
+                machine_id: machine,
+                account_file: self.dir.path().join("account.json"),
+                callback_page: CallbackPage {
+                    finished: String::new(),
+                    unknown: String::new(),
+                },
+                legacy_entitlement_file: None,
+            };
+            let hosts = AccountHosts {
+                vaults: Arc::new(SingleVault(Arc::new(MemoryKeyring::default()))),
+                browser: self.browser.clone(),
+                web_authenticator: None,
+            };
+            let account = Account::open(settings, hosts, self.status.clone()).expect("an account");
             self.start.send_replace(AccountStart::Ready(account));
             self.settle();
         }
@@ -1321,6 +1444,7 @@ mod tests {
             problem: None,
             remembered: true,
             session_id: None,
+            method: None,
         }))
     }
 
@@ -1347,6 +1471,73 @@ mod tests {
             offline_until: None,
             key_device: None,
         }
+    }
+
+    #[gtk4::test]
+    fn signed_out_on_tablepro_app_the_page_offers_a_company_server() {
+        let harness = Harness::new(None);
+        harness.ready_resolved(ManagedPolicy::default());
+
+        let imp = harness.page.imp();
+        assert_eq!(
+            harness.titles(&imp.account_group),
+            ["Sign In to TablePro", "Company Server"]
+        );
+        assert!(harness.button(&harness.page, "Use a Company Server…").is_sensitive());
+        harness.audit();
+    }
+
+    #[gtk4::test]
+    fn a_company_server_the_organization_holds_the_app_to_is_named_and_offers_no_other() {
+        let harness = Harness::new(None);
+        harness.ready_resolved(ManagedPolicy::Values(PolicyValues {
+            account_server_url: Some("https://tablepro.example.com".to_owned()),
+            allow_other_account_servers: Some(false),
+            ..PolicyValues::default()
+        }));
+
+        let imp = harness.page.imp();
+        assert_eq!(
+            harness.titles(&imp.account_group),
+            ["Sign In to tablepro.example.com", "Account Server"]
+        );
+        assert_eq!(
+            harness.row("Account Server").subtitle().as_deref(),
+            Some("tablepro.example.com, set by your organization")
+        );
+        assert_eq!(
+            harness.row("Sign In to tablepro.example.com").subtitle().as_deref(),
+            Some("Your organization’s TablePro server.")
+        );
+        harness.audit();
+    }
+
+    #[gtk4::test]
+    fn a_policy_refused_while_the_page_is_open_takes_the_sign_in_away() {
+        let harness = Harness::new(None);
+        harness.ready_resolved(ManagedPolicy::default());
+        let account = harness.page.ready().map(|(_, account)| account).expect("an account");
+
+        account.apply_policy(ManagedPolicy::Refused);
+        harness.settle();
+
+        let imp = harness.page.imp();
+        assert_eq!(harness.titles(&imp.account_group), ["Organization Policy Unreadable"]);
+    }
+
+    #[gtk4::test]
+    fn a_policy_that_could_not_be_read_leaves_no_way_to_sign_in() {
+        let harness = Harness::new(None);
+        harness.ready_resolved(ManagedPolicy::Refused);
+
+        let imp = harness.page.imp();
+        assert_eq!(harness.titles(&imp.account_group), ["Organization Policy Unreadable"]);
+        assert!(
+            descendants(&harness.page)
+                .iter()
+                .filter_map(|widget| widget.downcast_ref::<gtk4::Button>())
+                .all(|button| button.label().as_deref() != Some("Sign In…"))
+        );
     }
 
     #[gtk4::test]
@@ -1631,6 +1822,7 @@ mod tests {
             problem: Some(EntitlementProblem::DeviceLimitReached(holders.clone())),
             remembered: true,
             session_id: None,
+            method: None,
         })));
         let window = OwnedWindow::presented(adw::Window::builder().default_width(900).default_height(700).build());
         window.set_content(Some(&harness.page));
@@ -1690,6 +1882,7 @@ mod tests {
                 problem: Some(problem),
                 remembered: true,
                 session_id: None,
+                method: None,
             })));
             harness
                 .page

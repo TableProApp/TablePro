@@ -8,7 +8,9 @@ use tablepro_keys::KeysError;
 use tablepro_keys::body::{parse_sealed, sealed_json};
 use tablepro_keys::check::check_not_below;
 use tablepro_keys::encoding::{HistoryId, KeyPurpose, Scope, Version};
-use tablepro_keys::envelope::{EnvelopeId, Sealed, open_envelope, open_history, seal_envelope, seal_history};
+use tablepro_keys::envelope::{
+    EnvelopeId, Sealed, envelope_plaintext, open_envelope, open_history, seal_envelope, seal_history,
+};
 use tablepro_keys::json::{self, JsonValue};
 
 use super::KeyService;
@@ -19,7 +21,7 @@ use crate::api::state::{KeyEnvelopeRow, KeyVersionState, Row, RowKey, StateTxn};
 
 impl KeyService {
     // A stale or unanchored file handles no secret.
-    fn check_trusted(&self) -> Result<(), SyncError> {
+    pub(super) fn check_trusted(&self) -> Result<(), SyncError> {
         if self.is_unanchored() {
             return Err(SyncError::Locked {
                 cause: LockCause::Unanchored,
@@ -36,7 +38,11 @@ impl KeyService {
     // The version a device writes personal secrets or history under, refused while it is stopped or ended, and while
     // a newer account version it verified waits for the rest of its change set: then the newest version of the key is
     // one this device cannot open yet (0056, Writing).
-    async fn writing_version(&self, txn: &mut dyn StateTxn, purpose: KeyPurpose) -> Result<Version, SyncError> {
+    pub(super) async fn writing_version(
+        &self,
+        txn: &mut dyn StateTxn,
+        purpose: KeyPurpose,
+    ) -> Result<Version, SyncError> {
         self.check_trusted()?;
         match self.state_of_keys(txn).await? {
             KeyState::Approved { .. } => {}
@@ -95,26 +101,17 @@ impl KeyService {
         let kv = self.writing_version(txn.as_mut(), KeyPurpose::Personal).await?;
         let key = self.personal_key(txn.as_mut(), KeyPurpose::Personal, kv).await?;
         let dest = to_json_value(dest)?;
+        let plaintext = envelope_plaintext(secret.expose_secret(), &dest, None)?;
+        // The floor waits for the server to take this copy (`keep_taken_envelope`): a copy that never goes up leaves
+        // the one the server holds opening.
         let sealed = seal_envelope(
             &key,
             &self.origin,
             Scope::Personal(self.account),
             envelope,
             kv,
-            secret.expose_secret(),
-            &dest,
+            &plaintext,
         )?;
-        let record_id = envelope.to_wire();
-        let held = self.held_envelope(txn.as_mut(), &record_id).await?;
-        if held.is_none_or(|held| held < kv) {
-            txn.put(Row::KeyEnvelope(KeyEnvelopeRow {
-                scope: ScopeName::Personal,
-                record_id,
-                kv,
-            }))
-            .await?;
-        }
-        txn.commit().await?;
         sealed_fields(&sealed)
     }
 
@@ -177,6 +174,7 @@ impl KeyService {
             secret: opened.secret,
             dest: from_json_value(&opened.dest)?,
             kv: sealed.kv,
+            since: sealed.kv,
         })
     }
 
@@ -211,6 +209,31 @@ impl KeyService {
         let opened = open_history(&key, &self.origin, self.account, entry, &sealed)?;
         from_json_value(opened.expose())
     }
+}
+
+// The server took this device's copy of a personal envelope, so the copy held is that one: the envelope's floor moves up
+// to its version in the commit that takes the answer, and never down (0056, Rollback, Per envelope).
+pub(crate) async fn keep_taken_envelope(
+    txn: &mut dyn StateTxn,
+    record_id: &str,
+    fields: &Value,
+) -> Result<(), SyncError> {
+    let Ok(sealed) = parse_fields(fields) else {
+        return Ok(());
+    };
+    let key = RowKey::KeyEnvelope(ScopeName::Personal, record_id.to_owned());
+    if let Some(Row::KeyEnvelope(row)) = txn.get(&key).await?
+        && row.kv >= sealed.kv
+    {
+        return Ok(());
+    }
+    txn.put(Row::KeyEnvelope(KeyEnvelopeRow {
+        scope: ScopeName::Personal,
+        record_id: record_id.to_owned(),
+        kv: sealed.kv,
+    }))
+    .await?;
+    Ok(())
 }
 
 fn to_json_value(value: &Value) -> Result<JsonValue, SyncError> {

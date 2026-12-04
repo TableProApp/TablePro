@@ -10,6 +10,13 @@ public enum TrinoServerFlavor: String, Sendable, Equatable, CaseIterable {
 
     public var productName: String { rawValue }
 
+    // The leading release of what the version statement answered: Starburst follows Trino's with its own, "413-e.9".
+    public static func release(fromVersion text: String) -> String? {
+        let number = text.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber || $0 == "." }
+        let release = number.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return release.isEmpty ? nil : release
+    }
+
     public var protocolHeaders: TrinoProtocolHeaders {
         switch self {
         case .trino: .trino

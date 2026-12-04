@@ -39,11 +39,22 @@ pub(super) fn for_ai_key(schema: &str, provider: &str) -> HashMap<&'static str, 
     attributes
 }
 
-// Like the MCP token it belongs to no connection.
+// The one refresh token builds kept before a sign-in could go to a company server. Read only to move it to
+// tablepro.app's own item.
 pub(super) fn for_account_token(schema: &str) -> HashMap<&'static str, String> {
     let mut attributes = HashMap::new();
     attributes.insert("xdg:schema", schema.to_owned());
     attributes.insert("kind", "account_refresh_token".to_owned());
+    attributes
+}
+
+// One sign-in's refresh token (core ADR 0047, Refresh tokens). Its kind differs from the old item's, so a search for
+// either never matches the other: the Secret Service matches any item that carries the attributes asked for.
+pub(super) fn for_sign_in_token(schema: &str, sign_in: &str) -> HashMap<&'static str, String> {
+    let mut attributes = HashMap::new();
+    attributes.insert("xdg:schema", schema.to_owned());
+    attributes.insert("kind", "account_sign_in_token".to_owned());
+    attributes.insert("sign_in", sign_in.to_owned());
     attributes
 }
 

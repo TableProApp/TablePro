@@ -11,7 +11,7 @@ use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimat
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
     ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSessionOptions, LossPhase, ResultEvent,
-    ResultSink, SinkFlow,
+    ResultSink, ServerInfo, SinkFlow,
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -148,6 +148,37 @@ impl From<RowCountEstimate> for RowEstimate {
             RowCountEstimate::Exact(rows) => Self::Exact { rows },
             RowCountEstimate::Approximate(rows) => Self::Approximate { rows },
             RowCountEstimate::Unknown => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ServerKind {
+    Server,
+    // The engine runs in this process, as SQLite and a DuckDB file do, so the version is the library's.
+    Library,
+}
+
+// The server a session reached, as a person reads it: the product and its release, with the full report when it
+// says more than the release. The version is None when the server did not say.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ServerIdentity {
+    pub product: String,
+    pub version: Option<String>,
+    pub report: Option<String>,
+    pub kind: ServerKind,
+}
+
+impl From<&ServerInfo> for ServerIdentity {
+    fn from(server: &ServerInfo) -> Self {
+        Self {
+            product: server.product.clone(),
+            version: Some(server.release.clone()).filter(|release| !release.trim().is_empty()),
+            report: server.report().map(str::to_owned),
+            kind: match server.in_process {
+                true => ServerKind::Library,
+                false => ServerKind::Server,
+            },
         }
     }
 }
@@ -672,6 +703,11 @@ impl DatabaseSession {
             .map_or(DatabaseLayoutTag::Single, |dialect| dialect.database_layout().into())
     }
 
+    // The current connection's server, read again by a reconnect; None once the session closed.
+    pub fn server(&self) -> Option<ServerIdentity> {
+        self.session.server_info().as_ref().map(ServerIdentity::from)
+    }
+
     // The database the connection was asked to open, as the user named it. None for a file or a login that named none.
     pub fn database(&self) -> Option<String> {
         self.session
@@ -1075,5 +1111,65 @@ mod tests {
         // The fake dialect, as a file, reaches one database.
         assert_eq!(session.database_layout(), DatabaseLayoutTag::Single);
         assert_eq!(session.database(), None);
+    }
+
+    fn identity(server: ServerInfo) -> Option<ServerIdentity> {
+        let (session, tasks) = started(ConnectionScript {
+            server_info: server,
+            ..ConnectionScript::default()
+        });
+        DatabaseSession::new(session, tasks).server()
+    }
+
+    #[tokio::test]
+    async fn a_server_shows_its_release_and_keeps_the_report_that_says_more() {
+        let server = ServerInfo::new("PostgreSQL", "16.4 (Debian 16.4-1.pgdg120+1)", 16, 4, 0).with_release("16.4");
+
+        assert_eq!(
+            identity(server),
+            Some(ServerIdentity {
+                product: "PostgreSQL".to_owned(),
+                version: Some("16.4".to_owned()),
+                report: Some("16.4 (Debian 16.4-1.pgdg120+1)".to_owned()),
+                kind: ServerKind::Server,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_library_in_this_process_is_no_server() {
+        let server = ServerInfo::library("SQLite", "3.53.4", 3, 53, 4);
+
+        assert_eq!(
+            identity(server),
+            Some(ServerIdentity {
+                product: "SQLite".to_owned(),
+                version: Some("3.53.4".to_owned()),
+                report: None,
+                kind: ServerKind::Library,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_did_not_say_its_version_shows_the_product_alone() {
+        let server = ServerInfo::new("MongoDB", "", 0, 0, 0);
+
+        let shown = identity(server).unwrap();
+
+        assert_eq!(
+            (shown.product.as_str(), shown.version, shown.report),
+            ("MongoDB", None, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_closed_session_has_no_server() {
+        let (session, tasks) = started(ConnectionScript::default());
+        let session = DatabaseSession::new(session, tasks);
+
+        session.close().await.unwrap();
+
+        assert_eq!(session.server(), None);
     }
 }

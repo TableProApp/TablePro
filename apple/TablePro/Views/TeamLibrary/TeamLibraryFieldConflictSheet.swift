@@ -5,7 +5,9 @@
 
 import Foundation
 import SwiftUI
+import TableProConnectionLibrary
 import TableProFFI
+import TableProPluginKit
 
 // One team conflict as the sheet shows it: only the fields both sides changed, or, against a deletion, the fields the
 // side that kept the item changed.
@@ -21,6 +23,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         case code(String)
         case empty
         case notSet
+        case hidden
     }
 
     struct Row: Equatable, Identifiable {
@@ -28,18 +31,24 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         let label: String
         let mine: Value?
         let theirs: Value?
+        // The two versions read alike because they differ only in a part the sheet never shows, such as a URL's password.
+        var changedOutOfSight = false
 
         var id: String { field }
     }
 
     let shape: Shape
+    // A personal record this Mac and its other devices both changed while its sync was off (core ADR 0104), not a team's.
+    let personal: Bool
     let title: String
     let message: String
     let rows: [Row]
     // Who last changed or deleted the team's copy; none when the server names no one to this account.
     let writer: String?
 
-    init(conflict: TeamConflictInfo, teamName: String?, writer: String? = nil) {
+    // `lookup` gives a team connection's driver fields the words its form uses, as the Review sheet shows them.
+    @MainActor
+    init(conflict: TeamConflictInfo, teamName: String?, writer: String? = nil, lookup: SyncApprovalLookup = .none) {
         let mine = conflict.mine.map(Self.members)
         let theirs = conflict.theirs.map(Self.members)
         let name = TeamLibraryConflictText.name(
@@ -49,7 +58,36 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         self.writer = writer
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : TeamLibraryConflictText.name($0) }
+        let personal = conflict.record.scope == "personal"
+        self.personal = personal
         switch (mine, theirs) {
+        case (nil, _) where personal:
+            shape = .youDeleted
+            title = String(format: String(localized: "“%@” changed after you deleted it"), name)
+            message = String(
+                localized: """
+                    You deleted this item on this Mac while sync was off, and it changed on your other devices. Keep Mine \
+                    deletes it, and Keep Theirs keeps their version.
+                    """
+            )
+        case (_, nil) where personal:
+            shape = .teamDeleted
+            title = String(format: String(localized: "“%@” was deleted on your other devices"), name)
+            message = String(
+                localized: """
+                    Your other devices deleted this item while this Mac's sync was off, and you changed it here. Keep \
+                    Mine puts it back with your changes, and Keep Theirs leaves it deleted.
+                    """
+            )
+        case _ where personal:
+            shape = .bothChanged
+            title = String(format: String(localized: "“%@” changed since you last synced"), name)
+            message = String(
+                localized: """
+                    You changed the same fields of this item on this Mac while sync was off and on your other devices. \
+                    Choose the version to keep.
+                    """
+            )
         case (nil, _):
             shape = .youDeleted
             title = String(format: String(localized: "“%@” changed after you deleted it"), name)
@@ -73,14 +111,98 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             )
         }
         let kind = conflict.record.kind
-        rows = Self.ordered(conflict.fields, kind: kind).map { field in
-            Row(
+        let connection = Team(kind: kind, mine: mine, theirs: theirs, lookup: lookup)
+        let compares = shape == .bothChanged
+        rows = Self.ordered(conflict.fields, kind: kind).flatMap { field -> [Row] in
+            if let connection, field == "additionalFields", let rows = connection.driverRows(compares: compares) {
+                return rows
+            }
+            var row = Row(
                 field: field,
                 label: Self.label(of: field, kind: kind),
-                mine: mine.map { Self.value(of: field, in: $0, kind: kind) },
-                theirs: theirs.map { Self.value(of: field, in: $0, kind: kind) }
+                mine: mine.map { Self.value(of: field, in: $0, kind: kind, team: connection, traits: connection?.mineTraits) },
+                theirs: theirs.map {
+                    Self.value(of: field, in: $0, kind: kind, team: connection, traits: connection?.theirsTraits)
+                }
             )
+            row.changedOutOfSight = compares && connection != nil && Self.destinationFields.contains(field)
+                && row.mine == row.theirs && Self.raw(mine?[field]) != Self.raw(theirs?[field])
+            return [row]
         }
+    }
+
+    // A team connection's members that name a server or URL, which a team member may have typed with a password in it.
+    private static let destinationFields: Set<String> = ["host", "database", "sshConfig"]
+
+    // What a team connection's values are read with: each side's driver form, from the type that side names, since a
+    // conflict can change the type too.
+    @MainActor
+    private struct Team {
+        let mine: [String: Any]?
+        let theirs: [String: Any]?
+        let mineTraits: ConnectionTypeTraits?
+        let theirsTraits: ConnectionTypeTraits?
+
+        init?(kind: String, mine: [String: Any]?, theirs: [String: Any]?, lookup: SyncApprovalLookup) {
+            guard kind == "library_connection" else { return nil }
+            self.mine = mine
+            self.theirs = theirs
+            mineTraits = TeamLibraryFieldConflictPresentation.text(mine?["type"]).flatMap(lookup.traits)
+            theirsTraits = TeamLibraryFieldConflictPresentation.text(theirs?["type"]).flatMap(lookup.traits)
+        }
+
+        // One row per driver field the two versions hold differently, in the Review sheet's words, so no field reads as
+        // JSON. Nil when a side holds them in a shape other than an object of strings, which then shows as code.
+        func driverRows(compares: Bool) -> [Row]? {
+            guard let mineFields = fields(mine), let theirsFields = fields(theirs) else { return nil }
+            let ids = Set(mineFields?.keys.map { $0 } ?? []).union(theirsFields?.keys.map { $0 } ?? [])
+            return ids.sorted().compactMap { id -> Row? in
+                let left = mineFields?[id]
+                let right = theirsFields?[id]
+                if compares, left == right { return nil }
+                var row = Row(
+                    field: "additionalFields/" + id,
+                    label: SyncApprovalPresentation.driverLabel(id, traits: theirsTraits ?? mineTraits),
+                    mine: mine.map { _ in value(left, id: id, traits: mineTraits) },
+                    theirs: theirs.map { _ in value(right, id: id, traits: theirsTraits) }
+                )
+                let named = SyncApprovalPresentation.namesDestination(["additional_fields", id])
+                    || [left, right].contains { $0?.contains("://") == true }
+                row.changedOutOfSight = compares && named && row.mine == row.theirs
+                return row
+            }
+        }
+
+        // The outer optional is a shape this cannot read; the inner one a side that holds no driver fields.
+        private func fields(_ side: [String: Any]?) -> [String: String]?? {
+            guard let side, let value = side["additionalFields"], !(value is NSNull) else { return .some(nil) }
+            guard let object = value as? [String: Any] else { return nil }
+            var fields: [String: String] = [:]
+            for (key, member) in object {
+                guard let text = member as? String else { return nil }
+                fields[key] = text
+            }
+            return .some(fields)
+        }
+
+        private func value(_ text: String?, id: String, traits: ConnectionTypeTraits?) -> Value {
+            let given = text.flatMap { $0.isEmpty ? nil : $0 }
+            switch SyncApprovalPresentation.driverValue(given, id: id, traits: traits) {
+            case .text(let shown): return .text(shown)
+            case .code(let shown): return .code(shown)
+            case .lines(let lines): return .text(lines.joined(separator: "; "))
+            case .notSet: return .notSet
+            case .hidden: return .hidden
+            }
+        }
+    }
+
+    // The value as JSON with its keys sorted, so two sides compare by what they hold.
+    private static func raw(_ value: Any?) -> String? {
+        guard let value, !(value is NSNull),
+              let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])
+        else { return nil }
+        return String(bytes: data, encoding: .utf8)
     }
 
     // The engine sends each side as the record's JSON object; anything else reads as an item with no fields.
@@ -91,18 +213,35 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         return object
     }
 
-    private static func text(_ value: Any?) -> String? {
+    fileprivate static func text(_ value: Any?) -> String? {
         guard let text = value as? String, !text.isEmpty else { return nil }
         return text
     }
 
-    private static func value(of field: String, in members: [String: Any], kind: String) -> Value {
+    // A team connection's server or URL reads as the Review sheet names it: no userinfo, query or fragment.
+    @MainActor
+    private static func value(
+        of field: String,
+        in members: [String: Any],
+        kind: String,
+        team: Team?,
+        traits: ConnectionTypeTraits?
+    ) -> Value {
         guard let value = members[field], !(value is NSNull) else { return .notSet }
         if let text = value as? String {
             if text.isEmpty { return .empty }
-            return codeFields(of: kind).contains(field)
-                ? .code(TeamLibraryConflictText.visible(text, keepingLineBreaks: true))
-                : .text(TeamLibraryConflictText.visible(text, keepingLineBreaks: false))
+            if codeFields(of: kind).contains(field) {
+                return .code(TeamLibraryConflictText.visible(text, keepingLineBreaks: true))
+            }
+            let shown: String = switch (team, field) {
+            case (.some, "database") where traits?.connectionMode == .fileBased: ConnectionDestinationText.shownFile(text)
+            case (.some, "host"), (.some, "database"): ConnectionDestinationText.shown(text)
+            default: text
+            }
+            return .text(TeamLibraryConflictText.visible(shown, keepingLineBreaks: false))
+        }
+        if team != nil, field == "sshConfig", let ssh = value as? [String: Any] {
+            return code(withShownHosts(ssh))
         }
         if let number = value as? NSNumber {
             if CFGetTypeID(number) == CFBooleanGetTypeID() {
@@ -110,11 +249,33 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             }
             return .text(number.stringValue)
         }
+        return code(value)
+    }
+
+    private static func code(_ value: Any) -> Value {
         guard JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]),
               let json = String(data: data, encoding: .utf8)
         else { return .notSet }
         return .code(TeamLibraryConflictText.visible(json, keepingLineBreaks: false))
+    }
+
+    // The SSH server and each jump host named without a user typed into the host.
+    private static func withShownHosts(_ ssh: [String: Any]) -> [String: Any] {
+        var shown = ssh
+        if let host = ssh["host"] as? String {
+            shown["host"] = ConnectionDestinationText.shown(host)
+        }
+        if let hops = ssh["jumpHosts"] as? [[String: Any]] {
+            shown["jumpHosts"] = hops.map { hop in
+                var hop = hop
+                if let host = hop["host"] as? String {
+                    hop["host"] = ConnectionDestinationText.shown(host)
+                }
+                return hop
+            }
+        }
+        return shown
     }
 
     // Known fields in the order the item's editor shows them, then any field a newer build wrote, by name.
@@ -236,7 +397,8 @@ internal struct TeamLibraryFieldConflictSheet: View {
                     presentation: TeamLibraryFieldConflictPresentation(
                         conflict: conflict,
                         teamName: model.teamName(of: conflict.record.scope),
-                        writer: model.writer(of: conflict.record)
+                        writer: model.writer(of: conflict.record),
+                        lookup: .live
                     ),
                     remaining: model.conflicts.count,
                     isResolving: model.resolving != nil,
@@ -342,17 +504,20 @@ internal struct TeamLibraryFieldConflictContent: View {
     }
 
     private var keepMineHint: String {
-        switch presentation.shape {
-        case .bothChanged: String(localized: "Replaces the team's version with yours")
-        case .youDeleted: String(localized: "Deletes the item from the team library")
-        case .teamDeleted: String(localized: "Puts the item back with your changes")
+        switch (presentation.shape, presentation.personal) {
+        case (.bothChanged, false): String(localized: "Replaces the team's version with yours")
+        case (.bothChanged, true): String(localized: "Replaces your other devices' version with yours")
+        case (.youDeleted, false): String(localized: "Deletes the item from the team library")
+        case (.youDeleted, true): String(localized: "Deletes the item on your other devices")
+        case (.teamDeleted, _): String(localized: "Puts the item back with your changes")
         }
     }
 
     private var keepTheirsHint: String {
-        switch presentation.shape {
-        case .bothChanged, .youDeleted: String(localized: "Leaves the team's version as it is")
-        case .teamDeleted: String(localized: "Leaves the item deleted")
+        switch (presentation.shape, presentation.personal) {
+        case (.bothChanged, false), (.youDeleted, false): String(localized: "Leaves the team's version as it is")
+        case (.bothChanged, true), (.youDeleted, true): String(localized: "Leaves your other devices' version as it is")
+        case (.teamDeleted, _): String(localized: "Leaves the item deleted")
         }
     }
 }
@@ -369,7 +534,10 @@ private struct TeamLibraryConflictFieldGrid: View {
 
     private var columns: [Column] {
         let mine = Column(id: "mine", title: String(localized: "Your Version")) { $0.mine }
-        let theirs = Column(id: "theirs", title: String(localized: "Team's Version")) { $0.theirs }
+        let theirsTitle = presentation.personal
+            ? String(localized: "Other Devices' Version")
+            : String(localized: "Team's Version")
+        let theirs = Column(id: "theirs", title: theirsTitle) { $0.theirs }
         switch presentation.shape {
         case .bothChanged: return [mine, theirs]
         case .youDeleted: return [theirs]
@@ -410,6 +578,18 @@ private struct TeamLibraryConflictFieldGrid: View {
                             .accessibilityIdentifier("team-library-conflict-\(column.id)-\(row.field)")
                     }
                 }
+                // Without it the two versions read alike and the choice seems to change nothing.
+                if row.changedOutOfSight {
+                    GridRow {
+                        Color.clear
+                            .gridCellUnsizedAxes([.horizontal, .vertical])
+                        Text(SyncApprovalPresentation.changedOutOfSightNote)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .gridCellColumns(columns.count)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -424,6 +604,7 @@ private struct TeamLibraryConflictValueCell: View {
         case .text(let text), .code(let text): text
         case .empty: String(localized: "Empty")
         case .notSet: String(localized: "Not set")
+        case .hidden: String(localized: "Hidden")
         }
     }
 
@@ -441,9 +622,10 @@ private struct TeamLibraryConflictValueCell: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 120)
-        case .empty, .notSet:
+        case .empty, .notSet, .hidden:
             Text(Self.spoken(value))
                 .foregroundStyle(.secondary)
+                .italic(value == .hidden)
         }
     }
 }

@@ -32,6 +32,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         // before anyone asks: a driver forgets its server's version when it disconnects.
         var connectionWarning: String?
         var signInServerVersion: String?
+        var signInServerIdentity: PluginServerIdentity?
         // Only a yes is kept, so the driver's own code is not asked again on every read.
         var buildsBrowseQueries = false
         var databaseMoves = 0
@@ -57,6 +58,12 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     }
 
     var serverVersion: String? { pluginDriver.serverVersion ?? state.withLock { $0.signInServerVersion } }
+
+    // A plugin that keeps a stale or partial server once it disconnected never outranks what its last connect read.
+    var serverIdentity: PluginServerIdentity? {
+        let (isOpen, signedIn) = state.withLock { ($0.connectionMayBeOpen, $0.signInServerIdentity) }
+        return isOpen ? pluginDriver.serverIdentity ?? signedIn : signedIn
+    }
     var connectionWarning: String? { state.withLock { $0.connectionWarning } }
     var sessionLexicalState: PluginSessionLexicalState? { pluginDriver.sessionLexicalState }
     var parameterStyle: ParameterStyle { pluginDriver.parameterStyle }
@@ -167,6 +174,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
             state.status = .connecting
             state.connectionWarning = nil
             state.signInServerVersion = nil
+            state.signInServerIdentity = nil
             state.connectAttempt = ConnectAttempt(generation: generation, gate: gate, deadline: connectionDeadline.instant)
             return generation
         }
@@ -359,6 +367,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     ) {
         let warning = succeeded ? pluginDriver.connectionWarning : nil
         let version = succeeded ? pluginDriver.serverVersion : nil
+        let identity = succeeded ? pluginDriver.serverIdentity ?? fallbackServerIdentity : nil
         let shouldDisconnect = state.withLock { state in
             guard let attempt = state.connectAttempt, attempt.generation == generation else {
                 return false
@@ -370,6 +379,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
                 state.status = .connected
                 state.connectionWarning = warning
                 state.signInServerVersion = version
+                state.signInServerIdentity = identity
                 return false
             }
             if let error, adopted {
@@ -580,14 +590,14 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         guard let parameters = statement.parameters else {
             let context = statement.context.map { statementContext(statement.sql, approvedAs: $0) }
                 ?? statementContext(statement.sql)
-            return PluginBatchStatement(query: statement.sql, parameters: nil, context: context)
+            return PluginBatchStatement(query: statement.sql, parameters: nil, context: context.asUserStatement)
         }
         return PluginBatchStatement(
             query: statement.sql,
             parameters: parameters.map(Self.cellValue(for:)),
             context: statementContext(
                 statement.sql, approvedAs: statement.context ?? PluginStatementContext(), parameters: parameters
-            )
+            ).asUserStatement
         )
     }
 
@@ -1111,22 +1121,6 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         Set(PluginMetadataRegistry.shared.snapshot(for: connection.type)?.schema.systemDatabaseNames ?? [])
     }
 
-    nonisolated static func databaseMetadata(
-        _ pluginMeta: PluginDatabaseMetadata,
-        systemDatabaseNames: Set<String>
-    ) -> DatabaseMetadata {
-        let isSystem = pluginMeta.isSystemDatabase || systemDatabaseNames.contains(pluginMeta.name)
-        return DatabaseMetadata(
-            id: pluginMeta.name,
-            name: pluginMeta.name,
-            tableCount: pluginMeta.tableCount,
-            sizeBytes: pluginMeta.sizeBytes,
-            lastAccessed: nil,
-            isSystemDatabase: isSystem,
-            icon: isSystem ? "gearshape" : "cylinder"
-        )
-    }
-
     // MARK: - Query Cancellation
 
     func cancelQuery() throws {
@@ -1332,10 +1326,13 @@ private extension PluginDriverAdapter {
 // MARK: - Statements an external caller approved
 
 extension PluginDriverAdapter {
+    // Unchecked unless the caller marks a user statement: the cleanup that has to run after Stop comes here too.
     func execute(query: String, context: PluginStatementContext) async throws -> QueryResult {
         try admit(query)
         try refuseUnenforcedPolicy(context)
-        let pluginResult = try await pluginDriver.execute(query: query, context: statementContext(query, approvedAs: context))
+        let described = statementContext(query, approvedAs: context)
+        if described.isUserStatement { try Task.checkCancellation() }
+        let pluginResult = try await pluginDriver.execute(query: query, context: described)
         return mapQueryResult(pluginResult)
     }
 
@@ -1369,7 +1366,7 @@ extension PluginDriverAdapter {
     ) async throws -> QueryResult {
         try admit(query)
         try refuseUnenforcedPolicy(context)
-        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds)
+        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
         let pluginResult = try await pluginDriver.executeParameterized(query: query, parameters: cellValues, context: described)
         return mapQueryResult(pluginResult)
@@ -1400,7 +1397,7 @@ extension PluginDriverAdapter {
     ) async throws -> QueryResult {
         try admit(query)
         try refuseUnenforcedPolicy(context)
-        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds)
+        let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
         let pluginResult = try await pluginDriver.executeUserQuery(
             query: query, rowCap: rowCap, parameters: cellValues, context: described

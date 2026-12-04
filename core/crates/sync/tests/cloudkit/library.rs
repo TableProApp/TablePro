@@ -1,29 +1,64 @@
 // The connection library's adapters over the core's own stores on the CloudKit path (0054, Adapters): what a Mac and
-// an iOS build write reads into the stores and sends nothing back, and an edit goes up as the one member it changed.
+// an iOS build write reads into the stores and sends nothing back, an edit goes up as the one member it changed, and
+// what a connection the library does not hold owns stays on the device.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use tablepro_records::Kind;
-use tablepro_records::record_id::uuid_id;
+use tablepro_records::record_id::{column_layout_category, shortened, uuid_id};
 use tablepro_records::record_id::{favourite_database, favourite_table, table_folder_item};
-use tablepro_storage::{ConnectionProject, ConnectionProjectName, ConnectionStore, SavedQueryDatabase, StoragePaths};
-use tablepro_sync::adapters::approval::Queue;
-use tablepro_sync::adapters::library;
-use tablepro_sync::api::RecordAdapter;
+use tablepro_storage::saved_queries::SavedQuery;
+use tablepro_storage::{
+    ConnectionProject, ConnectionProjectName, ConnectionStore, DatabaseEnvironment, FavouriteTable, SavedConnection,
+    SavedQueryDatabase, SavedQueryWrite, StoragePaths, TableRef, TableScope,
+};
+use tablepro_sync::adapters::library::{self, StoreStanding};
+use tablepro_sync::adapters::saved_queries::SavedQueryAdapter;
+use tablepro_sync::adapters::settings::{ConnectionStanding, SettingsAdapter};
+use tablepro_sync::api::{AdapterError, HostSettings, RecordAdapter, SettingsDocument};
 use tablepro_sync::cloudkit::fetch::{Categories, FetchReport, Fetcher};
 use tablepro_sync::cloudkit::modify::{PushReport, Pusher, Waits};
-use tablepro_sync::engine::{Adapters, Clock, StopSignal};
+use tablepro_sync::engine::{Clock, StopSignal};
 use tempfile::TempDir;
 use uuid::Uuid;
 
 use crate::support::{A, B, C, D, Rig};
+
+#[derive(Default)]
+struct MacSettings(Mutex<Vec<SettingsDocument>>);
+
+#[async_trait]
+impl HostSettings for MacSettings {
+    fn kind(&self) -> Kind {
+        Kind::MacosSettings
+    }
+
+    async fn categories(&self) -> Result<Vec<SettingsDocument>, AdapterError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    async fn apply(&self, category: String, document: Option<Value>) -> Result<(), AdapterError> {
+        let mut held = self.0.lock().unwrap();
+        held.retain(|settings| settings.category != category);
+        if let Some(document) = document {
+            held.push(SettingsDocument {
+                category,
+                document: Some(document),
+            });
+        }
+        Ok(())
+    }
+}
 
 struct Shelf {
     rig: Rig,
     _dir: TempDir,
     store: ConnectionStore,
     history: SavedQueryDatabase,
+    settings: Arc<MacSettings>,
 }
 
 impl Shelf {
@@ -34,18 +69,27 @@ impl Shelf {
             rig: Rig::new().await,
             store: ConnectionStore::new(&paths),
             history: SavedQueryDatabase::open(&paths).await.unwrap(),
+            settings: Arc::new(MacSettings::default()),
             _dir: dir,
         }
     }
 
+    // As the app's hosts build them, so settings and saved queries read their owner's standing from this library.
     fn adapters(&self) -> Vec<Arc<dyn RecordAdapter>> {
-        library::adapters(
+        let standing = Arc::new(StoreStanding(self.store.clone())) as Arc<dyn ConnectionStanding>;
+        let mut adapters: Vec<Arc<dyn RecordAdapter>> = vec![Arc::new(SettingsAdapter::new(
+            Arc::clone(&self.settings) as Arc<dyn HostSettings>,
+            Some(Arc::clone(&standing)),
+        ))];
+        adapters.extend(library::adapters(
             &self.store,
             Some(&self.history),
             library::DriverNames::Mac,
             library::Provider::ICloud,
             None,
-        )
+        ));
+        adapters.extend(SavedQueryAdapter::all(&self.history, Some(standing)));
+        adapters
     }
 
     fn fetcher<'a>(&'a self, adapters: &'a [Arc<dyn RecordAdapter>]) -> Fetcher<'a> {
@@ -71,19 +115,6 @@ impl Shelf {
             .push(&mut waits, None)
             .await
             .unwrap()
-    }
-
-    async fn take_everything(&self) {
-        let adapters = Adapters::new(self.adapters());
-        let stop = StopSignal::new();
-        let queue = Queue {
-            state: &self.rig.state,
-            adapters: &adapters,
-            fence: &stop,
-        };
-        for record in queue.waiting().await.unwrap() {
-            queue.decide_record(&record.key, record.digest, true).await.unwrap();
-        }
     }
 }
 
@@ -167,8 +198,6 @@ async fn a_mac_library_reads_into_the_stores_and_a_push_after_it_sends_nothing()
     save_mac_library(&shelf.rig);
 
     shelf.fetch().await;
-    shelf.take_everything().await;
-    shelf.fetch().await;
     let pushed = shelf.push().await;
     let list = shelf.store.list_blocking().unwrap();
     let folders = shelf.history.table_folders().contents().await.unwrap();
@@ -200,8 +229,6 @@ async fn a_copy_an_ios_build_wrote_reads_in_and_sends_nothing_back() {
     shelf.rig.save_elsewhere(Kind::Connection, A, &ios);
 
     shelf.fetch().await;
-    shelf.take_everything().await;
-    shelf.fetch().await;
     let pushed = shelf.push().await;
 
     assert_eq!(shelf.store.list_blocking().unwrap().connections.len(), 1);
@@ -216,8 +243,6 @@ async fn a_copy_an_ios_build_wrote_reads_in_and_sends_nothing_back() {
 async fn a_rename_goes_up_as_the_one_member_it_changed() {
     let shelf = Shelf::new().await;
     save_mac_library(&shelf.rig);
-    shelf.fetch().await;
-    shelf.take_everything().await;
     shelf.fetch().await;
     let before = shelf.rig.zone_fields(Kind::Connection, A).unwrap();
     let id = shelf.store.list_blocking().unwrap().connections[0].id;
@@ -288,8 +313,6 @@ async fn projects_stay_on_the_device_until_icloud_holds_them_and_a_pull_keeps_th
     let shelf = Shelf::new().await;
     save_mac_library(&shelf.rig);
     shelf.fetch().await;
-    shelf.take_everything().await;
-    shelf.fetch().await;
     let project = shelf
         .store
         .create_project_blocking(ConnectionProject::new(ConnectionProjectName::new("Acme").unwrap()))
@@ -307,7 +330,6 @@ async fn projects_stay_on_the_device_until_icloud_holds_them_and_a_pull_keeps_th
         &json!({"name": "Work 2", "color": "None", "sort_order": 0, "schema_version": 1}),
     );
     shelf.fetch().await;
-    shelf.take_everything().await;
 
     assert_eq!(pushed.queued, 0, "{pushed:?}");
     assert!(
@@ -319,4 +341,130 @@ async fn projects_stay_on_the_device_until_icloud_holds_them_and_a_pull_keeps_th
     let list = shelf.store.list_blocking().unwrap();
     assert_eq!(list.groups[0].name.as_str(), "Work 2");
     assert_eq!(list.effective_group_project(group), Some(project.id));
+}
+
+// A connection a link opened: the app gives it a fresh id and never saves it.
+const LINK: &str = "0C3B6E2A-7D41-4F8B-9E25-5A1D3C7B9F60";
+
+fn saved_connection(id: Uuid, name: &str) -> SavedConnection {
+    serde_json::from_value(json!({
+        "id": id, "name": name, "driver_id": "PostgreSQL", "host": "db.internal", "port": 5432, "database": "shop",
+        "username": "app", "tls": {"mode": "verify_full"}, "safe_mode": "alert_full", "external_access": "read_only",
+        "ai_policy": "ask",
+    }))
+    .unwrap()
+}
+
+// What a session on `owner` leaves in the stores, with the kind and id each one goes up as.
+async fn use_session(shelf: &Shelf, owner: Uuid) -> Vec<(Kind, String)> {
+    let layout = column_layout_category(owner, Some("shop"), Some("public"), "orders");
+    shelf
+        .settings
+        .apply(layout.clone(), Some(json!({"columnWidths": {"id": 80}})))
+        .await
+        .unwrap();
+    let favourites = shelf.history.favourites();
+    favourites
+        .add_table(&FavouriteTable {
+            connection_id: owner,
+            database: Some("shop".to_owned()),
+            schema: None,
+            name: "orders".to_owned(),
+        })
+        .await
+        .unwrap();
+    favourites
+        .set_database(owner, "shop", DatabaseEnvironment::Production)
+        .await
+        .unwrap();
+    let folders = shelf.history.table_folders();
+    let folder = folders
+        .create(
+            TableScope {
+                connection_id: owner,
+                database: "shop".to_owned(),
+                schema: "public".to_owned(),
+            },
+            "Billing",
+        )
+        .await
+        .unwrap();
+    folders
+        .file(
+            &[TableRef {
+                connection_id: owner,
+                database: "shop".to_owned(),
+                schema: "public".to_owned(),
+                name: "orders".to_owned(),
+            }],
+            folder.id,
+        )
+        .await
+        .unwrap();
+    let query = Uuid::from_u128(0x5A);
+    shelf
+        .history
+        .saved_queries()
+        .write(&SavedQueryWrite {
+            queries: vec![SavedQuery {
+                id: query,
+                name: "Orders".to_owned(),
+                query: "SELECT * FROM orders".to_owned(),
+                connection_id: Some(owner),
+                connection_name: "shop".to_owned(),
+                keyword: None,
+                folder_id: None,
+                order: 0,
+                created_at: SystemTime::UNIX_EPOCH,
+                updated_at: SystemTime::UNIX_EPOCH,
+            }],
+            ..SavedQueryWrite::default()
+        })
+        .await
+        .unwrap();
+    vec![
+        (Kind::MacosSettings, shortened(Kind::MacosSettings, layout)),
+        (
+            Kind::FavouriteTable,
+            favourite_table(owner, Some("shop"), None, "orders").id,
+        ),
+        (Kind::FavouriteDatabase, favourite_database(owner, "shop")),
+        (Kind::TableFolder, uuid_id(folder.id)),
+        (
+            Kind::TableFolderItem,
+            table_folder_item(owner, "shop", Some("public"), "orders"),
+        ),
+        (Kind::SavedQuery, uuid_id(query)),
+    ]
+}
+
+// #4423: the library, not a list of session-only ids, says what syncs, so a connection saved mid-session sends its
+// records on the next push.
+#[tokio::test]
+async fn records_of_a_connection_the_library_does_not_hold_stay_on_the_device_until_it_is_saved() {
+    let shelf = Shelf::new().await;
+    let link = Uuid::parse_str(LINK).unwrap();
+    // The library holds another connection, so the link's owner is missing from a list that was read, not loading.
+    shelf
+        .store
+        .upsert_blocking(saved_connection(Uuid::parse_str(A).unwrap(), "Shop"))
+        .unwrap();
+    shelf.push().await;
+    let records = use_session(&shelf, link).await;
+
+    let unsaved = shelf.push().await;
+    let leaked: Vec<&(Kind, String)> = records
+        .iter()
+        .filter(|(kind, id)| shelf.rig.zone_fields(*kind, id).is_some())
+        .collect();
+    shelf.store.upsert_blocking(saved_connection(link, "Link")).unwrap();
+    let saved = shelf.push().await;
+
+    assert_eq!(unsaved.queued, 0, "{unsaved:?}");
+    assert!(leaked.is_empty(), "{leaked:?}");
+    assert_eq!(saved.queued, records.len() + 1, "{saved:?}");
+    for (kind, id) in &records {
+        assert!(shelf.rig.zone_fields(*kind, id).is_some(), "{}", kind.as_str());
+    }
+    assert!(shelf.rig.zone_fields(Kind::Connection, &uuid_id(link)).is_some());
 }

@@ -53,6 +53,14 @@ public struct PluginStatementContext: Sendable, Equatable {
     // the limit was reached. Nil for no limit. The host sets it on reads only, since stopping a write cancels it.
     public var resultByteLimit: Int?
 
+    // A statement the user wrote and can stop. A driver holds it back when a Stop lands before it starts. Cleanup the
+    // host runs after a Stop never sets it, so it reaches the server whatever the task's cancellation.
+    public var isUserStatement = false
+
+    // The host's own cleanup, such as the statements that put a session back after a write or a rollback to a
+    // savepoint. A driver never aborts or holds it back for a Stop, even one that reaches it late.
+    public var isHostCleanup = false
+
     // Kept at its published signature: a defaulted parameter would replace its mangled symbol.
     @_disfavoredOverload
     public init() {}

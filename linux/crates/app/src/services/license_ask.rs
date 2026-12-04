@@ -1,51 +1,67 @@
-use std::time::Duration;
+//! Where the license ask's record lives. The rules are the core's (`tablepro_account::support`); GSettings keeps the
+//! days as text in the format the previous release reads and writes, so a downgrade counts on from the same days.
 
-use chrono::{Days, NaiveDate};
-use tablepro_linux_platform::AppSettings;
+use chrono::NaiveDate;
+use tablepro_account::support::SupportAskState;
+use tablepro_linux_platform::{AppSettings, SettingsError};
 
-// The 30th day of use opens it; each ask closes it for 90 days, and a license closes it for good. The macOS app
-// asks on the same days (#3922).
-pub(crate) const FIRST_ASK_DAY: u32 = 30;
-const DAYS_BETWEEN_ASKS: u64 = 90;
-// Someone who just launched the app came to do something; the ask waits until they have.
-pub(crate) const LAUNCH_QUIET_PERIOD: Duration = Duration::from_secs(5 * 60);
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LicenseAsk {
-    pub usage_days: u32,
-    pub has_license: bool,
-    pub last_asked: Option<NaiveDate>,
-}
-
-impl LicenseAsk {
-    pub(crate) fn read(settings: &AppSettings, has_license: bool) -> Self {
-        Self {
-            usage_days: settings.usage_days(),
-            has_license,
-            last_asked: parse_day(&settings.license_ask_day()),
-        }
+pub(crate) fn read(settings: &AppSettings) -> SupportAskState {
+    let mut asked_days: Vec<NaiveDate> = settings
+        .license_ask_days()
+        .iter()
+        .filter_map(|day| parse_day(day))
+        .collect();
+    // A release before the list kept only license-ask-day, and one run since a downgrade may have asked after the
+    // list's last day, so that day counts as an ask too.
+    if let Some(latest) = parse_day(&settings.license_ask_day())
+        && asked_days.last().is_none_or(|last| latest > *last)
+    {
+        asked_days.push(latest);
     }
-
-    pub(crate) fn is_due(&self, today: NaiveDate) -> bool {
-        if self.has_license || self.usage_days < FIRST_ASK_DAY {
-            return false;
-        }
-        let Some(last_asked) = self.last_asked else {
-            return true;
-        };
-        last_asked
-            .checked_add_days(Days::new(DAYS_BETWEEN_ASKS))
-            .is_some_and(|next| today >= next)
+    SupportAskState {
+        usage_days: settings.usage_days(),
+        last_usage_day: parse_day(&settings.last_usage_day()),
+        completed_queries: settings.completed_queries(),
+        asked_days,
+        usage_days_at_last_ask: settings.license_ask_usage_days(),
     }
 }
 
-// Never over a query or a page someone is waiting for, and not in the first minutes after launch.
-pub(crate) fn is_quiet_moment(since_launch: Duration, loading: bool) -> bool {
-    !loading && since_launch >= LAUNCH_QUIET_PERIOD
+// Writes only what changed, since a day of use is recorded each time the app comes to the front and a query each
+// time one finishes.
+pub(crate) fn write(
+    settings: &AppSettings,
+    before: &SupportAskState,
+    after: &SupportAskState,
+) -> Result<(), SettingsError> {
+    if (after.usage_days, after.last_usage_day) != (before.usage_days, before.last_usage_day) {
+        let last = after.last_usage_day.map(day_stamp).unwrap_or_default();
+        settings.set_usage_days(after.usage_days, &last)?;
+    }
+    if after.completed_queries != before.completed_queries {
+        settings.set_completed_queries(after.completed_queries)?;
+    }
+    if (&after.asked_days, after.usage_days_at_last_ask) != (&before.asked_days, before.usage_days_at_last_ask) {
+        let days: Vec<String> = after.asked_days.iter().copied().map(day_stamp).collect();
+        settings.set_license_asks(&days, after.usage_days_at_last_ask)?;
+    }
+    Ok(())
 }
 
-pub(crate) fn day_stamp(day: NaiveDate) -> String {
+// Reads the record, applies `change` and writes back what it changed.
+pub(crate) fn update(
+    settings: &AppSettings,
+    change: impl FnOnce(SupportAskState) -> SupportAskState,
+) -> Result<SupportAskState, SettingsError> {
+    let before = read(settings);
+    let after = change(before.clone());
+    write(settings, &before, &after)?;
+    Ok(after)
+}
+
+fn day_stamp(day: NaiveDate) -> String {
     day.format(DAY_FORMAT).to_string()
 }
 
@@ -55,57 +71,19 @@ fn parse_day(text: &str) -> Option<NaiveDate> {
 
 #[cfg(test)]
 mod tests {
+    use gio::prelude::SettingsExt as _;
+    use tablepro_linux_platform::settings::keys;
+
     use super::*;
+    use crate::test_support::MemorySettings;
+
+    // What a release before the list writes: the day of its last ask only.
+    fn older_release_asked(settings: &AppSettings, day: &str) {
+        settings.gio().set_string(keys::LICENSE_ASK_DAY, day).expect("written");
+    }
 
     fn day(text: &str) -> NaiveDate {
         parse_day(text).expect("a day")
-    }
-
-    fn ask(usage_days: u32, last_asked: Option<&str>) -> LicenseAsk {
-        LicenseAsk {
-            usage_days,
-            has_license: false,
-            last_asked: last_asked.map(day),
-        }
-    }
-
-    #[test]
-    fn the_thirtieth_day_of_use_opens_it() {
-        let today = day("2026-11-05");
-
-        assert!(!ask(29, None).is_due(today));
-        assert!(ask(30, None).is_due(today));
-        assert!(ask(400, None).is_due(today));
-    }
-
-    #[test]
-    fn a_license_closes_it_for_good() {
-        let mut licensed = ask(300, None);
-        licensed.has_license = true;
-
-        assert!(!licensed.is_due(day("2026-11-05")));
-    }
-
-    #[test]
-    fn each_ask_waits_ninety_days() {
-        let asked = ask(40, Some("2026-01-01"));
-
-        assert!(!asked.is_due(day("2026-03-31")));
-        assert!(asked.is_due(day("2026-04-01")));
-    }
-
-    #[test]
-    fn a_clock_set_back_never_asks_early() {
-        assert!(!ask(40, Some("2026-06-01")).is_due(day("2026-05-01")));
-    }
-
-    #[test]
-    fn it_waits_out_the_launch_and_any_loading_tab() {
-        let minute = Duration::from_secs(60);
-
-        assert!(!is_quiet_moment(4 * minute, false));
-        assert!(!is_quiet_moment(5 * minute, true));
-        assert!(is_quiet_moment(5 * minute, false));
     }
 
     #[test]
@@ -113,5 +91,51 @@ mod tests {
         assert_eq!(day_stamp(day("2026-01-09")), "2026-01-09");
         assert_eq!(parse_day(""), None);
         assert_eq!(parse_day("09/01/2026"), None);
+    }
+
+    #[gtk4::test]
+    fn the_record_round_trips_in_the_previous_releases_formats() {
+        let memory = MemorySettings::new();
+        let settings = memory.get();
+
+        update(settings, |state| state.recorded_use(day("2026-11-05"))).expect("recorded");
+        update(settings, |state| state.recorded_use(day("2026-11-05"))).expect("recorded");
+        update(settings, |state| state.recorded_use(day("2026-11-06")).recorded_query()).expect("recorded");
+        let stored = update(settings, |state| state.asked(day("2026-11-06"))).expect("recorded");
+
+        assert_eq!(stored.usage_days, 2);
+        assert_eq!(stored.completed_queries, 1);
+        assert_eq!(stored.asked_days, [day("2026-11-06")]);
+        assert_eq!(stored.usage_days_at_last_ask, 2);
+        assert_eq!(read(settings), stored);
+        assert_eq!(settings.last_usage_day(), "2026-11-06");
+        assert_eq!(settings.license_ask_day(), "2026-11-06");
+        assert_eq!(settings.license_ask_days(), ["2026-11-06"]);
+    }
+
+    #[gtk4::test]
+    fn an_ask_an_older_release_recorded_counts() {
+        let memory = MemorySettings::new();
+        let settings = memory.get();
+        older_release_asked(settings, "2026-08-01");
+
+        let read_back = read(settings);
+
+        assert_eq!(read_back.asked_days, [day("2026-08-01")]);
+    }
+
+    #[gtk4::test]
+    fn an_ask_made_after_a_downgrade_joins_the_list() {
+        let memory = MemorySettings::new();
+        let settings = memory.get();
+        settings
+            .set_license_asks(&["2026-05-01".to_owned()], 9)
+            .expect("written");
+        older_release_asked(settings, "2026-08-01");
+
+        let read_back = read(settings);
+
+        assert_eq!(read_back.asked_days, [day("2026-05-01"), day("2026-08-01")]);
+        assert_eq!(read_back.usage_days_at_last_ask, 9);
     }
 }

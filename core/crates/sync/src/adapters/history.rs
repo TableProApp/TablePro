@@ -6,7 +6,7 @@
 // Apple app records through the store with no driver to read its statements, and an older build's history may hold
 // one that carries a password.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -16,7 +16,7 @@ use tablepro_core::sql_syntax::{HistoryRecording, SqlGrammar};
 use tablepro_records::Kind;
 use tablepro_records::record_id::{self, uuid_id};
 use tablepro_storage::query_history::{
-    Entry, MAX_QUERY_BYTES, NewEntry, Outcome, RunDetails, RunSource, StatementType,
+    Entry, HistoryTombstone, MAX_QUERY_BYTES, NewEntry, Outcome, RunDetails, RunSource, StatementType,
 };
 use tablepro_storage::{QueryHistory, StorageError};
 use uuid::Uuid;
@@ -25,9 +25,9 @@ use super::blocking;
 use super::saved_queries::{from_millis, integer, millis, optional, record_uuid, reference, text, unreadable};
 use super::settings::ConnectionStanding;
 use crate::api::adapter::{LocalChange, LocalRecord, LocalRecords, RecordAdapter, StoreStamp};
-use crate::api::error::AdapterError;
-use crate::api::ids::ScopeName;
-use crate::api::state::Standing;
+use crate::api::error::{AdapterError, StateError};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::state::{Row, RowKey, RowRange, Standing, StateStore, Table};
 
 // A store of its own, so a restore of it refills the history alone (0060 as amended).
 pub const HISTORY_STORE: &str = "history.db";
@@ -39,9 +39,19 @@ fn store_error(error: StorageError) -> AdapterError {
     }
 }
 
+fn state_error(error: StateError) -> AdapterError {
+    AdapterError::Store {
+        store: HISTORY_STORE.to_owned(),
+        detail: error.to_string(),
+    }
+}
+
 pub struct HistoryAdapter {
     history: QueryHistory,
     connections: Arc<dyn ConnectionStanding>,
+    // The state file whose standing rows name the connections this device kept off sync (0054, Rules for both
+    // providers).
+    state: Option<Arc<dyn StateStore>>,
     // Each entry's verdict with the digest of the engine and statement it was given for: reading every statement on
     // every pass would lex the whole history each time, and a host can put another run back under a removed id.
     may_leave: Mutex<HashMap<Uuid, ([u8; 32], bool)>>,
@@ -60,12 +70,20 @@ impl HistoryAdapter {
         Self {
             history,
             connections,
+            state: None,
             may_leave: Mutex::default(),
         }
     }
 
-    // The verdicts of these entries, read for the ones not judged before as they are now.
-    async fn judged(&self, entries: &[Entry]) -> Result<HashMap<Uuid, bool>, AdapterError> {
+    #[must_use]
+    pub fn recording(mut self, state: Arc<dyn StateStore>) -> Self {
+        self.state = Some(state);
+        self
+    }
+
+    // The verdicts of these entries, read for the ones not judged before as they are now. A read of the whole history
+    // keeps only its entries' verdicts; a read of a few adds theirs.
+    async fn judged(&self, entries: &[Entry], whole: bool) -> Result<HashMap<Uuid, bool>, AdapterError> {
         let held = self.may_leave.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut known: HashMap<Uuid, ([u8; 32], bool)> = HashMap::with_capacity(entries.len());
         let mut unjudged = Vec::new();
@@ -89,28 +107,101 @@ impl HistoryAdapter {
             known.extend(judged);
         }
         let verdicts = known.iter().map(|(id, (_, verdict))| (*id, *verdict)).collect();
-        *self.may_leave.lock().unwrap_or_else(PoisonError::into_inner) = known;
+        let mut held = self.may_leave.lock().unwrap_or_else(PoisonError::into_inner);
+        if whole {
+            *held = known;
+        } else {
+            held.extend(known);
+        }
         Ok(verdicts)
+    }
+
+    fn local(&self, entries: &[Entry], may_leave: &HashMap<Uuid, bool>) -> Vec<LocalRecord> {
+        entries
+            .iter()
+            .map(|entry| LocalRecord {
+                record_id: uuid_id(entry.record_id),
+                fields: entry_fields(entry),
+                standing: match may_leave.get(&entry.record_id) {
+                    Some(true) => self.connections.standing(entry.connection_id),
+                    _ => Standing::LocalOnly,
+                },
+            })
+            .collect()
     }
 
     // The person's deletions that go up, and those that wait while their connection's standing is not known: listed as
     // held, so the engine neither sends them nor lets their base go. A deletion of a connection that does not sync
-    // stays on the device, as the Mac's sync boundary holds one, so its tombstone goes now.
+    // stays on the device, as the Mac's sync boundary holds one, so its tombstone goes now. A deleted connection's
+    // runs are judged by the state file (`deleted_connections_runs`).
     async fn deletions_going_up(&self) -> Result<(Vec<String>, Vec<String>), AdapterError> {
         let mut going = Vec::new();
         let mut waiting = Vec::new();
         let mut staying = Vec::new();
+        let mut of_deleted = Vec::new();
         for tombstone in self.history.tombstones().await.map_err(store_error)? {
-            match self.connections.standing(tombstone.connection_id) {
+            let connection = tombstone.connection_id;
+            match self.connections.standing(connection) {
                 Standing::Syncs => going.push(uuid_id(tombstone.record_id)),
-                Standing::Unknown => waiting.push(uuid_id(tombstone.record_id)),
                 Standing::LocalOnly => staying.push(tombstone.record_id),
+                Standing::Unknown if self.connections.gone(connection) => of_deleted.push(tombstone),
+                Standing::Unknown => waiting.push(uuid_id(tombstone.record_id)),
+            }
+        }
+        for (record_id, goes) in self.deleted_connections_runs(of_deleted).await? {
+            if goes {
+                going.push(uuid_id(record_id));
+            } else {
+                staying.push(record_id);
             }
         }
         if !staying.is_empty() {
             self.history.drop_tombstones(&staying).await.map_err(store_error)?;
         }
         Ok((going, waiting))
+    }
+
+    // A run of a deleted connection: its deletion goes up only when the state file holds the run as on the server and
+    // never recorded the connection as kept off sync. Any other never left this device, or was not its to sync, so its
+    // deletion stays here (0054, Rules for both providers); with no state file, nothing says it left.
+    async fn deleted_connections_runs(
+        &self,
+        tombstones: Vec<HistoryTombstone>,
+    ) -> Result<Vec<(Uuid, bool)>, AdapterError> {
+        let Some(state) = self.state.as_ref().filter(|_| !tombstones.is_empty()) else {
+            return Ok(tombstones
+                .into_iter()
+                .map(|tombstone| (tombstone.record_id, false))
+                .collect());
+        };
+        let mut txn = state.begin().await.map_err(state_error)?;
+        let kept_off: HashSet<Uuid> = txn
+            .scan(&RowRange::ScopeKind(
+                Table::Standing,
+                ScopeName::Personal,
+                KindName::of(Kind::Connection),
+            ))
+            .await
+            .map_err(state_error)?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Standing(row) if row.standing != Standing::Syncs => Uuid::parse_str(&row.key.record_id).ok(),
+                _ => None,
+            })
+            .collect();
+        let mut judged = Vec::with_capacity(tombstones.len());
+        for tombstone in tombstones {
+            let key = RecordKey::new(ScopeName::History, Kind::HistoryEntry, uuid_id(tombstone.record_id));
+            let on_server = matches!(
+                txn.get(&RowKey::Base(key)).await.map_err(state_error)?,
+                Some(Row::Base(base)) if base.deleted.is_none()
+            );
+            judged.push((
+                tombstone.record_id,
+                on_server && !kept_off.contains(&tombstone.connection_id),
+            ));
+        }
+        Ok(judged)
     }
 }
 
@@ -231,20 +322,28 @@ impl RecordAdapter for HistoryAdapter {
             return Ok(LocalRecords::default());
         }
         let entries = self.history.entries().await.map_err(store_error)?;
-        let may_leave = self.judged(&entries).await?;
+        let may_leave = self.judged(&entries, true).await?;
         let (tombstones, waiting) = self.deletions_going_up().await?;
         Ok(LocalRecords {
-            records: entries
-                .iter()
-                .map(|entry| LocalRecord {
-                    record_id: uuid_id(entry.record_id),
-                    fields: entry_fields(entry),
-                    standing: match may_leave.get(&entry.record_id) {
-                        Some(true) => self.connections.standing(entry.connection_id),
-                        _ => Standing::LocalOnly,
-                    },
-                })
-                .collect(),
+            records: self.local(&entries, &may_leave),
+            unreadable: waiting,
+            tombstones,
+        })
+    }
+
+    // A pass that names a few entries, or a page of them, reads those by id, not the whole history.
+    async fn records_named(&self, scope: ScopeName, ids: &HashSet<String>) -> Result<LocalRecords, AdapterError> {
+        if scope != ScopeName::History {
+            return Ok(LocalRecords::default());
+        }
+        let wanted: Vec<Uuid> = ids.iter().filter_map(|id| record_uuid(id).ok()).collect();
+        let entries = self.history.entries_of(&wanted).await.map_err(store_error)?;
+        let may_leave = self.judged(&entries, false).await?;
+        let (mut tombstones, mut waiting) = self.deletions_going_up().await?;
+        tombstones.retain(|id| ids.contains(id));
+        waiting.retain(|id| ids.contains(id));
+        Ok(LocalRecords {
+            records: self.local(&entries, &may_leave),
             unreadable: waiting,
             tombstones,
         })

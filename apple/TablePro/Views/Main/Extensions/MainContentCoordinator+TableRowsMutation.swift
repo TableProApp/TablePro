@@ -231,12 +231,7 @@ extension MainContentCoordinator {
         guard tabManager.tabs[tabIdx].tabType == .query else { return }
         let readElsewhere = wasReadElsewhere(resultSet, in: tabManager.tabs[tabIdx])
         tabManager.mutate(at: tabIdx) { tab in
-            if resultSet.isTruncated, !readElsewhere {
-                tab.pagination.hasMoreRows = true
-                tab.pagination.isLoadingMore = false
-            } else {
-                tab.pagination.resetLoadMore()
-            }
+            tab.pagination.followRead(isTruncated: resultSet.isTruncated && !readElsewhere)
             guard !readElsewhere else { return }
             tab.pagination.setBaseQueryForMore(
                 resultSet.baseQuery,

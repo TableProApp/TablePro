@@ -25,7 +25,7 @@ private final class PagedScanChannel: RedisCommandChannel, @unchecked Sendable {
     func connect(reportingStage report: @escaping ConnectionStageReporter) async throws {}
     func disconnect() {}
     func cancelCurrentQuery() {}
-    func serverVersion() -> String? { "8.0.0" }
+    func serverRelease() -> RedisServerRelease? { RedisServerRelease(product: "Redis", version: "8.0.0", redisVersion: "8.0.0") }
     func currentDatabase() -> Int { 0 }
     func reportedDatabaseCount() async throws -> Int? { 16 }
     func keyCountsByDatabase() async throws -> [Int: Int]? { nil }

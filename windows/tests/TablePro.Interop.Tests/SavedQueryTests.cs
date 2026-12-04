@@ -152,5 +152,5 @@ public sealed class SavedQueryTests : IDisposable
     }
 
     private static HistoryRun Ran(string sql, DateTimeOffset at) =>
-        new(sql, at, null, null, HistoryOutcome.Succeeded.Instance);
+        new(sql, at, null, null, HistoryOutcome.Succeeded.Instance, null);
 }

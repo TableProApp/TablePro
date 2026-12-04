@@ -510,8 +510,7 @@ final class PluginManager: ObservableObject {
 
     nonisolated internal static let compatibleKits = minimumCompatiblePluginKitVersion...currentPluginKitVersion
 
-    // A plugin matches the build it ships with, so a beta app takes beta plugins whatever the update setting.
-    nonisolated internal static let registryChannel: UpdateChannel = Bundle.main.isPrerelease ? .beta : .stable
+    nonisolated internal static let registryChannel = UpdateChannel.plugins(ofAppVersion: Bundle.main.appVersion)
 
     nonisolated internal static func isCompatibleKit(_ kit: Int) -> Bool {
         compatibleKits.contains(kit)
@@ -519,28 +518,33 @@ final class PluginManager: ObservableObject {
 
     // Bundle caches Info.plist per path, so a rejected plugin repaired in place still reports its old kit.
     // A built-in plugin skips the architecture check: it ships inside the app, built for the app's own arch.
-    nonisolated internal static func validateBundleVersions(_ bundle: Bundle, source: PluginSource = .userInstalled) throws {
+    // kits is another app's range only for a build staged for the app update Sparkle downloaded.
+    nonisolated internal static func validateBundleVersions(
+        _ bundle: Bundle,
+        source: PluginSource = .userInstalled,
+        kits: ClosedRange<Int> = compatibleKits
+    ) throws {
         let info = infoPlist(at: bundle.bundleURL)
         guard let version = info["TableProPluginKitVersion"] as? Int else {
             throw PluginError.pluginOutdated(
                 pluginVersion: 0,
-                requiredVersion: currentPluginKitVersion
+                requiredVersion: kits.upperBound
             )
         }
-        if isCompatibleKit(version) {
+        if kits.contains(version) {
             guard source != .builtIn else { return }
             try validateArchitecture(at: bundle.bundleURL, info: info)
             return
         }
-        if version > currentPluginKitVersion {
+        if version > kits.upperBound {
             throw PluginError.incompatibleVersion(
                 required: version,
-                current: currentPluginKitVersion
+                current: kits.upperBound
             )
         }
         throw PluginError.pluginOutdated(
             pluginVersion: version,
-            requiredVersion: currentPluginKitVersion
+            requiredVersion: kits.upperBound
         )
     }
 

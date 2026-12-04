@@ -30,7 +30,8 @@ extension TeradataPluginDriver {
         return result.rows.compactMap { row in
             guard let name = text(row.first) else { return nil }
             let kind = row.count > 1 ? text(row[1]) ?? "T" : "T"
-            return PluginTableInfo(name: name, type: Self.tableType(kind), schema: database, comment: nil)
+            let comment = row.count > 2 ? text(row[2])?.nilIfEmpty : nil
+            return PluginTableInfo(name: name, type: Self.tableType(kind), schema: database, comment: comment)
         }
     }
 

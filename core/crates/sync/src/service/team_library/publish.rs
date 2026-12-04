@@ -3,6 +3,7 @@
 // becomes this device's to remove once the team holds it as sent.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
@@ -20,7 +21,7 @@ use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopeInfo;
-use crate::api::state::{ApprovalDecision, ConflictRow, Row, RowKey, RowRange, Table};
+use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 
 impl ServiceSync {
@@ -57,8 +58,8 @@ impl ServiceSync {
         // Sealed before the policy read is taken: the keys answer from the state file alone.
         let envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
         let read = self.policy_read().await?;
-        self.write_planned(scope, &planned).await?;
-        self.write_envelopes(scope, &envelopes).await?;
+        self.write_planned(scope, &planned, &read).await?;
+        self.write_envelopes(scope, &envelopes, Some(&read)).await?;
         drop(read);
         drop(session);
         if planned.is_empty() && envelopes.is_empty() {
@@ -113,7 +114,12 @@ impl ServiceSync {
     // showing that older one is turned away by its digest. The old base no longer says which members this device
     // changed, so the new copy stands against the team's whole, and the store holds the agreed members with the team's
     // value in each contested one, as a pull leaves a conflict. Each write checks the sign-in just before it lands.
-    async fn write_planned(&self, scope: ScopeName, planned: &[Planned]) -> Result<(), SyncError> {
+    async fn write_planned(
+        &self,
+        scope: ScopeName,
+        planned: &[Planned],
+        read: &Arc<tablepro_account::PolicyRead>,
+    ) -> Result<(), SyncError> {
         let open: HashMap<RecordKey, ConflictRow> = begin(&self.state)
             .await?
             .scan(&RowRange::Scope(Table::Conflicts, scope))
@@ -133,7 +139,7 @@ impl ServiceSync {
                         // A member the conflict now contests waits for the choice, not in the review as well.
                         let open = left_open(Some(&row));
                         for waiting in approval::rows_of(txn.as_mut(), &row.key).await? {
-                            if waiting.decision == ApprovalDecision::Waiting && open(&waiting.field) == Contest::Open {
+                            if waiting.decision.is_waiting() && open(&waiting.field) == Contest::Open {
                                 txn.delete(&RowKey::Approval(waiting.key, waiting.field)).await?;
                             }
                         }
@@ -144,7 +150,7 @@ impl ServiceSync {
                 }
             }
             self.team_commit_check()?;
-            txn.commit().await?;
+            txn.commit_holding(Box::new(Arc::clone(read))).await?;
             self.refresh_counts().await;
         }
         for (kind, adapter) in self.library_adapters(scope) {
@@ -172,12 +178,14 @@ impl ServiceSync {
                 .collect();
             if !changes.is_empty() {
                 self.team_commit_check()?;
-                adapter.apply(scope, changes).await?;
+                adapter
+                    .apply_holding(scope, changes, Box::new(Arc::clone(read)))
+                    .await?;
             }
         }
         let claims = claims_of(planned);
         self.team_commit_check()?;
-        self.update_local(scope, move |local| {
+        self.update_local_holding(scope, Some(read), move |local| {
             for (kind, id, claim) in claims {
                 local
                     .claims

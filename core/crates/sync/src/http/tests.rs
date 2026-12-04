@@ -204,6 +204,7 @@ async fn a_pull_keeps_each_record_s_field_text_as_the_server_sent_it() {
     assert_eq!(sent.method, "GET");
     assert_eq!(sent.target, "/v2/sync/scopes/personal/changes?cursor=c1&limit=100");
     assert_eq!(sent.header("authorization"), Some("Bearer access-1"));
+    assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
     assert_eq!(claims["htm"], "GET");
     assert_eq!(claims["htu"], format!("{api}/sync/scopes/personal/changes"));
     assert_eq!(claims["ath"], b64::encode(&Sha256::digest(TOKEN.as_bytes())));
@@ -238,6 +239,7 @@ async fn an_empty_page_is_caught_up_and_a_team_read_carries_no_proof() {
     let sent = log.lock().unwrap()[0].clone();
     assert_eq!(sent.target, format!("/v2/sync/scopes/{TEAM}/changes"));
     assert_eq!(sent.header("dpop"), None);
+    assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -285,6 +287,7 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
     let sent = log.lock().unwrap()[0].clone();
     let body: Value = serde_json::from_str(&sent.body).unwrap();
     assert_eq!(sent.method, "POST");
+    assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
     assert_eq!(
         sent.header("idempotency-key"),
         Some("6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44")
@@ -472,6 +475,90 @@ async fn the_scopes_body_of_a_server_that_never_answers_fails_as_the_network_wit
     );
 }
 
+// Answers each request with its status line, headers and the first bytes of a longer body, then holds the
+// connection open and sends nothing more, as a link that stalls partway does.
+fn stalling() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v2", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 Stub\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n{{\"records\":["
+            )
+            .unwrap();
+            stream.flush().unwrap();
+            held.push(stream);
+        }
+    });
+    base
+}
+
+fn page_request() -> PullRequest {
+    PullRequest {
+        scope: ScopeName::Personal,
+        cursor: None,
+        limit: None,
+        proof: Proof::None,
+    }
+}
+
+fn budget(within: std::time::Duration) -> TransferBudget {
+    TransferBudget {
+        page_first_byte: within,
+        push_first_byte: within,
+        idle_read: within,
+        deadline: std::time::Duration::from_secs(600),
+    }
+}
+
+// A page fails once its answer stops moving for the idle read, not when it has taken longer than the client's
+// whole-call timeout, which a slow link passes on a page that is still arriving (R3 6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_runs_past_the_client_s_whole_call_timeout_and_fails_only_when_it_stalls() {
+    let account = Account::at(&stalling());
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(200))
+        .build()
+        .unwrap();
+    let transport = HttpTransport::open(account, client)
+        .await
+        .unwrap()
+        .transferring_within(budget(std::time::Duration::from_secs(1)));
+
+    let pulled = transport.pull(page_request()).await;
+
+    let Err(TransportError::Network { detail }) = pulled else {
+        panic!("{pulled:?}");
+    };
+    assert!(detail.contains("the answer stopped"), "{detail}");
+}
+
+// A page whose answer never starts fails within its first-byte time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_whose_answer_never_starts_fails_as_the_network_within_its_first_byte_time() {
+    let (transport, _) = transport(&black_hole()).await;
+    let transport = transport.transferring_within(budget(std::time::Duration::from_millis(300)));
+    let started = std::time::Instant::now();
+
+    let pulled = transport.pull(page_request()).await;
+
+    assert!(matches!(pulled, Err(TransportError::Network { .. })), "{pulled:?}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sign_in_with_no_device_row_opens_no_transport() {
     let account = Account::at("http://127.0.0.1:1/v2");
@@ -507,7 +594,7 @@ async fn the_scopes_body_reads_with_its_etag_and_an_unchanged_one_answers_304() 
         .await
         .expect("an idle poll");
 
-    let ScopesAnswer::Body { body, etag } = first else {
+    let ScopesAnswer::Body { body, etag, .. } = first else {
         panic!("no body");
     };
     assert_eq!(etag, "\"e1\"");
@@ -548,13 +635,13 @@ async fn a_step_up_challenge_and_the_whole_request_refusals_read_as_their_errors
     let (transport, account) = transport(&api).await;
     let device = DeviceRowId(DEVICE.to_owned());
 
-    let step_up = transport.remove_device_row(device.clone(), key()).await;
+    let step_up = transport.remove_device_row(device.clone(), None, key()).await;
     let removed = transport
         .report_stopped(TeamId(Uuid::from_u128(1)), Version::new(2).unwrap(), key())
         .await;
     let too_old = transport.scopes(None, Proof::None).await;
     let refused_path = transport
-        .remove_device_row(DeviceRowId("../admin".to_owned()), key())
+        .remove_device_row(DeviceRowId("../admin".to_owned()), None, key())
         .await;
 
     assert_eq!(
@@ -582,6 +669,7 @@ async fn the_bearer_and_the_proof_never_show_in_a_request_s_debug_text() {
         headers: Vec::new(),
         body: None,
         proof: Some(&dsk),
+        transfer: None,
     };
 
     let request = transport
@@ -662,4 +750,83 @@ async fn the_rows_with_key_devices_come_from_every_page_of_the_device_list() {
             },
         ]
     );
+}
+
+// E2E F38: a removal names the key device it read the row holding, and takes the one the server says it cleared. A
+// server from before the header says nothing, and its 412 reads as the row holding another.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removal_sends_the_key_device_it_expects_and_reads_the_one_the_server_cleared() {
+    const HELD: &str = "48B87E89-A724-41E8-9DD1-42A0F295B1BA";
+    let changed = r#"{"type":"about:blank","title":"Changed","status":412,"code":"key_device_changed"}"#;
+    let (api, log) = server(move |index, _| match index {
+        0 => (204, format!("key-device: {HELD}\r\n"), String::new()),
+        1 => (204, "key-device: none\r\n".to_owned(), String::new()),
+        2 => (204, String::new(), String::new()),
+        _ => (412, String::new(), changed.to_owned()),
+    });
+    let (transport, _) = transport(&api).await;
+    let held = KeyDeviceId::from_wire(HELD).unwrap();
+    let row = || DeviceRowId(DEVICE.to_owned());
+
+    let cleared = transport.remove_device_row(row(), Some(held), key()).await;
+    let none = transport.remove_device_row(row(), None, key()).await;
+    let unsaid = transport.remove_device_row(row(), None, key()).await;
+    let refused = transport.remove_device_row(row(), None, key()).await;
+
+    let sent = log.lock().unwrap().clone();
+    assert_eq!(sent[0].method, "DELETE");
+    assert_eq!(sent[0].target, format!("/v2/devices/{DEVICE}"));
+    assert_eq!(sent[0].header("if-key-device"), Some(HELD));
+    assert_eq!(sent[1].header("if-key-device"), Some("none"));
+    assert!(sent[0].header("dpop").is_some());
+    assert_eq!(cleared, Ok(ClearedKeyDevice::Said(Some(held))));
+    assert_eq!(none, Ok(ClearedKeyDevice::Said(None)));
+    assert_eq!(unsaid, Ok(ClearedKeyDevice::NotSaid));
+    assert_eq!(refused, Err(TransportError::KeyDeviceChanged));
+}
+
+// The server's limit counts every `/v2` call of the sign-in, so after its 429 no call of any kind goes out until the
+// `Retry-After` passes, and each answers the wait left (0051, Rate limits; E2E O9).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_429_holds_every_call_of_the_sign_in_until_its_retry_after_passes() {
+    let (api, log) = server(|index, _| match index {
+        0 => (
+            429,
+            "retry-after: 1\r\n".to_owned(),
+            r#"{"type":"about:blank","title":"Rate limited","status":429,"code":"rate_limited"}"#.to_owned(),
+        ),
+        _ => ok(r#"{"records":[],"cursor":"c9"}"#.to_owned()),
+    });
+    let (transport, _) = transport(&api).await;
+    let team = ScopeName::parse(TEAM).unwrap();
+    let read = |scope| PullRequest {
+        scope,
+        cursor: None,
+        limit: None,
+        proof: Proof::None,
+    };
+
+    let limited = transport.pull(read(team)).await;
+    let pull_held = transport.pull(read(team)).await;
+    let scopes_held = transport.scopes(None, Proof::None).await;
+    let sent_while_held = log.lock().unwrap().len();
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    let after = transport.pull(read(team)).await;
+
+    assert_eq!(
+        limited,
+        Err(TransportError::RateLimited {
+            retry_after_ms: Some(1_000)
+        })
+    );
+    for held in [pull_held.map(|_| ()), scopes_held.map(|_| ())] {
+        let wait = match held {
+            Err(TransportError::RateLimited { retry_after_ms }) => retry_after_ms,
+            other => panic!("{other:?}"),
+        };
+        assert!(wait.is_some_and(|wait| (1..=1_000).contains(&wait)), "{wait:?}");
+    }
+    assert_eq!(sent_while_held, 1);
+    assert!(after.expect("a page after the wait").caught_up);
+    assert_eq!(log.lock().unwrap().len(), 2);
 }

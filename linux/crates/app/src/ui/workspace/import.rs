@@ -321,7 +321,8 @@ async fn run_import(run: ImportRun) -> Result<usize, ImportEnd> {
             // An import changes the database, so it belongs in the same
             // history as a statement run from the editor.
             let touched = report.total_rows().and_then(|rows| i64::try_from(rows).ok());
-            RanStatements::starting(history, connection, Some(dialect), sql)
+            let database = session.database().map(str::to_owned);
+            RanStatements::starting(history, connection, database, Some(dialect), sql)
                 .finished(touched, tablepro_storage::query_history::Outcome::Success)
                 .await;
             Ok(rows)

@@ -443,6 +443,42 @@ async fn a_new_install_makes_both_stores_and_history_db_holds_no_saved_table() {
     );
 }
 
+// A new `history.db` its first open is still migrating looks like an older build's file, which the saved queries' store
+// would move out of while the history's own migrations run. Windows CI hit it as "Saved queries are unavailable".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_install_opening_both_stores_at_once_opens_both() {
+    for _ in 0..40 {
+        let root = tempfile::tempdir().expect("tempdir");
+        let paths = StoragePaths::under(root.path(), "tablepro", "app.tablepro.TablePro");
+
+        let history = tokio::spawn({
+            let paths = paths.clone();
+            async move { QueryHistory::open(&paths).await }
+        });
+        tokio::task::yield_now().await;
+        let saved = tokio::spawn({
+            let paths = paths.clone();
+            async move { SavedQueryDatabase::open(&paths).await }
+        });
+        let history = history.await.expect("join").expect("history");
+        let saved = saved.await.expect("join").expect("saved queries");
+
+        let history_tables = tables(&paths.history_database()).await;
+        assert!(!history_tables.iter().any(|name| name == "saved_queries"));
+        assert!(
+            saved
+                .saved_queries()
+                .contents()
+                .await
+                .expect("contents")
+                .queries
+                .is_empty()
+        );
+        assert!(!partial_of(&paths.saved_query_database()).exists());
+        drop((history, saved));
+    }
+}
+
 #[tokio::test]
 async fn the_saved_queries_open_without_a_history_db() {
     let root = tempfile::tempdir().expect("tempdir");

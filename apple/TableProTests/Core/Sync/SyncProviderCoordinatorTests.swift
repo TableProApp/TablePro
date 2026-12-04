@@ -20,9 +20,12 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
         var passes: [PassReasonTag] = []
+        // What woke the engine's scheduler, which runs the pass itself.
+        var wakes: [PassReasonTag] = []
         var providers: [SyncProviderTag] = []
         var categories: [SyncCategoriesArg] = []
         var hostChanges: [SyncHostChange] = []
@@ -36,6 +39,8 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
         var uploadsAgain = 0
         // How many host changes the engine held at each flush.
         var flushes: [Int] = []
+        // How many flushes came before each close.
+        var closes: [Int] = []
         var flush: (@Sendable () async -> Void)?
         var recording: (@Sendable () async -> Void)?
         var pass: (@Sendable (PassReasonTag) async -> Void)?
@@ -62,6 +67,10 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
             return state.pass
         }
         await pass?(why)
+    }
+
+    func wake(why: PassReasonTag) {
+        update { $0.wakes.append(why) }
     }
 
     func chooseProvider(provider: SyncProviderTag) async throws {
@@ -119,6 +128,10 @@ final class FakeSyncEngine: SyncEngine, @unchecked Sendable {
         }
         await flush?()
     }
+
+    func close() async throws {
+        update { $0.closes.append($0.flushes.count) }
+    }
 }
 
 @MainActor
@@ -148,6 +161,7 @@ private final class Fixture {
     private let suite: EphemeralDefaults
     let metadata: SyncMetadataStorage
     private(set) var coordinator: SyncProviderCoordinator!
+    private(set) var host: SyncEngineHost!
 
     init() throws {
         suite = try EphemeralDefaults("SyncProviderCoordinatorTests")
@@ -173,6 +187,7 @@ private final class Fixture {
                 return engine
             }
         )
+        self.host = host
         coordinator = SyncProviderCoordinator(
             host: host,
             loadSettings: { [unowned self] in
@@ -195,6 +210,10 @@ private final class Fixture {
 
     var passes: [PassReasonTag] {
         engine.read { $0.passes }
+    }
+
+    var wakes: [PassReasonTag] {
+        engine.read { $0.wakes }
     }
 
     var providers: [SyncProviderTag] {
@@ -462,6 +481,31 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.engine.read { $0.flushes } == [1])
     }
 
+    @Test("A write told on TablePro Sync goes to its service and never opens one Off first")
+    func aWriteOnTableProSyncOpensItsService() async throws {
+        let fixture = try Fixture()
+        fixture.enabled = false
+        fixture.settings.provider = .tableproSync
+        fixture.coordinator.start()
+
+        fixture.journal.recorded(.connection, written: ["A"])
+        await fixture.coordinator.flushBeforeQuit()
+
+        #expect(fixture.openAttempts == [.tableproSync])
+        #expect(fixture.engine.read { $0.hostChanges.count } == 1)
+    }
+
+    @Test("A quit closes the open service once its marks went")
+    func quitClosesTheOpenService() async throws {
+        let fixture = try Fixture()
+        fixture.coordinator.start()
+        await fixture.coordinator.passesFinished()
+
+        await fixture.coordinator.flushBeforeQuit()
+
+        #expect(fixture.engine.read { $0.closes } == [1])
+    }
+
     @Test("A quit flushes the service that is open, whichever provider it was opened for")
     func quitFlushesAnOffService() async throws {
         let fixture = try Fixture()
@@ -581,8 +625,8 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.openAttempts.isEmpty)
     }
 
-    @Test("A CloudKit notice asks the engine for a pass")
-    func noticeAsksForAPass() async throws {
+    @Test("A CloudKit notice wakes the engine's scheduler, which waits out a retry delay CloudKit named")
+    func noticeWakesTheScheduler() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
         await fixture.coordinator.passesFinished()
@@ -590,7 +634,24 @@ struct SyncProviderCoordinatorTests {
         fixture.coordinator.handleRemoteNotification(Fixture.notice())
         await fixture.coordinator.passesFinished()
 
-        #expect(fixture.passes == [.launch, .cloudKitPush])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.cloudKitPush])
+    }
+
+    @Test("A pass the scheduler ran on a wake saves the CloudKit subscription once it confirmed the account")
+    func scheduledPassSavesTheSubscription() async throws {
+        let fixture = try Fixture()
+        fixture.coordinator.start()
+        await fixture.coordinator.passesFinished()
+        #expect(fixture.database.read { $0.subscriptions }.isEmpty)
+
+        _ = try await fixture.transport.modify(account: "_alice", saves: [], deletes: [])
+        try #require(fixture.listener).statusChanged()
+
+        try await waitUntil { fixture.database.read { $0.subscriptions } == [SyncPushSubscription.id] }
+        try #require(fixture.listener).statusChanged()
+        await fixture.coordinator.passesFinished()
+        #expect(fixture.database.read { $0.subscriptions } == [SyncPushSubscription.id])
     }
 
     @Test("What arrives during a pass runs once after it, as the strongest of what arrived")
@@ -610,7 +671,7 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.passes == [.launch, .person])
     }
 
-    @Test("After a pass, an activation waits out the interval and then runs once")
+    @Test("After a pass, an activation waits out the interval and then wakes the engine's scheduler once")
     func activationIsHeldForTheInterval() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
@@ -618,14 +679,65 @@ struct SyncProviderCoordinatorTests {
 
         fixture.coordinator.syncIfNeeded()
         fixture.coordinator.syncIfNeeded()
-        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes.isEmpty)
 
         await fixture.clock.waitUntilSleeping()
         fixture.clock.advance(by: SyncProviderCoordinator.activationInterval)
-        try await waitUntil { fixture.passes.count == 2 }
+        try await waitUntil { fixture.wakes.count == 1 }
         await fixture.coordinator.passesFinished()
 
-        #expect(fixture.passes == [.launch, .foreground])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.foreground])
+    }
+
+    @Test("While iCloud runs, the network's return wakes the engine's scheduler at once, during a pass too")
+    func networkReturnWakesTheEngineDuringAPass() async throws {
+        let fixture = try Fixture()
+        let gate = AsyncGate()
+        fixture.engine.update { $0.pass = { _ in await gate.wait() } }
+        fixture.coordinator.start()
+        await gate.arrived(1)
+
+        fixture.coordinator.networkReturned()
+        let duringThePass = fixture.wakes
+        await gate.open()
+        await fixture.coordinator.passesFinished()
+        fixture.coordinator.networkReturned()
+
+        #expect(duringThePass == [.networkBack])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.networkBack, .networkBack])
+    }
+
+    @Test("With iCloud off, each activation and each network return wake the open service, which has no notices")
+    func iCloudOffWakesTheOpenService() async throws {
+        let fixture = try Fixture()
+        fixture.enabled = false
+        fixture.coordinator.start()
+        _ = try await fixture.host.engine(for: .tableproSync)
+
+        fixture.coordinator.syncIfNeeded()
+        fixture.coordinator.syncIfNeeded()
+        fixture.coordinator.networkReturned()
+        await fixture.coordinator.passesFinished()
+
+        #expect(fixture.wakes == [.foreground, .foreground, .networkBack])
+        #expect(fixture.passes.isEmpty)
+        #expect(fixture.transport.isClosed)
+    }
+
+    @Test("With iCloud off and no service open, an activation opens none")
+    func iCloudOffWithNoServiceOpensNone() async throws {
+        let fixture = try Fixture()
+        fixture.enabled = false
+        fixture.coordinator.start()
+
+        fixture.coordinator.syncIfNeeded()
+        fixture.coordinator.networkReturned()
+        await fixture.coordinator.passesFinished()
+
+        #expect(fixture.openAttempts.isEmpty)
+        #expect(fixture.wakes.isEmpty)
     }
 
     @Test("A removed zone shows as such, and Upload Again asks the engine before a pass")
@@ -664,20 +776,26 @@ struct SyncProviderCoordinatorTests {
         #expect(fixture.coordinator.syncStatus == .error(.unexpected))
     }
 
-    @Test("The engine's signal reads its status again")
+    @Test("The engine's signal reads its status again, and a failed pass leaves the last sync where it was")
     func listenerRefreshesStatus() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
         await fixture.coordinator.passesFinished()
+        let unreadable = UnsyncedInfo(
+            changedOnServer: 0, replacedKeys: 0, olderCopy: 0, unreadable: 1, other: 0, tooLarge: 0, refused: 0
+        )
 
         fixture.engine.update { state in
             state.info.problem = "sync.icloud.quota_exceeded"
-            state.info.lastPassMs = 1_764_000_000_000
+            state.info.lastPassMs = 1_764_000_060_000
+            state.info.lastSyncedMs = 1_764_000_000_000
+            state.info.unsynced = unreadable
         }
         try #require(fixture.listener).statusChanged()
 
         try await waitUntil { fixture.coordinator.syncStatus == .error(.blocked(.storageFull)) }
         #expect(fixture.coordinator.lastSyncDate == Date(timeIntervalSince1970: 1_764_000_000))
+        #expect(fixture.coordinator.engineUnsynced == unreadable)
     }
 
     @Test("An iCloud account change cancels the call in flight, then asks for a pass")
@@ -697,7 +815,7 @@ struct SyncProviderCoordinatorTests {
         #expect(!fixture.transport.isClosed)
     }
 
-    @Test("A store's write reaches the engine at once, offline too, and asks for one pass after a quiet spell")
+    @Test("A store's write reaches the engine at once, offline too, and wakes its scheduler once after a quiet spell")
     func journalReachesTheEngineAndDebouncesAPass() async throws {
         let fixture = try Fixture()
         fixture.coordinator.start()
@@ -715,10 +833,11 @@ struct SyncProviderCoordinatorTests {
         // The activation hold after the launch pass sleeps too, for longer.
         try await waitUntil { fixture.clock.pendingSleeperCount == 2 }
         fixture.clock.advance(by: SyncProviderCoordinator.journalDebounce)
-        try await waitUntil { fixture.passes.count == 2 }
+        try await waitUntil { fixture.wakes.count == 1 }
         await fixture.coordinator.passesFinished()
 
-        #expect(fixture.passes == [.launch, .journal])
+        #expect(fixture.passes == [.launch])
+        #expect(fixture.wakes == [.journal])
     }
 
     @Test("With iCloud off, a store's write still reaches the engine for the previous stable, and asks for no pass")
@@ -933,6 +1052,58 @@ struct SyncEngineHostTests {
         try await waitUntil { opened.withLock { $0[0].1 }.read { $0.flushes }.count == 1 }
     }
 
+    @Test("A service let go at a sign-in change or a provider change closes once its marks went")
+    func aRetiredServiceCloses() async throws {
+        let changes = PassthroughSubject<Void, Never>()
+        let opened = OSAllocatedUnfairLock<[(SyncProviderTag, FakeSyncEngine)]>(initialState: [])
+        let host = Self.reopeningHost(signInChanges: changes, opened: opened)
+        _ = try await host.engine(for: .icloud)
+
+        changes.send()
+        _ = try await host.engine(for: .icloud)
+        _ = try await host.engine(for: .tableproSync)
+        await host.flushRetired()
+
+        let closes = opened.withLock { $0.map { $0.1.read { $0.closes } } }
+        #expect(opened.withLock { $0.map { $0.0 } } == [.icloud, .icloud, .tableproSync])
+        #expect(closes == [[1], [1], []])
+    }
+
+    @Test("A reopen after a sign-in change gives way to another provider asked for before it ran")
+    func signInReopenKeepsANewerChoice() async throws {
+        let changes = PassthroughSubject<Void, Never>()
+        let opened = OSAllocatedUnfairLock<[(SyncProviderTag, FakeSyncEngine)]>(initialState: [])
+        let host = Self.reopeningHost(signInChanges: changes, opened: opened)
+        _ = try await host.engine(for: .icloud)
+
+        changes.send()
+        let chosen = try await host.engine(for: .tableproSync)
+        // The reopen waited on that open, and resumes on the main actor once it ended: one more turn runs it.
+        await Task {}.value
+        await host.flushRetired()
+
+        #expect(host.openedEngine(for: .tableproSync) === chosen)
+        #expect(opened.withLock { $0.map { $0.0 } } == [.icloud, .tableproSync])
+    }
+
+    @Test("A reopen after a sign-in change still opens iCloud's service past a read of the account's keys")
+    func signInReopenOutlastsAnAccountRead() async throws {
+        let changes = PassthroughSubject<Void, Never>()
+        let opened = OSAllocatedUnfairLock<[(SyncProviderTag, FakeSyncEngine)]>(initialState: [])
+        let reopenings = OSAllocatedUnfairLock(initialState: 0)
+        let host = Self.reopeningHost(signInChanges: changes, opened: opened)
+        let observer = host.reopened.sink { reopenings.withLock { $0 += 1 } }
+        _ = try await host.engine(for: .icloud)
+
+        changes.send()
+        _ = try await host.accountScopesEngine()
+
+        try await waitUntil { reopenings.withLock { $0 } == 1 }
+        #expect(host.openedEngine(for: .icloud) != nil)
+        #expect(opened.withLock { $0.map { $0.0 } } == [.icloud, .off, .icloud])
+        withExtendedLifetime(observer) {}
+    }
+
     @Test("A sign-in change closes the open service and opens one for the same provider")
     func signInChangeReopens() async throws {
         let changes = PassthroughSubject<Void, Never>()
@@ -1024,7 +1195,8 @@ struct SyncProviderCoordinatorStatusTests {
             waitingApprovals: 0,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
     }
 
@@ -1058,9 +1230,12 @@ struct SyncProviderCoordinatorStatusTests {
             "sync.state.anchor_unsettled": .waitingForKeychain,
             "sync.device_store.locked": .waitingForKeychain,
             "sync.adapter.store": .pullNotSaved,
+            "sync.state.newer_format": .blocked(.appUpdateRequired),
             "sync.unimplemented": .blocked(.unavailable),
             "sync.icloud.account_changed": nil,
             "sync.cancelled": nil,
+            // A pass that held a record its store refused synced the rest; the Sync pane names what stays out.
+            "sync.adapter.unreadable": nil,
             "sync.icloud.other": .unexpected
         ]
         for (code, error) in expected {

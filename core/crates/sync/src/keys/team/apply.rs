@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
-use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::Recipient;
 
@@ -14,7 +14,7 @@ use super::service_facts::{FactsCache, ServiceFacts};
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster};
-use crate::api::state::{KeyVersionState, PendingFlow, Row, RowRange, StateTxn, StoppedCause, Table};
+use crate::api::state::{KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
 use crate::api::transport::{PulledRecord, RejectedCode};
 use crate::engine::Backoff;
 use crate::keys::KeyService;
@@ -187,6 +187,29 @@ impl KeyService {
         Ok(applied)
     }
 
+    // The replay over every version record of the team the server served this device, as a pull replays those its pages
+    // serve. A record this device wrote counts only once a pull served it back at its place.
+    pub(super) async fn replay_served(
+        &self,
+        team: TeamId,
+        from: Option<Version>,
+    ) -> Result<Option<Version>, SyncError> {
+        let scope = ScopeName::Team(team);
+        let mut txn = self.begin().await?;
+        let served: BTreeMap<Version, KeyObject> = self
+            .held_objects(&mut *txn, scope, KeyKind::Version)
+            .await?
+            .into_iter()
+            .filter(|held| held.applied && held.served.is_some())
+            .filter_map(|held| match held.object.id {
+                KeyRecordId::Version(key) => Some((key.version, held.object)),
+                _ => None,
+            })
+            .collect();
+        let mut cache = FactsCache::default();
+        self.replay(&mut *txn, &mut cache, scope, from, &served).await
+    }
+
     // The replay position moves one version at a time, to each next version record served that verifies under its
     // signer's certificate, as the honest server writes them; a record far above or one no certificate signs leaves
     // it where it is.
@@ -262,13 +285,10 @@ impl KeyService {
         })
     }
 
-    // A stale file's rebuild ended in `txn`: the team takes the wraps its pulls kept while the rebuild took none, as
-    // an arrival with nothing new would judge them. The events are told once `txn` committed.
-    pub(crate) async fn judge_rebuilt_team(
-        &self,
-        txn: &mut dyn StateTxn,
-        team: TeamId,
-    ) -> Result<TeamJudged, SyncError> {
+    // The team judged in `txn` on what it holds, as an arrival with nothing new would judge it: after a stale file's
+    // rebuild, which took no wrap meanwhile, or once the person accepted a member's new key, which objects signed under
+    // it waited for. The events are told once `txn` committed.
+    pub(crate) async fn judge_team(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamJudged, SyncError> {
         let mut book = self.load_team(txn, team).await?;
         let before = book.row().cloned();
         let mut cache = FactsCache::default();
@@ -478,6 +498,7 @@ impl KeyService {
         if !roster.caught_up() {
             return Ok(());
         }
+        self.judge_unread(team).await?;
         // The engine reads a team's roster again from the body the pass started with, as after a push conflict. A body
         // whose horizon is below this device's own rotation, in the epoch it was pushed in, was read before that
         // rotation met the mark, so its mark no longer stands. Revisions of another epoch say nothing (0051, Epochs).
@@ -527,6 +548,26 @@ impl KeyService {
             }
         }
         Ok(())
+    }
+
+    // A version whose holders were never read, as an approval left one before its merge judged the teams (E2E W12), is
+    // judged on the key objects the device holds, since the team may send none for a long time. A stale file judges its
+    // teams when its rebuild ends.
+    async fn judge_unread(&self, team: TeamId) -> Result<(), SyncError> {
+        if self.is_rebuilding() {
+            return Ok(());
+        }
+        let mut txn = self.begin().await?;
+        let unread = matches!(
+            txn.get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team)).await?,
+            Some(Row::KeyVersion(row)) if row.state == KeyVersionState::Ok && row.holders.is_empty()
+        );
+        if !unread {
+            return Ok(());
+        }
+        let judged = self.judge_team(&mut *txn, team).await?;
+        txn.commit().await?;
+        self.tell_judged(&judged).await
     }
 
     async fn team_version(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
@@ -634,7 +675,7 @@ impl KeyService {
         if pending.iter().any(|row| {
             matches!(
                 row,
-                Row::KeyPending(pending) if matches!(pending.flow, PendingFlow::AccountRotation { .. })
+                Row::KeyPending(pending) if matches!(pending.flow, PendingFlow::AccountRotation { .. } | PendingFlow::OwedTeamSteps { .. })
                     && crate::keys::rotation::rotation_still_rotates(&pending.state, team)
             )
         }) {
@@ -658,9 +699,9 @@ impl KeyService {
     }
 
     pub(super) async fn roster_of(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<Roster, SyncError> {
-        self.current_roster(txn, team).await?.ok_or(SyncError::NotAllowed {
-            what: "act on a team before its roster is read in the epoch it syncs in",
-        })
+        self.current_roster(txn, team)
+            .await?
+            .ok_or(SyncError::TeamNotRead { what: "roster" })
     }
 }
 

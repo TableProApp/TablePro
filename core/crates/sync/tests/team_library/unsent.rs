@@ -307,3 +307,149 @@ async fn a_discard_of_the_conflicted_edit_leaves_the_team_s_destination_to_the_r
         Some(json!({"name": "Shop", "type": "PostgreSQL", "host": "db2", "port": 56432}))
     );
 }
+
+// The other Mac moved the port, which waits in this Mac's review while its store keeps 5432.
+async fn port_waiting(server: &Arc<FakeServer>, dir: &std::path::Path) -> Mac {
+    let mac = Mac::new(server, "dev_mac", dir).await;
+    let mini = Mac::new(server, "dev_mini", dir).await;
+    mac.device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 5432)])
+        .await
+        .unwrap();
+    mini.device.sync().await;
+    for approval in mini.device.sync.approvals().await.unwrap() {
+        mini.device
+            .sync
+            .decide_record_approval(approval.key, approval.digest, true)
+            .await
+            .unwrap();
+    }
+    mini.device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 6000)])
+        .await
+        .unwrap();
+    mac.device.sync().await;
+    assert_eq!(waiting_fields(&mac).await, ["/port"]);
+    mac
+}
+
+fn held_port(mac: &Mac) -> Option<Value> {
+    port(mac.items(TeamLibraryKind::Connection).pop().map(|(_, fields)| fields))
+}
+
+// The person's own publish of the port after the team's waits is theirs to send, and once the team takes it the review
+// has nothing left to ask.
+#[tokio::test]
+async fn a_port_published_while_the_team_s_waits_in_the_review_goes_up_and_ends_it() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = port_waiting(&server, dir.path()).await;
+
+    let published = mac
+        .device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 7000)])
+        .await
+        .unwrap();
+    mac.device.sync().await;
+
+    assert_eq!((published.edits, published.unsent), (1, 0), "{published:?}");
+    assert_eq!(
+        port(server_fields(&server, "library_connection", &lower(7))),
+        Some(json!(7000))
+    );
+    assert_eq!(held_port(&mac), Some(json!(7000)));
+    assert!(waiting_fields(&mac).await.is_empty());
+    assert!(mac.device.sync.unsent_team_edits().await.unwrap().is_empty());
+}
+
+// Reject keeps 5432 on this Mac alone; the person's later publish of another port still goes up.
+#[tokio::test]
+async fn a_port_published_after_rejecting_the_team_s_goes_up() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = port_waiting(&server, dir.path()).await;
+    let shown = mac.device.sync.approvals().await.unwrap().remove(0);
+    mac.device
+        .sync
+        .decide_record_approval(shown.key, shown.digest, false)
+        .await
+        .unwrap();
+    mac.device.sync().await;
+    let kept_back = port(server_fields(&server, "library_connection", &lower(7)));
+
+    mac.device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 7000)])
+        .await
+        .unwrap();
+    mac.device.sync().await;
+
+    assert_eq!(kept_back, Some(json!(6000)));
+    assert_eq!(
+        port(server_fields(&server, "library_connection", &lower(7))),
+        Some(json!(7000))
+    );
+    assert!(waiting_fields(&mac).await.is_empty());
+}
+
+// A discard puts back the port the review held back, never the team's, which still waits for the person.
+#[tokio::test]
+async fn a_discard_of_a_port_published_over_a_waiting_one_puts_back_the_one_the_review_held() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = port_waiting(&server, dir.path()).await;
+    mac.device.wire.drop_next_push();
+    let queued = mac
+        .device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 7000)])
+        .await
+        .unwrap();
+
+    mac.device.sync.discard_team_edits(Some(team())).await.unwrap();
+    let report = mac.device.sync().await;
+
+    assert_eq!(queued.unsent, 1, "{queued:?}");
+    assert_eq!(report.pushed, 0);
+    assert_eq!(held_port(&mac), Some(json!(5432)));
+    assert_eq!(waiting_fields(&mac).await, ["/port"]);
+    assert_eq!(
+        port(server_fields(&server, "library_connection", &lower(7))),
+        Some(json!(6000))
+    );
+}
+
+// Refusing the team's port after publishing another keeps the one the review held back: a discard of the publish puts
+// that one back, never the team's, which no one approved here.
+#[tokio::test]
+async fn a_discard_after_refusing_the_team_s_port_over_a_published_one_puts_back_the_held_one() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = port_waiting(&server, dir.path()).await;
+    mac.device.wire.drop_next_push();
+    mac.device
+        .sync
+        .publish_team_connections(team(), vec![shop("db", 7000)])
+        .await
+        .unwrap();
+    let shown = mac.device.sync.approvals().await.unwrap().remove(0);
+    mac.device
+        .sync
+        .decide_record_approval(shown.key, shown.digest, false)
+        .await
+        .unwrap();
+
+    mac.device.sync.discard_team_edits(Some(team())).await.unwrap();
+    let report = mac.device.sync().await;
+
+    assert_eq!(report.pushed, 0);
+    assert_eq!(held_port(&mac), Some(json!(5432)));
+    assert!(waiting_fields(&mac).await.is_empty());
+    assert_eq!(
+        port(server_fields(&server, "library_connection", &lower(7))),
+        Some(json!(6000))
+    );
+}

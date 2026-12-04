@@ -66,7 +66,8 @@ public sealed record AppSettings
 
     public AppTheme Theme { get; set; } = AppTheme.System;
 
-    // A query that ran at least NotifyAfterSeconds and finished where the user is not looking posts a notification.
+    // Settings > Notifications' Show notifications: a query that ran at least NotifyAfterSeconds and finished where the
+    // user is not looking, and another device asking for the account's keys while the app is away, post one.
     public bool NotifyLongWork { get; set; } = true;
 
     public int NotifyAfterSeconds { get; set; } = DefaultNotifyAfterSeconds;
@@ -165,10 +166,16 @@ public sealed record AppSettings
 
     public DateOnly? LastUsageDay { get; set; }
 
-    // The day the license ask last showed, and how it was answered, null until it is.
+    // The day the license ask last showed, null until it does; the previous release reads only this one.
     public DateOnly? LicenseAskDay { get; set; }
 
-    public LicenseAskAnswer? LicenseAskAnswer { get; set; }
+    // Every day it showed within the core's yearly cap, oldest first, and the usage days counted at the last.
+    public LicenseAskDayList LicenseAskDays { get; set; } = new();
+
+    public int UsageDaysAtLastAsk { get; set; }
+
+    // Queries that finished without an error, which the first ask waits for.
+    public int CompletedQueries { get; set; }
 
     // Off until the person uploads this PC's data to TablePro Sync.
     public SyncSettings Sync { get; set; } = new();
@@ -242,7 +249,9 @@ public sealed record AppSettings
         UpdateChannel = UpdateChannel is { } channel && Enum.IsDefined(channel) ? channel : null,
         LastLaunchedVersion = ReleaseVersions.TryParse(LastLaunchedVersion, out var launched) ? launched.ToString() : null,
         UsageDays = Math.Max(0, UsageDays),
-        LicenseAskAnswer = LicenseAskAnswer is { } answer && Enum.IsDefined(answer) ? answer : null,
+        LicenseAskDays = LicenseAskDays ?? new LicenseAskDayList(),
+        UsageDaysAtLastAsk = Math.Max(0, UsageDaysAtLastAsk),
+        CompletedQueries = Math.Max(0, CompletedQueries),
         Sync = (Sync ?? new SyncSettings()).Normalized(),
     };
 }
@@ -273,6 +282,8 @@ public sealed class SettingsStore(string path)
 [JsonSerializable(typeof(SessionState))]
 [JsonSerializable(typeof(TableFilterFile))]
 [JsonSerializable(typeof(ColumnLayoutFile))]
+[JsonSerializable(typeof(LocalUseApprovalFile))]
+[JsonSerializable(typeof(SettingsKept))]
 internal sealed partial class ModelJson : JsonSerializerContext;
 
 internal static class JsonFile

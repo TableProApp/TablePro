@@ -153,6 +153,25 @@ struct SidebarNameFilterTests {
         }
     }
 
+    @Test("Han, kana and Hangul text, and what the locale folds beside it, rank as the locale-aware search ranks them")
+    func cjkTextMatchesLocaleAwareSearch() {
+        let names = [
+            "客户表", "t_客户", "客户user表", "订单_2024", "\u{F900}客", "\u{8C48}", "かな_log", "ガス", "한국어 users",
+            "2sａ", "0ｕser", "1．_0", "a\u{3099}b", "x\u{302A}y", "〇0", "〡1", "数据　表", "「客户」", "一二三", "",
+            "2024\u{3000}sales", "2024\u{3000}客户", "1\u{301D}2\u{301F}", "v1\u{301E}", "1、2", "1。",
+        ]
+        let queries = [
+            "客户", "户表", "客", "user", "2sa", "0u", "1._0", "ab", "xy", "0", "1", "数据 表", "\u{8C48}", "一", "s表", "log",
+            "2024 sales", "2024 客户", "1\"2\"", "v1\"", "1,2", "1.",
+        ]
+        for query in queries {
+            let prepared = SidebarNameQuery(query)
+            for name in names {
+                #expect(prepared.tier(of: name) == Self.localeAwareTier(prepared.text, name), "\(query) in \(name)")
+            }
+        }
+    }
+
     @Test("A locale that folds I to a dotless i sends ASCII names to the locale-aware search")
     func turkishFoldsByLocale() {
         #expect(!AsciiFolding.matchesLocale(Locale(identifier: "tr_TR")))

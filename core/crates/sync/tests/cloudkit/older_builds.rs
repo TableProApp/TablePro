@@ -27,7 +27,6 @@ fn with_tunnel(name: &str, link: Option<&str>) -> Value {
 async fn synced(rig: &Rig, wire: &Value) -> Value {
     rig.save_elsewhere(Kind::Connection, A, wire);
     rig.fetch().await.unwrap();
-    rig.approve_everything().await;
     rig.store(Kind::Connection).fields(A).unwrap()
 }
 
@@ -87,7 +86,6 @@ async fn the_pull_that_brings_the_record_settles_the_mode_with_nothing_to_approv
     assert_eq!(settled["ssl_config"]["mode"], json!("Preferred"));
     assert_eq!(settled["name"], json!("prod 2"));
     assert!(settled.get("tls_mode_unsettled").is_none());
-    assert!(rig.waiting().await.is_empty());
 }
 
 #[tokio::test]
@@ -104,7 +102,6 @@ async fn a_link_an_earlier_build_never_read_is_no_removal_and_the_pull_writes_it
     let adopted = rig.store(Kind::Connection).fields(A).unwrap();
     assert_eq!(adopted["ssh_profile_id"], json!(PROFILE));
     assert_eq!(adopted["name"], json!("prod 2"));
-    assert!(rig.waiting().await.is_empty());
 }
 
 #[tokio::test]

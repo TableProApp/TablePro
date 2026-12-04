@@ -60,8 +60,10 @@ impl ConnectionStore {
         for change in settle(&before.list()) {
             document.apply_synced(change);
         }
+        document.keep_place_of_unsynced(&before);
         document.tidy();
         if document != before {
+            self.keep_deleted_profiles(&before, &document);
             self.commit(&mut state, document)?;
         }
         match &*state {
@@ -265,6 +267,102 @@ mod tests {
             .unwrap();
         let list = store.list_blocking().unwrap();
         assert!(list.groups.is_empty() && list.tags.is_empty() && list.ssh_profiles.is_empty());
+    }
+
+    // The device that deleted the group moved its members to the top in the group's project and sent them. A Local only
+    // member never went: the pull leaves it there too, while a synced one waits for its own record.
+    #[test]
+    fn a_pulled_group_deletion_keeps_a_member_no_record_carries_in_the_group_s_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let project = ConnectionProject::new(crate::ConnectionProjectName::new("Shop").unwrap());
+        let mut group = ConnectionGroup::new(ConnectionGroupName::new("Work").unwrap(), None);
+        group.project_id = Some(project.id);
+        let mut top = saved(1, "top");
+        top.order = 4;
+        let mut scratch = saved(2, "scratch");
+        scratch.group_id = Some(group.id);
+        scratch.device.local_only = true;
+        let mut sample = saved(3, "sample");
+        sample.group_id = Some(group.id);
+        sample.device.is_sample = true;
+        let mut shared = saved(4, "shared");
+        shared.group_id = Some(group.id);
+        store
+            .apply_synced_blocking(|_| {
+                vec![
+                    LibraryChange::Project(project.clone()),
+                    LibraryChange::Group(group.clone()),
+                ]
+                .into_iter()
+                .chain(
+                    [top, scratch, sample, shared].map(|connection| LibraryChange::Connection {
+                        connection: Box::new(connection),
+                        favorite: false,
+                    }),
+                )
+                .collect()
+            })
+            .unwrap();
+
+        store
+            .apply_synced_blocking(|_| vec![LibraryChange::GroupGone(group.id)])
+            .unwrap();
+        let list = store.list_blocking().unwrap();
+        let held = |id: u128| {
+            list.connections
+                .iter()
+                .find(|saved| saved.id == Uuid::from_u128(id))
+                .unwrap()
+        };
+
+        for id in [2, 3] {
+            assert_eq!(held(id).group_id, None);
+            assert_eq!(list.effective_project(held(id)), Some(project.id));
+            assert!(held(id).order > held(1).order);
+        }
+        assert_ne!(held(2).order, held(3).order);
+        assert_eq!(held(4).group_id, Some(group.id));
+        assert_eq!(list.effective_project(held(4)), None);
+    }
+
+    // The deleting device deleted the subtree, and its subgroup's deletion comes in a later write than its parent's.
+    #[test]
+    fn a_member_of_a_subgroup_keeps_the_project_when_the_parent_s_deletion_comes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let project = ConnectionProject::new(crate::ConnectionProjectName::new("Shop").unwrap());
+        let mut parent = ConnectionGroup::new(ConnectionGroupName::new("Work").unwrap(), None);
+        parent.project_id = Some(project.id);
+        let child = ConnectionGroup::new(ConnectionGroupName::new("Replicas").unwrap(), Some(parent.id));
+        let mut scratch = saved(2, "scratch");
+        scratch.group_id = Some(child.id);
+        scratch.device.local_only = true;
+        store
+            .apply_synced_blocking(|_| {
+                vec![
+                    LibraryChange::Project(project.clone()),
+                    LibraryChange::Group(parent.clone()),
+                    LibraryChange::Group(child.clone()),
+                    LibraryChange::Connection {
+                        connection: Box::new(scratch),
+                        favorite: false,
+                    },
+                ]
+            })
+            .unwrap();
+
+        store
+            .apply_synced_blocking(|_| vec![LibraryChange::GroupGone(parent.id)])
+            .unwrap();
+        store
+            .apply_synced_blocking(|_| vec![LibraryChange::GroupGone(child.id)])
+            .unwrap();
+        let list = store.list_blocking().unwrap();
+
+        let held = &list.connections[0];
+        assert_eq!(held.group_id, None);
+        assert_eq!(list.effective_project(held), Some(project.id));
     }
 
     #[test]

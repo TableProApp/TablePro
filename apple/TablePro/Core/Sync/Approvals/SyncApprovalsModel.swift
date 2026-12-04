@@ -24,8 +24,9 @@ internal struct SyncApprovalFailure: Equatable {
     let message: String
 }
 
-// What pulled changes wait for the person on this Mac, whichever provider pulled them. The count is the engine's own,
-// so the status line and the Welcome window say the same; the list is read only while something waits.
+// The Team Library changes that wait for the person on this Mac. The count is the engine's until the list is read, then
+// the records listed, so the status line, the Welcome window and the sheet say the same; the list is read only while
+// something waits.
 @MainActor
 internal final class SyncApprovalsModel: ObservableObject {
     static let shared = SyncApprovalsModel()
@@ -103,7 +104,11 @@ internal final class SyncApprovalsModel: ObservableObject {
             return
         }
         guard started == generation else { return }
-        show(waiting: count, records: read)
+        // A personal row an earlier build left stays until a pass settles it, later when its store cannot be read, and a
+        // TablePro Sync one holds values the server could have written (core ADR 0114, Approvals). None is offered or
+        // counted.
+        let team = read.filter { $0.record.scope.hasPrefix("team_") }
+        show(waiting: team.count, records: team)
     }
 
     // `record` is the copy the sheet showed, never one read since: its digest makes the core refuse a decision on values a

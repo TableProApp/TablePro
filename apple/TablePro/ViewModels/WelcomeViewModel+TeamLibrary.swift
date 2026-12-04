@@ -19,7 +19,7 @@ extension WelcomeViewModel {
                 through: library,
                 confirm: { await Self.confirmPublishToTeamLibrary($0, syncsPasswords: syncsPasswords) }
             )
-            TeamLibraryPublishing.present(outcome) {
+            await TeamLibraryPublishing.present(outcome) {
                 self.activeSheet = .teamLibraryConflicts
             }
         }

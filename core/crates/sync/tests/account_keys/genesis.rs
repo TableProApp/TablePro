@@ -206,9 +206,9 @@ async fn a_retry_after_a_lost_answer_sends_the_same_objects_and_is_applied() {
         .service
         .finish_genesis(draft.draft, typed_back(&draft))
         .await
-        .unwrap_err();
+        .unwrap();
 
-    assert_eq!(lost.code(), "sync.network");
+    assert_eq!(lost, GenesisOutcome::Queued);
     let mut txn = device.txn().await;
     let candidates: Vec<_> = txn
         .scan(&RowRange::Table(Table::KeyObjects))
@@ -314,7 +314,7 @@ async fn a_genesis_that_applied_while_its_answer_was_lost_is_adopted_after_a_res
         .service
         .finish_genesis(draft.draft, typed_back(&draft))
         .await
-        .unwrap_err();
+        .unwrap();
     let mut txn = device.txn().await;
     let changes: Vec<_> = txn
         .scan(&RowRange::Table(Table::KeyObjects))
@@ -382,12 +382,12 @@ async fn a_second_genesis_after_a_lost_answer_never_stands_in_for_the_one_that_a
         .service
         .finish_genesis(first.draft, typed_back(&first))
         .await
-        .unwrap_err();
-    assert_eq!(lost.code(), "sync.network");
+        .unwrap();
+    assert_eq!(lost, GenesisOutcome::Queued);
 
     let second = device.service.begin_genesis().await.unwrap_err();
 
-    assert_eq!(second.code(), "sync.not_allowed");
+    assert_eq!(second.code(), "sync.earlier_change_applied");
     let applied = stored_object(
         &server,
         ScopeOwner::Personal(account),
@@ -419,10 +419,7 @@ async fn a_genesis_that_lost_while_its_device_was_away_discards_its_keys() {
     server.fail_next(TransportError::Network {
         detail: "offline".to_owned(),
     });
-    b.service
-        .finish_genesis(draft.draft, typed_back(&draft))
-        .await
-        .unwrap_err();
+    b.service.finish_genesis(draft.draft, typed_back(&draft)).await.unwrap();
     c.genesis().await;
     b.pull().await;
 
@@ -454,7 +451,7 @@ async fn a_restarted_genesis_adopts_only_first_versions_its_certificate_s_key_si
         .service
         .finish_genesis(draft.draft, typed_back(&draft))
         .await
-        .unwrap_err();
+        .unwrap();
     let mut txn = device.txn().await;
     let mut served: Vec<_> = txn
         .scan(&RowRange::Table(Table::KeyObjects))
@@ -523,10 +520,7 @@ async fn a_genesis_that_lost_answers_another_device_won_even_once_this_device_is
     server.fail_next(TransportError::Network {
         detail: "offline".to_owned(),
     });
-    b.service
-        .finish_genesis(draft.draft, typed_back(&draft))
-        .await
-        .unwrap_err();
+    b.service.finish_genesis(draft.draft, typed_back(&draft)).await.unwrap();
     c.genesis().await;
     b.pull().await;
     b.approved_by(&c).await;
@@ -557,10 +551,7 @@ async fn a_genesis_a_pull_shows_lost_after_a_restart_discards_its_keys_and_lefto
     server.fail_next(TransportError::Network {
         detail: "offline".to_owned(),
     });
-    b.service
-        .finish_genesis(draft.draft, typed_back(&draft))
-        .await
-        .unwrap_err();
+    b.service.finish_genesis(draft.draft, typed_back(&draft)).await.unwrap();
     c.genesis().await;
 
     let restarted = b.restarted();
@@ -642,4 +633,87 @@ async fn a_device_with_no_store_takes_an_account_s_key_objects_without_failing()
 
     assert!(applied.refused.is_empty());
     assert_eq!(keyless.key_state().await, KeyState::NoDeviceStore);
+}
+
+// A genesis whose push went unanswered is queued: closing the sheet drops its draft, yet the next pass sends the same
+// objects, so the recovery key the person saw is the account's once it applies (0102).
+#[tokio::test]
+async fn a_genesis_whose_push_went_unanswered_is_queued_and_a_pass_sends_it_again() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let device = Device::new(&server, account, "dev_b").await;
+    device.pull().await;
+    let draft = device.service.begin_genesis().await.unwrap();
+    server.fail_next(TransportError::Network {
+        detail: "offline".to_owned(),
+    });
+    let queued = device
+        .service
+        .finish_genesis(draft.draft, typed_back(&draft))
+        .await
+        .unwrap();
+    device.service.drafts().remove(draft.draft);
+
+    device.service.resume_genesis().await.unwrap();
+
+    assert_eq!(queued, GenesisOutcome::Queued);
+    assert!(matches!(device.key_state().await, KeyState::Approved { av, .. } if av == Version::FIRST));
+    let applied = stored_object(
+        &server,
+        ScopeOwner::Personal(account),
+        "key.account",
+        &format!("{}/1", account.to_wire()),
+    );
+    let KeyBody::Account(body) = applied.body else { panic!() };
+    let shown_ik = RecoveryKey::parse(draft.text.expose_secret())
+        .unwrap()
+        .identity_seed(&origin(), account)
+        .unwrap()
+        .public()
+        .unwrap();
+    assert_eq!(body.ik, shown_ik);
+}
+
+// A pass with no genesis owed sends nothing.
+#[tokio::test]
+async fn a_pass_with_no_queued_genesis_sends_nothing() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let device = Device::new(&server, account, "dev_b").await;
+    device.pull().await;
+
+    device.service.resume_genesis().await.unwrap();
+
+    assert_eq!(device.key_state().await, KeyState::NoKeys);
+}
+
+// A first genesis push the server refused outright applied nothing: once the sheet is closed, a pass sends nothing.
+#[tokio::test]
+async fn a_genesis_refused_outright_is_not_queued_and_a_pass_sends_nothing() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let device = Device::new(&server, account, "dev_b").await;
+    device.pull().await;
+    let draft = device.service.begin_genesis().await.unwrap();
+    server.fail_next(TransportError::EpochChanged);
+    let refused = device
+        .service
+        .finish_genesis(draft.draft, typed_back(&draft))
+        .await
+        .unwrap_err();
+    device.service.drafts().remove(draft.draft);
+
+    device.service.resume_genesis().await.unwrap();
+
+    assert_eq!(refused.code(), "sync.epoch_changed");
+    assert_eq!(device.key_state().await, KeyState::NoKeys);
+    assert!(
+        server
+            .stored(
+                ScopeOwner::Personal(account),
+                "key.account",
+                &format!("{}/1", account.to_wire())
+            )
+            .is_none()
+    );
 }

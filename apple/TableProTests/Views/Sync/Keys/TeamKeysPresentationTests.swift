@@ -37,6 +37,16 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: .admin)) == .noKeys(canCreate: false))
     }
 
+    // E2E O5: the web portal made the team after this Mac's last pass, so no version yet says nothing about its keys.
+    @Test("An owner whose Mac has not read the team yet is offered no Create")
+    func unreadRosterOffersNoCreate() {
+        let unread = F.snapshot(version: nil, holder: false, members: [], rosterKnown: false)
+        let read = F.snapshot(version: nil, holder: false, members: [F.member(F.you, isYou: true, role: .owner, status: .noKeys)])
+
+        #expect(TeamKeysPresentation.status(unread, team: F.keysTeam(role: .owner)) == .readingKeys)
+        #expect(TeamKeysPresentation.status(read, team: F.keysTeam(role: .owner)) == .noKeys(canCreate: true))
+    }
+
     @Test("With no holder on the roster only an owner is offered the restart")
     func noHolderLeftOffersTheOwnerARestart() {
         let snapshot = F.snapshot(holder: false, members: [
@@ -48,6 +58,18 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: .admin)) == .noHolderLeft(canRestart: false))
     }
 
+    // E2E W12: an approval brought the version before this Mac read who holds it, so no one on the roster reads as a
+    // holder yet, and Start Over then would replace a key the account holds.
+    @Test("An owner whose Mac has not read who holds the key is offered no restart")
+    func unreadHoldersOfferNoRestart() {
+        let members = [F.member(F.you, isYou: true, role: .owner, status: .awaitingConfirmation)]
+        let unread = F.snapshot(holder: false, members: members, holdersKnown: false)
+        let read = F.snapshot(holder: false, members: members)
+
+        #expect(TeamKeysPresentation.status(unread, team: F.keysTeam(role: .owner)) == .readingKeys)
+        #expect(TeamKeysPresentation.status(read, team: F.keysTeam(role: .owner)) == .noHolderLeft(canRestart: true))
+    }
+
     @Test("A Mac that holds no version while a teammate does waits to be confirmed")
     func waitsForConfirmationWhileATeammateHolds() {
         let snapshot = F.snapshot(holder: false, members: [
@@ -56,6 +78,19 @@ struct TeamKeysPresentationTests {
         ])
 
         #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: .member)) == .awaitingConfirmation)
+    }
+
+    @Test("A Mac waiting while it is the team's only owner or admin and a teammate holds the key is told to make an admin")
+    func waitsForAnotherAdminWhenItIsTheOnlyConfirmer() {
+        let members = [
+            F.member(F.you, isYou: true, role: .owner, status: .awaitingConfirmation),
+            F.member(F.ana, role: .editor, status: .holder),
+        ]
+        let waiting = F.snapshot(holder: false, members: members, soleConfirmer: true)
+        let holding = F.snapshot(version: 4, soleConfirmer: true)
+
+        #expect(TeamKeysPresentation.status(waiting, team: F.keysTeam(role: .owner)) == .awaitingAnotherAdmin)
+        #expect(TeamKeysPresentation.status(holding, team: F.keysTeam(role: .owner)) == .holder(version: 4))
     }
 
     @Test("A holder sees the version, or that a rotation is due")
@@ -171,6 +206,10 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysFailureText.message(F.rejected("create_only")) == TeamKeysFailureText.rejected("create_only"))
         #expect(TeamKeysFailureText.message(F.failure("sync.typed_back_wrong")) == TeamKeysFailureText.message(code: "sync.typed_back_wrong"))
         #expect(TeamKeysFailureText.message(F.failure("keys.kid")) == TeamKeysFailureText.message(code: "keys.signature"))
+        #expect(
+            TeamKeysFailureText.message(F.failure("sync.team_not_read"))
+                == String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
+        )
         #expect(TeamKeysFailureText.message(CoreError.Cancelled) == nil)
         #expect(TeamKeysFailureText.message(AccountError.canceled) == nil)
     }

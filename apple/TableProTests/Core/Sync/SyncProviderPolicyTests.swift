@@ -10,7 +10,7 @@ struct SyncProviderPolicyTests {
     func absentKeyKeepsTheProvider(provider: SyncProviderSetting) {
         let open = ManagedPolicySnapshot()
 
-        #expect(SyncProviderPolicy.settledProvider(provider, under: open) == provider)
+        #expect(SyncProviderPolicy.settledProvider(provider, under: open, movesFromICloud: true) == provider)
         #expect(SyncProviderPolicy.iCloud(open) == .init(isAllowed: true, isLocked: false))
         #expect(SyncProviderPolicy.disableReason(open) == nil)
         #expect(SyncProviderPolicy.choices(open).providers == [.off, .icloud, .tableproSync])
@@ -20,20 +20,23 @@ struct SyncProviderPolicyTests {
     func forcedICloudTurnsSyncOn() {
         let forced = ManagedPolicySnapshot(personalSyncProvider: ["icloud"])
 
-        #expect(SyncProviderPolicy.settledProvider(.off, under: forced) == .iCloud)
-        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: forced) == .iCloud)
+        #expect(SyncProviderPolicy.settledProvider(.off, under: forced, movesFromICloud: true) == .iCloud)
+        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: forced, movesFromICloud: true) == .iCloud)
         // Data on TablePro Sync goes back only through the move back the person confirms.
-        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: forced) == .tableproSync)
+        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: forced, movesFromICloud: true) == .tableproSync)
         #expect(SyncProviderPolicy.iCloud(forced) == .init(isAllowed: true, isLocked: true))
     }
 
-    @Test("A profile that names only TablePro Sync stops iCloud and keeps a Mac that has not moved off until it does")
+    @Test("A profile that names only TablePro Sync stops iCloud and keeps a Mac where its data is until it moves")
     func forcedTableProSync() {
         let forced = ManagedPolicySnapshot(personalSyncProvider: ["tablepro-sync"])
 
-        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: forced) == .off)
-        #expect(SyncProviderPolicy.settledProvider(.off, under: forced) == .off)
-        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: forced) == .tableproSync)
+        // On a stopped iCloud, so the move the person confirms is the one from iCloud, not a first upload. A Mac that
+        // never synced with iCloud has no iCloud data to move, and goes off for the first upload.
+        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: forced, movesFromICloud: true) == .iCloud)
+        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: forced, movesFromICloud: false) == .off)
+        #expect(SyncProviderPolicy.settledProvider(.off, under: forced, movesFromICloud: true) == .off)
+        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: forced, movesFromICloud: true) == .tableproSync)
         #expect(SyncProviderPolicy.iCloud(forced) == .init(isAllowed: false, isLocked: true))
         #expect(SyncProviderPolicy.disableReason(forced) == .managedPolicy)
     }
@@ -48,12 +51,12 @@ struct SyncProviderPolicyTests {
             ManagedPolicySnapshot(personalSyncProvider: ["off", "tablepro-sync"])
         ]
         for profile in profiles {
-            #expect(SyncProviderPolicy.settledProvider(.iCloud, under: profile) == .off, "\(profile)")
+            #expect(SyncProviderPolicy.settledProvider(.iCloud, under: profile, movesFromICloud: true) == .off, "\(profile)")
             #expect(!SyncProviderPolicy.iCloud(profile).isAllowed, "\(profile)")
             #expect(SyncProviderPolicy.disableReason(profile) == .managedPolicy, "\(profile)")
         }
         let iCloudOff = ManagedPolicySnapshot(iCloudSyncAllowed: false)
-        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: iCloudOff) == .tableproSync)
+        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: iCloudOff, movesFromICloud: true) == .tableproSync)
         #expect(SyncProviderPolicy.iCloud(iCloudOff) == .init(isAllowed: false, isLocked: false))
     }
 
@@ -61,8 +64,8 @@ struct SyncProviderPolicyTests {
     func tableProSyncTakenAway() {
         let both = ManagedPolicySnapshot(personalSyncProvider: ["off", "icloud"])
 
-        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: both) == .off)
-        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: both) == .iCloud)
+        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: both, movesFromICloud: true) == .off)
+        #expect(SyncProviderPolicy.settledProvider(.iCloud, under: both, movesFromICloud: true) == .iCloud)
         #expect(SyncProviderPolicy.iCloud(both) == .init(isAllowed: true, isLocked: false))
     }
 
@@ -72,6 +75,6 @@ struct SyncProviderPolicyTests {
 
         #expect(SyncProviderPolicy.choices(none).providers.isEmpty)
         #expect(SyncProviderPolicy.choices(none).locked)
-        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: none) == .off)
+        #expect(SyncProviderPolicy.settledProvider(.tableproSync, under: none, movesFromICloud: true) == .off)
     }
 }

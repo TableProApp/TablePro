@@ -47,6 +47,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     private var restoreWaiters: [CheckedContinuation<Void, Never>] = []
     private var pendingRestore: AccountSnapshot?
     private var serverLicense: AccountServerLicense?
+    private var catalog: [String: String] = [:]
     private var refusedAddresses: [String: AccountError.CompanyServerProblem] = [:]
     private var rejectedTokens: [String] = []
     private var tokenCount = 0
@@ -56,6 +57,8 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     private var allowsTableProRequestsValue = true
     private var policies: [ManagedPolicyArg] = []
     private var stepUps: [[String]] = []
+    private var renewals = 0
+    private var renewalFailure: AccountError?
     // Runs as the core is told its token was refused, as if the person changed server at that moment.
     var onTokenRejected: (@Sendable (FakeAccountBackend) -> Void)?
 
@@ -82,6 +85,11 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
 
     func refuse(_ host: String, with problem: AccountError.CompanyServerProblem) {
         locked { refusedAddresses[host] = problem }
+    }
+
+    // The plan the server's catalog names for each feature code.
+    func sellPlans(_ plans: [String: String]) {
+        locked { catalog = plans }
     }
 
     func installLicense(_ license: AccountServerLicense?) {
@@ -166,6 +174,10 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         locked { snapshot }
     }
 
+    func planFor(code: String) -> String? {
+        locked { catalog[code] }
+    }
+
     func featureAccess(code: String) -> ProFeatureAccess {
         let snapshot = status()
         let current = snapshot.expiresAt.map { now() < $0 } ?? false
@@ -208,7 +220,31 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         guard URLComponents(url: callback, resolvingAgainstBaseURL: false)?
             .queryItems?.contains(where: { $0.name == "code" }) == true
         else { throw .invalidResponse }
-        try await adopt(await fakeServer.entitlementAnswer(), refreshing: false)
+        try await adopt(await fakeServer.entitlementAnswer(), refreshing: false, method: .interactive)
+    }
+
+    // As the core: the sign-in page with no challenge, and the same session as the account's own sign-in after it.
+    func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError) {
+        guard status().state == .signedIn else { throw .signedOut }
+        let url = URL(string: "\(server().accountOrigin.absoluteString)/oauth/authorize?client_id=tablepro-macos&state=renew")!
+        let callback = try await authenticator.authenticate(url: url, callbackScheme: "app.tablepro")
+        guard URLComponents(url: callback, resolvingAgainstBaseURL: false)?
+            .queryItems?.contains(where: { $0.name == "code" }) == true
+        else { throw .invalidResponse }
+        if let failure = locked({ renewalFailure }) { throw failure }
+        locked {
+            renewals += 1
+            snapshot.signInMethod = .interactive
+        }
+    }
+
+    // As the core when the browser signed in to another account, whose tokens it revoked.
+    func failRenewal(with error: AccountError?) {
+        locked { renewalFailure = error }
+    }
+
+    var renewalCount: Int {
+        locked { renewals }
     }
 
     // As the core: the sign-in page with the challenge's values, and the same account's session after it.
@@ -250,7 +286,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         guard [FakeAccountServer.validKey, FakeAccountServer.otherValidKey].contains(key) else {
             throw .oauth("invalid_grant", description: nil)
         }
-        try await adopt(answer, refreshing: false)
+        try await adopt(answer, refreshing: false, method: .licenseKey)
     }
 
     func importOfflineFile(at url: URL) async throws(AccountError) {
@@ -382,7 +418,11 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         return chosen ?? managed ?? .production
     }
 
-    private func adopt(_ answer: FakeEntitlementAnswer, refreshing: Bool) async throws(AccountError) {
+    private func adopt(
+        _ answer: FakeEntitlementAnswer,
+        refreshing: Bool,
+        method: AccountSignInMethod? = nil
+    ) async throws(AccountError) {
         if answer.isOffline {
             if refreshing {
                 locked { snapshot.problem = .refreshFailed(.network("offline")) }
@@ -404,6 +444,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
             var next = AccountSnapshot(state: .signedIn, remembered: !keychainRefuses)
             // As the core: a refresh keeps the sign-in's id, a new sign-in gets its own.
             next.sessionID = refreshing ? snapshot.sessionID : UUID().uuidString
+            next.signInMethod = refreshing ? snapshot.signInMethod : method
             next.accountID = answer.accountID
             next.email = account["email"] as? String
             next.name = name

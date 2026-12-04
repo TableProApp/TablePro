@@ -37,12 +37,26 @@ pub enum SyncError {
     // The two groups of the recovery key typed back do not match what was shown (0056, The recovery key).
     #[error("the recovery key was typed back wrong")]
     TypedBackWrong,
+    // A recovery key that reads as one but is not the account's current R: another account's, or one a replace
+    // retired (0102).
+    #[error("the recovery key is not this account's current one")]
+    WrongRecoveryKey,
+    // A key device a flow was asked to take as lost is still held by a device row, which goes first (0102).
+    #[error("a device row still holds that key device")]
+    KeyDeviceHeld,
+    // This device's earlier account change, never answered until now, applied first; nothing new started (0102).
+    #[error("an earlier account change of this device applied first")]
+    EarlierChangeApplied,
     // A draft, review or session this service does not hold, or no longer holds.
     #[error("no such {what}")]
     Unknown { what: &'static str },
     // The call needs an approved device, a device store or keys this device does not hold.
     #[error("this device cannot {what} now")]
     NotAllowed { what: &'static str },
+    // A team call before this device read what it acts on: the roster in the epoch it syncs the team in, or who holds
+    // the key. The next pass of the team reads it (0051, `members`).
+    #[error("this device has not read the team's {what} yet")]
+    TeamNotRead { what: &'static str },
     // An approval or a conflict a pull changed since the person was shown it: nothing is decided, and the app shows
     // it again (0066, Rules).
     #[error("the {what} changed since it was shown")]
@@ -74,8 +88,12 @@ impl SyncError {
             Self::Rejected { .. } => "sync.rejected",
             Self::Locked { .. } => "sync.locked",
             Self::TypedBackWrong => "sync.typed_back_wrong",
+            Self::WrongRecoveryKey => "sync.wrong_recovery_key",
+            Self::KeyDeviceHeld => "sync.key_device_held",
+            Self::EarlierChangeApplied => "sync.earlier_change_applied",
             Self::Unknown { .. } => "sync.unknown",
             Self::NotAllowed { .. } => "sync.not_allowed",
+            Self::TeamNotRead { .. } => "sync.team_not_read",
             Self::Changed { .. } => "sync.changed",
             Self::Cancelled => "sync.cancelled",
             Self::MoveIncomplete => "sync.move_incomplete",
@@ -92,6 +110,9 @@ pub enum StateError {
     // The state MAC does not verify: the file is refused.
     #[error("the state file's MAC does not verify")]
     Integrity,
+    // A newer build wrote the file in a format this build cannot read; the file is kept as it is (0105).
+    #[error("a newer build's state file")]
+    NewerFormat,
     // A pending anchor entry could not be settled, so no commit may start (0054, A commit writes its anchor).
     #[error("the anchor has a pending entry that cannot be settled")]
     AnchorUnsettled,
@@ -107,6 +128,7 @@ impl StateError {
         match self {
             Self::WrongIdentity => "sync.state.wrong_identity",
             Self::Integrity => "sync.state.integrity",
+            Self::NewerFormat => "sync.state.newer_format",
             Self::AnchorUnsettled => "sync.state.anchor_unsettled",
             Self::Busy => "sync.state.busy",
             Self::Io { .. } => "sync.state.io",

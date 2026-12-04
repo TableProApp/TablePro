@@ -5,14 +5,19 @@
 
 import SwiftUI
 
-// The Sync pane's Status row, for iCloud and for TablePro Sync alike. Review opens the changes waiting for approval.
-struct SyncStatusRow: View {
+// The Sync pane's Status row, for iCloud and for TablePro Sync alike. Review opens the changes waiting for approval,
+// Resolve the Team Library conflicts.
+struct SyncStatusRow<Accessory: View>: View {
     let title: String
     let symbolName: String
     let isWarning: Bool
     let isBusy: Bool
     let detail: String?
     var review: (() -> Void)?
+    var resolve: (() -> Void)?
+    // Spares the row an empty line under the status when the accessory draws nothing.
+    var hasAccessory = false
+    @ViewBuilder var accessory: () -> Accessory
 
     var body: some View {
         LabeledContent {
@@ -38,10 +43,20 @@ struct SyncStatusRow: View {
                         .accessibilityIdentifier("settings-sync-status")
                 }
 
-                if let review {
-                    Button(String(localized: "Review…"), action: review)
-                        .accessibilityHint(Text("Shows the changes from your other devices that wait for your approval"))
-                        .accessibilityIdentifier("settings-sync-review-approvals")
+                if review != nil || resolve != nil || hasAccessory {
+                    HStack(spacing: 8) {
+                        accessory()
+                        if let review {
+                            Button(String(localized: "Review…"), action: review)
+                                .accessibilityHint(Text("Shows the Team Library changes that wait for your approval"))
+                                .accessibilityIdentifier("settings-sync-review-approvals")
+                        }
+                        if let resolve {
+                            Button(String(localized: "Resolve…"), action: resolve)
+                                .accessibilityHint(Text("Shows the Team Library items you and a teammate both changed"))
+                                .accessibilityIdentifier("settings-sync-resolve-conflicts")
+                        }
+                    }
                 }
             }
         } label: {
@@ -50,5 +65,28 @@ struct SyncStatusRow: View {
                 Text(detail)
             }
         }
+    }
+}
+
+extension SyncStatusRow where Accessory == EmptyView {
+    init(
+        title: String,
+        symbolName: String,
+        isWarning: Bool,
+        isBusy: Bool,
+        detail: String?,
+        review: (() -> Void)? = nil,
+        resolve: (() -> Void)? = nil
+    ) {
+        self.init(
+            title: title,
+            symbolName: symbolName,
+            isWarning: isWarning,
+            isBusy: isBusy,
+            detail: detail,
+            review: review,
+            resolve: resolve,
+            accessory: { EmptyView() }
+        )
     }
 }

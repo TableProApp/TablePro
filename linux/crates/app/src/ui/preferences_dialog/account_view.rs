@@ -685,6 +685,7 @@ mod tests {
             problem,
             remembered: true,
             session_id: None,
+            method: None,
         }))
     }
 

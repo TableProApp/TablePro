@@ -75,6 +75,14 @@ internal enum TeamLibrarySyncDescription {
             : String(format: String(localized: "%d Conflicts"), count)
     }
 
+    // The Sync pane's status and the Welcome window, beside the changes that wait for approval. Two keys rather than
+    // inflection markup, which reads verbatim when a catalog lacks it.
+    static func waitingConflicts(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 Team Library conflict")
+            : String(format: String(localized: "%lld Team Library conflicts"), Int64(count))
+    }
+
     static func notUploaded(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 Not Uploaded")
@@ -85,8 +93,8 @@ internal enum TeamLibrarySyncDescription {
         switch failure {
         case .offline, .rateLimited, .server:
             return String(format: String(localized: "%@ TablePro tries again shortly."), TeamLibraryPublishing.failureText(failure))
-        case .signedOut, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending, .stateUnreadable,
-             .unavailable:
+        case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
+             .stateUnreadable, .unavailable:
             return TeamLibraryPublishing.failureText(failure)
         }
     }

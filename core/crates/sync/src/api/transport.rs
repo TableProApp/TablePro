@@ -35,12 +35,27 @@ pub trait ServiceTransport: Transport {
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError>;
 
     // The apps' removal of a device row of an account with keys: `DELETE /v2/devices/{id}` with a proof from an
-    // approved device, which needs a fresh step-up (0051, Removals).
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError>;
+    // approved device, which needs a fresh step-up (0051, Removals). `expected` goes as `If-Key-Device`: the key
+    // device the caller read the row holding, None for none. A row that holds another answers `KeyDeviceChanged`
+    // and nothing changes.
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError>;
 
     // `GET /v2/devices`, every page: the account's rows that hold a key device. A removed row is not listed and a
     // signed-out one holds none, so a key device on no row is never kept by a rotation (0056, Removing a device).
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError>;
+}
+
+// The key device a removal cleared, as the server read it under the row's lock (`Key-Device`), None for none. A server
+// from before that header, 0.3.0 and older, says nothing and took no `If-Key-Device` either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClearedKeyDevice {
+    Said(Option<KeyDeviceId>),
+    NotSaid,
 }
 
 // A device row of the account and the key device it holds.
@@ -257,11 +272,14 @@ pub enum RejectedCode {
     KeyVersionUnknown,
     RotationDue,
     QuotaExceeded,
+    // 0114: a personal data kind that is not a sealed body, a delete of one, or a push without
+    // `TablePro-Sealed-Records`.
+    SealedRequired,
     // A code a newer server sends that this build does not know.
     Other(String),
 }
 
-const REJECTED: [(RejectedCode, &str); 22] = [
+const REJECTED: [(RejectedCode, &str); 23] = [
     (RejectedCode::BadKind, "bad_kind"),
     (RejectedCode::BadRecordId, "bad_record_id"),
     (RejectedCode::BadValue, "bad_value"),
@@ -284,6 +302,7 @@ const REJECTED: [(RejectedCode, &str); 22] = [
     (RejectedCode::KeyVersionUnknown, "key_version_unknown"),
     (RejectedCode::RotationDue, "rotation_due"),
     (RejectedCode::QuotaExceeded, "quota_exceeded"),
+    (RejectedCode::SealedRequired, "sealed_required"),
 ];
 
 impl RejectedCode {
@@ -354,6 +373,9 @@ pub enum TransportError {
     // `GET /v2/sync/scopes` answered 404: the server has no `/v2/sync` (0051, Releases).
     #[error("the server is too old for TablePro Sync")]
     ServerTooOld,
+    // 412 `key_device_changed`: the row holds another key device than the removal expected, and stays.
+    #[error("the device row holds another key device")]
+    KeyDeviceChanged,
     #[error("not signed in")]
     SignedOut,
     #[error("the network failed: {detail}")]
@@ -387,6 +409,7 @@ impl TransportError {
             Self::RateLimited { .. } => "sync.rate_limited",
             Self::RestoreCheckUnavailable { .. } => "sync.restore_check_unavailable",
             Self::ServerTooOld => "sync.server_too_old",
+            Self::KeyDeviceChanged => "sync.key_device_changed",
             Self::SignedOut => "sync.signed_out",
             Self::Network { .. } => "sync.network",
             Self::Server { .. } => "sync.server",

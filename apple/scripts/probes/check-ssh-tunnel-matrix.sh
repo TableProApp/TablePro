@@ -191,6 +191,29 @@ cell() {
     report "$name" "$expected" "$result" "$verdict"
 }
 
+# ssh-test-servers.sh names each container tp-ssh-<server> and has sshd log to its standard output.
+signins() {
+    docker logs "tp-ssh-$1" 2>&1 | grep -c 'Accepted '
+}
+
+# A forward added to another destination, as an Oracle redirect asks for, rides the session the tunnel signed in
+# to: the server logs one sign-in for both.
+forward_cell() {
+    local name="$APP/$1" server="$2" port="$3" expected="CONNECTED forward signins=1" before after output result
+    local verdict="miss"
+    shift 3
+    selected "$name" || return 0
+    before="$(signins "$server")"
+    output="$("${RUN[@]}" --mode forward --forward-target redis-node2:6379 --known-hosts "$WORK" --port "$port" \
+        --user "$SSH_TEST_USER" --target "$SSH_TEST_TARGET" "$@" 2>&1)"
+    after="$(signins "$server")"
+    result="$(printf '%s\n' "$output" | grep -E '^(CONNECTED|ERROR)' | tail -1)"
+    [ -n "$result" ] || result="no result line: $(printf '%s' "$output" | tail -3 | tr '\n' ' ')"
+    [[ "$result" == CONNECTED* ]] && result="$result signins=$((after - before))"
+    [ "$result" = "$expected" ] && verdict="pass"
+    report "$name" "$expected" "$result" "$verdict"
+}
+
 # docker kill drops the server mid-session. A tunnel relaying a client should notice at once from the
 # transport; an idle one only through keep-alive (sent every 10s, failing on the second miss after
 # 30s). Neither may spin while it waits. With a hop killed, its relay ends and the next session's
@@ -418,6 +441,7 @@ run_cells() {
 
     cell v10/30-clients-one-tunnel "CONNECTED clients=30" "$SSH_TEST_PORT_V10" --mode clients --count 30 "${PASSWORD[@]}"
     cell v10/10-tunnels-one-process "CONNECTED tunnels=10" "$SSH_TEST_PORT_V10" --mode tunnels --count 10 "${PASSWORD[@]}"
+    on macos && forward_cell v10/added-forward-one-signin v10 "$SSH_TEST_PORT_V10" "${PASSWORD[@]}"
 
     loss_cell loss/docker-kill loss "$SSH_TEST_PORT_LOSS" "${PASSWORD[@]}"
     loss_cell loss/hop-docker-kill hop1 "$HOP2_PORT" "${HOP2[@]}" "${HOP1[@]}" --jump-key "$SSH_TEST_KEYS/ed25519" \

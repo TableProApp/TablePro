@@ -5,7 +5,7 @@ use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
     Account, AccountHosts, AccountSettings, AccountStatus, CallbackPage, DeviceDescription, Endpoints, EntitlementKeys,
-    FixedServer, LicenseKeys, MachineId, ManagedPolicy, OfflineFileError, ServerPolicy, ServerSettings,
+    FixedServer, InstallId, LicenseKeys, MachineId, ManagedPolicy, OfflineFileError, ServerPolicy, ServerSettings,
     read_offline_file_blocking,
 };
 use tablepro_ai::ModelCatalog;
@@ -125,6 +125,7 @@ impl AccountService {
     fn start(account: Account, listener: Arc<dyn AccountListener>, tasks: Tasks, ai_catalog: ModelCatalog) -> Self {
         let status = account.status();
         let mut changes = account.status();
+        let mut plans = account.plans();
         let mut sign_outs = account.sign_outs();
         let running = {
             let account = account.clone();
@@ -133,6 +134,15 @@ impl AccountService {
                     let listener = listener.clone();
                     async move {
                         while changes.changed().await.is_ok() {
+                            listener.status_changed();
+                        }
+                    }
+                };
+                // A gate that names a plan reads it again once the catalog came.
+                let catalog = {
+                    let listener = listener.clone();
+                    async move {
+                        while plans.changed().await.is_ok() {
                             listener.status_changed();
                         }
                     }
@@ -146,7 +156,7 @@ impl AccountService {
                         }
                     }
                 };
-                tokio::join!(account.run(), signal, causes);
+                tokio::join!(account.run(), signal, catalog, causes);
             })
         };
         Self {
@@ -242,12 +252,22 @@ impl AccountService {
 #[uniffi::export]
 impl AccountService {
     pub fn status(&self) -> AccountStatusInfo {
-        AccountStatusInfo::of(&self.status.borrow(), self.account.machine_id().as_str())
+        AccountStatusInfo::of(
+            &self.status.borrow(),
+            self.account.machine_id().as_str(),
+            &self.account.server(),
+        )
     }
 
     // From the entitlement's feature codes only: the app knows no plan or tier.
     pub fn feature_access(&self, feature: String) -> FeatureAccessTag {
         self.status.borrow().feature_access(&feature, Utc::now()).into()
+    }
+
+    // The plan code (`starter`, `team`) of the smallest plan the server's catalog says unlocks the feature, for a gate
+    // to name. None on a company server, before the catalog is read, or for a code no plan unlocks.
+    pub fn plan_for(&self, feature: String) -> Option<String> {
+        self.account.plan_for(&feature)
     }
 
     pub fn server(&self) -> ServerInfo {
@@ -305,6 +325,21 @@ impl AccountService {
         on_runtime(&self.tasks, async move {
             account
                 .step_up(&challenge.into(), async move { cancel.cancelled().await })
+                .await
+                .map_err(CoreError::from)
+        })
+        .await
+    }
+
+    // The sign-in page for the account signed in, whose tokens replace this sign-in's for the same account only, as a
+    // step-up's do: the way a license key's sign-in becomes an interactive one (core ADR 0112). Another account in the
+    // browser is `account.step_up_other_account`, its tokens revoked. The cancel ends only the wait for the browser.
+    pub async fn renew_sign_in(&self, cancel: Option<Arc<CancelToken>>) -> Result<(), CoreError> {
+        let account = self.account.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            account
+                .renew_sign_in(async move { cancel.cancelled().await })
                 .await
                 .map_err(CoreError::from)
         })
@@ -505,6 +540,8 @@ fn settings(config: AccountConfig, development: bool) -> Result<AccountSettings,
                 .ok_or_else(|| CoreError::failed("account.no_machine_id", "MachineGuid is not a GUID"))?
         }
     };
+    let install_id = InstallId::of_this_user(&machine_id)
+        .map_err(|error| CoreError::failed("account.no_install_id", error.to_string()))?;
     Ok(AccountSettings {
         client: config.client.into(),
         server,
@@ -514,6 +551,7 @@ fn settings(config: AccountConfig, development: bool) -> Result<AccountSettings,
             os_version: config.os_version,
         },
         machine_id,
+        install_id,
         account_file: PathBuf::from(config.account_file),
         callback_page: CallbackPage {
             finished: config.callback_finished,
@@ -618,6 +656,17 @@ mod tests {
         assert_eq!(
             settings.machine_id.as_str(),
             "304a889059f4befc83a542069ca52d990fd963e22766f6db230543bfddf7e336"
+        );
+    }
+
+    // Each OS user of the machine registers a row of its own (core ADR 0097).
+    #[test]
+    fn the_install_id_is_this_os_user_s_on_the_machine() {
+        let settings = development(config()).unwrap();
+
+        assert_eq!(
+            Some(settings.install_id),
+            InstallId::of_this_user(&settings.machine_id).ok()
         );
     }
 

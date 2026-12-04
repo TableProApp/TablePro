@@ -81,7 +81,11 @@ enum ConnectionCredentialResolver {
         if case .profile(let profileId) = connection.credentialMode,
            let profile = profileStorage.profile(for: profileId) {
             return try await resolveProfileSignIn(
-                profile, for: connection, leaseOwner: leaseOwner, profileStorage: profileStorage
+                profile,
+                for: connection,
+                leaseOwner: leaseOwner,
+                connectionStorage: connectionStorage,
+                profileStorage: profileStorage
             )
         }
         if let passwordSource = connection.passwordSource {
@@ -93,12 +97,20 @@ enum ConnectionCredentialResolver {
         if connection.usePgpass, readsPgpass(connection) {
             return ResolvedSignIn(username: nil, password: pgpassPassword(for: connection, username: resolveUsername(for: connection)))
         }
-        let password = await storedPassword(connectionStorage.passwordRead(for: connection.id))
+        let password = await storedPassword(
+            connectionStorage.passwordRead(for: connection.id),
+            of: connection,
+            in: connectionStorage
+        )
         return ResolvedSignIn(username: nil, password: password)
     }
 
-    private static func storedPassword(_ read: DeferredSecretRead) async -> String {
-        await DeferredSecretRead.run([read])[read.key] ?? ""
+    private static func storedPassword(
+        _ read: DeferredSecretRead,
+        of connection: DatabaseConnection,
+        in connectionStorage: ConnectionStorage
+    ) async -> String {
+        await DialedSecrets.read([read], for: connection, storage: connectionStorage)[read.key] ?? ""
     }
 
     private static func resolveSource(
@@ -157,11 +169,16 @@ enum ConnectionCredentialResolver {
         _ profile: CredentialProfile,
         for connection: DatabaseConnection,
         leaseOwner: UUID,
+        connectionStorage: ConnectionStorage,
         profileStorage: CredentialProfileStorage
     ) async throws -> ResolvedSignIn {
         switch profile.passwordMode {
         case .stored:
-            let password = await storedPassword(profileStorage.passwordRead(for: profile.id))
+            let password = await storedPassword(
+                profileStorage.passwordRead(for: profile.id),
+                of: connection,
+                in: connectionStorage
+            )
             return ResolvedSignIn(username: nil, password: password)
         case .prompt:
             // The prompt's answer arrives as `override`; reaching here means it was declined or the connect is unattended.

@@ -1,5 +1,6 @@
 import Foundation
 import TableProPluginKit
+import TableProUtilities
 
 struct StructureSortDescriptor {
     let column: Int
@@ -262,6 +263,8 @@ final class StructureRowProvider {
     private struct IndexedRow {
         let sourceIndex: Int
         let row: [String?]
+        // A column's comment matches the filter whether or not the grid draws a Comment column.
+        var comment: String?
     }
 
     private static func buildAllRows(
@@ -273,7 +276,11 @@ final class StructureRowProvider {
         switch tab {
         case .columns:
             return changeManager.workingColumns.enumerated().map { index, column in
-                IndexedRow(sourceIndex: index, row: row(for: column, orderedColumnFields: orderedColumnFields))
+                IndexedRow(
+                    sourceIndex: index,
+                    row: row(for: column, orderedColumnFields: orderedColumnFields),
+                    comment: column.comment
+                )
             }
         case .indexes:
             return changeManager.workingIndexes.enumerated().map { index, indexInfo in
@@ -363,11 +370,13 @@ final class StructureRowProvider {
     ) -> [IndexedRow] {
         var result = rows
 
-        if let filterText, !filterText.isEmpty {
+        let query = SidebarNameQuery(filterText ?? "")
+        if !query.isEmpty {
             result = result.filter { indexed in
                 if keeping.contains(indexed.sourceIndex) { return true }
-                guard let name = indexed.row.first ?? nil else { return false }
-                return name.localizedCaseInsensitiveContains(filterText)
+                if let name = indexed.row.first ?? nil, query.tier(of: name) != nil { return true }
+                guard let comment = indexed.comment, !comment.isEmpty else { return false }
+                return query.tier(of: comment) != nil
             }
         }
 

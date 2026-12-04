@@ -46,20 +46,21 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func connect() async throws {
         try await cluster.connect()
-        let metadata = try await cluster.metadata(refresh: true)
-        await state.setClusterId(metadata.clusterId)
+        _ = try await cluster.metadata(refresh: true)
+        state.connected()
     }
 
     func connect(reportingStage report: @escaping ConnectionStageReporter) async throws {
         report(.openingConnection)
         try await cluster.connect()
         report(.authenticating)
-        let metadata = try await cluster.metadata(refresh: true)
-        await state.setClusterId(metadata.clusterId)
+        _ = try await cluster.metadata(refresh: true)
+        state.connected()
         report(.preparingSession)
     }
 
     func disconnect() {
+        state.disconnected()
         let cluster = cluster
         Task { await cluster.disconnect() }
     }
@@ -71,8 +72,9 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         _ = try await cluster.metadata(refresh: true)
     }
 
-    var serverVersion: String? {
-        get async { await state.clusterId.map { "Kafka cluster \($0)" } }
+    // A broker does not say which Kafka release it runs, only the cluster it belongs to.
+    var serverIdentity: PluginServerIdentity? {
+        state.identity
     }
 
     // MARK: - Schema
@@ -702,10 +704,19 @@ private final class KafkaAnchorStore: @unchecked Sendable {
     }
 }
 
-private actor KafkaDriverState {
-    private(set) var clusterId: String?
+private final class KafkaDriverState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _identity: PluginServerIdentity?
 
-    func setClusterId(_ value: String?) {
-        clusterId = value
+    var identity: PluginServerIdentity? {
+        lock.withLock { _identity }
+    }
+
+    func connected() {
+        lock.withLock { _identity = PluginServerIdentity(product: "Kafka") }
+    }
+
+    func disconnected() {
+        lock.withLock { _identity = nil }
     }
 }

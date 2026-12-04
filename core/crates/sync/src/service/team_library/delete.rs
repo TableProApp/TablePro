@@ -2,8 +2,13 @@
 // in this state file, each read back to show it went. This state database marks the owner first and clears its own
 // mark last, so a delete a crash or a failure cut off keeps Team Library off here, after a restart too, until it
 // finishes; another database's mark stays for its own rows (K8t leftover: one marker per state database).
+//
+// A stop holds back passes, not this: Sign Out deletes through the service of the sign-in that ended, which the app
+// closes as the sign-out lands.
 
 use std::sync::atomic::Ordering;
+
+use tablepro_records::Kind;
 
 use super::super::{ServiceSync, begin};
 use super::{library_kind, team_of};
@@ -28,12 +33,15 @@ const LIBRARY_TABLES: [Table; 8] = [
 const STORE: &str = "team_library.json";
 
 fn failed(error: &SyncError) -> SyncError {
+    tracing::warn!(code = error.code(), "the team library delete stopped short");
     TeamLibraryError::DeleteFailed {
         detail: error.to_string(),
     }
     .into()
 }
 
+// A team's envelopes are its library's secrets, kept in the same store: a base left behind with no copy in the store
+// would read as this device's deletion of every team password once the team is back (0101).
 fn library_row(row: &Row, only: &[ScopeName]) -> bool {
     let key = match row {
         Row::Base(row) | Row::PendingBase(row) => &row.key,
@@ -47,7 +55,10 @@ fn library_row(row: &Row, only: &[ScopeName]) -> bool {
     };
     team_of(key.scope).is_some()
         && (only.is_empty() || only.contains(&key.scope))
-        && key.kind.known().and_then(library_kind).is_some()
+        && key
+            .kind
+            .known()
+            .is_some_and(|kind| kind == Kind::SecretEnvelope || library_kind(kind).is_some())
 }
 
 impl ServiceSync {
@@ -56,7 +67,7 @@ impl ServiceSync {
         self.team_library.off.store(true, Ordering::SeqCst);
         let database = self.database();
         let marked = self
-            .store_call(move |store| store.mark_deleting_blocking(&database))
+            .store_write(move |store| store.mark_deleting_blocking(&database))
             .await;
         // With no mark to say the file is owed, this run owes it until it went. A mark that landed says so itself, and
         // once another database saw the file go it owes only this database's rows, whatever this run thought.
@@ -77,7 +88,7 @@ impl ServiceSync {
         let finished = async {
             self.delete_store_file().await?;
             self.drop_library_rows(&[]).await?;
-            self.store_call(move |store| store.clear_deleting_blocking(&database))
+            self.store_write(move |store| store.clear_deleting_blocking(&database))
                 .await
         }
         .await;
@@ -92,7 +103,7 @@ impl ServiceSync {
     // file all the same.
     async fn delete_store_file(&self) -> Result<(), SyncError> {
         let (owed, database) = (self.team_library.file_owed.load(Ordering::SeqCst), self.database());
-        self.store_call(move |store| store.delete_owed_blocking(&database, owed))
+        self.store_write(move |store| store.delete_owed_blocking(&database, owed))
             .await?;
         self.team_library.file_owed.store(false, Ordering::SeqCst);
         Ok(())
@@ -106,7 +117,6 @@ impl ServiceSync {
     // Every library record of `only`, or of every team scope, and with all of them the store's stamp, so the store's
     // next copy refills from the team. Read back before it answers.
     pub(super) async fn drop_library_rows(&self, only: &[ScopeName]) -> Result<(), SyncError> {
-        self.check_stop()?;
         let mut txn = begin(&self.state).await?;
         for table in LIBRARY_TABLES {
             for row in txn.scan(&RowRange::Table(table)).await? {

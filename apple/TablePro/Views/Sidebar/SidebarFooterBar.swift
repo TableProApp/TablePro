@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProFFI
 
 internal struct SidebarFooterBar<Leading: View, Trailing: View>: View {
     private let leading: Leading
@@ -19,7 +20,7 @@ internal struct SidebarFooterBar<Leading: View, Trailing: View>: View {
             Divider()
             HStack(spacing: 8) {
                 leading
-                SupportPromptLink()
+                SupportPromptLink(referrer: .sidebar)
                     .font(.caption)
                 Spacer(minLength: 0)
                 trailing

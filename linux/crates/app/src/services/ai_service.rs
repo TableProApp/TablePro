@@ -87,6 +87,11 @@ impl AiService {
         }
     }
 
+    // Off while the organization holds the app to its own account server (core ADR 0055).
+    pub(crate) fn allow_catalog_refresh(&self, allowed: bool) {
+        self.inner.catalog.allow_refresh(allowed);
+    }
+
     /// The provider that answers, or `None` while the assistant is off.
     pub(crate) fn provider(&self) -> Option<AiProvider> {
         self.inner.settings.ai_provider()

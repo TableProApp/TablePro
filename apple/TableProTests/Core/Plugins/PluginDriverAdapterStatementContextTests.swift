@@ -263,7 +263,7 @@ extension GlobalStateSuites {
             #expect(installed.driver.contexts.last?.readOnly == true)
         }
 
-        @Test("A statement the app runs for itself keeps the default policy and carries the session's lexing")
+        @Test("A statement the app runs for itself keeps the default policy, goes as the user's and carries the session's lexing")
         func inAppRunKeepsTheDefaultContext() async throws {
             let driver = ContextRecordingDriver()
             let adapter = PluginDriverAdapter(
@@ -279,6 +279,7 @@ extension GlobalStateSuites {
             #expect(!features.contains(.backslashEscapesInSingleQuotes))
             var expected = PluginStatementContext()
             expected.lexicalFeatures = features
+            expected.isUserStatement = true
             #expect(driver.contexts == [expected, expected])
         }
     }

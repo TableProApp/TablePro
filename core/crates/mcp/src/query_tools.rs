@@ -52,6 +52,12 @@ pub async fn execute_query(
     let HeldSession { session, database } = context
         .held_session(&connection, args.database.as_deref(), &cancel)
         .await?;
+    // The history says where the statement went; None for a file, or a login that named no database. A name the
+    // client gave that held_session took as the connection's own is still the one it ran in.
+    let ran_in = database
+        .clone()
+        .or_else(|| session.database().map(str::to_owned))
+        .or_else(|| args.database.clone().filter(|name| !name.is_empty()));
     let dialect = session
         .current_dialect()
         .ok_or_else(|| ToolError::NotConnected(format!("“{}” has no connection right now", connection.name)))?;
@@ -108,7 +114,10 @@ pub async fn execute_query(
     };
     context
         .host
-        .record(history_entry(&connection, &text, executed_at, elapsed, &ran), dialect)
+        .record(
+            history_entry(&connection, &text, executed_at, elapsed, &ran, ran_in),
+            dialect,
+        )
         .await;
     let (collected, notes) = ran?;
     collected.to_json(elapsed, &notes)
@@ -431,6 +440,7 @@ fn history_entry(
     executed_at: SystemTime,
     elapsed: Duration,
     ran: &Ran,
+    database: Option<String>,
 ) -> NewEntry {
     let (rows_affected, outcome) = match ran {
         Ok((collected, _)) => (
@@ -451,6 +461,7 @@ fn history_entry(
         rows_affected,
         outcome,
         details: tablepro_storage::query_history::RunDetails {
+            database,
             source: Some(tablepro_storage::query_history::RunSource::Mcp),
             ..Default::default()
         },

@@ -4,15 +4,16 @@
 use tablepro_sync::SyncError;
 use tablepro_sync::api::control::{
     ConflictChoice, HeldRecord, HeldRecordReason, MoveBackPlan, MovePlan, NewIdentityChoice, NewIdentityPlan,
-    PassReason, PendingApproval, ProviderChoice, RecordApproval, SyncCategories, SyncPhase, SyncStatus, TeamConflict,
+    PassReason, PendingApproval, ProviderChoice, RecordApproval, SyncCategories, SyncPhase, TeamConflict, Unsynced,
 };
-use tablepro_sync::api::state::{HeldReason, Provider};
+use tablepro_sync::api::state::HeldReason;
 use tablepro_sync::api::{KindName, RecordKey, ScopeName};
+use tablepro_sync_host::HostStatus;
 
 use super::service::{
     ConflictChoiceTag, FieldApprovalInfo, HeldReasonTag, HeldRecordInfo, MoveBackPlanInfo, MovePlanInfo,
     NewIdentityChoiceTag, NewIdentityPlanInfo, PassReasonTag, RecordApprovalInfo, ScopeStatusInfo, SyncCategoriesArg,
-    SyncPhaseTag, SyncRecordRef, SyncStatusInfo, TeamConflictInfo,
+    SyncPhaseTag, SyncRecordRef, SyncStatusInfo, TeamConflictInfo, UnsyncedInfo,
 };
 use crate::account::SyncProviderTag;
 
@@ -56,15 +57,6 @@ impl From<RecordKey> for SyncRecordRef {
     }
 }
 
-impl From<Provider> for SyncProviderTag {
-    fn from(provider: Provider) -> Self {
-        match provider {
-            Provider::Service => Self::TableproSync,
-            Provider::ICloud => Self::Icloud,
-        }
-    }
-}
-
 impl From<SyncProviderTag> for ProviderChoice {
     fn from(provider: SyncProviderTag) -> Self {
         match provider {
@@ -91,8 +83,8 @@ impl From<SyncPhase> for SyncPhaseTag {
     }
 }
 
-impl From<SyncStatus> for SyncStatusInfo {
-    fn from(status: SyncStatus) -> Self {
+impl From<HostStatus> for SyncStatusInfo {
+    fn from(status: HostStatus) -> Self {
         Self {
             provider: status.provider.map(SyncProviderTag::from),
             phase: status.phase.into(),
@@ -103,6 +95,21 @@ impl From<SyncStatus> for SyncStatusInfo {
             conflicts: status.conflicts,
             held: status.held,
             queued_changes: status.queued_changes,
+            unsynced: status.unsynced.into(),
+        }
+    }
+}
+
+impl From<Unsynced> for UnsyncedInfo {
+    fn from(unsynced: Unsynced) -> Self {
+        Self {
+            changed_on_server: unsynced.changed_on_server,
+            replaced_keys: unsynced.replaced_keys,
+            older_copy: unsynced.older_copy,
+            unreadable: unsynced.unreadable,
+            other: unsynced.other,
+            too_large: unsynced.too_large,
+            refused: unsynced.refused,
         }
     }
 }
@@ -143,7 +150,8 @@ impl From<MovePlan> for MovePlanInfo {
     fn from(plan: MovePlan) -> Self {
         Self {
             records: plan.records,
-            staying_behind: plan.staying_behind,
+            local_connections: plan.local_connections,
+            turned_off: plan.turned_off,
             secrets_to_seal: plan.secrets_to_seal,
         }
     }

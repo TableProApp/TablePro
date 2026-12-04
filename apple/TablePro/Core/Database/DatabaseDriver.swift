@@ -23,9 +23,11 @@ protocol DatabaseDriver: AnyObject, Sendable {
 
     var hasLostConnection: Bool { get }
 
-    /// Server version string (e.g., "8.0.35" for MySQL)
-    /// Optional - not all drivers may implement this
+    // The raw string the server reported, which version checks parse. What people read is `serverIdentity`.
     var serverVersion: String? { get }
+
+    // Nil until a connect succeeded.
+    var serverIdentity: PluginServerIdentity? { get }
 
     /// The warning the server sent with the last login that succeeded. See
     /// `PluginDatabaseDriver.connectionWarning`.
@@ -553,9 +555,9 @@ protocol DatabaseReporting: DatabaseDriver {
 
 /// Default implementation for common operations
 extension DatabaseDriver {
-    /// Default implementation returns nil
-    /// Override in drivers that support version querying
     var serverVersion: String? { nil }
+
+    var serverIdentity: PluginServerIdentity? { nil }
 
     var connectionWarning: String? { nil }
 
@@ -1176,7 +1178,8 @@ enum DatabaseDriverFactory {
         timeoutEndpoint: ConnectionTimeoutEndpoint? = nil,
         effectiveQueryTimeoutSeconds: Int? = nil,
         preparedConfiguration: PreparedDriverConfiguration? = nil,
-        initialSchema: String? = nil
+        initialSchema: String? = nil,
+        tunnelForwards: (any TunnelForwardOpening)? = nil
     ) async throws -> DatabaseDriver {
         let prepared: PreparedDriverConfiguration
         if let preparedConfiguration {
@@ -1207,7 +1210,8 @@ enum DatabaseDriverFactory {
             timeoutEndpoint: endpoint,
             effectiveQueryTimeoutSeconds: effectiveQueryTimeoutSeconds,
             requiresHostDeadline: requiresHostDeadline,
-            initialSchema: initialSchema
+            initialSchema: initialSchema,
+            tunnelForwards: tunnelForwards
         )
     }
 
@@ -1219,7 +1223,8 @@ enum DatabaseDriverFactory {
         timeoutEndpoint: ConnectionTimeoutEndpoint,
         effectiveQueryTimeoutSeconds providedQueryTimeoutSeconds: Int?,
         requiresHostDeadline: Bool,
-        initialSchema: String?
+        initialSchema: String?,
+        tunnelForwards: (any TunnelForwardOpening)?
     ) async throws -> DatabaseDriver {
         guard let plugin = PluginManager.shared.driverPlugin(for: connection.type) else {
             throw PluginManager.shared.driverUnavailableError(for: connection.type)
@@ -1273,6 +1278,7 @@ enum DatabaseDriverFactory {
         if let initialSchema, !initialSchema.isEmpty {
             additionalFields["initialSchema"] = initialSchema
         }
+        let forwardingTunnel = await tunnelForwards?.forwardingTunnel(connectionId: connection.id)
         let config = DriverConnectionConfig(
             host: connection.host,
             port: connection.port,
@@ -1281,7 +1287,17 @@ enum DatabaseDriverFactory {
             database: connection.database,
             ssl: connection.transportSSLConfiguration,
             additionalFields: additionalFields,
-            refreshPassword: passwordMinter?.refreshPassword
+            refreshPassword: passwordMinter?.refreshPassword,
+            openForward: forwardingTunnel.flatMap { tunnel in
+                tunnelForwards.map {
+                    forwardOpener(
+                        $0,
+                        connectionId: connection.id,
+                        tunnel: tunnel,
+                        connectTimeoutSeconds: connection.connectTimeoutSeconds
+                    )
+                }
+            }
         )
         let pluginDriver = plugin.createDriver(config: config)
         return PluginDriverAdapter(
@@ -1411,7 +1427,11 @@ enum DatabaseDriverFactory {
             return (fieldId, connectionStorage.pluginSecureFieldRead(fieldId: fieldId, for: connection.id))
         }
         let passphraseRead = connectionStorage.sslClientKeyPassphraseRead(for: connection.id)
-        let found = await DeferredSecretRead.run(fieldReads.map { $0.read } + [passphraseRead])
+        let found = await DialedSecrets.read(
+            fieldReads.map { $0.read } + [passphraseRead],
+            for: connection,
+            storage: connectionStorage
+        )
 
         var secrets: [String: String] = [:]
         var fallbackReads: [(fieldId: String, read: DeferredSecretRead)] = []
@@ -1423,7 +1443,11 @@ enum DatabaseDriverFactory {
             }
         }
         if !fallbackReads.isEmpty {
-            let fallbackFound = await DeferredSecretRead.run(fallbackReads.map { $0.read })
+            let fallbackFound = await DialedSecrets.read(
+                fallbackReads.map { $0.read },
+                for: connection,
+                storage: connectionStorage
+            )
             for (fieldId, read) in fallbackReads {
                 secrets[fieldId] = fallbackFound[read.key]
             }
@@ -1440,6 +1464,10 @@ enum DatabaseDriverFactory {
         for connection: DatabaseConnection,
         plugin: any DriverPlugin
     ) -> [String: String] {
+        // A session that points elsewhere than the library gets none of the secrets saved for where it points now.
+        guard DialedSecrets.storedSecretsGo(to: connection) else {
+            return buildAdditionalFields(for: connection, plugin: plugin) { _ in nil }
+        }
         let credentialProfile = linkedCredentialProfile(of: connection, in: .shared)
         return buildAdditionalFields(for: connection, plugin: plugin) { fieldId in
             // A profile that declares the field holds its secret once, under the profile's id.

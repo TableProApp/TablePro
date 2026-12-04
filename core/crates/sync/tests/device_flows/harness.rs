@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_keys::body::KeyObject;
-use tablepro_keys::encoding::{AccountId, Origin, RequestId, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, RequestId, TeamId, Version};
 use tablepro_sync::api::device_store::{DeviceItem, DeviceStoreError, HostDeviceStore};
 use tablepro_sync::api::error::StateError;
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
@@ -23,8 +23,8 @@ use tablepro_sync::api::state::{
     StateIdentity, StateStore, StateTxn, Table,
 };
 use tablepro_sync::api::transport::{
-    Change, ChangeOutcome, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RejectedCode, RowKeyDevice,
-    ServiceTransport, Transport, TransportError,
+    Change, ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
+    RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
 use tablepro_sync::state::SqliteStateFiles;
@@ -173,6 +173,10 @@ impl HostDeviceStore for Store {
         self.inner.delete(item).await
     }
 
+    async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        self.inner.account_items(origin, account).await
+    }
+
     fn present(&self) -> bool {
         self.inner.present()
     }
@@ -200,9 +204,14 @@ pub struct Wire {
     refuse_after: Mutex<Option<(i64, RejectedCode)>>,
     fail: Mutex<Option<TransportError>>,
     revoke: Mutex<Option<TransportError>>,
+    rows: Mutex<Option<TransportError>>,
     lose: AtomicBool,
     // Counts down the pushes before the one whose answer is lost; 0 loses none.
     lose_after: AtomicI64,
+    // Runs once just before the next removal reaches the server, as another device's approval in that moment would.
+    before_removal: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    // A server from before `Key-Device`: it removes the row whatever it holds and says nothing of it.
+    says_nothing: AtomicBool,
 }
 
 impl Wire {
@@ -229,9 +238,22 @@ impl Wire {
         *self.fail.lock().unwrap() = Some(error);
     }
 
+    pub fn before_next_removal(&self, then: impl FnOnce() + Send + 'static) {
+        *self.before_removal.lock().unwrap() = Some(Box::new(then));
+    }
+
+    pub fn answer_removals_as_before_key_device(&self) {
+        self.says_nothing.store(true, Ordering::SeqCst);
+    }
+
     // The next Sign Out revoke answers `error` instead of reaching the server.
     pub fn fail_next_revoke(&self, error: TransportError) {
         *self.revoke.lock().unwrap() = Some(error);
+    }
+
+    // The next read of the account's device rows answers `error` instead of reaching the server.
+    pub fn fail_next_rows(&self, error: TransportError) {
+        *self.rows.lock().unwrap() = Some(error);
     }
 
     // The last push's changes by kind and record id, whatever order they went up in.
@@ -323,11 +345,32 @@ impl ServiceTransport for Wire {
         self.client.withdraw_stopped(team, proof).await
     }
 
-    async fn remove_device_row(&self, device: DeviceRowId, proof: DpopKey) -> Result<(), TransportError> {
-        self.client.remove_device_row(device, proof).await
+    async fn remove_device_row(
+        &self,
+        device: DeviceRowId,
+        expected: Option<KeyDeviceId>,
+        proof: DpopKey,
+    ) -> Result<ClearedKeyDevice, TransportError> {
+        let then = self.before_removal.lock().unwrap().take();
+        if let Some(then) = then {
+            then();
+        }
+        if !self.says_nothing.load(Ordering::SeqCst) {
+            return self.client.remove_device_row(device, expected, proof).await;
+        }
+        let rows = self.client.rows_with_key_devices().await?;
+        let held = rows
+            .into_iter()
+            .find(|row| row.device == device)
+            .map(|row| row.key_device);
+        self.client.remove_device_row(device, held, proof).await?;
+        Ok(ClearedKeyDevice::NotSaid)
     }
 
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
+        if let Some(error) = self.rows.lock().unwrap().take() {
+            return Err(error);
+        }
         self.client.rows_with_key_devices().await
     }
 }
@@ -377,8 +420,11 @@ impl Device {
             refuse_after: Mutex::new(None),
             fail: Mutex::new(None),
             revoke: Mutex::new(None),
+            rows: Mutex::new(None),
             lose: AtomicBool::new(false),
             lose_after: AtomicI64::new(0),
+            before_removal: Mutex::new(None),
+            says_nothing: AtomicBool::new(false),
         });
         let store = Arc::new(Store {
             inner: Arc::new(FakeDeviceStore::new()),

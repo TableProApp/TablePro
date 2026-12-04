@@ -515,6 +515,28 @@ struct MainContentCoordinatorSortTests {
         #expect(rerun.sql.contains("ORDER BY `msg` ASC"))
     }
 
+    @Test("A sort whose read fails leaves a cut result partial, with Fetch All still offered")
+    func failedSortKeepsTheCutResultsLoadMore() async throws {
+        let statement = "SELECT id, msg FROM audit WHERE msg = 'hello'"
+        let harness = try await ParameterizedRunHarness.running(query: statement, parameterValue: "hello") { coordinator in
+            coordinator.runStatement(statement, onTab: coordinator.commandTabId)
+        }
+        defer { harness.tearDown() }
+        harness.tabManager.mutate(tabId: harness.tabId) { tab in
+            tab.display.activeResultSet?.isTruncated = true
+            tab.pagination.followRead(isTruncated: true)
+        }
+        let before = try #require(harness.tabManager.tabs.first { $0.id == harness.tabId }?.pagination.baseQueryForMore)
+        harness.driver.refusesOrderedReads = true
+
+        _ = try await harness.sort(byColumn: 1)
+
+        let tab = try #require(harness.tabManager.tabs.first { $0.id == harness.tabId })
+        #expect(tab.pagination.hasMoreRows)
+        #expect(tab.pagination.baseQueryForMore == before)
+        #expect(tab.display.activeResultSet?.isTruncated == true)
+    }
+
     /// A positional `?` sent without its value binds NULL on SQLite and matches nothing, silently.
     @Test("A result holding positional values with no statement beside them is sorted in place")
     func positionalValuesWithoutTheirStatementSortInPlace() throws {
@@ -925,10 +947,13 @@ private final class StatementRecordingDriver: DatabaseDriver, @unchecked Sendabl
 
     private let lock = NSLock()
     private var statements: [SentStatement] = []
+    var refusesOrderedReads = false
 
     init(connection: DatabaseConnection) {
         self.connection = connection
     }
+
+    private struct OrderedReadRefused: Error {}
 
     var sent: [SentStatement] {
         lock.withLock { statements }
@@ -959,7 +984,9 @@ private final class StatementRecordingDriver: DatabaseDriver, @unchecked Sendabl
         record(query, parameters: parameters)
     }
     func executeUserQuery(query: String, rowCap: Int?, parameters: [Any?]?) async throws -> QueryResult {
-        record(query, parameters: parameters)
+        let result = record(query, parameters: parameters)
+        if refusesOrderedReads, query.uppercased().contains("ORDER BY") { throw OrderedReadRefused() }
+        return result
     }
 
     func connect() async throws {}

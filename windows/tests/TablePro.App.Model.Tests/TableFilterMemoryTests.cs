@@ -34,6 +34,21 @@ public sealed class TableFilterMemoryTests : IDisposable
         Assert.Null(memory.For(connection, "shop").Recall(Artist with { Schema = "sales" }));
     }
 
+    // This computer's connection and the team's copy of it share an id, and keep their filters apart.
+    [Fact]
+    public void ATeamsCopyKeepsItsFiltersApartFromTheSavedConnectionItCameFrom()
+    {
+        var id = Guid.NewGuid();
+        var saved = TableFilterMemory.ConnectionKey(id, null);
+        var copy = TableFilterMemory.ConnectionKey(new SessionTeamRow { Team = "team_1", Item = id.ToString().ToUpperInvariant() });
+        new TableFilterMemory(Path).For(saved, "shop").Remember(Artist, ByName);
+
+        var memory = new TableFilterMemory(Path);
+
+        Assert.Null(memory.For(copy, "shop").Recall(Artist));
+        Assert.Equal(copy, TableFilterMemory.ConnectionKey(new SessionTeamRow { Team = "team_1", Item = id.ToString() }));
+    }
+
     [Fact]
     public void ADotInANameCannotMakeTwoTablesOne()
     {

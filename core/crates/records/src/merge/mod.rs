@@ -12,7 +12,7 @@ use crate::settings::{self, Merge};
 
 mod document;
 
-pub use document::merge_document;
+pub use document::{contests_document, merge_document};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -202,7 +202,9 @@ fn fields(schema: &Schema, mode: Mode, base: Option<&Value>, local: &Value, serv
             theirs.cloned()
         } else if theirs == held {
             mine.cloned()
-        } else if by_option(schema, &key, [Some(local), Some(server), base]) {
+        } else if by_option(schema, &key, [Some(local), Some(server), base])
+            && !(mode == Mode::Team && contests_document(held, mine, theirs))
+        {
             Some(merge_document(held, mine, theirs))
         } else if mode == Mode::Team {
             contested.push(key.clone());

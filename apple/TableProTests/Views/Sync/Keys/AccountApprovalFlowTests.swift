@@ -181,4 +181,64 @@ struct AccountApprovalFlowTests {
             return
         }
     }
+
+    // Words that differ after the approver's approval applied took nothing back (0102).
+    @Test("Words that differ after the other device approved say the approval was taken back")
+    func wordsDifferAfterTheApprovalApplied() async {
+        let flows = FakeAccountKeyFlows()
+        flows.sessionPhases = [.compare(words: Self.words), .withdrawn(reason: .mismatch)]
+        let flow = Self.newDevice(flows, clock: ManualClock())
+        await flow.start()
+
+        await flow.wordsDiffer()
+
+        #expect(flow.phase == .withdrawn(.mismatch))
+        #expect(flow.phase.hasEnded)
+        flow.close()
+        #expect(flows.calls(named: "cancelApprovalSession").isEmpty)
+    }
+
+    @Test("A cancel that landed after the approval applied tells the page once the sheet is gone")
+    func cancelAfterTheApprovalAppliedTellsThePage() async throws {
+        let flows = FakeAccountKeyFlows()
+        flows.sessionPhases = [.confirmed, .withdrawn(reason: .user)]
+        var takenBack = 0
+        let flow = AccountApprovalFlow(role: .newDevice, flows: { flows }, clock: ManualClock()) { takenBack += 1 }
+        await flow.start()
+
+        flow.close()
+
+        try await waitUntil { takenBack == 1 }
+        #expect(flows.calls(named: "cancelApprovalSession").count == 1)
+    }
+
+    @Test("A cancel that ended the session the usual way tells the page nothing")
+    func plainCancelTellsNothing() async throws {
+        let flows = FakeAccountKeyFlows()
+        flows.sessionPhases = [.confirmed, .cancelled(reason: .user)]
+        var takenBack = 0
+        let flow = AccountApprovalFlow(role: .newDevice, flows: { flows }, clock: ManualClock()) { takenBack += 1 }
+        await flow.start()
+
+        flow.close()
+
+        try await waitUntil { flows.calls(named: "approvalSession").count == 2 }
+        #expect(takenBack == 0)
+    }
+
+    // The refusal's reason showed for one poll, then "Request Canceled" took its place (0102).
+    @Test("An approval this Mac refused ends on its reason, not on a plain cancel")
+    func refusedApprovalKeepsItsReason() async throws {
+        let flows = FakeAccountKeyFlows()
+        let clock = ManualClock()
+        flows.sessionPhases = [.confirmed, .refused(code: "keys.stale")]
+        let flow = Self.newDevice(flows, clock: clock)
+        await flow.start()
+
+        try await Self.poll(flows, clock)
+
+        try await waitUntil { flow.phase.hasEnded }
+        #expect(flow.phase == .refused(AccountKeysText.refusal(code: "keys.stale")))
+        #expect(clock.pendingSleeperCount == 0)
+    }
 }

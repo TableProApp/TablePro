@@ -35,6 +35,11 @@ internal final class FirebasePluginDriver: PluginDatabaseDriver, @unchecked Send
         variant == .firestore ? "Cloud Firestore" : "Firebase Realtime Database"
     }
 
+    var serverIdentity: PluginServerIdentity? {
+        guard lock.withLock({ session != nil }), let product = serverVersion else { return nil }
+        return PluginServerIdentity(product: product)
+    }
+
     var capabilities: PluginCapabilities { [.cancelQuery, .columnDefaultMarks] }
     var supportsTransactions: Bool { false }
     var parameterStyle: ParameterStyle { .questionMark }

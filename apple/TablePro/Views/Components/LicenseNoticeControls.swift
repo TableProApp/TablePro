@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
+import TableProFFI
 import TableProHTTP
 
 struct LicenseNoticeActionButton: View {
     let action: LicenseNoticeAction
-    let referrer: SupportReferrer
+    let referrer: SupportReferrerArg
 
     // Local: AccountServices runs one check at a time, and this button only needs to know its own is out.
     @State private var isChecking = false
@@ -13,7 +14,9 @@ struct LicenseNoticeActionButton: View {
         switch action {
         case .signIn:
             Button(action.title) { SignInWindowController.present() }
-        case .purchase, .upgrade, .renew:
+        case .renewSignIn:
+            AccountSignInRenewalButton()
+        case .purchase, .upgrade:
             Link(action.title, destination: SupportLinks.pricing(referrer))
                 .countsUpgradeClicks(from: referrer)
         case .openAccountSettings(let page):
@@ -37,6 +40,69 @@ struct LicenseNoticeActionButton: View {
                         .accessibilityLabel(Text("Checking…"))
                 }
             }
+        }
+    }
+}
+
+// Sign In… over a license key's sign-in, with its progress beside it; a failure says why in an alert, since a gate has
+// no room for it.
+struct AccountSignInRenewalButton: View {
+    @State private var isRenewing = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if isRenewing {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Signing in"))
+            }
+
+            Button(LicenseNoticeAction.renewSignIn.title) {
+                isRenewing = true
+                Task {
+                    await AccountSignInRenewal.run()
+                    isRenewing = false
+                }
+            }
+            .disabled(isRenewing)
+            .accessibilityIdentifier("license-renew-sign-in")
+        }
+    }
+}
+
+// The account's own sign-in over a license key's, for a surface that opens no Settings: the sign-in page over the
+// window in front, as Sign In's opens.
+@MainActor
+internal enum AccountSignInRenewal {
+    // True once the sign-in is the account's own. Closing the page says nothing; any other failure says why.
+    @discardableResult
+    static func run(services: AccountServices = .shared) async -> Bool {
+        do throws(AccountError) {
+            try await services.renewSignIn(using: WebAuthenticationSessionAuthenticator { NSApp.keyWindow ?? NSApp.mainWindow })
+            return true
+        } catch {
+            guard let message = failure(error) else { return false }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = String(localized: "Couldn't sign in")
+            alert.informativeText = message
+            AlertHelper.present(alert, in: NSApp.keyWindow) { _ in }
+            return false
+        }
+    }
+
+    // Nil for the person closing the page or declining in the browser.
+    nonisolated static func failure(_ error: AccountError) -> String? {
+        switch error {
+        case .canceled, .oauth("access_denied", _):
+            return nil
+        // The core revoked the other account's tokens and kept this sign-in.
+        case .server(_, "step_up_other_account"):
+            return String(
+                localized: "The browser signed in to a different account. Sign in with the account this Mac uses, or sign out first to switch accounts."
+            )
+        default:
+            return error.friendlyDescription ?? String(localized: "Could not sign in. Try again.")
         }
     }
 }
@@ -78,15 +144,16 @@ struct LicenseGateRow: View {
                 Spacer(minLength: 0)
 
                 if let alternative = notice.alternative {
-                    LicenseNoticeActionButton(action: alternative, referrer: .featureGate(feature))
+                    LicenseNoticeActionButton(action: alternative, referrer: .gate(feature: feature.rawValue))
                 }
 
                 if let action = notice.action {
-                    LicenseNoticeActionButton(action: action, referrer: .featureGate(feature))
+                    LicenseNoticeActionButton(action: action, referrer: .gate(feature: feature.rawValue))
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("license-gate-\(feature.rawValue)")
+            .onAppear { Telemetry.shared.featureGateShown(feature, access: featureAccess.check(feature)) }
         }
     }
 }
@@ -94,11 +161,13 @@ struct LicenseGateRow: View {
 extension LicenseNoticeAction {
     // For a surface with no room for the outcome: Settings > Account shows how a check went.
     @MainActor
-    func perform(referrer: SupportReferrer) {
+    func perform(referrer: SupportReferrerArg) {
         switch self {
         case .signIn:
             SignInWindowController.present()
-        case .purchase, .upgrade, .renew:
+        case .renewSignIn:
+            Task { await AccountSignInRenewal.run() }
+        case .purchase, .upgrade:
             Telemetry.shared.upgradeClicked(from: referrer)
             WebPageOpener.open(SupportLinks.pricing(referrer), scope: .https)
         case .openAccountSettings(let page):
@@ -112,15 +181,29 @@ extension LicenseNoticeAction {
 
 @MainActor
 internal enum LicenseGateAlert {
-    // A sheet, never runModal: a UI test without a plan froze the app on it.
-    static func present(for feature: ProFeature, in window: NSWindow?, access: FeatureAccess = .shared) {
+    // A sheet, never runModal: a UI test without a plan froze the app on it. `afterSignIn` runs once a Sign In… the
+    // alert offered made the sign-in the account's own, so the person goes on with what they asked for.
+    static func present(
+        for feature: ProFeature,
+        in window: NSWindow?,
+        access: FeatureAccess = .shared,
+        afterSignIn: (@MainActor () -> Void)? = nil
+    ) {
         guard let notice = LicensePresentation.gate(for: feature, state: access.state) else { return }
         Telemetry.shared.featureGateShown(feature, access: access.check(feature))
         let actions = Self.actions(for: notice)
         AlertHelper.present(makeAlert(for: notice), in: window) { response in
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard actions.indices.contains(index) else { return }
-            actions[index].perform(referrer: .featureGate(feature))
+            guard actions[index] == .renewSignIn, let afterSignIn else {
+                actions[index].perform(referrer: .gate(feature: feature.rawValue))
+                return
+            }
+            Task {
+                if await AccountSignInRenewal.run() {
+                    afterSignIn()
+                }
+            }
         }
     }
 

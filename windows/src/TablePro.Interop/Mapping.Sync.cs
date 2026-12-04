@@ -21,8 +21,22 @@ internal static partial class Mapping
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
     };
 
+    // iCloud is not a provider here; the core never names it for this app's offered list.
+    public static SyncProvider Provider(Native.SyncProviderTag provider) => provider switch
+    {
+        Native.SyncProviderTag.TableproSync => SyncProvider.TableProSync,
+        _ => SyncProvider.Off,
+    };
+
     public static Native.SyncCategoriesArg Categories(SyncCategories categories) =>
         new([.. categories.OffKinds], categories.Passwords);
+
+    public static RecordApproval Approval(Native.RecordApprovalInfo approval) => new(
+        new SyncRecord(approval.Record.Scope, approval.Record.Kind, approval.Record.RecordId),
+        approval.Name,
+        approval.NewRecord,
+        approval.Digest,
+        [.. approval.Fields.Select(field => new FieldApproval(field.Field, field.Current, field.Pulled, field.Digest))]);
 
     public static Native.PassReasonTag Reason(SyncPassReason why) => why switch
     {
@@ -51,7 +65,20 @@ internal static partial class Mapping
         checked((int)status.WaitingApprovals),
         checked((int)status.Conflicts),
         checked((int)status.Held),
-        checked((int)status.QueuedChanges));
+        checked((int)status.QueuedChanges))
+    {
+        LastSynced = status.LastSyncedMs is { } synced ? DateTimeOffset.FromUnixTimeMilliseconds(synced) : null,
+        Unsynced = Unsynced(status.Unsynced),
+    };
+
+    public static SyncUnsynced Unsynced(Native.UnsyncedInfo unsynced) => new(
+        checked((int)unsynced.ChangedOnServer),
+        checked((int)unsynced.ReplacedKeys),
+        checked((int)unsynced.OlderCopy),
+        checked((int)unsynced.Unreadable),
+        checked((int)unsynced.Other),
+        checked((int)unsynced.TooLarge),
+        checked((int)unsynced.Refused));
 
     public static SyncScopeStatus Scope(Native.ScopeStatusInfo scope) => new(
         scope.Scope,
@@ -61,7 +88,7 @@ internal static partial class Mapping
         scope.HistorySync);
 
     public static SyncUploadPlan Plan(Native.MovePlanInfo plan) =>
-        new(Count(plan.Records), Count(plan.StayingBehind), Count(plan.SecretsToSeal));
+        new(Count(plan.Records), Count(plan.LocalConnections), Count(plan.TurnedOff), Count(plan.SecretsToSeal));
 
     public static KeyState Keys(Native.KeyStateInfo state) => state switch
     {

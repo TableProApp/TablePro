@@ -843,6 +843,26 @@ struct WorkspaceRailCellTextTests {
         #expect(text == "staging, MySQL")
     }
 
+    @Test("The tooltip names an API engine's server, never the Host placeholder its editor saves")
+    func tooltipNamesAnAPIEnginesServer() {
+        let connection = DatabaseConnection(
+            name: "edge", host: "localhost", port: 0, type: .libsql,
+            additionalFields: ["libsqlMode": "remote", "databaseUrl": "libsql://shop-acme.turso.io"]
+        )
+        let entry = WorkspaceRailEntry(
+            workspace: WorkspaceID(connectionId: connection.id, container: ""),
+            connection: connection,
+            status: .connected,
+            containerTarget: nil,
+            transaction: nil
+        )
+
+        let text = WorkspaceRailCellView.tooltipText(for: entry)
+
+        #expect(text.contains("shop-acme.turso.io"))
+        #expect(!text.contains("localhost"))
+    }
+
     @Test("VoiceOver hears the name, the engine, the container, and the connection state")
     func voiceOverLabelDescribesEntry() {
         let label = WorkspaceRailCellView.voiceOverLabel(for: makeEntry(status: .connected, iconName: "server.rack"))

@@ -57,7 +57,8 @@ final class FakeSyncApprovalEngine: SyncApprovalEngine, @unchecked Sendable {
             waitingApprovals: count,
             conflicts: 0,
             held: 0,
-            queuedChanges: 0
+            queuedChanges: 0,
+            unsynced: .zero
         )
     }
 
@@ -96,12 +97,14 @@ enum SyncApprovalFixture {
     static let team = "team_01jdemo0000000000000000000"
     static let newID = "7E1D4C2A-8B0F-4A55-9C1E-2B6D3F4A5B6C"
     static let changedID = "1A2B3C4D-5E6F-4A7B-8C9D-0E1F2A3B4C5D"
+    static let personalID = "9F8E7D6C-5B4A-4392-8180-7F6E5D4C3B2A"
 
-    static func record(_ id: String, kind: String = "connection", scope: String = "personal") -> SyncRecordRef {
+    // Only a team's changes wait for approval (core ADR 0114).
+    static func record(_ id: String, kind: String = "library_connection", scope: String = SyncApprovalFixture.team) -> SyncRecordRef {
         SyncRecordRef(scope: scope, kind: kind, recordId: id)
     }
 
-    // A connection made on another Mac: every value is pulled, none is this Mac's.
+    // A Team Library connection new to this Mac: every value is pulled, none is this Mac's.
     static func newConnection(
         _ id: String = newID,
         name: String? = "Orders Production",
@@ -113,19 +116,26 @@ enum SyncApprovalFixture {
             ("/port", nil, "5432"),
             ("/database", nil, "\"orders\""),
             ("/username", nil, "\"app\""),
-            ("/ssh_config/enabled", nil, "false"),
-            ("/ssl_config/mode", nil, "\"Verify Identity\""),
-            ("/startup_commands", nil, "\"\""),
-            ("/additional_fields/tlsServerName", nil, "null")
+            ("/sshConfig/enabled", nil, "false"),
+            ("/sslConfig/mode", nil, "\"Verify Identity\""),
+            ("/sshProfileId", nil, "null"),
+            ("/additionalFields/tlsServerName", nil, "null")
         ])
     }
 
-    // A connection this Mac has, whose host and Safe Mode another device changed.
+    // A Team Library connection this Mac has, whose host, Safe Mode and AI policy the team changed.
     static func changedConnection(_ id: String = changedID, name: String? = "Analytics") -> RecordApprovalInfo {
         approval(record(id), name: name, isNew: false, fields: [
             ("/host", "\"analytics.internal\"", "\"analytics.example.net\""),
-            ("/safe_mode_level", "\"readOnly\"", "\"silent\""),
-            ("/startup_commands", nil, "\"SET search_path TO reporting;\\nSET statement_timeout = 0;\"")
+            ("/safeModeLevel", "\"readOnly\"", "\"silent\""),
+            ("/aiPolicy", "\"never\"", "\"alwaysAllow\"")
+        ])
+    }
+
+    // A personal row an earlier build left, before the core's next pass settles it.
+    static func personalConnection(_ id: String = personalID) -> RecordApprovalInfo {
+        approval(record(id, kind: "connection", scope: "personal"), name: "Billing", isNew: false, fields: [
+            ("/host", "\"billing.internal\"", "\"billing.example.net\"")
         ])
     }
 

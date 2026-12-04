@@ -179,6 +179,44 @@ async fn a_replace_based_on_an_older_read_writes_nothing() {
 }
 
 #[tokio::test]
+async fn a_write_based_on_an_older_read_writes_nothing_and_one_on_the_last_read_lands() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = history(&root).await.saved_queries();
+    let mut first = query("First", None, None, at(1_000));
+    store
+        .write(&SavedQueryWrite {
+            queries: vec![first.clone()],
+            ..SavedQueryWrite::default()
+        })
+        .await
+        .expect("write");
+    let read = store.contents().await.expect("contents");
+    let mut edited = first.clone();
+    edited.name = "Edited here".to_owned();
+    let edit = store
+        .write(&SavedQueryWrite {
+            queries: vec![edited],
+            ..SavedQueryWrite::default()
+        })
+        .await
+        .expect("write");
+    first.name = "Pulled".to_owned();
+    let pulled = SavedQueryWrite {
+        queries: vec![first],
+        ..SavedQueryWrite::default()
+    };
+
+    let refused = store.write_over(&read.digest, &pulled).await;
+    let landed = store.write_over(&edit.digest, &pulled).await;
+
+    assert!(matches!(refused, Err(StorageError::ImportOutdated)));
+    let landed = landed.expect("a write on the last read lands");
+    let held = store.contents().await.expect("contents");
+    assert_eq!(held.queries[0].name, "Pulled");
+    assert_eq!(landed.digest, held.digest);
+}
+
+#[tokio::test]
 async fn two_queries_of_one_name_settle_on_the_later_one_and_report_it() {
     let root = tempfile::tempdir().expect("tempdir");
     let store = history(&root).await.saved_queries();

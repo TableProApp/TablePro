@@ -52,7 +52,7 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
     private var isShuttingDown = false
     private var awaitingConnectFinish = false
     private var activeConnectDeadline: RedisConnectDeadline?
-    private var cachedVersion: String?
+    private var cachedRelease: RedisServerRelease?
     private var home = 0
     private var servedDatabases = 1
 
@@ -153,10 +153,10 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
         open.forEach { $0.cancelCurrentQuery() }
     }
 
-    func serverVersion() -> String? {
+    func serverRelease() -> RedisServerRelease? {
         lock.lock()
         defer { lock.unlock() }
-        return cachedVersion
+        return cachedRelease
     }
 
     func currentDatabase() -> Int {
@@ -461,7 +461,7 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
         for (part, target) in zip(parts, targets) {
             do {
                 replies.append(try await send(part, to: target, followRedirects: followRedirects, scope: scope))
-            } catch where !(error is CancellationError) {
+            } catch where !(error is CancellationError) && !(error is PluginStatementTickets.HeldBack) {
                 noteShardFailures(of: command, replies: replies, nodes: targets)
                 guard let partial = RedisPartialClusterWrite.assemble(
                     command: command, isWrite: isWrite, nodes: nodes, keys: keys,
@@ -631,9 +631,9 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
         return open
     }
 
-    private func adoptVersion(_ version: String?) {
+    private func adoptRelease(_ release: RedisServerRelease?) {
         lock.lock()
-        cachedVersion = version
+        cachedRelease = release
         lock.unlock()
     }
 
@@ -750,7 +750,7 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
         if let first = discovered.orderedMasters.first {
             let connection = try await connection(to: first.address, deadline: deadline)
             let info = (try? await connection.executeCommand(["INFO", "server"], scope: .outsideBlock))?.stringValue
-            adoptVersion(info.flatMap(RedisServerInfo.version(from:)))
+            adoptRelease(info.map(RedisServerInfo.release(from:)))
         }
 
         let served = await databasesServed(by: discovered.orderedMasters, deadline: deadline)

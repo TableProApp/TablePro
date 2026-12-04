@@ -202,7 +202,7 @@ impl ServiceSync {
         };
         for scope in scopes {
             // Before the conflicts go, which hold back this device's envelopes of their connections.
-            self.revert_envelopes(scope, None).await?;
+            self.revert_envelopes(scope, None, None).await?;
             // The team keeps its copy of each, so none becomes this device's.
             let mut reverted = Vec::new();
             for row in self.team_conflicts(scope).await? {
@@ -215,6 +215,7 @@ impl ServiceSync {
             self.forget_refusals(scope).await?;
             self.update_local(scope, move |local| {
                 local.imports.clear();
+                local.kept_envelopes.clear();
                 local.claims.retain(|claim| {
                     !reverted.iter().any(|key| {
                         claim.kind == key.0 && tablepro_records::record_id::library_ids_match(&claim.id, &key.1)
@@ -246,8 +247,8 @@ impl ServiceSync {
         Ok(())
     }
 
-    // The store's copy of each pending record back at its base, with the members that wait for the person kept as the
-    // store holds them, so a discard approves nothing.
+    // The store's copy of each pending record back at its base, with each member that waits for the person at the value
+    // its row held back, so a discard approves nothing and the review still asks.
     async fn revert(&self, scope: ScopeName) -> Result<Vec<(TeamLibraryKind, String)>, SyncError> {
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let pending = self.team_diff(scope).await?;
@@ -265,19 +266,17 @@ impl ServiceSync {
                     .find(|record| record.record_id == id)
                     .map(|record| &record.fields);
                 let live = unsent.base.as_ref().filter(|base| base.deleted.is_none());
-                let members = held
-                    .get(&(unsent.key.kind.clone(), id.clone()))
-                    .cloned()
-                    .unwrap_or_default();
+                let members = held.asked(&unsent.key.kind, &id);
                 reverted.push((kind, id.clone()));
                 let Some(base) = live.and_then(|live| live.fields.as_ref().map(|fields| (live, fields))) else {
                     changes.push(LocalChange::Delete { record_id: id });
                     continue;
                 };
-                if stored.is_some() {
+                if let Some(stored) = stored {
+                    let held_back = held.as_held_back(&unsent.key.kind, &id, stored);
                     changes.push(LocalChange::Put {
                         record_id: id,
-                        fields: with_members_of(adapter.kind(), scope, base.1, stored, &members),
+                        fields: with_members_of(adapter.kind(), scope, base.1, Some(&held_back), &members),
                     });
                     continue;
                 }

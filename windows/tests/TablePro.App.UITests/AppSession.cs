@@ -39,6 +39,8 @@ internal sealed class AppSession : IDisposable
         {
             Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
         }
+
+        CloseShellUi();
     }
 
     public string DataFolder { get; }
@@ -156,8 +158,10 @@ internal sealed class AppSession : IDisposable
     // Steps past the drag threshold, as a person's drag does.
     public void Drag(AutomationElement from, AutomationElement to)
     {
+        var start = PointOf(from);
         Front();
-        Drag(PointOf(from), PointOf(to));
+        Uncovered(start, "The drag");
+        Drag(start, PointOf(to));
     }
 
     // The Arm64 runner's own windows take keys and drags now and then, so each goes again until it lands.
@@ -165,7 +169,16 @@ internal sealed class AppSession : IDisposable
         Again(() => Drag(from(), to()), landed, "The drag");
 
     public void Drag(Window window, Func<System.Drawing.Point> start, Func<System.Drawing.Point> end, Func<bool> landed) =>
-        Again(() => Drag(start(), end()), landed, "The drag", window);
+        Again(
+            () =>
+            {
+                var from = start();
+                Uncovered(from, "The drag");
+                Drag(from, end());
+            },
+            landed,
+            "The drag",
+            window);
 
     public void DragThrough(Window window, Func<System.Drawing.Point> start, Func<System.Drawing.Point> via,
         Func<bool> reachedVia, Func<System.Drawing.Point> end, Func<bool> landed)
@@ -174,6 +187,7 @@ internal sealed class AppSession : IDisposable
         var first = start();
         var middle = via();
         var last = end();
+        Uncovered(first, "The drag");
         var merged = false;
         PointerInput.Move(first);
         Thread.Sleep(100);
@@ -210,6 +224,7 @@ internal sealed class AppSession : IDisposable
     {
         var point = PointOf(element);
         Front();
+        Uncovered(point, $"Right-clicking {element.Properties.AutomationId.ValueOrDefault}");
         Mouse.RightClick(point);
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
     }
@@ -221,6 +236,7 @@ internal sealed class AppSession : IDisposable
     {
         var point = PointOf(element);
         Front(window);
+        Uncovered(point, $"Double-clicking {element.Properties.AutomationId.ValueOrDefault}");
         Mouse.DoubleClick(point);
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
     }
@@ -458,10 +474,38 @@ internal sealed class AppSession : IDisposable
     // Mouse and keys reach the foreground window, and the Arm64 runner opens windows of its own over the app.
     public void Front(Window? window = null) => (window ?? Window).SetForeground();
 
+    // Start, Search or a shell flyout left in front covers the app's menus; Escape closes it, as it does for a person.
+    private void CloseShellUi()
+    {
+        if (!TopWindows.Foreground().IsShellShowing)
+        {
+            return;
+        }
+
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        var closed = Retry.WhileTrue(
+            () => TopWindows.Foreground().IsShellShowing, TimeSpan.FromSeconds(5), throwOnTimeout: false);
+        if (!closed.Success)
+        {
+            throw Failure($"Escape left {TopWindows.Foreground()} in front of the app.", screen: true);
+        }
+    }
+
+    // Another process's window on top at the point covers the app, and clicking again does not change that.
+    private void Uncovered(System.Drawing.Point point, string what)
+    {
+        var top = TopWindows.At(point);
+        if (top.ProcessId != (uint)_application.ProcessId)
+        {
+            throw Failure($"{what} would land on {top}, which covers the app at {point.X},{point.Y}.", screen: true);
+        }
+    }
+
     public void Click(AutomationElement element, Window? window = null)
     {
         var point = PointOf(element);
         Front(window);
+        Uncovered(point, $"Clicking {element.Properties.AutomationId.ValueOrDefault}");
         Mouse.Click(point);
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
     }
@@ -478,7 +522,7 @@ internal sealed class AppSession : IDisposable
         return point;
     }
 
-    // A window the runner opens for a moment can take a click, so it goes again until the app shows it landed.
+    // A click the app's own window took can be dropped while a runner window takes the activation; it goes again.
     public void Click(AutomationElement element, Func<bool> landed, Window? window = null)
     {
         for (var attempt = 0; attempt < 3; attempt++)

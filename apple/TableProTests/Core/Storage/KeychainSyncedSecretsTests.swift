@@ -16,12 +16,19 @@ struct KeychainSyncedSecretsTests {
     }
 
     private func secrets(passwordSync: Bool) -> KeychainSyncedSecrets {
-        KeychainSyncedSecrets(keychain: KeychainHelper(
+        KeychainSyncedSecrets(keychain: keychain(passwordSync: passwordSync))
+    }
+
+    private func keychain(passwordSync: Bool) -> KeychainHelper {
+        KeychainHelper(
             service: "com.TablePro.tests.synced",
             passwordSyncSetting: { passwordSync },
             provider: record,
-            items: store
-        ))
+            items: store,
+            writeCounts: DefaultsKeychainWriteCounts(service: "com.TablePro.tests.synced") { [defaults = suite.defaults] in
+                defaults
+            }
+        )
     }
 
     private func reference(_ parent: SyncedSecretParentTag, _ kind: String) -> SyncedSecretRef {
@@ -39,6 +46,25 @@ struct KeychainSyncedSecretsTests {
         #expect(store.value(account: key, synchronizable: false) == "tunnel")
         #expect(store.value(account: key, synchronizable: true) == nil)
         #expect(try synced.load(secret: reference(.sshProfile, "ssh_password")) == "tunnel")
+    }
+
+    @Test("Each save and removal of a synced secret moves its count, this Mac's own as the core's, and one of nothing does not")
+    func writesCountEachChangeOfTheItem() throws {
+        record.store(KeychainProviderState(onTableProSync: true, deviceCopiesAdded: true))
+        let keychain = self.keychain(passwordSync: true)
+        let synced = KeychainSyncedSecrets(keychain: keychain)
+        let secret = reference(.connection, "password")
+        let key = "com.TablePro.password.\(profile.uuidString)"
+        let before = try synced.writes(secret: secret)
+
+        try synced.store(secret: secret, value: "pulled")
+        keychain.writeString("typed", forKey: key, deviceOnly: true)
+        keychain.delete(forKey: key)
+        keychain.delete(forKey: key)
+
+        #expect(before == 0)
+        #expect(try synced.writes(secret: secret) == 3)
+        #expect(try synced.load(secret: secret) == nil)
     }
 
     @Test("A secret pulled while the follower still records iCloud, as during a move, never reaches iCloud Keychain")

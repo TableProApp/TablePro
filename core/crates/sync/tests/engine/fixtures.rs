@@ -119,7 +119,8 @@ async fn the_shared_merge_fixtures_land_in_the_store_through_a_pull() {
         mine.device.sync().await;
         approve_everything(&mine.device).await;
 
-        let held = mine.store.get(&record);
+        // The memory store keeps members its model has no place for, which a real store drops.
+        let held = mine.store.get(&record).map(|held| as_held(kind, &held));
         let merged = &case["merged"];
         let conflicts = mine.device.sync.conflicts().await.unwrap();
         if merged == "deleted" {

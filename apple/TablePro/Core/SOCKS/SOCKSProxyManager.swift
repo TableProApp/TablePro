@@ -47,7 +47,7 @@ extension SOCKSProxyError: ConnectionPreflightReporting {
     }
 }
 
-actor SOCKSProxyManager: TunnelManaging {
+actor SOCKSProxyManager: TunnelForwardOpening {
     static let shared = SOCKSProxyManager()
     private static let logger = Logger(subsystem: "com.TablePro", category: "SOCKSProxyManager")
     private static let networkQueue = DispatchQueue(label: "com.TablePro.SOCKSProxyManager.network")
@@ -58,11 +58,15 @@ actor SOCKSProxyManager: TunnelManaging {
     }
 
     private struct TunnelState {
+        let id: UUID
         let listener: NWListener
         let localPort: Int
-        let relayDeadlines: ConnectionRelayDeadlineProvider
+        // What every forward of this tunnel dials through: the proxy the connection named, with its credentials.
+        let config: SOCKSProxyConfiguration
+        let privacyContext: NWParameters.PrivacyContext
         var connectionFailure: ConnectionTimeoutError?
         var relays: [UUID: RelayPair] = [:]
+        var addedForwards: [TunnelForwardTarget: AddedForward] = [:]
 
         /// Shared by every relay pair the listener accepts, so the readout describes the proxy
         /// rather than one of the sockets through it. Held here, which is what makes the totals
@@ -70,7 +74,19 @@ actor SOCKSProxyManager: TunnelManaging {
         let byteCounter = TransportByteCounter()
     }
 
+    private struct AddedForward {
+        let listener: NWListener
+        let localPort: Int
+    }
+
+    // One open per tunnel and target, so drivers redirected together share the forward it opens.
+    private struct AddedForwardKey: Hashable {
+        let tunnel: UUID
+        let target: TunnelForwardTarget
+    }
+
     private var tunnels: [UUID: TunnelState] = [:]
+    private var forwardOpens: [AddedForwardKey: Task<Int, any Error>] = [:]
     private var creations = TunnelCreationGenerations()
     private let connectTimeout: TimeInterval
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -138,6 +154,8 @@ actor SOCKSProxyManager: TunnelManaging {
         try deadline.check(endpoint: timeoutEndpoint, at: now())
 
         let listener = try makeListener()
+        let tunnelId = UUID()
+        let relayDeadlines = ConnectionRelayDeadlineProvider(initialDeadline: deadline)
         listener.newConnectionHandler = { [weak self] inbound in
             guard let self else {
                 inbound.cancel()
@@ -146,11 +164,11 @@ actor SOCKSProxyManager: TunnelManaging {
             Task {
                 await self.acceptClient(
                     inbound,
-                    connectionId: connectionId,
+                    on: (connectionId, tunnelId),
                     config: config,
                     privacyContext: privacyContext,
-                    targetHost: targetHost,
-                    targetPort: targetPort
+                    target: (targetHost, targetPort),
+                    relayDeadlines: relayDeadlines
                 )
             }
         }
@@ -179,15 +197,116 @@ actor SOCKSProxyManager: TunnelManaging {
             throw CancellationError()
         }
         let state = TunnelState(
+            id: tunnelId,
             listener: listener,
             localPort: localPort,
-            relayDeadlines: ConnectionRelayDeadlineProvider(initialDeadline: deadline),
+            config: config,
+            privacyContext: privacyContext,
             connectionFailure: nil
         )
         tunnels[connectionId] = state
         TransportActivityRegistry.shared.register(state.byteCounter, for: connectionId)
         Self.logger.info("SOCKS proxy tunnel ready for \(connectionId.uuidString, privacy: .public) on 127.0.0.1:\(localPort)")
         return localPort
+    }
+
+    func forwardingTunnel(connectionId: UUID) -> UUID? {
+        tunnels[connectionId]?.id
+    }
+
+    // Through the proxy and credentials of the tunnel the driver was created on, and it closes with that tunnel. A
+    // tunnel rebuilt since then refuses: its settings are not the ones the driver's server was reached through.
+    func openForward(
+        connectionId: UUID,
+        tunnel tunnelId: UUID,
+        to target: TunnelForwardTarget,
+        deadline: ConnectionDeadline
+    ) async throws -> Int {
+        guard let state = tunnels[connectionId], state.id == tunnelId else { throw TunnelForwardError.tunnelClosed }
+        if let forward = state.addedForwards[target] { return forward.localPort }
+        // Network.framework dials a loopback address itself, past the proxy, which would reach this Mac's own ports.
+        guard !LocalNetworkAccessDiagnosis.isLoopback(target.host) else { throw TunnelForwardError.invalidTarget }
+        let key = AddedForwardKey(tunnel: tunnelId, target: target)
+        if let pending = forwardOpens[key] { return try await pending.value }
+        let opening = forwardOpens.keys.filter { $0.tunnel == tunnelId }.map(\.target)
+        guard Set(state.addedForwards.keys).union(opening).count < TunnelForwardTarget.limitPerTunnel else {
+            throw TunnelForwardError.tooManyForwards
+        }
+        let open = Task {
+            try await self.addForward(connectionId: connectionId, on: state, to: target, deadline: deadline)
+        }
+        forwardOpens[key] = open
+        defer { forwardOpens[key] = nil }
+        return try await open.value
+    }
+
+    private func addForward(
+        connectionId: UUID,
+        on state: TunnelState,
+        to target: TunnelForwardTarget,
+        deadline: ConnectionDeadline
+    ) async throws -> Int {
+        let config = state.config
+        let privacyContext = state.privacyContext
+        let timeoutEndpoint = ConnectionTimeoutEndpoint.proxy("\(config.host):\(config.port)")
+        try await probeProxyPath(
+            config: config,
+            privacyContext: privacyContext,
+            targetHost: target.host,
+            targetPort: target.port,
+            deadline: deadline,
+            timeoutEndpoint: timeoutEndpoint
+        )
+        try Task.checkCancellation()
+        let listener = try makeListener()
+        let relayDeadlines = ConnectionRelayDeadlineProvider(initialDeadline: deadline)
+        listener.newConnectionHandler = { [weak self] inbound in
+            guard let self else {
+                inbound.cancel()
+                return
+            }
+            Task {
+                await self.acceptClient(
+                    inbound,
+                    on: (connectionId, state.id),
+                    config: config,
+                    privacyContext: privacyContext,
+                    target: (target.host, target.port),
+                    relayDeadlines: relayDeadlines
+                )
+            }
+        }
+        listener.stateUpdateHandler = { [weak self] update in
+            guard case .failed = update else { return }
+            Task { await self?.dropAddedForward(connectionId: connectionId, target: target, listener: listener) }
+        }
+        // The handlers hold the listener, and nothing else cleans up one this does not adopt.
+        let discard = {
+            listener.newConnectionHandler = nil
+            listener.stateUpdateHandler = nil
+            listener.cancel()
+        }
+        let localPort: Int
+        do {
+            localPort = try await Self.startListener(listener, deadline: deadline, timeoutEndpoint: timeoutEndpoint, now: now)
+        } catch {
+            discard()
+            throw error
+        }
+        // The tunnel closed or was replaced while this one dialed.
+        guard tunnels[connectionId]?.id == state.id else {
+            discard()
+            throw TunnelForwardError.tunnelClosed
+        }
+        tunnels[connectionId]?.addedForwards[target] = AddedForward(listener: listener, localPort: localPort)
+        Self.logger.info("SOCKS proxy forward ready for \(connectionId.uuidString, privacy: .public) on 127.0.0.1:\(localPort)")
+        return localPort
+    }
+
+    private func dropAddedForward(connectionId: UUID, target: TunnelForwardTarget, listener: NWListener) {
+        guard tunnels[connectionId]?.addedForwards[target]?.listener === listener else { return }
+        tunnels[connectionId]?.addedForwards[target] = nil
+        listener.cancel()
     }
 
     // Also ends a creation still dialing, so nothing it builds is adopted after the close returned.
@@ -198,8 +317,17 @@ actor SOCKSProxyManager: TunnelManaging {
 
     private func discardTunnel(connectionId: UUID) async throws {
         guard let state = tunnels.removeValue(forKey: connectionId) else { return }
-        state.listener.stateUpdateHandler = nil
-        state.listener.cancel()
+        cancel(state)
+    }
+
+    private func cancel(_ state: TunnelState) {
+        for (key, open) in forwardOpens where key.tunnel == state.id {
+            open.cancel()
+        }
+        for listener in [state.listener] + state.addedForwards.values.map(\.listener) {
+            listener.stateUpdateHandler = nil
+            listener.cancel()
+        }
         for relay in state.relays.values {
             relay.inbound.cancel()
             relay.outbound.cancel()
@@ -220,6 +348,10 @@ actor SOCKSProxyManager: TunnelManaging {
 
     func getLocalPort(connectionId: UUID) -> Int? {
         tunnels[connectionId]?.localPort
+    }
+
+    func addedForwardPorts(connectionId: UUID) -> [Int] {
+        tunnels[connectionId]?.addedForwards.values.map(\.localPort) ?? []
     }
 
     func consumeLastConnectionFailure(connectionId: UUID) -> ConnectionTimeoutError? {
@@ -259,25 +391,25 @@ actor SOCKSProxyManager: TunnelManaging {
         )
     }
 
+    // A client a replaced tunnel's listener accepted late belongs to that tunnel, whose settings it carries.
     private func acceptClient(
         _ inbound: NWConnection,
-        connectionId: UUID,
+        on tunnel: (connectionId: UUID, id: UUID),
         config: SOCKSProxyConfiguration,
         privacyContext: NWParameters.PrivacyContext,
-        targetHost: String,
-        targetPort: Int
+        target: (host: String, port: Int),
+        relayDeadlines: ConnectionRelayDeadlineProvider
     ) {
-        guard let byteCounter = tunnels[connectionId]?.byteCounter else {
+        let connectionId = tunnel.connectionId
+        guard let state = tunnels[connectionId], state.id == tunnel.id else {
             inbound.cancel()
             return
         }
+        let byteCounter = state.byteCounter
 
         let relayId = UUID()
-        let outbound = Self.makeProxiedConnection(privacyContext: privacyContext, targetHost: targetHost, targetPort: targetPort)
-        guard let relayBudget = tunnels[connectionId]?.relayDeadlines.next(startedAt: now()) else {
-            inbound.cancel()
-            return
-        }
+        let outbound = Self.makeProxiedConnection(privacyContext: privacyContext, targetHost: target.host, targetPort: target.port)
+        let relayBudget = relayDeadlines.next(startedAt: now())
         tunnels[connectionId]?.relays[relayId] = RelayPair(inbound: inbound, outbound: outbound)
 
         inbound.stateUpdateHandler = { [weak self] state in
@@ -345,10 +477,7 @@ actor SOCKSProxyManager: TunnelManaging {
     private func handleListenerDeath(connectionId: UUID, listener: NWListener, error: NWError) async {
         guard let state = tunnels[connectionId], state.listener === listener else { return }
         tunnels.removeValue(forKey: connectionId)
-        for relay in state.relays.values {
-            relay.inbound.cancel()
-            relay.outbound.cancel()
-        }
+        cancel(state)
         Self.logger.warning("SOCKS proxy listener died for \(connectionId.uuidString, privacy: .public): \(error.localizedDescription)")
         await DatabaseManager.shared.handleSOCKSProxyTunnelDied(connectionId: connectionId)
     }

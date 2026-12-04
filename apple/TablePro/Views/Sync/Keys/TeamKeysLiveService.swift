@@ -84,6 +84,10 @@ internal final class TeamKeysLiveService: TeamKeysService {
         try await service().dismissKeyNotice(notice: notice)
     }
 
+    func syncKeysNow() async throws {
+        try await service().syncKeysNow()
+    }
+
     static func snapshot(_ info: TeamKeysInfo) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: info.version,
@@ -103,7 +107,10 @@ internal final class TeamKeysLiveService: TeamKeysService {
                     version: $0.version,
                     canReconfirm: $0.canReconfirm
                 )
-            }
+            },
+            soleConfirmer: info.soleConfirmer,
+            holdersKnown: info.holdersKnown,
+            rosterKnown: info.rosterKnown
         )
     }
 }

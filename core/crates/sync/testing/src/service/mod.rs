@@ -1,11 +1,12 @@
 // An in-memory `/v2/sync` server with 0051's record rules: change tags that carry the epoch, conditional writes, create
 // only key kinds, change sets applied whole and never split across pages, idempotent replays, snapshots then deltas,
-// epochs with their cuts, and the scopes body. It checks no signature or key-object statement: those are the real
+// epochs with their cuts, the scopes body, and 0114's sealed personal records under keyed ids. It checks no signature or key-object statement: those are the real
 // server's (S3K) and the hostile fake's (K7). One `FakeServer` serves many devices, each through its own `FakeClient`.
 
 mod pull;
 mod push;
 mod scopes;
+mod sealed;
 #[cfg(test)]
 mod tests;
 
@@ -143,6 +144,8 @@ pub(crate) struct CursorState {
     pub(crate) epoch: EpochId,
     pub(crate) phase: CursorPhase,
     pub(crate) pre_approval: bool,
+    // Served to an approved device without `TablePro-Sealed-Records`, so with no personal data kind.
+    pub(crate) unsealed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -154,12 +157,17 @@ pub(crate) struct State {
     pub(crate) idempotency: HashMap<(ScopeOwner, AccountId, String), StoredAnswer>,
     // Each device row's approved DSK: the key device it holds, certified at the current `av`.
     pub(crate) approved: HashMap<DeviceRowId, [u8; 32]>,
+    // Each DSK a row of the account took, kept once the row signs out, is removed or takes another, as the server's
+    // `device_key_devices` keeps key devices.
+    pub(crate) taken: HashSet<(AccountId, [u8; 32])>,
     pub(crate) removed_rows: HashSet<DeviceRowId>,
     pub(crate) stopped: BTreeMap<(TeamId, DeviceRowId), StopReport>,
     pub(crate) policies: Policies,
     pub(crate) lapsed: bool,
     // Accounts whose plan gives neither service_sync nor a team_library seat.
     pub(crate) keyless_plans: HashSet<AccountId>,
+    // Device rows whose sign-in came from a license key.
+    pub(crate) license_key_rows: HashSet<DeviceRowId>,
     // Each device row's sign-in with a fresh step-up, and the account each row belongs to.
     pub(crate) stepped_up: HashSet<DeviceRowId>,
     pub(crate) rows: HashMap<DeviceRowId, AccountId>,
@@ -167,6 +175,10 @@ pub(crate) struct State {
     pub(crate) clock_us: i64,
     // The name a team record's writer goes by, by the writer's account id on the wire.
     pub(crate) writer_names: HashMap<String, String>,
+    // The scopes body lists `sealed_records` (0114, Capability).
+    pub(crate) sealed_records: bool,
+    // The current personal key version of an account whose scope holds no `key.version` record, as a test sets it.
+    pub(crate) personal_versions: HashMap<AccountId, u32>,
 }
 
 impl State {
@@ -219,16 +231,20 @@ impl FakeServer {
             teams: BTreeMap::new(),
             idempotency: HashMap::new(),
             approved: HashMap::new(),
+            taken: HashSet::new(),
             removed_rows: HashSet::new(),
             stopped: BTreeMap::new(),
             policies: Policies::default(),
             lapsed: false,
             keyless_plans: HashSet::new(),
+            license_key_rows: HashSet::new(),
             stepped_up: HashSet::new(),
             rows: HashMap::new(),
             fail_next: Vec::new(),
             clock_us: 1_767_225_600_000_000,
             writer_names: HashMap::new(),
+            sealed_records: true,
+            personal_versions: HashMap::new(),
         };
         state.lineage.push(EpochRow {
             id: EpochId(Uuid::new_v4()),
@@ -254,7 +270,27 @@ impl FakeServer {
             server: Arc::clone(self),
             account,
             device_row,
+            sealed_header: true,
         }
+    }
+
+    // A server release before sealing: its scopes body lists no `sealed_records`.
+    pub fn set_sealed_records(&self, listed: bool) {
+        self.lock().sealed_records = listed;
+    }
+
+    // The personal key version the server holds current for an account with no `key.version` record in its scope.
+    pub fn set_personal_version(&self, account: AccountId, version: u32) {
+        self.lock().personal_versions.insert(account, version);
+    }
+
+    // The account has no personal key version, as before genesis: 0 stands for none.
+    pub fn forget_personal_version(&self, account: AccountId) {
+        self.lock().personal_versions.entry(account).or_insert(0);
+    }
+
+    pub fn personal_version(&self, account: AccountId) -> Option<u32> {
+        self.lock().personal_versions.get(&account).copied()
     }
 
     pub fn epoch(&self) -> EpochId {
@@ -322,7 +358,11 @@ impl FakeServer {
 
     // The device row holds a key device whose DSK is `dsk`, certified at the current `av`.
     pub fn approve(&self, device_row: &DeviceRowId, dsk: [u8; 32]) {
-        self.lock().approved.insert(device_row.clone(), dsk);
+        let mut state = self.lock();
+        if let Some(account) = state.rows.get(device_row).copied() {
+            state.taken.insert((account, dsk));
+        }
+        state.approved.insert(device_row.clone(), dsk);
     }
 
     pub fn unapprove(&self, device_row: &DeviceRowId) {
@@ -368,6 +408,16 @@ impl FakeServer {
             state.keyless_plans.remove(&account);
         } else {
             state.keyless_plans.insert(account);
+        }
+    }
+
+    // The row's sign-in came from a license key: its scopes body lists no personal or history scope.
+    pub fn set_license_key_sign_in(&self, device_row: &DeviceRowId, license_key: bool) {
+        let mut state = self.lock();
+        if license_key {
+            state.license_key_rows.insert(device_row.clone());
+        } else {
+            state.license_key_rows.remove(device_row);
         }
     }
 
@@ -442,12 +492,47 @@ impl FakeServer {
             .insert((kind.as_str().to_owned(), record_id.to_owned()), record);
     }
 
+    // A server that deletes a record itself, with `user` as the person's own deletion would carry.
+    pub fn delete_as_user(&self, owner: ScopeOwner, kind: &str, record_id: &str) {
+        let mut state = self.lock();
+        let revision = state.take_revision();
+        let (now, epoch) = (state.clock_us, state.epoch());
+        if let Some(record) = state
+            .scopes
+            .get_mut(&owner)
+            .and_then(|data| data.records.get_mut(&(kind.to_owned(), record_id.to_owned())))
+        {
+            record.version += 1;
+            record.revision = revision;
+            record.written_epoch = epoch;
+            record.write_tag = *Uuid::new_v4().as_bytes();
+            record.deleted = Some(DeletedReason::User);
+            record.fields = None;
+            record.updated_at_us = now;
+        }
+    }
+
+    // 0114's migration: every record of the account's personal scope but the key objects goes, tombstones included.
+    pub fn purge_personal(&self, account: AccountId) {
+        if let Some(data) = self.lock().scopes.get_mut(&ScopeOwner::Personal(account)) {
+            data.records.retain(|(kind, _), _| kind.starts_with("key."));
+        }
+    }
+
     pub fn stored(&self, owner: ScopeOwner, kind: &str, record_id: &str) -> Option<StoredRecord> {
         self.lock()
             .scopes
             .get(&owner)
             .and_then(|data| data.records.get(&(kind.to_owned(), record_id.to_owned())))
             .cloned()
+    }
+
+    pub fn records(&self, owner: ScopeOwner) -> Vec<StoredRecord> {
+        self.lock()
+            .scopes
+            .get(&owner)
+            .map(|data| data.records.values().cloned().collect())
+            .unwrap_or_default()
     }
 
     pub fn horizon(&self, owner: ScopeOwner) -> u64 {
@@ -470,6 +555,8 @@ pub struct FakeClient {
     pub(crate) server: Arc<FakeServer>,
     pub account: AccountId,
     pub device_row: DeviceRowId,
+    // Each call carries `TablePro-Sealed-Records: 1`, as every build since 0114's does.
+    pub sealed_header: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -482,6 +569,13 @@ pub(crate) enum Approval {
 impl FakeClient {
     pub fn server(&self) -> &Arc<FakeServer> {
         &self.server
+    }
+
+    // A build before 0114, which sends no `TablePro-Sealed-Records`.
+    #[must_use]
+    pub fn without_sealed_header(mut self) -> Self {
+        self.sealed_header = false;
+        self
     }
 
     // The checks every call makes first: injected failures, a removed row, a seat in a team.

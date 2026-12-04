@@ -105,6 +105,12 @@ public enum SurrealServerVersion {
         return (major, minor)
     }
 
+    // "surrealdb-2.1.0" gives "2.1.0", and a pre-release or build suffix is dropped.
+    public static func release(_ raw: String) -> String? {
+        let number = raw.drop { !$0.isNumber }.prefix { $0.isNumber || $0 == "." }
+        return number.isEmpty ? nil : String(number)
+    }
+
     public static func isSupported(_ raw: String) -> Bool {
         guard let version = parse(raw) else { return true }
         return version.major >= 2

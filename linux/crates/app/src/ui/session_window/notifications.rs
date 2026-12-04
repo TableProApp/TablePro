@@ -13,7 +13,7 @@ use super::work_notifier::WorkNotifier;
 use super::{SessionWindow, SessionWindowInput};
 use crate::runtime::{DeliverInput, InputSender};
 use crate::ui::workspace::{Workspace, WorkspaceInput};
-use crate::workspace::CompletedWork;
+use crate::workspace::{CompletedWork, WorkKind, WorkOutcome};
 
 impl SessionWindow {
     /// Called once the window is added to the application, which gives
@@ -55,6 +55,14 @@ impl SessionWindow {
     }
 
     pub(super) fn on_work_completed(&self, work: CompletedWork) {
+        if work.kind == WorkKind::Query
+            && work.outcome == WorkOutcome::Succeeded
+            && let Some(app) = self
+                .application()
+                .and_downcast::<crate::application::TableProApplication>()
+        {
+            app.query_finished(self);
+        }
         let Some(workspace) = self.workspace_with_tab(work.tab) else {
             return;
         };

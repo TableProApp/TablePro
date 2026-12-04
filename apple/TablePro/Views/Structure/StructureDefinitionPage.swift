@@ -160,7 +160,7 @@ struct StructureSectionView: View {
     }
 
     private var emptyText: String {
-        guard editor.searchText.isEmpty else { return String(localized: "No Matches") }
+        guard editor.filterText.isEmpty else { return String(localized: "No Matches") }
         switch section {
         case .columns: return String(localized: "No Columns")
         case .indexes: return String(localized: "No Indexes")

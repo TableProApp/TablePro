@@ -24,6 +24,7 @@ internal static class TeamText
         {
             TeamPublishOutcome.Unchanged => Strings.Get("TeamPublishUnchanged"),
             TeamPublishOutcome.Published published => Strings.Plural("TeamPublished", published.Edits, published.Edits),
+            TeamPublishOutcome.PublishedWithoutPasswords left => SyncText.Code(left.Reason),
             TeamPublishOutcome.Conflicts conflicts => Strings.Plural("TeamPublishConflicts", conflicts.Count, conflicts.Count),
             TeamPublishOutcome.Queued queued => Strings.Sentences(
                 queued.Code is { } code ? SyncText.Code(code) : null,
@@ -52,11 +53,14 @@ internal static class TeamText
     public static string ConflictTitle(TeamConflict conflict)
     {
         var name = TeamConflicts.Name(conflict) ?? conflict.Record.RecordId;
-        return Strings.Format("TeamConflictTitle_" + TeamConflicts.Case(conflict), name);
+        return Strings.Format(TeamConflicts.TitleKey(conflict), name);
     }
 
+    // A personal conflict names no team.
     public static string ConflictMessage(TeamConflict conflict, string? team) =>
-        Strings.Format("TeamConflictMessage_" + TeamConflicts.Case(conflict), Team(team));
+        TeamConflicts.Personal(conflict)
+            ? Strings.Get(TeamConflicts.MessageKey(conflict))
+            : Strings.Format(TeamConflicts.MessageKey(conflict), Team(team));
 
     // A field's label where this app names it; the key as the record holds it otherwise.
     public static string Field(string field) => Strings.Get("TeamField_" + field) is { Length: > 0 } label
@@ -69,6 +73,14 @@ internal static class TeamText
         "true" => Strings.Get("TeamValueYes"),
         "false" => Strings.Get("TeamValueNo"),
         _ => value,
+    };
+
+    // Core ADR 0056's name for a secret, as the macOS app's Credentials to Rotate words it.
+    public static string SecretName(string field) => field switch
+    {
+        "password" or "ssh_password" or "ssh_key_passphrase" or "ssh_totp_secret" or "ssl_key_passphrase" =>
+            Strings.Get("TeamSecret_" + field),
+        _ => Strings.Get("TeamSecret_other"),
     };
 
     public static string KeyStatus(TeamKeyStatus status) => Strings.Get("TeamKeyStatus_" + status);

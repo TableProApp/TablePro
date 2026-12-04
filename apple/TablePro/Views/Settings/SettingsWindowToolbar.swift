@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 // Back and Forward as one navigational group, so AppKit draws the window title right after it
 // (System Settings). A pane that filters its own list gets a search item at the trailing edge.
@@ -18,6 +19,15 @@ internal final class SettingsWindowToolbar: NSObject, NSToolbarDelegate {
     private var canGoForward = false
     private var filterPane: SettingsPane?
     private var filter: SettingsPaneFilter?
+    private var keyboardChanges: AnyCancellable?
+
+    override internal init() {
+        super.init()
+        // The hop off the settings write keeps the tooltips from changing part way through it.
+        keyboardChanges = AppEvents.shared.keyboardSettingsChanged
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.applyShortcutHints() }
+    }
 
     internal func makeToolbar() -> NSToolbar {
         // AppKit mirrors an insert or remove into every toolbar sharing the identifier, and a closed
@@ -134,6 +144,7 @@ internal final class SettingsWindowToolbar: NSObject, NSToolbarDelegate {
         }
         navigationGroup = group
         applyNavigationState()
+        applyShortcutHints()
         return group
     }
 
@@ -141,13 +152,13 @@ internal final class SettingsWindowToolbar: NSObject, NSToolbarDelegate {
         guard let subitems = navigationGroup?.subitems, subitems.count == 2 else { return }
         subitems[0].isEnabled = canGoBack
         subitems[1].isEnabled = canGoForward
-        subitems[0].toolTip = Self.toolTip(String(localized: "Back"), action: .navigateBack)
-        subitems[1].toolTip = Self.toolTip(String(localized: "Forward"), action: .navigateForward)
     }
 
-    private static func toolTip(_ title: String, action: ShortcutAction) -> String {
-        guard let key = AppSettingsManager.shared.keyboard.shortcut(for: action) else { return title }
-        return String(format: String(localized: "%@ (%@)"), title, key.displayString)
+    private func applyShortcutHints() {
+        guard let subitems = navigationGroup?.subitems, subitems.count == 2 else { return }
+        let keyboard = AppSettingsManager.shared.keyboard
+        subitems[0].toolTip = keyboard.shortcutHint(String(localized: "Back"), for: .navigateBack)
+        subitems[1].toolTip = keyboard.shortcutHint(String(localized: "Forward"), for: .navigateForward)
     }
 
     @objc private func navigate(_ sender: Any?) {

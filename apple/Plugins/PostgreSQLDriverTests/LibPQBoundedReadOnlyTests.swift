@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import os
 import TableProPluginKit
 import Testing
 
@@ -39,7 +40,8 @@ struct LibPQBoundedReadOnlyTests {
 
     private static func connected(
         to server: LibPQScriptedServer,
-        suppressingCancel: Bool = false
+        suppressingCancel: Bool = false,
+        tickets: PluginStatementTickets = PluginStatementTickets()
     ) async throws -> LibPQPluginConnection {
         let connection = LibPQPluginConnection(
             host: "127.0.0.1",
@@ -47,7 +49,8 @@ struct LibPQBoundedReadOnlyTests {
             user: "postgres",
             password: nil,
             database: "postgres",
-            suppressServerSideCancel: suppressingCancel
+            suppressServerSideCancel: suppressingCancel,
+            statementTickets: tickets
         )
         try await connection.connect()
         try await connection.finishConnecting()
@@ -59,13 +62,15 @@ struct LibPQBoundedReadOnlyTests {
         rowCap: Int,
         byteLimit: Int? = nil,
         parameters: [PluginCellValue]? = nil,
-        query: String = LibPQBoundedReadOnlyTests.events
+        query: String = LibPQBoundedReadOnlyTests.events,
+        ticket: PluginStatementTickets.Ticket? = nil
     ) async throws -> LibPQPluginQueryResult {
         try await connection.boundedReadOnlyStatement(
             query,
             parameters: parameters,
             bound: LibPQReadBound(rowCap: rowCap, byteLimit: byteLimit),
-            scope: LibPQReadOnlyTransaction.Scope(reason: .safeMode, runsInOpenTransaction: false)
+            scope: LibPQReadOnlyTransaction.Scope(reason: .safeMode, runsInOpenTransaction: false),
+            ticket: ticket
         )
     }
 
@@ -252,6 +257,57 @@ struct LibPQBoundedReadOnlyTests {
             Self.declaredEvents,
             LibPQBoundedCursor.savepointRollback,
             Self.events,
+            LibPQReadOnlyTransaction.end,
+        ])
+    }
+
+    // The cursor attempt took the ticket first, and a DECLARE the server refused ran nothing, so the plain read that
+    // follows is still the user's statement.
+    @Test("A Stop during a refused DECLARE's savepoint rollback sends none of the plain read, and still rolls back")
+    func stopDuringRefusedDeclarationRollbackSendsNothing() async throws {
+        let refused = LibPQScriptedServer.Failure(sqlState: "42601", message: "syntax error at or near \"DECLARE\"")
+        let stop = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+        let server = try LibPQScriptedServer(
+            status: { query, earlier in Self.status(query, earlier) },
+            onQuery: { query in
+                guard query == LibPQBoundedCursor.savepointRollback else { return }
+                stop.withLock { $0 }?()
+            },
+            answer: { query in
+                if query.hasPrefix("DECLARE") { return LibPQScriptedServer.Answer(failure: refused) }
+                return query == Self.events ? LibPQScriptedServer.Answer(columns: Self.columns, rows: Self.rows(2)) : nil
+            }
+        )
+        defer { server.close() }
+        server.start()
+        let tickets = PluginStatementTickets()
+        let connection = try await Self.connected(to: server, suppressingCancel: true, tickets: tickets)
+        defer { connection.disconnect() }
+        let before = server.queries.count
+
+        let (armed, arming) = AsyncStream<Void>.makeStream()
+        let statement = Task {
+            for await _ in armed { break }
+            return try await tickets.ticketed { ticket in try await Self.read(connection, rowCap: 3, ticket: ticket) }
+        }
+        stop.withLock { $0 = { statement.cancel() } }
+        arming.yield()
+        arming.finish()
+        let failure: (any Error)?
+        do {
+            _ = try await statement.value
+            failure = nil
+        } catch {
+            failure = error
+        }
+
+        let sent = Array(server.queries.dropFirst(before))
+        #expect(failure is CancellationError)
+        #expect(sent == [
+            LibPQReadOnlyTransaction.begin,
+            LibPQBoundedCursor.savepoint,
+            Self.declaredEvents,
+            LibPQBoundedCursor.savepointRollback,
             LibPQReadOnlyTransaction.end,
         ])
     }

@@ -27,7 +27,7 @@ internal struct ResetProposalSheet: View {
             ZStack(alignment: .topLeading) {
                 switch proposal.phase {
                 case .explain, .preparing:
-                    ResetExplainStep(kind: proposal.kind)
+                    ResetExplainStep(kind: proposal.kind, teamsWarning: proposal.teamsWarning)
                 case .showKey:
                     ResetRecoveryKeyStep(groups: proposal.groups)
                 case .typeBack, .submitting:
@@ -52,6 +52,7 @@ internal struct ResetProposalSheet: View {
         }
         .frame(width: 520)
         .interactiveDismissDisabled(proposal.phase == .preparing || proposal.phase == .submitting)
+        .task { await proposal.readTeams() }
         .onDisappear {
             Task { await proposal.close() }
         }
@@ -105,6 +106,7 @@ internal struct ResetProposalSheet: View {
 
 private struct ResetExplainStep: View {
     let kind: ResetKindTag
+    let teamsWarning: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -124,6 +126,9 @@ private struct ResetExplainStep: View {
                 paragraph(String(localized: "The reset waits 7 days. Your other devices, or your recovery key if you find it, can cancel it in that time."))
                 paragraph(String(localized: "Then TablePro Sync deletes everything you synced to it, passwords and query history included. Team libraries stay."))
                 paragraph(String(localized: "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords."))
+            }
+            if let teamsWarning {
+                NoticeLabel(teamsWarning, severity: .warning)
             }
         }
     }
@@ -175,6 +180,10 @@ private struct ResetTypeBackStep: View {
             Text("Type two of its groups from what you saved, so you know the copy is right.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            // Again before the reset goes up, in case the teams were read after the first step.
+            if let teamsWarning = proposal.teamsWarning {
+                NoticeLabel(teamsWarning, severity: .warning)
+            }
             Form {
                 ForEach(Array(proposal.checkedGroups.enumerated()), id: \.offset) { index, group in
                     TextField(String(format: String(localized: "Group %lld"), group), text: typedBinding(index))

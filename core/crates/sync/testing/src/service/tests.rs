@@ -116,6 +116,29 @@ fn rejected(outcome: &ChangeOutcome) -> RejectedCode {
     }
 }
 
+// A team the account owns, whose records stay plaintext (0114), for the rules every scope shares.
+fn team() -> TeamId {
+    TeamId(Uuid::from_u128(0x7EA4))
+}
+
+fn keys() -> crate::TestPersonalKeys {
+    let origin = tablepro_keys::encoding::Origin::parse("https://sync.example.com").unwrap();
+    crate::TestPersonalKeys::new(origin, account())
+}
+
+// A personal `tag` sealed under the account's personal key at version 1, which the server holds current.
+fn sealed_tag(server: &FakeServer) -> Change {
+    server.set_personal_version(account(), 1);
+    let body = keys().seal_one(
+        "tag",
+        CONNECTION,
+        Version::FIRST,
+        Version::FIRST,
+        tablepro_sync::api::key_flows::RecordBody::Fields(json!({"name": "a"})),
+    );
+    write("tag", &keys().wire_id("tag", CONNECTION), None, body)
+}
+
 fn member(av: u32) -> String {
     format!("{ACCOUNT}/{av}")
 }
@@ -146,30 +169,31 @@ async fn key_versions(device: &Device, upto: u32) {
 #[tokio::test]
 async fn a_write_applies_only_on_the_stored_tag_and_a_create_over_a_record_conflicts() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
 
     let created = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, None, json!({"name": "a"}))],
         )
         .await;
     let tag = tag_of(&created.unwrap()[0]);
     let again = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, None, json!({"name": "b"}))],
         )
         .await;
     let edited = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, Some(tag.clone()), json!({"name": "c"}))],
         )
         .await;
     let stale = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, Some(tag), json!({"name": "d"}))],
         )
         .await;
@@ -181,7 +205,7 @@ async fn a_write_applies_only_on_the_stored_tag_and_a_create_over_a_record_confl
         if stored.service.is_some_and(|stamp| stamp.version == 2) && stored.fields.is_none())
     );
     let stored = server
-        .stored(ScopeOwner::Personal(account()), "connection", CONNECTION)
+        .stored(ScopeOwner::Team(team()), "connection", CONNECTION)
         .unwrap();
     assert_eq!(stored.fields, Some(json!({"name": "c"})));
 }
@@ -189,30 +213,31 @@ async fn a_write_applies_only_on_the_stored_tag_and_a_create_over_a_record_confl
 #[tokio::test]
 async fn a_delete_tombstones_and_a_patch_on_the_tombstone_s_tag_revives_it() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     let created = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, None, json!({"name": "a"}))],
         )
         .await;
 
     let deleted = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![delete("connection", CONNECTION, Some(tag_of(&created.unwrap()[0])))],
         )
         .await;
     let tombstone_tag = tag_of(&deleted.unwrap()[0]);
     let deleted_again = mac
-        .push(ScopeName::Personal, vec![delete("connection", CONNECTION, None)])
+        .push(ScopeName::Team(team()), vec![delete("connection", CONNECTION, None)])
         .await;
     let absent = mac
-        .push(ScopeName::Personal, vec![delete("group", CONNECTION, None)])
+        .push(ScopeName::Team(team()), vec![delete("group", CONNECTION, None)])
         .await;
     let revived = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write(
                 "connection",
                 CONNECTION,
@@ -235,7 +260,7 @@ async fn a_delete_tombstones_and_a_patch_on_the_tombstone_s_tag_revives_it() {
     ));
     tag_of(&revived.unwrap()[0]);
     let stored = server
-        .stored(ScopeOwner::Personal(account()), "connection", CONNECTION)
+        .stored(ScopeOwner::Team(team()), "connection", CONNECTION)
         .unwrap();
     assert_eq!((stored.deleted, stored.fields), (None, Some(json!({"name": "b"}))));
 }
@@ -243,11 +268,12 @@ async fn a_delete_tombstones_and_a_patch_on_the_tombstone_s_tag_revives_it() {
 #[tokio::test]
 async fn a_tag_from_before_a_restore_never_matches_even_at_the_same_version() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     let backup = server.backup();
     let lost = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, None, json!({"name": "lost"}))],
         )
         .await;
@@ -256,14 +282,14 @@ async fn a_tag_from_before_a_restore_never_matches_even_at_the_same_version() {
     server.restore(&backup);
     let other = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, None, json!({"name": "new"}))],
         )
         .await;
     let other_tag = tag_of(&other.unwrap()[0]);
     let stale = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write("connection", CONNECTION, Some(lost_tag.clone()), json!({"x": 1}))],
         )
         .await;
@@ -271,7 +297,7 @@ async fn a_tag_from_before_a_restore_never_matches_even_at_the_same_version() {
     assert_ne!(lost_tag, other_tag);
     assert_eq!(
         server
-            .stored(ScopeOwner::Personal(account()), "connection", CONNECTION)
+            .stored(ScopeOwner::Team(team()), "connection", CONNECTION)
             .unwrap()
             .version,
         1
@@ -282,26 +308,30 @@ async fn a_tag_from_before_a_restore_never_matches_even_at_the_same_version() {
 #[tokio::test]
 async fn a_push_in_another_epoch_is_refused_whole_and_an_old_cursor_expires() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     mac.push(
-        ScopeName::Personal,
+        ScopeName::Team(team()),
         vec![write("tag", CONNECTION, None, json!({"name": "a"}))],
     )
     .await
     .unwrap();
-    let (_, cursor) = mac.pull_all(ScopeName::Personal).await;
-    let old = mac.batch(ScopeName::Personal, vec![write("group", CONNECTION, None, json!({}))]);
+    let (_, cursor) = mac.pull_all(ScopeName::Team(team())).await;
+    let old = mac.batch(
+        ScopeName::Team(team()),
+        vec![write("group", CONNECTION, None, json!({}))],
+    );
 
     server.new_epoch();
 
     assert_eq!(mac.client.push(old).await.unwrap_err(), TransportError::EpochChanged);
     assert_eq!(
-        mac.pull(ScopeName::Personal, Some(cursor)).await.unwrap_err(),
+        mac.pull(ScopeName::Team(team()), Some(cursor)).await.unwrap_err(),
         TransportError::CursorExpired
     );
     let garbled = Cursor::Service("not-a-cursor".to_owned());
     assert_eq!(
-        mac.pull(ScopeName::Personal, Some(garbled)).await.unwrap_err(),
+        mac.pull(ScopeName::Team(team()), Some(garbled)).await.unwrap_err(),
         TransportError::CursorExpired
     );
 }
@@ -309,18 +339,19 @@ async fn a_push_in_another_epoch_is_refused_whole_and_an_old_cursor_expires() {
 #[tokio::test]
 async fn a_restore_lists_the_new_epoch_with_each_scope_s_kept_revision() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     mac.push(
-        ScopeName::Personal,
+        ScopeName::Team(team()),
         vec![write("tag", CONNECTION, None, json!({"name": "a"}))],
     )
     .await
     .unwrap();
-    let kept = server.horizon(ScopeOwner::Personal(account()));
+    let kept = server.horizon(ScopeOwner::Team(team()));
     let backup = server.backup();
     let first = server.epoch();
     mac.push(
-        ScopeName::Personal,
+        ScopeName::Team(team()),
         vec![write("group", CONNECTION, None, json!({"name": "b"}))],
     )
     .await
@@ -333,10 +364,13 @@ async fn a_restore_lists_the_new_epoch_with_each_scope_s_kept_revision() {
     let ids: Vec<_> = lineage.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, [first, restored]);
     assert!(!ids.contains(&lost_epoch));
-    assert_eq!(lineage[1].1.get(&ScopeOwner::Personal(account())), Some(&kept));
-    assert!(server.horizon(ScopeOwner::Personal(account())) < (1 << 40));
+    assert_eq!(lineage[1].1.get(&ScopeOwner::Team(team())), Some(&kept));
+    assert!(server.horizon(ScopeOwner::Team(team())) < (1 << 40));
     let next = mac
-        .push(ScopeName::Personal, vec![write("group", CONNECTION, None, json!({}))])
+        .push(
+            ScopeName::Team(team()),
+            vec![write("group", CONNECTION, None, json!({}))],
+        )
         .await
         .unwrap();
     assert!(matches!(&next[0], ChangeOutcome::Applied { service: Some(stamp), .. } if stamp.revision > 1 << 40));
@@ -411,9 +445,10 @@ async fn a_change_set_applies_whole_or_answers_change_set_for_the_rest() {
 #[tokio::test]
 async fn a_replay_answers_what_applied_and_another_body_under_the_key_is_refused() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     let batch = mac.batch(
-        ScopeName::Personal,
+        ScopeName::Team(team()),
         vec![write("tag", CONNECTION, None, json!({"name": "a"}))],
     );
 
@@ -425,7 +460,7 @@ async fn a_replay_answers_what_applied_and_another_body_under_the_key_is_refused
     assert_eq!(first, replay);
     assert_eq!(
         server
-            .stored(ScopeOwner::Personal(account()), "tag", CONNECTION)
+            .stored(ScopeOwner::Team(team()), "tag", CONNECTION)
             .unwrap()
             .version,
         1
@@ -467,24 +502,25 @@ async fn a_push_that_names_a_record_twice_or_holds_too_many_changes_is_malformed
 #[tokio::test]
 async fn a_snapshot_then_the_changes_after_its_mark_then_an_empty_page_caught_up() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     let ids: Vec<String> = (0..3).map(|_| Uuid::new_v4().to_string().to_uppercase()).collect();
     for id in &ids {
-        mac.push(ScopeName::Personal, vec![write("tag", id, None, json!({}))])
+        mac.push(ScopeName::Team(team()), vec![write("tag", id, None, json!({}))])
             .await
             .unwrap();
     }
 
-    let first = mac.pull(ScopeName::Personal, None).await.unwrap();
+    let first = mac.pull(ScopeName::Team(team()), None).await.unwrap();
     let late = Uuid::new_v4().to_string().to_uppercase();
-    mac.push(ScopeName::Personal, vec![write("tag", &late, None, json!({}))])
+    mac.push(ScopeName::Team(team()), vec![write("tag", &late, None, json!({}))])
         .await
         .unwrap();
-    let (rest, _) = mac.pull_all(ScopeName::Personal).await;
+    let (rest, _) = mac.pull_all(ScopeName::Team(team())).await;
     let mut cursor = first.cursor.clone();
     let mut tail = Vec::new();
     loop {
-        let page = mac.pull(ScopeName::Personal, cursor).await.unwrap();
+        let page = mac.pull(ScopeName::Team(team()), cursor).await.unwrap();
         tail.extend(page.records.iter().map(|record| record.record_id.clone()));
         cursor = page.cursor;
         if page.caught_up {
@@ -513,9 +549,7 @@ async fn a_scope_never_written_answers_an_empty_page_with_no_cursor() {
 async fn a_page_never_ends_inside_a_change_set() {
     let server = FakeServer::new();
     let mac = device(&server, "dev_mac", true);
-    mac.push(ScopeName::Personal, vec![write("tag", CONNECTION, None, json!({}))])
-        .await
-        .unwrap();
+    mac.push(ScopeName::Personal, vec![sealed_tag(&server)]).await.unwrap();
     let (_, cursor) = mac.pull_all(ScopeName::Personal).await;
     let set: Vec<Change> = (1..=3)
         .map(|av| write("key.recovery", &member(av), None, json!({"suite": "tp1"})))
@@ -632,16 +666,23 @@ async fn a_reserved_kind_outside_its_scopes_and_a_value_the_rules_refuse_are_rej
     let server = FakeServer::new();
     let mac = device(&server, "dev_mac", true);
 
-    let outcomes = mac
+    server.add_team(team(), &[(account(), Role::Owner)]);
+    let mut outcomes = mac
         .push(
             ScopeName::Personal,
-            vec![
-                write("library_folder", CONNECTION, None, json!({})),
-                write("tag", CONNECTION, None, json!({"password": "x"})),
-            ],
+            vec![write("library_folder", CONNECTION, None, json!({}))],
         )
         .await
         .unwrap();
+    // Personal records are sealed, so the value rules show on a team's plaintext.
+    outcomes.extend(
+        mac.push(
+            ScopeName::Team(team()),
+            vec![write("tag", CONNECTION, None, json!({"password": "x"}))],
+        )
+        .await
+        .unwrap(),
+    );
     let history = mac
         .push(ScopeName::History, vec![write("tag", CONNECTION, None, json!({}))])
         .await
@@ -655,10 +696,11 @@ async fn a_reserved_kind_outside_its_scopes_and_a_value_the_rules_refuse_are_rej
 #[tokio::test]
 async fn a_null_in_a_patch_removes_its_member_and_a_null_the_record_would_keep_is_refused() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     let created = mac
         .push(
-            ScopeName::Personal,
+            ScopeName::Team(team()),
             vec![write(
                 "saved_query",
                 CONNECTION,
@@ -681,7 +723,10 @@ async fn a_null_in_a_patch_removes_its_member_and_a_null_the_record_would_keep_i
         patch: json!({"tags": [null]}),
     };
 
-    let outcomes = mac.push(ScopeName::Personal, vec![released, kept_null]).await.unwrap();
+    let outcomes = mac
+        .push(ScopeName::Team(team()), vec![released, kept_null])
+        .await
+        .unwrap();
 
     assert!(
         matches!(&outcomes[0], ChangeOutcome::Applied { .. }),
@@ -690,7 +735,7 @@ async fn a_null_in_a_patch_removes_its_member_and_a_null_the_record_would_keep_i
     );
     assert_eq!(rejected(&outcomes[1]), RejectedCode::BadValue);
     let stored = server
-        .stored(ScopeOwner::Personal(account()), "saved_query", CONNECTION)
+        .stored(ScopeOwner::Team(team()), "saved_query", CONNECTION)
         .unwrap();
     assert_eq!(stored.fields, Some(json!({"name": "q"})));
 }
@@ -763,7 +808,7 @@ async fn the_scopes_body_answers_not_modified_until_a_role_changes() {
     let team = TeamId(Uuid::new_v4());
     server.add_team(team, &[(account(), Role::Editor)]);
     let mac = device(&server, "dev_mac", true);
-    let ScopesAnswer::Body { body, etag } = mac.client.scopes(None, mac.proof()).await.unwrap() else {
+    let ScopesAnswer::Body { body, etag, .. } = mac.client.scopes(None, mac.proof()).await.unwrap() else {
         panic!("no body");
     };
 
@@ -806,11 +851,11 @@ async fn removing_a_row_needs_a_step_up_and_the_removed_device_is_told_on_every_
 
     let without = mac
         .client
-        .remove_device_row(lost.client.device_row.clone(), mac.key.clone())
+        .remove_device_row(lost.client.device_row.clone(), None, mac.key.clone())
         .await;
     server.set_step_up(&mac.client.device_row, true);
     mac.client
-        .remove_device_row(lost.client.device_row.clone(), mac.key.clone())
+        .remove_device_row(lost.client.device_row.clone(), None, mac.key.clone())
         .await
         .unwrap();
 
@@ -1030,10 +1075,10 @@ async fn a_row_of_another_account_cannot_be_removed_and_a_removed_row_cannot_rev
 
     let other = mac
         .client
-        .remove_device_row(stranger.device_row.clone(), mac.key.clone())
+        .remove_device_row(stranger.device_row.clone(), None, mac.key.clone())
         .await;
     mac.client
-        .remove_device_row(lost.client.device_row.clone(), mac.key.clone())
+        .remove_device_row(lost.client.device_row.clone(), None, mac.key.clone())
         .await
         .unwrap();
 
@@ -1047,15 +1092,16 @@ async fn a_row_of_another_account_cannot_be_removed_and_a_removed_row_cannot_rev
 #[tokio::test]
 async fn a_pulled_record_names_the_account_that_wrote_it() {
     let server = FakeServer::new();
+    server.add_team(team(), &[(account(), Role::Owner)]);
     let mac = device(&server, "dev_mac", true);
     mac.push(
-        ScopeName::Personal,
+        ScopeName::Team(team()),
         vec![write("tag", CONNECTION, None, json!({"name": "a"}))],
     )
     .await
     .unwrap();
 
-    let page = mac.pull(ScopeName::Personal, None).await.unwrap();
+    let page = mac.pull(ScopeName::Team(team()), None).await.unwrap();
     let meta = page.records[0].service.clone().unwrap();
 
     assert_eq!(meta.updated_by.as_deref(), Some(ACCOUNT));
@@ -1429,7 +1475,11 @@ async fn sign_out_under_a_reset_s_dsk_ends_that_reset() {
     let mac = device(&server, "dev_mac", true);
     let other = device(&server, "dev_other", true);
     let reset = format!("{ACCOUNT}/8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F78");
-    let body = json!({"suite": "tp1", "device": {"suite": "tp1", "dsk": dsk_of(&mac)}});
+    let body = json!({
+        "suite": "tp1",
+        "account": {"suite": "tp1", "kind": 2},
+        "device": {"suite": "tp1", "dsk": dsk_of(&mac)},
+    });
     mac.push(ScopeName::Personal, vec![write("key.reset", &reset, None, body)])
         .await
         .unwrap();
@@ -1447,4 +1497,230 @@ async fn sign_out_under_a_reset_s_dsk_ends_that_reset() {
 
     assert_eq!(kept, None);
     assert_eq!(ended, Some(DeletedReason::User));
+}
+
+// 0051, Resets: kind 2 comes from a row its proof makes approved, kind 3 from one it does not, and the proposed
+// device certificate names the proof's key.
+#[tokio::test]
+async fn a_reset_proposal_is_judged_by_the_row_s_standing_and_its_proof() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    let signed_in = device(&server, "dev_new", false);
+    let fresh_proof = Device {
+        client: mac.client.clone(),
+        key: DpopKey(Arc::new(Ed25519Seed::generate().unwrap())),
+    };
+    let fresh_dsk = dsk_of(&fresh_proof);
+    let proposal = |id: &str, kind: u64, dsk: &str| {
+        write(
+            "key.reset",
+            &format!("{ACCOUNT}/{id}"),
+            None,
+            json!({
+                "suite": "tp1",
+                "account": {"suite": "tp1", "kind": kind},
+                "device": {"suite": "tp1", "dsk": dsk},
+            }),
+        )
+    };
+
+    let kind_2_fresh_keys = fresh_proof
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F71", 2, &fresh_dsk)],
+        )
+        .await
+        .unwrap();
+    let kind_3_approved = mac
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F72", 3, &dsk_of(&mac))],
+        )
+        .await
+        .unwrap();
+    let kind_2_signed_in = signed_in
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F73", 2, &dsk_of(&signed_in))],
+        )
+        .await
+        .unwrap();
+    let another_dsk = mac
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F74", 2, &fresh_dsk)],
+        )
+        .await
+        .unwrap();
+    let kind_3_signed_in = signed_in
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F75", 3, &dsk_of(&signed_in))],
+        )
+        .await
+        .unwrap();
+    let kind_2_approved = mac
+        .push(
+            ScopeName::Personal,
+            vec![proposal("8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F76", 2, &dsk_of(&mac))],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(rejected(&kind_2_fresh_keys[0]), RejectedCode::BadStatement);
+    assert_eq!(rejected(&kind_3_approved[0]), RejectedCode::BadStatement);
+    assert_eq!(rejected(&kind_2_signed_in[0]), RejectedCode::BadStatement);
+    assert_eq!(rejected(&another_dsk[0]), RejectedCode::WriterBound);
+    tag_of(&kind_3_signed_in[0]);
+    tag_of(&kind_2_approved[0]);
+}
+
+// 0114, What the server checks: a personal data kind only as a sealed body under a wire id and the current personal
+// key version, never deleted, and only from a client that asks for sealed records.
+#[tokio::test]
+async fn a_personal_record_is_taken_only_sealed_under_a_wire_id_and_the_current_key_version() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    let created = mac.push(ScopeName::Personal, vec![sealed_tag(&server)]).await.unwrap();
+    let wire = keys().wire_id("tag", CONNECTION);
+    let tag = tag_of(&created[0]);
+    // A device of the account that holds versions 1 to 3 seals under each.
+    let at = |kv: u32| {
+        let mut keys = keys();
+        keys.newest = Version::new(3).unwrap();
+        keys.seal_one(
+            "tag",
+            CONNECTION,
+            Version::new(kv).unwrap(),
+            Version::FIRST,
+            tablepro_sync::api::key_flows::RecordBody::Fields(json!({"name": "b"})),
+        )
+    };
+    let mut extra = at(1);
+    extra["x"] = json!(1);
+    let mut short_nonce = at(1);
+    short_nonce["nonce"] = json!("AAAA");
+
+    let refused = mac
+        .push(
+            ScopeName::Personal,
+            vec![
+                write(
+                    "connection",
+                    &keys().wire_id("connection", CONNECTION),
+                    None,
+                    json!({"name": "plain"}),
+                ),
+                delete("tag", &wire, Some(tag.clone())),
+                write("group", &keys().wire_id("group", CONNECTION), None, extra),
+                write(
+                    "saved_query",
+                    &keys().wire_id("saved_query", CONNECTION),
+                    None,
+                    short_nonce,
+                ),
+                write("tag", CONNECTION, None, at(1)),
+            ],
+        )
+        .await
+        .unwrap();
+    server.set_personal_version(account(), 2);
+    let stale = mac
+        .push(ScopeName::Personal, vec![write("tag", &wire, Some(tag.clone()), at(1))])
+        .await
+        .unwrap();
+    let unknown = mac
+        .push(ScopeName::Personal, vec![write("tag", &wire, Some(tag), at(3))])
+        .await
+        .unwrap();
+
+    let codes: Vec<RejectedCode> = refused.iter().map(rejected).collect();
+    assert_eq!(
+        codes,
+        [
+            RejectedCode::SealedRequired,
+            RejectedCode::SealedRequired,
+            RejectedCode::SealedRequired,
+            RejectedCode::SealedRequired,
+            RejectedCode::BadRecordId,
+        ]
+    );
+    assert_eq!(rejected(&stale[0]), RejectedCode::KeyVersionStale);
+    assert_eq!(rejected(&unknown[0]), RejectedCode::KeyVersionUnknown);
+}
+
+// 0114, Clients ask for sealed records: without the header an approved pull serves no personal data kind and a push of
+// one is refused; the cursor it got expires once the header comes. With it a plaintext row is skipped and a sealed
+// create over it applies.
+#[tokio::test]
+async fn a_client_that_asks_for_no_sealed_records_gets_none_and_its_cursor_expires_once_it_asks() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    mac.push(ScopeName::Personal, vec![sealed_tag(&server)]).await.unwrap();
+    mac.push(
+        ScopeName::Personal,
+        vec![write("key.account", &member(1), None, json!({"suite": "tp1"}))],
+    )
+    .await
+    .unwrap();
+    let older = Device {
+        client: mac.client.clone().without_sealed_header(),
+        key: mac.key.clone(),
+    };
+
+    let (seen, cursor) = older.pull_all(ScopeName::Personal).await;
+    let pushed = older
+        .push(ScopeName::Personal, vec![sealed_tag(&server)])
+        .await
+        .unwrap();
+    let expired = mac.pull(ScopeName::Personal, Some(cursor)).await.unwrap_err();
+    server.plant(
+        ScopeOwner::Personal(account()),
+        tablepro_records::Kind::Group,
+        &keys().wire_id("group", CONNECTION),
+        json!({"name": "plaintext an older task wrote"}),
+    );
+    let (with_header, _) = mac.pull_all(ScopeName::Personal).await;
+    let over = mac
+        .push(
+            ScopeName::Personal,
+            vec![write(
+                "group",
+                &keys().wire_id("group", CONNECTION),
+                None,
+                keys().seal_one(
+                    "group",
+                    CONNECTION,
+                    Version::FIRST,
+                    Version::FIRST,
+                    tablepro_sync::api::key_flows::RecordBody::Fields(json!({"name": "g"})),
+                ),
+            )],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(seen, [member(1)]);
+    assert_eq!(rejected(&pushed[0]), RejectedCode::SealedRequired);
+    assert_eq!(expired, TransportError::CursorExpired);
+    assert_eq!(with_header.len(), 2, "{with_header:?}");
+    assert!(!with_header.contains(&keys().wire_id("group", CONNECTION)));
+    tag_of(&over[0]);
+}
+
+#[tokio::test]
+async fn the_scopes_body_lists_sealed_records_until_the_server_is_an_older_release() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    let listed = |answer: ScopesAnswer| match answer {
+        ScopesAnswer::Body { body, .. } => body.capabilities,
+        ScopesAnswer::NotModified => panic!("a body"),
+    };
+
+    let now = listed(mac.client.scopes(None, mac.proof()).await.unwrap());
+    server.set_sealed_records(false);
+    let older = listed(mac.client.scopes(None, mac.proof()).await.unwrap());
+
+    assert_eq!(now, ["sealed_records"]);
+    assert!(older.is_empty());
 }

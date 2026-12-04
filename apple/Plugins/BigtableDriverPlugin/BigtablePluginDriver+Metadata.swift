@@ -37,7 +37,7 @@ extension BigtablePluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: "Bigtable")
+        PluginTableMetadata(tableName: table)
     }
 
     private func sampledColumns(table: String) async throws -> [String] {

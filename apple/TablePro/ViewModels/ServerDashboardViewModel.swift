@@ -61,6 +61,11 @@ final class ServerDashboardViewModel: ObservableObject {
     // MARK: - Private
 
     nonisolated(unsafe) private var refreshTask: Task<Void, Never>?
+    // What Refresh Now, Terminate or Cancel Query asked for and has not run, forcing the tiles when any of them did.
+    private var requestedRefresh: Bool?
+    // Held for the whole pass. The spinner is not the lock: stopAutoRefresh clears it while a pass may still be finishing.
+    private var isPassRunning = false
+    private var passWaiters: [CheckedContinuation<Void, Never>] = []
     private var isOnScreen = false
     private var isWindowVisible = true
     private let services: AppServices
@@ -126,6 +131,7 @@ final class ServerDashboardViewModel: ObservableObject {
 
     func stopAutoRefresh() {
         isOnScreen = false
+        requestedRefresh = nil
         restartRefreshLoop()
         refreshStatus.isRefreshing = false
     }
@@ -141,9 +147,16 @@ final class ServerDashboardViewModel: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         updateTileActivity()
-        guard isOnScreen, isWindowVisible, refreshInterval != .off else { return }
+        guard isOnScreen, isWindowVisible else { return }
 
+        // What was asked for while the window was hidden runs now, in a task of its own like any request.
+        if requestedRefresh != nil {
+            Task { [weak self] in await self?.runRequestedRefresh() }
+        }
+        guard refreshInterval != .off else { return }
         refreshTask = Task { [weak self] in
+            // A pass still finishing from before the restart would otherwise drop this cycle's first tick.
+            await self?.waitForRunningPass()
             while !Task.isCancelled {
                 guard let self else { return }
                 if !self.isPaused {
@@ -179,7 +192,28 @@ final class ServerDashboardViewModel: ObservableObject {
     }
 
     func refreshNow() async {
-        await refresh(forcingTiles: true)
+        await requestRefresh(forcingTiles: true)
+    }
+
+    // A request runs in its caller's task once the running pass ends, never inside the cycle's task, which an interval
+    // change or a hidden window cancels. Requests made during one pass share the next. A cycle's own tick that finds a
+    // pass running is dropped instead: that pass is as fresh.
+    private func requestRefresh(forcingTiles: Bool) async {
+        requestedRefresh = (requestedRefresh ?? false) || forcingTiles
+        await runRequestedRefresh()
+    }
+
+    private func runRequestedRefresh() async {
+        await waitForRunningPass()
+        guard isOnScreen, isWindowVisible, let forcing = requestedRefresh else { return }
+        requestedRefresh = nil
+        await refresh(forcingTiles: forcing)
+    }
+
+    private func waitForRunningPass() async {
+        while isPassRunning {
+            await withCheckedContinuation { passWaiters.append($0) }
+        }
     }
 
     private static func readExecutor(
@@ -233,7 +267,7 @@ final class ServerDashboardViewModel: ObservableObject {
     }
 
     private func refresh(forcingTiles: Bool) async {
-        guard !refreshStatus.isRefreshing else { return }
+        guard !isPassRunning else { return }
         guard provider != nil else {
             Self.logger.warning("No query provider available for \(self.databaseType.rawValue)")
             return
@@ -243,8 +277,15 @@ final class ServerDashboardViewModel: ObservableObject {
         adoptProvider(forServerVersion: liveDriver.serverVersion)
         guard let provider else { return }
 
+        isPassRunning = true
         refreshStatus.isRefreshing = true
-        defer { refreshStatus.isRefreshing = false }
+        defer {
+            isPassRunning = false
+            refreshStatus.isRefreshing = false
+            let waiters = passWaiters
+            passWaiters = []
+            waiters.forEach { $0.resume() }
+        }
 
         let execute = Self.readExecutor(connectionId: connectionId, services: services)
 
@@ -328,7 +369,7 @@ final class ServerDashboardViewModel: ObservableObject {
             }
             _ = try await driver.execute(query: sql)
             Self.logger.info("Killed session \(processId)")
-            await refresh(forcingTiles: false)
+            await requestRefresh(forcingTiles: false)
         } catch {
             Self.logger.error("Failed to kill session \(processId): \(error.localizedDescription)")
             actionError = error.localizedDescription
@@ -368,7 +409,7 @@ final class ServerDashboardViewModel: ObservableObject {
             }
             _ = try await driver.execute(query: sql)
             Self.logger.info("Cancelled query for process \(processId)")
-            await refresh(forcingTiles: false)
+            await requestRefresh(forcingTiles: false)
         } catch {
             Self.logger.error("Failed to cancel query for process \(processId): \(error.localizedDescription)")
             actionError = error.localizedDescription

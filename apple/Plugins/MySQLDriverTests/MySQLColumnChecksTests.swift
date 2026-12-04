@@ -43,37 +43,66 @@ struct MySQLColumnChecksTests {
 
     // MARK: - Placement
 
-    @Test("Each clause goes to the column whose line ends with it, whatever the constraint is named")
-    func clausesArePlacedByLine() {
-        let placed = MySQLColumnChecks.place(
-            clauses: ["`b` > `a`", "`g` > 0", "json_valid(`j`)", "`m` > 0"],
-            columns: ["id", "j", "m", "a", "b", "g"],
-            createTable: createTable
-        )
-        #expect(placed == ["j": "json_valid(`j`)", "m": "`m` > 0", "b": "`b` > `a`", "g": "`g` > 0"])
+    @Test("Each column's own check is read from its line, whatever the constraint is named")
+    func checksAreReadFromTheLine() {
+        let own = MySQLColumnChecks.ownChecks(columns: ["id", "j", "m", "a", "b", "g"], createTable: createTable)
+        #expect(own == ["j": "json_valid(`j`)", "m": "`m` > 0", "b": "`b` > `a`", "g": "`g` > 0"])
     }
 
     @Test("Under ANSI_QUOTES the names and the clauses are double-quoted")
-    func ansiQuotesArePlaced() {
+    func ansiQuotesAreRead() {
         let ansi = createTable.replacingOccurrences(of: "`", with: "\"")
-        let placed = MySQLColumnChecks.place(
-            clauses: ["\"m\" > 0", "json_valid(\"j\")"],
-            columns: ["id", "j", "m"],
-            createTable: ansi
-        )
-        #expect(placed == ["j": "json_valid(\"j\")", "m": "\"m\" > 0"])
-    }
-
-    @Test("A clause no column line ends with is placed nowhere")
-    func unplacedClauseStaysUnplaced() {
-        let placed = MySQLColumnChecks.place(clauses: ["`zz` > 0"], columns: ["id", "m"], createTable: createTable)
-        #expect(placed.isEmpty)
+        let own = MySQLColumnChecks.ownChecks(columns: ["id", "j", "m"], createTable: ansi)
+        #expect(own == ["j": "json_valid(\"j\")", "m": "\"m\" > 0"])
     }
 
     @Test("A table-level constraint is never a column's")
-    func tableLevelCheckIsNotPlaced() {
-        let placed = MySQLColumnChecks.place(clauses: ["`a` < 100"], columns: ["a"], createTable: createTable)
-        #expect(placed.isEmpty)
+    func tableLevelCheckIsNotAColumns() {
+        #expect(MySQLColumnChecks.ownChecks(columns: ["id", "a"], createTable: createTable).isEmpty)
+    }
+
+    // Measured on 13.0.2: CHECK_CLAUSE read `'????'`, so no catalog clause matched the line and a MODIFY dropped the check.
+    @Test("A check holding a character outside the BMP is read whole from the line")
+    func checkOutsideTheBMPIsReadWhole() {
+        let ddl = """
+            CREATE TABLE `x` (
+              `s` varchar(20) DEFAULT NULL CHECK (`s` in ('a','😀')),
+              `t` varchar(20) DEFAULT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+            """
+        #expect(MySQLColumnChecks.ownChecks(columns: ["s", "t"], createTable: ddl) == ["s": "`s` in ('a','😀')"])
+    }
+
+    @Test("The check is read past a comment, a generation clause and the other attributes MariaDB prints before it")
+    func trailingCheckAfterOtherAttributes() {
+        let lines: [(Substring, String?)] = [
+            (#"`z` varchar(5) DEFAULT NULL COMMENT 'CHECK (`z` in (''zz''))' CHECK (`z` in ('p','q'))"#, "`z` in ('p','q')"),
+            ("`a` varchar(10) DEFAULT NULL WITHOUT SYSTEM VERSIONING CHECK (`a` in ('x','y'))", "`a` in ('x','y')"),
+            ("`b` varchar(10) DEFAULT NULL INVISIBLE COMMENT 'has CHECK (b) text' CHECK (`b` in ('p','q'))", "`b` in ('p','q')"),
+            ("`g` int(11) GENERATED ALWAYS AS (octet_length(`b`)) VIRTUAL CHECK (`g` in (1,2))", "`g` in (1,2)"),
+            (#"`s` varchar(20) DEFAULT NULL CHECK (`s` in ('a)\'','b'))"#, #"`s` in ('a)\'','b')"#),
+            ("`c` varchar(5) DEFAULT NULL COMMENT 'ends in CHECK (x)'", nil),
+            ("`d` int(11) DEFAULT (1 + 1)", nil),
+            ("`e` int(11) DEFAULT NULL CHECK (`e` > 0", nil),
+            ("`f` int(11) DEFAULT NULL CHECK (`f` > 0) x", nil),
+        ]
+        for (line, check) in lines {
+            #expect(MySQLColumnChecks.trailingCheck(inLine: line) == check)
+        }
+    }
+
+    @Test("A column's own IN check gives its values, and ENUM or SET values win")
+    func ownCheckGivesValues() {
+        let text = PluginColumnInfo(name: "status", dataType: "VARCHAR(10)")
+            .withColumnCheck("`status` in ('new','paid')")
+        let other = PluginColumnInfo(name: "y", dataType: "VARCHAR(10)").withColumnCheck("`x` in ('a','b')")
+        let enumerated = PluginColumnInfo(name: "e", dataType: "enum('a','b')", allowedValues: ["a", "b"])
+            .withColumnCheck("`e` in ('a')")
+
+        #expect(text.allowedValues == ["new", "paid"])
+        #expect(text.columnCheck == "`status` in ('new','paid')")
+        #expect(other.allowedValues == nil)
+        #expect(enumerated.allowedValues == ["a", "b"])
     }
 
     @Test("The read asks for column-level checks only")

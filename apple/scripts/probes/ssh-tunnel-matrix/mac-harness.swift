@@ -20,6 +20,10 @@ nonisolated struct AppStorageEnvironment: Sendable {
 
     let applicationSupportRoot: URL
     let isIsolated: Bool
+
+    var isProductionStore: Bool {
+        !isIsolated
+    }
 }
 
 nonisolated protocol ConnectionPreflightReporting {
@@ -57,7 +61,16 @@ nonisolated final class PromptKeyboardInteractiveProvider: KeyboardInteractivePr
     }
 }
 
-nonisolated extension LibSSH2Tunnel: HarnessTunnel {}
+nonisolated extension LibSSH2Tunnel: ForwardingHarnessTunnel {
+    func addForward(host: String, port: Int) async throws -> Int {
+        try await SSHTunnelOpener.addForward(
+            on: self,
+            destination: .tcp(host: host, port: port),
+            localPortCandidates: Array(60_000...65_000).shuffled(),
+            deadline: ConnectionDeadline(configuredSeconds: nil)
+        )
+    }
+}
 
 nonisolated enum MacTunnelOpener {
     // One registry for the process, as SSHTunnelManager keeps one, so tunnels on one route share a session.
@@ -74,9 +87,10 @@ nonisolated enum MacTunnelOpener {
             totpSecret: options.totpSecret,
             keyboardInteractivePromptProvider: nil
         )
+        let chain = await ResolvedSSHChain.current(config)
         let tunnel = try await SSHTunnelOpener.open(
             connectionId: UUID(),
-            config: config,
+            chain: chain,
             credentials: credentials,
             destination: destination,
             sessions: sessions,

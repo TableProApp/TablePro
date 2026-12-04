@@ -464,6 +464,7 @@ fn primary_menu_has_no_quit() {
         "app.manage-shared-links",
         "app.preferences",
         "app.shortcuts",
+        "app.support",
         "app.about",
     ] {
         assert!(actions.iter().any(|action| action == expected), "{expected} is missing");
@@ -486,7 +487,7 @@ fn application_and_session_commands_have_separate_native_menus() {
     let mut app_actions = Vec::new();
     collect_actions(primary.upcast_ref(), &mut app_actions);
     // New Project… and Manage Projects…, and the radio item of All Connections above them.
-    assert_eq!(app_actions.len(), 15);
+    assert_eq!(app_actions.len(), 16);
     assert!(
         app_actions.iter().any(|action| action == "win.setup-guide"),
         "the menu has the Setup Guide"

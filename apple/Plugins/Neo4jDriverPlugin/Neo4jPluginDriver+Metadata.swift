@@ -168,7 +168,7 @@ extension Neo4jPluginDriver {
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        PluginTableMetadata(tableName: table, engine: "Neo4j")
+        PluginTableMetadata(tableName: table)
     }
 
     // MARK: - Browsing

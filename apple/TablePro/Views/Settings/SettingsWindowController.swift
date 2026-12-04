@@ -12,6 +12,8 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
     private static var shared: SettingsWindowController?
 
     internal let split: SettingsSplitViewController
+    // The request a notice asked to review while a sheet was up.
+    private var reviewAfterSheet: String?
 
     internal static func present(_ request: SettingsRequest) {
         switch request {
@@ -37,6 +39,29 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
             controller.split.model.requestPluginReveal(nil)
         }
         controller.showAndActivate()
+    }
+
+    // A request's notice opens End-to-End Encryption, and that request's approval once the page lists it. A sheet
+    // already up keeps the window where it is, so the page and the approval follow once it closes.
+    internal static func reviewApprovalRequest(_ request: String) {
+        let location = SettingsLocation(page: .accountEncryption)
+        let controller = sharedController(opening: location)
+        let navigated = controller.prepareToShow(location)
+        controller.showAndActivate()
+        guard navigated else {
+            controller.reviewAfterSheet = request
+            return
+        }
+        controller.reviewAfterSheet = nil
+        controller.split.models.accountKeys.review(request: request)
+    }
+
+    // The page is where the person looks: in the key window of the app in front.
+    internal static func isShowing(_ page: SettingsPage) -> Bool {
+        guard NSApp.isActive, let shared, let window = shared.window, window.isKeyWindow, window.isVisible else {
+            return false
+        }
+        return shared.split.model.location.routes.last == .page(page)
     }
 
     private static func sharedController(opening location: SettingsLocation?) -> SettingsWindowController {
@@ -158,6 +183,12 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
             guard let self, self.window?.isVisible != true, self.window?.isMiniaturized != true else { return }
             self.split.releasePanes()
         }
+    }
+
+    internal func windowDidEndSheet(_ notification: Notification) {
+        guard let request = reviewAfterSheet, window?.attachedSheet == nil else { return }
+        reviewAfterSheet = nil
+        Self.reviewApprovalRequest(request)
     }
 
     internal func windowDidBecomeKey(_ notification: Notification) {

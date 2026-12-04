@@ -65,14 +65,30 @@ struct WelcomeRowPresentationTests {
         #expect(coloredModel.identityColor == .green)
     }
 
-    @Test("A shared endpoint drops the default port and joins the database with a slash")
-    func sharedEndpoint() {
-        #expect(WelcomeRowPresentation.endpoint(host: "db.acme.io", port: 5_432, defaultPort: 5_432, database: "app")
-            == "db.acme.io/app")
-        #expect(WelcomeRowPresentation.endpoint(host: "db.acme.io", port: 6_543, defaultPort: 5_432, database: "")
-            == "db.acme.io:6543")
-        #expect(WelcomeRowPresentation.endpoint(host: "", port: 0, defaultPort: 0, database: "~/data.sqlite")
-            == "~/data.sqlite")
+    @Test("A linked folder row names its server as a saved row does, and a file row its file")
+    func linkedRowDetail() {
+        func row(_ exportable: ExportableConnection) -> WelcomeConnectionRowModel {
+            let linked = LinkedConnection(
+                id: UUID(),
+                connection: exportable,
+                folderId: UUID(),
+                sourceFileURL: URL(fileURLWithPath: "/tmp/shared.tablepro")
+            )
+            return WelcomeRowPresentation.sharedConnection(linked, section: .linkedFolders)
+        }
+        let server = row(ExportableConnection(
+            name: "Prod", host: "db.acme.io", port: 5_432, database: "app", username: "", type: "PostgreSQL"
+        ))
+        let otherPort = row(ExportableConnection(
+            name: "Prod", host: "db.acme.io", port: 6_543, database: "", username: "", type: "PostgreSQL"
+        ))
+        let file = row(ExportableConnection(
+            name: "Shared", host: "localhost", port: 0, database: "/tmp/shared.sqlite", username: "", type: "SQLite"
+        ))
+
+        #expect(server.detail == "db.acme.io/app")
+        #expect(otherPort.detail == "db.acme.io:6543")
+        #expect(file.detail == "/tmp/shared.sqlite")
     }
 
     @Test("The tooltip carries the account, the group path and the tags, and no middle dots")
@@ -91,6 +107,18 @@ struct WelcomeRowPresentationTests {
         #expect(text.contains("Clients / Acme"))
         #expect(text.contains("prod"))
         #expect(!text.contains("·"))
+    }
+
+    // The same row shows under iCloud, TablePro Sync and with sync off, so it names no service.
+    @Test("A local-only connection's tooltip says it stays on this Mac and names no sync service")
+    func localOnlyTooltipNamesNoService() {
+        var connection = DatabaseConnection(name: "Prod", host: "db.acme.io", database: "app", type: .postgresql)
+        connection.localOnly = true
+
+        let text = WelcomeRowPresentation.tooltip(for: connection, groupPath: [], tags: [])
+
+        #expect(text.hasSuffix("Local only, stays on this Mac"))
+        #expect(!text.contains("iCloud"))
     }
 
     @Test("A team row's tooltip names who last changed it and when, as the core reports, and no middle dots")

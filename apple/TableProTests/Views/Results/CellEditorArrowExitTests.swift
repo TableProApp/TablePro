@@ -8,8 +8,7 @@ import Testing
 
 @testable import TablePro
 
-/// Up and Down carry the inline editor to the adjacent row, so a value that holds line breaks has
-/// to keep them for its own lines and give them up only at the line at that end (#2569).
+// Up and Down carry the editor to the adjacent row only from the line at that end (#2569, #4443).
 struct CellEditorArrowExitTests {
     private func exit(_ value: String, selection: NSRange) -> CellEditorArrowExit {
         CellEditorArrowExit(text: value as NSString, selection: selection)
@@ -23,7 +22,7 @@ struct CellEditorArrowExitTests {
         #expect(placement.canExitDown)
     }
 
-    /// The editor opens with the whole value selected, which is where the first arrow press lands.
+    // A short value opens fully selected, which is where the first arrow press lands.
     @Test("A fully selected single line still leaves the cell")
     func fullySelectedSingleLineStillLeaves() {
         let placement = exit("alpha", selection: NSRange(location: 0, length: 5))
@@ -64,7 +63,7 @@ struct CellEditorArrowExitTests {
         #expect(placement.canExitDown)
     }
 
-    /// A caret sitting just before the closing break is still on the line above the empty one.
+    // A caret just before the closing break is still on the line above the empty one.
     @Test("A trailing break still counts as a line below")
     func trailingBreakCountsAsLineBelow() {
         let placement = exit("a\n", selection: NSRange(location: 1, length: 0))
@@ -73,8 +72,7 @@ struct CellEditorArrowExitTests {
         #expect(!placement.canExitDown)
     }
 
-    /// A selection is a text-editing gesture in its own right, so the arrow collapses it first and
-    /// the press after that is the one that leaves.
+    // The arrow collapses a selection first, and the press after that is the one that leaves.
     @Test("A selection inside a multi-line value keeps both arrows")
     func selectionInsideMultiLineKeepsBothArrows() {
         let placement = exit("a\nb\nc", selection: NSRange(location: 0, length: 5))
@@ -91,13 +89,70 @@ struct CellEditorArrowExitTests {
         #expect(placement.canExitDown)
     }
 
-    /// The selection comes from the text view, so it is already inside the value, but a stale one
-    /// must not read past the end.
+    // A stale selection from the text view must not read past the end.
     @Test("A selection past the end of the value is clamped")
     func selectionPastTheEndIsClamped() {
         let placement = exit("alpha", selection: NSRange(location: 40, length: 10))
 
         #expect(placement.canExitUp)
         #expect(placement.canExitDown)
+    }
+
+    // A wrapped paragraph of four visual lines, each 10 units long.
+    private func wrapped(_ location: Int, _ isUpstream: Bool) -> CellEditorArrowExit.LinePlacement {
+        let line = location / 10
+        let boundary = location % 10 == 0 && location > 0
+        let shown = boundary && isUpstream ? line - 1 : line
+        return CellEditorArrowExit.LinePlacement(isFirst: shown <= 0, isLast: shown >= 3)
+    }
+
+    @Test("Inside a wrapped paragraph Up stays until the first visual line and Down until the last")
+    func wrappedParagraphFollowsVisualLines() {
+        let value = String(repeating: "x", count: 40) as NSString
+        let second = CellEditorArrowExit(text: value, selection: NSRange(location: 15, length: 0), placement: wrapped)
+        let first = CellEditorArrowExit(text: value, selection: NSRange(location: 5, length: 0), placement: wrapped)
+        let last = CellEditorArrowExit(text: value, selection: NSRange(location: 35, length: 0), placement: wrapped)
+
+        #expect(!second.canExitUp)
+        #expect(!second.canExitDown)
+        #expect(first.canExitUp)
+        #expect(!first.canExitDown)
+        #expect(last.canExitDown)
+        #expect(!last.canExitUp)
+    }
+
+    @Test("At a soft break the affinity decides the line")
+    func softBreakAffinity() {
+        let value = String(repeating: "x", count: 40) as NSString
+        let upstream = CellEditorArrowExit(text: value, selection: NSRange(location: 10, length: 0), isUpstream: true, placement: wrapped)
+        let downstream = CellEditorArrowExit(text: value, selection: NSRange(location: 10, length: 0), isUpstream: false, placement: wrapped)
+
+        #expect(upstream.canExitUp)
+        #expect(!downstream.canExitUp)
+    }
+
+    @Test("A fully selected wrapped paragraph leaves on the first press, a selection inside it collapses first")
+    func selectionOverWrappedParagraph() {
+        let value = String(repeating: "x", count: 40) as NSString
+        let all = CellEditorArrowExit(text: value, selection: NSRange(location: 0, length: 40), placement: wrapped)
+        let inside = CellEditorArrowExit(text: value, selection: NSRange(location: 15, length: 10), placement: wrapped)
+
+        #expect(all.canExitUp)
+        #expect(all.canExitDown)
+        #expect(!inside.canExitUp)
+        #expect(!inside.canExitDown)
+    }
+
+    @Test("Line breaks above and below settle a caret without asking for the visual line")
+    func breaksSettleWithoutLayout() {
+        var asked = 0
+        let exit = CellEditorArrowExit(text: "a\nb\nc", selection: NSRange(location: 2, length: 0)) { _, _ in
+            asked += 1
+            return .only
+        }
+
+        #expect(!exit.canExitUp)
+        #expect(!exit.canExitDown)
+        #expect(asked == 0)
     }
 }

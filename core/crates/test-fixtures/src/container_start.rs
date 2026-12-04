@@ -21,7 +21,7 @@ pub async fn start_container<I: Image>(
     let mut attempt = 1;
     loop {
         let request = request();
-        pull_through_mirror(&request.descriptor(), &mirror).await;
+        pull_through_mirror(&request.descriptor(), &mirror).await.ok();
         match request.start().await {
             Err(TestcontainersError::Client(ClientError::PullImage { .. })) if attempt < START_ATTEMPTS => {
                 attempt += 1;
@@ -34,21 +34,20 @@ pub async fn start_container<I: Image>(
 
 // A daemon's registry-mirrors, which a job container cannot set on the runner's daemon (linux/docs/testing.md, Docker
 // or Podman). When the mirror fails, testcontainers pulls from Docker Hub as before.
-async fn pull_through_mirror(descriptor: &str, mirror: &str) {
+async fn pull_through_mirror(descriptor: &str, mirror: &str) -> Result<(), TestcontainersError> {
     let Some((mirrored, repository, tag)) = docker_hub_mirror_reference(descriptor, mirror) else {
-        return;
+        return Ok(());
     };
-    let Ok(docker) = docker_client_instance().await else {
-        return;
-    };
+    let docker = docker_client_instance().await?;
     if docker.inspect_image(descriptor).await.is_ok() {
-        return;
+        return Ok(());
     }
-    let pulled = GenericImage::new(mirrored.clone(), tag.to_owned()).pull_image().await;
-    if pulled.is_ok() {
-        let options = TagImageOptionsBuilder::new().repo(repository).tag(tag).build();
-        docker.tag_image(&format!("{mirrored}:{tag}"), Some(options)).await.ok();
-    }
+    let pulled = GenericImage::new(mirrored, tag.to_owned()).pull_image().await?;
+    let options = TagImageOptionsBuilder::new().repo(repository).tag(tag).build();
+    docker
+        .tag_image(&pulled.descriptor(), Some(options))
+        .await
+        .map_err(TestcontainersError::other)
 }
 
 fn docker_hub_mirror_reference<'a>(descriptor: &'a str, mirror: &str) -> Option<(String, &'a str, &'a str)> {
@@ -112,7 +111,7 @@ mod tests {
             .await
             .ok();
 
-        pull_through_mirror(descriptor, "mirror.gcr.io").await;
+        pull_through_mirror(descriptor, "mirror.gcr.io").await.unwrap();
 
         let pulled = docker.inspect_image(descriptor).await.unwrap();
         let names = pulled.repo_tags.unwrap_or_default();

@@ -7,9 +7,9 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// The license is in use on as many devices as it allows: one is removed here, which asks the account again. A row of
-// an account with end-to-end keys goes as End-to-end encryption removes one, in dialogs of its own once this one
-// closed, since WinUI shows one ContentDialog at a time.
+// The license is in use on as many devices as it allows: one is removed here once confirmed, which asks the account
+// again. A row of an account with end-to-end keys goes as End-to-end encryption removes one, in dialogs of its own once
+// this one closed, since WinUI shows one ContentDialog at a time.
 internal static class DeviceLimitDialog
 {
     // Null once done; else why a removal through the keys stopped, for the page to show.
@@ -73,6 +73,12 @@ internal static class DeviceLimitDialog
                         keyed = (removal, device);
                         dialog.Hide();
                         return;
+                }
+
+                if (!await ConfirmAsync(button, device).ConfigureAwait(true))
+                {
+                    button.IsEnabled = true;
+                    return;
                 }
 
                 TableProException? failure = null;
@@ -158,6 +164,27 @@ internal static class DeviceLimitDialog
 
         workbench.ShowAccount(account.Status);
         return failure;
+    }
+
+    // A flyout on the button, since this dialog is the one ContentDialog WinUI shows at a time.
+    private static Task<bool> ConfirmAsync(Button anchor, AccountDevice device)
+    {
+        var confirmed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var remove = new Button { Content = Strings.Get("DeviceRemove") };
+        AutomationProperties.SetAutomationId(remove, "DeviceLimitConfirmRemove");
+        var content = new StackPanel { Spacing = 12, MaxWidth = 320 };
+        content.Children.Add(KeyDialogs.Heading(Strings.Format("DeviceRemoveTitle", device.Name)));
+        content.Children.Add(KeyDialogs.Paragraph(Strings.Get("DeviceLimitRemoveMessage")));
+        content.Children.Add(remove);
+        var flyout = new Flyout { Content = content };
+        remove.Click += (_, _) =>
+        {
+            confirmed.TrySetResult(true);
+            flyout.Hide();
+        };
+        flyout.Closed += (_, _) => confirmed.TrySetResult(false);
+        flyout.ShowAt(anchor);
+        return confirmed.Task;
     }
 
     private static Grid Row(AccountDevice device, Func<Grid, Button, Task> remove)

@@ -2,7 +2,9 @@
 # Builds the shared Rust core as the static libraries the Apple apps link, and its Swift bindings from one of them,
 # into Packages/TableProFFI (core/docs/decisions/0010-macos-on-the-core.md). Neither is in git.
 #
-# Usage: build-core.sh [slice...]
+# Usage: build-core.sh [--no-lto] [slice...]
+#   --no-lto               no LTO and 16 codegen units, for a build only tests run: the shipped fat LTO with one codegen
+#                          unit took 19 to 25 minutes of a hosted runner on its own
 #   arm64, x86_64, both    the macOS slice for that architecture; both is the universal one the app ships
 #   ios                    the iOS slice, for the iPhone and iPad
 #   ios-simulator          the iOS Simulator slice, Apple silicon only like the other iOS libraries
@@ -18,15 +20,24 @@ source "$APPLE_DIR/scripts/lib/deployment-target.sh"
 source "$APPLE_DIR/scripts/lib/system-sqlite.sh"
 
 usage() {
-    echo "Usage: $0 [arm64|x86_64|both] [ios] [ios-simulator]" >&2
+    echo "Usage: $0 [--no-lto] [arm64|x86_64|both] [ios] [ios-simulator]" >&2
     exit 1
 }
+
+PROFILE=()
+SLICES=()
+for arg in "$@"; do
+    case "$arg" in
+        --no-lto) PROFILE=(CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16) ;;
+        *) SLICES+=("$arg") ;;
+    esac
+done
+[ ${#SLICES[@]} -gt 0 ] || SLICES=(both)
 
 MACOS_TRIPLES=()
 IOS=false
 IOS_SIMULATOR=false
-[ $# -gt 0 ] || set -- both
-for slice in "$@"; do
+for slice in "${SLICES[@]}"; do
     case "$slice" in
         arm64 | x86_64 | both)
             [ ${#MACOS_TRIPLES[@]} -eq 0 ] || usage
@@ -65,7 +76,7 @@ for triple in "${TRIPLES[@]}"; do
         *) minimum=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET") ;;
     esac
     # The crate is a cdylib for Windows; the Apple apps link a static library, without the engines no slice moves yet.
-    env "${minimum[@]}" cargo rustc --locked -p tablepro-ffi --lib --release \
+    env "${minimum[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
         --no-default-features --target "$triple" --crate-type staticlib
 done
 
@@ -109,4 +120,4 @@ for library in "${LIBRARIES[@]}"; do
     XCFRAMEWORK_ARGS+=(-library "$library" -headers "$BUILD_DIR/include")
 done
 xcodebuild -create-xcframework "${XCFRAMEWORK_ARGS[@]}" -output "$BUILD_DIR/TableProFFIC.xcframework"
-echo "Built $BUILD_DIR/TableProFFIC.xcframework: $*"
+echo "Built $BUILD_DIR/TableProFFIC.xcframework: ${SLICES[*]}"

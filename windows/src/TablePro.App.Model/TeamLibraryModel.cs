@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using TablePro.Interop;
 
@@ -24,7 +26,8 @@ public sealed record TeamFolder(
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt);
 
-// One team as this account reads it. Connections are counted only: this app reads no team connection yet.
+// One team as this account reads it. SyncsPasswords is false while the team's password sync is off, so a publish
+// carries no password.
 public sealed record TeamView(
     string TeamId,
     string? Name,
@@ -32,7 +35,8 @@ public sealed record TeamView(
     bool CanWrite,
     IReadOnlyList<TeamFolder> Folders,
     IReadOnlyList<TeamQuery> Queries,
-    int Connections);
+    IReadOnlyList<TeamConnectionRow> Connections,
+    bool SyncsPasswords = true);
 
 // A team as the person picked it, under the sign-in and Team Library owner shown then: a publish goes out only while
 // that sign-in holds, and the core refuses it on another owner's engine.
@@ -50,6 +54,9 @@ public abstract record TeamPublishOutcome
     }
 
     public sealed record Published(int Edits) : TeamPublishOutcome;
+
+    // The team took the connections, and their passwords stayed on this computer for Reason's code.
+    public sealed record PublishedWithoutPasswords(int Edits, string Reason) : TeamPublishOutcome;
 
     // Both sides changed these items, which wait for Keep mine or Keep theirs.
     public sealed record Conflicts(int Count) : TeamPublishOutcome;
@@ -127,7 +134,8 @@ public static class TeamItems
             [.. team.Items.Select(item => Query(team.TeamId, item)).OfType<TeamQuery>()
                 .OrderBy(query => query.SortOrder)
                 .ThenBy(query => query.Name, StringComparer.CurrentCultureIgnoreCase)],
-            team.Items.Count(item => item.Kind == TeamItemKind.Connection));
+            TeamConnections.Rows(team),
+            team.SyncsPasswords);
     }
 
     // The engine names a record's kind by its wire name.
@@ -209,6 +217,9 @@ public sealed class TeamLibraryModel
     private TeamLibraryOwner? _owner;
     // Each read and each change of sign-in takes the next, so an answer begun under an older one changes nothing.
     private int _generation;
+    // The conflicts alone are read on a count of their own, so a conflicts-only read never drops a whole one; a whole
+    // read counts here too, so an older conflicts-only read never lands over it.
+    private int _conflictReads;
     // Each change of sign-in takes the next, so a choice still out when it ends changes nothing after.
     private int _epoch;
 
@@ -252,6 +263,11 @@ public sealed class TeamLibraryModel
 
     public string? TeamName(string teamId) => Teams.FirstOrDefault(team => team.TeamId == teamId)?.Name;
 
+    // Every team's connections, which the Connections page lists.
+    public IReadOnlyList<TeamConnectionRow> Connections => [.. Teams.SelectMany(team => team.Connections)];
+
+    public TeamConnectionRow? Connection(SessionTeamRow row) => Connections.FirstOrDefault(each => each.Is(row));
+
     // Taken when the person picks the team, before any confirmation waits.
     public TeamDestination Destination(string teamId) => new(teamId, _shown, _owner);
 
@@ -262,6 +278,14 @@ public sealed class TeamLibraryModel
         var key = TeamItems.WriterKey(record.Scope, record.Kind, record.RecordId);
         foreach (var team in Teams)
         {
+            foreach (var connection in team.Connections)
+            {
+                if (TeamItems.WriterKey(team.TeamId, TeamItems.WireKind(TeamItemKind.Connection), connection.Id) == key)
+                {
+                    return connection.UpdatedBy;
+                }
+            }
+
             foreach (var query in team.Queries)
             {
                 if (TeamItems.WriterKey(team.TeamId, TeamItems.WireKind(TeamItemKind.Query), query.Id) == key)
@@ -292,6 +316,7 @@ public sealed class TeamLibraryModel
         }
 
         var generation = ++_generation;
+        var read = ++_conflictReads;
         try
         {
             var calls = await _calls().ConfigureAwait(true);
@@ -309,11 +334,10 @@ public sealed class TeamLibraryModel
             Teams = [.. teams.Select(TeamItems.View)];
             Statuses = statuses;
             Unsent = unsent;
-            Conflicts = conflicts;
             LoadFailure = null;
-            if (ConflictFailure is { } failure && !conflicts.Any(conflict => conflict.Record == failure.Record))
+            if (read == _conflictReads)
             {
-                ConflictFailure = null;
+                ShowConflicts(conflicts);
             }
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -330,6 +354,46 @@ public sealed class TeamLibraryModel
         }
     }
 
+    // Personal conflicts need no Team Library, only a sign-in: TablePro Sync chosen again after Off can open some (core
+    // ADR 0104).
+    public async Task RefreshConflictsAsync()
+    {
+        FollowSignIn();
+        if (_shown is null)
+        {
+            return;
+        }
+
+        var read = ++_conflictReads;
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            var conflicts = await calls.GetConflictsAsync().ConfigureAwait(true);
+            if (read == _conflictReads)
+            {
+                ShowConflicts(conflicts);
+            }
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            // A failed read keeps what shows.
+        }
+
+        if (read == _conflictReads)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void ShowConflicts(IReadOnlyList<TeamConflict> conflicts)
+    {
+        Conflicts = conflicts;
+        if (ConflictFailure is { } failure && !conflicts.Any(conflict => conflict.Record == failure.Record))
+        {
+            ConflictFailure = null;
+        }
+    }
+
     // Every saved query and folder this computer holds: the core removes what this computer published and no longer
     // holds.
     public Task<TeamPublishOutcome> PublishSavedQueriesAsync(
@@ -338,6 +402,52 @@ public sealed class TeamLibraryModel
         IReadOnlyList<TeamQueryEdit> queries) =>
         PublishAsync(destination, (calls, owner) =>
             calls.PublishTeamSavedQueriesAsync(owner, destination.TeamId, folders, queries));
+
+    // The saved connections named: the core seals the passwords they sign in with for the team.
+    public Task<TeamPublishOutcome> PublishConnectionsAsync(TeamDestination destination, IReadOnlyList<Guid> connections) =>
+        PublishAsync(destination, (calls, owner) =>
+            calls.PublishTeamConnectionsAsync(owner, destination.TeamId, connections));
+
+    // An edit of the team's copy, which this computer never saves. Changes names only the secrets the person set or
+    // cleared; the team keeps every other.
+    public Task<TeamPublishOutcome> PublishConnectionEditAsync(
+        TeamDestination destination,
+        TeamConnectionRow row,
+        SavedConnection edited,
+        IReadOnlyList<TeamSecretChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return PublishAsync(destination, (calls, owner) =>
+            calls.PublishTeamConnectionEditAsync(owner, row.Team, row.Copy, edited, changes));
+    }
+
+    // What the team keeps for the row, opened for where the team's copy points now. Null when Team Library could not be
+    // read, or when the team's copy no longer signs in where row does, so a password never goes to a server it was not
+    // sealed for.
+    public async Task<ConnectionSecrets?> SecretsAsync(TeamConnectionRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var shown = _shown;
+        if (shown is null || _owner is not { } owner)
+        {
+            return null;
+        }
+
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            var secrets = await calls.GetTeamConnectionSecretsAsync(owner, row.Team, row.Id).ConfigureAwait(true);
+            var teams = await calls.GetTeamLibraryAsync(owner).ConfigureAwait(true);
+            var held = teams.Where(team => team.TeamId == row.Team)
+                .SelectMany(TeamConnections.Rows)
+                .FirstOrDefault(each => string.Equals(each.Id, row.Id, StringComparison.OrdinalIgnoreCase));
+            return shown == _shown && held is not null && TeamConnections.SignsInAlike(held, row) ? secrets : null;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            return null;
+        }
+    }
 
     public Task<TeamPublishOutcome> RemoveAsync(TeamDestination destination, IReadOnlyList<TeamItemRef> items) =>
         PublishAsync(destination, (calls, owner) => calls.RemoveTeamItemsAsync(owner, destination.TeamId, items));
@@ -405,7 +515,17 @@ public sealed class TeamLibraryModel
             Resolving = null;
         }
 
-        if (epoch == _epoch)
+        if (epoch != _epoch)
+        {
+            return;
+        }
+
+        // An owner shows once Team Library has been read; without one only the conflicts were.
+        if (_owner is null)
+        {
+            await RefreshConflictsAsync().ConfigureAwait(true);
+        }
+        else
         {
             await RefreshAsync().ConfigureAwait(true);
         }
@@ -423,6 +543,7 @@ public sealed class TeamLibraryModel
         _shown = session;
         _owner = null;
         _generation++;
+        _conflictReads++;
         _epoch++;
         Teams = [];
         Statuses = [];
@@ -452,6 +573,12 @@ public sealed class TeamLibraryModel
             return publish.Problem is null || Retryable.Contains(publish.Problem)
                 ? new TeamPublishOutcome.Queued(publish.Problem)
                 : new TeamPublishOutcome.Failed(publish.Problem);
+        }
+
+        // Before the count: a password changed alone counts no library edit when it stayed here.
+        if (publish.SecretsLeftOut is { } reason)
+        {
+            return new TeamPublishOutcome.PublishedWithoutPasswords(publish.Edits, reason);
         }
 
         return publish.Edits == 0
@@ -523,9 +650,13 @@ public enum TeamSignOutAnswer
     Cancel,
 }
 
-// What Sign Out asks about: the edits by name, null when they could not be listed, and the code of an upload that did
-// not finish.
-public sealed record TeamSignOutQuestion(IReadOnlyList<string>? Names, string? UploadFailure);
+// What Sign Out asks about: the edits by name, null when they could not be listed with ListFailure's code, and the code
+// of an upload that did not finish.
+public sealed record TeamSignOutQuestion(IReadOnlyList<string>? Names, string? UploadFailure, string? ListFailure = null)
+{
+    // With this computer's sync data for the account unreadable, no upload can run (the macOS app's stateUnreadable).
+    public bool CanUpload => Names is not null || ListFailure is not ("sync.state.wrong_identity" or "sync.state.integrity");
+}
 
 // Sign out's part for Team Library (the macOS app's TeamLibrary.signOut): edits the teams have not taken are listed
 // first, to upload, discard or keep the sign-in for; once signed out, the account's Team Library data goes, verified.
@@ -547,13 +678,15 @@ public static class TeamSignOut
         while (true)
         {
             IReadOnlyList<string>? names;
+            string? unlisted = null;
             try
             {
                 names = [.. (await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true)).Select(TeamLibraryModel.Name)];
             }
-            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
             {
                 names = null;
+                unlisted = error.Code;
             }
 
             if (names is { Count: 0 })
@@ -567,7 +700,7 @@ public static class TeamSignOut
                 failure = "sync.team_library.not_pulled";
             }
 
-            switch (await ask(new TeamSignOutQuestion(names, failure)).ConfigureAwait(true))
+            switch (await ask(new TeamSignOutQuestion(names, failure, unlisted)).ConfigureAwait(true))
             {
                 case TeamSignOutAnswer.Upload:
                     uploaded = true;
@@ -615,6 +748,7 @@ public static class TeamSignOut
 public sealed class TeamSignOutFlow : IDisposable
 {
     private readonly Func<Task<SyncLease?>> _lease;
+    private readonly Func<CoreError?> _openFailure;
     private readonly Func<Task<IKeyFlows>> _hostFlows;
     private readonly Func<bool> _isCurrent;
     private readonly bool _asksWhenUnlisted;
@@ -624,9 +758,14 @@ public sealed class TeamSignOutFlow : IDisposable
     private TeamLibraryOwner? _owner;
     private bool _settled;
 
-    // AsksWhenUnlisted: the account has or had Team Library, so edits it cannot list may be waiting.
+    // Why the edits could not be listed: the open's failure, or the code of the pass Upload started.
+    private string? _unlisted;
+
+    // AsksWhenUnlisted: the account has or had Team Library, so edits it cannot list may be waiting. OpenFailure says
+    // why the service did not open when the lease is null.
     public TeamSignOutFlow(
         Func<Task<SyncLease?>> lease,
+        Func<CoreError?> openFailure,
         Func<Task<IKeyFlows>> hostFlows,
         Func<bool> isCurrent,
         bool asksWhenUnlisted,
@@ -634,11 +773,13 @@ public sealed class TeamSignOutFlow : IDisposable
         Func<CoreError, Task<KeysSignOutAnswer>> askAfterKeysFailure)
     {
         ArgumentNullException.ThrowIfNull(lease);
+        ArgumentNullException.ThrowIfNull(openFailure);
         ArgumentNullException.ThrowIfNull(hostFlows);
         ArgumentNullException.ThrowIfNull(isCurrent);
         ArgumentNullException.ThrowIfNull(ask);
         ArgumentNullException.ThrowIfNull(askAfterKeysFailure);
         _lease = lease;
+        _openFailure = openFailure;
         _hostFlows = hostFlows;
         _isCurrent = isCurrent;
         _asksWhenUnlisted = asksWhenUnlisted;
@@ -651,9 +792,10 @@ public sealed class TeamSignOutFlow : IDisposable
     {
         _held = await _lease().ConfigureAwait(true);
         _owner = _held?.Team.Owner;
+        _unlisted = Unlisted();
         while (_asksWhenUnlisted && _owner is null)
         {
-            var answer = await _ask(new TeamSignOutQuestion(null, null)).ConfigureAwait(true);
+            var answer = await _ask(new TeamSignOutQuestion(null, null, _unlisted)).ConfigureAwait(true);
             if (answer == TeamSignOutAnswer.Cancel || !_isCurrent())
             {
                 return false;
@@ -694,6 +836,9 @@ public sealed class TeamSignOutFlow : IDisposable
         return _isCurrent();
     }
 
+    // The owner whose Team Library data the delete after the sign-out took.
+    public TeamLibraryOwner? Deleted { get; private set; }
+
     // After the sign-out: null when the account's Team Library data is gone or stays on purpose, since edits nobody was
     // asked about still wait; else why the delete failed, which keeps Team Library off for the account.
     public async Task<CoreError?> AfterSignOutAsync()
@@ -718,7 +863,13 @@ public sealed class TeamSignOutFlow : IDisposable
             }
         }
 
-        return await TeamSignOut.DeleteDataAsync(held.Team, owner).ConfigureAwait(true);
+        var failure = await TeamSignOut.DeleteDataAsync(held.Team, owner).ConfigureAwait(true);
+        if (failure is null)
+        {
+            Deleted = owner;
+        }
+
+        return failure;
     }
 
     public void Dispose()
@@ -730,9 +881,11 @@ public sealed class TeamSignOutFlow : IDisposable
     // Upload when the edits cannot be listed: the service opens again, or a pass starts its engine again first.
     private async Task StartAgainAsync()
     {
+        _unlisted = null;
         if (_held is null)
         {
             _held = await _lease().ConfigureAwait(true);
+            _unlisted = Unlisted();
         }
         else
         {
@@ -740,9 +893,10 @@ public sealed class TeamSignOutFlow : IDisposable
             {
                 await _held.Team.SyncNowAsync().ConfigureAwait(true);
             }
-            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
             {
                 // The owner read below says whether it started.
+                _unlisted = error.Code;
             }
         }
 
@@ -750,6 +904,8 @@ public sealed class TeamSignOutFlow : IDisposable
     }
 
     private Task<IKeyFlows> KeyFlowsAsync() => _held is { } held ? Task.FromResult(held.Keys) : _hostFlows();
+
+    private string? Unlisted() => _held is { } held ? held.Problem : _openFailure()?.Code;
 }
 
 public enum TeamConflictCase
@@ -764,6 +920,13 @@ public enum TeamConflictCase
     BothChanged,
 }
 
+// How the dialog reads a team connection's values: each side's engine from the type that side names, and whether a
+// driver field names where the connection goes, as the core's field trust says.
+public sealed record ConflictReading(ApprovalLookup Lookup, Func<string, bool> NamesDestination)
+{
+    public static ConflictReading None { get; } = new(ApprovalLookup.None, _ => false);
+}
+
 // A conflict's two sides as the sheet shows them; each side is the record's fields as JSON, null for a deletion.
 public static class TeamConflicts
 {
@@ -775,10 +938,140 @@ public static class TeamConflicts
             : conflict.Theirs is null ? TeamConflictCase.DeletedFromTeam : TeamConflictCase.BothChanged;
     }
 
+    // A personal record this computer and the account's other devices both changed while its sync was off (core ADR
+    // 0104), which the same sheet decides in the person's own words.
+    public static bool Personal(TeamConflict conflict)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        return conflict.Record.Scope == "personal";
+    }
+
+    public static string TitleKey(TeamConflict conflict) =>
+        (Personal(conflict) ? "PersonalConflictTitle_" : "TeamConflictTitle_") + Case(conflict);
+
+    public static string MessageKey(TeamConflict conflict) =>
+        (Personal(conflict) ? "PersonalConflictMessage_" : "TeamConflictMessage_") + Case(conflict);
+
+    public static string TheirsKey(TeamConflict conflict) =>
+        Personal(conflict) ? "PersonalConflictTheirs" : "TeamConflictTheirs";
+
     public static string? Name(TeamConflict conflict)
     {
         ArgumentNullException.ThrowIfNull(conflict);
         return Value(conflict.Mine, "name") ?? Value(conflict.Theirs, "name");
+    }
+
+    // A team connection's members that name a server or URL, which a team member may have typed with a password in it.
+    private static readonly string[] Destinations = ["host", "database", "sshConfig", "additionalFields"];
+
+    // One field's value as the dialog shows it. A team connection's server or URL is named as the review page names it,
+    // without userinfo, query or fragment, each side by the engine its own type names. Its driver fields stay JSON,
+    // since this app has no words for the macOS drivers' fields, but each one that names a destination, and any URL
+    // among them, is named the same way. A personal record shows the person's own values.
+    public static string? Shown(TeamConflict conflict, string? side, string field, ConflictReading reading)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(reading);
+        if (conflict.Record.Kind != "library_connection" || Element(side, field) is not { } value)
+        {
+            return Value(side, field);
+        }
+
+        var opensFile = Value(side, "type") is { } type && reading.Lookup.Engine(type) is { DefaultPort: null };
+        return (field, value.ValueKind) switch
+        {
+            ("host", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
+            ("database", JsonValueKind.String) when opensFile => DestinationText.ShownFile(value.GetString() ?? string.Empty),
+            ("database", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
+            ("sshConfig", JsonValueKind.Object) => Json(value, (name, text) => name == "host" ? DestinationText.Shown(text) : text),
+            ("additionalFields", JsonValueKind.Object) => Json(
+                value,
+                (name, text) => (name is not null && reading.NamesDestination(name)) || text.Contains("://", StringComparison.Ordinal)
+                    ? DestinationText.Shown(text)
+                    : text),
+            _ => Value(side, field),
+        };
+    }
+
+    // The two versions read alike because they differ only in a part the dialog never shows, such as a URL's password.
+    public static bool ChangedOutOfSight(TeamConflict conflict, string field, ConflictReading reading)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(field);
+        return conflict.Mine is not null && conflict.Theirs is not null
+            && conflict.Record.Kind == "library_connection" && Destinations.Contains(field)
+            && string.Equals(
+                Shown(conflict, conflict.Mine, field, reading),
+                Shown(conflict, conflict.Theirs, field, reading),
+                StringComparison.Ordinal)
+            && !string.Equals(Value(conflict.Mine, field), Value(conflict.Theirs, field), StringComparison.Ordinal);
+    }
+
+    private static JsonElement? Element(string? json, string field)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty(field, out var value)
+                && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+                ? value.Clone()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The value's JSON with each string as `shown` names it, given the member that holds it.
+    private static string Json(JsonElement value, Func<string?, string, string> shown)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            Write(writer, value, null, shown);
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static void Write(Utf8JsonWriter writer, JsonElement value, string? member, Func<string?, string, string> shown)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in value.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    Write(writer, property.Value, property.Name, shown);
+                }
+
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in value.EnumerateArray())
+                {
+                    Write(writer, item, member, shown);
+                }
+
+                writer.WriteEndArray();
+                break;
+            case JsonValueKind.String:
+                writer.WriteStringValue(shown(member, value.GetString() ?? string.Empty));
+                break;
+            default:
+                value.WriteTo(writer);
+                break;
+        }
     }
 
     // One field's value as text: a string as it is, a number or a boolean as JSON writes it, an object or a list as its

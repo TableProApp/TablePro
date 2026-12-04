@@ -1,3 +1,4 @@
+pub use tablepro_account::SignInMethod;
 use tablepro_keys::encoding::{AccountId, Version};
 
 use super::ids::{DeviceRowId, EpochId, ScopeName};
@@ -122,9 +123,14 @@ impl ServerLimits {
     };
 }
 
-// The answer to a poll: 304 when `If-None-Match` matched the strong ETag, else the body with its ETag.
+// The answer to a poll: 304 when `If-None-Match` matched the strong ETag, else the body with its ETag, and how the sign-in
+// the body was served to was made, which says why it may leave the personal scope out (core ADR 0112).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopesAnswer {
     NotModified,
-    Body { body: Box<ScopesBody>, etag: String },
+    Body {
+        body: Box<ScopesBody>,
+        etag: String,
+        served_to: Option<SignInMethod>,
+    },
 }

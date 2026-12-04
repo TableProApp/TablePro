@@ -4,6 +4,8 @@
 //
 
 import AppKit
+import Carbon.HIToolbox
+import Combine
 
 /// AppKit adds items of its own to whichever menus are registered as the Services, Window and
 /// Help menus, so building keeps them apart and only `install` registers them.
@@ -78,11 +80,7 @@ enum MainMenuBuilder {
         }
     }
 
-    /// The menu bar's key equivalents are one global resource, so exactly one function
-    /// computes them, from the keyboard settings and the key window's text-focus state.
-    /// A rebind, a settings sync, a focus transition and a key-window change all route
-    /// here, so no two writers can disagree, and the result is idempotent: applying it
-    /// twice for the same inputs produces the same menu.
+    // One function computes the bar's equivalents: a rebind, a settings sync, a focus or key-window change and a layout switch all route here, so no two writers disagree.
     static func syncKeyEquivalents() {
         syncKeyEquivalents(keyboard: AppSettingsManager.shared.keyboard)
     }
@@ -109,6 +107,22 @@ enum MainMenuBuilder {
             queue: .main
         ) { _ in
             MainActor.assumeIsolated { syncKeyEquivalents() }
+        }
+    }
+
+    // A layout switch changes what every bound key types with no settings write, so the refresh a rebind runs has to run here too.
+    static func syncKeyEquivalentsOnKeyboardLayoutChange() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard let source = KeyboardLayout.selectedInputSource(), KeyboardLayout.select(source) else { return }
+                syncKeyEquivalents()
+                AppEvents.shared.keyboardSettingsChanged.send(())
+                AppSettingsManager.shared.keyboardSlice.republish()
+            }
         }
     }
 

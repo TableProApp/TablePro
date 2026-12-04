@@ -133,7 +133,9 @@ internal enum FavoriteTableResolver {
             rows.append(row)
         }
         let visible = search.isEmpty ? rows : rows.filter { row in
-            search.matchesObject(named: row.entry.name, database: scope.database, schema: row.entry.schema)
+            search.matchesObject(
+                named: row.entry.name, comment: row.listedTable?.comment, database: scope.database, schema: row.entry.schema
+            )
         }
         return FavoriteTableResolution(
             rows: visible.sorted(by: displayOrder),

@@ -131,6 +131,9 @@ internal enum WelcomeRowPresentation {
 
     internal static let renameGlyphSide: CGFloat = 16
 
+    // Whichever service syncs, or none: Local only keeps the connection and its passwords here.
+    internal static var localOnlyNote: String { String(localized: "Local only, stays on this Mac") }
+
     // An asset logo comes at its artboard size, which the width-only rename image view takes as its height.
     internal static func renameGlyph(for connection: DatabaseConnection) -> NSImage? {
         guard let image = LibraryGlyph.connectionNSImage(
@@ -217,12 +220,7 @@ internal enum WelcomeRowPresentation {
     internal static func sharedConnection(_ linked: LinkedConnection, section: LibrarySectionKind) -> WelcomeConnectionRowModel {
         let exportable = linked.connection
         let type = DatabaseType(rawValue: exportable.type)
-        let detail = endpoint(
-            host: exportable.host,
-            port: exportable.port,
-            defaultPort: type.defaultPort,
-            database: exportable.database
-        )
+        let detail = linked.databaseConnection().connectionSubtitle
         let account = exportable.username.isEmpty ? "" : exportable.username + "@"
         return WelcomeConnectionRowModel(
             id: linked.id,
@@ -248,18 +246,6 @@ internal enum WelcomeRowPresentation {
         return trimmed == name.trimmingCharacters(in: .whitespaces) ? "" : detail
     }
 
-    internal static func endpoint(host: String, port: Int, defaultPort: Int, database: String) -> String {
-        guard !host.isEmpty else { return database }
-        var endpoint = host
-        if port > 0, port != defaultPort {
-            endpoint += ":\(port)"
-        }
-        if !database.isEmpty {
-            endpoint += "/" + database
-        }
-        return endpoint
-    }
-
     internal static func tooltip(for connection: DatabaseConnection, groupPath: [String], tags: [ConnectionTag]) -> String {
         var lines = [connection.name, connection.type.displayName]
         let account = connection.username.isEmpty ? "" : connection.username + "@"
@@ -271,7 +257,7 @@ internal enum WelcomeRowPresentation {
             lines.append(String(format: String(localized: "Tags: %@"), tags.map(\.name).joined(separator: ", ")))
         }
         if connection.localOnly && !connection.isSample {
-            lines.append(String(localized: "Not synced to iCloud"))
+            lines.append(localOnlyNote)
         }
         return lines.joined(separator: "\n")
     }

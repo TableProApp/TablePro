@@ -32,20 +32,6 @@ struct BundleAppInfoTests {
         }
     }
 
-    @Test("A beta version is a prerelease")
-    func betaIsPrerelease() throws {
-        try withBundle(["CFBundleShortVersionString": "0.82.0-beta.1"]) { bundle in
-            #expect(bundle.isPrerelease)
-        }
-    }
-
-    @Test("A release version is not a prerelease")
-    func releaseIsNotPrerelease() throws {
-        try withBundle(["CFBundleShortVersionString": "0.82.0"]) { bundle in
-            #expect(!bundle.isPrerelease)
-        }
-    }
-
     @Test("displayVersion puts the build in parentheses")
     func displayVersion() throws {
         try withBundle(["CFBundleShortVersionString": "0.82.0-beta.1", "CFBundleVersion": "820001"]) { bundle in

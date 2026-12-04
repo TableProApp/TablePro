@@ -3,16 +3,14 @@ use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::state::{Row, RowKey};
 use tablepro_sync_testing::FakeServer;
 
-use super::harness::{Device, id, personal};
+use super::harness::{Device, id, stored_personal};
 
 fn named(name: &str, version: &str) -> Value {
     json!({"name": name, "icon_name": version, "sort_order": 1})
 }
 
 fn stored(server: &FakeServer, record: &str) -> Option<Value> {
-    server
-        .stored(personal(), "connection", record)
-        .and_then(|record| record.fields)
+    stored_personal(server, "connection", record).and_then(|record| record.fields)
 }
 
 #[tokio::test]

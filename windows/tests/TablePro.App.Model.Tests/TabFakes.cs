@@ -173,6 +173,8 @@ internal sealed class FakeSession : ITabSession
 
     public string? Database { get; set; }
 
+    public ServerIdentity? Server { get; set; } = new("SQLite", "3.53.4", null, ServerKind.Library);
+
     // What GetDatabasesAsync lists.
     public List<SchemaEntry> ServerDatabases { get; } = [];
 

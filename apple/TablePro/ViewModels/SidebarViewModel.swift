@@ -284,7 +284,7 @@ final class SidebarViewModel: ObservableObject {
         )
         /// Seeded once, at creation, from whatever the field already holds. Doing it from a view's
         /// initializer instead ran on every view-graph pass.
-        self.filterQuery = self.sharedState.searchText
+        self.filterQuery = Self.appliedQuery(self.sharedState.searchText)
         observeSearchText()
         observeListingDemand()
     }
@@ -523,13 +523,6 @@ final class SidebarViewModel: ObservableObject {
         return cachedFilteredByKind[kind] ?? []
     }
 
-    func filteredRecentTables(_ tables: [TableInfo]) -> [TableInfo] {
-        let search = SidebarSearch(filterQuery)
-        guard !search.isEmpty else { return tables }
-        let database = browsedDatabase
-        return tables.filter { search.matchesObject(named: $0.name, database: database, schema: $0.schema) }
-    }
-
     func filteredRoutines(of kind: SidebarObjectKind, from routines: [RoutineInfo]) -> [RoutineInfo] {
         let key = filterKey(routines)
         if cachedFilteredRoutinesKey != key {
@@ -577,7 +570,9 @@ final class SidebarViewModel: ObservableObject {
 
     // A qualified search reaches this list only when it names the browsed schema; other schemas are listed below it.
     private func applyQuery(_ query: String, to tables: [TableInfo]) -> [TableInfo] {
-        SidebarSearch(query).ranked(tables, name: { $0.name }, database: browsedDatabase, schema: { $0.schema })
+        SidebarSearch(query).ranked(
+            tables, name: { $0.name }, comment: { $0.comment }, database: browsedDatabase, schema: { $0.schema }
+        )
     }
 
     // The outline, the sidebar's body and the hierarchical tree all judge schemas against this one scan.
@@ -708,13 +703,14 @@ final class SidebarViewModel: ObservableObject {
     /// text the field holds by then. A write to the shared state while a key waits, a recent table
     /// or the field's focus, leaves the wait as it is.
     private func scheduleFilterQueryUpdate(oldValue: String) {
-        guard filterQuery != searchText else {
+        let query = Self.appliedQuery(searchText)
+        guard filterQuery != query else {
             // Typed back to what the list shows, so nothing is left to apply.
             filterDebounceTask?.cancel()
             filterDebounceTask = nil
             return
         }
-        if searchText.isEmpty || oldValue.isEmpty {
+        if query.isEmpty || Self.appliedQuery(oldValue).isEmpty {
             applyFilterQuery()
             return
         }
@@ -729,15 +725,20 @@ final class SidebarViewModel: ObservableObject {
             try? await clock.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.filterDebounceTask = nil
-            guard self.filterQuery != self.searchText else { return }
+            guard self.filterQuery != Self.appliedQuery(self.searchText) else { return }
             self.applyFilterQuery()
         }
+    }
+
+    // A blank field is no search, or one space would open every database as if it matched.
+    private static func appliedQuery(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespaces)
     }
 
     private func applyFilterQuery() {
         filterDebounceTask?.cancel()
         filterDebounceTask = nil
-        let query = searchText
+        let query = Self.appliedQuery(searchText)
         refreshTimingGeneration += 1
         let generation = refreshTimingGeneration
         refreshTiming = RefreshTiming(

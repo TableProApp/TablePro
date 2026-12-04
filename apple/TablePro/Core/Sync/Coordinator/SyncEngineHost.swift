@@ -13,6 +13,7 @@ import TableProSyncTransport
 nonisolated protocol SyncEngine: AnyObject, Sendable {
     func status() -> SyncStatusInfo
     func syncNow(why: PassReasonTag) async throws
+    func wake(why: PassReasonTag)
     func chooseProvider(provider: SyncProviderTag) async throws
     func setCategories(categories: SyncCategoriesArg) async throws
     func recordHostChanges(kind: String, written: [String], deleted: [String]) async throws
@@ -20,6 +21,7 @@ nonisolated protocol SyncEngine: AnyObject, Sendable {
     func icloudAccount() -> String?
     func serviceAccount() -> String?
     func flushLegacyMarks() async throws
+    func close() async throws
 }
 
 extension SyncService: SyncEngine {}
@@ -50,13 +52,17 @@ final class SyncEngineHost {
     private let open: @MainActor (SyncProviderTag, any SyncListener) async throws -> any SyncEngine
     private let keepICloudAccount: @MainActor (String?) -> Void
     private let keepServiceAccount: @MainActor (String?) -> Void
-    private typealias Opening = (provider: SyncProviderTag, signIn: Int, task: Task<any SyncEngine, any Error>)
+    private typealias Opening = (
+        provider: SyncProviderTag, signIn: Int, index: Int, task: Task<any SyncEngine, any Error>
+    )
     private var opening: Opening?
     private var opened: (provider: SyncProviderTag, engine: any SyncEngine)?
     // Each sign-in, sign-out or switch, so an open that began under the one before is never kept.
     private var signIn = 0
+    // Each open started, so a reopen tells a caller's newer choice from an open that was out before it.
+    private var opens = 0
     private var signInObserver: AnyCancellable?
-    // Each closed service's flush of the marks it still held, which a quit waits for.
+    // Each closed service's flush of the marks it still held and its close, which a quit waits for.
     private var retiring: [UUID: Task<Void, Never>] = [:]
 
     // A pass also moves the count of records waiting, which the status carries.
@@ -94,15 +100,60 @@ final class SyncEngineHost {
             retire(old)
         }
         opened = nil
+        let asked = opens
         Task { [weak self] in
-            guard (try? await self?.engine(for: provider)) != nil else { return }
+            guard await self?.reopen(provider, after: asked) == true else { return }
             self?.reopened.send()
+        }
+    }
+
+    // The provider the closed service served opens again, unless a caller asked for iCloud's or TablePro Sync's after
+    // the change, which is the newer choice: a reopen that waited behind that open never replaces it. A read of the
+    // account's keys or teams asks for any service, and gives way to the reopen as before.
+    private func reopen(_ provider: SyncProviderTag, after asked: Int) async -> Bool {
+        var asked = asked
+        while true {
+            if let opened {
+                if Self.serves(opened.provider, provider) {
+                    return true
+                }
+                if opened.provider != .off {
+                    return false
+                }
+            }
+            let current: Opening
+            if let opening {
+                if opening.index > asked, opening.provider != .off, !Self.serves(opening.provider, provider) {
+                    return false
+                }
+                current = opening
+            } else {
+                current = startOpening(provider)
+                asked = current.index
+            }
+            let result = await current.task.result
+            if opening?.task == current.task {
+                opening = nil
+            }
+            if case .failure = result, current.signIn == signIn, Self.serves(current.provider, provider) {
+                return false
+            }
         }
     }
 
     // Once the quit is decided: a service opened now would hold writes no flush waits for.
     func stopReopening() {
         signInObserver = nil
+    }
+
+    // At the quit, once its marks went: no pass of the open service runs into the exit.
+    func closeOpened() async {
+        guard let engine = opened?.engine else { return }
+        do {
+            try await engine.close()
+        } catch {
+            Self.logger.error("The open service did not close: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+        }
     }
 
     // The previous stable's marks for every write the closed services were told, one closed meanwhile included.
@@ -113,7 +164,7 @@ final class SyncEngineHost {
         }
     }
 
-    // The open service goes, with its flush, and one opens Off in its place, so the team scopes and the keys go on
+    // The open service goes, flushed and closed, and one opens Off in its place, so the team scopes and the keys go on
     // syncing; a caller for another provider opens its own.
     func close() {
         guard let old = opened?.engine else { return }
@@ -125,6 +176,8 @@ final class SyncEngineHost {
         }
     }
 
+    // A caller may still hold the old service, so it closes explicitly: no pass of it runs after, and it holds the state
+    // files the one opened in its place needs only until that caller lets go.
     private func retire(_ engine: any SyncEngine) {
         let id = UUID()
         retiring[id] = Task { [weak self] in
@@ -132,6 +185,11 @@ final class SyncEngineHost {
                 try await engine.flushLegacyMarks()
             } catch {
                 Self.logger.error("A closed service's marks did not flush: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+            }
+            do {
+                try await engine.close()
+            } catch {
+                Self.logger.error("A service the app let go did not close: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
             }
             self?.retiring[id] = nil
         }
@@ -194,6 +252,8 @@ final class SyncEngineHost {
             opened = nil
         }
         let started = signIn
+        opens += 1
+        let index = opens
         let task = Task { [weak self, open, listener = SyncEngineListener(host: self)] in
             let engine = try await open(provider, listener)
             if let self, signIn == started {
@@ -204,8 +264,8 @@ final class SyncEngineHost {
             }
             return engine
         }
-        opening = (provider, started, task)
-        return (provider, started, task)
+        opening = (provider, started, index, task)
+        return (provider, started, index, task)
     }
 
     private static func serves(_ opened: SyncProviderTag, _ wanted: SyncProviderTag) -> Bool {

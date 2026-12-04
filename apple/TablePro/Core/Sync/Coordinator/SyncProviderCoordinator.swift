@@ -12,8 +12,9 @@ import TableProSyncTransport
 
 // iCloud on the core engine (core ADR 0054, The Apple apps on the engine). The engine syncs; this decides whether
 // iCloud runs on this Mac, tells the engine the provider, and asks for a pass on launch, on foreground, when the network
-// returns, on a CloudKit notice and when the person asks. The transport is open only while iCloud runs, so a provider
-// the organization stops sends nothing more, an upload in flight included.
+// returns, on a CloudKit notice and when the person asks. With iCloud off, foreground and the network's return wake the
+// open service, TablePro Sync's (core ADR 0044, Freshness is polling). The transport is open only while iCloud runs, so
+// a provider the organization stops sends nothing more, an upload in flight included.
 @MainActor
 final class SyncProviderCoordinator: ObservableObject {
     static let shared = SyncProviderCoordinator()
@@ -29,6 +30,7 @@ final class SyncProviderCoordinator: ObservableObject {
 
     @Published private(set) var syncStatus: SyncStatus = .disabled(.userDisabled)
     @Published private(set) var lastSyncDate: Date?
+    @Published private(set) var engineUnsynced: UnsyncedInfo?
 
     let pushChannel: SyncPushChannel
     private let makeHost: () -> SyncEngineHost
@@ -47,6 +49,7 @@ final class SyncProviderCoordinator: ObservableObject {
     private var hasStarted = false
     private var observers: Set<AnyCancellable> = []
     private var triggers: SyncProviderTriggers?
+    private var networkMonitor: SyncNetworkMonitor?
     private var currentPass: Task<Void, Never>?
     private var pendingPass: PassReasonTag?
     private var activationCooldown: Task<Void, Never>?
@@ -61,6 +64,7 @@ final class SyncProviderCoordinator: ObservableObject {
     private var generation = 0
     // Every provider the engine is told, in order: a pass waits for the off before it, and an off follows the on.
     private var providerChoice: Task<Void, Never>?
+    private var subscriptionSave: Task<Void, Never>?
 
     init(
         host: @escaping @autoclosure () -> SyncEngineHost = .shared,
@@ -106,13 +110,14 @@ final class SyncProviderCoordinator: ObservableObject {
         guard !hasStarted else { return }
         hasStarted = true
         host.statusChanges
-            .sink { [weak self] in self?.refreshStatus() }
+            .sink { [weak self] in self?.engineSignalled() }
             .store(in: &observers)
         host.reopened
             .sink { [weak self] in self?.serviceReopened() }
             .store(in: &observers)
         journal.listen { [weak self] change in self?.journalRecorded(change) }
             .store(in: &observers)
+        networkMonitor = observeNetwork()
         licenseChanges
             .receive(on: RunLoop.main)
             .sink { [weak self] in
@@ -166,10 +171,13 @@ final class SyncProviderCoordinator: ObservableObject {
 
     // MARK: - Passes
 
-    // The app came forward. After a pass, activations wait out the interval and then run once, so a change made on
-    // another Mac still arrives.
+    // iCloud's activations after a pass wait out the interval; TablePro Sync has no notices, so it wakes each time.
     func syncIfNeeded() {
-        guard syncStatus.isEnabled, currentPass == nil else { return }
+        guard syncStatus.isEnabled else {
+            wakeOpenService(.foreground)
+            return
+        }
+        guard currentPass == nil else { return }
         if activationCooldown != nil {
             activationHeld = true
             return
@@ -221,7 +229,9 @@ final class SyncProviderCoordinator: ObservableObject {
             finishPass()
             return
         }
-        if why == .person || syncStatus.error == nil {
+        let wakes = Self.wakesScheduler(why)
+        // A woken scheduler signals once its pass starts.
+        if !wakes, why == .person || syncStatus.error == nil {
             syncStatus = .syncing
         }
         do {
@@ -234,13 +244,17 @@ final class SyncProviderCoordinator: ObservableObject {
             let engine = try await host.engine(for: .icloud)
             try await tellCategories(to: engine)
             if started == generation {
-                try await engine.syncNow(why: why)
+                if wakes {
+                    engine.wake(why: why)
+                } else {
+                    try await engine.syncNow(why: why)
+                }
             }
         } catch {
             Self.logger.error("A sync pass failed: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
         }
         if started == generation {
-            await saveSubscriptionIfNeeded()
+            await saveSubscription()
         }
         if started == generation, syncStatus.isEnabled {
             refreshStatus()
@@ -252,6 +266,21 @@ final class SyncProviderCoordinator: ObservableObject {
             }
         }
         finishPass()
+    }
+
+    // The scheduler waits out a retry delay CloudKit or the server named; launch, an account change and the person run now.
+    nonisolated static func wakesScheduler(_ why: PassReasonTag) -> Bool {
+        switch why {
+        case .foreground, .networkBack, .journal, .cloudKitPush:
+            return true
+        case .launch, .accountChanged, .person:
+            return false
+        }
+    }
+
+    // With none open there is nothing to wake: the service that opens runs a first pass of its own.
+    private func wakeOpenService(_ why: PassReasonTag) {
+        host.openedEngine(for: .off)?.wake(why: why)
     }
 
     private func finishPass() {
@@ -335,13 +364,22 @@ final class SyncProviderCoordinator: ObservableObject {
         }
     }
 
+    // The service the stored provider runs on. A write told at launch on TablePro Sync would otherwise open one Off,
+    // which the service for TablePro Sync then replaces and waits on to let go of the state file.
+    private var journalProvider: SyncProviderTag {
+        if syncStatus.isEnabled {
+            return .icloud
+        }
+        return loadSettings().provider == .tableproSync ? .tableproSync : .off
+    }
+
     private func deliverUndelivered() async {
         let changes = undelivered.takeAll()
         guard !changes.isEmpty else { return }
         var delivered = 0
         let engine: any SyncEngine
         do {
-            engine = try await host.engine(for: syncStatus.isEnabled ? .icloud : .off)
+            engine = try await host.engine(for: journalProvider)
             for change in changes {
                 try await engine.recordHostChanges(kind: change.kind, written: change.written, deleted: change.deleted)
                 delivered += 1
@@ -396,6 +434,32 @@ final class SyncProviderCoordinator: ObservableObject {
         } catch {
             Self.logger.error("The previous stable's marks did not flush: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
         }
+        await host.closeOpened()
+    }
+
+    // A pass the scheduler ran on a wake can be the first to confirm the account, so its signal saves the subscription too.
+    private func engineSignalled() {
+        refreshStatus()
+        guard syncStatus.isEnabled, currentPass == nil else { return }
+        let started = generation
+        Task { [weak self] in
+            guard let self, started == generation else { return }
+            await saveSubscription()
+        }
+    }
+
+    private func saveSubscription() async {
+        if let subscriptionSave {
+            await subscriptionSave.value
+            return
+        }
+        let save = Task { [weak self] in
+            guard let self else { return }
+            await saveSubscriptionIfNeeded()
+        }
+        subscriptionSave = save
+        await save.value
+        subscriptionSave = nil
     }
 
     private func saveSubscriptionIfNeeded() async {
@@ -411,7 +475,9 @@ final class SyncProviderCoordinator: ObservableObject {
         host.rememberICloudAccount()
         let info = engine.status()
         syncStatus = SyncEngineRules.status(info)
-        lastSyncDate = info.lastPassMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) } ?? metadata.lastSyncDate
+        engineUnsynced = info.unsynced
+        // A pass that failed never moves it.
+        lastSyncDate = info.lastSyncedMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) } ?? metadata.lastSyncDate
     }
 
     private func startActivationCooldown() {
@@ -502,8 +568,7 @@ final class SyncProviderCoordinator: ObservableObject {
         guard triggers == nil else { return }
         triggers = SyncProviderTriggers(
             notificationCenter: notificationCenter,
-            accountObserver: observeAccountChanges(),
-            networkMonitor: observeNetwork()
+            accountObserver: observeAccountChanges()
         )
         pushChannel.register()
     }
@@ -528,20 +593,18 @@ final class SyncProviderCoordinator: ObservableObject {
         }
     }
 
-    // A return during a pass is kept for when it ends, since the monitor reports it only once.
+    // Watched from the start, since TablePro Sync waits for it with iCloud off too.
     private func observeNetwork() -> SyncNetworkMonitor? {
         let monitor = makeNetworkMonitor()
         monitor?.start { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if currentPass != nil {
-                    pendingPass = SyncEngineRules.stronger(pendingPass, .networkBack)
-                } else if syncStatus.error == .offline {
-                    requestPass(.networkBack)
-                }
-            }
+            Task { @MainActor [weak self] in self?.networkReturned() }
         }
         return monitor
+    }
+
+    // Every return reaches the scheduler, during a pass too, since only it knows whether the next pass waits on the network.
+    func networkReturned() {
+        wakeOpenService(.networkBack)
     }
 
     // MARK: - Push
@@ -558,16 +621,14 @@ final class SyncProviderCoordinator: ObservableObject {
     }
 }
 
-// What starts a pass while iCloud runs. Releasing it detaches every observer; the network monitor stops in its deinit.
+// What starts a pass while iCloud runs. Releasing it detaches the observer.
 private final class SyncProviderTriggers {
     private let notificationCenter: NotificationCenter
     private let accountObserver: any NSObjectProtocol
-    private let networkMonitor: SyncNetworkMonitor?
 
-    init(notificationCenter: NotificationCenter, accountObserver: any NSObjectProtocol, networkMonitor: SyncNetworkMonitor?) {
+    init(notificationCenter: NotificationCenter, accountObserver: any NSObjectProtocol) {
         self.notificationCenter = notificationCenter
         self.accountObserver = accountObserver
-        self.networkMonitor = networkMonitor
     }
 
     deinit {

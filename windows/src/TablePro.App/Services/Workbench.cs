@@ -13,6 +13,10 @@ internal sealed partial class Workbench : IDisposable
     private Task<TableProAccount?>? _account;
     // Set once the account has read its file and the keyring: until then its status is the core's first SignedOut.
     private TableProAccount? _readAccount;
+    // The account once opened, whose server the page names and the portal follows.
+    private TableProAccount? _opened;
+    private Uri _portal = AccountSetup.ProductionPortal;
+    private bool _developmentStack;
     private CancellationTokenSource? _signingIn;
     private readonly ScopeWatch _scope = new();
 
@@ -35,6 +39,9 @@ internal sealed partial class Workbench : IDisposable
     }
 
     public event EventHandler? SettingsChanged;
+
+    // Only after a pull wrote them, so a page reads them again without disturbing the control being edited.
+    public event EventHandler<SettingsSyncedEventArgs>? SettingsSynced;
 
     // Raised after this app changed the saved connections, so every list rebuilds from a new snapshot.
     public event EventHandler? LibraryChanged;
@@ -136,16 +143,26 @@ internal sealed partial class Workbench : IDisposable
     public AccountPanel AccountPanel =>
         AccountFailure is null ? AccountPanel.For(AccountStatus, IsSigningIn) : AccountPanel.Unavailable;
 
-    // account.tablepro.app, or a development build's local account service.
-    public Uri Portal { get; private set; } = AccountSetup.ProductionPortal;
+    // The account service of the server signed in to: account.tablepro.app, a company server's, or a development
+    // build's local one. A company server's is known once its discovery ran; its API origin stands in until then.
+    public Uri Portal => _opened?.Server is { } server ? server.AccountOrigin ?? server.ApiOrigin : _portal;
 
-    // Null until the account has read what this computer holds, and when it could not start.
-    public bool? HasLicense => _readAccount is null ? null : LicenseAsk.HasLicense(AccountStatus);
+    // A company server's license once this app verified it; null on tablepro.app.
+    public ServerLicense? ServerLicense => _opened?.License;
+
+    public AccountServerPanel AccountServerPanel =>
+        _opened is { } account
+            ? AccountServerPanel.For(account.Server, AccountPanel.Stage, _developmentStack, account.License)
+            : AccountServerPanel.None;
+
+    // The core's answer; null until the account has read what this computer holds, and when it could not start.
+    public bool? HasPaid => _readAccount is null ? null : AccountStatus.HasPaid;
 
     // The one gate every paid feature asks: the core's answer for its code (core ADR 0016), and what to show instead,
-    // null when the feature is available. AccountChanged says when to ask again.
+    // null when the feature is available, naming the plan the server's catalog has it in (core ADR 0113).
+    // AccountChanged says when to ask again.
     public LicenseNotice? Gate(string feature) =>
-        LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus);
+        LicenseGate.For(feature, _readAccount?.Access(feature), AccountStatus, _readAccount?.PlanFor(feature));
 
     public DatabaseEngine? Engine(string id) => Engines.FirstOrDefault(engine => engine.Id == id);
 
@@ -156,10 +173,57 @@ internal sealed partial class Workbench : IDisposable
     public void UpdateSettings(Func<AppSettings, AppSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        var next = change(Settings).WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        var before = Settings;
+        if (Commit(change(Settings)))
+        {
+            EndKeptSettings(before, Settings);
+            // After the write landed, so the next pass reads the categories it changed (core ADR 0060).
+            _ = _sync?.RecordSettingsChangesAsync(SettingsCatalog.Changed(before, Settings));
+        }
+    }
+
+    // On disk before anything sees it, so a write that fails leaves the settings as they were; nothing is told back.
+    public void ApplySyncedSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var next = settings.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
         if (next == Settings)
         {
+            // The engine commits its base once this returns, so settings a failed save left in memory go to disk now.
+            if (_settingsUnsaved)
+            {
+                _settings.Save(Settings);
+                _settingsUnsaved = false;
+            }
+
             return;
+        }
+
+        var before = Settings;
+        _settings.Save(next);
+        Commit(next, saved: true);
+        SettingsSynced?.Invoke(this, new SettingsSyncedEventArgs(SettingsCatalog.Changed(before, Settings)));
+    }
+
+    // A kept file that will not write keeps the change in memory, and the next pass writes it.
+    private void EndKeptSettings(AppSettings before, AppSettings after)
+    {
+        try
+        {
+            _settingsHost?.Edited(before, after);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            CrashLog.Note("sync settings kept", exception.GetType().Name);
+        }
+    }
+
+    private bool Commit(AppSettings changed, bool saved = false)
+    {
+        var next = changed.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        if (next == Settings)
+        {
+            return false;
         }
 
         var pruneAgain = next.HistoryRetentionDays != Settings.HistoryRetentionDays
@@ -168,7 +232,15 @@ internal sealed partial class Workbench : IDisposable
             || next.McpServerPort != Settings.McpServerPort;
         var before = Settings;
         Settings = next;
-        SaveSettings();
+        if (saved)
+        {
+            _settingsUnsaved = false;
+        }
+        else
+        {
+            SaveSettings();
+        }
+
         DisplaySettings.Update(next);
         SettingsChanged?.Invoke(this, EventArgs.Empty);
         if (serverMoved)
@@ -182,6 +254,7 @@ internal sealed partial class Workbench : IDisposable
         }
 
         ApplySyncSettings(before, next);
+        return true;
     }
 
     public void SaveUnsavedSettings()
@@ -296,7 +369,9 @@ internal sealed partial class Workbench : IDisposable
     // Once, at launch, on the UI thread: the account restores the last sign-in and keeps the entitlement fresh.
     public void StartAccount(AccountConfiguration configuration, IAccountBrowser browser, Uri portal)
     {
-        Portal = portal;
+        ArgumentNullException.ThrowIfNull(configuration);
+        _portal = portal;
+        _developmentStack = configuration.AccountUrl is not null;
         _account ??= OpenAccountAsync(configuration, browser);
     }
 
@@ -333,6 +408,25 @@ internal sealed partial class Workbench : IDisposable
 
     public void CancelSignIn() => _signingIn?.Cancel();
 
+    // Signed out only: the core checks the address, runs its discovery and keeps the choice beside the account file.
+    // A failure throws TableProException with its account.* code.
+    public async Task ChooseServerAsync(Uri? apiOrigin)
+    {
+        if (await GetAccountAsync().ConfigureAwait(true) is not { } account)
+        {
+            return;
+        }
+
+        try
+        {
+            await account.ChooseServerAsync(apiOrigin).ConfigureAwait(true);
+        }
+        finally
+        {
+            ShowAccount(account.Status);
+        }
+    }
+
     // After a call that changes the account, so a list or a dialog reads the status it left.
     public void ShowAccount(AccountStatus status)
     {
@@ -354,6 +448,13 @@ internal sealed partial class Workbench : IDisposable
             // TablePro Sync then says why it cannot run.
             FollowSignIn(AccountStatus.SignedOut);
             return null;
+        }
+
+        _opened = account;
+        // Values that changed while it opened were read after its configuration was made.
+        if (configuration.Policy != Policy)
+        {
+            account.ApplyPolicy(Policy);
         }
 
         ShowAccount(account.Status);
@@ -490,6 +591,7 @@ internal sealed partial class Workbench : IDisposable
 
     public void Dispose()
     {
+        StopPolicy();
         _lifetime.Cancel();
         _signingIn?.Cancel();
         _readAccount = null;

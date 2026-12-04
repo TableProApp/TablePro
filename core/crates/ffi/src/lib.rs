@@ -24,6 +24,7 @@ mod editor;
 mod error;
 mod export;
 mod favourites;
+mod field_trust;
 mod filter;
 mod foreign_import;
 mod history;
@@ -40,6 +41,8 @@ mod library_writes;
 mod masking;
 mod mcp;
 mod plan;
+#[cfg(any(windows, test))]
+mod profile_secrets;
 mod prompter;
 mod references;
 mod results;
@@ -63,12 +66,15 @@ pub mod window_abi;
 
 pub use account::{
     AccessTokenInfo, AccountConfig, AccountListener, AccountService, AccountStateTag, AccountStatusInfo, AppClientTag,
-    CreatedShareInfo, DeviceInfo, EntitlementProblemTag, FeatureAccessTag, HostBrowser, HostBrowserError,
+    CalendarDay, CreatedShareInfo, DeviceInfo, EntitlementProblemTag, FeatureAccessTag, HostBrowser, HostBrowserError,
     HostWebAuthenticator, LicenseInfo, LicenseStateTag, ManagedPolicyArg, ManagedPolicyValues, MembershipInfo,
     PersonalSyncChoices, ProfileInfo, SecretHitInfo, SecretHitKindTag, ServerInfo, ServerLicenseInfo, ShareExpiryTag,
     ShareInfo, ShareKindTag, ShareLimitsInfo, SharePageInfo, ShareRequestArg, ShareTeamInfo, SharedLinkInfo,
-    SignOutCauseTag, SyncProviderTag, TeamInfo, personal_sync_choices, scan_columns_for_secrets, scan_sql_for_secrets,
-    settled_sync_provider, share_token_from_link,
+    SignOutCauseTag, SupportAskAnswerTag, SupportAskStateInfo, SupportAskTimingInfo, SupportPageTag,
+    SupportReferrerArg, SyncProviderTag, TeamInfo, licensing_guide_url, personal_sync_choices,
+    scan_columns_for_secrets, scan_sql_for_secrets, settled_sync_provider, share_token_from_link,
+    support_ask_answer_code, support_ask_is_due, support_ask_is_quiet, support_ask_recorded_ask,
+    support_ask_recorded_query, support_ask_recorded_use, support_ask_timing, support_page_url, support_referrer_code,
 };
 pub use ai::{
     AiActionTag, AiApprover, AiAssistant, AiChatArg, AiConversationArg, AiConversationStart, AiFailureInfo,
@@ -172,8 +178,8 @@ pub use script::{
     BatchErrorPolicyTag, ScriptBatch, ScriptEntryInfo, ScriptRun, ScriptRunEvent, ScriptRunSummary, VerdictTag,
 };
 pub use session::{
-    ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, SessionHealthTag,
-    TableInfoRecord, TablePageRead,
+    ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,
+    ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,
 };
 pub use sql_import::{
     SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportFailureRecord, SqlImportFaultTag, SqlImportOptionsArg,
@@ -185,16 +191,17 @@ pub use sync::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, CloudKitAccount, CloudKitChanges, CloudKitDeletion,
     CloudKitFailure, CloudKitFetched, CloudKitField, CloudKitOutcome, CloudKitRecord, CloudKitTransport, CloudKitValue,
     ConflictChoiceTag, CredentialToRotateInfo, DeviceItemClassTag, DeviceItemTag, FieldApprovalInfo, FingerprintInfo,
-    GenesisOutcomeTag, HeldReasonTag, HeldRecordInfo, HeldRestartInfo, HostDeviceStore, HostLegacyMirror, HostSettings,
-    HostSyncedSecrets, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, KeyVersionStateTag,
-    LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg, LockCauseTag,
-    MemberKeyStatusTag, MemberKeysInfo, MoveBackPlanInfo, MovePlanInfo, NewIdentityChoiceTag, NewIdentityPlanInfo,
-    PassReasonTag, PendingResetInfo, RecordApprovalInfo, RecoveryKeyDraftInfo, RemovalReviewInfo, ResetKindTag,
-    ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo, RotationDraftInfo, ScopeStatusInfo, SessionEndTag,
-    SessionPhaseTag, SessionRoleTag, SettingsCategoryArg, SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo,
-    SyncCategoriesArg, SyncConfig, SyncFailureInfo, SyncListener, SyncPhaseTag, SyncPlatformTag, SyncRecordRef,
-    SyncService, SyncStatusInfo, SyncedSecretParentTag, SyncedSecretRef, TeamConflictInfo, TeamKeysInfo, TeamRoleTag,
-    device_item_class,
+    FinishOutcomeTag, GenesisOutcomeTag, HeldReasonTag, HeldRecordInfo, HeldRestartInfo, HostDeviceStore,
+    HostLegacyMirror, HostSettings, HostSyncedSecrets, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,
+    KeyVersionStateTag, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,
+    LockCauseTag, MemberKeyStatusTag, MemberKeysInfo, MoveBackPlanInfo, MovePlanInfo, NewIdentityChoiceTag,
+    NewIdentityPlanInfo, PassReasonTag, PendingResetInfo, QrModulesInfo, RecordApprovalInfo, RecoveryKeyDraftInfo,
+    RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo,
+    RotationDraftInfo, ScopeStatusInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SettingsCategoryArg,
+    SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo, SyncCategoriesArg, SyncConfig, SyncFailureInfo, SyncListener,
+    SyncPhaseTag, SyncPlatformTag, SyncRecordRef, SyncService, SyncStatusInfo, SyncedSecretParentTag, SyncedSecretRef,
+    TeamConflictInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo, device_item_class,
+    fingerprint_qr_modules,
 };
 pub use sync::{
     LocalUseInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg, TeamLibraryItemInfo,

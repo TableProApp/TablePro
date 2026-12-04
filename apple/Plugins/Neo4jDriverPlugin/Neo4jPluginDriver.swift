@@ -29,6 +29,13 @@ final class Neo4jPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     var supportsSchemas: Bool { true }
     var currentSchema: String? { lock.withLock { schema } }
     var serverVersion: String? { lock.withLock { serverAgent } }
+    var serverIdentity: PluginServerIdentity? {
+        lock.withLock {
+            guard connection != nil else { return nil }
+            let release = Neo4jServerRelease(agent: serverAgent)
+            return PluginServerIdentity(product: release.product, version: release.version, report: release.report)
+        }
+    }
     var parameterStyle: ParameterStyle { .dollar }
 
     var currentDatabase: String? { lock.withLock { database.isEmpty ? nil : database } }

@@ -182,7 +182,8 @@ pub enum TeamSecrets {
     // The team's envelopes of the connection stay as they are.
     #[default]
     Keep,
-    // Every secret the connection signs in with: each kind not named here loses its envelope.
+    // The secrets a saved connection signs in with that this device holds a value for. A kind with no value here keeps
+    // the team's envelope, sealed again for a moved copy as an edit's are; one the copy no longer uses loses it.
     Set(Vec<TeamSecret>),
     // An edit of the team's copy names only what the person changed. Every other secret keeps the team's envelope, sealed
     // again for a moved copy when this device opens it for the destination the team's copy names now, else left as it
@@ -235,6 +236,8 @@ pub enum SecretsLeftOut {
     RotationDue,
     // The account's role writes no team envelope.
     Role,
+    // The sign-in came from a license key, which writes no envelope: the account's own sign-in is needed (0112).
+    InteractiveSignInRequired,
 }
 
 impl SecretsLeftOut {
@@ -244,6 +247,7 @@ impl SecretsLeftOut {
             Self::NotConfirmed => "sync.team_library.not_confirmed",
             Self::RotationDue => "sync.team_library.rotation_due",
             Self::Role => "sync.team_library.passwords_role",
+            Self::InteractiveSignInRequired => "sync.team_library.interactive_sign_in_required",
         }
     }
 }

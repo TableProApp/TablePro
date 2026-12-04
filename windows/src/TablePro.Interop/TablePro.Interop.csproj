@@ -37,6 +37,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TablePro.Interop.Tests" />
+    <!-- The model's tests build a team's copy as the core hands one over, with no core loaded. -->
+    <InternalsVisibleTo Include="TablePro.App.Model.Tests" />
     <None Include="$(CoreLibraryPath)" Link="$(CoreLibraryName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="$(CommandLinePath)" Condition="'$(CommandLinePath)' != ''" Link="$(CommandLineName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>

@@ -82,7 +82,8 @@ final class ConnectionEditorStore: ObservableObject {
     // Made once per presentation: the sheet saves, retries and leases Test Source's user under this id.
     @Published var credentialProfileToSave: CredentialProfile?
     @Published var saveError: ConnectionEditorSaveError?
-    @Published var isPublishingTeamCopy = false
+    // A quit waits on it, so a Save it asked for finishes before the app goes.
+    @Published var teamPublish: Task<TeamLibraryPublishOutcome, Never>?
     @Published var deleteError: ConnectionEditorDeleteError?
 
     @Published var cloudflaredDetection: BinaryDetection = .notChecked
@@ -104,12 +105,16 @@ final class ConnectionEditorStore: ObservableObject {
     // Keys a load could not read are never deleted; values it read are not written back unchanged.
     var unreadableSecretKeys: Set<String> = []
     var loadedSecrets: [String: String] = [:]
+    // The secrets a connect checks against where it dials, as a read put them in the draft, with where the library
+    // pointed the connection then.
+    var secretReadings: [SecretWritePlan.Item: SecretReading] = [:]
 
     var testRun: TestRun?
     var lastTestedFingerprint: ConnectionEditorEngine.TestFingerprint?
     var pendingTestReceipts: [UUID: TestSecretReceipt] = [:]
-    var pendingPastedURL: (parsed: ParsedConnectionURL, snapshot: ConnectionDraft)?
-    var pastedURLSnapshot: ConnectionDraft?
+    // Applied once the person confirms the retype it needs, over the form as it stands then.
+    var pendingPastedURL: ParsedConnectionURL?
+    var pastedURLSnapshot: EditState?
     var isApplyingPaste = false
     var pgpassLookup: PgpassLookup?
     var cloudflareLogin: CloudflareAccessLogin?
@@ -122,6 +127,11 @@ final class ConnectionEditorStore: ObservableObject {
     weak var undoManager: UndoManager?
     var dismissAction: (() -> Void)?
     var connectAction: (DatabaseConnection) -> Void = { ConnectionEditorStore.connectToDatabase($0) }
+    var presentTeamPublishOutcome: (TeamLibraryPublishOutcome) async -> Void = { outcome in
+        await TeamLibraryPublishing.present(outcome) {
+            WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
+        }
+    }
 
     var storage: ConnectionStorage { services.connectionStorage }
 
@@ -188,6 +198,7 @@ final class ConnectionEditorStore: ObservableObject {
     func commit(_ next: ConnectionDraft) {
         let normalized = ConnectionEditorEngine.normalized(next, traits)
         if normalized != draft {
+            forgetSecretReadings(changedFrom: draft, to: normalized)
             draft = normalized
             if pastedURLSnapshot != nil, !isApplyingPaste {
                 dismissPastedURLNotice()
@@ -220,9 +231,15 @@ final class ConnectionEditorStore: ObservableObject {
         refreshPgpassStatus()
     }
 
+    // A field the store cleared counts as it loaded while it stays empty.
     func dirtyFingerprint() -> ConnectionEditorEngine.TestFingerprint {
+        var compared = draft
+        for item in context.clearedSecrets where ConnectionEditorEngine.secretValue(item, in: draft).isEmpty {
+            let loaded = ConnectionEditorEngine.secretValue(item, in: baseline)
+            ConnectionEditorEngine.setSecretValue(item, to: loaded, in: &compared)
+        }
         let edits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
-        let secrets = ConnectionEditorEngine.testFingerprint(draft, traits, originalTraits: originalTraits, context).secrets
+        let secrets = ConnectionEditorEngine.testFingerprint(compared, traits, originalTraits: originalTraits, context).secrets
         return ConnectionEditorEngine.TestFingerprint(edits: edits, secrets: secrets)
     }
 
@@ -286,6 +303,8 @@ final class ConnectionEditorStore: ObservableObject {
             }
         )
     }
+
+    var isPublishingTeamCopy: Bool { teamPublish != nil }
 
     var canSave: Bool { !isRecordMissing && !isPublishingTeamCopy && firstBlockingIssue == nil }
 

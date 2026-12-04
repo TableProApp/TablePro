@@ -158,6 +158,8 @@ pub struct Conflicts<'a> {
     pub adapters: &'a Adapters,
     // Checked before each store write and the commit, as the approval queue does.
     pub fence: &'a dyn Fence,
+    // Kept until each write lands: the policy read a Team Library Keep Mine writes under (0055).
+    pub held: Option<Arc<dyn Send + Sync>>,
 }
 
 impl Conflicts<'_> {
@@ -232,23 +234,25 @@ impl Conflicts<'_> {
             Outcome::Delete if stored.is_some() => {
                 self.fence.check()?;
                 adapter
-                    .apply(
+                    .apply_holding(
                         key.scope,
                         vec![LocalChange::Delete {
                             record_id: key.record_id.clone(),
                         }],
+                        Box::new(self.held.clone()),
                     )
                     .await?;
             }
             Outcome::Put(fields, _) if stored.as_ref() != Some(fields) => {
                 self.fence.check()?;
                 adapter
-                    .apply(
+                    .apply_holding(
                         key.scope,
                         vec![LocalChange::Put {
                             record_id: key.record_id.clone(),
                             fields: fields.clone(),
                         }],
+                        Box::new(self.held.clone()),
                     )
                     .await?;
             }
@@ -278,7 +282,7 @@ impl Conflicts<'_> {
         }
         txn.delete(&RowKey::Conflict(key.clone())).await?;
         self.fence.check()?;
-        txn.commit().await?;
+        txn.commit_holding(Box::new(self.held.clone())).await?;
         Ok(())
     }
 }
@@ -320,7 +324,7 @@ fn outcome(
         // The sheet showed the team's values, so the choice answers for them as the review would. The members it did not
         // show keep waiting, never sent back as the store's old value.
         (Some(mut fields), ConflictChoice::KeepTheirs) => {
-            approval::as_pulled(&mut fields, rows, decided);
+            approval::as_pulled(&mut fields, rows, stored, decided);
             let contest = |field: &str| {
                 if shown && decided(field) {
                     Contest::KeptTheirs
@@ -435,12 +439,12 @@ mod tests {
         );
     }
 
-    fn waiting(field: &str, pulled: Value) -> ApprovalRow {
+    fn waiting(field: &str, pulled: Value, kept: Value) -> ApprovalRow {
         ApprovalRow {
             key: connection(),
             field: field.to_owned(),
             pulled,
-            decision: crate::api::state::ApprovalDecision::Waiting,
+            decision: crate::api::state::ApprovalDecision::Waiting { kept: Some(kept) },
         }
     }
 
@@ -459,7 +463,7 @@ mod tests {
             theirs: Some(json!({"host": "db2", "port": 56432})),
         };
         let stored = json!({"host": "db", "port": 6000});
-        let rows = [waiting("/host", json!("db2"))];
+        let rows = [waiting("/host", json!("db2"), json!("db"))];
 
         let Outcome::Put(fields, Some(split)) = outcome(
             &conflict,
@@ -477,6 +481,35 @@ mod tests {
         assert!(split.clear.is_empty());
     }
 
+    // The person set the host after the team's waited, then met a conflict over the name. Keep Theirs answers for the
+    // name alone: the host stays the person's own, which goes up, and its row asks until the team takes it.
+    #[test]
+    fn keep_theirs_leaves_a_member_the_person_set_over_a_waiting_one_as_theirs() {
+        let conflict = ConflictRow {
+            key: connection(),
+            base: Some(json!({"name": "a", "host": "db2"})),
+            mine: Some(json!({"name": "mine", "host": "db3"})),
+            theirs: Some(json!({"name": "theirs", "host": "db2"})),
+        };
+        let stored = json!({"name": "theirs", "host": "db3"});
+        let rows = [waiting("/host", json!("db2"), json!("db"))];
+
+        let Outcome::Put(fields, Some(split)) = outcome(
+            &conflict,
+            &rows,
+            Kind::LibraryConnection,
+            &connection(),
+            Some(&stored),
+            (ConflictChoice::KeepTheirs, true),
+        ) else {
+            panic!("Keep Theirs put no copy");
+        };
+
+        assert_eq!(fields, json!({"name": "theirs", "host": "db3"}));
+        assert!(split.put.is_empty(), "{:?}", split.put);
+        assert!(split.clear.is_empty(), "{:?}", split.clear);
+    }
+
     #[test]
     fn a_member_an_open_conflict_contests_keeps_the_device_s_value_and_asks_nothing() {
         let conflict = ConflictRow {
@@ -487,7 +520,7 @@ mod tests {
         };
         let stored = json!({"host": "db", "port": 6000});
         let merged = json!({"host": "db2", "port": 56432});
-        let rows = [waiting("/port", json!(7000))];
+        let rows = [waiting("/port", json!(7000), json!(6000))];
 
         let split = approval::split_under(
             Kind::LibraryConnection,
@@ -529,7 +562,12 @@ mod tests {
         assert_eq!(
             decisions,
             [
-                ("/host", &crate::api::state::ApprovalDecision::Waiting),
+                (
+                    "/host",
+                    &crate::api::state::ApprovalDecision::Waiting {
+                        kept: Some(Value::Null)
+                    }
+                ),
                 ("/port", &crate::api::state::ApprovalDecision::Approved)
             ]
         );

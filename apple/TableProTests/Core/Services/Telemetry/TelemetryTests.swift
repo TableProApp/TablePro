@@ -7,6 +7,7 @@ import Combine
 import Foundation
 import PostHog
 @testable import TablePro
+import TableProFFI
 import TableProTestSupport
 import Testing
 
@@ -160,7 +161,7 @@ struct TelemetryTests {
             fixture.telemetry.connectionAttempted(databaseType: "PostgreSQL")
             fixture.telemetry.queryExecuted(databaseType: "PostgreSQL")
             fixture.telemetry.featureGateShown(.resultCharts, access: .signedOut)
-            fixture.telemetry.upgradeClicked(from: .licenseSettings)
+            fixture.telemetry.upgradeClicked(from: .settings)
             fixture.telemetry.supportAskShown()
             fixture.telemetry.supportAskAnswered(.buy)
             fixture.clock.advance(by: .seconds(48 * 60 * 60))
@@ -501,7 +502,7 @@ struct TelemetryTests {
         fixture.telemetry.featureGateShown(.resultCharts, access: .signedOut)
         fixture.telemetry.featureGateShown(.resultCharts, access: .signedOut)
         fixture.telemetry.featureGateShown(.compareSync, access: .notIncluded)
-        fixture.telemetry.upgradeClicked(from: .featureGate(.compareSync))
+        fixture.telemetry.upgradeClicked(from: .gate(feature: ProFeature.compareSync.rawValue))
 
         #expect(Array(fixture.client?.calls.dropFirst() ?? []) == [
             .capture("feature_gate_shown", ["feature": "result_charts", "reason": "signed_out"]),
@@ -510,21 +511,21 @@ struct TelemetryTests {
         ])
     }
 
-    @Test("The license ask sends support_ask_shown with no properties, and each answer in snake case")
+    @Test("The license ask sends support_ask_shown with no properties, and each answer as the core names it")
     func supportAsk() throws {
         let fixture = try TelemetryFixture()
         fixture.start()
 
         fixture.telemetry.supportAskShown()
         fixture.telemetry.supportAskAnswered(.buy)
-        fixture.telemetry.supportAskAnswered(.personal)
         fixture.telemetry.supportAskAnswered(.notNow)
+        fixture.telemetry.supportAskAnswered(.signIn)
 
         #expect(Array(fixture.client?.calls.dropFirst() ?? []) == [
             .capture("support_ask_shown", [:]),
             .capture("support_ask_answered", ["answer": "buy"]),
-            .capture("support_ask_answered", ["answer": "personal"]),
-            .capture("support_ask_answered", ["answer": "not_now"])
+            .capture("support_ask_answered", ["answer": "not_now"]),
+            .capture("support_ask_answered", ["answer": "sign_in"])
         ])
     }
 

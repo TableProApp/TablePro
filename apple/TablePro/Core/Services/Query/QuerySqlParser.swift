@@ -120,16 +120,14 @@ enum QuerySqlParser {
         return quotedListValues(nsString.substring(with: match.range(at: 1)))
     }
 
-    // Each item a quoted literal, a cast after it allowed (CockroachDB writes `'a':::STRING`), or a bare NULL, which offers
-    // no value. Any other item means the list is not a set of strings to pick from.
+    // Each item a quoted literal, a cast after it allowed (CockroachDB writes `'a':::STRING`). Any other item means the
+    // list is not a set of strings to pick from; a bare NULL makes the check admit every value (#4424).
     private static func quotedListValues(_ list: String) -> [String]? {
         var values: [String] = []
         var rest = Substring(list)
         while true {
             rest = rest.drop(while: \.isWhitespace)
-            if rest.prefix(4).uppercased() == "NULL" {
-                rest = rest.dropFirst(4)
-            } else if rest.first == "'" {
+            if rest.first == "'" {
                 var value = ""
                 var index = rest.index(after: rest.startIndex)
                 var closed = false

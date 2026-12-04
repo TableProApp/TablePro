@@ -169,14 +169,15 @@ impl DuckDbConnection {
     }
 }
 
+// `version()` reads `v1.5.6`; the release is named without the `v`.
 fn server_info(version: &str) -> ServerInfo {
-    let numbers: Vec<u32> = version
-        .trim_start_matches('v')
+    let release = version.strip_prefix('v').unwrap_or(version);
+    let numbers: Vec<u32> = release
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|part| part.parse().ok())
         .collect();
     let part = |index: usize| numbers.get(index).copied().unwrap_or(0);
-    ServerInfo::new("DuckDB", version, part(0), part(1), part(2))
+    ServerInfo::library("DuckDB", version, part(0), part(1), part(2)).with_release(release)
 }
 
 // DuckDB reads, prints and saves the file's expressions one call per level with no limit of its own; 8 MiB is the
@@ -596,6 +597,10 @@ mod tests {
     fn the_version_reads_as_its_parts() {
         let info = server_info("v1.5.6");
 
-        assert_eq!(info, ServerInfo::new("DuckDB", "v1.5.6", 1, 5, 6));
+        assert_eq!(
+            info,
+            ServerInfo::library("DuckDB", "v1.5.6", 1, 5, 6).with_release("1.5.6")
+        );
+        assert_eq!(info.report(), None, "a leading v says nothing more");
     }
 }

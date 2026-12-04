@@ -351,7 +351,7 @@ async fn a_row_from_another_copy_of_the_file_fails_the_mac() {
                 Table::Approvals,
                 RowKey::Approval(key.clone(), "host".to_owned()),
                 approval(ApprovalDecision::Approved),
-                approval(ApprovalDecision::Waiting),
+                approval(ApprovalDecision::Waiting { kept: None }),
             ),
             (
                 Table::Scopes,
