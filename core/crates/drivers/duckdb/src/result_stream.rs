@@ -18,7 +18,7 @@ use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptDiagnostic, Scrip
 use tablepro_core::statement::{BoundParam, Statement};
 use tablepro_core::value::Value;
 use tablepro_core::{
-    DriverError, QueryResult, ResultEvent, RowBatch, RowLimit, TransactionState, Truncation, UnsupportedFeature,
+    DriverError, QueryResult, ResultBatch, ResultEvent, RowLimit, TransactionState, Truncation, UnsupportedFeature,
 };
 use tokio::sync::mpsc;
 
@@ -396,7 +396,7 @@ fn stream_rows(
     let keep = limit.map_or(u64::MAX, RowLimit::get);
     let mut retained = 0u64;
     let mut truncation = Truncation::Complete;
-    let mut batch = RowBatch::new();
+    let mut batch = ResultBatch::new(shape.columns().len());
     'chunks: while let Some(chunk) = next_chunk(running)? {
         for row in 0..chunk.len() {
             if retained >= keep {
@@ -405,7 +405,7 @@ fn stream_rows(
             }
             retained += 1;
             outcome.rows += 1;
-            if batch.push(shape.row(&chunk, row)) && !events.send(ResultEvent::Rows(batch.take())) {
+            if batch.push_row(shape.row(&chunk, row)) && !events.send(ResultEvent::Rows(batch.take())) {
                 outcome.consumer_gone = true;
                 return Ok(());
             }

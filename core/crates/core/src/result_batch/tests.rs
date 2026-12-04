@@ -111,11 +111,11 @@ fn one_kind_per_column_costs_its_slot_and_a_mixed_column_a_kind_and_place() {
     }
 
     assert_eq!(batch.row_bytes(0), 8 + (4 + 3) + 8 + (5 + 8));
-    assert_eq!(batch.cell(0, 2), ValueRef::Int(7));
+    assert_eq!(batch.cell(7, 0), ValueRef::Int(7));
     assert_eq!(
         batch.row_bytes(1),
-        4 + 4 + 8,
-        "two null text slots and an int one lane holds"
+        8 + (4 + 3) + 8 + (5 + (4 + 1)),
+        "the mixed column holds text in an odd row"
     );
     let sum: u64 = (0..batch.len()).map(|row| batch.row_bytes(row)).sum();
     assert_eq!(batch.bytes(), sum);
@@ -300,5 +300,9 @@ fn text_that_does_not_read_as_its_kind_is_kept_as_text_and_a_wrapped_value_takes
 
     assert_eq!(batch.value(0, 0), Value::Text("{not json".to_owned()));
     assert_eq!(batch.value(0, 1), Value::Text("1.2.3".to_owned()));
-    assert_eq!(batch.row_bytes(1), 8, "an int column of one lane costs its slot");
+    assert_eq!(
+        batch.row_bytes(1),
+        4 + 4 + 8,
+        "two null text slots and the int lane's slot"
+    );
 }

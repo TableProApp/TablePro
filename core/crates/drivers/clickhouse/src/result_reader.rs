@@ -141,11 +141,9 @@ fn header_line(line: &[u8]) -> Result<Vec<String>, DriverError> {
         .map_err(|error| DriverError::Protocol(format!("the result header could not be read: {error}")))
 }
 
-/// A whole result, for the driver's own catalogue reads and for reads
-/// the grid pages through.
+/// A whole result the driver's own catalogue reads collect; the grid pages through `stream_table`.
 #[derive(Debug)]
 pub(crate) struct ResultTable {
-    pub(crate) columns: Arc<[ResultColumn]>,
     pub(crate) rows: Vec<Vec<Value>>,
 }
 
@@ -153,16 +151,15 @@ pub(crate) struct ResultTable {
 // `cancel_http_readonly_queries_on_client_close` stops the read on the server as well.
 pub(crate) async fn read_table(query: Query, limit: Option<u64>) -> Result<ResultTable, DriverError> {
     let mut reader = ResultReader::open(query)?;
-    let mut columns: Arc<[ResultColumn]> = Arc::from([]);
     let mut rows = Vec::new();
     loop {
         match reader.next_event().await? {
-            ReadEvent::Columns(header) => columns = header,
+            ReadEvent::Columns(_) => {}
             ReadEvent::Row(_) if limit.is_some_and(|limit| u64::try_from(rows.len()).unwrap_or(u64::MAX) >= limit) => {
-                return Ok(ResultTable { columns, rows });
+                return Ok(ResultTable { rows });
             }
             ReadEvent::Row(row) => rows.push(row),
-            ReadEvent::End => return Ok(ResultTable { columns, rows }),
+            ReadEvent::End => return Ok(ResultTable { rows }),
         }
     }
 }

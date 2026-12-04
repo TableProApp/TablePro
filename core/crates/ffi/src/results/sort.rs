@@ -156,10 +156,10 @@ fn merge_two(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Cancelled> {
     let (mut left, mut right) = (first.start, second.start);
-    for slot in first.start..second.end {
+    for cell in &mut into[first.start..second.end] {
         let take_right =
             left == first.end || (right < second.end && keys.order(from[right], from[left]) == Ordering::Less);
-        into[slot] = if take_right {
+        *cell = if take_right {
             right += 1;
             from[right - 1]
         } else {

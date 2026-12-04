@@ -259,6 +259,13 @@ impl ResultBatch {
     }
 }
 
+// A zero-width batch a driver widens once its columns are known (the editor learns them from RowDescription).
+impl Default for ResultBatch {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
 // Two batches are equal when they hold the same cells, however their lanes were built.
 impl PartialEq for ResultBatch {
     fn eq(&self, other: &Self) -> bool {

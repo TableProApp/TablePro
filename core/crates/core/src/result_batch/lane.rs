@@ -42,7 +42,8 @@ impl Incoming<'_> {
     // `None` for null. A kind no typed lane holds exactly goes whole into a `Value` lane.
     pub(super) fn lane_kind(&self) -> Option<LaneKind> {
         match self {
-            Self::Ref(ValueRef::Value(value)) | Self::Owned(value) => owned_kind(value),
+            Self::Ref(ValueRef::Value(value)) => owned_kind(value),
+            Self::Owned(value) => owned_kind(value),
             Self::Ref(value) => ref_kind(value),
         }
     }

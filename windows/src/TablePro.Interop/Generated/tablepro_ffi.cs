@@ -4741,7 +4741,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_resultset_sorted(ulong @ptr,uint @column,sbyte @ascending,ref UniffiRustCallStatus _uniffi_out_err
+     ulong uniffi_tablepro_ffi_fn_method_resultset_sorted(ulong @ptr,uint @column,sbyte @ascending,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -15231,8 +15231,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_sorted();
-            if (checksum != 38864) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_sorted` checksum `38864`, library returned `{checksum}`");
+            if (checksum != 19407) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_sorted` checksum `19407`, library returned `{checksum}`");
             }
         }
         {
@@ -24701,7 +24701,7 @@ internal interface IResultSet {
     ulong OpenCursor();
     ulong RowCount();
     /// <exception cref="CoreException"></exception>
-    ResultSet Sorted(uint @column, bool @ascending);
+    Task<ResultSet> Sorted(uint @column, bool @ascending, CancelToken? @cancel);
 }
 internal class ResultSet : IResultSet, IDisposable {
     protected ulong pointer;
@@ -24954,13 +24954,26 @@ internal class ResultSet : IResultSet, IDisposable {
     
     
     /// <exception cref="CoreException"></exception>
-    public ResultSet Sorted(uint @column, bool @ascending) {
-        return CallWithPointer(thisPtr => FfiConverterTypeResultSet.INSTANCE.Lift(
-    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_sorted(thisPtr, FfiConverterUInt32.INSTANCE.Lower(@column), FfiConverterBoolean.INSTANCE.Lower(@ascending), ref _status)
-)));
+    public async Task<ResultSet> Sorted(uint @column, bool @ascending, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_sorted(thisPtr, FfiConverterUInt32.INSTANCE.Lower(@column), FfiConverterBoolean.INSTANCE.Lower(@ascending), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeResultSet.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
     }
-    
     
 
     

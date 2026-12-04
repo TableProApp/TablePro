@@ -46,7 +46,7 @@ pub(crate) fn push_cells(row: &Row, emitter: &mut ReadEmitter<'_>) {
 }
 
 // Text and bytes go into a batch from the row, as `decode_cell` would give them.
-fn borrowed(data: &ColumnData<'static>) -> Option<ValueRef<'_>> {
+fn borrowed<'a>(data: &'a ColumnData<'static>) -> Option<ValueRef<'a>> {
     match data {
         ColumnData::String(Some(text)) => Some(ValueRef::Text(text)),
         ColumnData::Binary(Some(bytes)) => Some(ValueRef::Bytes(bytes)),

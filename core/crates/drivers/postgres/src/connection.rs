@@ -15,7 +15,7 @@ use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
     ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, QueryResult,
     ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
-    WriteBatch, WriteKind, WriteLedger, WriteReport,
+    WriteBatch, WriteKind, WriteLedger, WriteReport, send_query_result,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -503,6 +503,23 @@ impl Connection for PgConnection {
         let begin = self.read_preamble(&options);
         self.read(options, query_bound_op(statement.clone(), limit, begin))
             .await
+    }
+
+    // The editor still reads a page whole through the simple protocol, so the page is replayed into
+    // the sink; the store keeps it as typed columns. Typed binary FETCH that streams is #4522's
+    // remaining PostgreSQL item (needs the fork's unnamed describe/fetch calls).
+    async fn stream_bound(
+        &self,
+        statement: &Statement,
+        limit: RowLimit,
+        sink: &mut dyn ResultSink,
+        options: CallOptions,
+    ) -> Result<(), DriverError> {
+        let begin = self.read_preamble(&options);
+        let result = self
+            .read(options, query_bound_op(statement.clone(), limit, begin))
+            .await?;
+        send_query_result(result, sink).await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {
