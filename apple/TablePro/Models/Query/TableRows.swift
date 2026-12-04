@@ -271,9 +271,11 @@ struct TableRows: Sendable {
         return materializedRow(at: position)
     }
 
-    // The whole row rebuilt from the store, matching the buffer's row, for a cold reader that walks its cells.
+    // The whole row rebuilt from the store, matching the buffer's row, for a cold reader that walks its cells. A grid
+    // with no store yet (structure, data files) returns its buffer row.
     func materializedRow(at position: Int) -> Row? {
         guard position >= 0, position < rows.count else { return nil }
+        guard store != nil else { return rows[position] }
         let id = rows[position].id
         var values = ContiguousArray<PluginCellValue>()
         values.reserveCapacity(columns.count)
@@ -281,6 +283,15 @@ struct TableRows: Sendable {
             values.append(storedValue(for: id, column: column))
         }
         return Row(id: id, values: values)
+    }
+
+    // Streams each display row, materialized one at a time, for a cold bulk reader (export, chart, display-order filter,
+    // sort keys) that must not hold the whole result in a Swift array. Buffer-backed when there is no store.
+    func forEachRow(_ body: (_ position: Int, _ row: Row) -> Void) {
+        for position in 0..<rows.count {
+            guard let row = materializedRow(at: position) else { continue }
+            body(position, row)
+        }
     }
 
     /// Masks the held values of every column `incoming` adds. A column already masked keeps its mask, since the

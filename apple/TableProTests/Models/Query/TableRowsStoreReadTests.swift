@@ -131,6 +131,29 @@ struct TableRowsStoreReadTests {
         }
     }
 
+    @Test func forEachRowStreamsRowsMatchingTheBuffer() {
+        let tableRows = sample(masks: ColumnMasks(styles: [1: .full]))
+        var streamed: [Row] = []
+        tableRows.forEachRow { _, row in streamed.append(row) }
+        #expect(streamed.count == tableRows.count)
+        for position in 0..<tableRows.count {
+            #expect(streamed[position].id == tableRows.rows[position].id)
+            #expect(streamed[position].values == tableRows.rows[position].values)
+        }
+    }
+
+    @Test func forEachRowFallsBackToBufferWithoutAStore() {
+        let tableRows = TableRows(
+            rows: [Row(id: .existing(0), values: [.text("a")]), Row(id: .existing(1), values: [.text("b")])],
+            columns: ["x"],
+            columnTypes: [.text(rawType: "TEXT")]
+        )
+        #expect(tableRows.store == nil)
+        var streamed: [PluginCellValue] = []
+        tableRows.forEachRow { _, row in streamed.append(row.values[0]) }
+        #expect(streamed == [.text("a"), .text("b")])
+    }
+
     @Test func coldAccessorsFallBackToBufferWithoutAStore() {
         let tableRows = TableRows(
             rows: [Row(id: .existing(0), values: [.text("a"), .text("b")])],
