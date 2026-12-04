@@ -77,8 +77,8 @@ extension DataGridViewController {
         let state = editingState
         let rows = model.rows
         func refreshed(_ held: DataGridHeldRow?) -> DataGridHeldRow? {
-            guard let held, let index = rows.index(of: held.target.rowID) else { return held }
-            return DataGridHeldRow(target: held.target, values: rows.rows[index].values)
+            guard let held, let row = rows.row(withID: held.target.rowID) else { return held }
+            return DataGridHeldRow(target: held.target, values: row.values)
         }
         state.typedPopoverRow = refreshed(state.typedPopoverRow)
         state.poppedOutRow = refreshed(state.poppedOutRow)
@@ -114,7 +114,7 @@ extension DataGridViewController {
         }
         if let held = state.poppedOutRow {
             let rows = model.rows
-            let holds = rows.index(of: held.target.rowID).map { rows.rows[$0].values == held.values } ?? false
+            let holds = rows.row(withID: held.target.rowID).map { $0.values == held.values } ?? false
             if !holds {
                 closePoppedOutEditor()
             }
