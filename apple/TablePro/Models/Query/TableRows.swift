@@ -100,6 +100,7 @@ struct TableRows: Sendable {
     }
 
     var count: Int { rows.count }
+    var isEmpty: Bool { rows.isEmpty }
 
     /// The type each column was read as, by name. A name the result repeats keeps the first column's type, the one a
     /// save addresses by that name, and a column the driver named no type for is left out.
@@ -266,6 +267,12 @@ struct TableRows: Sendable {
         return storedValue(for: rows[position].id, column: column)
     }
 
+    // Display position to RowID. Row order stays in the buffer this layer; the order rework owns this one read.
+    func rowID(at position: Int) -> RowID? {
+        guard position >= 0, position < rows.count else { return nil }
+        return rows[position].id
+    }
+
     func materializedRow(withID id: RowID) -> Row? {
         guard let position = positions[id] else { return nil }
         return materializedRow(at: position)
@@ -292,6 +299,15 @@ struct TableRows: Sendable {
             guard let row = materializedRow(at: position) else { continue }
             body(position, row)
         }
+    }
+
+    // The whole result as an array, for a hand-off that owns the rows (result comparison). Prefer forEachRow for a
+    // one-pass read that never holds them all.
+    func materializedRows() -> ContiguousArray<Row> {
+        var all = ContiguousArray<Row>()
+        all.reserveCapacity(rows.count)
+        forEachRow { _, row in all.append(row) }
+        return all
     }
 
     /// Masks the held values of every column `incoming` adds. A column already masked keeps its mask, since the

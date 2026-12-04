@@ -75,13 +75,17 @@ struct DataFileRowDetailsView: View {
             configuredKey = nil
             return
         }
-        let values = controller.tableRows.rows[row].values.map { value -> String? in
+        guard let materialized = controller.tableRows.materializedRow(at: row) else {
+            configuredKey = nil
+            return
+        }
+        let values = materialized.values.map { value -> String? in
             guard case .text(let text) = value else { return nil }
             return text
         }
         configuredKey = controller.key(forPageRow: row)
         editState.configure(
-            rowIDs: [controller.tableRows.rows[row].id],
+            rowIDs: [materialized.id],
             allRows: [values],
             columns: controller.tableRows.columns,
             columnTypes: controller.tableRows.columnTypes

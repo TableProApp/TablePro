@@ -190,4 +190,24 @@ struct TableRowsStoreReadTests {
         #expect(tableRows.storedValue(at: 0, column: 0) == .text("50"))
         #expect(tableRows.storedValue(at: 1, column: 2) == .bytes(Data([0x07])))
     }
+
+    @Test func rowIDAtMatchesBufferOrder() {
+        var tableRows = sample()
+        _ = tableRows.appendPage([[.text("4"), .text("dave"), .null]], startingAt: 9)
+        for position in 0..<tableRows.count {
+            #expect(tableRows.rowID(at: position) == tableRows.rows[position].id)
+        }
+        #expect(tableRows.rowID(at: -1) == nil)
+        #expect(tableRows.rowID(at: tableRows.count) == nil)
+    }
+
+    @Test func materializedRowsMatchTheBuffer() {
+        let tableRows = sample(masks: ColumnMasks(styles: [1: .full]))
+        let all = tableRows.materializedRows()
+        #expect(all.count == tableRows.count)
+        for position in 0..<tableRows.count {
+            #expect(all[position].id == tableRows.rows[position].id)
+            #expect(all[position].values == tableRows.rows[position].values)
+        }
+    }
 }

@@ -75,7 +75,7 @@ struct DataGridColumnWidthCalculator {
 
         for index in stride(from: 0, to: totalRows, by: step) {
             let rawValue = rows.value(at: index, column: dataIndex)
-            let head = rawValue.isNull ? rows.unloadedHead(rows.rows[index].id, column: dataIndex) : nil
+            let head = rawValue.isNull ? rows.rowID(at: index).flatMap { rows.unloadedHead($0, column: dataIndex) } : nil
             let formatted = CellDisplayFormatter.format(
                 head.map(PluginCellValue.text) ?? rawValue,
                 columnType: input.column.type,
