@@ -88,6 +88,9 @@ struct NativeSearchField: NSViewRepresentable {
         }
         field.placeholderString = placeholder
         field.isEnabled = context.environment.isEnabled
+        // The binding can change under a reused field (a grid tab switch repoints the find bar to the new tab's
+        // model); without this the coordinator keeps writing the outgoing model's value.
+        context.coordinator.text = $text
         context.coordinator.onMoveUp = onMoveUp
         context.coordinator.onMoveDown = onMoveDown
         context.coordinator.onSubmit = onSubmit

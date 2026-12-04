@@ -281,8 +281,9 @@ extension DataGridViewController {
 
     private func setDisplayFormat(_ format: ValueDisplayFormat, columnID: DataGridColumnID) {
         guard model.columns.column(id: columnID) != nil else { return }
+        let epoch = adoptionEpoch
         let apply: @MainActor () -> Void = { [weak self] in
-            guard let self, let column = self.model.columns.column(id: columnID) else { return }
+            guard let self, self.isCurrentAdoption(epoch), let column = self.model.columns.column(id: columnID) else { return }
             self.model.setDisplayFormat(format, for: column)
         }
         guard model.store.valueFilter.isActive, let actions = model.actions else {
@@ -295,10 +296,12 @@ extension DataGridViewController {
     // The schema is copied in, so the column still decodes after the file moves.
     @objc func chooseAvroSchemaFromMenu(_ sender: Any?) {
         guard let columnID = menuColumn(sender)?.id, let window = view.window else { return }
+        let epoch = adoptionEpoch
         Task { @MainActor [weak self] in
             guard let text = await AvroSchemaFilePanel.chooseSchemaText(in: window) else { return }
+            guard let self, self.isCurrentAdoption(epoch) else { return }
             do {
-                self?.setDisplayFormat(.avro(schemaID: try AvroSchemaStore.shared.add(text)), columnID: columnID)
+                self.setDisplayFormat(.avro(schemaID: try AvroSchemaStore.shared.add(text)), columnID: columnID)
             } catch {
                 NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
             }
@@ -307,11 +310,13 @@ extension DataGridViewController {
 
     @objc func chooseProtobufSchemaFromMenu(_ sender: Any?) {
         guard let columnID = menuColumn(sender)?.id, let window = view.window else { return }
+        let epoch = adoptionEpoch
         Task { @MainActor [weak self] in
             guard let choice = await ProtobufSchemaFilePanel.chooseSchema(in: window) else { return }
+            guard let self, self.isCurrentAdoption(epoch) else { return }
             do {
                 let schemaID = try ProtobufSchemaStore.shared.add(choice.contents)
-                self?.setDisplayFormat(.protobufSchema(schemaID: schemaID, message: choice.message), columnID: columnID)
+                self.setDisplayFormat(.protobufSchema(schemaID: schemaID, message: choice.message), columnID: columnID)
             } catch {
                 NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
             }

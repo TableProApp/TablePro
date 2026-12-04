@@ -150,8 +150,10 @@ extension DataGridViewController {
             return false
         }
         let target = cell.target
+        // The grid may adopt another tab's model while the load is in flight; a stale completion must not reach it.
+        let originatingModel = model
         actions.gridLoadUnloadedValues(rowIDs: [target.rowID], columns: IndexSet(integer: cell.column.dataIndex)) { [weak self] loaded in
-            guard let self else { return }
+            guard let self, self.model === originatingModel else { return }
             guard loaded, let current = self.editCell(for: target), !current.isUnloaded else {
                 NSSound.beep()
                 return
