@@ -21,6 +21,9 @@ struct ServerDashboardFixture {
         var session = ConnectionSession(connection: connection, driver: driver)
         session.status = .connected
         session.browseDatabase = "app"
+        // Match the driver's schema so the dashboard's metadata reads lend this idle session rather than
+        // wait on a pooled connection no mock can open.
+        session.browseSchema = schema
         DatabaseManager.shared.injectSession(session, for: connection.id)
 
         suite = try EphemeralDefaults()

@@ -71,7 +71,10 @@ final class ServerDashboardViewModel: ObservableObject {
     private let services: AppServices
     private var providerServerVersion: String?
     private var hasAdoptedServerVersion = false
-    private var hasPublishedBoard = false
+    // Carried between refreshes for the provider: which combined reads the server refused and when the size was last read.
+    private var fetchPlan = DashboardFetchPlan()
+    // Opens a connection no other work shares, for Terminate and Cancel on a pooled scope. Injected in tests.
+    private let openDedicatedDriver: @MainActor (DatabaseScope) async throws -> DatabaseDriver
 
     // MARK: - Computed Properties
 
@@ -104,12 +107,16 @@ final class ServerDashboardViewModel: ObservableObject {
         connectionId: UUID,
         databaseType: DatabaseType,
         services: AppServices = .live,
-        tileEnvironment: DashboardTileBoard.Environment? = nil
+        tileEnvironment: DashboardTileBoard.Environment? = nil,
+        openDedicatedDriver: (@MainActor (DatabaseScope) async throws -> DatabaseDriver)? = nil
     ) {
         self.connectionId = connectionId
         self.databaseType = databaseType
         self.provider = ServerDashboardQueryProviderFactory.provider(for: databaseType)
         self.services = services
+        self.openDedicatedDriver = openDedicatedDriver ?? { scope in
+            try await MetadataConnectionPool.openServerDriver(for: scope, purpose: .session)
+        }
         self.tileBoard = DashboardTileBoard(
             connectionId: connectionId,
             databaseType: databaseType,
@@ -189,6 +196,7 @@ final class ServerDashboardViewModel: ObservableObject {
             for: databaseType, serverVersion: serverVersion
         ) else { return }
         provider = resolved
+        fetchPlan = DashboardFetchPlan()
     }
 
     func refreshNow() async {
@@ -216,12 +224,18 @@ final class ServerDashboardViewModel: ObservableObject {
         }
     }
 
+    // Off the user's session, as every metadata read is: a pooled engine reads on a pooled connection or an
+    // idle-session lend, never moving an open transaction's revision; a server scope or an embedded engine stays
+    // on the session driver but read-only, so the revision an open Commit or Rollback confirmation holds is left
+    // alone. One scope for the whole refresh, so a database switch mid-refresh never mixes two databases' numbers.
     private static func readExecutor(
-        connectionId: UUID,
+        scope: DatabaseScope,
         services: AppServices
     ) -> @MainActor (String) async throws -> QueryResult {
-        { [connectionId, services] query in
-            try await liveDriver(connectionId: connectionId, services: services).executeCatalogRead(query: query)
+        { [scope, services] query in
+            try await services.databaseManager.withMetadataRead(scope: scope) { driver in
+                try await driver.executeCatalogRead(query: query)
+            }
         }
     }
 
@@ -259,13 +273,6 @@ final class ServerDashboardViewModel: ObservableObject {
         }
     }
 
-    private static func liveDriver(connectionId: UUID, services: AppServices) throws -> DatabaseDriver {
-        guard let driver = services.databaseManager.driver(for: connectionId) else {
-            throw DatabaseError.connectionFailed(String(localized: "No active connection"))
-        }
-        return driver
-    }
-
     private func refresh(forcingTiles: Bool) async {
         guard !isPassRunning else { return }
         guard provider != nil else {
@@ -276,6 +283,7 @@ final class ServerDashboardViewModel: ObservableObject {
         guard let liveDriver = services.databaseManager.driver(for: connectionId) else { return }
         adoptProvider(forServerVersion: liveDriver.serverVersion)
         guard let provider else { return }
+        guard let scope = services.databaseManager.browseScope(for: connectionId) else { return }
 
         isPassRunning = true
         refreshStatus.isRefreshing = true
@@ -287,48 +295,55 @@ final class ServerDashboardViewModel: ObservableObject {
             waiters.forEach { $0.resume() }
         }
 
-        let execute = Self.readExecutor(connectionId: connectionId, services: services)
+        let execute = Self.readExecutor(scope: scope, services: services)
+        var plan = fetchPlan
+        plan.readsIn(database: scope.database)
+        let snapshot = await provider.fetchSnapshot(
+            plan: &plan,
+            now: ContinuousClock.now,
+            readsEveryMetric: forcingTiles,
+            execute: execute
+        )
+        fetchPlan = plan
 
-        // The first load shows each panel as it arrives. Later refreshes publish once, so the panes redraw once.
-        let publishesEarly = !hasPublishedBoard
         var next = board
         next.panelErrors = [:]
-
-        if provider.supportedPanels.contains(.activeSessions) {
-            do {
-                var fetched = try await provider.fetchSessions(execute: execute)
-                fetched.sort(using: sessionSortOrder)
-                next.sessions = fetched
-            } catch {
-                Self.logger.warning("Failed to fetch sessions: \(error.localizedDescription)")
-                next.panelErrors[.activeSessions] = error.localizedDescription
-            }
-            if publishesEarly { publish(next) }
-        }
-
-        if provider.supportedPanels.contains(.serverMetrics) {
-            do {
-                next.metrics = try await provider.fetchMetrics(execute: execute)
-            } catch {
-                Self.logger.warning("Failed to fetch metrics: \(error.localizedDescription)")
-                next.panelErrors[.serverMetrics] = error.localizedDescription
-            }
-            if publishesEarly { publish(next) }
-        }
-
-        if provider.supportedPanels.contains(.slowQueries) {
-            do {
-                next.slowQueries = try await provider.fetchSlowQueries(execute: execute)
-            } catch {
-                Self.logger.warning("Failed to fetch slow queries: \(error.localizedDescription)")
-                next.panelErrors[.slowQueries] = error.localizedDescription
-            }
-        }
-
+        apply(snapshot, to: &next)
         publish(next)
-        hasPublishedBoard = true
         await tileBoard.refresh(force: forcingTiles)
         refreshStatus.lastRefreshDate = Date()
+    }
+
+    // A panel that failed keeps what it last showed; only a success replaces it.
+    private func apply(_ snapshot: DashboardSnapshot, to board: inout DashboardBoard) {
+        switch snapshot.sessions {
+        case .success(var fetched):
+            fetched.sort(using: sessionSortOrder)
+            board.sessions = fetched
+        case .failure(let error):
+            Self.logger.warning("Failed to fetch sessions: \(error.localizedDescription)")
+            board.panelErrors[.activeSessions] = error.localizedDescription
+        case nil:
+            break
+        }
+        switch snapshot.metrics {
+        case .success(let fetched):
+            board.metrics = fetched
+        case .failure(let error):
+            Self.logger.warning("Failed to fetch metrics: \(error.localizedDescription)")
+            board.panelErrors[.serverMetrics] = error.localizedDescription
+        case nil:
+            break
+        }
+        switch snapshot.slowQueries {
+        case .success(let fetched):
+            board.slowQueries = fetched
+        case .failure(let error):
+            Self.logger.warning("Failed to fetch slow queries: \(error.localizedDescription)")
+            board.panelErrors[.slowQueries] = error.localizedDescription
+        case nil:
+            break
+        }
     }
 
     private func publish(_ next: DashboardBoard) {
@@ -337,6 +352,33 @@ final class ServerDashboardViewModel: ObservableObject {
     }
 
     // MARK: - Kill Session
+
+    // Terminate and Cancel aim at another backend's statement. On a pooled scope the session connection also
+    // runs this connection's query tabs, so a busy session would make the action queue behind a tab's statement
+    // and not stop it promptly; it takes a connection of its own then. An idle session runs it at once and needs
+    // no new connection, which also matters at a reached connection limit, where Terminate is how a slot is
+    // freed. A server scope or an embedded engine has only the session connection.
+    private func runSessionAction(_ sql: String) async throws {
+        let manager = services.databaseManager
+        if let scope = manager.browseScope(for: connectionId), manager.metadataRoute(for: scope).isPooled,
+           !sessionIsIdle(manager) {
+            let dedicated = try await openDedicatedDriver(scope)
+            defer { dedicated.disconnect() }
+            _ = try await dedicated.execute(query: sql)
+            return
+        }
+        guard let driver = manager.driver(for: connectionId) else {
+            throw DatabaseError.connectionFailed(String(localized: "No active connection"))
+        }
+        _ = try await driver.execute(query: sql)
+    }
+
+    // No turn held and no query in flight, so a statement submitted now reaches the connection before any the UI
+    // starts next; the check and the submit run without an await between them, so no tab can slip in.
+    private func sessionIsIdle(_ manager: DatabaseManager) -> Bool {
+        (manager.queriesInFlight[connectionId] ?? 0) == 0
+            && !manager.sessionDriverGate.isHeld(manager.browsedGateKey(for: connectionId))
+    }
 
     func confirmKillSession(_ session: DashboardSession) {
         pendingKillSession = session
@@ -362,12 +404,7 @@ final class ServerDashboardViewModel: ObservableObject {
         guard let sql = provider?.killSessionSQL(processId: processId) else { return }
 
         do {
-            guard let driver = services.databaseManager.driver(for: connectionId) else {
-                throw DatabaseError.connectionFailed(
-                    String(localized: "No active connection")
-                )
-            }
-            _ = try await driver.execute(query: sql)
+            try await runSessionAction(sql)
             Self.logger.info("Killed session \(processId)")
             await requestRefresh(forcingTiles: false)
         } catch {
@@ -402,12 +439,7 @@ final class ServerDashboardViewModel: ObservableObject {
         guard let sql = provider?.cancelQuerySQL(processId: processId) else { return }
 
         do {
-            guard let driver = services.databaseManager.driver(for: connectionId) else {
-                throw DatabaseError.connectionFailed(
-                    String(localized: "No active connection")
-                )
-            }
-            _ = try await driver.execute(query: sql)
+            try await runSessionAction(sql)
             Self.logger.info("Cancelled query for process \(processId)")
             await requestRefresh(forcingTiles: false)
         } catch {
