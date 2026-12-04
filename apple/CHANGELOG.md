@@ -9,7 +9,7 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
-## [0.89.0](https://github.com/TableProApp/TablePro/releases/tag/v0.89.0) - 2026-12-07
+## [0.89.0](https://github.com/TableProApp/TablePro/releases/tag/v0.89.0) - 2026-12-04
 
 TablePro Sync syncs your connections, passwords, settings and query history through your TablePro account, end-to-end encrypted.
 Approve a new device when it shows the same five words, and move your data between iCloud and TablePro Sync in Settings > Sync.
