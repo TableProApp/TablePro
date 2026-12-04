@@ -9,15 +9,33 @@ import TableProPluginKit
 
 // The rows of one macOS result, held in the core's columnar store (ADR 0063) in place of a Swift row buffer. Built off
 // the main actor from the plugin's frozen `[[PluginCellValue]]`, read one cell at a time for cold paths and a window at
-// a time for the grid. The store is an immutable Arc once filled and every call here is a read, so sharing it across
-// threads is safe; a windowed read opens its own `StoredResultReader`, which is not.
+// a time for the grid. A result paginates in: `building` opens the store, `append` adds each page the readers see at
+// once, `finish` seals it. Every read call is safe to share across threads; a windowed read opens its own
+// `StoredResultReader`, which is not. One pipeline fills the store, so `append`/`finish` are not called concurrently.
 final class StoredResult: @unchecked Sendable {
     let set: TableProFFI.ResultSet
     let columnCount: Int
+    // Held while the result can still grow; nil once `finish` seals it or the result wraps an already-built set (a
+    // finished store, or `ResultSet.sorted`).
+    private var builder: HostResultBuilder?
 
     init(set: TableProFFI.ResultSet) {
         self.set = set
         self.columnCount = set.columns().count
+        self.builder = nil
+    }
+
+    private init(builder: HostResultBuilder) {
+        self.builder = builder
+        self.set = builder.set()
+        self.columnCount = set.columns().count
+    }
+
+    // Opens a store the caller fills page by page with `append`, then seals with `finish`.
+    static func building(columns: [String], columnTypeNames: [String]) -> StoredResult {
+        StoredResult(
+            builder: HostResultBuilder(index: 0, columns: hostColumns(names: columns, typeNames: columnTypeNames))
+        )
     }
 
     // The rows the store holds now; it may still be filling. Clamped to Int for a 64-bit host.
@@ -46,22 +64,14 @@ final class StoredResult: @unchecked Sendable {
     // Rows fed to the host builder in one append, so the boundary copy holds one batch at a time.
     static let fillBatchRows = 4_096
 
-    // Fills a store off the caller from the plugin's rows. `columns`/`columnTypeNames` describe the result; `cut` is
-    // the driver's truncation flag. Column types stay untyped text until the plugin adopts the column sink (#4523), so
-    // the store returns each driver value verbatim and the app formats it as it does today.
-    static func make<Rows: Sequence>(
-        columns: [String],
-        columnTypeNames: [String],
-        rows: Rows,
-        totalRows: UInt64? = nil,
-        cut: Bool
-    ) -> StoredResult where Rows.Element: Sequence, Rows.Element.Element == PluginCellValue {
-        let builder = HostResultBuilder(index: 0, columns: hostColumns(names: columns, typeNames: columnTypeNames))
+    // Appends rows to a store still building, in `fillBatchRows` batches. A no-op once `finish` sealed the store.
+    func append<Rows: Sequence>(_ rows: Rows) where Rows.Element: Sequence, Rows.Element.Element == PluginCellValue {
+        guard let builder else { return }
         var batch: [[HostCell]] = []
-        batch.reserveCapacity(fillBatchRows)
+        batch.reserveCapacity(Self.fillBatchRows)
         for row in rows {
             batch.append(row.map(HostCell.init(_:)))
-            if batch.count >= fillBatchRows {
+            if batch.count >= Self.fillBatchRows {
                 _ = builder.append(rows: batch)
                 batch.removeAll(keepingCapacity: true)
             }
@@ -69,8 +79,29 @@ final class StoredResult: @unchecked Sendable {
         if !batch.isEmpty {
             _ = builder.append(rows: batch)
         }
-        builder.finish(totalRows: totalRows, cut: cut)
-        return StoredResult(set: builder.set())
+    }
+
+    // Seals the store: `totalRows` is the full count when known, `cut` the driver's truncation flag. Drops the builder,
+    // so a later `append` cannot break the finished count.
+    func finish(totalRows: UInt64? = nil, cut: Bool) {
+        builder?.finish(totalRows: totalRows, cut: cut)
+        builder = nil
+    }
+
+    // Fills a store off the caller from the plugin's rows in one pass. `columns`/`columnTypeNames` describe the result;
+    // `cut` is the driver's truncation flag. Column types stay untyped text until the plugin adopts the column sink
+    // (#4523), so the store returns each driver value verbatim and the app formats it as it does today.
+    static func make<Rows: Sequence>(
+        columns: [String],
+        columnTypeNames: [String],
+        rows: Rows,
+        totalRows: UInt64? = nil,
+        cut: Bool
+    ) -> StoredResult where Rows.Element: Sequence, Rows.Element.Element == PluginCellValue {
+        let stored = building(columns: columns, columnTypeNames: columnTypeNames)
+        stored.append(rows)
+        stored.finish(totalRows: totalRows, cut: cut)
+        return stored
     }
 
     // ValueKind.other keeps every column untyped (ColumnType::untyped_text in the core), so the store returns the

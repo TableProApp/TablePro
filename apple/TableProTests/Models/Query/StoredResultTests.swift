@@ -59,4 +59,31 @@ struct StoredResultTests {
         #expect(window.text(row: 1, column: 1) == nil)
         #expect(window.text(row: 2, column: 1) == "0xcafe")
     }
+
+    @Test func buildsIncrementallyAndSealsOnFinish() throws {
+        let stored = StoredResult.building(columns: ["id", "note"], columnTypeNames: ["int", "text"])
+        #expect(stored.rowCount == 0)
+        #expect(!stored.isFinished)
+
+        stored.append([[PluginCellValue.text("1"), .text("a")]])
+        #expect(stored.rowCount == 1)
+        stored.append([[PluginCellValue.text("2"), .null], [.text("3"), .text("c")]])
+        #expect(stored.rowCount == 3)
+        #expect(!stored.isFinished)
+
+        stored.finish(totalRows: 3, cut: false)
+        #expect(stored.isFinished)
+        // Sealed: a later append cannot grow the count.
+        stored.append([[PluginCellValue.text("4"), .text("d")]])
+        #expect(stored.rowCount == 3)
+
+        let reader = try #require(stored.makeReader())
+        let window = try #require(
+            reader.window(firstRow: 0, rowCount: 10, firstColumn: 0, columnCount: 10, maxCharacters: 100)
+        )
+        #expect(window.rowCount == 3)
+        #expect(window.text(row: 0, column: 0) == "1")
+        #expect(window.isNull(row: 1, column: 1))
+        #expect(window.text(row: 2, column: 1) == "c")
+    }
 }
