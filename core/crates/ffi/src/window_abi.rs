@@ -247,7 +247,8 @@ mod tests {
     // compiling, which is the cue to update apple/Packages/TableProFFI/CHeaders/window_abi.h in step.
     #[test]
     fn the_cursor_functions_keep_the_signatures_the_hand_written_header_declares() {
-        let fetch: unsafe extern "C" fn(*mut TpCursor, u64, u32, u32, u32, u32) -> *const TpWindow = tablepro_cursor_fetch;
+        let fetch: unsafe extern "C" fn(*mut TpCursor, u64, u32, u32, u32, u32) -> *const TpWindow =
+            tablepro_cursor_fetch;
         let lines: unsafe extern "C" fn(*mut TpCursor, u64, u32, u32, u32, u32) -> *const TpWindow =
             tablepro_cursor_fetch_lines;
         let free: unsafe extern "C" fn(*mut TpCursor) = tablepro_cursor_free;
