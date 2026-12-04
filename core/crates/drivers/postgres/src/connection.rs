@@ -15,7 +15,7 @@ use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
     ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, QueryResult,
     ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
-    WriteBatch, WriteKind, WriteLedger, WriteReport, send_query_result,
+    WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -36,6 +36,7 @@ use crate::standalone::Standalone;
 use crate::stream_read::stream;
 use crate::workspace_call::{
     Access, BoxFuture, CATALOG_PATH, Preamble, ReadOp, count_op, flight, query_bound_op, read_op, statement_bound,
+    stream_bound_op,
 };
 use crate::write_batch::{WritePlan, perform, precheck};
 
@@ -505,9 +506,9 @@ impl Connection for PgConnection {
             .await
     }
 
-    // The editor still reads a page whole through the simple protocol, so the page is replayed into
-    // the sink; the store keeps it as typed columns. Typed binary FETCH that streams is #4522's
-    // remaining PostgreSQL item (needs the fork's unnamed describe/fetch calls).
+    // The `query_typed_raw` rows decode straight into the sink as they arrive inside the read-only
+    // flight, so a large page streams in batches instead of being gathered whole and replayed. The
+    // sink bounds what one batch of large values keeps, and a gone sink ends the read.
     async fn stream_bound(
         &self,
         statement: &Statement,
@@ -516,10 +517,11 @@ impl Connection for PgConnection {
         options: CallOptions,
     ) -> Result<(), DriverError> {
         let begin = self.read_preamble(&options);
-        let result = self
-            .read(options, query_bound_op(statement.clone(), limit, begin))
-            .await?;
-        send_query_result(result, sink).await
+        let statement = statement.clone();
+        bridged_sink(sink, |relay| {
+            self.read(options, stream_bound_op(statement, limit, begin, relay))
+        })
+        .await
     }
 
     async fn count_rows(&self, statement: &Statement, options: CallOptions) -> Result<u64, DriverError> {

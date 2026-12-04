@@ -5,7 +5,9 @@ use std::time::Duration;
 use futures_util::{StreamExt, TryStreamExt};
 use tablepro_core::column::ResultColumn;
 use tablepro_core::statement::Statement;
-use tablepro_core::{DriverError, QueryResult, RowLimit, TimeoutPhase, Value, WorkspaceSettings};
+use tablepro_core::{
+    DriverError, QueryResult, ReadEmitter, ResultSink, RowLimit, TimeoutPhase, Value, WorkspaceSettings,
+};
 use tokio::time::Instant;
 use tokio_postgres::Client;
 
@@ -199,6 +201,48 @@ pub(crate) fn query_bound_op(statement: Statement, limit: RowLimit, begin: Pream
                 None => describe_in_own_flight(client, &statement, &begin).await,
             };
             Ok(QueryResult::new(columns, rows).truncated(truncated))
+        })
+    })
+}
+
+/// `query_bound_op` a batch at a time: the `query_typed_raw` rows decode
+/// straight into the sink as they arrive, so a large page is not gathered
+/// whole and replayed. Stops one row past `limit` to learn the result was
+/// cut. `begin` describes an empty result in its own flight, since the
+/// outer flight's COMMIT has already gone out.
+pub(crate) fn stream_bound_op(
+    statement: Statement,
+    limit: RowLimit,
+    begin: Preamble,
+    mut sink: Box<dyn ResultSink>,
+) -> ReadOp<()> {
+    read_op(move |client| {
+        Box::pin(async move {
+            let stream = client
+                .query_typed_raw(statement.sql(), typed(statement.params()))
+                .await
+                .map_err(|error| map_error(&error))?;
+            let mut stream = std::pin::pin!(stream);
+            let mut emitter = ReadEmitter::new(sink.as_mut());
+            let mut more = false;
+            while let Some(row) = stream.next().await {
+                let row = row.map_err(|error| map_error(&error))?;
+                if emitter.rows() >= limit.get() {
+                    more = true;
+                    break;
+                }
+                if !emitter.is_open() {
+                    emitter
+                        .start(row.columns().iter().map(result_column).collect::<Vec<_>>().into())
+                        .await?;
+                }
+                emitter.row(decode_row(&row)?).await?;
+            }
+            if !emitter.is_open() {
+                let columns = describe_in_own_flight(client, &statement, &begin).await;
+                emitter.start(columns.into()).await?;
+            }
+            emitter.finish_with(more).await
         })
     })
 }
