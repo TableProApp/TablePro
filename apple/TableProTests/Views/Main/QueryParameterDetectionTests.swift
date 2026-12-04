@@ -61,6 +61,52 @@ extension GlobalStateSuites {
 
             #expect(harness.coordinator.runStatement(query, sourceOffset: 0, onTab: harness.coordinator.commandTabId))
         }
+
+        @Test("A restored tab whose panel is closed but whose parameters have values runs on the first press")
+        func restoredClosedPanelWithValuesRunsAtOnce() throws {
+            let query = "SELECT * FROM products WHERE id > :min"
+            var saved = QueryTab(title: "Query", query: query, tabType: .query)
+            saved.content.queryParameters = [QueryParameter(name: "min", value: "0")]
+            saved.content.isParameterPanelVisible = false
+            let encoded = try JSONEncoder().encode(saved.toPersistedTab())
+            let restored = QueryTab(from: try JSONDecoder().decode(PersistedTab.self, from: encoded), defaultPageSize: 1_000)
+            let harness = QueryTabHarness(type: .mysql, tab: restored)
+            defer { harness.tearDown() }
+
+            #expect(harness.coordinator.runStatement(query, sourceOffset: 0, onTab: harness.coordinator.commandTabId))
+            let tab = try #require(harness.tabManager.tabs.first)
+            #expect(!tab.content.isParameterPanelVisible)
+        }
+
+        @Test("A restored tab whose only parameter is explicitly NULL runs on the first press")
+        func restoredClosedPanelNullParameterRunsAtOnce() throws {
+            let query = "SELECT * FROM products WHERE note = :note"
+            var saved = QueryTab(title: "Query", query: query, tabType: .query)
+            saved.content.queryParameters = [QueryParameter(name: "note", value: "", type: .string, isNull: true)]
+            saved.content.isParameterPanelVisible = false
+            let encoded = try JSONEncoder().encode(saved.toPersistedTab())
+            let restored = QueryTab(from: try JSONDecoder().decode(PersistedTab.self, from: encoded), defaultPageSize: 1_000)
+            let harness = QueryTabHarness(type: .mysql, tab: restored)
+            defer { harness.tearDown() }
+
+            #expect(harness.coordinator.runStatement(query, sourceOffset: 0, onTab: harness.coordinator.commandTabId))
+        }
+
+        @Test("A restored tab with a missing parameter value still opens the panel first")
+        func restoredClosedPanelMissingValueOpensPanel() throws {
+            let query = "SELECT * FROM products WHERE id > :min"
+            var saved = QueryTab(title: "Query", query: query, tabType: .query)
+            saved.content.queryParameters = [QueryParameter(name: "min", value: "")]
+            saved.content.isParameterPanelVisible = false
+            let encoded = try JSONEncoder().encode(saved.toPersistedTab())
+            let restored = QueryTab(from: try JSONDecoder().decode(PersistedTab.self, from: encoded), defaultPageSize: 1_000)
+            let harness = QueryTabHarness(type: .mysql, tab: restored)
+            defer { harness.tearDown() }
+
+            #expect(!harness.coordinator.runStatement(query, sourceOffset: 0, onTab: harness.coordinator.commandTabId))
+            let tab = try #require(harness.tabManager.tabs.first)
+            #expect(tab.content.isParameterPanelVisible)
+        }
     }
 }
 

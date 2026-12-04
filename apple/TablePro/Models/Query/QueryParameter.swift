@@ -28,6 +28,11 @@ struct QueryParameter: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.type = type
         self.isNull = isNull
     }
+
+    // The run needs a value the panel has not filled: not explicitly NULL and blank.
+    var isAwaitingValue: Bool {
+        !isNull && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 extension QueryParameterType {

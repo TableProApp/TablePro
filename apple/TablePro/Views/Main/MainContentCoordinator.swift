@@ -1079,7 +1079,9 @@ final class MainContentCoordinator: ObservableObject {
                 let reconciled = detectAndReconcileParameters(sql: combinedSQL, existing: tab.content.queryParameters)
                 tabManager.mutate(tabId: tabId) { $0.content.queryParameters = reconciled }
 
-                guard tab.content.isParameterPanelVisible else {
+                // Open the panel only when a value is still missing. A restored tab whose panel was closed
+                // but whose parameters already carry values runs on the first press, not the second.
+                guard tab.content.isParameterPanelVisible || !reconciled.contains(where: { $0.isAwaitingValue }) else {
                     tabManager.mutate(tabId: tabId) { $0.content.isParameterPanelVisible = true }
                     return false
                 }

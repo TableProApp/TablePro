@@ -191244,6 +191244,9 @@
         }
       }
     },
+    "Show or hide the query's parameters" : {
+
+    },
     "Show partitions" : {
       "localizations" : {
         "fr" : {
@@ -232624,6 +232627,7 @@
       }
     },
     "This will fetch approximately %@ more rows. Large result sets use significant memory. Continue?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {

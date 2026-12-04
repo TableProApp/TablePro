@@ -32,7 +32,12 @@ struct QueryEditorBar: View {
     /// menu, which is the control that produces the history it is telling the reader about.
     let showsHistoryTip: Bool
 
+    /// The query has bind parameters, so the panel that fills them can be shown or hidden.
+    let hasParameters: Bool
+    let parametersVisible: Bool
+
     let onAIAction: (AIQueryAction) -> Void
+    let onToggleParameters: () -> Void
     let onRun: () -> Void
     let onRunAllStatements: () -> Void
     let onRunWithoutLimit: () -> Void
@@ -62,6 +67,10 @@ struct QueryEditorBar: View {
             }
 
             Spacer(minLength: 8)
+
+            if hasParameters {
+                parametersToggle
+            }
 
             editingCommands
 
@@ -94,6 +103,19 @@ struct QueryEditorBar: View {
         .labelStyle(.iconOnly)
         .controlSize(.small)
         .fixedSize()
+    }
+
+    // The panel stays open once shown, so Run runs; this is the way back to it after it is closed.
+    private var parametersToggle: some View {
+        Toggle(isOn: Binding(get: { parametersVisible }, set: { _ in onToggleParameters() })) {
+            Label(String(localized: "Parameters"), systemImage: "curlybraces")
+        }
+        .toggleStyle(.button)
+        .labelStyle(.iconOnly)
+        .controlSize(.small)
+        .fixedSize()
+        .help(String(localized: "Show or hide the query's parameters"))
+        .accessibilityIdentifier("query-parameters-toggle")
     }
 
     private var aiControl: some View {
