@@ -82,7 +82,10 @@ extension MainContentCoordinator {
     private func installTableRows(_ tableRows: TableRows, for tabId: UUID) {
         tabSessionRegistry.setTableRows(tableRows, for: tabId)
         let spatialColumns = SpatialColumn.columns(in: tableRows)
-        tabManager.mutate(tabId: tabId) { $0.display.spatialColumns = spatialColumns }
+        // Most installs leave the spatial columns as they were; writing them back then published for nothing.
+        if tabManager.tabs.first(where: { $0.id == tabId })?.display.spatialColumns != spatialColumns {
+            tabManager.mutate(tabId: tabId) { $0.display.spatialColumns = spatialColumns }
+        }
         reconcileResultsViewMode(against: tableRows, spatialColumns: spatialColumns, for: tabId)
     }
 
@@ -194,9 +197,11 @@ extension MainContentCoordinator {
     // A value filter holds strings from the outgoing source, so it narrows an unrelated result to nothing; new rows carry no ORDER BY.
     private func resetViewStateForNewSource(tabId: UUID) {
         clearValueFilter(forTab: tabId)
-        tabManager.mutate(tabId: tabId) { tab in
-            guard tab.tabType == .query, !tab.sortState.columns.isEmpty else { return }
-            tab.sortState = SortState()
+        // The guard is lifted out of the closure: left inside, the closure ran, changed nothing and
+        // still published, because the mutate publishes before the block decides it has no work.
+        if let tab = tabManager.tabs.first(where: { $0.id == tabId }),
+           tab.tabType == .query, !tab.sortState.columns.isEmpty {
+            tabManager.mutate(tabId: tabId) { $0.sortState = SortState() }
         }
         resetSelection(tabId: tabId)
     }

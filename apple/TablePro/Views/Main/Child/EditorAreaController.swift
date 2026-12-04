@@ -96,9 +96,12 @@ final class EditorAreaController {
     }
 
     func apply(_ input: EditorAreaInput) {
+        TabInvalidationSignposts.shared.record(.editorAreaApply)
         isHistoryCollapsed = input.isHistoryCollapsed
         show(input.content)
-        history.rootView = input.history
+        // The history root is hosted once in init and left alone: this area belongs to one connection
+        // for its life, so `HistoryPanelView` never changes connection and reassigning its root each
+        // pass only forced SwiftUI to rebuild the drawer. It observes its own state for live updates.
         drawer.setBottomCollapsed(input.isHistoryCollapsed.wrappedValue)
     }
 

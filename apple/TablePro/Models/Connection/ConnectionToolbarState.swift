@@ -101,6 +101,13 @@ final class ConnectionToolbarState: ObservableObject {
         queryTimings[tabId]
     }
 
+    // A Run expands the results pane, which is usually already open, so the unguarded write woke the
+    // whole toolbar on every Run for no change.
+    func expandResults() {
+        guard isResultsCollapsed else { return }
+        isResultsCollapsed = false
+    }
+
     /// Closing a tab takes its duration with it, or the dictionary grows for the window's life.
     func forgetQueryTimings(keeping openTabIds: Set<UUID>) {
         queryTimings = queryTimings.filter { openTabIds.contains($0.key) }

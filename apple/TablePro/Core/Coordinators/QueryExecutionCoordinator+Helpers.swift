@@ -342,7 +342,7 @@ extension QueryExecutionCoordinator {
             }
         }
         if parent.tabManager.selectedTabId == tabId {
-            parent.toolbarState.isResultsCollapsed = false
+            parent.toolbarState.expandResults()
         }
 
         let resolvedPKs = Self.resolvedPrimaryKeys(
@@ -974,7 +974,7 @@ extension QueryExecutionCoordinator {
         }
         // The toolbar mirrors the selected tab, so a background tab's failure leaves the window chrome alone.
         if parent.tabManager.selectedTabId == tabId {
-            parent.toolbarState.isResultsCollapsed = false
+            parent.toolbarState.expandResults()
             parent.toolbarState.clearQueryTiming(forTab: tabId)
             parent.announceQueryError(diagnosis)
         }
