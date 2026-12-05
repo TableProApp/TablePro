@@ -15,4 +15,20 @@ public enum GridDisplayCacheBudget {
             return 2
         }
     }
+
+    // One app-wide ceiling on the bytes results held off screen may keep before the least-recently-shown ones spill to
+    // disk (#4556). Sized by RAM like `unmountedGrids`, never by memory pressure.
+    public static func offscreenResultBytes(physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> UInt64 {
+        let gigabyte: UInt64 = 1_073_741_824
+        switch physicalMemory {
+        case (32 * gigabyte)...:
+            return gigabyte
+        case (16 * gigabyte)...:
+            return gigabyte / 2
+        case (8 * gigabyte)...:
+            return gigabyte / 4
+        default:
+            return gigabyte / 8
+        }
+    }
 }
