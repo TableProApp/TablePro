@@ -167,4 +167,10 @@ struct ResultReaper: Sendable {
         let held = consume rows
         reaperQueue.async { withExtendedLifetime(held) {} }
     }
+
+    // Blocks until the queue has run every reap enqueued so far; a serial queue drains in order.
+    // A no-leak test closes a tab, then flushes before it asserts the registry is the last holder.
+    static func flushForTesting() {
+        reaperQueue.sync {}
+    }
 }
