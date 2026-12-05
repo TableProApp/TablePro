@@ -58,6 +58,7 @@ async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
 hex.workspace = true
+memmap2.workspace = true
 secrecy.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

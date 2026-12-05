@@ -34,7 +34,7 @@ sqlx (MySQL), the mongodb crate and scylla dial an address themselves, and on Wi
   - New failures: `ssh.identity_file_unreadable`, `ssh.identity_file_invalid`, `ssh.agent_unavailable` and `ssh.known_hosts_unwritable`.
 - A forward's route is `TransportRoute::InProcess`. MySQL and MongoDB relay it through `tablepro_net::PrivateListener`: a Unix socket in a directory only the user opens, and on Windows a loopback port that serves only connections this process opened, by the owning process `GetExtendedTcpTable` names. Cassandra's loopback relay checks the owner the same way, so it serves Windows too ([Linux ADR 0023](../../../linux/docs/decisions/0023-loopback-relay-for-cql.md)).
 - sqlx checks a certificate against the host it dials, so MySQL with Verify full through SSH on Windows is refused with `config.server_name_override_unsupported`, as on any route whose host is not the server's name.
-- rsa is back in the graph, under russh and ssh-key, for RSA identity files and host keys. The reasoning of 0009's Stage A holds: one signature per login, and RUSTSEC-2023-0071 is about private-key timing a server cannot observe from one login. `deny.toml` allows rsa under those crates only.
+- rsa is back in the graph, under russh and ssh-key, for RSA identity files and host keys. It is 0.10.0 or later, which fixes RUSTSEC-2023-0071 ([Linux ADR 0009](../../../linux/docs/decisions/0009-crypto-provider-and-sources.md)).
 - `tablepro-ssh` depends on `tablepro-net` for the first hop's dial, with its keepalive and `TCP_USER_TIMEOUT`.
 - 0013's "russh leaves the dependency graph" holds for the Linux app only: the feature is off in its build, so its binary and license notices carry no russh.
 

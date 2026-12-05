@@ -99,6 +99,12 @@ impl ResultBatch {
         self.bytes
     }
 
+    // Whether any cell is a value no typed lane keeps (bits, an array, an opaque or undecodable value, a leap second),
+    // which a spill cannot write, so a store holding one stays resident (#4556).
+    pub fn holds_opaque_values(&self) -> bool {
+        self.columns.iter().any(Column::holds_opaque)
+    }
+
     pub fn row_bytes(&self, row: usize) -> u64 {
         self.columns
             .iter()

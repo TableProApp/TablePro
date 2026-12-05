@@ -237,7 +237,7 @@ extension GlobalStateSuites {
         }
 
         @Test("Rows copied from the grid keep their staged SQL as SQL, and stored text that spells a function as text")
-        func copiedRowsKeepTheirMarks() throws {
+        func copiedRowsKeepTheirMarks() async throws {
             let (manager, changeManager) = makeManager()
             var rows = makeRows([[.text("1"), .text("saved"), .text("CURRENT_TIMESTAMP")]])
             let pendingID = RowID.inserted(UUID())
@@ -246,6 +246,7 @@ extension GlobalStateSuites {
             changeManager.recordRowInsertion(rowID: pendingID, values: pendingValues, expressionColumns: [2])
 
             manager.copyRowsToClipboard([.existing(0), pendingID], tableRows: rows)
+            await GridRowsCopy.drainForTesting()
             let payload = try #require(RecordingClipboard.current?.gridRows)
             #expect(payload.expressionCells == [1: [2]])
 

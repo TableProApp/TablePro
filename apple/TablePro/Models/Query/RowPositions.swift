@@ -23,6 +23,13 @@ struct RowPositions: Sendable {
     // The rows a lookup has to hash, which is none for a result read in order.
     var hashedCount: Int { others.count }
 
+    // When the whole buffer is one contiguous `.existing` run (a result read in order, never sorted,
+    // trimmed or inserted into), `.existing(k)` sits at `k - runStart`. nil otherwise, so the caller
+    // falls back to a per-id lookup. `count` is the buffer's row count.
+    func contiguousRunBase(count: Int) -> Int? {
+        others.isEmpty && runCount == count ? runStart : nil
+    }
+
     // A repeated id resolves to its last position: every position after the run is in `others`.
     subscript(id: RowID) -> Int? {
         if let position = others[id] { return position }

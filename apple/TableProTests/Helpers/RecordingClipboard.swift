@@ -14,6 +14,7 @@ final class RecordingClipboard: ClipboardProvider {
     private(set) var writes: [String] = []
     private(set) var secretWrites: [String] = []
     private(set) var images: [NSImage] = []
+    private(set) var changeCount = 0
 
     var hasText: Bool { text != nil }
     var hasGridRows: Bool { gridRows != nil }
@@ -39,6 +40,16 @@ final class RecordingClipboard: ClipboardProvider {
         replace(text: tsv, html: html, gridRows: gridRows)
     }
 
+    // Builds the lazy types at once, so a test reads the HTML and the payload the real pasteboard would hand a paste.
+    // A nil `lazyHTML` leaves `html` nil, as the real provider advertises no HTML type for that copy.
+    func writeRows(
+        tsv: String,
+        lazyHTML: (@Sendable () -> String?)?,
+        lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
+    ) {
+        replace(text: tsv, html: lazyHTML?(), gridRows: lazyGridRows())
+    }
+
     func writeText(_ text: String, gridRows: GridRowsClipboardPayload) {
         replace(text: text, gridRows: gridRows)
     }
@@ -61,6 +72,7 @@ final class RecordingClipboard: ClipboardProvider {
         self.html = html
         self.gridRows = gridRows
         self.gridCells = gridCells
+        changeCount += 1
         if let text { writes.append(text) }
     }
 }

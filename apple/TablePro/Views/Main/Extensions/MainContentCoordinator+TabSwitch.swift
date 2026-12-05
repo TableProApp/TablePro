@@ -57,6 +57,8 @@ extension MainContentCoordinator {
         // Deferred a tick: releasing a large formatted cache is not work the switch should wait on.
         Task { @MainActor [weak self] in
             self?.pruneGridDisplayCaches()
+            // The tab leaving the screen may put the off-screen total over budget (#4556).
+            OffscreenResultBudget.shared.reconcile()
         }
 
         let restoreStart = Date()
