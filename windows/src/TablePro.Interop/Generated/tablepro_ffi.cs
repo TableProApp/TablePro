@@ -44505,7 +44505,7 @@ internal record HostCell {
     ) : HostCell {}
     
     public record WideInt (
-        string Text
+        string Value
     ) : HostCell {}
     
     public record Float (
@@ -44513,7 +44513,7 @@ internal record HostCell {
     ) : HostCell {}
     
     public record Decimal (
-        string Text
+        string Value
     ) : HostCell {}
     
     public record Date (
@@ -44610,13 +44610,13 @@ class FfiConverterTypeHostCell : FfiConverterRustBuffer<HostCell>{
                     + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Value);
             case HostCell.WideInt variant_value:
                 return 4
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
             case HostCell.Float variant_value:
                 return 4
                     + FfiConverterDouble.INSTANCE.AllocationSize(variant_value.Value);
             case HostCell.Decimal variant_value:
                 return 4
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
             case HostCell.Date variant_value:
                 return 4
                     + FfiConverterInt64.INSTANCE.AllocationSize(variant_value.Days);
@@ -44659,7 +44659,7 @@ class FfiConverterTypeHostCell : FfiConverterRustBuffer<HostCell>{
                 break;
             case HostCell.WideInt variant_value:
                 stream.WriteInt(8);
-                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
                 break;
             case HostCell.Float variant_value:
                 stream.WriteInt(9);
@@ -44667,7 +44667,7 @@ class FfiConverterTypeHostCell : FfiConverterRustBuffer<HostCell>{
                 break;
             case HostCell.Decimal variant_value:
                 stream.WriteInt(10);
-                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
                 break;
             case HostCell.Date variant_value:
                 stream.WriteInt(11);

@@ -39,9 +39,9 @@ pub enum HostCell {
     // MongoDB reads a 32-bit int apart from a long, so an edit writes it back as one.
     Int32 { value: i32 },
     UInt { value: u64 },
-    WideInt { text: String },
+    WideInt { value: String },
     Float { value: f64 },
-    Decimal { text: String },
+    Decimal { value: String },
     // Days from 1970-01-01, or the i64 limits for infinity.
     Date { days: i64 },
     // Microseconds from 1970-01-01 00:00 read as UTC, or the i64 limits for infinity.
@@ -58,9 +58,9 @@ impl From<HostCell> for Value {
             HostCell::Int { value } => Value::Int(value),
             HostCell::Int32 { value } => Value::Int32(value),
             HostCell::UInt { value } => Value::UInt(value),
-            HostCell::WideInt { text } => WideInteger::from_str(&text).map_or(Value::Text(text), Value::WideInt),
+            HostCell::WideInt { value } => WideInteger::from_str(&value).map_or(Value::Text(value), Value::WideInt),
             HostCell::Float { value } => Value::Float64(value),
-            HostCell::Decimal { text } => SqlDecimal::from_str(&text).map_or(Value::Text(text), Value::Decimal),
+            HostCell::Decimal { value } => SqlDecimal::from_str(&value).map_or(Value::Text(value), Value::Decimal),
             HostCell::Date { days } => Value::Date(temporal_from_raw(days, |days| {
                 DateTime::UNIX_EPOCH
                     .date_naive()
@@ -345,7 +345,7 @@ mod tests {
         builder.append(
             ["1.5", "1.25", "-10"]
                 .into_iter()
-                .map(|text| vec![HostCell::Decimal { text: text.to_owned() }])
+                .map(|text| vec![HostCell::Decimal { value: text.to_owned() }])
                 .collect(),
         );
         builder.finish(Some(3), false);
@@ -398,10 +398,10 @@ mod tests {
         let builder = HostResultBuilder::new(0, typed(ValueKind::WideInteger));
         builder.append(vec![
             vec![HostCell::WideInt {
-                text: "170141183460469231731687303715884105727".to_owned(),
+                value: "170141183460469231731687303715884105727".to_owned(),
             }],
             vec![HostCell::WideInt {
-                text: "not a number".to_owned(),
+                value: "not a number".to_owned(),
             }],
         ]);
         builder.finish(Some(2), false);
