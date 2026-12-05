@@ -1300,7 +1300,7 @@ Apache License 2.0
 Used by:
   russh-cryptovec 0.62.0
   russh-util 0.52.0
-  russh 0.65.1
+  russh 0.65.4
 
 Apache License
 Version 2.0, January 2004
@@ -5642,6 +5642,40 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
+  memmap2 0.9.12
+
+Copyright (c) 2020 Yevhenii Reizner
+Copyright (c) 2015 Dan Burkert
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+================================================================================
+MIT License
+
+Used by:
   p384 0.14.0
 
 Copyright (c) 2020-2021 RustCrypto Developers
@@ -5883,7 +5917,6 @@ MIT License
 
 Used by:
   pem-rfc7468 1.0.0
-  pkcs1 0.8.0-rc.4
 
 Copyright (c) 2021-2025 The RustCrypto Project Developers
 
@@ -5951,13 +5984,14 @@ MIT License
 
 Used by:
   argon2 0.6.0
-  crypto-bigint 0.7.9
+  crypto-bigint 0.7.11
+  pkcs1 0.8.0
   pkcs5 0.8.1
   scrypt 0.12.0
   sec1 0.8.1
-  spki 0.8.0
+  spki 0.8.1
   ssh-encoding 0.3.0
-  ssh-key 0.7.0-rc.11
+  ssh-key 0.7.0-rc.12
 
 Copyright (c) 2021-2026 The RustCrypto Project Developers
 
@@ -7326,7 +7360,7 @@ MIT License
 
 Used by:
   flume 0.12.0
-  rsa 0.10.0-rc.18
+  rsa 0.10.0
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -7377,7 +7411,6 @@ Used by:
   ref-cast-impl 1.0.27
   ref-cast 1.0.27
   rustix 1.1.6
-  rustversion 1.0.23
   serde 1.0.229
   serde_core 1.0.229
   serde_derive 1.0.229
@@ -8001,7 +8034,6 @@ MIT License
 
 Used by:
   generic-array 0.14.7
-  generic-array 1.4.5
 
 The MIT License (MIT)
 
