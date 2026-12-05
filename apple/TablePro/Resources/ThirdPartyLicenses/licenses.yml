@@ -791,7 +791,7 @@
     app itself does not link it. Copyright line taken from the manifest header.'
 - id: swift-asn1
   name: swift-asn1
-  version: 1.5.1, 1.7.1
+  version: 1.7.1
   spdx: Apache-2.0
   copyrights:
   - Copyright 2022 The SwiftASN1 Project
@@ -802,11 +802,11 @@
   source: spm:swift-asn1
   patched: false
   platforms: [macos, ios]
-  notes: 'VERSION SET, deliberately divergent: the app pins 1.5.1, TableProOracle and TableProMobile pin
-    1.7.1. LICENSE.txt is byte-identical (11359 bytes) at both tags and is PLAIN Apache-2.0 with no Runtime
-    Library Exception. NOTICE.txt present at both tags and unchanged; its attribution must be reproduced
-    under section 4(d). Transitive via oracle-nio, through swift-crypto. Reaches users in the Oracle
-    plugin and the iOS app; the macOS app links none of it, confirmed by its link map.'
+  notes: 'All three consumers (app, TableProOracle, TableProMobile) pin 1.7.1 after #4884 bumped the app;
+    no longer divergent. LICENSE.txt is byte-identical (11359 bytes) at the relevant tags and is PLAIN
+    Apache-2.0 with no Runtime Library Exception. NOTICE.txt present and unchanged; its attribution must be
+    reproduced under section 4(d). Transitive via oracle-nio, through swift-crypto. Reaches users in the
+    Oracle plugin and the iOS app; the macOS app links none of it, confirmed by its link map.'
 - id: swift-async-algorithms
   name: swift-async-algorithms
   version: 1.1.5
@@ -856,7 +856,7 @@
     DequeModule symbols.'
 - id: swift-crypto
   name: swift-crypto
-  version: 4.2.0, 4.5.1
+  version: 4.5.1
   spdx: Apache-2.0
   copyrights:
   - Copyright 2019 The SwiftCrypto Project
@@ -867,15 +867,15 @@
   source: spm:swift-crypto
   patched: false
   platforms: [macos, ios]
-  notes: 'VERSION SET, deliberately divergent: the app pins 4.2.0, TableProOracle and TableProMobile pin
-    4.5.1. LICENSE.txt is byte-identical (11358 bytes) at both tags and is PLAIN Apache-2.0 with no Runtime
-    Library Exception. NOTICE.txt present at both tags; its attribution must be reproduced under section
-    4(d), and it carries two onward attributions of its own that the NOTICE text itself requires be passed
-    along - test vectors from Google''s wycheproof project (Apache-2.0) and a derivation of files from
-    SwiftNIO (Apache-2.0). swift-crypto also vendors BoringSSL as CCryptoBoringSSL; that C code carries
-    its own combination ISC/OpenSSL licensing and is NOT covered by this record. Flag it to whoever owns
-    the C-library records. Transitive via oracle-nio. Reaches users in the Oracle plugin and the iOS
-    app; the macOS app links none of it, confirmed by its link map.'
+  notes: 'All three consumers (app, TableProOracle, TableProMobile) pin 4.5.1 after #4884 bumped the app;
+    no longer divergent. LICENSE.txt is byte-identical (11358 bytes) at the relevant tags and is PLAIN
+    Apache-2.0 with no Runtime Library Exception. NOTICE.txt present; its attribution must be reproduced
+    under section 4(d), and it carries two onward attributions of its own that the NOTICE text itself
+    requires be passed along: test vectors from Google''s wycheproof project (Apache-2.0) and a derivation
+    of files from SwiftNIO (Apache-2.0). swift-crypto also vendors BoringSSL as CCryptoBoringSSL; that C
+    code carries its own combination ISC/OpenSSL licensing and is NOT covered by this record. Flag it to
+    whoever owns the C-library records. Transitive via oracle-nio. Reaches users in the Oracle plugin and
+    the iOS app; the macOS app links none of it, confirmed by its link map.'
 - id: swift-distributed-tracing
   name: swift-distributed-tracing
   version: 1.4.1
