@@ -9,6 +9,7 @@ import SwiftUI
 /// What the connection's editor area shows above the history drawer.
 enum EditorAreaContent {
     case query(QueryTabInput)
+    case tableTab(TableTabInput)
     case view(AnyView)
 }
 
@@ -74,6 +75,7 @@ final class EditorAreaController {
     private let history: NSHostingController<AnyView>
     private var isHistoryCollapsed: Binding<Bool>
     private var querySplit: QueryTabSplitController?
+    private(set) var tableTab: TableTabController?
     private var otherContent: NSHostingController<AnyView>?
 
     init(input: EditorAreaInput) {
@@ -106,8 +108,8 @@ final class EditorAreaController {
     }
 
     func teardown() {
-        querySplit?.teardown()
-        querySplit = nil
+        tearDownEditor()
+        tearDownTableTab()
         contentHost.show(nil)
         otherContent = nil
     }
@@ -122,6 +124,20 @@ final class EditorAreaController {
             }
             contentHost.show(querySplit?.split)
             otherContent = nil
+            tearDownTableTab()
+        case .tableTab(let input):
+            // Kept only across consecutive table tabs: it reuses one grid controller (#4873) and holds the bars
+            // still, so switching between tables neither rebuilds the chrome nor remounts the grid. A switch to any
+            // other tab kind tears it down (below), as #4873 did, so a closed table's rows are freed and the next
+            // grid reclaims the shared selection summary.
+            if let tableTab {
+                tableTab.apply(input)
+            } else {
+                tableTab = TableTabController(input: input)
+            }
+            contentHost.show(tableTab)
+            tearDownEditor()
+            otherContent = nil
         case .view(let view):
             if let otherContent {
                 otherContent.rootView = view
@@ -131,11 +147,23 @@ final class EditorAreaController {
                 otherContent = host
             }
             contentHost.show(otherContent)
-            // Torn down rather than kept, as before: the editor latches a new query tab's focus and saved selection
-            // only while it goes into the window, so a kept editor would leave both unapplied.
-            querySplit?.teardown()
-            querySplit = nil
+            tearDownEditor()
+            tearDownTableTab()
         }
+    }
+
+    // Torn down rather than kept, as before: the editor latches a new query tab's focus and saved selection
+    // only while it goes into the window, so a kept editor would leave both unapplied.
+    private func tearDownEditor() {
+        querySplit?.teardown()
+        querySplit = nil
+    }
+
+    // Its leaves capture the shown table's rows, and its grid owns the shared selection summary, so a switch to
+    // another tab kind releases both instead of pinning a closed table's data behind the next tab.
+    private func tearDownTableTab() {
+        tableTab?.teardown()
+        tableTab = nil
     }
 }
 
