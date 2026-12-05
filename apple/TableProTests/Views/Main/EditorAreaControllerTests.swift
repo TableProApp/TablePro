@@ -37,6 +37,24 @@ struct EditorAreaControllerTests {
         ))
     }
 
+    private func tableTab() -> EditorAreaContent {
+        .tableTab(TableTabInput(
+            contentToken: TableTabContentToken(
+                tabId: UUID(),
+                content: .grid,
+                gridPresentation: nil,
+                standsInForGrid: false
+            ),
+            featureTip: nil,
+            resultSetBar: nil,
+            errorBanner: nil,
+            outdatedNotice: nil,
+            filterChrome: nil,
+            content: AnyView(Color.clear),
+            statusBar: AnyView(Text("status"))
+        ))
+    }
+
     private func editors(in view: NSView) -> [TextView] {
         var found: [TextView] = []
         if let textView = view as? TextView { found.append(textView) }
@@ -79,6 +97,32 @@ struct EditorAreaControllerTests {
         root.layoutSubtreeIfNeeded()
         #expect(editors(in: root).first === editor)
         #expect(editor.string == "SELECT 2")
+    }
+
+    @Test("A table tab is held across table switches and released when another tab kind shows")
+    func tableTabReleasedOnSwitch() {
+        let flags = Flags()
+        let area = EditorAreaController(input: input(tableTab(), flags: flags))
+        defer { area.teardown() }
+        let controller = area.tableTab
+        #expect(controller != nil)
+
+        // A second table tab reuses the one controller.
+        area.apply(input(tableTab(), flags: flags))
+        #expect(area.tableTab === controller)
+
+        // A query tab releases it, so the shown table's rows and its grid's summary ownership are freed.
+        area.apply(input(query(flags), flags: flags))
+        #expect(area.tableTab == nil)
+
+        // A table tab after an interlude is a fresh controller, as before #4528.
+        area.apply(input(tableTab(), flags: flags))
+        #expect(area.tableTab != nil)
+        #expect(area.tableTab !== controller)
+
+        // Another tab kind releases it too.
+        area.apply(input(.view(AnyView(Text("other"))), flags: flags))
+        #expect(area.tableTab == nil)
     }
 
     @Test("A divider the user collapses is written back, and the owner's own change is not echoed")

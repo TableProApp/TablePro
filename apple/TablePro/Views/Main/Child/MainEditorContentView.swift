@@ -168,6 +168,9 @@ struct MainEditorContentView: View {
         if tab.tabType == .query {
             return .query(queryTabInput(tab: tab))
         }
+        if tab.tabType == .table {
+            return .tableTab(tableTabInput(tab: tab))
+        }
         return .view(AnyView(tabContent(for: tab)))
     }
 
@@ -1226,6 +1229,88 @@ extension MainEditorContentView {
                 }
             ),
             resultsAutosaveName: SplitViewAutosaveName.querySplit(connectionId: connectionId)
+        )
+    }
+}
+
+// The table tab's content as sibling leaves for `TableTabController`, built from the same helpers the query
+// tab's results pane uses, so each bar, the grid and the status bar host on its own instead of in one tree (#4528).
+extension MainEditorContentView {
+    private func tableTabInput(tab: QueryTab) -> TableTabInput {
+        let rows = resolvedTableRows(for: tab)
+        let presentation = resultPresentation(for: tab, rows: rows)
+
+        var featureTip: AnyView?
+        if tab.isPreview, #available(macOS 14.0, *) {
+            featureTip = AnyView(FeatureTipInline(tip: KeepTableOpenTip()))
+        }
+
+        var resultSetBar: AnyView?
+        if presentation.resultSetChooser == .tabRow {
+            resultSetBar = AnyView(ResultSetTabBar(
+                model: resultSetMenuModel(for: tab, placedIn: .tabRow),
+                actions: resultSetActions(for: tab)
+            ))
+        }
+
+        var errorBanner: AnyView?
+        if presentation.showsErrorBanner {
+            errorBanner = AnyView(VStack(spacing: 0) { executionErrorBanner(tab: tab) })
+        }
+
+        var outdatedNotice: AnyView?
+        if let notice = tab.shownOutdatedPageNotice {
+            outdatedNotice = AnyView(VStack(spacing: 0) {
+                OutdatedPageNoticeBar(
+                    tableName: notice.tableName,
+                    onReload: { coordinator.reloadOutdatedPage(tabId: tab.id) },
+                    onDismiss: { coordinator.dismissOutdatedPageNotice(tabId: tab.id) }
+                )
+                Divider()
+            })
+        }
+
+        var filterChrome: AnyView?
+        if presentation.showsFilterChrome {
+            filterChrome = AnyView(rowFilterChrome(tab: tab, rows: rows))
+        }
+
+        let content = AnyView(
+            resultContent(presentation.content, tab: tab, rows: rows)
+                .gridStandInBackground(isActive: presentation.content.standsInForGrid)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
+
+        var statusBarView: AnyView?
+        if presentation.showsStatusBar {
+            if let model = coordinator.activeGridModel {
+                // Keyed to the model so a tab switch resubscribes the reader to the new tab's revisions, and the
+                // selected-row count stays live without `MainEditorContentView.body` re-running.
+                statusBarView = AnyView(StatusBarModelReader(model: model) { selectedRowCount in
+                    statusBar(tab: tab, selectedRowCount: selectedRowCount)
+                }
+                .id(ObjectIdentifier(model)))
+            } else {
+                statusBarView = AnyView(statusBar(tab: tab, selectedRowCount: 0))
+            }
+        }
+
+        let token = TableTabContentToken(
+            tabId: tab.id,
+            content: presentation.content,
+            gridPresentation: presentation.content == .grid ? coordinator.gridPresentation(for: tab) : nil,
+            standsInForGrid: presentation.content.standsInForGrid
+        )
+
+        return TableTabInput(
+            contentToken: token,
+            featureTip: featureTip,
+            resultSetBar: resultSetBar,
+            errorBanner: errorBanner,
+            outdatedNotice: outdatedNotice,
+            filterChrome: filterChrome,
+            content: content,
+            statusBar: statusBarView
         )
     }
 }
