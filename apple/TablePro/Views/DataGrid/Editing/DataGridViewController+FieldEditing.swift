@@ -246,7 +246,7 @@ extension DataGridViewController {
         }
         restoreGridFocus()
         let rows = model.rows
-        if let index = rows.index(of: session.target.rowID), rows.rows[index].values == session.originalRow {
+        if let row = rows.row(withID: session.target.rowID), row.values == session.originalRow {
             _ = commitText(suspended.text, for: session)
         } else if suspended.text != session.originalText {
             NSSound.beep()

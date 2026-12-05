@@ -136,8 +136,8 @@ struct TabSessionRegistryTests {
 
         let rows = registry.tableRows(for: session.id)
         #expect(rows.rows.count == 1_000)
-        #expect(rows.rows[499].values[0] == .text("edited"))
-        #expect(rows.rows[500].values[0] == .text("r500"))
+        #expect(rows.value(at: 499, column: 0) == .text("edited"))
+        #expect(rows.value(at: 500, column: 0) == .text("r500"))
     }
 
     private static func bufferAddress(_ rows: TableRows) -> UInt {

@@ -199,7 +199,7 @@ struct DocumentExportDataSourceTests {
                 exportDocuments: [document], masks: ColumnMasks(styles: [0: style])
             )
             let first = try #require(try await collect(QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB"))?.first)
-            #expect(first.fields[0].cellValue == rows.rows[0].values[0])
+            #expect(first.fields[0].cellValue == rows.value(at: 0, column: 0))
             rows.addMasks(ColumnMasks(styles: [0: .full]), policy: MaskingPolicy(rules: [MaskingRule(pattern: "*")]))
             let again = try await collect(QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB"))
             #expect(again == [first])

@@ -237,8 +237,10 @@ final class RowEditingCoordinator: ObservableObject {
     }
 
     private static func sampleText(atColumn index: Int, in tableRows: TableRows) -> String? {
-        for row in tableRows.rows where row.values.indices.contains(index) {
-            if case .text(let text) = row.values[index], row.values[index] != .columnDefault { return text }
+        guard index >= 0, index < tableRows.columns.count else { return nil }
+        for position in 0..<tableRows.count {
+            let value = tableRows.value(at: position, column: index)
+            if case .text(let text) = value, value != .columnDefault { return text }
         }
         return nil
     }
@@ -306,9 +308,10 @@ final class RowEditingCoordinator: ObservableObject {
         var rowsAsRead: [[PluginCellValue]] = []
         rowsAsRead.reserveCapacity(rowIDs.count)
         for rowID in rowIDs {
-            guard let storageRow = tableRows.index(of: rowID), !changeManager.isRowDeleted(rowID) else { return nil }
+            guard let storageRow = tableRows.index(of: rowID), !changeManager.isRowDeleted(rowID),
+                  let materialized = tableRows.materializedRow(at: storageRow) else { return nil }
             // As read, so staged edits keep the hold; an inserted row's id names it alone.
-            let current = Array(tableRows.rows[storageRow].values)
+            let current = Array(materialized.values)
             rowsAsRead.append(
                 rowID.isInserted ? [] : changeManager.pending.imageAsRead(ofRow: rowID, current: current, absentColumns: []).row
             )
@@ -382,8 +385,8 @@ final class RowEditingCoordinator: ObservableObject {
         var removedCells: Set<CellPosition> = []
         changeManager.recordAsOneAction {
             for (rowID, value) in valuesByRow {
-                guard let storageRow = tableRows.index(of: rowID) else { continue }
-                let row = tableRows.rows[storageRow]
+                guard let storageRow = tableRows.index(of: rowID),
+                      let row = tableRows.materializedRow(at: storageRow) else { continue }
                 guard tableRows.unloadedByteCount(rowID, column: columnIndex) == nil else { continue }
                 let values = Array(row.values)
                 let removesField = removedRowIDs.contains(rowID) && changeManager.supportsFieldRemoval

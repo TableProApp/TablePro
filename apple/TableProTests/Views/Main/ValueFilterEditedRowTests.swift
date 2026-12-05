@@ -121,7 +121,7 @@ struct ValueFilterEditedRowTests {
         try editBobInTheGrid(fixture, to: "Zed")
 
         #expect(fixture.coordinator.changeManager.isCellModified(rowID: .existing(1), columnIndex: 1))
-        #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: fixture.tabId).rows[1].values[1] == .text("Zed"))
+        #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: fixture.tabId).value(at: 1, column: 1) == .text("Zed"))
         #expect(fixture.coordinator.displayIDs(forTab: fixture.tabId) == fixture.model.displayedRowIDs)
     }
 

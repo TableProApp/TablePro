@@ -40,6 +40,27 @@ struct MainContentCoordinatorSortTests {
         return state
     }
 
+    // A store-backed grid keeps its values in the store, so smart detection has to sample through it, not the buffer.
+    @Test("Smart detection samples a store-backed result through the store")
+    func smartDetectionSamplesTheStore() throws {
+        let previous = AppSettingsManager.shared.dataGrid.enableSmartValueDetection
+        AppSettingsManager.shared.dataGrid.enableSmartValueDetection = true
+        defer { AppSettingsManager.shared.dataGrid.enableSmartValueDetection = previous }
+
+        let (coordinator, tabManager, tabId) = makeCoordinator()
+        coordinator.setActiveTableRows(
+            TableRows.from(
+                queryRows: Array(repeating: [PluginCellValue.text("1700000000")], count: 5),
+                columns: ["created_at"],
+                columnTypes: [.integer(rawType: "BIGINT")]
+            ),
+            for: tabId
+        )
+        let tab = try #require(tabManager.tabs.first { $0.id == tabId })
+
+        #expect(coordinator.displayFormats(for: tab).contains { $0 != nil })
+    }
+
     @Test("Applying a single-column ascending state writes it to the tab")
     func appliesSingleColumnAscending() {
         let (coordinator, tabManager, tabId) = makeCoordinator()
@@ -205,12 +226,12 @@ struct MainContentCoordinatorSortTests {
 
         #expect(tabManager.tabs[idx].content.query == script)
         #expect(tabManager.tabs[idx].sortState.columns == [SortColumn(columnIndex: 0, direction: .ascending)])
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
 
         coordinator.handleSortStateChanged(SortState())
 
-        let restored = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let restored = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(restored == ["b", "c", "a"])
     }
 
@@ -555,7 +576,7 @@ struct MainContentCoordinatorSortTests {
 
         coordinator.handleSortStateChanged(sortState([(0, .ascending)]))
 
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
     }
 
@@ -639,7 +660,7 @@ struct MainContentCoordinatorSortTests {
 
         #expect(tabManager.tabs[idx].content.query == queryBefore)
         #expect(tabManager.tabs[idx].sortState.columns == [SortColumn(columnIndex: 0, direction: .ascending)])
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tabId).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tabId); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
     }
 
@@ -687,7 +708,7 @@ struct MainContentCoordinatorSortTests {
         let idx = try #require(tabManager.tabs.firstIndex { $0.id == tab.id })
         #expect(tabManager.tabs[idx].content.query == command.text)
         #expect(tabManager.tabs[idx].sortState.columns == [SortColumn(columnIndex: 0, direction: .ascending)])
-        let sorted = coordinator.tabSessionRegistry.tableRows(for: tab.id).rows.map { $0[0].asText }
+        let sorted = { let tr = coordinator.tabSessionRegistry.tableRows(for: tab.id); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(sorted == ["a", "b", "c"])
     }
 
@@ -733,7 +754,7 @@ struct MainContentCoordinatorSortTests {
                 && !coordinator.tabExecution.isExecuting(tab.id)
         }
 
-        let ids = coordinator.tabSessionRegistry.tableRows(for: tab.id).rows.map { $0[0].asText }
+        let ids = { let tr = coordinator.tabSessionRegistry.tableRows(for: tab.id); return (0..<tr.count).map { tr.value(at: $0, column: 0).asText } }()
         #expect(driver.sent.contains(SentStatement(sql: keyed, parameters: ["3"])))
         #expect(ids == (readsBackward ? ["1", "2"] : ["2", "1"]))
         // The result keeps the page's own statement, so a re-read reads it at its offset.

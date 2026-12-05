@@ -57,9 +57,9 @@ struct ResultComparisonGridModelTests {
         let rows = ResultComparisonGridModel.tableRows(for: lines, left: Self.left, right: Self.right, pairing: Self.pairing)
 
         #expect(rows.columns == ["Status", "Side", "id", "name"])
-        #expect(Array(rows.rows[1].values) == [.text("Changed"), .text("Left"), .text("2"), .text("x")])
-        #expect(Array(rows.rows[2].values) == [.text("Changed"), .text("Right"), .text("2"), .text("b")])
-        #expect(Array(rows.rows[4].values) == [.text("Only Right"), .text("Right"), .text("3"), .text("c")])
+        #expect(Array(rows.materializedRow(at: 1)!.values) == [.text("Changed"), .text("Left"), .text("2"), .text("x")])
+        #expect(Array(rows.materializedRow(at: 2)!.values) == [.text("Changed"), .text("Right"), .text("2"), .text("b")])
+        #expect(Array(rows.materializedRow(at: 4)!.values) == [.text("Only Right"), .text("Right"), .text("3"), .text("c")])
     }
 
     @Test("A field one document lacks stays absent on its line")

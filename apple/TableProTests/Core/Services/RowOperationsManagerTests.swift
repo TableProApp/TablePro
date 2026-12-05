@@ -223,7 +223,7 @@ struct RowOperationsManagerTests {
     func duplicateRowCopiesValues() {
         let (manager, _) = makeManager()
         var tableRows = makeTableRows(rowCount: 3)
-        let sourceValues = tableRows.rows[1].values
+        let sourceValues = tableRows.materializedRow(at: 1)!.values
 
         let result = manager.duplicateRow(
             sourceRowIndex: 1,
@@ -259,7 +259,7 @@ struct RowOperationsManagerTests {
     func duplicateRowResetsNonKeyIdentityColumn() {
         let (manager, _) = makeManager()
         var tableRows = makeTableRows(rowCount: 3, columnIdentity: ["email": .always])
-        let sourceValues = tableRows.rows[1].values
+        let sourceValues = tableRows.materializedRow(at: 1)!.values
 
         let result = manager.duplicateRow(sourceRowIndex: 1, tableRows: &tableRows)
 
@@ -445,7 +445,7 @@ struct RowOperationsManagerTests {
     func deleteRowsUnderFilterMarksTheNamedRow() {
         let (manager, changeManager) = makeManager()
         var tableRows = makeTableRows(rowCount: 4)
-        let shownRow = Array(tableRows.rows[1].values)
+        let shownRow = Array(tableRows.materializedRow(at: 1)!.values)
 
         _ = manager.deleteRows([.existing(1)], selectedDisplayIndices: [1], displayCount: 2, tableRows: &tableRows)
 

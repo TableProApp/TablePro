@@ -328,9 +328,9 @@ extension GlobalStateSuites {
             tab.columnLayout.hiddenColumns = ["note"]
             let loaded = try load(tab)
             let rows = fixture.coordinator.tabSessionRegistry.tableRows(for: loaded.id)
-            #expect(rows.rows.contains { $0.values.contains(.text("jane@example.com")) })
+            #expect((0..<rows.count).contains { rows.materializedRow(at: $0)!.values.contains(.text("jane@example.com")) })
 
-            fixture.changeManager.recordRowDeletion(rowID: rows.rows[1].id, originalRow: Array(rows.rows[1].values))
+            fixture.changeManager.recordRowDeletion(rowID: rows.rows[1].id, originalRow: Array(rows.materializedRow(at: 1)!.values))
             let shared = try await source()
 
             #expect(shared.columns == ["id", "email"])

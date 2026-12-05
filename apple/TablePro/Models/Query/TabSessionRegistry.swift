@@ -8,6 +8,11 @@ import Foundation
 @MainActor
 final class TabSessionRegistry {
     private var sessions: [UUID: TabSession] = [:]
+    private let reaper: ResultReaper
+
+    init(reaper: ResultReaper = .offMain) {
+        self.reaper = reaper
+    }
 
     func session(for id: UUID) -> TabSession? {
         sessions[id]
@@ -18,11 +23,15 @@ final class TabSessionRegistry {
     }
 
     func unregister(id: UUID) {
+        let outgoing = sessions[id]?.tableRows
         sessions.removeValue(forKey: id)
+        if let outgoing { reaper.reap(consume outgoing) }
     }
 
     func removeAll() {
+        let outgoing = sessions.values.map(\.tableRows)
         sessions.removeAll()
+        for rows in outgoing { reaper.reap(rows) }
     }
 
     func catalogPage(for tabId: UUID) -> CatalogPage? {
@@ -51,7 +60,9 @@ final class TabSessionRegistry {
 
     func setTableRows(_ rows: TableRows, for tabId: UUID) {
         let session = ensureSession(for: tabId)
+        let outgoing = session.tableRows
         session.tableRows = rows
+        reaper.reap(consume outgoing)
         session.dataRevision &+= 1
         session.bufferEpoch &+= 1
         session.rowSetRevision &+= 1
@@ -75,7 +86,9 @@ final class TabSessionRegistry {
 
     func removeTableRows(for tabId: UUID) {
         guard let session = sessions[tabId] else { return }
+        let outgoing = session.tableRows
         session.tableRows = TableRows()
+        reaper.reap(consume outgoing)
         session.dataRevision &+= 1
         session.bufferEpoch &+= 1
         session.rowSetRevision &+= 1
@@ -138,5 +151,26 @@ final class TabSessionRegistry {
         let session = TabSession(id: tabId)
         sessions[tabId] = session
         return session
+    }
+}
+
+private let reaperQueue = DispatchQueue(label: "com.TablePro.result-reaper", qos: .utility)
+
+// Drops a discarded result's last reference off the main actor. A store-backed result holds the core's columnar buffer
+// (ADR 0063); freeing it on the main actor hitches the grid, so the registry hands the outgoing result here when a tab
+// reloads, clears or closes. Injectable so a test can watch what gets reaped.
+struct ResultReaper: Sendable {
+    let reap: @Sendable (consuming TableRows) -> Void
+
+    static let offMain = ResultReaper { (rows: consuming TableRows) in
+        guard rows.store != nil else { return }
+        let held = consume rows
+        reaperQueue.async { withExtendedLifetime(held) {} }
+    }
+
+    // Blocks until the queue has run every reap enqueued so far; a serial queue drains in order.
+    // A no-leak test closes a tab, then flushes before it asserts the registry is the last holder.
+    static func flushForTesting() {
+        reaperQueue.sync {}
     }
 }

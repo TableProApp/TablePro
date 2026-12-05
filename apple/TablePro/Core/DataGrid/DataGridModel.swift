@@ -494,9 +494,11 @@ final class DataGridModel: ObservableObject {
                 ids.insert(id)
             }
             if let storageRows {
-                for index in storageRows where index < current.rows.count { collect(current.rows[index]) }
+                for index in storageRows where index < current.count {
+                    if let row = current.materializedRow(at: index) { collect(row) }
+                }
             } else {
-                for row in current.rows { collect(row) }
+                current.forEachRow { _, row in collect(row) }
             }
             wanted[connectionID] = ids
         }
@@ -514,7 +516,8 @@ final class DataGridModel: ObservableObject {
             guard let filter = store.valueFilter.filter(forColumn: dataIndex) else { continue }
             let type = dataIndex < current.columnTypes.count ? current.columnTypes[dataIndex] : nil
             var shown: [RowID: String] = [:]
-            for row in current.rows where dataIndex < row.values.count && row.values[dataIndex] != .null {
+            current.forEachRow { _, row in
+                guard dataIndex < row.values.count, row.values[dataIndex] != .null else { return }
                 let text = GridDisplayOrderResolver.displayValue(
                     row.values[dataIndex], columnType: type, displayFormat: format, databaseType: databaseType
                 )
@@ -530,7 +533,6 @@ final class DataGridModel: ObservableObject {
         let snapshots = registrySwitchSnapshots
         registrySwitchSnapshots = [:]
         let databaseType = configuration.traits.databaseType
-        let rowsByID = Dictionary(current.rows.map { ($0.id, $0) }) { first, _ in first }
         for (dataIndex, shown) in snapshots.values.flatMap({ $0 }) {
             guard let existing = store.valueFilter.filter(forColumn: dataIndex), dataIndex < current.columns.count else { continue }
             let type = dataIndex < current.columnTypes.count ? current.columnTypes[dataIndex] : nil
@@ -538,7 +540,7 @@ final class DataGridModel: ObservableObject {
             var removed = Set<String>()
             var added = Set<String>()
             for (rowID, old) in shown {
-                guard let row = rowsByID[rowID], dataIndex < row.values.count else { continue }
+                guard let row = current.row(withID: rowID), dataIndex < row.values.count else { continue }
                 let new = GridDisplayOrderResolver.displayValue(
                     row.values[dataIndex], columnType: type, displayFormat: format, databaseType: databaseType
                 )
@@ -590,13 +592,14 @@ final class DataGridModel: ObservableObject {
         let databaseType = configuration.traits.databaseType
         var removed = Set<String>()
         var added = Set<String>()
-        for row in rows.rows where dataIndex < row.values.count {
+        rows.forEachRow { _, row in
+            guard dataIndex < row.values.count else { return }
             let raw = row.values[dataIndex]
-            guard raw != .null else { continue }
+            guard raw != .null else { return }
             let old = GridDisplayOrderResolver.displayValue(
                 raw, columnType: type, displayFormat: oldFormat, databaseType: databaseType
             )
-            guard existing.selectedValues.contains(old) else { continue }
+            guard existing.selectedValues.contains(old) else { return }
             let new = GridDisplayOrderResolver.displayValue(
                 raw, columnType: type, displayFormat: newFormat, databaseType: databaseType
             )
@@ -674,7 +677,7 @@ final class DataGridModel: ObservableObject {
         guard let column = columns.column(id: edit.columnID) ?? columnOutsidePresentation(edit.columnID, in: rows),
               isColumnWritable(column),
               let storageIndex = rows.index(of: edit.rowID) else { return nil }
-        let row = rows.rows[storageIndex]
+        guard let row = rows.materializedRow(at: storageIndex) else { return nil }
         let dataIndex = column.dataIndex
         guard dataIndex < row.values.count, changeState?.isRowDeleted(edit.rowID) != true else { return nil }
         guard rows.unloadedByteCount(row.id, column: dataIndex) == nil else { return nil }

@@ -107,7 +107,7 @@ struct UndoStepRepaintTests {
         }
         #expect(repainted == IndexSet(integer: 7))
         #expect(marksRepainted)
-        #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id).rows[7].values[1] == "a")
+        #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id).value(at: 7, column: 1) == "a")
     }
 
     @Test("A batch step names every row it holds")

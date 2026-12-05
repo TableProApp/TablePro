@@ -25,7 +25,7 @@ struct DataGridRowOrder: Equatable {
     var isFiltered: Bool { filteredIDs != nil }
 
     func count(in tableRows: TableRows) -> Int {
-        filteredIDs?.count ?? tableRows.rows.count
+        filteredIDs?.count ?? tableRows.count
     }
 
     func rowID(at displayIndex: Int, in tableRows: TableRows) -> RowID? {
@@ -33,8 +33,7 @@ struct DataGridRowOrder: Equatable {
             guard displayIndex >= 0, displayIndex < filteredIDs.count else { return nil }
             return filteredIDs[displayIndex]
         }
-        guard displayIndex >= 0, displayIndex < tableRows.rows.count else { return nil }
-        return tableRows.rows[displayIndex].id
+        return tableRows.rowID(at: displayIndex)
     }
 
     func storageIndex(at displayIndex: Int, in tableRows: TableRows) -> Int? {
@@ -43,7 +42,7 @@ struct DataGridRowOrder: Equatable {
     }
 
     func row(at displayIndex: Int, in tableRows: TableRows) -> Row? {
-        storageIndex(at: displayIndex, in: tableRows).map { tableRows.rows[$0] }
+        storageIndex(at: displayIndex, in: tableRows).flatMap { tableRows.materializedRow(at: $0) }
     }
 
     func displayIndex(of id: RowID, in tableRows: TableRows) -> Int? {
@@ -54,9 +53,9 @@ struct DataGridRowOrder: Equatable {
     }
 
     func displayIndex(ofStorageIndex storageIndex: Int, in tableRows: TableRows) -> Int? {
-        guard storageIndex >= 0, storageIndex < tableRows.rows.count else { return nil }
+        guard let id = tableRows.rowID(at: storageIndex) else { return nil }
         guard isFiltered else { return storageIndex }
-        return displayIndex(of: tableRows.rows[storageIndex].id, in: tableRows)
+        return displayIndex(of: id, in: tableRows)
     }
 
     func rowIDs(atDisplayIndexes indexes: IndexSet, in tableRows: TableRows) -> [RowID] {

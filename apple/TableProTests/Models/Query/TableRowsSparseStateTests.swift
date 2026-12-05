@@ -125,7 +125,7 @@ struct TableRowsSparseStateTests {
         #expect(rows.unloadedByteCount(row: 2, column: 1) == nil)
         #expect(rows.absentColumns(of: .existing(1)) == [2])
         #expect(rows.rowIDsWithUnloadedValues == [.existing(2)])
-        #expect(rows.exportDocument(of: rows.rows[0]) == document)
+        #expect(rows.exportDocument(of: rows.materializedRow(at: 0)!) == document)
         Self.expectConsistent(rows)
     }
 

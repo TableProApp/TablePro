@@ -39,8 +39,8 @@ struct TableRowsConstructionTests {
         #expect(table.count == 2)
         #expect(table.rows[0].id == .existing(0))
         #expect(table.rows[1].id == .existing(1))
-        #expect(table.rows[0].values == ["1"])
-        #expect(table.rows[1].values == ["2"])
+        #expect(table.materializedRow(at: 0)?.values == ["1"])
+        #expect(table.materializedRow(at: 1)?.values == ["2"])
     }
 
     @Test("Factory pads short rows and truncates long rows to columns.count")
@@ -51,8 +51,8 @@ struct TableRowsConstructionTests {
             columnTypes: [.text(rawType: nil), .text(rawType: nil)]
         )
         #expect(table.count == 2)
-        #expect(table.rows[0].values == ["a", nil])
-        #expect(table.rows[1].values == ["b", "c"])
+        #expect(table.materializedRow(at: 0)?.values == ["a", nil])
+        #expect(table.materializedRow(at: 1)?.values == ["b", "c"])
     }
 }
 
@@ -297,8 +297,8 @@ struct TableRowsInsertTests {
         )
         _ = table.appendInsertedRow(values: ["only-one"])
         _ = table.appendInsertedRow(values: ["a", "b", "c", "d"])
-        #expect(table.rows[0].values == ["only-one", nil, nil])
-        #expect(table.rows[1].values == ["a", "b", "c"])
+        #expect(table.materializedRow(at: 0)?.values == ["only-one", nil, nil])
+        #expect(table.materializedRow(at: 1)?.values == ["a", "b", "c"])
     }
 
     @Test("insertInsertedRow at the head shifts existing rows down")
@@ -311,10 +311,10 @@ struct TableRowsInsertTests {
         let delta = table.insertInsertedRow(at: 0, values: ["z"])
         #expect(delta == .rowsInserted(IndexSet(integer: 0)))
         #expect(table.count == 3)
-        #expect(table.rows[0].values == ["z"])
+        #expect(table.materializedRow(at: 0)?.values == ["z"])
         #expect(table.rows[0].id.isInserted)
-        #expect(table.rows[1].values == ["a"])
-        #expect(table.rows[2].values == ["b"])
+        #expect(table.materializedRow(at: 1)?.values == ["a"])
+        #expect(table.materializedRow(at: 2)?.values == ["b"])
     }
 
     @Test("insertInsertedRow in the middle preserves surrounding rows")
@@ -327,11 +327,11 @@ struct TableRowsInsertTests {
         let delta = table.insertInsertedRow(at: 1, values: ["z"])
         #expect(delta == .rowsInserted(IndexSet(integer: 1)))
         #expect(table.count == 4)
-        #expect(table.rows[0].values == ["a"])
-        #expect(table.rows[1].values == ["z"])
+        #expect(table.materializedRow(at: 0)?.values == ["a"])
+        #expect(table.materializedRow(at: 1)?.values == ["z"])
         #expect(table.rows[1].id.isInserted)
-        #expect(table.rows[2].values == ["b"])
-        #expect(table.rows[3].values == ["c"])
+        #expect(table.materializedRow(at: 2)?.values == ["b"])
+        #expect(table.materializedRow(at: 3)?.values == ["c"])
     }
 
     @Test("insertInsertedRow at the tail (index == count) appends")
@@ -344,7 +344,7 @@ struct TableRowsInsertTests {
         let delta = table.insertInsertedRow(at: table.count, values: ["z"])
         #expect(delta == .rowsInserted(IndexSet(integer: 1)))
         #expect(table.count == 2)
-        #expect(table.rows[1].values == ["z"])
+        #expect(table.materializedRow(at: 1)?.values == ["z"])
         #expect(table.rows[1].id.isInserted)
     }
 
@@ -357,8 +357,8 @@ struct TableRowsInsertTests {
         )
         _ = table.insertInsertedRow(at: 0, values: ["only-one"])
         _ = table.insertInsertedRow(at: 1, values: ["a", "b", "c", "d"])
-        #expect(table.rows[0].values == ["only-one", nil, nil])
-        #expect(table.rows[1].values == ["a", "b", "c"])
+        #expect(table.materializedRow(at: 0)?.values == ["only-one", nil, nil])
+        #expect(table.materializedRow(at: 1)?.values == ["a", "b", "c"])
     }
 
     @Test("insertInsertedRow at a negative index or past the end returns Delta.none and does not mutate", arguments: [
@@ -373,7 +373,7 @@ struct TableRowsInsertTests {
         let delta = table.insertInsertedRow(at: index, values: ["z"])
         #expect(delta == .none)
         #expect(table.count == 1)
-        #expect(table.rows[0].values == ["a"])
+        #expect(table.materializedRow(at: 0)?.values == ["a"])
     }
 
     @Test("Two insertInsertedRow calls produce different RowID UUIDs")
@@ -443,7 +443,7 @@ struct TableRowsRemoveTests {
         let delta = table.remove(rowIDs: [.existing(0), .existing(2)])
         #expect(delta == .rowsRemoved(IndexSet([0, 2])))
         #expect(table.count == 1)
-        #expect(table.rows[0].values == ["b"])
+        #expect(table.materializedRow(at: 0)?.values == ["b"])
     }
 
     @Test("remove(at:) removes in descending order without index drift")
@@ -452,7 +452,7 @@ struct TableRowsRemoveTests {
         let delta = table.remove(at: IndexSet([0, 2]))
         #expect(delta == .rowsRemoved(IndexSet([0, 2])))
         #expect(table.count == 1)
-        #expect(table.rows[0].values == ["b"])
+        #expect(table.materializedRow(at: 0)?.values == ["b"])
     }
 
     @Test("remove(rowIDs:) can target inserted rows by their UUID")
@@ -467,7 +467,7 @@ struct TableRowsRemoveTests {
         let delta = table.remove(rowIDs: [insertedID])
         #expect(delta == .rowsRemoved(IndexSet(integer: 1)))
         #expect(table.count == 1)
-        #expect(table.rows[0].values == ["a"])
+        #expect(table.materializedRow(at: 0)?.values == ["a"])
     }
 
     @Test("remove(at:) silently drops out-of-bounds indices")
@@ -499,7 +499,7 @@ struct TableRowsReplaceTests {
         #expect(delta == .fullReplace)
         #expect(table.count == 1)
         #expect(table.rows[0].id == .existing(0))
-        #expect(table.rows[0].values == ["x"])
+        #expect(table.materializedRow(at: 0)?.values == ["x"])
     }
 
     @Test("replace with non-zero offset assigns existing IDs starting from offset")
@@ -514,8 +514,8 @@ struct TableRowsReplaceTests {
         #expect(table.count == 2)
         #expect(table.rows[0].id == .existing(5))
         #expect(table.rows[1].id == .existing(6))
-        #expect(table.rows[0].values == ["x"])
-        #expect(table.rows[1].values == ["y"])
+        #expect(table.materializedRow(at: 0)?.values == ["x"])
+        #expect(table.materializedRow(at: 1)?.values == ["y"])
     }
 }
 

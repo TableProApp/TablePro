@@ -120,9 +120,8 @@ struct TableListingViewModelTests {
     }
 
     private func names(_ state: MetadataLoadState<TableListing>) -> [String]? {
-        state.value?.rows.rows.map { row in
-            row.values.first.flatMap { $0.asText } ?? ""
-        }
+        guard let rows = state.value?.rows else { return nil }
+        return (0..<rows.count).map { rows.value(at: $0, column: 0).asText ?? "" }
     }
 
     @Test("A load lists the tab's own schema and commits the rows the server returned")
@@ -351,7 +350,8 @@ struct TableListingViewModelTests {
     // MARK: - Grid
 
     private func gridNames(_ viewModel: TableListingViewModel) -> [String] {
-        viewModel.grid.model.rows.rows.map { $0.values.first.flatMap { $0.asText } ?? "" }
+        let rows = viewModel.grid.model.rows
+        return (0..<rows.count).map { rows.value(at: $0, column: 0).asText ?? "" }
     }
 
     @Test("A landed listing reaches the tab's grid")
