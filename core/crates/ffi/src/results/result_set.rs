@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
@@ -100,6 +101,29 @@ impl ResultSet {
     /// True once every row the set will hold is here.
     pub fn is_finished(&self) -> bool {
         self.store.is_finished()
+    }
+
+    /// The bytes the core store keeps for this set's rows, for the app's off-screen budget; zero once spilled (#4556).
+    pub fn held_bytes(&self) -> u64 {
+        self.store.held_bytes()
+    }
+
+    /// Whether the set's rows live in a file instead of the heap. A read brings them back with no query.
+    pub fn is_spilled(&self) -> bool {
+        self.store.is_spilled()
+    }
+
+    /// Writes the set's rows to a file under `cache_dir` and frees the heap, for a result held off screen over the
+    /// budget. Returns whether it spilled: a set still filling, already spilled, empty, or holding a value no typed lane
+    /// keeps stays resident. The rows read back identical with no query (#4556).
+    pub fn spill(&self, cache_dir: String) -> bool {
+        match self.store.spill(Path::new(&cache_dir)) {
+            Ok(spilled) => spilled,
+            Err(error) => {
+                tracing::warn!(%error, "a result set could not spill; it stays resident");
+                false
+            }
+        }
     }
 
     pub fn columns(&self) -> Vec<ResultColumnInfo> {

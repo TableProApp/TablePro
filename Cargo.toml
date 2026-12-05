@@ -186,6 +186,8 @@ gio-unix = { version = "0.22", features = ["v2_84"] }
 glib = { version = "0.22", features = ["v2_88"] }
 glib-build-tools = "0.22"
 uuid = { version = "1", features = ["v4", "serde"] }
+# Maps a spilled result's file read-only, so its rows read back as clean, file-backed pages (crates/ffi, #4556).
+memmap2 = "0.9"
 url = "2"
 percent-encoding = "2"
 # The Windows Credential Manager, where the core keeps secrets on Windows, the

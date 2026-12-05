@@ -1,5 +1,9 @@
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use memmap2::Mmap;
 use tablepro_core::column::ResultColumn;
 use tablepro_core::export::ResultExtent;
 use tablepro_core::value::order::sorts_as_text;
@@ -7,7 +11,7 @@ use tablepro_core::{ResultBatch, Truncation, Value};
 
 use super::cell_view::{Cell, cell_value, stored_value, view};
 use super::sort::{self, Cancelled};
-use super::{ValueKind, cell_text};
+use super::{ValueKind, cell_text, spill};
 
 // A slow stream sends small batches; they join the chunk before them until it holds this many rows.
 const JOIN_BELOW_ROWS: usize = 4_096;
@@ -28,6 +32,22 @@ pub(super) struct StoreState {
     // As the set's end reported them: every row when counted, and whether rows may follow those held.
     pub(super) total: Option<u64>,
     pub(super) cut: bool,
+    // Set while the set's rows live in a file instead of the heap; a read rebuilds the chunks from it (#4556).
+    spilled: Option<Spilled>,
+}
+
+// A spilled set's file, mapped read-only so its pages are clean and file-backed. Dropped when the set reads its rows
+// back in, which unmaps the file and removes it.
+#[derive(Debug)]
+struct Spilled {
+    map: Mmap,
+    path: PathBuf,
+}
+
+impl Drop for Spilled {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 // A batch as the driver sent it. A sort reads chunks without the lock, so one a sort holds is never written again.
@@ -68,6 +88,7 @@ impl ResultStore {
                 finished: false,
                 total: None,
                 cut: false,
+                spilled: None,
             }),
         }
     }
@@ -78,6 +99,81 @@ impl ResultStore {
 
     fn write(&self) -> RwLockWriteGuard<'_, StoreState> {
         self.state.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // A read that needs the chunks. If the set is spilled, its rows are read back from the file first, so the window pack
+    // that draws a returning tab rehydrates it with no query. Metadata reads (row count, columns, extent, held bytes)
+    // never call this, so summing the off-screen budget never pulls a spilled set back into the heap.
+    fn resident(&self) -> RwLockReadGuard<'_, StoreState> {
+        if self.read().spilled.is_some() {
+            self.unspill();
+        }
+        self.read()
+    }
+
+    fn unspill(&self) {
+        let mut state = self.write();
+        let Some(spilled) = state.spilled.take() else {
+            return;
+        };
+        let width = state.columns.len();
+        let columns = state.columns.clone();
+        let batches = spill::read_batches(&spilled.map, width).unwrap_or_default();
+        let mut chunks = Vec::with_capacity(batches.len());
+        let mut start = 0;
+        for batch in batches {
+            let rows = batch.len() as u64;
+            chunks.push(Arc::new(Chunk {
+                start,
+                columns: columns.clone(),
+                batch,
+            }));
+            start += rows;
+        }
+        state.chunks = chunks;
+        // `spilled` drops here: the file is unmapped and removed.
+    }
+
+    pub(crate) fn is_spilled(&self) -> bool {
+        self.read().spilled.is_some()
+    }
+
+    // Writes the held chunks to a file in `dir`, maps it read-only and frees the heap buffers, so an off-screen result's
+    // rows become clean, file-backed pages the kernel can drop and re-read and `held_bytes` falls to zero. The rows read
+    // back identical with no query (#4556, core ADR 0063). Returns whether it spilled: a set still filling, already
+    // spilled, empty, holding a value no typed lane keeps, or whose chunks no longer share the resolved columns stays
+    // resident.
+    pub(crate) fn spill(&self, dir: &Path) -> io::Result<bool> {
+        let mut state = self.write();
+        if state.spilled.is_some() || !state.finished || state.chunks.is_empty() || !state.spillable() {
+            return Ok(false);
+        }
+        let width = state.columns.len();
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("tablepro-result-{}.spill", uuid::Uuid::new_v4()));
+        let mut writer = io::BufWriter::new(File::create(&path)?);
+        spill::write_header(&mut writer, width as u32, state.rows)?;
+        for chunk in &state.chunks {
+            for row in 0..chunk.len() {
+                for column in 0..width {
+                    if !spill::write_cell(&mut writer, chunk.batch.cell(row, column))? {
+                        drop(writer);
+                        let _ = std::fs::remove_file(&path);
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        let written = writer.into_inner().map_err(io::Error::other)?;
+        written.sync_all()?;
+        drop(written);
+        // Reopened read-only, since a read-only map needs a readable descriptor.
+        let file = File::open(&path)?;
+        // Safety: the file is fully written and is removed only once this map is dropped.
+        let map = unsafe { Mmap::map(&file)? };
+        state.chunks = Vec::new();
+        state.spilled = Some(Spilled { map, path });
+        Ok(true)
     }
 
     pub(crate) fn columns(&self) -> Arc<[ResultColumn]> {
@@ -111,6 +207,10 @@ impl ResultStore {
     pub(crate) fn append(&self, mut batch: ResultBatch) -> u64 {
         if batch.is_empty() {
             return self.row_count();
+        }
+        if self.is_spilled() {
+            // A finished set does not grow, so this never runs for a spilled one; kept so an append is never lost.
+            self.unspill();
         }
         let width = self.read().columns.len();
         if batch.width() != width {
@@ -153,9 +253,14 @@ impl ResultStore {
         self.append(batch)
     }
 
-    // What the chunks keep, as the byte limit charges it.
+    // What the chunks keep, as the byte limit charges it. Zero while spilled: the rows are clean, file-backed pages, so
+    // the off-screen budget stops counting a set once it has spilled.
     pub(crate) fn held_bytes(&self) -> u64 {
-        self.read()
+        let state = self.read();
+        if state.spilled.is_some() {
+            return 0;
+        }
+        state
             .chunks
             .iter()
             .map(|chunk| chunk.batch.bytes())
@@ -205,7 +310,7 @@ impl ResultStore {
 
     // `Some(None)` for null, and every byte of a binary value as hex.
     pub(crate) fn full_text(&self, row: u64, column: usize) -> Option<Option<String>> {
-        let state = self.read();
+        let state = self.resident();
         let mut scratch = Vec::new();
         let cell = state.cell(row, column, &mut scratch)?;
         Some(cell.kind.map(|kind| cell_text::full(kind, cell.bytes)))
@@ -213,7 +318,7 @@ impl ResultStore {
 
     // `Some(None)` for null; otherwise the start of what `full_text` gives, and whether it was cut.
     pub(crate) fn text_head(&self, row: u64, column: usize, max_chars: usize) -> Option<Option<(String, bool)>> {
-        let state = self.read();
+        let state = self.resident();
         let mut scratch = Vec::new();
         let cell = state.cell(row, column, &mut scratch)?;
         Some(cell.kind.map(|kind| cell_text::head(kind, cell.bytes, max_chars)))
@@ -221,7 +326,7 @@ impl ResultStore {
 
     // `Some(None)` for null or a value that is not binary; otherwise its first `max_bytes` and its whole length.
     pub(crate) fn binary(&self, row: u64, column: usize, max_bytes: usize) -> Option<Option<(Vec<u8>, u64)>> {
-        let state = self.read();
+        let state = self.resident();
         let mut scratch = Vec::new();
         let cell = state.cell(row, column, &mut scratch)?;
         Some((cell.kind == Some(ValueKind::Bytes)).then(|| {
@@ -234,14 +339,14 @@ impl ResultStore {
 impl ResultStore {
     // `None` when the cell is not there or its value cannot be named exactly (`stored_value`).
     pub(crate) fn stored_value(&self, row: u64, column: usize) -> Option<Value> {
-        let state = self.read();
+        let state = self.resident();
         let read = &state.columns.get(column)?.column_type;
         let mut scratch = Vec::new();
         stored_value(state.cell(row, column, &mut scratch)?, read)
     }
 
     pub(crate) fn cell_len(&self, row: u64, column: usize) -> Option<usize> {
-        let state = self.read();
+        let state = self.resident();
         let mut scratch = Vec::new();
         Some(state.cell(row, column, &mut scratch)?.bytes.len())
     }
@@ -250,7 +355,7 @@ impl ResultStore {
     // showed, so a copy writes what the user saw. Null for a cell past the
     // held rows.
     pub(crate) fn copy_value(&self, row: u64, column: usize) -> Value {
-        let state = self.read();
+        let state = self.resident();
         let mut scratch = Vec::new();
         match state.cell(row, column, &mut scratch) {
             Some(cell) => cell_value(cell),
@@ -260,7 +365,7 @@ impl ResultStore {
 
     // The kind of the value in a cell, `None` for null; a dynamically typed column can hold any.
     pub(crate) fn cell_kind(&self, row: u64, column: usize) -> Option<Option<ValueKind>> {
-        let state = self.read();
+        let state = self.resident();
         let mut scratch = Vec::new();
         Some(state.cell(row, column, &mut scratch)?.kind)
     }
@@ -276,7 +381,7 @@ impl ResultStore {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Vec<u64>>, Cancelled> {
         let (chunks, as_text) = {
-            let state = self.read();
+            let state = self.resident();
             let Some(read) = state.columns.get(column) else {
                 return Ok(None);
             };
@@ -309,6 +414,14 @@ impl StoreState {
         if let Some(last) = self.chunks.last_mut().and_then(Arc::get_mut) {
             last.batch.shrink_to_fit();
         }
+    }
+
+    // Every chunk shares the resolved columns (none predates a mid-stream `ColumnsResolved` that changed them) and holds
+    // no value a spill cannot write.
+    fn spillable(&self) -> bool {
+        self.chunks
+            .iter()
+            .all(|chunk| Arc::ptr_eq(&chunk.columns, &self.columns) && !chunk.batch.holds_opaque_values())
     }
 }
 
@@ -662,5 +775,89 @@ mod tests {
             store.held_bytes() as f64 / cells as f64
         );
         assert_eq!(store.full_text(4_095, 3), Some(Some("1040.95".to_owned())));
+    }
+
+    #[test]
+    fn a_spilled_set_frees_its_heap_and_reads_back_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(2);
+        store.append(batch(0..5_000));
+        store.append(batch(5_000..10_000));
+        store.finish();
+        let before = store.held_bytes();
+
+        assert!(store.spill(dir.path()).unwrap(), "a finished set spills");
+        assert!(store.is_spilled());
+        assert_eq!(store.held_bytes(), 0, "a spilled set holds nothing on the heap");
+        assert_eq!(store.row_count(), 10_000, "the row count survives the spill");
+        assert!(store.is_finished(), "the finished flag survives the spill");
+
+        // Reading a cell pulls the rows back from the file; no statement runs.
+        assert_eq!(store.full_text(0, 1), Some(Some("row 0".to_owned())));
+        assert_eq!(store.full_text(9_999, 1), Some(Some("row 9999".to_owned())));
+        assert!(!store.is_spilled(), "a read unspills the set");
+        assert_eq!(
+            store.held_bytes(),
+            before,
+            "the heap cost returns once the rows are read back"
+        );
+    }
+
+    #[test]
+    fn an_unfinished_set_does_not_spill_and_a_spill_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(2);
+        store.append(batch(0..10));
+        assert!(!store.spill(dir.path()).unwrap(), "a set still filling stays resident");
+        store.finish();
+        assert!(store.spill(dir.path()).unwrap());
+        assert!(
+            !store.spill(dir.path()).unwrap(),
+            "an already spilled set does not spill again"
+        );
+    }
+
+    #[test]
+    fn a_spilled_mixed_set_reads_back_identical() {
+        let dir = tempfile::tempdir().unwrap();
+        let columns: Arc<[ResultColumn]> = vec![
+            ResultColumn::new("any", ColumnType::untyped_text("")),
+            ResultColumn::new("typed", typed(ColumnKind::Variant)),
+        ]
+        .into();
+        let store = ResultStore::new(columns);
+        let values: Vec<Value> = (0..12_000).map(mixed).collect();
+        for chunk in values.chunks(4_000) {
+            store.append(ResultBatch::with_rows(
+                2,
+                chunk.iter().map(|value| vec![value.clone(), value.clone()]).collect(),
+            ));
+        }
+        store.finish();
+        let before: Vec<_> = (0..store.row_count())
+            .map(|row| (store.full_text(row, 0), store.full_text(row, 1)))
+            .collect();
+
+        assert!(store.spill(dir.path()).unwrap());
+        assert!(store.is_spilled());
+        let after: Vec<_> = (0..store.row_count())
+            .map(|row| (store.full_text(row, 0), store.full_text(row, 1)))
+            .collect();
+
+        assert_eq!(after, before, "every cell reads back as it did before the spill");
+    }
+
+    #[test]
+    fn a_set_holding_an_opaque_value_stays_resident() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(1);
+        store.append_rows(vec![vec![Value::Array(vec![Value::Int(1)])]]);
+        store.finish();
+
+        assert!(
+            !store.spill(dir.path()).unwrap(),
+            "a value no typed lane keeps is not spilled"
+        );
+        assert!(!store.is_spilled());
     }
 }
