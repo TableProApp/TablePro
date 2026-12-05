@@ -1142,12 +1142,13 @@ extension GlobalStateSuites {
         }
 
         @Test("Copy from the row numbers copies the row even with a cell selected", .appSettings { $0.dataGrid.rowCopyFormat = .rows })
-        func rowNumberCopyCopiesTheRow() throws {
+        func rowNumberCopyCopiesTheRow() async throws {
             let clipboard = try #require(RecordingClipboard.current)
             let grid = CommandGrid(CommandRows.people)
             grid.selectCell(0, 1)
 
             grid.controller.copy(grid.contextItem(row: 0, displayColumn: nil))
+            await GridRowsCopy.drainForTesting()
 
             #expect(clipboard.text == "1\tAlice")
             #expect(clipboard.gridRows?.rows.count == 1)
