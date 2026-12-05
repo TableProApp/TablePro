@@ -31,11 +31,20 @@ final class StoredResult: @unchecked Sendable {
         self.columnCount = set.columns().count
     }
 
-    // Opens a store the caller fills page by page with `append`, then seals with `finish`.
-    static func building(columns: [String], columnTypeNames: [String]) -> StoredResult {
+    // Opens a store the caller fills page by page with `append`, then seals with `finish`. `columnKinds` types each
+    // column so the store sorts and filters it by value; nil (the default) keeps every column untyped text, as the
+    // frozen `[[PluginCellValue]]` path does.
+    static func building(columns: [String], columnTypeNames: [String], columnKinds: [ValueKind]? = nil) -> StoredResult {
         StoredResult(
-            builder: HostResultBuilder(index: 0, columns: hostColumns(names: columns, typeNames: columnTypeNames))
+            builder: HostResultBuilder(index: 0, columns: hostColumns(names: columns, typeNames: columnTypeNames, kinds: columnKinds))
         )
+    }
+
+    // Opens a column-batch sink that writes straight into this building store (#4523), or nil once it is sealed.
+    // `rowCap` is the most rows the read may hold, or 0 for no cap. One task fills the sink.
+    func openSink(rowCap: UInt64) -> ResultBatchSink? {
+        guard let builder else { return nil }
+        return ResultBatchSink(builder, rowCap: rowCap)
     }
 
     // The rows the store holds now; it may still be filling. Clamped to Int for a 64-bit host.
@@ -140,9 +149,13 @@ final class StoredResult: @unchecked Sendable {
     // ValueKind.other keeps every column untyped (ColumnType::untyped_text in the core), so the store returns the
     // driver value verbatim and sort/filter stay app-side. The cells here are the plugin's already-rendered text, so
     // a typed column would claim a kind its cells do not carry. The typed boundary is the plugin sink of #4523/#4531.
-    private static func hostColumns(names: [String], typeNames: [String]) -> [HostColumn] {
+    private static func hostColumns(names: [String], typeNames: [String], kinds: [ValueKind]? = nil) -> [HostColumn] {
         names.enumerated().map { index, name in
-            HostColumn(name: name, typeName: index < typeNames.count ? typeNames[index] : "", valueKind: .other)
+            HostColumn(
+                name: name,
+                typeName: index < typeNames.count ? typeNames[index] : "",
+                valueKind: kinds.map { index < $0.count ? $0[index] : .other } ?? .other
+            )
         }
     }
 }

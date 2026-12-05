@@ -623,6 +623,56 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
+    // The sink twin of `executeWithReconnect` (#4523). A reconnect replay re-enters here and the read calls the sink's
+    // `begin` again, which opens a fresh store, so the rows a lost attempt wrote are dropped, never doubled.
+    private func executeSinkWithReconnect(
+        query: String,
+        isRetry: Bool,
+        rowCap: Int?,
+        byteLimit: Int?,
+        ticket: PluginStatementTickets.Ticket?,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let startTime = Date()
+
+        let conn = try await requireConnection()
+        defer { endOperation(on: conn) }
+        let noted = noteActivity(query)
+        let progress = MySQLStatementProgress()
+
+        do {
+            let result = try await conn.executeQuery(
+                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+            )
+            return Self.sinkedResult(result, startedAt: startTime)
+        } catch let error as MariaDBPluginError where !isRetry
+            && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
+            && mayReplay(query) {
+            try await reconnect()
+            return try await executeSinkWithReconnect(
+                query: query, isRetry: true, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, into: sink
+            )
+        } catch {
+            noteFailure(query, noted: noted, wasSent: progress.wasSent)
+            if error is PluginStatementTickets.HeldBack { throw CancellationError() }
+            await refreshTransactionFlag(after: error, on: conn)
+            throw error
+        }
+    }
+
+    private static func sinkedResult(_ result: MariaDBSinkedQueryResult, startedAt startTime: Date) -> PluginSinkedResult {
+        PluginSinkedResult(
+            columns: result.columns,
+            columnTypeNames: result.columnTypeNames,
+            rowsAffected: Int(result.affectedRows),
+            timing: PluginQueryTiming(total: Date().timeIntervalSince(startTime), firstRow: result.firstRowTime),
+            isTruncated: result.isTruncated,
+            statusMessage: nil,
+            columnMeta: result.columnMeta,
+            columnOrigins: result.columnOrigins
+        )
+    }
+
     /// One `DO 0` on the same connection, sent as driver setup, so the reply's status flags replace the ones the
     /// failed statement's ERR packet left in place. Its own failure changes nothing the caller hears.
     private func refreshTransactionFlag(after error: Error, on conn: MariaDBPluginConnection) async {
@@ -1551,6 +1601,34 @@ extension MySQLPluginDriver {
                 query: query, parameters: parameters, kinds: context.parameterKinds, rowCap: rowCap,
                 byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
             )
+        }
+    }
+
+    var providesColumnBatchSink: Bool { true }
+
+    // The column-batch sink read (#4523): a plain user statement (no parameters, no read-only transaction, not Databend)
+    // runs the text protocol and writes each cell straight into the store, byte-identical to the row path. Every other
+    // shape keeps the frozen `[[PluginCellValue]]` path and replays it through the sink, so nothing regresses.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        guard parameters == nil, readOnlyScope(context) == nil, !flavor.isDatabend else {
+            let result = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters, context: context)
+            sink.append(result: result)
+            return PluginSinkedResult(from: result)
+        }
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+        return try await statementTickets.ticketed { ticket in
+            try await self.retryingAfterStop {
+                try await self.executeSinkWithReconnect(
+                    query: query, isRetry: false, rowCap: cap, byteLimit: context.resultByteLimit, ticket: ticket,
+                    into: sink
+                )
+            }
         }
     }
 

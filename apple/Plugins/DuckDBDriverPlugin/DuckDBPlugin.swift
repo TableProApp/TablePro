@@ -984,6 +984,30 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         ))
     }
 
+    var providesColumnBatchSink: Bool { true }
+
+    // The column-batch sink read (#4523): each cell goes straight from the chunk into the store, no `[[PluginCellValue]]`
+    // and no host re-walk. Same projection decision, cap, byte bound and Stop the frozen `executeUserQuery` uses, so the
+    // rows, their order and truncation are identical; DuckDB emits no column origins or meta, so the result carries none.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
+            return Self.sinkedResult(try await connectionActor.executeUserQuery(
+                query, parameters: parameters ?? [], rowCap: rowCap, into: sink
+            ))
+        }
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+        return Self.sinkedResult(try await connectionActor.executeReadOnly(
+            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
+            isUserStatement: true, into: sink
+        ))
+    }
+
     private static func queryResult(_ rawResult: DuckDBRawResult) -> PluginQueryResult {
         PluginQueryResult(
             columns: rawResult.columns,
@@ -992,6 +1016,16 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             rowsAffected: rawResult.rowsAffected,
             executionTime: rawResult.executionTime,
             isTruncated: rawResult.isTruncated
+        )
+    }
+
+    private static func sinkedResult(_ raw: DuckDBSinkedResult) -> PluginSinkedResult {
+        PluginSinkedResult(
+            columns: raw.columns,
+            columnTypeNames: raw.columnTypeNames,
+            rowsAffected: raw.rowsAffected,
+            timing: PluginQueryTiming(total: raw.executionTime),
+            isTruncated: raw.isTruncated
         )
     }
 

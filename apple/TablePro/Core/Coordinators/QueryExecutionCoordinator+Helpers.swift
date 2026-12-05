@@ -224,6 +224,7 @@ extension QueryExecutionCoordinator {
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
         columnOrigins: [PluginColumnOrigin?]? = nil,
+        store: StoredResult? = nil,
         prepared: TableRows.PreparedRows? = nil,
         trigger: TableLoadTrigger = .userInitiated
     ) {
@@ -272,7 +273,8 @@ extension QueryExecutionCoordinator {
             exportDocuments: exportDocuments,
             absentCells: absentCells,
             unloadedCells: unloadedCells,
-            shape: shape
+            shape: shape,
+            store: store
         )
 
         let newTableRows = TableRows.from(
@@ -380,7 +382,7 @@ extension QueryExecutionCoordinator {
         if trigger.recordsHistory {
             recordSuccessfulRun(
                 query: historySQL ?? sql, tabId: tabId,
-                executionTime: executionTime, rowCount: rows.count, timing: timing
+                executionTime: executionTime, rowCount: newTableRows.count, timing: timing
             )
         }
     }

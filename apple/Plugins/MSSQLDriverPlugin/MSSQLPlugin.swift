@@ -52,14 +52,19 @@ private extension MSSQLRawResult {
     /// A statement run on its own returns one result, so T-SQL written without semicolons, where several statements
     /// read as one, shows only the first of what it returned. The note says so rather than letting the rest vanish.
     private var resultSetsNotShownNote: String? {
-        guard resultSetsNotShown > 0 else { return nil }
-        return String(
-            format: String(
-                localized: "Showing the first of %d result sets. End each statement with a semicolon to see every result."
-            ),
-            resultSetsNotShown + 1
-        )
+        mssqlResultSetsNotShownNote(resultSetsNotShown)
     }
+}
+
+// Shared by the row path and the sink path, so the note's text lives once.
+private func mssqlResultSetsNotShownNote(_ notShown: Int) -> String? {
+    guard notShown > 0 else { return nil }
+    return String(
+        format: String(
+            localized: "Showing the first of %d result sets. End each statement with a semicolon to see every result."
+        ),
+        notShown + 1
+    )
 }
 
 private extension MSSQLBatchReadout {
@@ -713,6 +718,60 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         } catch let error as MSSQLCoreError {
             throw MSSQLPluginError(coreError: error)
         }
+    }
+
+    var providesColumnBatchSink: Bool { true }
+
+    // The #4523 sink read: each cell goes straight into the store, no `[[MSSQLRawCell]]` and no `[[PluginCellValue]]`.
+    // The branch follows the row path's host routing, so the shown rows, their order and the truncation flag match byte
+    // for byte: a capped read with no parameters is the bounded read the grid takes (`fetchBoundedQueryData`); every
+    // other read takes the whole first result set and the sink keeps its first `rowCap` rows, as the row path reads to
+    // the end then trims.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        guard let conn = freeTDSConn else {
+            throw MSSQLPluginError.notConnected
+        }
+        let hasParameters = !(parameters?.isEmpty ?? true)
+        let startTime = Date()
+        do {
+            if !hasParameters, let cap = rowCap, cap > 0 {
+                let readout = try await conn.executeBoundedQuery(query, rowCap: cap, into: sink)
+                return sinkedResult(readout, executionTime: Date().timeIntervalSince(startTime))
+            }
+            return try await PluginParameterBinder.withHostContext(context) {
+                let statement = Self.userStatementText(query: query, parameters: parameters)
+                let displayCap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+                let readout = try await conn.executeQuery(statement, displayCap: displayCap, into: sink)
+                return sinkedResult(readout, executionTime: Date().timeIntervalSince(startTime))
+            }
+        } catch let error as MSSQLCoreError {
+            throw MSSQLPluginError(coreError: error)
+        }
+    }
+
+    private func sinkedResult(_ readout: MSSQLSinkReadout, executionTime: TimeInterval) -> PluginSinkedResult {
+        PluginSinkedResult(
+            columns: readout.columns.map(\.name),
+            columnTypeNames: readout.columns.map { $0.type.canonicalName },
+            rowsAffected: readout.rowsAffected,
+            timing: PluginQueryTiming(total: executionTime),
+            isTruncated: readout.isTruncated,
+            statusMessage: mssqlResultSetsNotShownNote(readout.resultSetsNotShown)
+        )
+    }
+
+    // The statement the row path runs: the query as written, or sp_executesql when parameters ride with it, as
+    // executeParameterized builds it.
+    private static func userStatementText(query: String, parameters: [PluginCellValue]?) -> String {
+        guard let parameters, !parameters.isEmpty else { return query }
+        let statement = MSSQLParameterBatch.spExecuteSql(query: query, parameters: parameters.map(Self.parameter))
+        return statement.isEmpty ? query : statement.executeSqlText
     }
 
     func executeBatch(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginBatchResult? {

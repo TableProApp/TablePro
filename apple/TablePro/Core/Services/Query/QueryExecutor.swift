@@ -31,9 +31,15 @@ struct QueryFetchResult {
     // See `PluginQueryResult.columnOrigins`.
     var columnOrigins: [PluginColumnOrigin?]?
 
+    // The column-batch sink (#4523) filled this store directly, so `rows` is empty. nil on the `[[PluginCellValue]]` path.
+    var store: StoredResult?
+
     var resolvedTiming: PluginQueryTiming {
         timing ?? PluginQueryTiming(total: executionTime)
     }
+
+    // The rows the result holds, from whichever path filled it.
+    var rowCount: Int { store?.rowCount ?? rows.count }
 }
 
 // Columns, view answer and keys only: the row estimate is the count's read, so keys never wait for it.
@@ -110,16 +116,19 @@ final class QueryExecutor {
         parameters: [Any?]? = nil,
         rowCap: Int?,
         safeModeIsReadOnly: Bool = false,
+        allowsColumnSink: Bool = false,
         capturingOutputInto failureOutput: ServerOutputBox?
     ) async throws -> QueryFetchResult {
         guard let failureOutput else {
             return try await executeQuery(
-                driver: driver, sql: sql, parameters: parameters, rowCap: rowCap, safeModeIsReadOnly: safeModeIsReadOnly
+                driver: driver, sql: sql, parameters: parameters, rowCap: rowCap,
+                safeModeIsReadOnly: safeModeIsReadOnly, allowsColumnSink: allowsColumnSink
             )
         }
         return try await ServerOutputCapture.running(on: driver, failureOutput: failureOutput) {
             try await executeQuery(
-                driver: driver, sql: sql, parameters: parameters, rowCap: rowCap, safeModeIsReadOnly: safeModeIsReadOnly
+                driver: driver, sql: sql, parameters: parameters, rowCap: rowCap,
+                safeModeIsReadOnly: safeModeIsReadOnly, allowsColumnSink: allowsColumnSink
             )
         }
     }
@@ -129,7 +138,8 @@ final class QueryExecutor {
         sql: String,
         parameters: [Any?]? = nil,
         rowCap: Int?,
-        safeModeIsReadOnly: Bool = false
+        safeModeIsReadOnly: Bool = false,
+        allowsColumnSink: Bool = false
     ) async throws -> QueryFetchResult {
         let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly)
         if let parameters {
@@ -138,14 +148,16 @@ final class QueryExecutor {
                 sql: sql,
                 parameters: parameters,
                 rowCap: rowCap,
-                context: context
+                context: context,
+                allowsColumnSink: allowsColumnSink
             )
         }
         return try await Self.fetchQueryData(
             driver: driver,
             sql: sql,
             rowCap: rowCap,
-            context: context
+            context: context,
+            allowsColumnSink: allowsColumnSink
         )
     }
 
@@ -222,8 +234,12 @@ final class QueryExecutor {
         driver: DatabaseDriver,
         sql: String,
         rowCap: Int?,
-        context: PluginStatementContext? = nil
+        context: PluginStatementContext? = nil,
+        allowsColumnSink: Bool = false
     ) async throws -> QueryFetchResult {
+        if allowsColumnSink, driver.providesColumnBatchSink {
+            return try await fetchQueryDataViaSink(driver: driver, sql: sql, parameters: nil, rowCap: rowCap, context: context)
+        }
         if let bounded = try await fetchBoundedQueryData(driver: driver, sql: sql, rowCap: rowCap, context: context) {
             return bounded
         }
@@ -261,8 +277,12 @@ final class QueryExecutor {
         sql: String,
         parameters: [Any?],
         rowCap: Int?,
-        context: PluginStatementContext? = nil
+        context: PluginStatementContext? = nil,
+        allowsColumnSink: Bool = false
     ) async throws -> QueryFetchResult {
+        if allowsColumnSink, driver.providesColumnBatchSink {
+            return try await fetchQueryDataViaSink(driver: driver, sql: sql, parameters: parameters, rowCap: rowCap, context: context)
+        }
         let start = CFAbsoluteTimeGetCurrent()
         queryExecutorLog.info("[executeUserQueryParameterized] sql=\(sql.prefix(100), privacy: .private) rowCap=\(rowCap?.description ?? "nil") params=\(parameters.count)")
         let result: QueryResult
@@ -287,6 +307,42 @@ final class QueryExecutor {
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
             columnOrigins: result.columnOrigins
+        )
+    }
+
+    // The column-batch sink path (#4523): the driver writes cells straight into the store, so no `[[PluginCellValue]]`
+    // is built. The store is left open for `markComplete` to seal, as the row-append path leaves it. Values shown are
+    // byte-identical: the store holds the same cells the row-append path would, read the same by window, sort and filter.
+    // Stays on the caller's isolation (no `@concurrent`) so the parameterized path can pass its non-Sendable `[Any?]`;
+    // the driver call hops at `PluginDriverAdapter`, which converts the parameters first.
+    nonisolated static func fetchQueryDataViaSink(
+        driver: DatabaseDriver,
+        sql: String,
+        parameters: [Any?]?,
+        rowCap: Int?,
+        context: PluginStatementContext?
+    ) async throws -> QueryFetchResult {
+        let start = CFAbsoluteTimeGetCurrent()
+        let sink = StoredResultSink(rowCap: rowCap)
+        let result = try await driver.executeUserQuery(
+            query: sql, rowCap: rowCap, parameters: parameters, context: context ?? PluginStatementContext(), into: sink
+        )
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        let stored = sink.stored
+            ?? StoredResult.make(columns: result.columns, columnTypeNames: [], rows: [[PluginCellValue]](), cut: result.isTruncated)
+        queryExecutorLog.info("[executeUserQuerySink] rows=\(stored.rowCount) truncated=\(result.isTruncated) driverTime=\(String(format: "%.3f", result.executionTime))s totalTime=\(String(format: "%.3f", elapsed))s")
+        return QueryFetchResult(
+            columns: result.columns,
+            columnTypes: result.columnTypes,
+            rows: [],
+            executionTime: result.executionTime,
+            rowsAffected: result.rowsAffected,
+            statusMessage: result.statusMessage,
+            isTruncated: result.isTruncated,
+            resultColumnMeta: result.columnMeta,
+            timing: result.timing,
+            columnOrigins: result.columnOrigins,
+            store: stored
         )
     }
 

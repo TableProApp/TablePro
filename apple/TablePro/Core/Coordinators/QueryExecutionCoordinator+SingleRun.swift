@@ -149,6 +149,9 @@ extension QueryExecutionCoordinator {
                                 parameters: bound?.values ?? keyValues?.map { $0 as Any? },
                                 rowCap: sent.rowCap,
                                 safeModeIsReadOnly: safeModeIsReadOnly,
+                                // The sink path is byte-identical only where no post-fetch pass rewrites the rows: it
+                                // carries no `[[PluginCellValue]]` for an unloaded-value fold or a backward page to walk.
+                                allowsColumnSink: isTableTab && unloadedLayout == nil && !reversesRows,
                                 capturingOutputInto: isTableTab ? nil : failureOutput
                             )
                         }
@@ -235,6 +238,7 @@ extension QueryExecutionCoordinator {
                     absentCells: fetchResult.absentCells,
                     unloadedCells: fetchResult.unloadedCells,
                     columnOrigins: fetchResult.columnOrigins,
+                    store: fetchResult.store,
                     prepared: prepared,
                     trigger: trigger
                 )
@@ -248,7 +252,7 @@ extension QueryExecutionCoordinator {
                 parent.scheduleTraceCompletion(traceToken, outcome: .completed)
                 run.report(
                     .query,
-                    .succeeded(OperationSummary(rowsReturned: fetchResult.rows.count, rowsAffected: fetchResult.rowsAffected)),
+                    .succeeded(OperationSummary(rowsReturned: fetchResult.rowCount, rowsAffected: fetchResult.rowsAffected)),
                     trigger: trigger
                 )
 

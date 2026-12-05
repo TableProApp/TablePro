@@ -124,6 +124,15 @@ mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulema
 grep -q 'header "window_abi.h"' "$BUILD_DIR/include/module.modulemap" \
     || { echo "build-core.sh: could not add window_abi.h to the TableProFFIC module map" >&2; exit 1; }
 
+# The column-batch sink ABI (core/crates/ffi/src/batch_sink.rs) is raw extern "C" too, so its hand-written header joins
+# the same module. Kept in step with the Rust by batch_sink.rs's behavior test.
+cp "$PACKAGE_DIR/CHeaders/batch_sink.h" "$BUILD_DIR/include/batch_sink.h"
+awk '{ print } /header "TableProFFIC.h"/ { print "    header \"batch_sink.h\"" }' \
+    "$BUILD_DIR/include/module.modulemap" > "$BUILD_DIR/include/module.modulemap.tmp"
+mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
+grep -q 'header "batch_sink.h"' "$BUILD_DIR/include/module.modulemap" \
+    || { echo "build-core.sh: could not add batch_sink.h to the TableProFFIC module map" >&2; exit 1; }
+
 XCFRAMEWORK_ARGS=()
 for library in "${LIBRARIES[@]}"; do
     XCFRAMEWORK_ARGS+=(-library "$library" -headers "$BUILD_DIR/include")

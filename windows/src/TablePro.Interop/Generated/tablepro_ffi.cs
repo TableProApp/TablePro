@@ -2173,6 +2173,14 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3932,6 +3940,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_hostresultbuilder_open_batch_sink(ulong @ptr,ulong @rowCap,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      void uniffi_tablepro_ffi_fn_method_hostresultbuilder_resolve_columns(ulong @ptr,RustBuffer @columns,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -4801,6 +4820,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_resultset_held_bytes(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      uint uniffi_tablepro_ffi_fn_method_resultset_index(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -4813,6 +4843,17 @@ static class _UniFFILib {
     public static extern
 #endif
      sbyte uniffi_tablepro_ffi_fn_method_resultset_is_finished(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_resultset_is_spilled(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -4846,6 +4887,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_resultset_sorted(ulong @ptr,uint @column,sbyte @ascending,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_resultset_spill(ulong @ptr,RustBuffer @cacheDir,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -10444,6 +10496,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_hostresultbuilder_open_batch_sink(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_hostresultbuilder_resolve_columns(
     );
 
@@ -11181,6 +11244,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_resultset_held_bytes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_resultset_index(
     );
 
@@ -11193,6 +11267,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_resultset_is_finished(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_resultset_is_spilled(
     );
 
     #if NET8_0_OR_GREATER
@@ -11226,6 +11311,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_resultset_sorted(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_resultset_spill(
     );
 
     #if NET8_0_OR_GREATER
@@ -15032,6 +15128,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostresultbuilder_open_batch_sink();
+            if (checksum != 63383) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostresultbuilder_open_batch_sink` checksum `63383`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_hostresultbuilder_resolve_columns();
             if (checksum != 64827) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_hostresultbuilder_resolve_columns` checksum `64827`, library returned `{checksum}`");
@@ -15434,6 +15536,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_held_bytes();
+            if (checksum != 22817) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_held_bytes` checksum `22817`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_index();
             if (checksum != 33552) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_index` checksum `33552`, library returned `{checksum}`");
@@ -15443,6 +15551,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_is_finished();
             if (checksum != 44534) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_is_finished` checksum `44534`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_is_spilled();
+            if (checksum != 19862) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_is_spilled` checksum `19862`, library returned `{checksum}`");
             }
         }
         {
@@ -15461,6 +15575,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_sorted();
             if (checksum != 19407) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_sorted` checksum `19407`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_resultset_spill();
+            if (checksum != 56452) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_resultset_spill` checksum `56452`, library returned `{checksum}`");
             }
         }
         {
@@ -23073,6 +23193,7 @@ internal interface IHostResultBuilder {
     ulong Append(HostCell[][] @rows);
     void Finish(ulong? @totalRows, bool @cut);
     ulong HeldBytes();
+    ulong OpenBatchSink(ulong @rowCap);
     void ResolveColumns(HostColumn[] @columns);
     ResultSet Set();
 }
@@ -23191,6 +23312,14 @@ internal class HostResultBuilder : IHostResultBuilder, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterUInt64.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_hostresultbuilder_held_bytes(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public ulong OpenBatchSink(ulong @rowCap) {
+        return CallWithPointer(thisPtr => FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_hostresultbuilder_open_batch_sink(thisPtr, FfiConverterUInt64.INSTANCE.Lower(@rowCap), ref _status)
 )));
     }
     
@@ -25124,6 +25253,10 @@ internal interface IResultSet {
     /// <exception cref="CoreException"></exception>
     string? FilterText(ulong @row, uint @column);
     /// <summary>
+    /// The bytes the core store keeps for this set's rows, for the app's off-screen budget; zero once spilled (#4556).
+    /// </summary>
+    ulong HeldBytes();
+    /// <summary>
     /// Its place among the run's result sets, from 0.
     /// </summary>
     uint Index();
@@ -25131,10 +25264,20 @@ internal interface IResultSet {
     /// True once every row the set will hold is here.
     /// </summary>
     bool IsFinished();
+    /// <summary>
+    /// Whether the set's rows live in a file instead of the heap. A read brings them back with no query.
+    /// </summary>
+    bool IsSpilled();
     ulong OpenCursor();
     ulong RowCount();
     /// <exception cref="CoreException"></exception>
     Task<ResultSet> Sorted(uint @column, bool @ascending, CancelToken? @cancel);
+    /// <summary>
+    /// Writes the set's rows to a file under `cache_dir` and frees the heap, for a result held off screen over the
+    /// budget. Returns whether it spilled: a set still filling, already spilled, empty, or holding a value no typed lane
+    /// keeps stays resident. The rows read back identical with no query (#4556).
+    /// </summary>
+    bool Spill(string @cacheDir);
 }
 internal class ResultSet : IResultSet, IDisposable {
     protected ulong pointer;
@@ -25349,6 +25492,17 @@ internal class ResultSet : IResultSet, IDisposable {
     
     
     /// <summary>
+    /// The bytes the core store keeps for this set's rows, for the app's off-screen budget; zero once spilled (#4556).
+    /// </summary>
+    public ulong HeldBytes() {
+        return CallWithPointer(thisPtr => FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_held_bytes(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <summary>
     /// Its place among the run's result sets, from 0.
     /// </summary>
     public uint Index() {
@@ -25366,6 +25520,17 @@ internal class ResultSet : IResultSet, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_is_finished(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Whether the set's rows live in a file instead of the heap. A read brings them back with no query.
+    /// </summary>
+    public bool IsSpilled() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_is_spilled(thisPtr,  ref _status)
 )));
     }
     
@@ -25407,6 +25572,19 @@ internal class ResultSet : IResultSet, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    /// <summary>
+    /// Writes the set's rows to a file under `cache_dir` and frees the heap, for a result held off screen over the
+    /// budget. Returns whether it spilled: a set still filling, already spilled, empty, or holding a value no typed lane
+    /// keeps stays resident. The rows read back identical with no query (#4556).
+    /// </summary>
+    public bool Spill(string @cacheDir) {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_resultset_spill(thisPtr, FfiConverterString.INSTANCE.Lower(@cacheDir), ref _status)
+)));
+    }
+    
     
 
     

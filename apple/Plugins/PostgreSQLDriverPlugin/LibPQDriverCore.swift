@@ -740,6 +740,119 @@ final class LibPQDriverCore: @unchecked Sendable {
     }
 }
 
+// MARK: - Column-Batch Sink Reads
+
+// The sink twins of the user-query reads (#4523): each writes cells straight into the column-batch sink and returns the
+// shape and run without rows. The bounded read-only cursor read is not twinned; the driver runs it the frozen way.
+extension LibPQDriverCore {
+    func executeCappedUserQuery(
+        query: String,
+        rowCap: Int,
+        parameters: [PluginCellValue]?,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let pqConn = try connection()
+        let startTime = Date()
+        let keeping = max(rowCap, 1)
+        let outcome: LibPQSinkedReadOutcome
+        if let parameters {
+            outcome = try await pqConn.executeParameterizedQuery(
+                query, parameters: parameters, keeping: keeping, ticket: ticket, into: sink
+            )
+        } else {
+            outcome = try await pqConn.executeSingleStatement(
+                query, keeping: keeping, probesBeforeBlock: true, ticket: ticket, into: sink
+            )
+        }
+        return Self.sinkedResult(outcome, since: startTime, columnOrigins: nil)
+    }
+
+    func executeParameterized(
+        query: String,
+        parameters: [PluginCellValue],
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let pqConn = try connection()
+        let startTime = Date()
+        let outcome = try await pqConn.executeParameterizedQuery(query, parameters: parameters, ticket: ticket, into: sink)
+        return Self.sinkedResult(outcome, since: startTime, columnOrigins: nil)
+    }
+
+    func executeSingleStatement(
+        query: String,
+        probesBeforeBlock: Bool = false,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let pqConn = try connection()
+        let startTime = Date()
+        let outcome = try await pqConn.executeSingleStatement(
+            query, probesBeforeBlock: probesBeforeBlock, ticket: ticket, into: sink
+        )
+        return Self.sinkedResult(outcome, since: startTime, columnOrigins: nil)
+    }
+
+    func executeReadOnly(
+        query: String,
+        parameters: [PluginCellValue]?,
+        scope: LibPQReadOnlyTransaction.Scope,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let pqConn = try connection()
+        let startTime = Date()
+        let outcome = try await pqConn.executeReadOnlyStatement(
+            query, parameters: parameters, scope: scope, ticket: ticket, into: sink
+        )
+        return Self.sinkedResult(outcome, since: startTime, columnOrigins: nil)
+    }
+
+    // The relation column each result column reads, as `executeExternalStatement` resolves it. `readOnly` here is always
+    // unbounded: a bounded read-only read is the cursor path the driver runs the frozen way.
+    func executeExternalStatement(
+        query: String,
+        parameters: [PluginCellValue]?,
+        readOnly: LibPQReadOnlyTransaction.Scope?,
+        keeping: Int,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let pqConn = try connection()
+        let startTime = Date()
+        let outcome: LibPQSinkedReadOutcome
+        if let readOnly {
+            outcome = try await pqConn.executeReadOnlyStatement(
+                query, parameters: parameters, scope: readOnly, ticket: ticket, into: sink
+            )
+        } else if let parameters {
+            outcome = try await pqConn.executeParameterizedQuery(
+                query, parameters: parameters, keeping: keeping, ticket: ticket, into: sink
+            )
+        } else {
+            outcome = try await pqConn.executeSingleStatement(query, keeping: keeping, ticket: ticket, into: sink)
+        }
+        return Self.sinkedResult(outcome, since: startTime, columnOrigins: await columnOrigins(for: outcome.columnSources))
+    }
+
+    private static func sinkedResult(
+        _ outcome: LibPQSinkedReadOutcome,
+        since startTime: Date,
+        columnOrigins: [PluginColumnOrigin?]?
+    ) -> PluginSinkedResult {
+        PluginSinkedResult(
+            columns: outcome.columns,
+            columnTypeNames: outcome.columnTypeNames,
+            rowsAffected: outcome.affectedRows,
+            timing: PluginQueryTiming(total: Date().timeIntervalSince(startTime), firstRow: outcome.firstRowTime),
+            isTruncated: outcome.isTruncated,
+            columnMeta: nil,
+            columnOrigins: columnOrigins
+        )
+    }
+}
+
 // MARK: - LibPQBackedDriver
 
 // One turn of `executeStatements`: a stretch a pipeline answered, or one statement sent alone.
@@ -908,6 +1021,75 @@ extension LibPQBackedDriver {
             )
             return Self.capped(answer, rowCap: rowCap)
         }
+    }
+
+    var providesColumnBatchSink: Bool { true }
+
+    // The #4523 sink twin of `executeUserQuery(query:rowCap:parameters:context:)`: the same read, each cell written into
+    // the store through `sink` instead of a `[[PluginCellValue]]`. The cap is applied at the source, so the row-mode
+    // read stops decoding past it and sets `isTruncated` itself.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        guard !usesBoundedCursor(context, rowCap: rowCap) else {
+            // The server cursor the bounded read-only read goes through is not twinned; run it the frozen way and replay.
+            let frozen = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters, context: context)
+            sink.append(result: frozen)
+            return PluginSinkedResult(from: frozen)
+        }
+        return try await core.statementTickets.ticketed { ticket in
+            let readOnly = readOnlyScope(context)
+            if context.origin == .external {
+                return try await core.executeExternalStatement(
+                    query: query,
+                    parameters: parameters,
+                    readOnly: readOnly,
+                    keeping: Self.sinkKeeping(rowCap: rowCap),
+                    ticket: ticket,
+                    into: sink
+                )
+            }
+            guard let readOnly else {
+                return try await userQuery(query: query, rowCap: rowCap, parameters: parameters, ticket: ticket, into: sink)
+            }
+            return try await core.executeReadOnly(
+                query: query, parameters: parameters, scope: readOnly, ticket: ticket, into: sink
+            )
+        }
+    }
+
+    private func userQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        ticket: PluginStatementTickets.Ticket,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        if let cap = rowCap, cap > 0 {
+            return try await core.executeCappedUserQuery(
+                query: query, rowCap: cap, parameters: parameters, ticket: ticket, into: sink
+            )
+        }
+        if let parameters {
+            return try await core.executeParameterized(query: query, parameters: parameters, ticket: ticket, into: sink)
+        }
+        return try await core.executeSingleStatement(query: query, probesBeforeBlock: true, ticket: ticket, into: sink)
+    }
+
+    // A row cap or byte limit under read-only scope is served by a server cursor (`executeBoundedReadOnly`), which the
+    // sink path does not twin.
+    private func usesBoundedCursor(_ context: PluginStatementContext, rowCap: Int?) -> Bool {
+        guard readOnlyScope(context) != nil else { return false }
+        return LibPQReadBound.ifSet(rowCap: rowCap, byteLimit: context.resultByteLimit) != nil
+    }
+
+    private static func sinkKeeping(rowCap: Int?) -> Int {
+        guard let rowCap, rowCap > 0 else { return PluginRowLimits.emergencyMax }
+        return rowCap
     }
 
     // An app read the host marked `readOnly` alone, a catalog read among them, has no read-only reason and keeps its pin.
