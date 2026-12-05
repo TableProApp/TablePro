@@ -84,15 +84,30 @@ struct GridCopySnapshot: Sendable {
 @MainActor
 enum GridRowsCopy {
     private static var lastCopy: Task<Void, Never>?
+    // Bumped on every copy, so a task whose copy was superseded never writes even if it lands after the newer one.
+    private static var generation = 0
 
     static func write(_ snapshot: GridCopySnapshot) {
+        lastCopy?.cancel()
+        generation &+= 1
+        let gen = generation
         let changeCount = ClipboardService.shared.changeCount
+        // Built here, not inline: a ternary between a closure literal and nil trips the type-checker. HTML rides the
+        // lazy provider only when the copy carries it (headers on).
+        let lazyHTML: (@Sendable () -> String?)?
+        if snapshot.includeHeaders {
+            lazyHTML = { snapshot.html() }
+        } else {
+            lazyHTML = nil
+        }
         lastCopy = Task { @MainActor in
             let tsv = await buildText(snapshot)
-            guard !Task.isCancelled, ClipboardService.shared.changeCount == changeCount else { return }
+            // Write only the newest copy (gen), and only while the clipboard has not changed since (changeCount).
+            guard gen == generation, !Task.isCancelled,
+                  ClipboardService.shared.changeCount == changeCount else { return }
             ClipboardService.shared.writeRows(
                 tsv: tsv,
-                lazyHTML: { snapshot.html() },
+                lazyHTML: lazyHTML,
                 lazyGridRows: { snapshot.payload() }
             )
         }

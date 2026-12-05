@@ -41,8 +41,7 @@ final class ResultMapCoordinator: NSObject, MKMapViewDelegate {
     private var highlightPolygonOverlay: MKMultiPolygon?
     private var highlightPolylineOverlay: MKMultiPolyline?
     private var pointAnnotations: [ResultMapAnnotation] = []
-    // Runs, not a set: a million-row Select All is a few ranges, so no per-id set is built on the main actor.
-    private var selectedRowIDs = RowIDRuns()
+    private var selectedRowIDs: Set<RowID> = []
     /// Parallel to the member order inside each aggregate overlay, so a hit resolves to a row by
     /// index rather than by searching.
     private var polygonRowIDs: [RowID] = []
@@ -88,7 +87,7 @@ final class ResultMapCoordinator: NSObject, MKMapViewDelegate {
         highlightPolygonOverlay = nil
         highlightPolylineOverlay = nil
         pointAnnotations = []
-        selectedRowIDs = RowIDRuns()
+        selectedRowIDs = []
         polygonRowIDs = []
         polylineRowIDs = []
     }
@@ -140,7 +139,7 @@ final class ResultMapCoordinator: NSObject, MKMapViewDelegate {
 
     // MARK: - Selection
 
-    func applySelection(_ rowIDs: RowIDRuns, to mapView: MKMapView) {
+    func applySelection(_ rowIDs: Set<RowID>, to mapView: MKMapView) {
         if let highlightPolygonOverlay { mapView.removeOverlay(highlightPolygonOverlay) }
         if let highlightPolylineOverlay { mapView.removeOverlay(highlightPolylineOverlay) }
         highlightPolygonOverlay = nil
@@ -196,7 +195,7 @@ final class ResultMapCoordinator: NSObject, MKMapViewDelegate {
         }
     }
 
-    private static func holdsSelection(_ cluster: MKClusterAnnotation, in rowIDs: RowIDRuns) -> Bool {
+    private static func holdsSelection(_ cluster: MKClusterAnnotation, in rowIDs: Set<RowID>) -> Bool {
         cluster.memberAnnotations.contains { member in
             guard let point = member as? ResultMapAnnotation else { return false }
             return rowIDs.contains(point.rowID)

@@ -182,6 +182,19 @@ struct TableRowsStoreReadTests {
         #expect(tableRows.row(withID: .existing(0))?.values == [.text("a"), .text("b")])
     }
 
+    // Type-select on a buffer-backed grid (Structure, data files) must read value(at:): storedValue(at:) returns NULL
+    // with no store, which read every cell as empty on that path.
+    @Test func storedValueIsNullWithoutAStoreWhileValueReadsTheBuffer() {
+        let tableRows = TableRows(
+            rows: [Row(id: .existing(0), values: [.text("alpha"), .text("beta")])],
+            columns: ["x", "y"],
+            columnTypes: [.text(rawType: "TEXT"), .text(rawType: "TEXT")]
+        )
+        #expect(tableRows.store == nil)
+        #expect(tableRows.value(at: 0, column: 1) == .text("beta"))
+        #expect(tableRows.storedValue(at: 0, column: 1) == .null)
+    }
+
     @Test func storeReadMatchesAfterNoncontiguousAppendPage() {
         var tableRows = TableRows.from(
             queryRows: [[.text("a")], [.text("b")]],

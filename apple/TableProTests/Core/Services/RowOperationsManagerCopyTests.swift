@@ -296,6 +296,36 @@ extension GlobalStateSuites {
             #expect(clipboard.writes.last == "3\tCarol\tc@test.com")
         }
 
+        @Test("A second copy started before the first lands wins the clipboard")
+        func laterCopyWinsLatestContent() async throws {
+            let (manager, _) = makeManager()
+            let clipboard = try #require(RecordingClipboard.current)
+            let first = makeTableRows(rows: [["1", "Alice", "a@test.com"]])
+            let second = makeTableRows(rows: [["2", "Bob", "b@test.com"]])
+
+            manager.copyRowsToClipboard(Self.rowIDs([0], in: first), tableRows: first)
+            manager.copyRowsToClipboard(Self.rowIDs([0], in: second), tableRows: second)
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.writes.last == "2\tBob\tb@test.com")
+            #expect(clipboard.gridRows?.rows == [[.text("2"), .text("Bob"), .text("b@test.com")]])
+        }
+
+        @Test("A clipboard change during the async build is not clobbered when the row copy lands")
+        func copyDoesNotClobberAClipboardChangeInFlight() async throws {
+            let (manager, _) = makeManager()
+            let clipboard = try #require(RecordingClipboard.current)
+            let tableRows = makeTableRows(rows: [["1", "Alice", "a@test.com"]])
+
+            manager.copyRowsToClipboard(Self.rowIDs([0], in: tableRows), tableRows: tableRows)
+            // The build is in flight; something else lands on the clipboard before it finishes.
+            clipboard.writeText("user text")
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text == "user text")
+            #expect(!clipboard.hasGridRows)
+        }
+
         @Test("Copy under a display filter emits rows in display order")
         func copyEmitsDisplayOrderUnderFilter() async throws {
             let (manager, _) = makeManager()

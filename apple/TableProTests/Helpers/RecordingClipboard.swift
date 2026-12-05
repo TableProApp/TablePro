@@ -41,12 +41,13 @@ final class RecordingClipboard: ClipboardProvider {
     }
 
     // Builds the lazy types at once, so a test reads the HTML and the payload the real pasteboard would hand a paste.
+    // A nil `lazyHTML` leaves `html` nil, as the real provider advertises no HTML type for that copy.
     func writeRows(
         tsv: String,
-        lazyHTML: @escaping @Sendable () -> String?,
+        lazyHTML: (@Sendable () -> String?)?,
         lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
     ) {
-        replace(text: tsv, html: lazyHTML(), gridRows: lazyGridRows())
+        replace(text: tsv, html: lazyHTML?(), gridRows: lazyGridRows())
     }
 
     func writeText(_ text: String, gridRows: GridRowsClipboardPayload) {

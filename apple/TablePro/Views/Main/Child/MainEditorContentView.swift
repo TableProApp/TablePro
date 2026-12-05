@@ -685,7 +685,7 @@ struct MainEditorContentView: View {
                         columns: tab.display.spatialColumns,
                         tableRows: rows,
                         displayIDs: model.displayedRowIDs,
-                        selectedRowRuns: model.selectedRowRuns,
+                        selectedRowIDs: Set(model.selectedRowIDs),
                         tabId: tab.id,
                         resultSetId: resultSet.id,
                         dataRevision: coordinator.tabSessionRegistry.session(for: tab.id)?.dataRevision ?? 0,

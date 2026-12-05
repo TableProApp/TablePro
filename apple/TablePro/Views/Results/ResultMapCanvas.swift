@@ -26,7 +26,7 @@ struct ResultMapCanvas: NSViewRepresentable {
     /// A cheap identity for `projection`, so the coordinator can tell "same shapes" from "new
     /// shapes" without an element-wise comparison of up to 100,000 of them on every SwiftUI update.
     let projectionToken: Int
-    let selectedRowRuns: RowIDRuns
+    let selectedRowIDs: Set<RowID>
     let fitToken: Int
     let onSelect: (RowID?) -> Void
 
@@ -53,7 +53,7 @@ struct ResultMapCanvas: NSViewRepresentable {
     func updateNSView(_ mapView: MKMapView, context: Context) {
         context.coordinator.onSelect = onSelect
         context.coordinator.apply(projection: projection, token: projectionToken, to: mapView)
-        context.coordinator.applySelection(selectedRowRuns, to: mapView)
+        context.coordinator.applySelection(selectedRowIDs, to: mapView)
         context.coordinator.fitIfNeeded(token: fitToken, in: mapView)
     }
 

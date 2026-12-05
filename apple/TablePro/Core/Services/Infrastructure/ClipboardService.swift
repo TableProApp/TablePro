@@ -72,10 +72,11 @@ protocol ClipboardProvider {
     func writeImage(_ image: NSImage)
     func writeRows(tsv: String, html: String?, gridRows: GridRowsClipboardPayload)
     // The HTML and the private payload build only when a paste asks for that type, so a large row copy writes
-    // its text and leaves the rest to a lazy pasteboard provider.
+    // its text and leaves the rest to a lazy pasteboard provider. A nil `lazyHTML` means this copy carries no
+    // HTML, so the pasteboard never advertises the type it cannot fill.
     func writeRows(
         tsv: String,
-        lazyHTML: @escaping @Sendable () -> String?,
+        lazyHTML: (@Sendable () -> String?)?,
         lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
     )
     func writeText(_ text: String, gridRows: GridRowsClipboardPayload)
@@ -171,7 +172,7 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
 
     func writeRows(
         tsv: String,
-        lazyHTML: @escaping @Sendable () -> String?,
+        lazyHTML: (@Sendable () -> String?)?,
         lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
     ) {
         let item = NSPasteboardItem()
@@ -179,7 +180,9 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
         item.setString(tsv, forType: NSPasteboard.PasteboardType(UTType.utf8PlainText.identifier))
         item.setString(tsv, forType: Self.tsvType)
         let provider = GridRowsLazyDataProvider(html: lazyHTML, gridRows: lazyGridRows)
-        item.setDataProvider(provider, forTypes: [.html, Self.gridRowsType])
+        // Advertise HTML only when this copy can fill it, so a reader that prefers HTML does not get an empty type.
+        let types = lazyHTML == nil ? [Self.gridRowsType] : [.html, Self.gridRowsType]
+        item.setDataProvider(provider, forTypes: types)
         Self.retainedDataProvider = provider
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -221,11 +224,11 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
 // Builds the HTML and the private payload when AppKit asks for them, which is when a paste wants that type, so a
 // copy that only pastes as text never pays for them.
 private final class GridRowsLazyDataProvider: NSObject, NSPasteboardItemDataProvider {
-    private let html: @Sendable () -> String?
+    private let html: (@Sendable () -> String?)?
     private let gridRows: @Sendable () -> GridRowsClipboardPayload?
 
     init(
-        html: @escaping @Sendable () -> String?,
+        html: (@Sendable () -> String?)?,
         gridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
     ) {
         self.html = html
@@ -239,7 +242,7 @@ private final class GridRowsLazyDataProvider: NSObject, NSPasteboardItemDataProv
     ) {
         switch type {
         case .html:
-            if let html = html() { item.setString(html, forType: .html) }
+            if let html = html?() { item.setString(html, forType: .html) }
         case NSPasteboardClipboardProvider.gridRowsType:
             if let payload = gridRows(), let data = GridRowsPasteboardCoding.encode(payload) {
                 item.setData(data, forType: NSPasteboardClipboardProvider.gridRowsType)

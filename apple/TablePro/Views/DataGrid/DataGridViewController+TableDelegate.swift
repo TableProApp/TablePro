@@ -74,7 +74,9 @@ extension DataGridViewController: NSTableViewDataSource, NSTableViewDelegate {
 
         return DataGridTypeSelect.firstMatch(count: count, startRow: startRow, endRow: endRow, prefix: searchString) { displayRow in
             guard let storageIndex = model.order.storageIndex(at: displayRow, in: rows) else { return nil }
-            let value = rows.storedValue(at: storageIndex, column: dataIndex)
+            // value(at:) reads the store when there is one and the in-memory buffer otherwise (Structure, data files),
+            // without inserting into RowDisplayCache the way the old per-row typeSelectStringFor did.
+            let value = rows.value(at: storageIndex, column: dataIndex)
             guard let dates else { return value.asText ?? "" }
             let formatted = CellDisplayFormatter.display(
                 value, columnType: columnType, displayFormat: displayFormat, databaseType: databaseType, dates: dates

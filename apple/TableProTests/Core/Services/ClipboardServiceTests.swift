@@ -91,6 +91,19 @@ struct ClipboardServiceTests {
         #expect(provider.readGridRows() == payload)
     }
 
+    @Test("A headerless lazy write advertises no HTML type, so an HTML reader never gets an empty promise")
+    func headerlessLazyWriteAdvertisesNoHtml() {
+        let provider = NSPasteboardClipboardProvider()
+        let payload = GridRowsClipboardPayload(columns: ["id", "name"], rows: [[.text("1"), .text("Alice")]])
+        provider.writeRows(tsv: "1\tAlice", lazyHTML: nil, lazyGridRows: { payload })
+
+        let pb = NSPasteboard.general
+        #expect(pb.types?.contains(.html) != true)
+        #expect(pb.types?.contains(Self.gridRowsType) == true)
+        #expect(pb.string(forType: .string) == "1\tAlice")
+        #expect(provider.readGridRows() == payload)
+    }
+
     @Test("writeCells writes the text and round-trips the fields, NULL included")
     func writeCellsRoundTripsFields() {
         let provider = NSPasteboardClipboardProvider()
