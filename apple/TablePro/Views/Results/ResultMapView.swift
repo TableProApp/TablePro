@@ -29,7 +29,7 @@ struct ResultMapView: View {
     let columns: [SpatialColumn]
     let tableRows: TableRows
     let displayIDs: [RowID]?
-    let selectedRowIDs: Set<RowID>
+    let selectedRowRuns: RowIDRuns
     let tabId: UUID
     let resultSetId: UUID
     let dataRevision: Int
@@ -104,7 +104,7 @@ struct ResultMapView: View {
                 ResultMapCanvas(
                     projection: projection,
                     projectionToken: state.key.hashValue,
-                    selectedRowIDs: isCurrent ? selectedRowIDs : [],
+                    selectedRowRuns: isCurrent ? selectedRowRuns : RowIDRuns(),
                     fitToken: fitToken,
                     onSelect: { rowID in
                         guard isCurrent else { return }
@@ -128,10 +128,10 @@ struct ResultMapView: View {
             projection.diagnostics.drawnShapes,
             projection.diagnostics.drawnRows
         )
-        guard !selectedRowIDs.isEmpty else { return base }
+        guard !selectedRowRuns.isEmpty else { return base }
         return base + " " + String(
             format: String(localized: "%d rows selected."),
-            selectedRowIDs.count
+            selectedRowRuns.count
         )
     }
 

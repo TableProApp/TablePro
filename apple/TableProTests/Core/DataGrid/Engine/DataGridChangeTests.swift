@@ -74,6 +74,15 @@ struct DataGridChangeTests {
         #expect(DataGridChange.rowsRemoved(IndexSet(integer: 4)).movedRows(rowCount: 4).isEmpty)
         #expect(DataGridChange.rowsUpdated(IndexSet(integer: 1), columns: nil).movedRows(rowCount: 5).isEmpty)
         #expect(DataGridChange.reload.movedRows(rowCount: 5).isEmpty)
+        #expect(DataGridChange.columnBandReformatted(IndexSet(integer: 1)).movedRows(rowCount: 5).isEmpty)
+    }
+
+    @Test("A column band reformat is its own change, not a row update or no change")
+    func columnBandReformatIsDistinct() {
+        let reformat = DataGridChange.columnBandReformatted(IndexSet([0, 2]))
+        #expect(!reformat.isNone)
+        #expect(reformat != .rowsUpdated(IndexSet([0, 2]), columns: IndexSet([0, 2])))
+        #expect(reformat == .columnBandReformatted(IndexSet([0, 2])))
     }
 
     @Test("A real update is never mistaken for no change")

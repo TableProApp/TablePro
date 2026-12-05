@@ -685,7 +685,7 @@ struct MainEditorContentView: View {
                         columns: tab.display.spatialColumns,
                         tableRows: rows,
                         displayIDs: model.displayedRowIDs,
-                        selectedRowIDs: Set(model.selectedRowIDs),
+                        selectedRowRuns: model.selectedRowRuns,
                         tabId: tab.id,
                         resultSetId: resultSet.id,
                         dataRevision: coordinator.tabSessionRegistry.session(for: tab.id)?.dataRevision ?? 0,
@@ -705,7 +705,8 @@ struct MainEditorContentView: View {
             DataGridModelReader(model: coordinator.gridModel(forTab: tab.id)) { model in
                 ResultsJsonView(
                     tableRows: rows,
-                    selectedRowIDs: Set(model.selectedRowIDs),
+                    selectedRowRuns: model.selectedRowRuns,
+                    selectionRevision: model.selectionRevision,
                     displayIDs: model.displayedRowIDs,
                     deletedRowIDs: changeManager.deletedRowIDs,
                     defaultedCells: changeManager.defaultedCells(in: rows),

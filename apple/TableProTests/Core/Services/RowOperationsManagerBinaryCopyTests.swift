@@ -32,14 +32,15 @@ extension GlobalStateSuites {
         }
 
         // Read only when the copy went out as rows.
-        private func copiedText(_ rowOps: RowOperationsManager, _ tableRows: TableRows) throws -> String {
+        private func copiedText(_ rowOps: RowOperationsManager, _ tableRows: TableRows) async throws -> String {
             let clipboard = try #require(RecordingClipboard.current)
             rowOps.copyRowsToClipboard([.existing(0)], tableRows: tableRows)
+            await GridRowsCopy.drainForTesting()
             return clipboard.hasGridRows ? clipboard.text ?? "" : ""
         }
 
         @Test("Issue #1188 row copies binary cell as 0xHEX, not NULL")
-        func issue1188CopyAsHex() throws {
+        func issue1188CopyAsHex() async throws {
             let bytes = Data([
                 0xD3, 0x8C, 0xE5, 0x66, 0xB9, 0x67, 0x52, 0x0C,
                 0xAF, 0x46, 0x17, 0x47, 0xAB, 0xC7, 0x7D, 0x27,
@@ -50,27 +51,27 @@ extension GlobalStateSuites {
             ])
             let (rowOps, tableRows) = makeManagerAndRows(binaryRow: [.text("1"), .bytes(bytes)])
 
-            let copied = try copiedText(rowOps, tableRows)
+            let copied = try await copiedText(rowOps, tableRows)
             #expect(copied.contains("0xD38CE566"))
             #expect(!copied.contains("NULL"))
             #expect(copied.contains("\t"))
         }
 
         @Test("Empty bytes copies as 0x")
-        func emptyBytesCopiesAsZeroX() throws {
+        func emptyBytesCopiesAsZeroX() async throws {
             let (rowOps, tableRows) = makeManagerAndRows(binaryRow: [.text("1"), .bytes(Data())])
 
-            let copied = try copiedText(rowOps, tableRows)
+            let copied = try await copiedText(rowOps, tableRows)
 
             #expect(copied.contains("0x") || copied.hasSuffix("\t"))
             #expect(!copied.contains("NULL"))
         }
 
         @Test("Mixed null and binary preserves both")
-        func mixedNullAndBytes() throws {
+        func mixedNullAndBytes() async throws {
             let (rowOps, tableRows) = makeManagerAndRows(binaryRow: [.null, .bytes(Data([0xAA, 0xBB]))])
 
-            let copied = try copiedText(rowOps, tableRows)
+            let copied = try await copiedText(rowOps, tableRows)
 
             #expect(copied.contains("NULL"))
             #expect(copied.contains("0xAABB"))

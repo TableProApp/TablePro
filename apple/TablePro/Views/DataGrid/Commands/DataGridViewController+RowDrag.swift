@@ -20,7 +20,7 @@ extension DataGridViewController {
             values[column] = .text(UnloadedValueText.notLoaded(byteCount: byteCount))
             if columnTypes.indices.contains(column) { columnTypes[column] = .text(rawType: nil) }
         }
-        let formatted = DataGridCommands.formatRowValues(
+        let formatted = GridCopySnapshot.formatRowValues(
             projection.values(values),
             columnTypes: projection.columnTypes(columnTypes)
         )

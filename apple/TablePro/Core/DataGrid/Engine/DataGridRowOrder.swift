@@ -84,4 +84,24 @@ struct DataGridRowOrder: Equatable {
     func displayIndexes(of ids: some Sequence<RowID>, in tableRows: TableRows) -> IndexSet {
         IndexSet(ids.compactMap { displayIndex(of: $0, in: tableRows) })
     }
+
+    // Resolves runs to display positions at run granularity: an unfiltered result still in arrival order
+    // maps each `.existing` run to one display range, so Select All on a million rows is a range insert
+    // rather than a million lookups. A sorted buffer or a filtered order has no such shortcut and falls
+    // back to the per-id path.
+    func displayIndexes(ofRuns rowRuns: RowIDRuns, in tableRows: TableRows) -> IndexSet {
+        guard !isFiltered, let base = tableRows.contiguousExistingBase else {
+            return displayIndexes(of: rowRuns, in: tableRows)
+        }
+        let count = tableRows.count
+        var set = IndexSet()
+        rowRuns.forEachSegment { segment in
+            // In a contiguous run there are no inserted rows, and identities outside it were removed.
+            guard case .existing(let identities) = segment else { return }
+            let lower = max(identities.lowerBound - base, 0)
+            let upper = min(identities.upperBound - base, count)
+            if lower < upper { set.insert(integersIn: lower..<upper) }
+        }
+        return set
+    }
 }

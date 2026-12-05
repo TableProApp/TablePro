@@ -58,6 +58,39 @@ struct ClipboardServiceTests {
         #expect(provider.readGridRows() == payload)
     }
 
+    @Test("The private payload round-trips through the binary coder, marks and absent cells included")
+    func binaryCodingRoundTrips() throws {
+        let payload = GridRowsClipboardPayload(
+            columns: ["id", "name", "blob"],
+            rows: [
+                [.text("1"), .text("Smith, John"), .null],
+                [.text("2"), .null, .bytes(Data([0x00, 0x7F, 0xFF]))],
+            ],
+            absentCells: [1: [1]],
+            expressionCells: [0: [0]]
+        )
+
+        let data = try #require(GridRowsPasteboardCoding.encode(payload))
+        #expect(GridRowsPasteboardCoding.decode(data) == payload)
+    }
+
+    @Test("The lazy row write puts the text on at once and serves the HTML and private payload on demand")
+    func lazyRowWriteServesOnDemand() throws {
+        let provider = NSPasteboardClipboardProvider()
+        let payload = GridRowsClipboardPayload(columns: ["id", "name"], rows: [[.text("1"), .text("Alice")]])
+        provider.writeRows(
+            tsv: "id\tname\n1\tAlice",
+            lazyHTML: { "<table><tr><td>1</td><td>Alice</td></tr></table>" },
+            lazyGridRows: { payload }
+        )
+
+        let pb = NSPasteboard.general
+        #expect(pb.string(forType: .string) == "id\tname\n1\tAlice")
+        #expect(pb.string(forType: Self.tsvType) == "id\tname\n1\tAlice")
+        #expect(pb.string(forType: .html)?.contains("Alice") == true)
+        #expect(provider.readGridRows() == payload)
+    }
+
     @Test("writeCells writes the text and round-trips the fields, NULL included")
     func writeCellsRoundTripsFields() {
         let provider = NSPasteboardClipboardProvider()

@@ -427,7 +427,7 @@ struct DataGridModelTests {
         #expect(view.changes == [.reload])
     }
 
-    @Test("A new display format without a filter repaints that column only")
+    @Test("A new display format without a filter reformats that column's band, not the rows")
     func displayFormatRepaintsColumn() throws {
         let owner = FakeGridOwner(TableRows.from(
             queryRows: [["0", "0"], ["1", "5"]],
@@ -439,6 +439,8 @@ struct DataGridModelTests {
 
         model.setDisplayFormat(.unixTimestamp, for: column)
 
-        #expect(view.changes == [.rowsUpdated(IndexSet(integersIn: 0..<2), columns: IndexSet(integer: 1))])
+        // A band reformat repaints the visible rows' column band and leaves RowVisualIndex alone, so it names
+        // only the column, never a row set like .rowsUpdated would.
+        #expect(view.changes == [.columnBandReformatted(IndexSet(integer: 1))])
     }
 }

@@ -29,6 +29,8 @@ extension DataGridViewController {
         case .allRowsRepainted:
             presenter.rebuildVisualIndex()
             redrawVisibleRows()
+        case .columnBandReformatted(let columns):
+            reformatColumnBand(columns)
         }
         // A moved row view keeps its layer's pixels, and its number and stripe come from the index it now holds.
         redrawRows(change.movedRows(rowCount: model.rowCount))
@@ -149,6 +151,22 @@ extension DataGridViewController {
                 } else {
                     rects.forEach(rowView.redrawCells(inTableRect:))
                 }
+            }
+        }
+    }
+
+    // A reformat changed every drawn row's text in these columns and nothing else, so it repaints the band in place
+    // without touching RowVisualIndex: no row's change state moved, and walking a million rows to re-read it was the cost.
+    private func reformatColumnBand(_ displayColumns: IndexSet) {
+        for pane in panes {
+            let table = pane.tableView
+            let rects = displayColumns.compactMap {
+                pane.tableIndex(forDisplayPosition: $0, columns: model.columns).map(table.rect(ofColumn:))
+            }
+            guard !rects.isEmpty else { continue }
+            table.enumerateAvailableRowViews { rowView, _ in
+                guard let rowView = rowView as? DataGridRowView else { return }
+                rects.forEach(rowView.redrawCells(inTableRect:))
             }
         }
     }

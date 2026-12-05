@@ -5,7 +5,7 @@
 
 import TableProPluginKit
 
-struct VisibleColumnProjection {
+struct VisibleColumnProjection: Sendable {
     let indices: [Int]?
 
     static let identity = VisibleColumnProjection(indices: nil)

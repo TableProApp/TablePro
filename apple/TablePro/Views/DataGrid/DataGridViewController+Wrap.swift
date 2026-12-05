@@ -328,6 +328,9 @@ extension DataGridViewController {
         case .rowsUpdated(let rows, _):
             // The model dropped these rows' text and counts, so the tables hold heights nothing answers any more.
             noteRowHeights(rows)
+        case .columnBandReformatted:
+            // The reformat dropped every row's line count, so the viewport is measured again.
+            measureViewportRows()
         case .allRowsRepainted:
             break
         }
