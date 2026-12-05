@@ -1463,14 +1463,15 @@ License: Apache-2.0 or Expat or Zlib
  3. This notice may not be removed or altered from any source distribution.
 
 Files: vendor/argon2-0.6.0/*
- vendor/crypto-bigint-0.7.9/*
+ vendor/crypto-bigint-0.7.11/*
  vendor/phc-0.6.1/*
+ vendor/pkcs1-0.8.0/*
  vendor/pkcs5-0.8.1/*
  vendor/scrypt-0.12.0/*
  vendor/sec1-0.8.1/*
- vendor/spki-0.8.0/*
+ vendor/spki-0.8.1/*
  vendor/ssh-encoding-0.3.0/*
- vendor/ssh-key-0.7.0-rc.11/*
+ vendor/ssh-key-0.7.0-rc.12/*
 Copyright: 2021-2026 The RustCrypto Project Developers
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -9413,7 +9414,6 @@ License: Apache-2.0 or Expat
  DEALINGS IN THE SOFTWARE.
 
 Files: vendor/generic-array-0.14.7/*
- vendor/generic-array-1.4.5/*
 Copyright: 2015 Bartłomiej Kamiński
 License: Expat
  The MIT License (MIT)
@@ -15319,7 +15319,6 @@ License: Expat
  SOFTWARE.
 
 Files: vendor/pem-rfc7468-1.0.0/*
- vendor/pkcs1-0.8.0-rc.4/*
 Copyright: 2021-2025 The RustCrypto Project Developers
 License: Apache-2.0 or Expat
  On Debian systems, the complete text of the Apache License, Version 2.0
@@ -17732,7 +17731,7 @@ License: Apache-2.0 or Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/rsa-0.10.0-rc.18/*
+Files: vendor/rsa-0.10.0/*
 Copyright: RustCrypto Developers
  dignifiedquire <dignifiedquire@gmail.com>
 License: Apache-2.0 or Expat
@@ -17788,7 +17787,7 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/russh-0.65.1/*
+Files: vendor/russh-0.65.4/*
 Copyright: Pierre-Étienne Meunier <pe@pijul.org>
 License: Apache-2.0
 
@@ -24830,7 +24829,7 @@ License: BSD-3-Clause
  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-Files: vendor/crypto-bigint-0.7.9/src/modular/safegcd.rs
+Files: vendor/crypto-bigint-0.7.11/src/modular/safegcd.rs
 Copyright: 2023 Privacy Scaling Explorations Team
 License: Apache-2.0 and Expat
 

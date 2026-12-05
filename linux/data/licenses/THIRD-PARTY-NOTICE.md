@@ -7707,7 +7707,6 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 
 - pem-rfc7468 1.0.0
-- pkcs1 0.8.0-rc.4
 
 ~~~~text
 Copyright (c) 2021-2025 The RustCrypto Project Developers
@@ -7777,8 +7776,9 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- crypto-bigint 0.7.9
-- spki 0.8.0
+- crypto-bigint 0.7.11
+- pkcs1 0.8.0
+- spki 0.8.1
 
 ~~~~text
 Copyright (c) 2021-2026 The RustCrypto Project Developers
@@ -10128,7 +10128,7 @@ Used by:
 
 - async-recursion 1.1.1
 - flume 0.12.0
-- rsa 0.10.0-rc.18
+- rsa 0.10.0
 
 ~~~~text
 Permission is hereby granted, free of charge, to any
