@@ -54,7 +54,8 @@ struct ValueStandInThemeTests {
     func resultJSONWithoutRows() throws {
         try assertStandsIn(ResultsJsonView(
             tableRows: TableRows(),
-            selectedRowIDs: [],
+            selectedRowRuns: RowIDRuns(),
+            selectionRevision: 0,
             displayIDs: nil,
             deletedRowIDs: [],
             valueFilter: GridValueFilterState(),

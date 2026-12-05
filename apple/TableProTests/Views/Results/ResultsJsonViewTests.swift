@@ -334,7 +334,7 @@ struct ResultsJsonViewTests {
             return await ResultsJsonView.render(
                 tableRows: tableRows,
                 displayIDs: nil,
-                selectedIndices: [],
+                selectedRowRuns: RowIDRuns(),
                 deletedRowIDs: [],
                 defaultedCells: [:],
                 columnLayout: ColumnLayoutState()

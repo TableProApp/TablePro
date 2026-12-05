@@ -10,6 +10,9 @@ enum DataGridChange: Equatable {
     case rowsUpdated(IndexSet, columns: IndexSet?)
     // Pending marks or tints moved with no value under them, on any number of rows.
     case allRowsRepainted
+    // A display format changed a column band's text, nothing else: repaint the visible rows' band and
+    // leave RowVisualIndex alone, since no row's change state moved.
+    case columnBandReformatted(IndexSet)
 
     static let none = DataGridChange.rowsUpdated([], columns: [])
 
@@ -21,7 +24,8 @@ enum DataGridChange: Equatable {
         case .rowsInserted(let indexes), .rowsRemoved(let indexes):
             guard let first = indexes.first, first < rowCount else { return [] }
             return IndexSet(integersIn: first..<rowCount)
-        case .reload, .columnsChanged, .columnMetadataChanged, .rowsUpdated, .allRowsRepainted:
+        case .reload, .columnsChanged, .columnMetadataChanged, .rowsUpdated, .allRowsRepainted,
+             .columnBandReformatted:
             return []
         }
     }

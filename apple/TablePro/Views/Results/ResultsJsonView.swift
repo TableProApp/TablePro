@@ -3,7 +3,8 @@ import TableProPluginKit
 
 internal struct ResultsJsonView: View {
     let tableRows: TableRows
-    let selectedRowIDs: Set<RowID>
+    let selectedRowRuns: RowIDRuns
+    let selectionRevision: Int
     let displayIDs: [RowID]?
     let deletedRowIDs: Set<RowID>
     let defaultedCells: [RowID: Set<Int>]
@@ -25,7 +26,8 @@ internal struct ResultsJsonView: View {
 
     init(
         tableRows: TableRows,
-        selectedRowIDs: Set<RowID>,
+        selectedRowRuns: RowIDRuns,
+        selectionRevision: Int,
         displayIDs: [RowID]?,
         deletedRowIDs: Set<RowID>,
         defaultedCells: [RowID: Set<Int>] = [:],
@@ -35,7 +37,8 @@ internal struct ResultsJsonView: View {
         columnLayout: ColumnLayoutState
     ) {
         self.tableRows = tableRows
-        self.selectedRowIDs = selectedRowIDs
+        self.selectedRowRuns = selectedRowRuns
+        self.selectionRevision = selectionRevision
         self.displayIDs = displayIDs
         self.deletedRowIDs = deletedRowIDs
         self.defaultedCells = defaultedCells
@@ -46,16 +49,18 @@ internal struct ResultsJsonView: View {
         self._viewMode = State(initialValue: AppSettingsManager.shared.editor.jsonViewerPreferredMode)
         self._resolvedRowCount = State(
             initialValue: min(
-                selectedRowIDs.isEmpty ? (displayIDs?.count ?? tableRows.count) : selectedRowIDs.count,
+                selectedRowRuns.isEmpty ? (displayIDs?.count ?? tableRows.count) : selectedRowRuns.count,
                 JsonRowConverter.maxRows
             )
         )
     }
 
+    // Keyed on selectionRevision, not the selected ids: a million-row Select All moves one int, so the task is
+    // not rekeyed on the identity set each SwiftUI pass, and the indices resolve off the main actor.
     private struct RenderKey: Equatable {
         let dataRevision: Int
         let displayRevision: Int
-        let selectedRowIDs: Set<RowID>
+        let selectionRevision: Int
         let deletedRowIDs: Set<RowID>
         let defaultedCells: [RowID: Set<Int>]
         let valueFilter: GridValueFilterState
@@ -67,7 +72,7 @@ internal struct ResultsJsonView: View {
         RenderKey(
             dataRevision: dataRevision,
             displayRevision: displayRevision,
-            selectedRowIDs: selectedRowIDs,
+            selectionRevision: selectionRevision,
             deletedRowIDs: deletedRowIDs,
             defaultedCells: defaultedCells,
             valueFilter: valueFilter,
@@ -201,7 +206,7 @@ internal struct ResultsJsonView: View {
         guard renderedKey != key else { return }
         let snapshot = tableRows
         let ids = displayIDs
-        let selectedIndices = Set(DataGridRowOrder(filteredIDs: ids, revision: 0).displayIndexes(of: selectedRowIDs, in: snapshot))
+        let runs = selectedRowRuns
         let deletedIDs = deletedRowIDs
         let defaulted = defaultedCells
         let layout = columnLayout
@@ -209,7 +214,7 @@ internal struct ResultsJsonView: View {
         let result = await Self.render(
             tableRows: snapshot,
             displayIDs: ids,
-            selectedIndices: selectedIndices,
+            selectedRowRuns: runs,
             deletedRowIDs: deletedIDs,
             defaultedCells: defaulted,
             columnLayout: layout
@@ -244,17 +249,21 @@ internal struct ResultsJsonView: View {
         }
     }
 
-    // Off the main actor and in the caller's task, so a newer render key cancels the render it replaces.
+    // Off the main actor and in the caller's task, so a newer render key cancels the render it replaces. The
+    // selected display indices resolve here from the runs, so Select All on a million rows does no main-thread work.
     @concurrent
     nonisolated static func render(
         tableRows: TableRows,
         displayIDs: [RowID]?,
-        selectedIndices: Set<Int>,
+        selectedRowRuns: RowIDRuns,
         deletedRowIDs: Set<RowID>,
         defaultedCells: [RowID: Set<Int>],
         columnLayout: ColumnLayoutState
     ) async -> RenderedJson {
-        computeJson(
+        let selectedIndices = Set(
+            DataGridRowOrder(filteredIDs: displayIDs, revision: 0).displayIndexes(ofRuns: selectedRowRuns, in: tableRows)
+        )
+        return computeJson(
             tableRows: tableRows,
             displayIDs: displayIDs,
             selectedIndices: selectedIndices,

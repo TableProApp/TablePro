@@ -705,7 +705,8 @@ struct MainEditorContentView: View {
             DataGridModelReader(model: coordinator.gridModel(forTab: tab.id)) { model in
                 ResultsJsonView(
                     tableRows: rows,
-                    selectedRowIDs: Set(model.selectedRowIDs),
+                    selectedRowRuns: model.selectedRowRuns,
+                    selectionRevision: model.selectionRevision,
                     displayIDs: model.displayedRowIDs,
                     deletedRowIDs: changeManager.deletedRowIDs,
                     defaultedCells: changeManager.defaultedCells(in: rows),

@@ -64,6 +64,32 @@ struct RowIDRuns: Hashable, Sendable {
             runs.append(.existing(range))
         }
     }
+
+    enum Segment {
+        case existing(Range<Int>)
+        case inserted(UUID)
+    }
+
+    // Each run whole, so a caller resolves a million ids as one range instead of walking them.
+    func forEachSegment(_ body: (Segment) -> Void) {
+        for run in runs {
+            switch run {
+            case .existing(let range):
+                body(.existing(range))
+            case .inserted(let uuid):
+                body(.inserted(uuid))
+            }
+        }
+    }
+
+    func contains(_ id: RowID) -> Bool {
+        switch id {
+        case .existing(let index):
+            return runs.contains { if case .existing(let range) = $0 { return range.contains(index) }; return false }
+        case .inserted(let uuid):
+            return runs.contains { if case .inserted(uuid) = $0 { return true }; return false }
+        }
+    }
 }
 
 extension RowIDRuns: Sequence {

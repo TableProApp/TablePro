@@ -152,7 +152,7 @@ extension DataGridChange {
         switch self {
         case .reload, .columnsChanged, .rowsInserted, .rowsRemoved:
             return true
-        case .columnMetadataChanged, .rowsUpdated, .allRowsRepainted:
+        case .columnMetadataChanged, .rowsUpdated, .allRowsRepainted, .columnBandReformatted:
             return false
         }
     }

@@ -395,6 +395,13 @@ struct TableRows: Sendable {
         positions[id]
     }
 
+    // When the result is still in arrival order (one contiguous `.existing` run), the display position of
+    // `.existing(k)` is `k - base`, so a run resolves to a range without a per-id lookup. nil once a sort,
+    // a removal or an insert has moved any row off its arrival position.
+    var contiguousExistingBase: Int? {
+        positions.contiguousRunBase(count: rows.count)
+    }
+
     func row(withID id: RowID) -> Row? {
         guard let index = positions[id] else { return nil }
         if store != nil { return materializedRow(at: index) }

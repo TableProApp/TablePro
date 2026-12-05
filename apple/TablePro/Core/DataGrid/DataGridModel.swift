@@ -239,8 +239,17 @@ final class DataGridModel: ObservableObject {
         order.rowIDs(atDisplayIndexes: selection.affectedRows, in: rows)
     }
 
+    // Built once per selection or row-set change and memoized, so a reader that runs every SwiftUI pass (JSON, Map)
+    // takes the runs without rewalking a million-row selection each time.
+    private var selectedRowRunsCache: (selection: Int, display: Int, runs: RowIDRuns)?
+
     var selectedRowRuns: RowIDRuns {
-        order.rowIDRuns(atDisplayIndexes: selection.affectedRows, in: rows)
+        if let cache = selectedRowRunsCache, cache.selection == selectionRevision, cache.display == displayRevision {
+            return cache.runs
+        }
+        let runs = order.rowIDRuns(atDisplayIndexes: selection.affectedRows, in: rows)
+        selectedRowRunsCache = (selectionRevision, displayRevision, runs)
+        return runs
     }
 
     var activeCell: (rowID: RowID, column: DataGridColumn)? {
@@ -382,7 +391,7 @@ final class DataGridModel: ObservableObject {
                 columns.displayPosition(of: $0.id)
             })
             if !positions.isEmpty {
-                mountedView?.apply(.rowsUpdated(IndexSet(0..<rowCount), columns: positions))
+                mountedView?.apply(.columnBandReformatted(positions))
             }
         }
         refreshFind()

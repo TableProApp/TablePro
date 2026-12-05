@@ -318,62 +318,23 @@ final class RowOperationsManager {
         visibleColumnIndices: [Int]? = nil
     ) {
         guard !rowIDs.isEmpty else { return }
+        GridRowsCopy.write(GridCopySnapshot(
+            tableRows: tableRows,
+            rowIDs: rowIDs,
+            projection: VisibleColumnProjection(indices: visibleColumnIndices),
+            includeHeaders: includeHeaders,
+            expressionColumns: expressionColumnsSnapshot()
+        ))
+    }
 
-        let totalSelected = rowIDs.count
-        let isTruncated = totalSelected > Self.maxClipboardRows
-
-        if isTruncated {
-            Self.logger.warning(
-                "Clipboard copy truncated: \(totalSelected) rows selected, capping at \(Self.maxClipboardRows)"
-            )
+    // The staged-SQL columns per edited row, taken here so the off-main build never reads the change manager.
+    private func expressionColumnsSnapshot() -> [RowID: Set<Int>] {
+        var map: [RowID: Set<Int>] = [:]
+        for id in changeManager.insertedRowIDs.union(changeManager.modifiedCells.keys) {
+            let columns = changeManager.expressionColumns(forRow: id)
+            if !columns.isEmpty { map[id] = columns }
         }
-
-        let idsToCopy = isTruncated ? Array(rowIDs.prefix(Self.maxClipboardRows)) : rowIDs
-
-        let projection = VisibleColumnProjection(indices: visibleColumnIndices)
-        let columns = projection.columns(tableRows.columns)
-        let estimatedRowLength = max(columns.count, 1) * 12
-        var result = ""
-        result.reserveCapacity(idsToCopy.count * estimatedRowLength)
-        var copiedRows: [Row] = []
-        copiedRows.reserveCapacity(idsToCopy.count)
-
-        if includeHeaders, !columns.isEmpty {
-            for (colIdx, col) in columns.enumerated() {
-                if colIdx > 0 { result.append("\t") }
-                result.append(col)
-            }
-        }
-
-        for rowID in idsToCopy {
-            guard let row = tableRows.row(withID: rowID) else { continue }
-            if !result.isEmpty { result.append("\n") }
-            copiedRows.append(row)
-            for (colIdx, cell) in projection.values(Array(row.values)).enumerated() {
-                if colIdx > 0 { result.append("\t") }
-                switch cell {
-                case .null:
-                    result.append("NULL")
-                case .text(let s):
-                    result.append(s)
-                case .bytes(let data):
-                    result.append(BlobFormattingService.shared.format(data, for: .copy) ?? "")
-                }
-            }
-        }
-
-        if isTruncated {
-            result.append("\n(truncated, showing first \(Self.maxClipboardRows) of \(totalSelected) rows)")
-        }
-
-        let payload = GridRowsClipboardPayload(
-            columns: columns,
-            copying: copiedRows,
-            absentColumns: copiedRows.map { tableRows.absentColumns(of: $0.id) },
-            expressionColumns: copiedRows.map { changeManager.expressionColumns(forRow: $0.id) },
-            projection: projection
-        )
-        ClipboardService.shared.writeRows(tsv: result, html: nil, gridRows: payload)
+        return map
     }
 
     func pasteRowsFromClipboard(
