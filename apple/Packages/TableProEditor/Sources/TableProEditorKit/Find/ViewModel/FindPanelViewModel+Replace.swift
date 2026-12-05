@@ -16,6 +16,7 @@ extension FindPanelViewModel {
     /// around the replacement, and a stored range past the end of the text is a crash in the text storage.
     func replace() {
         refreshMatchesIfStale()
+        resolvePendingResearch()
         guard let target, canReplace,
               let index = currentFindMatchIndex, findMatches.indices.contains(index) else {
             return
@@ -33,6 +34,7 @@ extension FindPanelViewModel {
         }
 
         let resumeLocation = match.range.location + (replacement as NSString).length
+        cancelResearch()
         findMatches = searchResults().map(\.range)
         if let next = findMatches.firstIndex(where: { $0.location >= resumeLocation }) {
             currentFindMatchIndex = next
@@ -46,7 +48,7 @@ extension FindPanelViewModel {
             showWrapNotification(forwards: true, error: true, targetView: target.findPanelTargetView)
         }
 
-        addMatchEmphases(flashCurrent: true)
+        addMatchEmphases()
     }
 
     /// Replaces every match in one undoable edit, the native find bar's All (`NSTextFinder.Action.replaceAll`). Each
@@ -62,10 +64,11 @@ extension FindPanelViewModel {
         }
         guard applyReplacements(replacements, to: target) else { return }
 
+        cancelResearch()
         findMatches = searchResults().map(\.range)
         currentFindMatchIndex = nil
         if isFocused {
-            addMatchEmphases(flashCurrent: false)
+            addMatchEmphases()
         }
     }
 

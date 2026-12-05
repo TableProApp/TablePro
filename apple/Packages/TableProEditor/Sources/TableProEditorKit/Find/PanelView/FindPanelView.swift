@@ -75,7 +75,7 @@ struct FindPanelView: View {
                 }
                 if !viewModel.findText.isEmpty {
                     // Restore emphases when focus is regained and we have search text
-                    viewModel.addMatchEmphases(flashCurrent: false)
+                    viewModel.addMatchEmphases()
                 }
             } else {
                 viewModel.clearMatchEmphases()

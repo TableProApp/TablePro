@@ -10,24 +10,25 @@ import Foundation
 extension FindPanelViewModel {
     // MARK: - Find
 
-    /// Performs a find operation on the find target and updates both the ``findMatches`` array and the emphasis
-    /// manager's emphases.
+    /// Debounce before an edit's off-main re-search runs, so a burst of keystrokes searches once.
+    private static let researchDebounce: TimeInterval = 0.15
+
+    /// Searches the whole document for the find text and updates ``findMatches`` and the emphases. The entry point for
+    /// a find-field change; an edit to the document re-searches off the main thread through ``editDidFinish()``.
     func find() {
+        cancelResearch()
         staleMatchesCaret = nil
         findMatches = searchResults().map(\.range)
-
-        // Find the nearest match to the current cursor position
         currentFindMatchIndex = getNearestEmphasisIndex(matchRanges: findMatches, caret: caretLocation)
-
-        // Only add emphasis layers if the find panel is focused
         if isFocused {
-            addMatchEmphases(flashCurrent: false)
+            addMatchEmphases()
         }
     }
 
     /// Searches the document again after it was replaced wholesale. Replacing the text posts no change notification,
     /// so the stored matches would otherwise point into text that is gone.
     func documentDidReplace() {
+        cancelResearch()
         clearMatchEmphases()
         if defersSearch, !findText.isEmpty {
             staleMatchesCaret = StaleMatchesCaret(location: caretLocation)
@@ -38,16 +39,109 @@ extension FindPanelViewModel {
         currentFindMatchIndex = getNearestEmphasisIndex(matchRanges: findMatches, caret: caretLocation)
     }
 
+    /// Re-search after an undo or redo, which restores the caret only once the text is back.
     func findAfterEdit() {
         if defersSearch {
+            cancelResearch()
             staleMatchesCaret = StaleMatchesCaret(location: caretLocation)
         } else {
             find()
         }
     }
 
+    // MARK: - Off-main re-search
+
+    /// The document changed. Searching the whole text on the main thread on every keystroke stalls a large document,
+    /// so the matches are re-searched off it: drop the now-stale emphases and schedule one debounced search that swaps
+    /// the matches in when it lands. With the panel hidden and unfocused nothing shows the matches, so it only notes
+    /// the caret for the next command that reads them. Replace runs its own search; undo re-searches from its own
+    /// notification.
+    func editDidFinish() {
+        guard !findText.isEmpty, !isReplacingMatches, !isReplayingUndo else { return }
+        guard !defersSearch else {
+            // Deferred: the stale caret is now authoritative, so drop any search still running from before the panel
+            // was hidden. It would otherwise burn the background queue and publish offsets into the old text.
+            cancelResearch()
+            staleMatchesCaret = StaleMatchesCaret(location: caretLocation)
+            return
+        }
+        clearMatchEmphases()
+        scheduleResearch()
+    }
+
+    /// Schedules the off-main search, cancelling the one it supersedes. Debounced so a run of keystrokes starts one
+    /// search, not one per key.
+    private func scheduleResearch() {
+        cancelResearch()
+        researchPending = true
+        let work = DispatchWorkItem { [weak self] in self?.runResearch() }
+        researchWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.researchDebounce, execute: work)
+    }
+
+    /// Searches the whole document off the main thread and swaps the result in on the main thread, unless a newer
+    /// search has taken its place. The token stops a superseded scan mid-document instead of letting it run to the end.
+    private func runResearch() {
+        researchWorkItem = nil
+        guard let target, let regex = makeRegex() else {
+            researchPending = false
+            findMatches = []
+            currentFindMatchIndex = nil
+            if isFocused { addMatchEmphases() }
+            return
+        }
+        let token = SearchCancellationToken()
+        inFlightSearchToken = token
+        let string = target.textView.string
+        let fullRange = NSRange(location: 0, length: (string as NSString).length)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            if token.isCancelled { return }
+            var ranges: [NSRange] = []
+            // `.reportProgress` calls the block during a long match that finds nothing, so a catastrophic pattern a
+            // newer edit superseded stops at the next step instead of scanning the whole document.
+            regex.enumerateMatches(in: string, options: [.reportProgress], range: fullRange) { result, _, stop in
+                if token.isCancelled {
+                    stop.pointee = true
+                    return
+                }
+                if let range = result?.range, range.length > 0 {
+                    ranges.append(range)
+                }
+            }
+            if token.isCancelled { return }
+            DispatchQueue.main.async {
+                guard let self, self.inFlightSearchToken === token else { return }
+                self.inFlightSearchToken = nil
+                self.researchPending = false
+                self.findMatches = ranges
+                self.currentFindMatchIndex = self.getNearestEmphasisIndex(matchRanges: ranges, caret: self.caretLocation)
+                if self.isFocused { self.addMatchEmphases() }
+            }
+        }
+    }
+
+    /// Lands a pending off-main search now, synchronously, so a command that acts on one match (Replace, Find Next,
+    /// restoring the focused highlights) reads the matches as the text is now, not the set from before the edit.
+    func resolvePendingResearch() {
+        guard researchPending else { return }
+        cancelResearch()
+        findMatches = searchResults().map(\.range)
+        currentFindMatchIndex = getNearestEmphasisIndex(matchRanges: findMatches, caret: caretLocation)
+    }
+
+    /// Drops a scheduled or running off-main search, so an authoritative search (a find-field change, a document swap,
+    /// a stale-match refresh, an undo) wins over it.
+    func cancelResearch() {
+        researchWorkItem?.cancel()
+        researchWorkItem = nil
+        inFlightSearchToken?.cancel()
+        inFlightSearchToken = nil
+        researchPending = false
+    }
+
     func refreshMatchesIfStale() {
         guard let stale = staleMatchesCaret else { return }
+        cancelResearch()
         staleMatchesCaret = nil
         findMatches = searchResults().map(\.range)
         currentFindMatchIndex = getNearestEmphasisIndex(matchRanges: findMatches, caret: stale.location)

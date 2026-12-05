@@ -8,28 +8,27 @@
 import TableProTextEngine
 
 extension FindPanelViewModel {
-    func addMatchEmphases(flashCurrent: Bool) {
+    /// Shows every match, the nearest to the caret active. The matches go to a windowed group, which builds a layer
+    /// only for the ones on screen, so a document with tens of thousands of matches costs a handful of layers.
+    func addMatchEmphases() {
         guard let target = target, let emphasisManager = target.textView.emphasisManager else {
             return
         }
         refreshMatchesIfStale()
+        // Selecting the active match moves the document selection, so it must read the matches as the text is now, not
+        // the set from before an edit whose off-main search has not landed.
+        resolvePendingResearch()
 
-        // Clear existing emphases
-        emphasisManager.removeEmphases(for: EmphasisGroup.find)
-
-        // Create emphasis with the nearest match as active
         let emphases = findMatches.enumerated().map { index, range in
             Emphasis(
                 range: range,
                 style: .standard,
-                flash: flashCurrent && index == currentFindMatchIndex,
                 inactive: index != currentFindMatchIndex,
                 selectInDocument: index == currentFindMatchIndex
             )
         }
 
-        // Add all emphases
-        emphasisManager.addEmphases(emphases, for: EmphasisGroup.find)
+        emphasisManager.setWindowedEmphases(emphases, for: EmphasisGroup.find)
     }
 
     func flashCurrentMatch() {

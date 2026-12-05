@@ -47,6 +47,33 @@ class FindPanelViewModel: ObservableObject {
     /// Set while Replace or All edits the document, which searches once when the edit is done.
     var isReplacingMatches = false
 
+    /// True from an edit until its off-main search lands or is dropped. The matches are from before the edit while it
+    /// is true, so Replace and Find Next resolve the search first instead of acting on them.
+    var researchPending = false
+
+    /// The scheduled debounce for the edit's off-main search. A new edit cancels it; the running scan cancels through
+    /// ``inFlightSearchToken``.
+    var researchWorkItem: DispatchWorkItem?
+
+    /// Stops the running off-main scan when a newer one supersedes it, the query changes, or the editor closes, so a
+    /// superseded scan ends instead of searching the whole document on the background queue.
+    var inFlightSearchToken: SearchCancellationToken?
+
+    final class SearchCancellationToken {
+        private let lock = NSLock()
+        private var cancelled = false
+        var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            lock.unlock()
+        }
+    }
+
     // Set when the document changed while the panel was hidden and unfocused. Nothing shows the matches then, so the
     // search waits for the next command that reads them and uses the caret the edit left.
     var staleMatchesCaret: StaleMatchesCaret?
@@ -101,12 +128,15 @@ class FindPanelViewModel: ObservableObject {
         }
     }
 
+    deinit {
+        cancelResearch()
+    }
+
     // MARK: - Text Listeners
 
+    // The document's text changed: re-search off the main thread.
     @objc private func textDidChange() {
-        if !findText.isEmpty, !isReplacingMatches, !isReplayingUndo {
-            findAfterEdit()
-        }
+        editDidFinish()
     }
 
     /// Undo and redo change the text before they restore the selection, so the search waits for the restored caret:
@@ -121,7 +151,7 @@ class FindPanelViewModel: ObservableObject {
         findAfterEdit()
     }
 
-    private var isReplayingUndo: Bool {
+    var isReplayingUndo: Bool {
         guard let undoManager = target?.textView.undoManager else { return false }
         return undoManager.isUndoing || undoManager.isRedoing
     }
