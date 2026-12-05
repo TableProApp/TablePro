@@ -100,7 +100,9 @@ impl Cursor {
         max_chars: u32,
     ) -> Option<&TpWindow> {
         let store = self.store.clone();
-        let state = store.read();
+        // resident, not read: a spilled set reads its rows back from the file first, so a returning tab's grid draw
+        // rehydrates it with no query (#4556, #3848).
+        let state = store.resident();
         let range = clamp(&state, first_row, row_count, first_column, column_count);
         let cells = range.rows * range.columns;
         let max_chars = usize::try_from(max_chars).ok()?;
@@ -414,5 +416,34 @@ mod tests {
 
         assert!(cursor.fetch(0, 3, 0, 2, u32::MAX).is_none());
         assert!(cursor.fetch_lines(0, 3, 0, 2, u32::MAX).is_none());
+    }
+
+    #[test]
+    fn a_spilled_store_reads_its_rows_back_through_the_cursor() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store();
+        store.finish();
+        assert!(store.spill(dir.path()).unwrap());
+        assert!(store.is_spilled());
+        let mut cursor = Cursor::new(store.clone(), None);
+
+        let window = read(cursor.fetch(0, 50, 0, 2, 100).unwrap());
+
+        assert_eq!((window.rows, window.total_rows), (3, 3));
+        assert_eq!(
+            window.texts,
+            [
+                Some("1".to_owned()),
+                Some("2".to_owned()),
+                Some("3".to_owned()),
+                Some("first line".to_owned()),
+                None,
+                Some("ünïcode text".to_owned()),
+            ]
+        );
+        assert!(
+            !store.is_spilled(),
+            "packing the window read the rows back with no query"
+        );
     }
 }

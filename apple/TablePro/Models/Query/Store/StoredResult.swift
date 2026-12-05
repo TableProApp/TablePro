@@ -112,6 +112,15 @@ final class StoredResult: @unchecked Sendable {
         builder = nil
     }
 
+    // Seals a committed result's store so the off-screen budget may spill it (#4556). The build path leaves the store
+    // open; a result is committed only once it holds every row (Fetch All and pagination install a new store, they never
+    // grow this one), so sealing at commit cannot drop a later page. Idempotent and a no-op once sealed. `cut` and the
+    // total feed no macOS surface, so the store's own row count stands in for the total.
+    func markComplete() {
+        guard builder != nil else { return }
+        finish(totalRows: UInt64(rowCount), cut: false)
+    }
+
     // Fills a store off the caller from the plugin's rows in one pass. `columns`/`columnTypeNames` describe the result;
     // `cut` is the driver's truncation flag. Column types stay untyped text until the plugin adopts the column sink
     // (#4523), so the store returns each driver value verbatim and the app formats it as it does today.

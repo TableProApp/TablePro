@@ -103,12 +103,19 @@ impl ResultStore {
 
     // A read that needs the chunks. If the set is spilled, its rows are read back from the file first, so the window pack
     // that draws a returning tab rehydrates it with no query. Metadata reads (row count, columns, extent, held bytes)
-    // never call this, so summing the off-screen budget never pulls a spilled set back into the heap.
-    fn resident(&self) -> RwLockReadGuard<'_, StoreState> {
-        if self.read().spilled.is_some() {
+    // never call this, so summing the off-screen budget never pulls a spilled set back into the heap. The loop reacquires
+    // the lock after each unspill, so a concurrent re-spill between the unspill and the read can never hand back a guard
+    // whose chunks are gone.
+    pub(super) fn resident(&self) -> RwLockReadGuard<'_, StoreState> {
+        loop {
+            {
+                let state = self.read();
+                if state.spilled.is_none() {
+                    return state;
+                }
+            }
             self.unspill();
         }
-        self.read()
     }
 
     fn unspill(&self) {

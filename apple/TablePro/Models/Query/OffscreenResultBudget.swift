@@ -71,7 +71,12 @@ final class OffscreenResultBudget {
         let targets = candidates.filter { wanted.contains($0.id) }.map(\.store)
         let directory = cacheDirectory.path
         spillQueue.async {
-            for store in targets { _ = store.spill(toCacheDir: directory) }
+            // Revalidated here, not trusted from the main-actor snapshot: a result read, unspilled or spilled by an
+            // earlier reconcile between the snapshot and this run is skipped. `spill` is itself a no-op on any it still
+            // cannot take.
+            for store in targets where store.isFinished && !store.isSpilled {
+                _ = store.spill(toCacheDir: directory)
+            }
         }
     }
 

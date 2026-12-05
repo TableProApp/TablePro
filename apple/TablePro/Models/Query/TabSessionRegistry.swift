@@ -61,6 +61,8 @@ final class TabSessionRegistry {
     func setTableRows(_ rows: TableRows, for tabId: UUID) {
         let session = ensureSession(for: tabId)
         let outgoing = session.tableRows
+        // A committed result holds every row; sealing its store lets the off-screen budget spill it (#4556).
+        rows.store?.markComplete()
         session.tableRows = rows
         reaper.reap(consume outgoing)
         session.dataRevision &+= 1
@@ -76,6 +78,8 @@ final class TabSessionRegistry {
         // A buffer the session still held would be copied whole by the first write, once per edit.
         session.tableRows = TableRows()
         let delta = mutate(&rows)
+        // Fetch All installs a new complete store through this path; seal it so the budget may spill it (#4556).
+        rows.store?.markComplete()
         session.tableRows = rows
         session.dataRevision &+= 1
         if delta.changesRowSet {
