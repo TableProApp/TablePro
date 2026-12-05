@@ -146,6 +146,8 @@ extension MainContentCoordinator {
         syncLoadMoreState(from: incoming, at: tabIdx)
         adoptOrigin(of: incoming, at: tabIdx)
         notifyFullReplace(tabId: tabId)
+        // The result leaving the strip may put the off-screen total over budget (#4556).
+        OffscreenResultBudget.shared.reconcile()
     }
 
     // The shared buffer is the only copy page loads, Fetch All and edits write to, so hand it back before replacing it.

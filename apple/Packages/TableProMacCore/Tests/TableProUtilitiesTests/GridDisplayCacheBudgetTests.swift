@@ -24,4 +24,24 @@ struct GridDisplayCacheBudgetTests {
     func tierBoundary() {
         #expect(GridDisplayCacheBudget.unmountedGrids(physicalMemory: 16 * Self.gigabyte - 1) == 3)
     }
+
+    @Test(
+        "More memory raises the off-screen result budget",
+        arguments: [
+            (UInt64(4) * gigabyte, gigabyte / 8),
+            (UInt64(8) * gigabyte, gigabyte / 4),
+            (UInt64(16) * gigabyte, gigabyte / 2),
+            (UInt64(24) * gigabyte, gigabyte / 2),
+            (UInt64(32) * gigabyte, gigabyte),
+            (UInt64(128) * gigabyte, gigabyte),
+        ]
+    )
+    func offscreenTiers(physicalMemory: UInt64, expected: UInt64) {
+        #expect(GridDisplayCacheBudget.offscreenResultBytes(physicalMemory: physicalMemory) == expected)
+    }
+
+    @Test("Just under a tier keeps the lower off-screen budget")
+    func offscreenTierBoundary() {
+        #expect(GridDisplayCacheBudget.offscreenResultBytes(physicalMemory: 16 * Self.gigabyte - 1) == Self.gigabyte / 4)
+    }
 }

@@ -10,6 +10,7 @@ mod cursor;
 mod grid_copy;
 mod result_set;
 mod sort;
+mod spill;
 mod store;
 mod value_kind;
 

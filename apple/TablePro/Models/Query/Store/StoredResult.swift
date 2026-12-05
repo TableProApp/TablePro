@@ -46,6 +46,16 @@ final class StoredResult: @unchecked Sendable {
 
     var columns: [ResultColumnInfo] { self.set.columns() }
 
+    // The bytes the core store keeps for this result's rows, for the app-wide off-screen budget (#4556); zero once spilled.
+    var heldBytes: UInt64 { self.set.heldBytes() }
+
+    // Whether the rows live in a file instead of the heap. A read brings them back with no query.
+    var isSpilled: Bool { self.set.isSpilled() }
+
+    // Writes the rows to a file under `cacheDir` and frees the heap. Returns whether it spilled; the rows read back
+    // identical with no query. A still-filling, already-spilled, empty, or opaque-valued result stays resident.
+    func spill(toCacheDir cacheDir: String) -> Bool { self.set.spill(cacheDir: cacheDir) }
+
     // One cell's whole text, nil for SQL NULL. Thread-safe, for a cold reader that wants a single value, not a window.
     func cellText(row: Int, column: Int) -> String? {
         guard row >= 0, column >= 0, column < columnCount else { return nil }

@@ -141,6 +141,16 @@ impl Column {
         }
     }
 
+    // A value no typed lane keeps (bits, an array, an opaque or undecodable value, a leap second) sits in a `Value`
+    // lane; a spill has no encoding for one, so a column holding one cannot spill.
+    pub(super) fn holds_opaque(&self) -> bool {
+        match &self.data {
+            Data::Empty => false,
+            Data::Lane(lane) => lane.kind() == LaneKind::Value,
+            Data::Mixed(mixed) => mixed.lanes.iter().any(|lane| lane.kind() == LaneKind::Value),
+        }
+    }
+
     pub(super) fn truncate(&mut self, rows: usize) {
         if rows >= self.len() {
             return;

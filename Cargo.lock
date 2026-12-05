@@ -8081,6 +8081,7 @@ dependencies = [
  "csbindgen",
  "futures",
  "hex",
+ "memmap2",
  "russh",
  "secrecy",
  "serde_json",
