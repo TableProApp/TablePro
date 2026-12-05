@@ -47,6 +47,7 @@ public struct TrinoClientConfig: Sendable {
     public var timeZone: String?
     public var auth: TrinoAuth
     public var clientTags: [String]
+    public var extraCredentials: [String: String]
     public var flavor: TrinoServerFlavor
     public var requestTimeoutSeconds: Int
 
@@ -62,6 +63,7 @@ public struct TrinoClientConfig: Sendable {
         timeZone: String? = nil,
         auth: TrinoAuth = .none,
         clientTags: [String] = [],
+        extraCredentials: [String: String] = [:],
         flavor: TrinoServerFlavor = .trino,
         requestTimeoutSeconds: Int = 60
     ) {
@@ -76,11 +78,22 @@ public struct TrinoClientConfig: Sendable {
         self.timeZone = timeZone
         self.auth = auth
         self.clientTags = clientTags
+        self.extraCredentials = extraCredentials
         self.flavor = flavor
         self.requestTimeoutSeconds = requestTimeoutSeconds
     }
 
     public var protocolHeaders: TrinoProtocolHeaders { flavor.protocolHeaders }
+
+    // A value may hold `=`, as base64 padding does, so only the first one splits; an entry without one is dropped.
+    public static func extraCredentials(fromField text: String) -> [String: String] {
+        var credentials: [String: String] = [:]
+        for entry in text.split(separator: ",") {
+            guard let (name, value) = TrinoSessionState.parsePair(String(entry)) else { continue }
+            credentials[name] = value.trimmingCharacters(in: .whitespaces)
+        }
+        return credentials
+    }
 
     public var scheme: String { useTLS ? "https" : "http" }
 

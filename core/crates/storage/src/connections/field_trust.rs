@@ -380,6 +380,8 @@ const TRUST_BY_KEY: &[(&str, FieldTrust)] = &[
     ("teradataLogMech", FieldTrust::Setting),
     ("teradataTMode", FieldTrust::Setting),
     ("trinoAuthMethod", FieldTrust::Setting),
+    ("trinoClientTags", FieldTrust::Setting),
+    ("trinoExtraCredentials", FieldTrust::Secret),
     ("trinoJwtToken", FieldTrust::Secret),
     ("trinoSchema", FieldTrust::Setting),
     ("trinoTimeZone", FieldTrust::Setting),

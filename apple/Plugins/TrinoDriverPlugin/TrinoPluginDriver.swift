@@ -292,6 +292,10 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             schema: trimmedField(config.additionalFields["trinoSchema"]),
             timeZone: trimmedField(config.additionalFields["trinoTimeZone"]),
             auth: resolveAuth(config),
+            clientTags: clientTags(config.additionalFields["trinoClientTags"]),
+            extraCredentials: TrinoClientConfig.extraCredentials(
+                fromField: config.additionalFields["trinoExtraCredentials"] ?? ""
+            ),
             flavor: flavor
         )
         return clientConfig
@@ -305,6 +309,12 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         default:
             return config.password.isEmpty ? .none : .basic(password: config.password)
         }
+    }
+
+    private static func clientTags(_ value: String?) -> [String] {
+        (value ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     private static func trimmedField(_ value: String?) -> String? {

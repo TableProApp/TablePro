@@ -30,9 +30,13 @@ struct TrinoServerFlavorTests {
     }
 
     private func firstRequest(_ flavor: TrinoServerFlavor) async throws -> TrinoHTTPRequest {
+        try await firstRequest(config(flavor))
+    }
+
+    private func firstRequest(_ config: TrinoClientConfig) async throws -> TrinoHTTPRequest {
         let transport = RecordingTransport()
         let session = TrinoSessionState(catalog: "hive", schema: "web")
-        let client = TrinoStatementClient(transport: transport, config: config(flavor), session: session)
+        let client = TrinoStatementClient(transport: transport, config: config, session: session)
         _ = try await client.execute("SELECT 1")
         return try #require(transport.requests.first)
     }
@@ -66,6 +70,32 @@ struct TrinoServerFlavorTests {
         let headers = try await firstRequest(.trino).headers
         #expect(headers["X-Trino-User"] == "analyst")
         #expect(headers["X-Trino-Client-Capabilities"] == "PARAMETRIC_DATETIME")
+    }
+
+    @Test("Extra credentials go out URL-encoded and client tags joined, under the flavor's prefix",
+          arguments: [(TrinoServerFlavor.trino, "X-Trino-"), (.presto, "X-Presto-")])
+    func sendsExtraCredentialsAndClientTags(flavor: TrinoServerFlavor, prefix: String) async throws {
+        var config = config(flavor)
+        config.extraCredentials = ["region": "eu west", "api_key": "a+b/c=="]
+        config.clientTags = ["etl", "dune"]
+        let headers = try await firstRequest(config).headers
+        #expect(headers[prefix + "Extra-Credential"] == "api_key=a%2Bb%2Fc%3D%3D,region=eu%20west")
+        #expect(headers[prefix + "Client-Tags"] == "etl,dune")
+    }
+
+    @Test("No extra credentials send no extra credential header")
+    func omitsEmptyExtraCredentials() async throws {
+        let headers = try await firstRequest(.trino).headers
+        #expect(!headers.keys.contains { $0.hasSuffix("Extra-Credential") })
+    }
+
+    @Test("The extra credentials field splits on commas and on each entry's first equals sign")
+    func parsesExtraCredentialsField() {
+        #expect(TrinoClientConfig.extraCredentials(fromField: " api_key = abc== , , junk,region=eu ") == [
+            "api_key": "abc==",
+            "region": "eu",
+        ])
+        #expect(TrinoClientConfig.extraCredentials(fromField: "").isEmpty)
     }
 
     @Test("A Presto client follows X-Presto-Set-Schema and ignores the Trino spelling")
