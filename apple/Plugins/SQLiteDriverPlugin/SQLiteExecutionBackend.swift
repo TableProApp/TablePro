@@ -53,6 +53,17 @@ nonisolated protocol SQLiteExecutionBackend: Actor {
         bound: SQLiteReadBound?,
         isUserStatement: Bool
     ) async throws -> SQLiteRawResult
+
+    // Runs a user statement writing each cell straight into the column-batch sink (#4523), with no `[[PluginCellValue]]`.
+    // A backend without its own fill uses the default below, which runs the row path and replays its rows into the sink.
+    func executeQuery(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rules: SQLiteStatementRules,
+        bound: SQLiteReadBound?,
+        isUserStatement: Bool,
+        into sink: PluginColumnBatchSink
+    ) async throws -> SQLiteSinkedResult
     func streamQuery(_ query: String, rules: SQLiteStatementRules, into spill: PluginRowSpill) async throws
 }
 
@@ -143,12 +154,46 @@ extension SQLiteExecutionBackend {
     func executeParameterizedQuery(_ query: String, parameters: [PluginCellValue]) async throws -> SQLiteRawResult {
         try await executeQuery(query, parameters: parameters, rules: .unrestricted, bound: nil)
     }
+
+    // The default sink fill: run the row path and replay its rows into the sink, so the store ends up the same. The
+    // local backend overrides this to fill the sink as it steps; a remote backend keeps this.
+    func executeQuery(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rules: SQLiteStatementRules,
+        bound: SQLiteReadBound?,
+        isUserStatement: Bool,
+        into sink: PluginColumnBatchSink
+    ) async throws -> SQLiteSinkedResult {
+        let raw = try await executeQuery(query, parameters: parameters, rules: rules, bound: bound, isUserStatement: isUserStatement)
+        sink.begin(columns: raw.columns, columnTypeNames: raw.columnTypeNames, columnKinds: nil)
+        rows: for row in raw.rows {
+            for (column, cell) in row.enumerated() { sink.append(cell: cell, column: column) }
+            if !sink.endRow() { break rows }
+        }
+        _ = sink.endBatch()
+        return SQLiteSinkedResult(
+            columns: raw.columns, columnTypeNames: raw.columnTypeNames, rowsAffected: raw.rowsAffected,
+            executionTime: raw.executionTime, isTruncated: raw.isTruncated, columnOrigins: raw.columnOrigins
+        )
+    }
 }
 
 nonisolated struct SQLiteRawResult: Sendable {
     let columns: [String]
     let columnTypeNames: [String]
     let rows: [[PluginCellValue]]
+    let rowsAffected: Int
+    let executionTime: TimeInterval
+    let isTruncated: Bool
+    var columnOrigins: [PluginColumnOrigin?]?
+}
+
+// What a sink-filled read returns: the same shape and run as `SQLiteRawResult`, without the rows, which went into the
+// column-batch sink (#4523).
+nonisolated struct SQLiteSinkedResult: Sendable {
+    let columns: [String]
+    let columnTypeNames: [String]
     let rowsAffected: Int
     let executionTime: TimeInterval
     let isTruncated: Bool
@@ -481,6 +526,28 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
         }
     }
 
+    func executeQuery(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rules: SQLiteStatementRules,
+        bound: SQLiteReadBound?,
+        isUserStatement: Bool,
+        into sink: PluginColumnBatchSink
+    ) throws -> SQLiteSinkedResult {
+        try withStatementHandle(rules) { handle, notReadRefusal in
+            try refuseIfStopped(isUserStatement)
+            return try runStatement(
+                query,
+                parameters: parameters,
+                on: handle,
+                notReadRefusal: notReadRefusal,
+                bound: bound,
+                isUserStatement: isUserStatement,
+                into: sink
+            )
+        }
+    }
+
     // `notReadRefusal` is set when the statement has to be one SQLite reads as read-only. A read-only statement runs on
     // the session's handle, so temporary objects, attachments, `last_insert_rowid()` and `changes()` read as they do there.
     // `isRequest` is false for a pulled read, whose steps the canceller marks one at a time.
@@ -617,6 +684,86 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
             columns: columns,
             columnTypeNames: columnTypeNames,
             rows: rows,
+            rowsAffected: rowsAffected,
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: truncated,
+            columnOrigins: columnOrigins
+        )
+    }
+
+    // The sink twin of `runStatement`: the same stepping, cap, byte bound and Stop, each cell written into the sink
+    // from SQLite's own buffer instead of a `PluginCellValue`. Truncation is the driver's own, not the sink's advisory.
+    private func runStatement(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        on db: OpaquePointer,
+        notReadRefusal: SQLitePluginError?,
+        bound: SQLiteReadBound?,
+        isUserStatement: Bool,
+        into sink: PluginColumnBatchSink
+    ) throws -> SQLiteSinkedResult {
+        let startTime = Date()
+        let prepared = try Self.prepareOnlyStatement(query, db: db)
+        defer { sqlite3_finalize(prepared) }
+        guard let statement = prepared else {
+            if let parameters, !parameters.isEmpty { throw Self.parameterCountRefusal }
+            sink.begin(columns: [], columnTypeNames: [], columnKinds: nil)
+            _ = sink.endBatch()
+            return SQLiteSinkedResult(
+                columns: [], columnTypeNames: [], rowsAffected: 0,
+                executionTime: Date().timeIntervalSince(startTime), isTruncated: false, columnOrigins: []
+            )
+        }
+        try Self.refuseUnlessRead(statement, notReadRefusal)
+        if let parameters {
+            try bind(parameters, to: statement, db: db)
+        }
+        try refuseIfStopped(isUserStatement)
+        let veto = isUserStatement ? installCommitVeto(on: db) : nil
+        defer {
+            if veto != nil { sqlite3_commit_hook(db, nil, nil) }
+        }
+        let totalChangesBefore = sqlite3_total_changes64(db)
+        let firstStep = SQLiteResultColumns.stepFirst(statement)
+        let columnCount = firstStep.count
+        let columns = firstStep.names
+        let columnTypeNames = firstStep.typeNames
+        let columnOrigins = Self.columnOrigins(after: firstStep, of: statement, on: db, text: query)
+
+        sink.begin(columns: columns, columnTypeNames: columnTypeNames, columnKinds: nil)
+        var truncated = false
+        let rowLimit = bound?.rowCap ?? PluginRowLimits.emergencyMax
+        let stopsAtLimit = sqlite3_stmt_readonly(statement) != 0
+        var bytes = 0
+        var rowsWritten = 0
+        var stepResult = firstStep.result
+        while stepResult == SQLITE_ROW {
+            if !truncated, rowsWritten >= rowLimit {
+                truncated = true
+            } else if !truncated {
+                let rowBytes = Self.writeRow(statement, columnCount: columnCount, into: sink)
+                // The driver owns truncation, so its return is ignored; the row is committed either way.
+                _ = sink.endRow()
+                rowsWritten += 1
+                if let byteLimit = bound?.byteLimit {
+                    bytes += rowBytes
+                    truncated = bytes > byteLimit
+                }
+            }
+            if truncated, stopsAtLimit { break }
+            stepResult = sqlite3_step(statement)
+        }
+        _ = sink.endBatch()
+
+        if stepResult != SQLITE_DONE, !(truncated && stopsAtLimit) {
+            if veto?.didVeto == true { throw CancellationError() }
+            throw SQLitePluginError.queryFailed(String(cString: sqlite3_errmsg(db)))
+        }
+
+        let rowsAffected = columns.isEmpty ? Self.changes(of: db, sinceTotal: totalChangesBefore) : 0
+        return SQLiteSinkedResult(
+            columns: columns,
+            columnTypeNames: columnTypeNames,
             rowsAffected: rowsAffected,
             executionTime: Date().timeIntervalSince(startTime),
             isTruncated: truncated,
@@ -793,6 +940,26 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
 
     private static func readRow(_ statement: OpaquePointer?, columnCount: Int32) -> [PluginCellValue] {
         (0..<columnCount).map { columnValue(statement, $0).pluginValue }
+    }
+
+    // Writes one row's cells into the sink straight from SQLite's buffer, returning the bytes `SQLiteReadBound.byteCount`
+    // would count for the same row (text UTF-8 and blob bytes, null nothing), so the byte bound stops at the same place.
+    private static func writeRow(_ statement: OpaquePointer?, columnCount: Int32, into sink: PluginColumnBatchSink) -> Int {
+        var bytes = 0
+        for index in 0..<columnCount {
+            let column = Int(index)
+            switch columnValue(statement, index) {
+            case .null:
+                sink.appendNull(column: column)
+            case .text(let utf8):
+                sink.appendText(column: column, utf8)
+                bytes += utf8.count
+            case .bytes(let blob):
+                sink.appendBytes(column: column, blob)
+                bytes += blob.count
+            }
+        }
+        return bytes
     }
 
     // Valid until the statement steps again. A number reads as the text SQLite prints for it.

@@ -1254,7 +1254,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         return result
     }
 
-    private func mapColumnTypes(rawTypeNames: [String], classificationHints: [String?]) -> [ColumnType] {
+    func mapColumnTypes(rawTypeNames: [String], classificationHints: [String?]) -> [ColumnType] {
         state.withLock { state in
             rawTypeNames.enumerated().map { index, rawTypeName in
                 let hint = index < classificationHints.count ? classificationHints[index] : nil

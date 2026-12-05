@@ -3,6 +3,7 @@
 mod account;
 mod ai;
 mod app_link;
+pub mod batch_sink;
 mod cancel_token;
 mod catalog;
 mod catalog_change;

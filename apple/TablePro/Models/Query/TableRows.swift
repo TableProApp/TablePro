@@ -795,7 +795,8 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
-        shape: RowShape
+        shape: RowShape,
+        store: StoredResult? = nil
     ) async -> PreparedRows where Source.Element == [PluginCellValue] {
         build(
             queryRows,
@@ -805,6 +806,7 @@ struct TableRows: Sendable {
             absentCells: absentCells,
             unloadedCells: unloadedCells,
             shape: shape,
+            store: store,
             stopsOnCancel: true
         )
     }
@@ -817,7 +819,8 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
-        shape: RowShape
+        shape: RowShape,
+        store: StoredResult? = nil
     ) -> PreparedRows where Source.Element == [PluginCellValue] {
         build(
             queryRows,
@@ -827,6 +830,7 @@ struct TableRows: Sendable {
             absentCells: absentCells,
             unloadedCells: unloadedCells,
             shape: shape,
+            store: store,
             stopsOnCancel: false
         )
     }
@@ -839,8 +843,35 @@ struct TableRows: Sendable {
         absentCells: [Int: Set<Int>],
         unloadedCells: [Int: [Int: Int]],
         shape: RowShape,
+        store: StoredResult?,
         stopsOnCancel: Bool
     ) -> PreparedRows where Source.Element == [PluginCellValue] {
+        // The #4523 sink filled the store already: the driver emitted no absent, unloaded or export metadata, so the
+        // scaffold is just the id and order of each row. Masks still apply at read; the store holds the originals.
+        if let store {
+            let count = store.rowCount
+            var rows = ContiguousArray<Row>()
+            rows.reserveCapacity(count)
+            var positions = RowPositions()
+            var storeIndexByID = StoreIndexMap()
+            for position in 0..<count {
+                if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
+                    return PreparedRows(
+                        shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
+                        store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
+                    )
+                }
+                let id = RowID.existing(offset + position)
+                rows.append(Row(id: id, values: []))
+                positions.append(id, at: position)
+                storeIndexByID.append(id, storeIndex: position)
+            }
+            return PreparedRows(
+                shape: shape, rows: rows, positions: positions, sparse: SparseRowState(),
+                rowLocators: locators(rowLocators, rowCount: count, offset: offset),
+                store: store, storeIndexByID: storeIndexByID, isComplete: true
+            )
+        }
         let count = queryRows.count
         let columnCount = shape.columns.count
         var rows = ContiguousArray<Row>()
@@ -849,7 +880,7 @@ struct TableRows: Sendable {
         var sparse = SparseRowState()
         var storeIndexByID = StoreIndexMap()
         // The store holds the original values; masks apply at read. Type names are cosmetic here (columns stay untyped).
-        let store = StoredResult.building(columns: shape.columns, columnTypeNames: [])
+        let filledStore = StoredResult.building(columns: shape.columns, columnTypeNames: [])
         var storeBatch: [ContiguousArray<PluginCellValue>] = []
         storeBatch.reserveCapacity(StoredResult.fillBatchRows)
         for (position, rowIndex) in zip(0..., queryRows.indices) {
@@ -881,12 +912,12 @@ struct TableRows: Sendable {
             storeIndexByID.append(id, storeIndex: position)
             storeBatch.append(normalize(values: values, toCount: columnCount))
             if storeBatch.count >= StoredResult.fillBatchRows {
-                store.append(storeBatch)
+                filledStore.append(storeBatch)
                 storeBatch.removeAll(keepingCapacity: true)
             }
         }
         if !storeBatch.isEmpty {
-            store.append(storeBatch)
+            filledStore.append(storeBatch)
         }
         return PreparedRows(
             shape: shape,
@@ -894,7 +925,7 @@ struct TableRows: Sendable {
             positions: positions,
             sparse: sparse,
             rowLocators: locators(rowLocators, rowCount: count, offset: offset),
-            store: store,
+            store: filledStore,
             storeIndexByID: storeIndexByID,
             isComplete: true
         )

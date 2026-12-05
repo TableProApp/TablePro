@@ -138,6 +138,19 @@ impl HostResultBuilder {
     pub fn held_bytes(&self) -> u64 {
         self.store.held_bytes()
     }
+
+    // Opens a column-batch sink over this store, for a driver that writes each cell straight in (the #4523 sink). The
+    // address is freed with `tablepro_batch_sink_free` after `end_batch` and before `finish`. `row_cap` is the most
+    // rows the read may hold, or 0 for no cap; the sink's `end_row`/`end_batch` return Stop once it is reached.
+    pub fn open_batch_sink(&self, row_cap: u64) -> u64 {
+        let width = self.store.columns().len();
+        let sink = Box::into_raw(Box::new(crate::batch_sink::TpBatchSink::new(
+            self.store.clone(),
+            width,
+            row_cap,
+        )));
+        sink.expose_provenance() as u64
+    }
 }
 
 fn columns_of(columns: Vec<HostColumn>) -> Arc<[ResultColumn]> {

@@ -85,6 +85,18 @@ struct MariaDBPluginQueryResult {
     var columnOrigins: [PluginColumnOrigin?]?
 }
 
+// The shape and run of a sink-filled text-protocol read (#4523), whose rows went into the sink. Mirrors
+// `MariaDBPluginQueryResult` without the rows it no longer carries, their type codes or the insert id.
+struct MariaDBSinkedQueryResult {
+    let columns: [String]
+    let columnTypeNames: [String]
+    let affectedRows: UInt64
+    let isTruncated: Bool
+    let columnMeta: [PluginColumnInfo]
+    var firstRowTime: TimeInterval?
+    var columnOrigins: [PluginColumnOrigin?]?
+}
+
 // MARK: - Connection Class
 
 // Set on the connection's queue as the user's statement goes out. One that failed before that, held back by a Stop,
@@ -1072,6 +1084,25 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
     }
 
+    // The sink twin of `executeQuery` (#4523): runs the text-protocol read and writes each cell into `sink`.
+    func executeQuery(
+        _ query: String,
+        rowCap: Int? = nil,
+        byteLimit: Int? = nil,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        progress: MySQLStatementProgress? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> MariaDBSinkedQueryResult {
+        let queryToRun = String(query)
+
+        return try await pluginDispatchAsync(on: queue) { [self] in
+            guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
+            return try executeQuerySink(
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+            )
+        }
+    }
+
     // Decided on `queue`, after every statement queued ahead of this one has run.
     func enterDatabase(
         _ database: String,
@@ -1181,6 +1212,26 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return try runStatement(query) {
             guard isHostCleanup else { return try self.runCancellableStatement(admitting: ticket, run) }
             return try self.runHostCleanup(run)
+        }
+    }
+
+    // The sink twin of `executeQuerySync`, for a user read only: no host cleanup, each cell written into `sink`.
+    private func executeQuerySink(
+        _ query: String,
+        rowCap: Int?,
+        byteLimit: Int?,
+        ticket: PluginStatementTickets.Ticket?,
+        progress: MySQLStatementProgress?,
+        into sink: PluginColumnBatchSink
+    ) throws -> MariaDBSinkedQueryResult {
+        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) in
+            try self.runTextStatement(
+                query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress,
+                into: sink
+            )
+        }
+        return try runStatement(query) {
+            try self.runCancellableStatement(admitting: ticket, run)
         }
     }
 
@@ -1412,6 +1463,179 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return MariaDBPluginQueryResult(
             columns: columns.names, columnTypes: columns.typeCodes, columnTypeNames: columns.typeNames,
             rows: rows, affectedRows: UInt64(rows.count), insertId: 0, isTruncated: truncated,
+            columnMeta: columns.metadata,
+            firstRowTime: firstRowTime ?? Date().timeIntervalSince(sentAt),
+            columnOrigins: origins
+        )
+    }
+
+    // The sink twin of `runTextStatement` (#4523): the same send, cap, byte bound, kill and trailing-result handling,
+    // each cell written into `sink` from the engine buffer instead of a `PluginCellValue`. The driver owns truncation,
+    // so instead of fetching one extra row and trimming, it writes at most `maxRows` rows and counts the extra only to
+    // set the same `isTruncated` and `serverSentMore`. The caller gates Databend out, so its rows-based affected count
+    // is not needed here.
+    private func runTextStatement(
+        _ query: String,
+        rowCap: Int?,
+        byteLimit: Int?,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int,
+        progress: MySQLStatementProgress? = nil,
+        into sink: PluginColumnBatchSink
+    ) throws -> MariaDBSinkedQueryResult {
+        let sentAt = Date()
+        let flightRows = try reconcileSelectLimit(
+            rowCap: rowCap,
+            statement: query,
+            on: mysql,
+            mayFly: mysqlStatementIsReadOnly(query)
+                && MySQLServerVersion.readsInOneFlight(banner: serverVersion(), flavor: flavor)
+        )
+        if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        progress?.noteSent()
+
+        if flightRows != nil {
+            beginFlight(generation)
+        }
+        defer {
+            if flightRows != nil { endFlight() }
+        }
+        let queryStatus: Int32
+        if let flightRows {
+            queryStatus = try sendWithSelectLimit(query, rows: flightRows, on: mysql, generation: generation)
+        } else {
+            queryStatus = query.withCString { queryPtr in
+                mysql_real_query(mysql, queryPtr, UInt(query.utf8.count))
+            }
+        }
+
+        if queryStatus != 0 {
+            throw noting(self.getError(), generation: generation)
+        }
+
+        let resultPtr = mysql_use_result(mysql)
+
+        if resultPtr == nil {
+            let fieldCount = mysql_field_count(mysql)
+            if fieldCount == 0 {
+                let affected = mysql_affected_rows(mysql)
+                try consumeTrailingResults(on: mysql, generation: generation)
+                sink.begin(columns: [], columnTypeNames: [], columnKinds: nil)
+                _ = sink.endBatch()
+                return MariaDBSinkedQueryResult(
+                    columns: [], columnTypeNames: [], affectedRows: affected, isTruncated: false,
+                    columnMeta: [], firstRowTime: Date().timeIntervalSince(sentAt)
+                )
+            } else {
+                throw self.getError()
+            }
+        }
+
+        let sessionFlavor = flavor
+        let columns = MariaDBCharacterSet.describeColumns(
+            of: mysql_fetch_fields(resultPtr),
+            count: Int(mysql_num_fields(resultPtr)),
+            encoding: connectionEncoding,
+            flavor: sessionFlavor,
+            binaryStringsAreText: binaryStringsAreText(in: query, flavor: sessionFlavor)
+        )
+        let origins = MySQLColumnOrigins.origins(
+            of: mysql_fetch_fields(resultPtr),
+            count: Int(mysql_num_fields(resultPtr)),
+            encoding: connectionEncoding,
+            flavor: sessionFlavor,
+            statement: query
+        )
+
+        sink.begin(columns: columns.names, columnTypeNames: columns.typeNames, columnKinds: nil)
+
+        let maxRows = mysqlClampedRowCap(rowCap) ?? PluginRowLimits.emergencyMax
+        let fetchLimit = maxRows == PluginRowLimits.emergencyMax ? maxRows : maxRows + 1
+        var fetched = 0
+        var serverSentMore = false
+        var bytes = 0
+        var stoppedAtByteLimit = false
+        var firstRowTime: TimeInterval?
+
+        while let rowPtr = mysql_fetch_row(resultPtr) {
+            if firstRowTime == nil { firstRowTime = Date().timeIntervalSince(sentAt) }
+            if cancellationGate.isCancelled(generation) {
+                while mysql_fetch_row(resultPtr) != nil {}
+                mysql_free_result(resultPtr)
+                discardTrailingResults(on: mysql, generation: generation)
+                throw CancellationError()
+            }
+
+            if fetched >= fetchLimit {
+                serverSentMore = true
+                break
+            }
+
+            // The (maxRows + 1)th row is counted to match the frozen fetch, never written: it is trimmed from the result.
+            if fetched < maxRows {
+                let rowBytes = writeTextProtocolRow(
+                    rowPtr, lengths: mysql_fetch_lengths(resultPtr), columns: columns, into: sink
+                )
+                _ = sink.endRow()
+                fetched += 1
+                if let byteLimit {
+                    bytes += rowBytes
+                    if bytes > byteLimit {
+                        stoppedAtByteLimit = true
+                        break
+                    }
+                }
+            } else {
+                fetched += 1
+            }
+        }
+        _ = sink.endBatch()
+
+        let outcome = mysqlBoundedFetchOutcome(
+            fetchedRows: fetched,
+            rowCap: maxRows,
+            serverSentMore: serverSentMore,
+            stoppedAtByteLimit: stoppedAtByteLimit
+        )
+        let truncated = outcome.isTruncated
+        let stoppedEarly = outcome.serverIgnoredLimit || stoppedAtByteLimit
+        if truncated {
+            logger.warning("Result set truncated at \(outcome.keptRows) rows")
+        }
+        if stoppedEarly {
+            if !sessionFlavor.dropsIdleSessionOnKillQuery {
+                killStatementOnServer(on: mysql, generation: generation)
+            }
+            while mysql_fetch_row(resultPtr) != nil {}
+        }
+
+        if cancellationGate.isCancelled(generation) {
+            mysql_free_result(resultPtr)
+            discardTrailingResults(on: mysql, generation: generation)
+            throw CancellationError()
+        }
+
+        let fetchErrno = mysql_errno(mysql)
+        if fetchErrno != 0 {
+            let error = noting(getError(), generation: generation)
+            if !isExpectedInterruption(errno: fetchErrno, message: error.message, wasTruncated: stoppedEarly) {
+                mysql_free_result(resultPtr)
+                throw error
+            }
+        }
+
+        mysql_free_result(resultPtr)
+        do {
+            try consumeTrailingResults(on: mysql, generation: generation)
+        } catch let error as MariaDBPluginError where isExpectedInterruption(
+            errno: error.code, message: error.message, wasTruncated: stoppedEarly
+        ) {
+            // The row cap's own kill stopped the routine after its first result set, the truncation already reported.
+        }
+
+        return MariaDBSinkedQueryResult(
+            columns: columns.names, columnTypeNames: columns.typeNames,
+            affectedRows: UInt64(outcome.keptRows), isTruncated: truncated,
             columnMeta: columns.metadata,
             firstRowTime: firstRowTime ?? Date().timeIntervalSince(sentAt),
             columnOrigins: origins
@@ -2084,6 +2308,18 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         columns: MySQLResultColumns
     ) -> [PluginCellValue] {
         columns.row(encoding: connectionEncoding) { index in
+            guard let value = row[index] else { return nil }
+            return UnsafeRawBufferPointer(start: value, count: Int(clamping: lengths?[index] ?? 0))
+        }
+    }
+
+    private func writeTextProtocolRow(
+        _ row: MYSQL_ROW,
+        lengths: UnsafeMutablePointer<UInt>?,
+        columns: MySQLResultColumns,
+        into sink: PluginColumnBatchSink
+    ) -> Int {
+        columns.writeRow(encoding: connectionEncoding, into: sink) { index in
             guard let value = row[index] else { return nil }
             return UnsafeRawBufferPointer(start: value, count: Int(clamping: lengths?[index] ?? 0))
         }

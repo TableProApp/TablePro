@@ -420,6 +420,38 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         return Self.capped(Self.queryResult(raw), to: rowCap)
     }
 
+    var providesColumnBatchSink: Bool { true }
+
+    // The column-batch sink read (#4523): each cell goes straight from SQLite's buffer into the store, with no
+    // `[[PluginCellValue]]`. It steps the statement with the same cap, byte bound and Stop the row path uses, so the
+    // rows, their order and the truncation flag are identical; the store, not a plugin spill, holds large results.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext,
+        into sink: PluginColumnBatchSink
+    ) async throws -> PluginSinkedResult {
+        let rules = SQLiteStatementRules(context)
+        let cappedRows = Self.returnsRows(query) ? rowCap : nil
+        let bound = SQLiteReadBound.ifSet(rowCap: cappedRows, byteLimit: rules.readsOnly ? context.resultByteLimit : nil)
+        let sinked = try await backend.executeQuery(
+            query, parameters: parameters, rules: rules, bound: bound, isUserStatement: true, into: sink
+        )
+        return Self.sinkedResult(sinked)
+    }
+
+    private static func sinkedResult(_ raw: SQLiteSinkedResult) -> PluginSinkedResult {
+        PluginSinkedResult(
+            columns: raw.columns,
+            columnTypeNames: raw.columnTypeNames,
+            rowsAffected: raw.rowsAffected,
+            timing: PluginQueryTiming(total: raw.executionTime),
+            isTruncated: raw.isTruncated,
+            columnOrigins: raw.columnOrigins
+        )
+    }
+
     // A context the read-only mode does not cover goes back to the host as PluginKit's default sends it.
     func executeBoundedQuery(
         query: String,

@@ -12,6 +12,7 @@ import Foundation
 import os
 import OSLog
 import TableProCoreTypes
+import TableProGeometry
 import TableProKerberos
 import TableProPluginKit
 import TableProPostgreSQLCore
@@ -2772,6 +2773,267 @@ extension LibPQPluginConnection {
                 tally.take(.failed(CancellationError()))
             } else {
                 tally.take(.failed(lostConnection(error, on: conn, sent: true)))
+            }
+        }
+    }
+}
+
+// MARK: - Column-Batch Sink Read
+
+// The sink twin of the row-by-row read (#4523): each user SELECT's cells go straight from libpq's buffer into the core
+// store, with no `[[PluginCellValue]]`. Row-mode, cap, cancellation and PostGIS rendering match `rowByRowReadSync`.
+extension LibPQPluginConnection {
+    func executeSingleStatement(
+        _ query: String,
+        keeping: Int = PluginRowLimits.emergencyMax,
+        probesBeforeBlock: Bool = false,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> LibPQSinkedReadOutcome {
+        let queryToRun = String(query)
+
+        return try await pluginDispatchAsync(on: queue) { [self] in
+            guard !isShuttingDown else { throw LibPQPluginError.notConnected }
+            return try admitting(ticket) {
+                try rowByRowReadSync(
+                    queryToRun, parameters: [], keeping: keeping, probesBeforeBlock: probesBeforeBlock, into: sink
+                )
+            }
+        }
+    }
+
+    func executeParameterizedQuery(
+        _ query: String,
+        parameters: [PluginCellValue],
+        keeping: Int = PluginRowLimits.emergencyMax,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> LibPQSinkedReadOutcome {
+        let queryToRun = String(query)
+        let params = parameters
+
+        return try await pluginDispatchAsync(on: queue) { [self] in
+            guard !isShuttingDown else { throw LibPQPluginError.notConnected }
+            return try admitting(ticket) {
+                try rowByRowReadSync(queryToRun, parameters: params, keeping: keeping, into: sink)
+            }
+        }
+    }
+
+    // Read-only has no byte or row bound here: a bounded read-only read goes through the cursor, which the sink path does
+    // not twin. No params reads with an empty bind list, as `executeQuerySync(singleStatement:)` does.
+    func executeReadOnlyStatement(
+        _ statement: String,
+        parameters: [PluginCellValue]?,
+        scope: LibPQReadOnlyTransaction.Scope,
+        ticket: PluginStatementTickets.Ticket? = nil,
+        into sink: PluginColumnBatchSink
+    ) async throws -> LibPQSinkedReadOutcome {
+        let statementToRun = String(statement)
+        let params = parameters
+
+        return try await pluginDispatchAsync(on: queue) { [self] in
+            guard !isShuttingDown, let conn = connectionHandle else { throw LibPQPluginError.notConnected }
+            if let ended = sessionEndedBeforeSending(conn) { throw ended }
+            return try admitting(ticket) {
+                try LibPQReadOnlyTransaction.run(
+                    state: transactionStateOnQueue().sessionTransactionState,
+                    scope: scope,
+                    send: { try runReadOnlyControl($0, on: conn) }
+                ) {
+                    try rowByRowReadSync(statementToRun, parameters: params ?? [], into: sink)
+                }
+            }
+        }
+    }
+
+    private struct SinkRead {
+        var metadata: ColumnMetadata?
+        var columnSources: [PostgreSQLColumnOrigins.Source?] = []
+        var geometry: [Int: String] = [:]
+        var began = false
+        var rowCount = 0
+        var affectedRows = 0
+        var commandTag: String?
+        var firstRowTime: TimeInterval?
+    }
+
+    // The sink twin of `rowByRowReadSync`: the same send, row-mode, cap and Stop, each cell written into the sink from
+    // libpq's buffer. The driver owns truncation, so `endRow` / `endBatch` returns are ignored.
+    fileprivate func rowByRowReadSync(
+        _ query: String,
+        parameters: [PluginCellValue],
+        keeping: Int = PluginRowLimits.emergencyMax,
+        probesBeforeBlock: Bool = false,
+        into sink: PluginColumnBatchSink
+    ) throws -> LibPQSinkedReadOutcome {
+        guard !isShuttingDown, let conn = connectionHandle else { throw LibPQPluginError.notConnected }
+
+        let generation = try beginGeneration()
+        defer { cancellationGate.endQuery(generation) }
+        defer { refreshStandardConformingStrings(from: conn) }
+
+        let sentAt = Date()
+        let cancelsOutput = cancelsAbandonedOutput(conn)
+        finishAbandonedResults(conn, cancellingOutput: cancelsOutput)
+        if probesBeforeBlock { try probeSavepointsBeforeBlock(opening: query, conn: conn, generation: generation) }
+        let sent: Int32 = try LibPQParameterBuffers.with(parameters) { values, lengths, formats in
+            if let ended = sessionEndedBeforeSending(conn) { throw ended }
+            return query.withCString { queryPtr in
+                PQsendQueryParams(conn, queryPtr, Int32(parameters.count), nil, values, lengths, formats, 0)
+            }
+        }
+        guard sent != 0 else { throw lostConnection(getError(from: conn), on: conn, sent: false) }
+        guard LibPQRowMode.enter(conn) else {
+            _ = cancelAndDrain(conn, suppressCancel: !cancelsOutput)
+            recordTransactionState(of: conn)
+            throw LibPQPluginError(message: "Failed to enter row-by-row mode", sqlState: nil, detail: nil)
+        }
+
+        var state = SinkRead()
+        let maxRows = max(keeping, 0)
+        var failure: LibPQPluginError?
+
+        while let result = PQgetResult(conn) {
+            let status = PQresultStatus(result)
+            if state.firstRowTime == nil { state.firstRowTime = Date().timeIntervalSince(sentAt) }
+            if state.metadata == nil, Self.carriesRowDescription(status) {
+                let metadata = readColumnMetadata(from: result)
+                state.metadata = metadata
+                state.columnSources = PostgreSQLColumnOrigins.sources(of: result)
+                state.geometry = geometryColumns(oids: metadata.columnOids)
+                // Begin with the raw type names geometry-adjusted; unknown oids are resolved only after the drain, so a
+                // type created since connect shows its begin-time name in the store header. Cells stay byte-identical.
+                sink.begin(
+                    columns: metadata.columns,
+                    columnTypeNames: Self.geometryAdjusted(metadata.columnTypeNames, geometry: state.geometry),
+                    columnKinds: nil
+                )
+                state.began = true
+            }
+
+            if LibPQRowMode.carriesRows(status) {
+                let oids = state.metadata?.columnOids ?? []
+                for rowIndex in 0..<PQntuples(result) {
+                    state.rowCount += 1
+                    if state.rowCount <= maxRows {
+                        Self.writeRow(rowIndex, of: result, oids: oids, geometry: state.geometry, into: sink)
+                        _ = sink.endRow()
+                    }
+                }
+                PQclear(result)
+                if cancellationGate.isCancelled(generation) {
+                    _ = finishPendingResults(conn, cancellingOutput: false)
+                    recordTransactionState(of: conn)
+                    throw CancellationError()
+                }
+            } else if status == PGRES_TUPLES_OK {
+                state.commandTag = getCommandTag(from: result)
+                PQclear(result)
+            } else if status == PGRES_COMMAND_OK {
+                state.affectedRows = getAffectedRows(from: result)
+                state.commandTag = getCommandTag(from: result)
+                PQclear(result)
+            } else if let copy = LibPQCopyState.copy(of: result) {
+                PQclear(result)
+                let error = abandonedCopyError(copy, conn: conn, cancellingOutput: cancelsOutput, generation: generation)
+                recordTransactionState(of: conn)
+                throw error
+            } else {
+                failure = getResultError(from: result)
+                PQclear(result)
+                break
+            }
+        }
+
+        _ = finishPendingResults(conn, cancellingOutput: cancelsOutput)
+        recordTransactionState(of: conn)
+        if let failure {
+            if cancellationGate.isCancelled(generation) { throw CancellationError() }
+            throw lostConnection(failure, on: conn, sent: true)
+        }
+        return finishedSinkedRead(state, maxRows: maxRows, conn: conn, into: sink)
+    }
+
+    private func finishedSinkedRead(
+        _ state: SinkRead,
+        maxRows: Int,
+        conn: OpaquePointer,
+        into sink: PluginColumnBatchSink
+    ) -> LibPQSinkedReadOutcome {
+        guard let rawMetadata = state.metadata else {
+            if !state.began { sink.begin(columns: [], columnTypeNames: [], columnKinds: nil) }
+            _ = sink.endBatch()
+            noteCommandTag(state.commandTag, conn: conn)
+            return LibPQSinkedReadOutcome(
+                columns: [],
+                columnTypeNames: [],
+                affectedRows: state.affectedRows,
+                isTruncated: false,
+                firstRowTime: state.firstRowTime,
+                columnSources: []
+            )
+        }
+        _ = sink.endBatch()
+        if state.rowCount > maxRows, maxRows == PluginRowLimits.emergencyMax {
+            Self.logger.warning("Result set truncated at \(maxRows) rows")
+        }
+        // Resolving an unknown oid changes only its type name, never its oid, so the geometry columns are the same set.
+        let metadata = resolvingUnknownTypes(rawMetadata, conn: conn)
+        return LibPQSinkedReadOutcome(
+            columns: metadata.columns,
+            columnTypeNames: Self.geometryAdjusted(metadata.columnTypeNames, geometry: state.geometry),
+            affectedRows: state.rowCount,
+            isTruncated: state.rowCount > maxRows,
+            firstRowTime: state.firstRowTime,
+            columnSources: state.columnSources
+        )
+    }
+
+    // The columns whose oid is a postgis geometry/geography base type, each mapped to the type name to show, as
+    // `PostGISTypes.rendering` reads them. Empty when the session saw no postgis types.
+    private func geometryColumns(oids: [UInt32]) -> [Int: String] {
+        let types = typeNames.postgisTypes
+        guard !types.isEmpty else { return [:] }
+        var map: [Int: String] = [:]
+        for (index, oid) in oids.enumerated() where types[oid] != nil { map[index] = types[oid] }
+        return map
+    }
+
+    // The type names with the geometry columns' entry set to the postgis type name, as `PostGISTypes.rendering` sets it.
+    private static func geometryAdjusted(_ names: [String], geometry: [Int: String]) -> [String] {
+        guard !geometry.isEmpty else { return names }
+        var adjusted = names
+        for (index, name) in geometry where index < adjusted.count { adjusted[index] = name }
+        return adjusted
+    }
+
+    // One row's cells, each written from libpq's buffer: null first, then per `LibPQCellDecoding`, with geometry hex
+    // rewritten to EWKT inline, as `PostGISTypes.rendering` does over materialized rows. A geometry value that does not
+    // read as EWKB keeps its hex.
+    private static func writeRow(
+        _ index: Int32,
+        of result: OpaquePointer,
+        oids: [UInt32],
+        geometry: [Int: String],
+        into sink: PluginColumnBatchSink
+    ) {
+        for column in oids.indices {
+            let col = Int32(column)
+            guard PQgetisnull(result, index, col) != 1, let valuePtr = PQgetvalue(result, index, col) else {
+                sink.appendNull(column: column)
+                continue
+            }
+            let bytes = UnsafeRawBufferPointer(start: valuePtr, count: Int(PQgetlength(result, index, col)))
+            if geometry[column] != nil {
+                let hex = LibPQCellDecoding.text(from: bytes)
+                if let ewkt = EWKTWriter.string(fromHex: hex) {
+                    sink.appendText(column: column, utf8: ewkt)
+                } else {
+                    sink.appendText(column: column, bytes)
+                }
+            } else {
+                LibPQCellDecoding.write(bytes, oid: oids[column], column: column, into: sink)
             }
         }
     }

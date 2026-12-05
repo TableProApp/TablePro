@@ -107,6 +107,20 @@ protocol DatabaseDriver: AnyObject, Sendable {
         context: PluginStatementContext
     ) async throws -> QueryResult
 
+    // Whether this driver fills a column-batch sink (#4523) instead of allocating `[[PluginCellValue]]`. Only when true
+    // does `QueryExecutor` take the sink path, so a driver that stays on the row path is untouched.
+    var providesColumnBatchSink: Bool { get }
+
+    // Runs a user query writing each cell straight into `sink`'s store; returns the result's shape and run with no rows.
+    // Called only when `providesColumnBatchSink` is true.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [Any?]?,
+        context: PluginStatementContext,
+        into sink: StoredResultSink
+    ) async throws -> QueryResult
+
     func executeParameterized(
         query: String,
         parameters: [Any?],
@@ -568,6 +582,28 @@ extension DatabaseDriver {
     }
 
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> QueryResult? { nil }
+
+    var providesColumnBatchSink: Bool { false }
+
+    // The default for a driver that stays on the row path: run it and replay the rows through the sink, so the store
+    // ends up the same. The host takes the sink path only when `providesColumnBatchSink` is true, so a row-path driver
+    // never reaches this; it keeps the protocol total. `fetchQueryDataViaSink` reads the store, not the returned rows.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [Any?]?,
+        context: PluginStatementContext,
+        into sink: StoredResultSink
+    ) async throws -> QueryResult {
+        let result = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters, context: context)
+        sink.begin(columns: result.columns, columnTypeNames: [], columnKinds: nil)
+        rows: for row in result.rows {
+            for (column, cell) in row.enumerated() { sink.append(cell: cell, column: column) }
+            if !sink.endRow() { break rows }
+        }
+        _ = sink.endBatch()
+        return result
+    }
 
     // A driver without its own overload ignores every field, so a read-only mode, a statement policy or a catalog pin
     // it was asked for would silently not happen.
