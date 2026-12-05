@@ -757,6 +757,9 @@ struct TabDisplayState: Equatable {
 
     @MainActor
     mutating func replaceUnpinnedResults(with newResults: [ResultSet]) {
+        // Seal each store as its result joins the strip so an off-screen one (a multi-statement run's other results)
+        // counts against the memory budget and can spill (#4556); no installed store is grown after this.
+        for result in newResults { result.tableRows.store?.markComplete() }
         resultSets = resultSets.filter { $0.isPinned } + newResults
         activeResultSetId = newResults.last?.id ?? resultSets.last?.id
         leaveOutputModeWithoutOutput()
@@ -765,6 +768,7 @@ struct TabDisplayState: Equatable {
     @MainActor
     mutating func replaceResult(_ outgoingId: UUID, with result: ResultSet) {
         guard let index = resultSets.firstIndex(where: { $0.id == outgoingId }) else { return }
+        result.tableRows.store?.markComplete()
         result.label = resultSets[index].label
         result.isPinned = resultSets[index].isPinned
         resultSets[index] = result

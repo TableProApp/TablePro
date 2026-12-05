@@ -103,6 +103,23 @@ struct TabSessionRegistryTests {
         #expect(session.dataRevision > afterFirst)
     }
 
+    @Test("Committing a store-backed result seals its store so the off-screen budget can spill it")
+    func committedStoreBackedResultIsSealed() {
+        let registry = TabSessionRegistry()
+        let session = TabSession()
+        registry.register(session)
+        let rows = TableRows.from(
+            queryRows: [[.text("1"), .text("a")], [.text("2"), .text("b")]],
+            columns: ["id", "name"],
+            columnTypes: [.integer(rawType: nil), .text(rawType: nil)]
+        )
+        #expect(rows.store?.isFinished == false)
+
+        registry.setTableRows(rows, for: session.id)
+
+        #expect(registry.tableRows(for: session.id).store?.isFinished == true)
+    }
+
     @Test("updateTableRows bumps dataRevision")
     func updateTableRowsBumpsDataRevision() {
         let registry = TabSessionRegistry()
