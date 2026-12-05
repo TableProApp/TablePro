@@ -157,7 +157,7 @@
   {
     "id": "swift-asn1",
     "name": "swift-asn1",
-    "version": "1.5.1, 1.7.1",
+    "version": "1.7.1",
     "spdx": "Apache-2.0",
     "copyrights": [
       "Copyright 2022 The SwiftASN1 Project",
@@ -202,7 +202,7 @@
   {
     "id": "swift-crypto",
     "name": "swift-crypto",
-    "version": "4.2.0, 4.5.1",
+    "version": "4.5.1",
     "spdx": "Apache-2.0",
     "copyrights": [
       "Copyright 2019 The SwiftCrypto Project",
