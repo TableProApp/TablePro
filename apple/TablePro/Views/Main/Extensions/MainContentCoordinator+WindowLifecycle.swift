@@ -85,9 +85,6 @@ extension MainContentCoordinator {
         guard let windowId,
               let window = WindowLifecycleMonitor.shared.window(for: windowId) else { return false }
         (window.contentViewController as? MainSplitViewController)?.selectHostedConnection(connectionId)
-        if let group = window.tabGroup, group.selectedWindow !== window {
-            group.selectedWindow = window
-        }
         window.makeKeyAndOrderFront(nil)
         return true
     }

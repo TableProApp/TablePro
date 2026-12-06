@@ -106,25 +106,10 @@ internal enum ConnectionWindowPaneResolver {
         }
     }
 
-    /// Whether the connections strip stands, given the preference that normally governs it.
-    ///
-    /// The preference hides a switcher the user reaches other ways: the object browser sits beside
-    /// it and the tab strip runs under the toolbar. A pane with no content leaves both of those
-    /// empty, so the strip is the only thing on screen naming the connections the window still has,
-    /// and the preference stops applying for as long as that lasts.
-    ///
-    /// Closing is passed in rather than read off the pane. A window that is tearing down resolves
-    /// to `empty`, but so does a workspace whose connection never resolved, and a `connected` one
-    /// with no renderable session behind it, so `empty` cannot be asked which of those it is.
-    /// Laying a switcher over a window that is going away and stranding a window that is not are
-    /// the same mistake read from the same value.
-    internal static func showsWorkspaceRail(
-        preferenceEnabled: Bool,
-        workspaceCount: Int,
-        pane: ConnectionWindowPane,
-        isClosing: Bool
-    ) -> Bool {
-        guard workspaceCount > 1, !isClosing else { return false }
-        return preferenceEnabled || !pane.hasContent
+    // The setting alone shows the strip, with one entry too, so it never comes and goes on its own.
+    // A closing window gets none, which the pane cannot say, since a closing window and an
+    // unresolved connection both resolve to `empty`.
+    internal static func showsWorkspaceRail(preferenceEnabled: Bool, isClosing: Bool) -> Bool {
+        preferenceEnabled && !isClosing
     }
 }

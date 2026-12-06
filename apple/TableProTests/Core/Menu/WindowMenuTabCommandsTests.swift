@@ -225,17 +225,6 @@ struct RecentTabMenuValidationTests {
         }
     }
 
-    // Control-Tab is AppKit's window-tab chord, so with no editor tab to switch to it switches the window's tabs.
-    @Test("Enabled in a window tab group even with no editor tab to switch to")
-    @MainActor
-    func windowTabsKeepTheChord() {
-        var fallback = context(connected: false, hasTab: false)
-        fallback.hasOtherWindowTabs = true
-        for selector in selectors {
-            #expect(MainSplitViewController.isEnabled(selector, context: fallback))
-        }
-    }
-
     @Test("At most the connection on screen is frontmost, and only in the key window")
     @MainActor
     func frontmostRule() {

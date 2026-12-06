@@ -133,8 +133,7 @@ internal final class TabRouter {
         WindowManager.shared.openInNewWindow(
             payload: payload,
             activate: true,
-            autoConnect: true,
-            joinsTabGroup: false
+            autoConnect: true
         )
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         WindowOpener.shared.closeWelcome()
@@ -152,12 +151,6 @@ internal final class TabRouter {
         }
         if let existing = WindowLifecycleMonitor.shared.mostRecentWindow(for: id)
             ?? WindowManager.shared.window(for: id) {
-            /// A window that is a background member of a tab group is one AppKit will make key
-            /// without bringing to the front of its group, so the tab has to be selected first or
-            /// the user is left looking at a different one.
-            if let group = existing.tabGroup, group.selectedWindow !== existing {
-                group.selectedWindow = existing
-            }
             existing.makeKeyAndOrderFront(nil)
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
             WindowOpener.shared.closeWelcome()

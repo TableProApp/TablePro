@@ -639,7 +639,6 @@ final class MainContentCommandActions: ObservableObject {
             return .closed
         }
 
-        selectInTabGroup()
         guard hasUnsavedWorkInWindow else {
             guard await confirmsStoppingWork(work) else { return .cancelled }
             stop(work)
@@ -677,17 +676,6 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.contentWindow ?? window ?? NSApp.keyWindow
     }
 
-    // A background tabbed window is occluded, so its confirmation sheet would animate where the user cannot see it.
-    private func selectInTabGroup() {
-        guard let target = coordinator?.contentWindow ?? window,
-              let tabGroup = target.tabGroup,
-              tabGroup.selectedWindow !== target else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            tabGroup.selectedWindow = target
-        }
-    }
-
     // Called before the close dispatch: two of its three branches tear the window down with no later chance to capture.
     private func captureClosingTabsForRecovery() {
         guard let coordinator else { return }
@@ -711,10 +699,9 @@ final class MainContentCommandActions: ObservableObject {
             return
         }
 
-        let visibleTabbedWindows = (window.tabbedWindows ?? [window]).filter(\.isVisible)
-        Self.logger.info("[close] finish visibleTabs=\(visibleTabbedWindows.count) tabManagerTabs=\(self.coordinator?.tabManager.tabs.count ?? 0)")
+        Self.logger.info("[close] finish tabManagerTabs=\(self.coordinator?.tabManager.tabs.count ?? 0)")
 
-        if visibleTabbedWindows.count > 1 || coordinator?.tabManager.tabs.isEmpty == true {
+        if coordinator?.tabManager.tabs.isEmpty == true {
             window.close()
         } else {
             clearTabsInPlace()

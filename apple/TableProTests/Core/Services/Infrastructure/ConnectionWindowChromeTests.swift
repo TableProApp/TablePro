@@ -27,13 +27,18 @@ struct ConnectionWindowChromeTests {
         }
     }
 
-    @Test("A failed connect leaves the window's shape alone, whatever else the window holds")
+    @Test("A failed connect leaves the window's shape alone, with the connections strip shown or hidden")
     func failureLeavesTheShapeAlone() throws {
         let harness = try Harness()
-        defer { harness.tearDown() }
+        let previous = AppSettingsManager.shared.general.showWorkspaceRail
+        defer {
+            AppSettingsManager.shared.general.showWorkspaceRail = previous
+            harness.tearDown()
+        }
 
-        for count in [1, 2] {
-            harness.setHostedWorkspaceCount(count)
+        for shown in [true, false] {
+            harness.setRailPreference(shown)
+            harness.applyRailRule()
             harness.controller.transition(
                 to: .unavailable(.failed(ConnectionFailureInfo(message: "refused"))),
                 for: harness.selected.connectionId
@@ -69,7 +74,7 @@ struct ConnectionWindowChromeTests {
         let harness = try Harness()
         defer { harness.tearDown() }
 
-        harness.setHostedWorkspaceCount(2)
+        harness.applyRailRule()
         harness.controller.transition(to: .connecting, for: harness.selected.connectionId)
 
         #expect(harness.controller.currentPane == .connecting)
@@ -302,11 +307,9 @@ struct ConnectionWindowChromeTests {
         ))
     }
 
-    /// The preference governs a strip the user can do without while the object browser and the tab
-    /// strip both name something. A pane with no content leaves both empty, and then the strip is
-    /// the only thing on screen naming the window's other connections.
-    @Test("Hiding the connections strip cannot strand a window that has somewhere else to go")
-    func stripOutlivesThePreferenceWhileItIsTheOnlyRouteOut() throws {
+    // The strip no longer comes back on its own when a connection goes down: only the setting moves it.
+    @Test("A hidden connections strip stays hidden when the connection goes down")
+    func hiddenStripStaysHiddenWithoutContent() throws {
         let harness = try Harness()
         let previous = AppSettingsManager.shared.general.showWorkspaceRail
         defer {
@@ -315,11 +318,26 @@ struct ConnectionWindowChromeTests {
         }
 
         harness.setRailPreference(false)
-        harness.setHostedWorkspaceCount(2)
+        harness.applyRailRule()
         harness.controller.transition(
             to: .unavailable(.disconnectedByUser),
             for: harness.selected.connectionId
         )
+
+        #expect(!harness.controller.isWorkspaceRailVisible)
+    }
+
+    @Test("The connections strip shows with a single connection while the setting is on")
+    func stripShowsWithOneConnection() throws {
+        let harness = try Harness()
+        let previous = AppSettingsManager.shared.general.showWorkspaceRail
+        defer {
+            AppSettingsManager.shared.general.showWorkspaceRail = previous
+            harness.tearDown()
+        }
+
+        harness.setRailPreference(true)
+        harness.applyRailRule()
 
         #expect(harness.controller.isWorkspaceRailVisible)
     }
@@ -334,7 +352,7 @@ struct ConnectionWindowChromeTests {
         }
 
         harness.setRailPreference(false)
-        harness.setHostedWorkspaceCount(2)
+        harness.applyRailRule()
         harness.attachRenderableSession()
         harness.controller.transition(to: .connected, for: harness.selected.connectionId)
 
@@ -387,7 +405,7 @@ struct ConnectionWindowChromeTests {
         #expect(harness.controller.commandActions == nil)
 
         let context = harness.controller.menuValidationContext
-        #expect(context.canToggleWorkspaceRail == harness.controller.canToggleWorkspaceRail)
+        #expect(context.canCycleWorkspaces == harness.controller.canCycleWorkspaces)
     }
 
     private static let everyPhase: [ConnectionWindowPhase] = [
@@ -444,11 +462,8 @@ struct ConnectionWindowChromeTests {
             if controller.isTrailingPaneOpen { controller.hideTrailingPane() }
         }
 
-        /// How many workspaces the strip has to offer is an app-wide question the harness's
-        /// unregistered window cannot answer, so the count is handed to the controller directly.
-        /// Everything downstream of it is the shipping rule.
-        func setHostedWorkspaceCount(_ count: Int) {
-            controller.applyRailVisibility(workspaceCount: count)
+        func applyRailRule() {
+            controller.applyRailVisibility()
         }
 
         /// The Show Connections preference, which the rule reads globally.

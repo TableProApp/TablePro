@@ -38,10 +38,6 @@ internal struct HostedTabRouting {
                   host.workspaces.contains(coordinator.connectionId) else { return false }
             host.selectHostedConnection(coordinator.connectionId)
             coordinator.tabManager.selectedTabId = tabId
-            /// AppKit makes a background member of a tab group key without bringing it to the front.
-            if let group = window.tabGroup, group.selectedWindow !== window {
-                group.selectedWindow = window
-            }
             window.makeKeyAndOrderFront(nil)
             return true
         },

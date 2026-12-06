@@ -110,7 +110,7 @@ struct ConnectionWindowInitialFocusTests {
         let previous = AppSettingsManager.shared.general.showWorkspaceRail
         AppSettingsManager.shared.general.showWorkspaceRail = true
         defer { AppSettingsManager.shared.general.showWorkspaceRail = previous }
-        split.applyRailVisibility(workspaceCount: 2)
+        split.applyRailVisibility()
         try #require(split.isWorkspaceRailVisible, "The strip has to be on screen for this to test anything")
 
         window.orderFront(nil)
