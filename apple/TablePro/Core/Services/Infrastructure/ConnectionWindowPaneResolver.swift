@@ -106,10 +106,9 @@ internal enum ConnectionWindowPaneResolver {
         }
     }
 
-    // The setting alone shows the strip, with one entry too, so it never comes and goes on its own.
-    // A closing window gets none, which the pane cannot say, since a closing window and an
-    // unresolved connection both resolve to `empty`.
-    internal static func showsWorkspaceRail(preferenceEnabled: Bool, isClosing: Bool) -> Bool {
-        preferenceEnabled && !isClosing
+    // A lone entry has nothing to switch to. A closing window gets none, which the pane cannot say,
+    // since a closing window and an unresolved connection both resolve to `empty`.
+    internal static func showsWorkspaceRail(preferenceEnabled: Bool, workspaceCount: Int, isClosing: Bool) -> Bool {
+        preferenceEnabled && workspaceCount > 1 && !isClosing
     }
 }

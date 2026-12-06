@@ -12,7 +12,7 @@ struct SidebarTabsSettingsView: View {
             Section("Sidebar") {
                 Toggle(isOn: $settings.showWorkspaceRail) {
                     Text("Show connections")
-                    Text("A strip on the window's leading edge with each open connection and database.")
+                    Text("A strip on the window's leading edge with each open connection and database. It appears once more than one is open.")
                 }
                 .accessibilityIdentifier("show-connections-toggle")
 

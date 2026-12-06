@@ -54,17 +54,23 @@ struct ConnectionWindowPaneResolverTests {
         }
     }
 
-    @Test("The setting alone shows the strip")
-    func settingAloneGovernsTheStrip() {
-        #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, isClosing: false))
-        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: false, isClosing: false))
+    @Test("A lone workspace never earns a strip")
+    func loneWorkspaceHasNoStrip() {
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, workspaceCount: 1, isClosing: false))
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, workspaceCount: 0, isClosing: false))
+    }
+
+    @Test("The setting shows the strip once a second workspace exists")
+    func settingGovernsTheStripFromTwoWorkspaces() {
+        #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, workspaceCount: 2, isClosing: false))
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: false, workspaceCount: 2, isClosing: false))
     }
 
     // Closing cannot be read off the pane: a closing window and a workspace with no connection resolve to the same one.
     @Test("A closing window is given no strip")
     func closingWindowNeverGainsAStrip() {
-        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, isClosing: true))
-        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: false, isClosing: true))
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, workspaceCount: 2, isClosing: true))
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: false, workspaceCount: 2, isClosing: true))
     }
 
     // MARK: - Dialling
