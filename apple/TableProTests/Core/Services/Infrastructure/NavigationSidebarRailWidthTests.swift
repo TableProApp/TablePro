@@ -233,16 +233,18 @@ extension GlobalStateSuites {
         @Test(
             "An animated show widens the sidebar's range once the strip is in, not before",
             .appSettings {
-                $0.general.showWorkspaceRail = true
+                $0.general.showWorkspaceRail = false
                 $0.general.sidebarRowSize = .medium
             }
         )
         func animatedShowWidensTheSidebarRange() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
+            host.split.reducesMotion = { false }
             let hidden = host.split.sidebarThicknessRange
 
-            host.split.applyRailVisibility(workspaceCount: 2)
+            AppSettingsManager.shared.general.showWorkspaceRail = true
+            host.split.applyRailVisibility()
             try #require(host.split.isWorkspaceRailVisible)
             #expect(host.split.sidebarThicknessRange.min == hidden.min)
             #expect(host.split.sidebarThicknessRange.max == hidden.max)
@@ -262,6 +264,31 @@ extension GlobalStateSuites {
         }
 
         @Test(
+            "Under Reduce Motion the strip shows at once and the sidebar's range widens with it",
+            .appSettings {
+                $0.general.showWorkspaceRail = false
+                $0.general.sidebarRowSize = .medium
+            }
+        )
+        func reducedMotionShowWidensTheSidebarRangeAtOnce() throws {
+            let host = MainWindowHost()
+            defer { host.tearDown() }
+            host.split.reducesMotion = { true }
+
+            AppSettingsManager.shared.general.showWorkspaceRail = true
+            host.split.applyRailVisibility()
+            try #require(host.split.isWorkspaceRailVisible)
+            host.window.layoutIfNeeded()
+
+            let allowance = WorkspaceRailMetrics.medium.minimumWidth + 1
+            #expect(host.split.railAllowance == allowance)
+            #expect(
+                host.split.sidebarThicknessRange.min
+                    == MainSplitViewController.resolveSidebarMinimumThickness(railAllowance: allowance)
+            )
+        }
+
+        @Test(
             "Widening the strip widens the sidebar's range with it",
             .appSettings {
                 $0.general.showWorkspaceRail = true
@@ -271,7 +298,7 @@ extension GlobalStateSuites {
         func wideningTheStripWidensTheSidebarRange() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
-            host.split.applyRailVisibility(workspaceCount: 2)
+            host.split.applyRailVisibility()
             try await host.waitForRail()
 
             let railSplit = try host.railSplitView()
@@ -299,7 +326,7 @@ extension GlobalStateSuites {
         func paneCommandsPassTheSidebarSplit() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
-            host.split.applyRailVisibility(workspaceCount: 2)
+            host.split.applyRailVisibility()
             try await host.waitForRail()
             let sidebar = try host.navigationSidebar()
 
@@ -339,7 +366,7 @@ extension GlobalStateSuites {
         func sidebarRangeFollowsTheIconSize() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
-            host.split.applyRailVisibility(workspaceCount: 2)
+            host.split.applyRailVisibility()
             try await host.waitForRail()
 
             for (preference, layout) in [

@@ -135,13 +135,8 @@ internal final class WindowManager {
             .workspaces.workspace(for: connectionId)?.sessionState?.coordinator
     }
 
-    /// A window that is a background member of a native tab group is made key without being
-    /// brought to the front of its group, so it is selected in the group first.
     internal func bringToFront(_ window: NSWindow?) {
         guard let window else { return }
-        if let group = window.tabGroup, group.selectedWindow !== window {
-            group.selectedWindow = window
-        }
         window.makeKeyAndOrderFront(nil)
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
     }
@@ -297,15 +292,10 @@ internal final class WindowManager {
 
         (window.contentViewController as? MainSplitViewController)?.hostsDetachedTab = true
 
-        /// Ordered front as a window of its own. Left at `.automatic` the system preference can
-        /// merge it straight back into the tab group it was asked to leave, which is the trap
-        /// `openStandaloneWindow` already documents.
-        window.tabbingMode = .disallowed
         if let dropPoint {
             window.setFrameTopLeftPoint(NSPoint(x: dropPoint.x - Self.droppedWindowInset.width, y: dropPoint.y + Self.droppedWindowInset.height))
         }
         window.makeKeyAndOrderFront(nil)
-        window.tabbingMode = .automatic
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         return true
     }
@@ -442,27 +432,15 @@ internal final class WindowManager {
             adopting: workspace
         ) else { return false }
 
-        /// The system preference can tab a window on its own, without anyone asking AppKit to.
-        /// Refused for the moment the window is placed, then allowed again, because a window moved
-        /// out by hand is still entitled to be merged back by hand.
-        window.tabbingMode = .disallowed
         window.makeKeyAndOrderFront(nil)
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
-        window.tabbingMode = .automatic
         return true
     }
 
-    /// Forced, rather than the adoption `openTab` prefers.
-    ///
-    /// `joinsTabGroup` is the difference between "not in the window it would have been adopted
-    /// into" and "in a window of its own". Left alone, this joins the existing group, so a caller
-    /// that wants two connections side by side has to say so: without it the new window arrives as
-    /// a native tab of the very window it was meant to sit beside.
     internal func openInNewWindow(
         payload: EditorTabPayload,
         activate: Bool,
-        autoConnect: Bool,
-        joinsTabGroup: Bool = true
+        autoConnect: Bool
     ) {
         let t0 = Date()
         Self.lifecycleLogger.info(
@@ -488,40 +466,11 @@ internal final class WindowManager {
             return
         }
 
-        // orderFront before addTabbedWindow avoids a synchronous full-tree
-        // SwiftUI layout pass that adds 700-900ms per open.
-        let tabbingId = window.tabbingIdentifier
-        let sibling = joinsTabGroup ? findSibling(tabbingIdentifier: tabbingId, excluding: window) : nil
-
-        if let sibling {
-            let target = sibling.tabbedWindows?.last ?? sibling
-            target.addTabbedWindow(window, ordered: .above)
-            if activate {
-                window.makeKeyAndOrderFront(nil)
-            }
-            Self.lifecycleLogger.info(
-                "[open] WindowManager joined existing tab group payloadId=\(payload.id, privacy: .public) tabbingId=\(tabbingId, privacy: .public)"
-            )
+        if activate {
+            window.makeKeyAndOrderFront(nil)
+            AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         } else {
-            /// The system preference can tab a window on its own, without anyone asking AppKit to,
-            /// so a window asked to stand apart refuses for the moment it is placed and allows it
-            /// again straight after: standing apart now does not cost it the right to be merged by
-            /// hand later.
-            if !joinsTabGroup {
-                window.tabbingMode = .disallowed
-            }
-            if activate {
-                window.makeKeyAndOrderFront(nil)
-                AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
-            } else {
-                window.orderFront(nil)
-            }
-            if !joinsTabGroup {
-                window.tabbingMode = .automatic
-            }
-            Self.lifecycleLogger.info(
-                "[open] WindowManager standalone window payloadId=\(payload.id, privacy: .public) tabbingId=\(tabbingId, privacy: .public)"
-            )
+            window.orderFront(nil)
         }
 
         Self.lifecycleLogger.info(
@@ -728,19 +677,5 @@ internal final class WindowManager {
     internal static func isMainWindow(_ window: NSWindow) -> Bool {
         guard let raw = window.identifier?.rawValue else { return false }
         return raw == "main" || raw.hasPrefix("main-")
-    }
-
-    /// One identifier for every app window. Editor tabs live in the window's own strip now, so
-    /// the native tab bar is free to mean what AppKit means by it: several app windows the user
-    /// chose to group. That is also what makes Merge All Windows work.
-    internal static let mainTabbingIdentifier = "com.TablePro.main"
-
-    private func findSibling(tabbingIdentifier: String, excluding: NSWindow) -> NSWindow? {
-        NSApp.windows.first { candidate in
-            candidate !== excluding
-                && Self.isMainWindow(candidate)
-                && candidate.isVisible
-                && candidate.tabbingIdentifier == tabbingIdentifier
-        }
     }
 }

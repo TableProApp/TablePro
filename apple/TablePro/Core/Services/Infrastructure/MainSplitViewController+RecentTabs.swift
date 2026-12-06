@@ -9,33 +9,20 @@ import AppKit
 // tab that closes, moves or is restored.
 internal extension MainSplitViewController {
     @objc func switchToRecentTab(_ sender: Any?) {
-        switchRecentTab(.forward, sender: sender)
+        switchRecentTab(.forward)
     }
 
     @objc func switchToLeastRecentTab(_ sender: Any?) {
-        switchRecentTab(.backward, sender: sender)
+        switchRecentTab(.backward)
     }
 
-    // Control-Tab is AppKit's window-tab chord, so with no editor tab to switch to it still switches window tabs.
-    private func switchRecentTab(_ direction: RecentTabSwitchDirection, sender: Any?) {
-        guard canSwitchToRecentTab else {
-            switch direction {
-            case .forward:
-                view.window?.selectNextTab(sender)
-            case .backward:
-                view.window?.selectPreviousTab(sender)
-            }
-            return
-        }
+    private func switchRecentTab(_ direction: RecentTabSwitchDirection) {
+        guard canSwitchToRecentTab else { return }
         beginRecentTabSwitch(direction)
     }
 
     var canSwitchToRecentTab: Bool {
         isConnected && contentMode != .agent && hasRecentTabToSwitchTo
-    }
-
-    var hasOtherWindowTabs: Bool {
-        (view.window?.tabbedWindows?.count ?? 0) > 1
     }
 
     // A connection with no tab of its own can still switch to another connection's.

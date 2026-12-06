@@ -119,6 +119,9 @@ internal final class MainSplitViewController: NSSplitViewController {
         )
     }
 
+    // Read when the strip shows or hides. Replaced under test, so both paths run on any Mac.
+    var reducesMotion: () -> Bool = { MotionAccessibility.systemReduceMotion }
+
     /// The editor tab strip's band. It is a titlebar accessory rather than a split item, so it is
     /// owned here but installed on the window, and it follows the selected workspace the same way
     /// the two hosts above do.
@@ -358,10 +361,6 @@ internal final class MainSplitViewController: NSSplitViewController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncInspectorVisibility() }
 
-        navigationSidebar.railController.onEntryCountChange = { [weak self] count in
-            self?.applyRailVisibility(workspaceCount: count)
-        }
-
         /// The saved layout is restored before any phase-driven collapse, so the user's widths
         /// are already in the live layout. Uncollapsing then returns the pane to the size
         /// `NSSplitViewItem` remembers, rather than depending on a second restore.
@@ -391,6 +390,13 @@ internal final class MainSplitViewController: NSSplitViewController {
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         recomputeWindowMinSize()
+    }
+
+    // AppKit recalculates the key view loop only after a subview is added or removed, so a window whose views all
+    // exist at first show, as one with the connections strip shown does, had no loop and Tab from it reached nothing.
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        view.window?.recalculateKeyViewLoop()
     }
 
     override func viewWillAppear() {
@@ -435,7 +441,7 @@ internal final class MainSplitViewController: NSSplitViewController {
         railVisibilityCancellable = AppEvents.shared.workspaceRailVisibilityChanged
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.applyRailVisibility(workspaceCount: WorkspaceRailStore.entries.count)
+                self?.applyRailVisibility()
             }
         connectionUpdatedCancellable = AppEvents.shared.connectionUpdated
             .receive(on: RunLoop.main)
@@ -453,7 +459,7 @@ internal final class MainSplitViewController: NSSplitViewController {
                 self?.reconcileTrailingSurfaceAvailability()
             }
         handleConnectionStatusChange()
-        applyRailVisibility(workspaceCount: WorkspaceRailStore.entries.count)
+        applyRailVisibility()
     }
 
     private func removeObservers() {
@@ -1193,7 +1199,7 @@ internal final class MainSplitViewController: NSSplitViewController {
         AppSettingsManager.shared.general.showWorkspaceRail
     }
 
-    var canToggleWorkspaceRail: Bool {
+    var canCycleWorkspaces: Bool {
         WorkspaceRailStore.entries.count > 1
     }
 
@@ -1210,22 +1216,11 @@ internal final class MainSplitViewController: NSSplitViewController {
         AppSettingsManager.shared.general.showWorkspaceRail.toggle()
     }
 
-    /// How many workspaces the strip has to offer, which is an app-wide count: every window's
-    /// strip lists every workspace, and picking one raises the window that hosts it. Held rather
-    /// than re-read, so the pane changing can re-decide the strip without `applyPaneChrome`
-    /// reaching for a global of its own.
-    private var hostedWorkspaceCount = 0
-
-    /// The strip's own visibility, and then everything standing on it. Called directly whenever
-    /// the app-wide count moves, which happens without this window's phase moving at all: a
-    /// sibling connection opening or closing is enough.
-    func applyRailVisibility(workspaceCount: Int) {
-        hostedWorkspaceCount = workspaceCount
+    // The strip's own visibility, and then everything standing on it.
+    func applyRailVisibility() {
         setWorkspaceRailVisible(
             ConnectionWindowPaneResolver.showsWorkspaceRail(
                 preferenceEnabled: AppSettingsManager.shared.general.showWorkspaceRail,
-                workspaceCount: workspaceCount,
-                pane: currentPane,
                 isClosing: phase == .closing
             )
         )
@@ -1237,7 +1232,8 @@ internal final class MainSplitViewController: NSSplitViewController {
     /// before a collapse, and once a reveal has finished widening the sidebar itself.
     private func setWorkspaceRailVisible(_ visible: Bool) {
         guard let navigationSidebar, navigationSidebar.isRailVisible != visible else { return }
-        navigationSidebar.setRailVisible(visible, animated: view.window != nil) { [weak self] in
+        let animated = view.window != nil && !reducesMotion()
+        navigationSidebar.setRailVisible(visible, animated: animated) { [weak self] in
             self?.recomputeWindowMinSize()
         }
     }
@@ -1524,11 +1520,9 @@ internal final class MainSplitViewController: NSSplitViewController {
     /// what genuinely follows the pane: which switchers stand, and how narrow the window may get.
     ///
     /// The strip is settled first, because everything after it reads whether one is on screen: the
-    /// sidebar's own minimum thickness has to leave room for it. Running the pane through it is
-    /// also what brings a hidden strip back when a connection goes down, which is the window's last
-    /// route to the ones it still hosts.
+    /// sidebar's own minimum thickness has to leave room for it.
     func applyPaneChrome() {
-        applyRailVisibility(workspaceCount: hostedWorkspaceCount)
+        applyRailVisibility()
     }
 
     private func applyChromeStandingOnRail() {

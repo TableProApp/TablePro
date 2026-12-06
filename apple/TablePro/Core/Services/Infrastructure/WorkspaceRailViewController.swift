@@ -95,7 +95,6 @@ internal final class WorkspaceRailViewController: NSViewController {
     private static let reorderType = NSPasteboard.PasteboardType("com.TablePro.workspaceRailEntry")
 
     internal var onLayoutChange: ((WorkspaceRailMetrics.Layout) -> Void)?
-    internal var onEntryCountChange: ((Int) -> Void)?
     internal var onWidthChange: (() -> Void)?
     internal weak var host: (any WorkspaceRailHost)?
 
@@ -328,7 +327,6 @@ internal final class WorkspaceRailViewController: NSViewController {
         tableView.reloadData()
         applyBottomInset()
         applySelection()
-        onEntryCountChange?(entries.count)
     }
 
     // A phase moves one connection's status and never which rows are listed, so only its rows repaint.
@@ -498,21 +496,13 @@ internal final class WorkspaceRailViewController: NSViewController {
 
         guard window !== view.window else { return (window, host) }
 
-        let group = window.tabGroup
         Self.logger.info(
             """
             show rail=\(self.railName, privacy: .public) \
             target=\(Self.describe(workspace), privacy: .private(mask: .hash)) \
-            window=\(window.windowNumber, privacy: .public) visible=\(window.isVisible, privacy: .public) \
-            tabs=\(group?.windows.count ?? 0, privacy: .public) \
-            wasSelectedTab=\(group?.selectedWindow === window, privacy: .public)
+            window=\(window.windowNumber, privacy: .public) visible=\(window.isVisible, privacy: .public)
             """
         )
-
-        // AppKit makes a background tab key without bringing it to the front of its group.
-        if let group, group.selectedWindow !== window {
-            group.selectedWindow = window
-        }
         window.makeKeyAndOrderFront(nil)
         AppActivationPolicyController.shared.activate()
         return (window, host)

@@ -190,11 +190,9 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         // A toolbar and content of one color get a half-width rule separating nothing. From macOS 26
         // only the transparent titlebar removes it; this property no longer reaches it there.
         window.titlebarSeparatorStyle = .none
-        /// `.automatic` is AppKit reading the user's own tabbing preference. Hard-coding
-        /// `.preferred` overrode that setting, which an app that draws its own editor tabs has no
-        /// reason to do.
-        window.tabbingMode = .automatic
-        window.tabbingIdentifier = WindowManager.mainTabbingIdentifier
+        // The rail switches connections and the strip switches editor tabs, so a native tab bar
+        // would be a third switcher. Set before the window first shows, as AppKit asks.
+        window.tabbingMode = .disallowed
         window.collectionBehavior.insert([.fullScreenPrimary, .managed])
         return window
     }

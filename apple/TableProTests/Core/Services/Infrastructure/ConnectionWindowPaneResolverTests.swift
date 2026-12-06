@@ -54,84 +54,17 @@ struct ConnectionWindowPaneResolverTests {
         }
     }
 
-    @Test("A lone workspace never earns a strip, whatever its pane is doing")
-    func stripNeedsSomewhereToGo() {
-        for count in [0, 1] {
-            for pane in Self.everyPane {
-                #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(
-                    preferenceEnabled: true,
-                    workspaceCount: count,
-                    pane: pane,
-                    isClosing: false
-                ))
-            }
-        }
+    @Test("The setting alone shows the strip")
+    func settingAloneGovernsTheStrip() {
+        #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, isClosing: false))
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: false, isClosing: false))
     }
 
-    @Test("The preference governs the strip while the window still has content behind it")
-    func preferenceGovernsTheStripOverContent() {
-        #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(
-            preferenceEnabled: true,
-            workspaceCount: 2,
-            pane: .content,
-            isClosing: false
-        ))
-        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(
-            preferenceEnabled: false,
-            workspaceCount: 2,
-            pane: .content,
-            isClosing: false
-        ))
-    }
-
-    /// The pane that hides the object browser, the tab strip and the connection-scoped toolbar
-    /// items leaves the strip as the only thing on screen naming the window's other connections,
-    /// so a preference cannot take it too.
-    @Test("A connection with nothing to show brings the strip back over the preference")
-    func stripOutlivesThePreferenceWhenItIsTheOnlyRouteOut() {
-        let stranding: [ConnectionWindowPane] = [.connecting] + Self.everyUnavailableReason.map { .unavailable($0) }
-
-        for pane in stranding {
-            #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(
-                preferenceEnabled: false,
-                workspaceCount: 2,
-                pane: pane,
-                isClosing: false
-            ))
-            #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(
-                preferenceEnabled: true,
-                workspaceCount: 2,
-                pane: pane,
-                isClosing: false
-            ))
-        }
-    }
-
-    /// Every pane that takes the window's chrome away is one the strip has to outlive, 
-    /// included: a workspace whose connection never resolved lands there without closing anything.
-    @Test("A chrome-hiding empty pane brings the strip back like any other")
-    func emptyPaneIsNotAnException() {
-        #expect(ConnectionWindowPaneResolver.showsWorkspaceRail(
-            preferenceEnabled: false,
-            workspaceCount: 2,
-            pane: .empty,
-            isClosing: false
-        ))
-    }
-
-    /// Closing cannot be read off the pane, because a closing window and a workspace with no
-    /// connection resolve to the same one. Laying a switcher over a window that is going away is
-    /// the mistake at that end.
-    @Test("A closing window is given no strip, whatever its pane resolved to")
+    // Closing cannot be read off the pane: a closing window and a workspace with no connection resolve to the same one.
+    @Test("A closing window is given no strip")
     func closingWindowNeverGainsAStrip() {
-        for pane in Self.everyPane {
-            #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(
-                preferenceEnabled: true,
-                workspaceCount: 2,
-                pane: pane,
-                isClosing: true
-            ))
-        }
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: true, isClosing: true))
+        #expect(!ConnectionWindowPaneResolver.showsWorkspaceRail(preferenceEnabled: false, isClosing: true))
     }
 
     // MARK: - Dialling

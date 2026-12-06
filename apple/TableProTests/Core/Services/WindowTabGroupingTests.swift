@@ -12,12 +12,13 @@ import Testing
 
 @MainActor
 struct WindowTabGroupingTests {
-    /// Every app window shares one identifier. A per-connection identifier is what stopped two
-    /// connections from ever sharing a window, and it is what left Merge All Windows unable to
-    /// fold two connection windows together.
-    @Test("Every main window shares one tabbing identifier")
-    func mainWindowsShareOneIdentifier() {
-        #expect(WindowManager.mainTabbingIdentifier == "com.TablePro.main")
+    // The rail switches connections and the editor strip switches tabs; a native tab bar would be a third switcher.
+    @Test("A connection window never joins a window tab group")
+    func connectionWindowNeverTabs() {
+        let window = TabWindowController.makeEditorWindow()
+        window.isReleasedWhenClosed = false
+        defer { window.orderOut(nil) }
+        #expect(window.tabbingMode == .disallowed)
     }
 
     @Test("A main window is recognised by its identifier prefix")

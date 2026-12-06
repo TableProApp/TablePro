@@ -19,5 +19,6 @@ paths:
 - **A restore merges, never replaces.** A tab can reach a coordinator before its `.task` restore (a reopened or linked tab), so `RestoredTabMerge` keeps it.
 - **A tab moves between connections only through `WindowManager.moveQueryTab`.** It stays in its source until the target workspace is `.connected` and its coordinator has settled its restore and can save (`hasObservedTabs`), so the target writes it at once; a queued move is dropped when the target turns `.unavailable`.
 - **`openTableTab` never replaces a tab with unsaved edits, filters or sorting**; it opens a new editor tab instead.
-- **Window tabbing stays the user's choice**: `TabWindowController` leaves `tabbingMode` at `.automatic` and never forces `.preferred`.
+- **A connection window never tabs.** `TabWindowController.makeEditorWindow` sets `tabbingMode = .disallowed` before the window first shows and nothing flips it: the rail switches connections and the editor strip switches tabs. Data file windows keep their own `tabbingIdentifier`, so `allowsAutomaticWindowTabbing` and the Window menu's window-tab items stay for them.
+- **The rail shows only by the Show Connections setting**, with one entry too, and never in a closing window (`ConnectionWindowPaneResolver.showsWorkspaceRail`).
 - **Cmd+W** reaches `EditorWindow.performClose(_:)`, which closes the frontmost editor tab before the window.

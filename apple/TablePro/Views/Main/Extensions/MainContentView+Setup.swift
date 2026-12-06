@@ -142,7 +142,6 @@ extension MainContentView {
         )
         let isPreview = tabManager.selectedTab?.isPreview ?? payload?.isPreview ?? false
 
-        window.tabbingIdentifier = WindowManager.mainTabbingIdentifier
         coordinator.windowId = windowId
 
         WindowLifecycleMonitor.shared.register(
