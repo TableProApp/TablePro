@@ -104,7 +104,7 @@ struct MenuValidationContext: Equatable {
     var canNavigatePages = false
     var canSaveAsFavorite = false
     var canSwitchSidebarLayout = false
-    var canCycleWorkspaces = false
+    var hasSeveralWorkspaces = false
     // Only embedded engines that lock their database file answer yes, so server connections never show the command at all.
     var canReleaseFileLock = false
     var canShowTableStructure = false
@@ -456,10 +456,11 @@ extension MainSplitViewController: NSMenuItemValidation {
     // A Focus command that would focus nothing is dimmed: `makeFirstResponder` accepts a view that cannot take the keyboard.
     private static func isWindowCommandEnabled(_ selector: Selector, context: MenuValidationContext) -> Bool? {
         switch selector {
-        case #selector(toggleWorkspaceRail(_:)):
-            return true
-        case #selector(showPreviousWorkspace(_:)), #selector(showNextWorkspace(_:)):
-            return context.canCycleWorkspaces
+        // The strip shows only with a second entry, so with one there is nothing to show, hide or cycle.
+        case #selector(toggleWorkspaceRail(_:)),
+             #selector(showPreviousWorkspace(_:)),
+             #selector(showNextWorkspace(_:)):
+            return context.hasSeveralWorkspaces
 
         case #selector(focusObjectList(_:)): return context.canFocusObjectList
         case #selector(focusEditor(_:)): return context.canFocusEditor
@@ -707,7 +708,7 @@ extension MainSplitViewController: NSMenuItemValidation {
                 hasStoredConversations: conversations?.conversations.isEmpty == false,
                 canFocusAssistant: canFocusAssistant,
                 canMoveTabToConnection: canMoveSelectedTabToConnection,
-                canCycleWorkspaces: canCycleWorkspaces,
+                hasSeveralWorkspaces: hasSeveralWorkspaces,
                 canDisconnect: canDisconnect,
                 isPresentingSheet: isViewLoaded && view.window?.attachedSheet != nil
             )
@@ -775,7 +776,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canNavigatePages: actions.canNavigatePages,
             canSaveAsFavorite: actions.canSaveAsFavorite,
             canSwitchSidebarLayout: actions.canSwitchSidebarLayout,
-            canCycleWorkspaces: canCycleWorkspaces,
+            hasSeveralWorkspaces: hasSeveralWorkspaces,
             canReleaseFileLock: canReleaseFileLock,
             canShowTableStructure: actions.canShowTableStructure,
             canEditViewDefinition: actions.canEditViewDefinition,

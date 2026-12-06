@@ -244,7 +244,7 @@ extension GlobalStateSuites {
             let hidden = host.split.sidebarThicknessRange
 
             AppSettingsManager.shared.general.showWorkspaceRail = true
-            host.split.applyRailVisibility()
+            host.split.applyRailVisibility(workspaceCount: 2)
             try #require(host.split.isWorkspaceRailVisible)
             #expect(host.split.sidebarThicknessRange.min == hidden.min)
             #expect(host.split.sidebarThicknessRange.max == hidden.max)
@@ -276,7 +276,7 @@ extension GlobalStateSuites {
             host.split.reducesMotion = { true }
 
             AppSettingsManager.shared.general.showWorkspaceRail = true
-            host.split.applyRailVisibility()
+            host.split.applyRailVisibility(workspaceCount: 2)
             try #require(host.split.isWorkspaceRailVisible)
             host.window.layoutIfNeeded()
 
@@ -298,7 +298,7 @@ extension GlobalStateSuites {
         func wideningTheStripWidensTheSidebarRange() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
-            host.split.applyRailVisibility()
+            host.split.applyRailVisibility(workspaceCount: 2)
             try await host.waitForRail()
 
             let railSplit = try host.railSplitView()
@@ -326,7 +326,7 @@ extension GlobalStateSuites {
         func paneCommandsPassTheSidebarSplit() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
-            host.split.applyRailVisibility()
+            host.split.applyRailVisibility(workspaceCount: 2)
             try await host.waitForRail()
             let sidebar = try host.navigationSidebar()
 
@@ -366,7 +366,7 @@ extension GlobalStateSuites {
         func sidebarRangeFollowsTheIconSize() async throws {
             let host = MainWindowHost()
             defer { host.tearDown() }
-            host.split.applyRailVisibility()
+            host.split.applyRailVisibility(workspaceCount: 2)
             try await host.waitForRail()
 
             for (preference, layout) in [

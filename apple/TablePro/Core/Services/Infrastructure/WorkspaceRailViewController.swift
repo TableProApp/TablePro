@@ -95,6 +95,7 @@ internal final class WorkspaceRailViewController: NSViewController {
     private static let reorderType = NSPasteboard.PasteboardType("com.TablePro.workspaceRailEntry")
 
     internal var onLayoutChange: ((WorkspaceRailMetrics.Layout) -> Void)?
+    internal var onEntryCountChange: ((Int) -> Void)?
     internal var onWidthChange: (() -> Void)?
     internal weak var host: (any WorkspaceRailHost)?
 
@@ -327,6 +328,7 @@ internal final class WorkspaceRailViewController: NSViewController {
         tableView.reloadData()
         applyBottomInset()
         applySelection()
+        onEntryCountChange?(entries.count)
     }
 
     // A phase moves one connection's status and never which rows are listed, so only its rows repaint.

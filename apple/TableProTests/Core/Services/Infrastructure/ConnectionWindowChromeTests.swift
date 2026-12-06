@@ -27,18 +27,13 @@ struct ConnectionWindowChromeTests {
         }
     }
 
-    @Test("A failed connect leaves the window's shape alone, with the connections strip shown or hidden")
+    @Test("A failed connect leaves the window's shape alone, whatever else the window holds")
     func failureLeavesTheShapeAlone() throws {
         let harness = try Harness()
-        let previous = AppSettingsManager.shared.general.showWorkspaceRail
-        defer {
-            AppSettingsManager.shared.general.showWorkspaceRail = previous
-            harness.tearDown()
-        }
+        defer { harness.tearDown() }
 
-        for shown in [true, false] {
-            harness.setRailPreference(shown)
-            harness.applyRailRule()
+        for count in [1, 2] {
+            harness.setHostedWorkspaceCount(count)
             harness.controller.transition(
                 to: .unavailable(.failed(ConnectionFailureInfo(message: "refused"))),
                 for: harness.selected.connectionId
@@ -74,7 +69,7 @@ struct ConnectionWindowChromeTests {
         let harness = try Harness()
         defer { harness.tearDown() }
 
-        harness.applyRailRule()
+        harness.setHostedWorkspaceCount(2)
         harness.controller.transition(to: .connecting, for: harness.selected.connectionId)
 
         #expect(harness.controller.currentPane == .connecting)
@@ -318,7 +313,7 @@ struct ConnectionWindowChromeTests {
         }
 
         harness.setRailPreference(false)
-        harness.applyRailRule()
+        harness.setHostedWorkspaceCount(2)
         harness.controller.transition(
             to: .unavailable(.disconnectedByUser),
             for: harness.selected.connectionId
@@ -327,8 +322,8 @@ struct ConnectionWindowChromeTests {
         #expect(!harness.controller.isWorkspaceRailVisible)
     }
 
-    @Test("The connections strip shows with a single connection while the setting is on")
-    func stripShowsWithOneConnection() throws {
+    @Test("The connections strip shows from a second connection, never with one")
+    func stripWaitsForASecondConnection() throws {
         let harness = try Harness()
         let previous = AppSettingsManager.shared.general.showWorkspaceRail
         defer {
@@ -337,9 +332,14 @@ struct ConnectionWindowChromeTests {
         }
 
         harness.setRailPreference(true)
-        harness.applyRailRule()
+        harness.setHostedWorkspaceCount(1)
+        #expect(!harness.controller.isWorkspaceRailVisible)
 
+        harness.setHostedWorkspaceCount(2)
         #expect(harness.controller.isWorkspaceRailVisible)
+
+        harness.setHostedWorkspaceCount(1)
+        #expect(!harness.controller.isWorkspaceRailVisible)
     }
 
     @Test("Hiding the connections strip holds while the connection has content behind it")
@@ -352,7 +352,7 @@ struct ConnectionWindowChromeTests {
         }
 
         harness.setRailPreference(false)
-        harness.applyRailRule()
+        harness.setHostedWorkspaceCount(2)
         harness.attachRenderableSession()
         harness.controller.transition(to: .connected, for: harness.selected.connectionId)
 
@@ -405,7 +405,7 @@ struct ConnectionWindowChromeTests {
         #expect(harness.controller.commandActions == nil)
 
         let context = harness.controller.menuValidationContext
-        #expect(context.canCycleWorkspaces == harness.controller.canCycleWorkspaces)
+        #expect(context.hasSeveralWorkspaces == harness.controller.hasSeveralWorkspaces)
     }
 
     private static let everyPhase: [ConnectionWindowPhase] = [
@@ -462,8 +462,10 @@ struct ConnectionWindowChromeTests {
             if controller.isTrailingPaneOpen { controller.hideTrailingPane() }
         }
 
-        func applyRailRule() {
-            controller.applyRailVisibility()
+        /// How many workspaces the strip has to offer is an app-wide question the harness's
+        /// unregistered window cannot answer, so the count is handed to the controller directly.
+        func setHostedWorkspaceCount(_ count: Int) {
+            controller.applyRailVisibility(workspaceCount: count)
         }
 
         /// The Show Connections preference, which the rule reads globally.
