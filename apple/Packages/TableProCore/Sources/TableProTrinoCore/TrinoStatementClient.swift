@@ -378,6 +378,13 @@ public final class TrinoStatementClient: @unchecked Sendable {
         if !config.clientTags.isEmpty {
             headers[protocolHeaders.clientTags] = config.clientTags.joined(separator: ",")
         }
+        if !config.extraCredentials.isEmpty {
+            // The server URL-decodes each value, as the Java client encodes it.
+            headers[protocolHeaders.extraCredential] = config.extraCredentials
+                .sorted { $0.key < $1.key }
+                .map { "\($0.key)=\(TrinoSessionState.encode($0.value))" }
+                .joined(separator: ",")
+        }
         if let capabilities = config.flavor.clientCapabilities {
             headers[protocolHeaders.clientCapabilities] = capabilities
         }

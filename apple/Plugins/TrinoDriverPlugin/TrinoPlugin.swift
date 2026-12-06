@@ -101,6 +101,19 @@ final class TrinoPlugin: NSObject, TableProPlugin, DriverPlugin {
             placeholder: "Optional (e.g. America/New_York)",
             section: .advanced
         ),
+        ConnectionField(
+            id: "trinoClientTags",
+            label: String(localized: "Client Tags"),
+            placeholder: "Optional, comma-separated (e.g. etl, team-analytics)",
+            section: .advanced
+        ),
+        ConnectionField(
+            id: "trinoExtraCredentials",
+            label: String(localized: "Extra Credentials"),
+            placeholder: "Optional, comma-separated name=value pairs",
+            fieldType: .secure,
+            section: .advanced
+        ),
     ]
 
     static let sqlDialect: SQLDialectDescriptor? = SQLDialectDescriptor(
