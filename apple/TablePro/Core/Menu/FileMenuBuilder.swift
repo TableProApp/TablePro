@@ -265,7 +265,7 @@ enum FileMenuBuilder {
         return container
     }
 
-    // For a format the file's extension does not name; the Actions pull-down fills the same list with the same class.
+    // For a format the file's extension does not name; the toolbar's Import item fills the same list with the same class.
     private static func importFormatsSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Import Data From"), items: [])
         container.submenu?.delegate = importFormatDelegate

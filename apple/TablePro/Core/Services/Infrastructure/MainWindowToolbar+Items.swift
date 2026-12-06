@@ -4,12 +4,12 @@
 //
 
 import AppKit
+import TableProPluginKit
 
 extension MainWindowToolbar {
     // MARK: - Item Builders
 
-    /// The name of the driver's own query language, so the Preview tooltip says "Preview MQL" on
-    /// MongoDB rather than a generic word the user has to translate.
+    // The driver's own query language, so the tooltip says "Preview MQL" on MongoDB.
     var previewDescription: String {
         let language = coordinator.map {
             PluginManager.shared.queryLanguageName(for: $0.toolbarState.databaseType)
@@ -23,32 +23,6 @@ extension MainWindowToolbar {
         return windowController?.workspaces.selected?.connection
     }
 
-    /// Only the shape is the connection's. The image stays a template, so the identity colour never
-    /// reaches it: painted over the engine's own colour it reads as a hue shift, not a signal.
-    var connectionGlyph: ToolbarGlyph {
-        let type: DatabaseType
-        let iconName: String?
-        if let state = coordinator?.toolbarState {
-            type = state.databaseType
-            iconName = state.iconName
-        } else if let connection = workspaceConnection {
-            type = connection.type
-            iconName = connection.iconName
-        } else {
-            let label = String(localized: "Connection")
-            return ToolbarGlyph(key: "", image: { NSImage(systemSymbolName: "network", accessibilityDescription: label) })
-        }
-        return ToolbarGlyph(key: type.rawValue + "/" + (iconName ?? ""), image: {
-            LibraryGlyph.connectionNSImage(type: type, iconName: iconName, accessibilityDescription: type.displayName)
-        })
-    }
-
-    /// The connection's own name, which is what the centred item is for. Empty for a window that
-    /// is between connections, where AppKit draws the glyph alone rather than an empty capsule.
-    var connectionTitle: String {
-        coordinator?.toolbarState.connectionName ?? workspaceConnection?.name ?? ""
-    }
-
     // From the session while one is left, else the record, so a window whose connection went away does not claim Silent.
     var safeModeStatus: SafeModeStatus {
         if let status = coordinator?.safeModeStatus { return status }
@@ -58,98 +32,138 @@ extension MainWindowToolbar {
         return SafeModeStatus(level: level, floor: saved.floor)
     }
 
-    /// The container this control switches, and only that. It briefly read "app › public" on a
-    /// schema-grouped engine while the click still opened the database chooser, which makes the
-    /// word the user aimed at the one thing the control cannot change. The schema has its own
-    /// commands under Database > Schema, including the same chooser.
-    var containerTitle: String {
-        coordinator?.toolbarState.currentDatabase ?? ""
-    }
-
-    /// The verb the selected tab commits with, for an item vended now. `refreshCommitVerb(for:)`
-    /// keeps a live one in step, from the same tab kind.
+    // `refreshCommitVerb(for:)` keeps a live item in step, from the same tab kind.
     var commitVerb: String {
         ToolbarContextResolver.commitVerb(for: coordinator?.tabManager.selectedTab?.tabType)
     }
 
-    func makeConnectionItem() -> NSToolbarItem {
-        menuOnlyItem(
-            id: Self.connection,
-            label: String(localized: "Connection"),
-            symbol: "network",
-            action: #selector(performOpenConnectionSwitcher(_:)),
-            shortcut: .switchConnection,
-            description: String(localized: "Switch Connection"),
-            glyphProvider: { [weak self] in
-                self?.connectionGlyph ?? ToolbarGlyph(key: "", image: { nil })
+    // What the driver calls the thing a connection browses, so the menu reads "Keyspace" on Cassandra.
+    var containerEntityName: String {
+        coordinator.map {
+            PluginManager.shared.containerEntityName(for: $0.toolbarState.databaseType)
+        } ?? String(localized: "Database")
+    }
+
+    var currentActivity: ToolbarActivity {
+        let phase = host?.workspaces.selected?.phase
+        guard let coordinator else {
+            guard workspaceConnection != nil else { return .empty }
+            return ToolbarActivity.resolve(
+                phase: phase,
+                connectionState: nil,
+                isExecuting: false,
+                executionStartedAt: nil,
+                switchable: [],
+                isFileBased: false,
+                database: nil,
+                schema: nil,
+                safeMode: safeModeStatus
+            )
+        }
+        let state = coordinator.toolbarState
+        let type = state.databaseType
+        let tabId = coordinator.tabManager.selectedTab?.id
+        let execution = coordinator.tabExecution
+        return ToolbarActivity.resolve(
+            phase: phase,
+            connectionState: state.connectionState,
+            isExecuting: tabId.map { execution.isBusy($0) } ?? false,
+            executionStartedAt: tabId.flatMap { execution.startedAt($0) },
+            switchable: PluginManager.shared.switchableContainers(for: type),
+            isFileBased: PluginManager.shared.connectionMode(for: type) == .fileBased,
+            database: state.currentDatabase.isEmpty ? nil : ToolbarActivity.Scope(
+                entityName: PluginManager.shared.containerEntityName(for: type),
+                name: state.currentDatabase
+            ),
+            schema: state.currentSchema.map {
+                ToolbarActivity.Scope(entityName: PluginManager.shared.schemaEntityName(for: type), name: $0)
             },
-            titleProvider: { [weak self] in self?.connectionTitle ?? "" }
+            safeMode: safeModeStatus
         )
     }
 
-    /// A one-of-six chooser that also has to report which one is current, which is
-    /// `NSMenuToolbarItem` plus a glyph that follows the level. `SafeModeToolbarItem.validate()`
-    /// re-reads `statusProvider` on every validation pass, and `observeItemState` puts
-    /// `safeModeLevel` on the list of things that trigger one.
-    func makeSafeModeItem() -> NSToolbarItem {
-        let label = String(localized: "Safe Mode")
-        let item = SafeModeToolbarItem(itemIdentifier: Self.safeMode)
-        item.label = label
-        item.paletteLabel = label
-        item.isBordered = true
-        item.statusProvider = { [weak self] in
-            self?.safeModeStatus ?? SafeModeStatus(level: .silent, floor: nil)
+    var currentViewSwitcherState: ToolbarViewSwitcherState {
+        let context = validationContext()
+        guard context.hasSelectedWorkspace, let actions = coordinator?.commandActions else { return .empty }
+        return ToolbarViewSwitcherState.resolve(
+            tabKind: context.tabKind,
+            contentMode: context.contentMode,
+            availableModes: actions.availableResultsViewModes,
+            selected: actions.resultsViewMode
+        )
+    }
+
+    func makeActivityItem() -> NSToolbarItem {
+        let item = ToolbarActivityItem(
+            itemIdentifier: Self.activity,
+            databaseMenuDelegate: databaseMenuDelegate,
+            schemaMenuDelegate: schemaMenuDelegate,
+            safeModeMenuDelegate: safeModeMenuDelegate
+        )
+        item.activityProvider = { [weak self] in self?.currentActivity ?? .empty }
+        item.validate()
+        return item
+    }
+
+    func makeViewSwitcherItem() -> NSToolbarItem {
+        let item = ToolbarViewSwitcherItem(itemIdentifier: Self.viewSwitcher)
+        item.stateProvider = { [weak self] in self?.currentViewSwitcherState ?? .empty }
+        item.onSelect = { [weak self] mode in self?.coordinator?.commandActions?.setResultsViewMode(mode) }
+        return item
+    }
+
+    func makeRunItem() -> NSToolbarItem {
+        let item = menuOnlyItem(
+            id: Self.run,
+            label: String(localized: "Run"),
+            symbol: "play.fill",
+            action: #selector(performRun(_:)),
+            shortcut: .executeQuery,
+            description: String(localized: "Run Query")
+        )
+        (item as? StatefulToolbarItem)?.titlesWhenProminent = false
+        (item as? StatefulToolbarItem)?.prominenceProvider = prominence(of: Self.run)
+        (item as? StatefulToolbarItem)?.toolTipProvider = { [weak self] in
+            guard let self else { return "" }
+            let context = self.validationContext()
+            return QueryCommandAvailability.runHint(
+                base: self.shortcutHint(for: Self.run),
+                isConnected: context.isConnected,
+                hasQueryText: context.hasQueryText,
+                isExecuting: context.isQueryExecuting
+            )
         }
-        item.isEnabledProvider = enablement(of: Self.safeMode)
-        /// The same class the Database menu's submenu uses, so the two lists cannot describe
-        /// different levels, and the checkmark is resolved when the menu opens rather than when
-        /// the item was built. `NSMenu.delegate` is weak, so the toolbar holds this one.
-        item.menu = menu(delegate: safeModeMenuDelegate)
-
-        /// The overflow entry names the list, not the control, for the same reason the Database
-        /// menu's container does: one of the levels inside it is itself called Safe Mode.
-        let menuItem = NSMenuItem(title: String(localized: "Safe Mode Level"), action: nil, keyEquivalent: "")
-        menuItem.submenu = menu(delegate: safeModeMenuDelegate)
-        item.menuFormRepresentation = menuItem
-        /// No `toolTip` here. `statusProvider` already wrote one naming the current level, and
-        /// overwriting it with the bare label was permanent: `applyStatus` returns early once the
-        /// status it applied has not changed, so nothing would ever put the level back.
         return item
     }
 
-    /// The long tail of what a context can do, in one control whose menu changes with the tab.
-    ///
-    /// The glyph and the missing indicator are Finder's own Action pull-down, which is why they
-    /// come from `ToolbarSymbols` rather than being named here: Finder draws it differently before
-    /// and after macOS 26. The menu is built by `ConnectionActionsMenuDelegate` when it opens. The
-    /// overflow entry is AppKit's own and is left to it: measured on macOS 27, an
-    /// `NSMenuToolbarItem` answers `menuFormRepresentation` with a fresh item titled with its label
-    /// over this same menu, whatever was assigned, so a narrow window's overflow offers exactly
-    /// what the control would.
-    func makeActionsItem() -> NSToolbarItem {
-        let label = String(localized: "Actions")
-        let item = StatefulMenuToolbarItem(itemIdentifier: Self.actions)
-        item.label = label
-        item.paletteLabel = label
-        item.isBordered = true
-        item.image = NSImage(systemSymbolName: ToolbarSymbols.more(), accessibilityDescription: label)
-        item.showsIndicator = ToolbarSymbols.moreShowsIndicator()
-        item.toolTip = String(localized: "Commands for the current tab and connection")
-        item.isEnabledProvider = enablement(of: Self.actions)
-        item.menu = menu(delegate: actionsMenuDelegate)
+    func makeStopItem() -> NSToolbarItem {
+        let item = menuOnlyItem(
+            id: Self.stop,
+            label: String(localized: "Stop"),
+            symbol: "stop.fill",
+            action: #selector(performStop(_:)),
+            shortcut: .cancelQuery,
+            description: String(localized: "Stop Query")
+        )
+        (item as? StatefulToolbarItem)?.toolTipProvider = { [weak self] in
+            guard let self else { return "" }
+            let context = self.validationContext()
+            return QueryCommandAvailability.stopHint(
+                base: self.shortcutHint(for: Self.stop),
+                isExecuting: context.isQueryExecuting,
+                isStoppable: context.isQueryStoppable
+            )
+        }
         return item
     }
 
-    /// A menu filled by its delegate when it opens. `NSMenu.delegate` is weak, so the delegate is
-    /// one the toolbar keeps.
+    // A menu filled by its delegate when it opens. `NSMenu.delegate` is weak, so the toolbar keeps the delegate.
     private func menu(delegate: any NSMenuDelegate) -> NSMenu {
         let menu = NSMenu()
         menu.delegate = delegate
         return menu
     }
 
-    /// The enablement a menu-owning item asks for on each validation pass, answered by the same
-    /// resolver and from the same pass context as every other item.
     private func enablement(of identifier: NSToolbarItem.Identifier) -> @MainActor () -> Bool {
         { [weak self] in
             guard let self else { return false }
@@ -157,25 +171,11 @@ extension MainWindowToolbar {
         }
     }
 
-    /// What this driver calls the thing a connection browses, so the item reads "Open Keyspace" on
-    /// Cassandra rather than a word that does not exist there.
-    var containerEntityName: String {
-        coordinator.map {
-            PluginManager.shared.containerEntityName(for: $0.toolbarState.databaseType)
-        } ?? String(localized: "Database")
-    }
-
-    func makeDatabaseItem() -> NSToolbarItem {
-        let containerName = containerEntityName
-        return menuOnlyItem(
-            id: Self.database,
-            label: containerName,
-            symbol: "cylinder",
-            action: #selector(performOpenDatabaseSwitcher(_:)),
-            shortcut: .openDatabase,
-            description: String(format: String(localized: "Open %@"), containerName),
-            titleProvider: { [weak self] in self?.containerTitle ?? "" }
-        )
+    private func prominence(of identifier: NSToolbarItem.Identifier) -> @MainActor () -> Bool {
+        { [weak self] in
+            guard let self else { return false }
+            return ToolbarContextResolver.prominentItem(for: self.validationContext()) == identifier
+        }
     }
 
     func makeNewTabItem() -> NSToolbarItem {
@@ -209,9 +209,7 @@ extension MainWindowToolbar {
         )
     }
 
-    /// No text label on either button: the HIG asks for the standard chevrons and says not to
-    /// label a Back control. `chevron.backward` and `chevron.forward` mirror in a right-to-left
-    /// layout, which `chevron.left` and `chevron.right` do not.
+    // The HIG's unlabeled chevrons; `backward` and `forward` mirror in a right-to-left layout, `left` and `right` do not.
     func makeNavigateBackItem() -> NSToolbarItem {
         menuOnlyItem(
             id: Self.navigateBack,
@@ -232,13 +230,7 @@ extension MainWindowToolbar {
         )
     }
 
-    /// Labelled with the verb the tab commits with, and re-labelled by `refreshCommitVerb(for:)` when
-    /// the tab kind moves, so the palette, the overflow entry and the tooltip never offer to save a
-    /// table definition that is about to be created.
-    ///
-    /// The overflow entry carries no image. A check drawn in a menu row is the mark the system
-    /// gives an item that is on, so the glyph that reads as "commit" in the toolbar would read as
-    /// "already saved" in the overflow list.
+    // The overflow entry carries no image: a check in a menu row is the mark of an item that is on.
     func makeSaveChangesItem() -> NSToolbarItem {
         let item = menuOnlyItem(
             id: Self.saveChanges,
@@ -248,12 +240,16 @@ extension MainWindowToolbar {
             shortcut: .saveChanges
         )
         item.menuFormRepresentation?.image = nil
+        (item as? StatefulToolbarItem)?.prominenceProvider = prominence(of: Self.saveChanges)
+        (item as? StatefulToolbarItem)?.prominentTitleProvider = { [weak self] in
+            ToolbarContextResolver.commitTitle(
+                for: self?.validationContext().tabKind,
+                changeCount: self?.coordinator?.toolbarState.pendingChangeCount
+            )
+        }
         return item
     }
 
-    /// A row insert is a change to the data, so it belongs with the other data commands rather than
-    /// in the status bar, which reports what is on screen. Offered by Customize Toolbar and by the
-    /// Actions pull-down on a table tab showing data.
     func makeAddRowItem() -> NSToolbarItem {
         menuOnlyItem(
             id: Self.addRow,
@@ -264,9 +260,7 @@ extension MainWindowToolbar {
         )
     }
 
-    /// It stays enabled without a license. The point of it being here is that someone who has just
-    /// saved the wrong thing finds it, and finding it is what makes the licence worth buying; a
-    /// dimmed item they never notice sells nothing and helps nobody.
+    // Enabled without a license: someone who just saved the wrong thing has to find it to see what it is worth.
     func makeRestorePreviousValuesItem() -> NSToolbarItem {
         menuOnlyItem(
             id: Self.restorePreviousValues,
@@ -289,12 +283,7 @@ extension MainWindowToolbar {
         )
     }
 
-    /// `NSMenuToolbarItem` is the toolbar control that opens a menu. A plain `NSToolbarItem` with a
-    /// submenu on its `menuFormRepresentation` only shows that menu in the overflow list.
-    ///
-    /// The formats come from `ImportFormatMenuDelegate` when the menu opens, the same instance the
-    /// Actions pull-down's Import Data submenu uses, so the two lists cannot differ. The overflow
-    /// entry is AppKit's, over this same menu, for the reason `makeActionsItem` gives.
+    // Measured on macOS 27, an `NSMenuToolbarItem` overflows as an entry titled with its label over this same menu.
     func makeImportItem() -> NSToolbarItem {
         let label = String(localized: "Import")
         let item = StatefulMenuToolbarItem(itemIdentifier: Self.importTables)
@@ -357,17 +346,8 @@ extension MainWindowToolbar {
 
     // MARK: - Helpers
 
-    /// The label is what the customization palette and the overflow menu show, so it stays short.
-    /// The tooltip is the one place with room to say what the item does and which key runs it.
-    ///
-    /// `image` overrides the symbol for an item whose glyph is not an SF Symbol at all, which is
-    /// the engine icons: half of them are asset-catalog art.
-    ///
-    /// `titleProvider` supplies the words an item draws beside its glyph, which is not the label:
-    /// measured, an icon-only toolbar suppresses the label and still draws the title, and that is
-    /// what lets the centred pair read as words while every other item stays a glyph. It is a
-    /// closure because the words follow the connection, and the item outlives every connection the
-    /// window shows.
+    // The label is what the palette and the overflow menu show, so it stays short; the tooltip says what the item does
+    // and which key runs it.
     func menuOnlyItem(
         id: NSToolbarItem.Identifier,
         label: String,
@@ -375,24 +355,17 @@ extension MainWindowToolbar {
         action: Selector,
         shortcut: ShortcutAction? = nil,
         description: String? = nil,
-        symbolProvider: (@MainActor () -> String)? = nil,
-        glyphProvider: (@MainActor () -> ToolbarGlyph)? = nil,
-        titleProvider: (@MainActor () -> String)? = nil
+        symbolProvider: (@MainActor () -> String)? = nil
     ) -> NSToolbarItem {
         let item = StatefulToolbarItem(itemIdentifier: id)
         item.label = label
         item.paletteLabel = label
-        item.titleProvider = titleProvider
         item.target = self
         item.action = action
         item.autovalidates = true
         item.isBordered = true
         item.symbolAccessibilityDescription = label
-        if let glyphProvider {
-            item.glyphProvider = glyphProvider
-        } else {
-            item.symbolProvider = symbolProvider ?? { symbol }
-        }
+        item.symbolProvider = symbolProvider ?? { symbol }
         bindMenuForm(action: action, to: id)
 
         let menuItem = NSMenuItem(title: label, action: action, keyEquivalent: "")
@@ -404,8 +377,7 @@ extension MainWindowToolbar {
         return item
     }
 
-    /// A group with real subitems and no `view` is drawn by AppKit itself, so it answers display
-    /// mode changes and collapses into the overflow menu. A hosted view can do neither.
+    // With real subitems and no `view`, AppKit draws the group, follows the display mode and overflows it.
     func makeNativeGroup(
         id: NSToolbarItem.Identifier,
         label: String,
@@ -419,17 +391,11 @@ extension MainWindowToolbar {
         return group
     }
 
-    /// Which items AppKit gives up last. The HIG's rule is that trailing items "remain visible at
-    /// all window sizes" while centre items "automatically collapse into the system-managed
-    /// overflow menu", and `visibilityPriority` is how that order is expressed: the header says
-    /// items with the highest value "are chosen last for the overflow menu".
-    ///
-    /// The commands are raised rather than the centre lowered, because the centre carries two
-    /// names of unbounded length. Measured at 850pt with everything at the default: the connection
-    /// and container titles took the whole content width and every command went to the overflow
-    /// menu. A truncated container name is a worse loss than Refresh and Save.
+    // The HIG keeps trailing items at every width and lets the centre collapse first, so the commands rise above the
+    // activity area, which stays at Standard. An item that can be the prominent action sets its own priority.
     func applyVisibilityPriority(to item: NSToolbarItem) {
-        guard item.itemIdentifier != Self.connection, item.itemIdentifier != Self.database else { return }
+        guard item.itemIdentifier != Self.activity else { return }
+        if let stateful = item as? StatefulToolbarItem, stateful.prominenceProvider != nil { return }
         item.visibilityPriority = .high
     }
 }

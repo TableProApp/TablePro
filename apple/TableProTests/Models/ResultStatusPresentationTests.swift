@@ -18,7 +18,6 @@ struct ResultStatusPresentationTests {
     func regularDrawsEverything() {
         let result = presentation(.regular)
         #expect(result.showsControlTitles)
-        #expect(result.modeSwitcherIsSegmented)
         #expect(result.showsEdgePageButtons)
         #expect(result.pageSizeIsInline)
     }
@@ -42,11 +41,6 @@ struct ResultStatusPresentationTests {
         #expect(!presentation(.narrow).showsAutoRefresh)
     }
 
-    @Test("The narrowest tier swaps the segmented switcher for a pull-down")
-    func narrowUsesAMenuSwitcher() {
-        #expect(!presentation(.narrow).modeSwitcherIsSegmented)
-    }
-
     /// Every tier below the widest gives something up, or the ladder has a rung that buys nothing
     /// and `ViewThatFits` would pick the same row twice.
     @Test("Each tier is strictly cheaper than the one above it")
@@ -61,7 +55,6 @@ struct ResultStatusPresentationTests {
     private func cost(_ presentation: ResultStatusPresentation) -> Int {
         var total = 0
         if presentation.showsControlTitles { total += 1 }
-        if presentation.modeSwitcherIsSegmented { total += 1 }
         if presentation.showsEdgePageButtons { total += 1 }
         if presentation.pageSizeIsInline { total += 1 }
         return total
@@ -75,14 +68,7 @@ struct ResultStatusPresentationTests {
         let narrow = presentation(.narrow)
         #expect(!narrow.showsEdgePageButtons)
         #expect(!narrow.pageSizeIsInline)
-        #expect(!narrow.modeSwitcherIsSegmented)
         #expect(!narrow.showsControlTitles)
-    }
-
-    @Test("The mode pull-down is capped so a long locale cannot widen the narrowest tier")
-    func modeMenuIsCapped() {
-        #expect(StatusBarLayoutMetrics.modeMenuMaximumWidth > 0)
-        #expect(StatusBarLayoutMetrics.modeMenuMaximumWidth < MainSplitViewController.defaultDetailMinThickness)
     }
 
     /// The readout reports a constant ideal width on purpose: `ViewThatFits` chooses on a candidate's

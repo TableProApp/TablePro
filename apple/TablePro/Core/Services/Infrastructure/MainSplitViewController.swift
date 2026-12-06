@@ -96,10 +96,12 @@ internal final class MainSplitViewController: NSSplitViewController {
     var trailingSurfaceCancellable: AnyCancellable?
     var inspectorCollapseCancellable: AnyCancellable?
 
-    /// The agent session whose name the window carries, and the subscription that follows it. Only
-    /// ever the selected connection's displayed session in Agent mode, re-armed by `applyWindowTitle`.
+    // The agent session whose name the window carries, and the subscription that follows it. Only ever the selected
+    // connection's displayed session in Agent mode, re-armed by `applyWindowTitle`.
     weak var observedAgentSession: AgentSession?
     var agentTitleCancellable: AnyCancellable?
+    private weak var observedDatabaseState: ConnectionToolbarState?
+    private var databaseTitleCancellable: AnyCancellable?
 
     /// How a session command asks before it runs: a sheet on this window. Replaced under test, where
     /// a modal alert holds the whole run with nobody there to answer it.
@@ -726,20 +728,19 @@ internal final class MainSplitViewController: NSSplitViewController {
         SessionRecoveryTracker.sync()
     }
 
-    /// Repainted on every phase change for the same reason the panes are. Leaving it out is
-    /// what let a window keep the name of a table it had stopped showing after the session
-    /// underneath it went away.
-    ///
-    /// In Agent mode the name is the session's, and a session names itself only once its first
-    /// question or reply arrives, so the title it is read from is followed rather than read once.
+    // Repainted on every phase change, or a window kept the name of a table it stopped showing when its session went.
+    // The agent session's name and the database are followed: a session names itself after its first turn, and in
+    // Agent mode no browse content is mounted to retitle the window after a database switch.
     internal func applyWindowTitle() {
         let agentSession = workspaces.selected?.displayedAgentSession
         followTitle(of: agentSession)
+        followDatabase(of: sessionState?.coordinator.toolbarState)
         let resolved = WindowTitleResolver.resolveWindow(
             pane: currentPane,
             contentMode: contentMode,
             agentSessionTitle: agentSession?.title,
             connection: paneConnection,
+            databaseName: displayedDatabaseName,
             tab: sessionState?.tabManager.selectedTab,
             hasTabs: !(sessionState?.tabManager.visibleTabs.isEmpty ?? true),
             queryLanguageName: paneConnection.map { PluginManager.shared.queryLanguageName(for: $0.type) } ?? nil
@@ -747,6 +748,25 @@ internal final class MainSplitViewController: NSSplitViewController {
         windowTitle = resolved.title
         windowSubtitle = resolved.subtitle
         windowRepresentedURL = resolved.representedURL
+    }
+
+    // The session's database once it has one, so a switch reaches the subtitle; the record's until then.
+    private var displayedDatabaseName: String? {
+        if let current = sessionState?.coordinator.toolbarState.currentDatabase, !current.isEmpty { return current }
+        return paneConnection?.database
+    }
+
+    // `@Published` announces before it stores, so the title is read on the next turn.
+    private func followDatabase(of state: ConnectionToolbarState?) {
+        guard state !== observedDatabaseState else { return }
+        observedDatabaseState = state
+        databaseTitleCancellable = state?.$currentDatabase
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.applyWindowTitle()
+            }
     }
 
     internal func transition(to next: ConnectionWindowPhase) {

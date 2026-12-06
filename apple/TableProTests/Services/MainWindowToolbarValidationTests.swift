@@ -32,10 +32,8 @@ struct MainWindowToolbarValidationTests {
         MainWindowToolbar.exportTables,
         MainWindowToolbar.saveChanges,
         MainWindowToolbar.previewSQL,
-        MainWindowToolbar.database,
         MainWindowToolbar.importTables,
         MainWindowToolbar.results,
-        MainWindowToolbar.safeMode,
         MainWindowToolbar.history,
     ]
 
@@ -45,20 +43,15 @@ struct MainWindowToolbarValidationTests {
         pendingChange: PendingChangeKind? = nil,
         hasDataPendingChanges: Bool = false,
         blocksAllWrites: Bool = false,
-        fileBased: Bool = false,
-        supportsContainerSwitching: Bool = true,
         supportsImport: Bool = true
     ) -> ToolbarContext {
         ToolbarContext(
             tabKind: tabKind,
-            pane: connected ? .content : .unavailable(.notConnected),
             isConnected: connected,
             hasSelectedWorkspace: true,
             pendingChange: pendingChange,
             hasDataPendingChanges: hasDataPendingChanges,
             blocksAllWrites: blocksAllWrites,
-            isFileBased: fileBased,
-            supportsContainerSwitching: supportsContainerSwitching,
             supportsImport: supportsImport
         )
     }
@@ -123,18 +116,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.results, makeContext(tabKind: tabKind)) == (tabKind == .query))
     }
 
-    @Test("Database switcher disabled for file-based connections")
-    func databaseDisabledForFileBased() {
-        #expect(isEnabled(MainWindowToolbar.database, makeContext(fileBased: true)) == false)
-        #expect(isEnabled(MainWindowToolbar.database, makeContext(fileBased: false)))
-    }
-
-    @Test("Database switcher requires plugin support")
-    func databaseRequiresPluginSupport() {
-        #expect(isEnabled(MainWindowToolbar.database, makeContext(supportsContainerSwitching: false)) == false)
-        #expect(isEnabled(MainWindowToolbar.database, makeContext(supportsContainerSwitching: true)))
-    }
-
     @Test("Import disabled when safe mode blocks writes")
     func importBlockedBySafeMode() {
         #expect(isEnabled(MainWindowToolbar.importTables, makeContext(blocksAllWrites: true)) == false)
@@ -172,13 +153,12 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.previewSQL, context) == false)
     }
 
-    /// Switch Connection is the window's command and the route back from a connection that failed,
-    /// so it answers with no session. Query History used to share that arm and was live and inert
-    /// over a window that had never connected.
-    @Test("Connection answers without a session, and History does not")
-    func connectionIsTheOnlyItemThatNeedsNoSession() {
+    // The activity area reports a failed connection and offers its Safe Mode menu, so it answers with no session. Query
+    // History once shared that arm and was live and inert over a window that had never connected.
+    @Test("The activity area answers without a session, and History does not")
+    func activityNeedsNoSession() {
         let disconnected = makeContext(connected: false)
-        #expect(isEnabled(MainWindowToolbar.connection, disconnected))
+        #expect(isEnabled(MainWindowToolbar.activity, disconnected))
         #expect(isEnabled(MainWindowToolbar.history, disconnected) == false)
         #expect(isEnabled(MainWindowToolbar.history, makeContext()))
     }
@@ -190,31 +170,23 @@ struct MainWindowToolbarValidationTests {
         let agent = ToolbarContext(
             tabKind: .query,
             contentMode: .agent,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true
         )
         #expect(isEnabled(MainWindowToolbar.history, agent) == false)
     }
 
-    /// The toolbar with nothing behind it at all: no window, no coordinator. Switch Connection still
-    /// answers through the live validation path, because the connection that went away is exactly
-    /// what a user reaches for it to leave.
-    @Test("Switch Connection answers with nothing behind the toolbar")
-    func connectionItemAnswersWithNoSubject() {
-        let owner = MainWindowToolbar()
-        #expect(owner.validateToolbarItem(NSToolbarItem(itemIdentifier: MainWindowToolbar.connection)))
-        #expect(isEnabled(MainWindowToolbar.connection, ToolbarContext()))
+    @Test("The activity area needs a selected workspace, not a session")
+    func activityNeedsAWorkspace() {
+        #expect(isEnabled(MainWindowToolbar.activity, ToolbarContext(hasSelectedWorkspace: true)))
+        #expect(!isEnabled(MainWindowToolbar.activity, ToolbarContext()))
     }
 
-    /// Everything else here acts on the connection that is showing, so no subject still disables
-    /// it rather than leaving a live-looking button that does nothing.
-    @Test("Every other toolbar item still needs the connection it acts on")
+    // No subject disables every item rather than leaving a live-looking button that does nothing.
+    @Test("Every toolbar item needs something behind it")
     func otherItemsNeedASubject() {
         let owner = MainWindowToolbar()
-        let connectionScoped = MainWindowToolbar.allowedItemIdentifiers.filter {
-            $0 != MainWindowToolbar.connection && !$0.rawValue.hasPrefix("NSToolbar")
-        }
+        let connectionScoped = MainWindowToolbar.allowedItemIdentifiers.filter { !$0.rawValue.hasPrefix("NSToolbar") }
         for identifier in connectionScoped + [MainWindowToolbar.navigateBack, MainWindowToolbar.navigateForward] {
             #expect(
                 !owner.validateToolbarItem(NSToolbarItem(itemIdentifier: identifier)),
@@ -239,13 +211,11 @@ struct MainWindowToolbarValidationTests {
     @Test("The inspector toggle answers whether the pane can be toggled, not whether a session is up")
     func inspectorFollowsTheTrailingPane() {
         let closable = ToolbarContext(
-            pane: .unavailable(.notConnected),
             isConnected: false,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: true
         )
         let stranded = ToolbarContext(
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: false
@@ -581,12 +551,10 @@ struct MainWindowToolbarNavigationValidationTests {
     ) -> ToolbarContext {
         ToolbarContext(
             tabKind: .table,
-            pane: connected ? .content : .unavailable(.notConnected),
             isConnected: connected,
             hasSelectedWorkspace: true,
             canNavigateBack: canNavigateBack,
-            canNavigateForward: canNavigateForward,
-            supportsContainerSwitching: true
+            canNavigateForward: canNavigateForward
         )
     }
 
@@ -619,14 +587,16 @@ struct MainWindowToolbarNavigationValidationTests {
         #expect(ToolbarContextResolver.isEnabled(MainWindowToolbar.navigateForward, context: disconnected) == false)
     }
 
-    /// Two permanent hit targets for a command only a table tab has, so the pair left the default
-    /// set. It is still offered by Customize Toolbar, and a user who puts it back gets a control
-    /// that is always present and dims, since only the default set is ever hidden.
-    @Test("The group is offered by the palette, not the default set")
-    func groupIsPaletteOnly() {
-        #expect(!MainWindowToolbar.defaultItemIdentifiers.contains(MainWindowToolbar.backForwardGroup))
-        #expect(MainWindowToolbar.allowedItemIdentifiers.contains(MainWindowToolbar.backForwardGroup))
-        #expect(!ToolbarContextResolver.hideableIdentifiers.contains(MainWindowToolbar.backForwardGroup))
+    // Leading, after the sidebar toggle, as Finder and Safari place it. It dims with no history and never hides.
+    @Test("The group leads the default set after the sidebar")
+    func groupLeadsTheDefaultSet() {
+        let defaults = MainWindowToolbar.defaultItemIdentifiers
+        let sidebar = defaults.firstIndex(of: .sidebarTrackingSeparator)
+        #expect(defaults.firstIndex(of: MainWindowToolbar.backForwardGroup) == sidebar.map { $0 + 1 })
+        for tabKind: TabType? in [nil, .query, .table, .createTable, .serverDashboard] {
+            let key = ToolbarContext(tabKind: tabKind).visibilityKey
+            #expect(!ToolbarContextResolver.visibility(for: key).hides(MainWindowToolbar.backForwardGroup))
+        }
     }
 }
 
@@ -638,7 +608,6 @@ struct MainWindowToolbarAddRowValidationTests {
         ToolbarContext(
             tabKind: .table,
             resultsMode: .data,
-            pane: connected ? .content : .unavailable(.notConnected),
             isConnected: connected,
             hasSelectedWorkspace: true,
             canAddRow: canAddRow,

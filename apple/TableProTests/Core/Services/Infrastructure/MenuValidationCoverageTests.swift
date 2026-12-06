@@ -102,52 +102,6 @@ struct MenuValidationCoverageTests {
         }
     }
 
-    /// The toolbar's Actions pull-down carries no target, so each entry reaches the window's
-    /// controller through the responder chain and is validated there, the way the menu bar's own
-    /// commands are. An entry the controller does not implement reaches nothing and AppKit draws it
-    /// disabled, and one it implements with no arm stays lit over a window that cannot run it.
-    /// Every context the resolver can be asked about is walked, and so are the leaves its two
-    /// submenus fill when they open. A submenu's own row carries no selector, so it adds none.
-    @Test("Every Actions entry reaches the window and is decided there")
-    func everyActionsEntryIsAnsweredAndDecided() {
-        let tabKinds: [TabType?] = [
-            .query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .objectSource, nil,
-        ]
-        var selectors: Set<Selector> = [ImportFormatMenuDelegate.action, ContentModeMenuDelegate.action]
-        for tabKind in tabKinds {
-            for contentMode in ConnectionWorkspaceContentMode.allCases {
-                for isConnected in [true, false] {
-                    let context = ToolbarContext(
-                        tabKind: tabKind,
-                        resultsMode: .data,
-                        contentMode: contentMode,
-                        pane: isConnected ? .content : .unavailable(.notConnected),
-                        isConnected: isConnected,
-                        hasSelectedWorkspace: true,
-                        supportsImport: true,
-                        supportsServerDashboard: true,
-                        isAIEnabled: true
-                    )
-                    for section in ConnectionActionsMenuResolver.sections(context) {
-                        selectors.formUnion(section.entries.compactMap(\.selector))
-                    }
-                }
-            }
-        }
-
-        let unanswered = selectors
-            .filter { !MainSplitViewController.instancesRespond(to: $0) }
-            .map(NSStringFromSelector)
-        let undecided = selectors
-            .filter { !liveValidatedSelectors.contains($0) }
-            .filter { MainSplitViewController.resolvedEnablement($0, context: MenuValidationContext()) == nil }
-            .map(NSStringFromSelector)
-
-        #expect(selectors.count > 20, "Only \(selectors.count) selectors collected; the walk missed contexts")
-        #expect(unanswered.isEmpty, "The window does not implement these, so AppKit draws them dead: \(unanswered)")
-        #expect(undecided.isEmpty, "No arm in resolvedEnablement, so these stay lit: \(undecided)")
-    }
-
     /// The session commands reach the window from the rail today and from the menu bar next, and a
     /// selector with no arm here is enabled over a window that cannot run it. Each of them needs the
     /// rail on screen, and all but New Session need a session to act on.
@@ -198,16 +152,18 @@ struct MenuValidationCoverageTests {
     private static let closeSession = #selector(MainSplitViewController.closeAgentSession(_:))
     private static let deleteSession = #selector(MainSplitViewController.deleteAgentSession(_:))
 
-    /// The two delegate-filled lists under File > Session build their rows when they open, so the
-    /// menu walk above never sees them. Each row's selector still has to reach the window and be
-    /// decided there, which is the whole reason they carry no target.
+    // The menu walk above never sees rows a delegate builds when its menu opens, File > Session's lists and the toolbar
+    // activity area's database and schema menus among them. They carry no target, so each has to reach the window.
     @Test("Every delegate-filled row reaches the window and is decided there")
     func delegateFilledRowsAreAnsweredAndDecided() {
         let selectors: [Selector] = [
             AgentSessionMenuDelegate.action,
             ConversationHistoryMenuDelegate.action,
             ImportFormatMenuDelegate.action,
-            ContentModeMenuDelegate.action,
+            ActivityDatabaseMenuDelegate.action,
+            ActivityDatabaseMenuDelegate.otherAction,
+            ActivitySchemaMenuDelegate.action,
+            ActivitySchemaMenuDelegate.otherAction,
         ]
         for selector in selectors {
             let name = NSStringFromSelector(selector)

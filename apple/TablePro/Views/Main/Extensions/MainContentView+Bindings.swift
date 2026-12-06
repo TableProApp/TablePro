@@ -210,6 +210,10 @@ enum InspectorValueDisplayFormatResolver {
 // One value so a single `onChange` drives the toolbar badge across every pending-change source.
 struct PendingChangeTrigger: Equatable {
     let hasDataChanges: Bool
+    // Counts for the commit title. A grid records a change when a cell edit ends, never per keystroke.
+    var rowChangeCount = 0
+    var structureChangeCount = 0
+    var showsStructure = false
     let pendingTruncates: Set<DatabaseTreeTableRef>
     let pendingDeletes: Set<DatabaseTreeTableRef>
     let hasStructureChanges: Bool

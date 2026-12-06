@@ -2,11 +2,6 @@
 //  WindowTitleResolverWindowTests.swift
 //  TableProTests
 //
-//  The window's name used to be decided by whoever wrote to it last. A connecting window was
-//  called "SQL Query" after a tab it did not have, a window that lost its session kept the name
-//  of the table it had stopped showing, and two callers each picked the connection name without
-//  knowing the other had, which is how a titlebar came to read "TablePro - TablePro".
-//
 
 import Foundation
 @testable import TablePro
@@ -45,6 +40,7 @@ struct WindowTitleResolverWindowTests {
                 contentMode: .browse,
                 agentSessionTitle: nil,
                 connection: connection,
+                databaseName: "shop",
                 tab: nil,
                 hasTabs: false,
                 queryLanguageName: "PostgreSQL"
@@ -65,6 +61,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: Self.connection(),
+            databaseName: "shop",
             tab: nil,
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
@@ -81,6 +78,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: Self.connection(),
+            databaseName: "shop",
             tab: nil,
             hasTabs: false,
             queryLanguageName: "PostgreSQL"
@@ -100,6 +98,7 @@ struct WindowTitleResolverWindowTests {
                 contentMode: .browse,
                 agentSessionTitle: nil,
                 connection: connection,
+                databaseName: "shop",
                 tab: nil,
                 hasTabs: false,
                 queryLanguageName: "PostgreSQL"
@@ -116,6 +115,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: Self.connection(name: "   "),
+            databaseName: "shop",
             tab: nil,
             hasTabs: false,
             queryLanguageName: nil
@@ -132,6 +132,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: nil,
+            databaseName: "shop",
             tab: nil,
             hasTabs: false,
             queryLanguageName: nil
@@ -155,12 +156,36 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: connection,
+            databaseName: "shop",
             tab: tab,
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
         )
 
         #expect(resolved.title == "Weekly Query")
+    }
+
+    @Test("A tab's window names the connection and its database in the subtitle")
+    func tabWindowSubtitleNamesTheConnection() {
+        let resolved = WindowTitleResolver.resolveWindow(
+            pane: .content,
+            contentMode: .browse,
+            agentSessionTitle: nil,
+            connection: Self.connection(),
+            databaseName: "orders_archive",
+            tab: Self.tableTab(),
+            hasTabs: true,
+            queryLanguageName: "PostgreSQL"
+        )
+
+        #expect(resolved.title == "orders")
+        #expect(resolved.subtitle == "Prod DB, orders_archive")
+    }
+
+    @Test("An engine with no database to name leaves the connection alone in the subtitle", arguments: [nil, "", "  "])
+    func subtitleWithoutADatabase(databaseName: String?) {
+        #expect(WindowTitleResolver.subtitle(connectionName: "Local file", databaseName: databaseName) == "Local file")
+        #expect(WindowTitleResolver.subtitle(connectionName: " ", databaseName: "main").isEmpty)
     }
 
     // MARK: - Agent mode
@@ -174,13 +199,14 @@ struct WindowTitleResolverWindowTests {
             contentMode: .agent,
             agentSessionTitle: "Orders shipped late",
             connection: Self.connection(),
+            databaseName: "shop",
             tab: Self.tableTab(),
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
         )
 
         #expect(resolved.title == "Orders shipped late")
-        #expect(resolved.subtitle.isEmpty)
+        #expect(resolved.subtitle == "Prod DB, shop", "The rail can be hidden, so the subtitle names the connection")
     }
 
     /// The conversation is drawn while the connection is still coming up, so it is what the window
@@ -192,6 +218,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .agent,
             agentSessionTitle: "Orders shipped late",
             connection: Self.connection(),
+            databaseName: "shop",
             tab: nil,
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
@@ -209,6 +236,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .agent,
             agentSessionTitle: sessionTitle,
             connection: Self.connection(),
+            databaseName: "shop",
             tab: Self.tableTab(),
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
@@ -216,7 +244,7 @@ struct WindowTitleResolverWindowTests {
 
         #expect(resolved.title == ConnectionWorkspaceContentMode.agent.localizedTitle)
         #expect(!resolved.title.isBlank)
-        #expect(resolved.subtitle.isEmpty)
+        #expect(resolved.subtitle == "Prod DB, shop")
     }
 
     /// The unavailable screen is what the detail column shows then, whichever mode the window is in,
@@ -235,6 +263,7 @@ struct WindowTitleResolverWindowTests {
                 contentMode: .agent,
                 agentSessionTitle: "Orders shipped late",
                 connection: Self.connection(),
+                databaseName: "shop",
                 tab: nil,
                 hasTabs: false,
                 queryLanguageName: "PostgreSQL"
@@ -251,6 +280,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: "Orders shipped late",
             connection: Self.connection(),
+            databaseName: "shop",
             tab: Self.tableTab(),
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
@@ -269,6 +299,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: Self.connection(),
+            databaseName: "shop",
             tab: Self.fileTab(),
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
@@ -286,6 +317,7 @@ struct WindowTitleResolverWindowTests {
             contentMode: .agent,
             agentSessionTitle: "Orders shipped late",
             connection: Self.connection(),
+            databaseName: "shop",
             tab: Self.fileTab(),
             hasTabs: true,
             queryLanguageName: "PostgreSQL"
@@ -303,6 +335,7 @@ struct WindowTitleResolverWindowTests {
                 contentMode: .browse,
                 agentSessionTitle: nil,
                 connection: Self.connection(),
+                databaseName: "shop",
                 tab: Self.fileTab(),
                 hasTabs: true,
                 queryLanguageName: "PostgreSQL"

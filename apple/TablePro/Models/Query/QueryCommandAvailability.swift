@@ -6,45 +6,24 @@
 import Foundation
 import TableProPluginKit
 
-/// What the query tab's command bar can do right now.
-///
-/// Pure, the way `ResultStatusModel` and `QueryResultPresentation` are, so the whole enable matrix
-/// is decidable without mounting a view. The bar used to answer this inline: `disabled(!hasQuery)`
-/// written out at four call sites, each with its own idea of what "has a query" meant, and Format
-/// with no gate at all.
+// What the query tab's bar can do right now, pure so the enable matrix is decidable without mounting a view. Each hint
+// says why a control is dim, since a control that dims without explaining is the one thing a reader cannot act on.
 struct QueryCommandAvailability {
-    let canRun: Bool
-    let canStop: Bool
     let canExplain: Bool
     let canFormat: Bool
     let canSaveAsFavorite: Bool
-    let canClearQuery: Bool
-    let canClearResults: Bool
-    /// Whether the Run menu has anything live in it. Clear Query leaves the results standing and
-    /// takes `canRun` away with it, so gating the menu on Run alone hid Clear Results at the one
-    /// moment it was the command the reader wanted.
-    let canOpenRunMenu: Bool
     let explainVariants: [ExplainVariant]
     let aiActions: AIQueryActionAvailability
 
-    /// Every hint the bar shows, resolved here so a disabled control can say why rather than just
-    /// dimming. A control that dims without explaining is the one thing a reader cannot act on.
-    let runHint: String
-    let stopHint: String
     let explainHint: String
     let formatHint: String
     let favoriteHint: String
     let aiReviewHint: String
 
-    /// `isStoppable` is separate from `isExecuting` because a batch whose `COMMIT` is on the wire is
-    /// still running and can no longer be stopped by anything: the HIG asks not to offer a cancel
-    /// that cannot act.
     init(
         isConnected: Bool,
         hasQueryText: Bool,
         isExecuting: Bool,
-        isStoppable: Bool,
-        hasResults: Bool,
         explainVariants: [ExplainVariant],
         supportsFormatting: Bool = true,
         aiActions: AIQueryActionAvailability = .hidden,
@@ -53,31 +32,16 @@ struct QueryCommandAvailability {
         self.explainVariants = explainVariants
         self.aiActions = aiActions
         aiReviewHint = aiActions.hint(base: shortcutHint(AIQueryAction.review.menuTitle, .aiReviewQuery))
-        canRun = isConnected && hasQueryText && !isExecuting
-        canStop = isExecuting && isStoppable
         canExplain = Self.canExplain(
             isConnected: isConnected,
             hasQueryText: hasQueryText,
             isExecuting: isExecuting,
             supportsExplain: !explainVariants.isEmpty
         )
-        /// Formatting rewrites text the reader already has, so it does not wait for a server.
+        // Formatting rewrites text the reader already has, so it does not wait for a server.
         canFormat = hasQueryText && supportsFormatting
         canSaveAsFavorite = hasQueryText
-        canClearQuery = hasQueryText
-        canClearResults = hasResults
-        canOpenRunMenu = canRun || hasQueryText || hasResults
 
-        runHint = Self.hint(
-            base: shortcutHint(String(localized: "Run"), .executeQuery),
-            reason: Self.blockedReason(isConnected: isConnected, hasQueryText: hasQueryText, isExecuting: isExecuting)
-        )
-        stopHint = Self.hint(
-            base: shortcutHint(String(localized: "Stop"), .cancelQuery),
-            reason: isExecuting && !isStoppable
-                ? String(localized: "The batch is committing and cannot be stopped.")
-                : nil
-        )
         explainHint = Self.hint(
             base: shortcutHint(String(localized: "Explain"), .explainQuery),
             reason: explainVariants.isEmpty
@@ -96,10 +60,24 @@ struct QueryCommandAvailability {
         )
     }
 
-    /// The one rule for Explain, shared by the editor bar and the Query menu so the button and the
-    /// menu item's shortcut cannot disagree. An engine explains only through a variant it declares.
+    // Shared by the bar and the Query menu; an engine explains only through a variant it declares.
     static func canExplain(isConnected: Bool, hasQueryText: Bool, isExecuting: Bool, supportsExplain: Bool) -> Bool {
         isConnected && hasQueryText && !isExecuting && supportsExplain
+    }
+
+    // The toolbar's Run and Stop tooltips, so a dim one still says why.
+    static func runHint(base: String, isConnected: Bool, hasQueryText: Bool, isExecuting: Bool) -> String {
+        hint(base: base, reason: blockedReason(isConnected: isConnected, hasQueryText: hasQueryText, isExecuting: isExecuting))
+    }
+
+    // A batch whose COMMIT is on the wire is running and nothing can stop it.
+    static func stopHint(base: String, isExecuting: Bool, isStoppable: Bool) -> String {
+        hint(
+            base: base,
+            reason: isExecuting && !isStoppable
+                ? String(localized: "The batch is committing and cannot be stopped.")
+                : nil
+        )
     }
 
     private static func blockedReason(isConnected: Bool, hasQueryText: Bool, isExecuting: Bool) -> String? {
@@ -115,7 +93,7 @@ struct QueryCommandAvailability {
     }
 }
 
-/// What the editor bar's leading control names: the container this tab's SQL runs in.
+// The container this tab's SQL runs in, named by the editor bar's leading control.
 struct QueryScopeBarModel {
     let containers: [DatabaseMetadata]
     let selectedName: String

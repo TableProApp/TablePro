@@ -144,6 +144,12 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case toggleFilters
     case toggleHistory
     case toggleResults
+    case showDataView
+    case showStructureView
+    case showJSONView
+    case showChartView
+    case showMapView
+    case showOutputView
     case previousResultTab
     case nextResultTab
     case pinResultTab
@@ -200,6 +206,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
              .reopenClosedTab, .pinTab, .renameTab, .quickSwitcher, .toggleTableBrowser,
              .showTablesList, .showFavoritesList,
              .toggleInspector, .toggleAssistant, .toggleAgentMode, .toggleFilters, .toggleHistory, .toggleResults,
+             .showDataView, .showStructureView, .showJSONView, .showChartView, .showMapView, .showOutputView,
              .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
              .previousResultTab,
              .nextResultTab, .pinResultTab, .closeResultTab, .focusConnections, .focusSidebarSearch,
@@ -391,6 +398,12 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
         case .toggleFilters: return String(localized: "Toggle Filters")
         case .toggleHistory: return String(localized: "Toggle History")
         case .toggleResults: return String(localized: "Toggle Results")
+        case .showDataView: return String(localized: "Data View")
+        case .showStructureView: return String(localized: "Structure View")
+        case .showJSONView: return String(localized: "JSON View")
+        case .showChartView: return String(localized: "Chart View")
+        case .showMapView: return String(localized: "Map View")
+        case .showOutputView: return String(localized: "Output View")
         case .previousResultTab: return String(localized: "Previous Result")
         case .nextResultTab: return String(localized: "Next Result")
         case .pinResultTab: return String(localized: "Pin Result")
@@ -811,6 +824,13 @@ struct KeyboardSettings: Codable, Equatable {
         .toggleFilters: .character("f", command: true, shift: true),
         .toggleHistory: .character("y", command: true),
         .toggleResults: .character("r", command: true, option: true),
+        // Xcode's inspector-pane pattern; Command-1 to 9 stay with the window's tabs.
+        .showDataView: .character("1", command: true, option: true),
+        .showStructureView: .character("2", command: true, option: true),
+        .showJSONView: .character("3", command: true, option: true),
+        .showChartView: .character("4", command: true, option: true),
+        .showMapView: .character("5", command: true, option: true),
+        .showOutputView: .character("6", command: true, option: true),
         .previousResultTab: .character("[", command: true, option: true),
         .nextResultTab: .character("]", command: true, option: true),
         .pinResultTab: .character("p", command: true, option: true),

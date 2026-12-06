@@ -141,6 +141,7 @@ struct MenuValidationContext: Equatable {
     var supportsTableHealth = false
     var hasDatabase = false
     var supportsSchemaSwitching = false
+    var supportsDatabaseSwitching = false
     // Same rule as the editor bar, so the menu cannot run a statement the bar's button refuses.
     var supportsExplain = false
     // Same rule as the editor bar's Format button.
@@ -363,6 +364,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         switch selector {
         case #selector(openContainerSwitcher(_:)):
             return context.isConnected && context.supportsContainerSwitching
+        case #selector(switchToDatabase(_:)):
+            return context.isConnected && context.supportsDatabaseSwitching
         case #selector(switchToSchema(_:)), #selector(openSchemaSwitcher(_:)):
             return context.isConnected && context.supportsSchemaSwitching
         case #selector(switchSessionContext(_:)):
@@ -533,6 +536,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(openContainerSwitcher(_:)),
         #selector(openSchemaSwitcher(_:)),
         #selector(switchToSchema(_:)),
+        #selector(switchToDatabase(_:)),
         #selector(switchSessionContext(_:)),
         #selector(setFavoriteDatabaseEnvironment(_:)),
         #selector(removeFavoriteDatabase(_:)),
@@ -819,6 +823,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             supportsTableHealth: actions.supportsTableHealth,
             hasDatabase: actions.hasDatabase,
             supportsSchemaSwitching: actions.supportsSchemaSwitching,
+            supportsDatabaseSwitching: actions.supportsDatabaseSwitching,
             supportsExplain: actions.supportsExplain,
             supportsFormatting: actions.supportsFormatting,
             hasSessionContexts: actions.hasSessionContexts,

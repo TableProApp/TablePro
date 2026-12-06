@@ -587,8 +587,6 @@ struct MainMenuValidationTests {
                             isConnected: isConnected,
                             hasQueryText: hasQueryText,
                             isExecuting: isExecuting,
-                            isStoppable: true,
-                            hasResults: false,
                             explainVariants: supportsExplain ? [variant] : [],
                             shortcutHint: { label, _ in label }
                         )
@@ -1338,7 +1336,7 @@ struct MainMenuBuilderTests {
     private func modeItems(in menu: NSMenu) throws -> [NSMenuItem] {
         let view = try #require(menu.items.first { $0.title == String(localized: "View") }?.submenu)
         let mode = try #require(view.items.first { $0.title == String(localized: "Mode") }?.submenu)
-        return mode.items.filter { $0.action == ContentModeMenuDelegate.action }
+        return mode.items.filter { $0.action == #selector(MainSplitViewController.setContentModeFromMenu(_:)) }
     }
 
     // With no connection window nothing validates the pair, so a fresh menu bar ticks neither.

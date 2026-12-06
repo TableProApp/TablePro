@@ -326,6 +326,9 @@ struct MainContentView: View {
     private var pendingChangeTrigger: PendingChangeTrigger {
         PendingChangeTrigger(
             hasDataChanges: changeManager.hasChanges,
+            rowChangeCount: changeManager.changes.count,
+            structureChangeCount: selectedStructureSession?.pendingChangeCount ?? 0,
+            showsStructure: tabManager.selectedTab?.display.resultsViewMode == .structure,
             pendingTruncates: pendingTruncates,
             pendingDeletes: pendingDeletes,
             hasStructureChanges: selectedStructureSession?.hasChanges ?? false,
@@ -534,6 +537,9 @@ struct MainContentView: View {
         .onChange(of: toolbarState.connectionWarning) { warning in
             announceConnectionWarning(warning)
         }
+        .onChange(of: toolbarState.currentDatabase) { _ in
+            updateWindowTitleAndFileState()
+        }
     }
 
     @ViewBuilder
@@ -600,7 +606,15 @@ private struct StructureChangeWatcher: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .onChange(of: session.hasChanges) { _ in onChange() }
+            .onChange(of: StagedStructure(hasChanges: session.hasChanges, count: session.pendingChangeCount)) { _ in
+                onChange()
+            }
+    }
+
+    // The count too, so the commit title follows a second staged column; `hasChanges` alone flips only at the first.
+    private struct StagedStructure: Equatable {
+        let hasChanges: Bool
+        let count: Int
     }
 }
 

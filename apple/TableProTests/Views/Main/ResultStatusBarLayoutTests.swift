@@ -39,11 +39,6 @@ struct ResultStatusBarLayoutTests {
             hasColumns: hasColumns,
             rowCount: rowCount,
             hasTableName: tabType == .table,
-            availableModes: ResultsModeAvailability.modes(
-                tabType: tabType,
-                hasTableName: tabType == .table,
-                hasColumns: hasColumns
-            ),
             pagination: pagination,
             statusMessage: statusMessage
         )
@@ -89,7 +84,6 @@ struct ResultStatusBarLayoutTests {
             ),
             selectionSummary: selectionSummary ?? SelectionSummaryState(),
             isRefreshingSchema: false,
-            viewMode: .constant(viewMode),
             resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
             resultSetActions: .none,
             onToggleFilters: {},
@@ -162,28 +156,6 @@ struct ResultStatusBarLayoutTests {
         #expect(Set(heights).count == 1, "controls must not change the bar's height when the mode changes")
     }
 
-    /// The switcher leads the bar in every mode, so leaving Structure never needs a control that
-    /// only Structure renders.
-    @Test("The mode switcher is on the bar in every mode")
-    func modeSwitcherIsAlwaysReachable() {
-        let pagination = PaginationState(totalRowCount: 5_000, pageSize: 1_000)
-        for mode in [ResultsViewMode.data, .structure, .json, .chart] {
-            let snapshot = StatusBarSnapshot(
-                tabId: UUID(),
-                tabType: .table,
-                hasRows: true,
-                hasColumns: true,
-                rowCount: 1_000,
-                hasTableName: true,
-                availableModes: ResultsModeAvailability.modes(tabType: .table, hasTableName: true, hasColumns: true),
-                pagination: pagination,
-                statusMessage: nil
-            )
-            let model = ResultStatusModel(snapshot: snapshot, viewMode: mode, selectedRowCount: 0)
-            #expect(model.controls.showsModeSwitcher)
-        }
-    }
-
     @Test("Chart mode keeps the controls that decide which rows it is drawing")
     func resultScopeVisibilityByMode() {
         #expect(ResultsViewMode.data.showsResultScope)
@@ -209,8 +181,10 @@ struct ResultStatusBarLayoutTests {
     func revealedSpinnerOutlivesATierChangeAtTheLanding() async throws {
         let tab = QueryTab(title: "Query 1", query: "SELECT 1", tabType: .query)
         var registry = TabExecutionRegistry()
+        // A point under the result's widest tier, so the landing itself has to drop the bar a tier.
+        let width = NSHostingView(rootView: queryBar(tab: tab, rows: Self.resultRows, registry: registry)).fittingSize.width - 1
         let host = NSHostingView(rootView: queryBar(tab: tab, rows: TableRows(), registry: registry))
-        let window = hostingWindow(for: host, width: Self.widthThatDropsAResultATier)
+        let window = hostingWindow(for: host, width: width)
         defer { window.contentView = nil }
 
         #expect(spinners(in: host).isEmpty, "An idle tab showed a spinner")
@@ -223,10 +197,9 @@ struct ResultStatusBarLayoutTests {
         host.rootView = landed
         host.layoutSubtreeIfNeeded()
 
-        #expect(landed.model.controls.showsModeSwitcher)
         #expect(
-            views(NSSegmentedControl.self, in: host).isEmpty,
-            "The result did not drop the bar to the narrow tier, so no tier change was tested"
+            host.frame.width < NSHostingView(rootView: landed).fittingSize.width,
+            "The result fits the bar at its widest tier, so no tier change was tested"
         )
         #expect(
             !spinners(in: host).isEmpty,
@@ -277,29 +250,6 @@ struct ResultStatusBarLayoutTests {
         )
     }
 
-    @Test("Structure mode keeps its segmented switcher at the narrowest pane the window allows")
-    func structureModeKeepsItsSegmentedSwitcherAtThePaneFloor() {
-        let bar = makeBar(
-            rowCount: 1_000,
-            hasColumns: true,
-            tabType: .table,
-            viewMode: .structure
-        )
-        let host = NSHostingView(rootView: bar)
-        host.sizingOptions = []
-        host.frame = NSRect(x: 0, y: 0, width: MainSplitViewController.defaultDetailMinThickness, height: 28)
-        host.layoutSubtreeIfNeeded()
-
-        let modeCount = bar.snapshot.availableModes.count
-        #expect(modeCount > 1)
-        #expect(
-            views(NSSegmentedControl.self, in: host).contains { $0.segmentCount == modeCount },
-            "Structure mode reserved room for a readout it cannot show and fell back to the pull-down"
-        )
-    }
-
-    private static let widthThatDropsAResultATier: CGFloat = 300
-
     private static let resultRows = TableRows.from(
         queryRows: [[.text("1"), .text("a")]],
         columns: ["id", "name"],
@@ -347,7 +297,6 @@ struct ResultStatusBarLayoutTests {
             execution: ExecutionReadout(tabId: tab.id, execution: registry, lastTiming: timing, onCancel: {}),
             selectionSummary: SelectionSummaryState(),
             isRefreshingSchema: false,
-            viewMode: .constant(.data),
             resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
             resultSetActions: .none,
             onToggleFilters: {},

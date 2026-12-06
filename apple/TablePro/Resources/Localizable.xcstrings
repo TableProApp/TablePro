@@ -43032,6 +43032,9 @@
         }
       }
     },
+    "Chart View" : {
+
+    },
     "Charting the first %1$@ of %2$@ loaded rows" : {
       "localizations" : {
         "fr" : {
@@ -68315,6 +68318,9 @@
           }
         }
       }
+    },
+    "Data View" : {
+
     },
     "database" : {
 
@@ -112765,6 +112771,9 @@
     "JSON tree database that syncs in real time" : {
 
     },
+    "JSON View" : {
+
+    },
     "JSON Viewer" : {
       "localizations" : {
         "fr" : {
@@ -123745,6 +123754,9 @@
     "Map Pin" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Map View" : {
+
     },
     "Mark zero-width, control and special space characters in cells and value fields" : {
 
@@ -150051,6 +150063,9 @@
           }
         }
       }
+    },
+    "Output View" : {
+
     },
     "output_path must end in .%@ for this format." : {
       "localizations" : {
@@ -179043,6 +179058,9 @@
         }
       }
     },
+    "Running" : {
+
+    },
     "Running on port %d" : {
       "localizations" : {
         "fr" : {
@@ -179128,6 +179146,9 @@
           }
         }
       }
+    },
+    "Running, %@ s" : {
+
     },
     "Running…" : {
 
@@ -180101,6 +180122,12 @@
           }
         }
       }
+    },
+    "Save %lld Changes" : {
+
+    },
+    "Save 1 Change" : {
+
     },
     "Save Anyway" : {
       "localizations" : {
@@ -201846,6 +201873,9 @@
         }
       }
     },
+    "Stop Query" : {
+
+    },
     "Stop Reconnecting" : {
 
     },
@@ -202790,6 +202820,9 @@
           }
         }
       }
+    },
+    "Structure View" : {
+
     },
     "Structure, Drop, and Data options are configured per table in the table list." : {
       "extractionState" : "stale",

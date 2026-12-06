@@ -59,7 +59,6 @@ struct SheetCommandGateTests {
     private static func toolbarContext(isPresentingSheet: Bool) -> ToolbarContext {
         ToolbarContext(
             tabKind: .table,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             pendingChange: .data,

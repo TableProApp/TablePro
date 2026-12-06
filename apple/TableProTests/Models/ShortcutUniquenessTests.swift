@@ -58,7 +58,7 @@ struct ShortcutUniquenessTests {
             .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab,
             .showTablesList, .showFavoritesList,
             .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
-            .showPreviousWindowTab, .showNextWindowTab,
+            .showPreviousWindowTab, .showNextWindowTab, .toggleTabBar,
             .toggleBreakpoint,
             .commitTransaction, .rollbackTransaction,
         ]

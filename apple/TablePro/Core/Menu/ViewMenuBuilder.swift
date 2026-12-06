@@ -6,13 +6,10 @@
 import AppKit
 import TableProConnectionLibrary
 
-/// Items whose title describes a two-state toggle are built with the "Show" variant.
-/// `validateMenuItem(_:)` flips them, which is where AppKit documents a title swap
-/// belongs.
+// A two-state toggle is built with its "Show" title; `validateMenuItem(_:)` flips it, where AppKit documents a title swap.
 @MainActor
 enum ViewMenuBuilder {
-    /// A key of its own: "View" is also a database view, which French calls "Vue", while the
-    /// menu is "Présentation".
+    // A key of its own: "View" is also a database view, which French calls "Vue", while the menu is "Présentation".
     static var title: String {
         String(localized: "menu.view", defaultValue: "View", comment: "The View menu in the menu bar")
     }
@@ -110,7 +107,7 @@ enum ViewMenuBuilder {
                 shortcut: .toggleHistory,
                 keyboard: keyboard
             ),
-            resultViewSubmenu(),
+            resultViewSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 String(localized: "Show Results"),
                 action: #selector(MainSplitViewController.toggleResults(_:)),
@@ -212,10 +209,7 @@ enum ViewMenuBuilder {
         ]
     }
 
-    /// Browse and Agent as a checked pair sharing one selector, the shape the Result View submenu
-    /// already uses. The toolbar's Actions pull-down offers the same pair, built by
-    /// `ContentModeMenuDelegate` with the same selector and the same `representedObject`, so the
-    /// checkmark and the action cannot differ between the two.
+    // Browse and Agent as a checked pair sharing one selector, the shape the Result View submenu uses.
     private static func modeSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         let items = ConnectionWorkspaceContentMode.allCases.map { mode -> NSMenuItem in
             let item = MenuItemFactory.item(
@@ -225,8 +219,7 @@ enum ViewMenuBuilder {
             item.representedObject = mode.rawValue
             return item
         }
-        /// The shortcut lives on the container so one chord toggles rather than naming one arm of a
-        /// radio pair, which would leave the other arm unreachable from the keyboard.
+        // One chord toggles; a key on one arm of the radio pair would leave the other unreachable from the keyboard.
         let container = MenuItemFactory.submenu(String(localized: "Mode"), items: items)
         let toggle = MenuItemFactory.item(
             String(localized: "Toggle Agent Mode"),
@@ -239,20 +232,19 @@ enum ViewMenuBuilder {
         return container
     }
 
-    private static func resultViewSubmenu() -> NSMenuItem {
-        MenuItemFactory.submenu(String(localized: "Result View"), items: allModes.map { mode in
+    // From the enum, so a mode cannot reach the toolbar switcher without a menu item and a key.
+    private static func resultViewSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Result View"), items: ResultsViewMode.allCases.map { mode in
             let item = MenuItemFactory.item(
                 mode.displayName,
-                action: #selector(MainSplitViewController.setResultView(_:))
+                action: #selector(MainSplitViewController.setResultView(_:)),
+                shortcut: mode.shortcutAction,
+                keyboard: keyboard
             )
             item.representedObject = mode.rawValue
             return item
         })
     }
-
-    /// Driven from the enum rather than from a hand copy of its cases, so a mode cannot reach the
-    /// status-bar switcher while having no menu item and therefore no keyboard route.
-    private static let allModes: [ResultsViewMode] = ResultsViewMode.allCases
 
     private static func connectionSortSubmenu() -> NSMenuItem {
         MenuItemFactory.submenu(
@@ -268,10 +260,7 @@ enum ViewMenuBuilder {
         )
     }
 
-    /// Where the keyboard goes, as opposed to what is on screen, which is what the rest of this menu
-    /// settles. Tab walks the window's panes in reading order and is the macOS mechanism for this;
-    /// these name a pane directly, for the jump Tab makes long, and for the SQL editor, which keeps
-    /// Tab for itself the way every code editor does and so cannot be left with it.
+    // Names a pane directly: Tab walks panes in reading order, and the SQL editor keeps Tab for itself.
     private static func focusSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.submenu(String(localized: "Focus"), items: [
             MenuItemFactory.item(

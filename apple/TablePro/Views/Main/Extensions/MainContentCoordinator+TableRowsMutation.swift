@@ -89,7 +89,7 @@ extension MainContentCoordinator {
         reconcileResultsViewMode(against: tableRows, spatialColumns: spatialColumns, for: tabId)
     }
 
-    // A mode leaving `availableModes` takes its segment and View menu items (no key equivalent), stranding the tab, as a non-SELECT does.
+    // A mode leaving the offered set takes its segment, menu item and shortcut with it, stranding the tab, as a non-SELECT does.
     private func reconcileResultsViewMode(
         against tableRows: TableRows,
         spatialColumns: [SpatialColumn],

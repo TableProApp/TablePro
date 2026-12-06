@@ -14,7 +14,6 @@ struct ResultStatusBar: View {
     // Held, not observed: only the readout inside the report slot re-renders when it changes.
     let selectionSummary: SelectionSummaryState
     let isRefreshingSchema: Bool
-    @Binding var viewMode: ResultsViewMode
     // Empty unless the tab holds exactly one result: two or more are chosen from the tab row above the result.
     let resultSetMenu: ResultSetMenuModel
     let resultSetActions: ResultSetActions
@@ -68,9 +67,6 @@ struct ResultStatusBar: View {
     private func row(_ tier: StatusBarTier) -> some View {
         let presentation = ResultStatusPresentation(tier: tier)
         HStack(spacing: StatusBarChrome.clusterSpacing) {
-            if model.controls.showsModeSwitcher {
-                modeSwitcher(presentation)
-            }
             if !resultSetMenu.isEmpty {
                 ResultSetMenu(
                     model: resultSetMenu,
@@ -84,29 +80,6 @@ struct ResultStatusBar: View {
                 Spacer(minLength: 0)
             }
             controlCluster(presentation)
-        }
-    }
-
-    // Capped: the pull-down takes its widest item's width, and a long locale would set the narrow tier's floor.
-    @ViewBuilder
-    private func modeSwitcher(_ presentation: ResultStatusPresentation) -> some View {
-        let picker = Picker(String(localized: "View Mode"), selection: $viewMode) {
-            ForEach(snapshot.availableModes, id: \.self) { mode in
-                Text(mode.displayName).tag(mode)
-            }
-        }
-        .labelsHidden()
-        .controlSize(.small)
-        .accessibilityIdentifier("results-view-mode-picker")
-
-        if presentation.modeSwitcherIsSegmented {
-            picker
-                .viewSwitcherStyle()
-                .fixedSize()
-        } else {
-            picker
-                .pickerStyle(.menu)
-                .frame(maxWidth: StatusBarLayoutMetrics.modeMenuMaximumWidth)
         }
     }
 

@@ -281,13 +281,8 @@ enum DatabaseMenuBuilder {
 
     private static let schemaDelegate = SchemaMenuDelegate()
 
-    /// Where switching schema lives now that the sidebar has no bottom bar, and the only place the
-    /// active schema is named: the toolbar's centred control shows the database it switches and
-    /// nothing else, and the window carries no subtitle.
-    ///
-    /// The checked list this delegate fills is the quick path. Open Schema Switcher above it is the
-    /// same chooser the database item opens, and it is what carries search, favourites, drop and
-    /// export for the inner scope.
+    // The menu-bar twin of the activity area's schema menu. Open Schema Switcher above it carries search, favourites,
+    // drop and export.
     private static func schemaSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Schema"), items: [])
         container.submenu?.delegate = schemaDelegate

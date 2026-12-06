@@ -55,7 +55,7 @@ extension MainContentCoordinator {
         )
     }
 
-    // File > Export > Export Results… and the Actions menu land here for a Table Health tab.
+    // File > Export > Export Results… lands here for a Table Health tab.
     func openTableHealthExport(forTab tabId: UUID) {
         guard let model = tableHealthModels[tabId] else { return }
         openTableHealthExport(model)

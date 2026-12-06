@@ -20,7 +20,7 @@ enum StatusBarTier: CaseIterable {
     case regular
     /// Titles drop to their icons and the page edges go. Every control is still on the bar.
     case compact
-    /// The mode switcher becomes a pull-down and rows-per-page moves inside the page indicator.
+    /// Rows-per-page moves inside the page indicator.
     case narrow
 }
 
@@ -39,9 +39,6 @@ enum StatusBarTier: CaseIterable {
 struct ResultStatusPresentation: Equatable {
     /// Whether Columns and Filters carry their title beside their icon.
     let showsControlTitles: Bool
-    /// A segmented control while the modes fit, and a pull-down naming the current one once they do
-    /// not. `View > Result View` offers the same choice either way.
-    let modeSwitcherIsSegmented: Bool
     /// First and Last. Previous and Next never leave the bar: they are what a reader reaches for,
     /// and burying the most-used control is the one thing a narrow bar must not do. The Query menu
     /// carries all four at every width.
@@ -59,21 +56,18 @@ struct ResultStatusPresentation: Equatable {
         switch tier {
         case .regular:
             showsControlTitles = true
-            modeSwitcherIsSegmented = true
             showsEdgePageButtons = true
             pageSizeIsInline = true
             resultSetMenuIsSpelledOut = true
             showsAutoRefresh = true
         case .compact:
             showsControlTitles = false
-            modeSwitcherIsSegmented = true
             showsEdgePageButtons = false
             pageSizeIsInline = true
             resultSetMenuIsSpelledOut = false
             showsAutoRefresh = true
         case .narrow:
             showsControlTitles = false
-            modeSwitcherIsSegmented = false
             showsEdgePageButtons = false
             pageSizeIsInline = false
             resultSetMenuIsSpelledOut = false
@@ -82,13 +76,7 @@ struct ResultStatusPresentation: Equatable {
     }
 }
 
-/// The two widths the tier ladder rests on.
 enum StatusBarLayoutMetrics {
-    /// A pull-down takes the width of its widest item, so the longest translated mode name would
-    /// otherwise decide the narrow tier's floor. Measured: the four English names need 90pt and a
-    /// long-locale set 153pt, which this caps back to a fixed cost.
-    static let modeMenuMaximumWidth: CGFloat = 110
-
     /// The width the readout reports as its ideal, which has to be a constant rather than the
     /// sentence's own width: `ViewThatFits` chooses on a candidate's ideal size, so a wordy driver
     /// message read off the text would drop the whole bar a tier by itself. The mounted readout

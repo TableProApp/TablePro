@@ -886,7 +886,6 @@ struct MainEditorContentView: View {
             isFetching: isExecuting,
             isQueryPlan: tab.display.activeExplainResult != nil,
             paginationCapability: coordinator.paginationCapability,
-            hasServerOutput: !(tab.display.activeResultSet?.serverOutput.isEmpty ?? true),
             activeResultStatusMessage: tab.display.activeResultSet?.statusMessage
         )
         return ResultStatusBar(
@@ -939,7 +938,6 @@ struct MainEditorContentView: View {
             ),
             selectionSummary: coordinator.selectionSummary,
             isRefreshingSchema: catalogSnapshot.isRefreshing,
-            viewMode: resultsViewModeBinding(for: tab),
             resultSetMenu: resultSetMenuModel(for: tab, placedIn: .statusBar),
             resultSetActions: resultSetActions(for: tab),
             onToggleFilters: { coordinator.toggleFilterPanel() },
@@ -993,20 +991,6 @@ struct MainEditorContentView: View {
             entries: entries,
             activeOrdinal: entries.first(where: \.isActive)?.ordinal ?? entries.count,
             total: entries.count
-        )
-    }
-
-    private func resultsViewModeBinding(for tab: QueryTab) -> Binding<ResultsViewMode> {
-        Binding(
-            get: { tab.display.resultsViewMode },
-            set: { newValue in
-                Task { @MainActor in
-                    if let index = tabManager.selectedTabIndex {
-                        coordinator.commitActiveGridEdit()
-                        tabManager.mutate(at: index) { $0.display.resultsViewMode = newValue }
-                    }
-                }
-            }
         )
     }
 
@@ -1079,8 +1063,6 @@ extension MainEditorContentView {
             isConnected: MainWindowToolbar.hasLiveSession(coordinator.toolbarState.connectionState),
             hasQueryText: tab.hasQueryText,
             isExecuting: coordinator.tabExecution.isExecuting(tab.id),
-            isStoppable: coordinator.tabExecution.isStoppable(tab.id),
-            hasResults: coordinator.canClearActiveQueryResults,
             explainVariants: coordinator.connection.type.explainVariants,
             supportsFormatting: QueryFormatterFactory.supportsFormatting(coordinator.connection.type),
             aiActions: coordinator.aiQueryActionAvailability(for: tab),
@@ -1156,15 +1138,9 @@ extension MainEditorContentView {
                     parametersVisible: isParameterPanelVisible.wrappedValue,
                     onAIAction: { action in coordinator.runAIQueryAction(action, target: .selectionOrStatementAtCursor) },
                     onToggleParameters: { isParameterPanelVisible.wrappedValue.toggle() },
-                    onRun: { coordinator.runQuery(onTab: tab.id, viewport: .firstRow) },
-                    onRunAllStatements: { coordinator.runAllStatements(onTab: tab.id) },
-                    onRunWithoutLimit: { coordinator.runQuery(onTab: tab.id, viewport: .firstRow, bypassRowLimit: true) },
-                    onStop: { coordinator.stopExecution(for: tab.id) },
                     onExplain: { variant in coordinator.runExplain(onTab: tab.id, variant: variant) },
                     onFormat: { EditorEventRouter.shared.performFormatSQLForKeyWindow() },
                     onSaveAsFavorite: { coordinator.saveCurrentQueryAsFavorite() },
-                    onClearQuery: { coordinator.commandActions?.clearQuery() },
-                    onClearResults: { coordinator.clearActiveQueryResults() },
                     onContainerChanged: { name in changeContainer(for: tab, to: name) }
                 )
                 Divider()

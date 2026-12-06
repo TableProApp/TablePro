@@ -165,6 +165,23 @@ struct AgentModeWindowTests {
         #expect(harness.window.title == "Which orders shipped late?")
     }
 
+    // In Agent mode the browse content that retitles the window on a switch is unparented, so the window follows it.
+    @Test("The subtitle follows a database switch in Agent mode")
+    func subtitleFollowsADatabaseSwitch() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        try harness.requireContent()
+        harness.controller.setContentMode(.agent)
+        let toolbarState = try #require(harness.selected.sessionState?.coordinator.toolbarState)
+        let switched = WindowTitleResolver.subtitle(connectionName: harness.connection.name, databaseName: "analytics")
+        try #require(harness.controller.windowSubtitle != switched)
+
+        toolbarState.currentDatabase = "analytics"
+
+        #expect(await harness.suspend { harness.controller.windowSubtitle == switched })
+        #expect(harness.window.subtitle == switched)
+    }
+
     /// The proxy icon is the rest of what the titlebar says. The browse content wrote it straight to
     /// the window, so a query file's icon and its Command-click path menu stayed beside the
     /// session's name.

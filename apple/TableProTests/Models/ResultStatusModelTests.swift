@@ -29,11 +29,6 @@ struct ResultStatusModelTests {
             displayRowCount: displayRowCount,
             isValueFiltered: isValueFiltered,
             hasTableName: hasTableName,
-            availableModes: ResultsModeAvailability.modes(
-                tabType: tabType,
-                hasTableName: hasTableName,
-                hasColumns: hasColumns ?? (rowCount > 0)
-            ),
             pagination: pagination,
             statusMessage: statusMessage
         )
@@ -460,7 +455,6 @@ struct ResultStatusModelTests {
     /// which `exactCountAppearsOnceAtTheEndOfAReload` pins separately.
     private func framingControls(_ controls: ResultStatusControls) -> [Bool] {
         [
-            controls.showsModeSwitcher,
             controls.showsReadout,
             controls.showsColumns,
             controls.showsFilters,

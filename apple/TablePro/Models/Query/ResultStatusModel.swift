@@ -34,7 +34,6 @@ enum ResultStatusReadout: Equatable {
 
 /// Which controls the bar offers for a given result.
 struct ResultStatusControls: Equatable {
-    var showsModeSwitcher = false
     var showsReadout = false
     var showsExecution = false
     var showsLoadingMore = false
@@ -92,7 +91,6 @@ struct ResultStatusModel: Equatable {
         let pagination = snapshot.pagination
         let isTable = snapshot.tabType == .table
 
-        controls.showsModeSwitcher = snapshot.availableModes.count > 1
         controls.showsExecution = viewMode.reportsExecution
 
         /// A plan keeps the bar so it stays choosable and pinnable, and gives up everything the bar

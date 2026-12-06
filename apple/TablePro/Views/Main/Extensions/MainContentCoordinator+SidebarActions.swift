@@ -317,10 +317,7 @@ extension MainContentCoordinator {
         activeSheet = .exportQueryResults
     }
 
-    /// The menu bar's Import Data…, the Actions pull-down's leaf of the same name, and ⇧⌘I. The
-    /// file decides the format, so every format this connection imports is offered and the sheet
-    /// follows what the user picked. Resolving a format first is what made the command a permanent
-    /// alias for SQL (#3047). Several files, or a folder, import as rows into a table each.
+    // The file decides the format: resolving one first made the command a permanent alias for SQL (#3047).
     func openImportPanel() {
         guard let options = offeredImportFormats() else { return }
         let lookup = importFormatLookup
