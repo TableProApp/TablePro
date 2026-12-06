@@ -66,9 +66,7 @@ enum ViewMenuBuilder {
             ),
             modeSubmenu(keyboard: keyboard),
             MenuItemFactory.separator,
-            /// The sidebar's own scope control is the pointer route to these, and it is on screen
-            /// only while the sidebar is. These reveal a collapsed sidebar and switch its list in
-            /// one step, and they write the state the control reads, so the two move together.
+            // These reveal a collapsed sidebar too, where its own scope control is off screen.
             MenuItemFactory.item(
                 String(localized: "Show Tables"),
                 action: #selector(MainSplitViewController.showTablesSidebarTab(_:)),
@@ -92,6 +90,12 @@ enum ViewMenuBuilder {
                 String(localized: "Show Filter Bar"),
                 action: #selector(MainSplitViewController.toggleFilterBar(_:)),
                 shortcut: .toggleFilters,
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                String(localized: "Show Tab Bar"),
+                action: #selector(MainSplitViewController.toggleTabBar(_:)),
+                shortcut: .toggleTabBar,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
@@ -167,7 +171,13 @@ enum ViewMenuBuilder {
                 action: #selector(MainSplitViewController.showNextWorkspace(_:)),
                 shortcut: .showNextWorkspace,
                 keyboard: keyboard
-            ),
+            )
+        ]
+        return MenuItemFactory.menu(title, items: leading + sidebarFilterItems() + trailing + windowItems())
+    }
+
+    private static func windowItems() -> [NSMenuItem] {
+        [
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Zoom In"),
@@ -200,7 +210,6 @@ enum ViewMenuBuilder {
                 modifiers: [.command, .control]
             )
         ]
-        return MenuItemFactory.menu(title, items: leading + sidebarFilterItems() + trailing)
     }
 
     /// Browse and Agent as a checked pair sharing one selector, the shape the Result View submenu

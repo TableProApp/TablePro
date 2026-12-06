@@ -99,18 +99,19 @@ struct WindowMenuTabCommandsTests {
         #expect(ShortcutAction.renameTab.displayName == String(localized: "Rename Tab"))
     }
 
-    @Test("Rename Tab dims with one tab, on a tab that cannot take a name, in Agent mode and while not connected")
+    @Test("Rename Tab dims with the strip hidden, on a tab that cannot take a name, in Agent mode and while not connected")
     func renameTabEnablement() {
         let selector = #selector(MainSplitViewController.renameEditorTab(_:))
         var context = MenuValidationContext()
         context.isConnected = true
-        context.editorTabCount = 2
+        context.editorTabCount = 1
+        context.showsEditorTabStrip = true
         context.canRenameEditorTab = true
         #expect(MainSplitViewController.isEnabled(selector, context: context))
 
-        var single = context
-        single.editorTabCount = 1
-        #expect(!MainSplitViewController.isEnabled(selector, context: single))
+        var hidden = context
+        hidden.showsEditorTabStrip = false
+        #expect(!MainSplitViewController.isEnabled(selector, context: hidden))
 
         var ineligible = context
         ineligible.canRenameEditorTab = false

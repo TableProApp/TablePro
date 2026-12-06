@@ -102383,6 +102383,9 @@
         }
       }
     },
+    "Hide Tab Bar" : {
+
+    },
     "Hide TablePro" : {
       "localizations" : {
         "fr" : {
@@ -191930,6 +191933,9 @@
         }
       }
     },
+    "Show Tab Bar" : {
+
+    },
     "Show Table Structure" : {
       "localizations" : {
         "fr" : {
@@ -234521,6 +234527,9 @@
           }
         }
       }
+    },
+    "Toggle Tab Bar" : {
+
     },
     "Toggle Table Browser" : {
       "localizations" : {

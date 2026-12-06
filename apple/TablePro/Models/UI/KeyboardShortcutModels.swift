@@ -162,6 +162,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case showPreviousWindowTab
     case showNextWindowTab
     case toggleWorkspaceRail
+    case toggleTabBar
     case showPreviousWorkspace
     case showNextWorkspace
 
@@ -205,7 +206,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
              .focusObjectList, .focusEditor, .focusResults, .focusInspector, .focusAssistant,
              .showPreviousTab, .showNextTab, .switchToRecentTab, .switchToLeastRecentTab,
              .showPreviousWindowTab, .showNextWindowTab,
-             .toggleWorkspaceRail, .showPreviousWorkspace, .showNextWorkspace:
+             .toggleWorkspaceRail, .toggleTabBar, .showPreviousWorkspace, .showNextWorkspace:
             return .navigation
         case .debugContinue, .debugStepOver, .debugStepInto, .debugStepOut, .toggleBreakpoint:
             return .debug
@@ -408,6 +409,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
         case .showPreviousWindowTab: return String(localized: "Show Previous Window Tab")
         case .showNextWindowTab: return String(localized: "Show Next Window Tab")
         case .toggleWorkspaceRail: return String(localized: "Toggle Connections")
+        case .toggleTabBar: return String(localized: "Toggle Tab Bar")
         case .showPreviousWorkspace: return String(localized: "Show Previous Connection")
         case .showNextWorkspace: return String(localized: "Show Next Connection")
         case .aiReviewQuery: return String(localized: "Review with AI")

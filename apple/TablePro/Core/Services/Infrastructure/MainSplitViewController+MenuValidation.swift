@@ -87,6 +87,7 @@ struct MenuValidationContext: Equatable {
     var canCloseAllTabs = false
     var canPinEditorTab = false
     var canRenameEditorTab = false
+    var showsEditorTabStrip = false
     var canMoveTabToConnection = false
     var editorTabCount = 0
     // Read off the Select Tab item being validated; nil for any other item.
@@ -473,10 +474,12 @@ extension MainSplitViewController: NSMenuItemValidation {
         // Not `isConnected`: the SQL text is what moves, so a source that lost its connection can still hand it over.
         case #selector(moveTabToConnection(_:)): return context.canMoveTabToConnection
 
-        // The name is typed into the strip, which shows only with a second tab and never in Agent mode.
+        // The name is typed into the strip, so a hidden strip leaves nowhere to type it.
         case #selector(renameEditorTab(_:)):
-            return context.isConnected && !context.isAgentMode && context.editorTabCount > 1
-                && context.canRenameEditorTab
+            return context.isConnected && context.showsEditorTabStrip && context.canRenameEditorTab
+
+        // Only content shows the strip, so elsewhere the toggle would change nothing on screen.
+        case #selector(toggleTabBar(_:)): return context.isConnected
 
         // Needs a connection on screen, which is what can hold a selection, not merely a window.
         case #selector(clearSelection(_:)): return context.isConnected
@@ -768,6 +771,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canCloseAllTabs: actions.canCloseAllTabs,
             canPinEditorTab: actions.canTogglePinnedTab,
             canRenameEditorTab: canRenameSelectedEditorTab,
+            showsEditorTabStrip: showsEditorTabStrip,
             canMoveTabToConnection: canMoveSelectedTabToConnection,
             editorTabCount: actions.openTabCount,
             hasRecentTabToSwitchTo: hasRecentTabToSwitchTo,
@@ -893,6 +897,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             setResolvedTitle(TrailingPaneCommandResolver.assistantToggleTitle(trailingPaneCommandContext), on: menuItem)
         case #selector(toggleWorkspaceRail(_:)):
             setTitle(isWorkspaceRailEnabled ? "Hide Connections" : "Show Connections", on: menuItem)
+        case #selector(toggleTabBar(_:)):
+            setTitle(isTabBarEnabled ? "Hide Tab Bar" : "Show Tab Bar", on: menuItem)
         case #selector(undo(_:)):
             setResolvedTitle(undoTitle, on: menuItem)
         case #selector(redo(_:)):

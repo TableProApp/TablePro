@@ -122,29 +122,15 @@ internal final class MainSplitViewController: NSSplitViewController {
     // Read when the strip shows or hides. Replaced under test, so both paths run on any Mac.
     var reducesMotion: () -> Bool = { MotionAccessibility.systemReduceMotion }
 
-    /// The editor tab strip's band. It is a titlebar accessory rather than a split item, so it is
-    /// owned here but installed on the window, and it follows the selected workspace the same way
-    /// the two hosts above do.
+    // A titlebar accessory rather than a split item, so it is owned here but installed on the window.
     let tabStripAccessory = EditorTabStripAccessoryController()
 
-    /// Re-armed each time it fires, and stale arms are dropped by comparing this against the
-    /// generation captured when they registered.
-    var tabStripObservationGeneration = 0
-
-    /// `withObservationTracking` has no way to cancel a registration, so re-registering blindly
-    /// leaves one live arm per call behind until the next change wakes them all. These two say
-    /// whether the live arm still watches the right tab manager, so a repeated call is free and
-    /// only a workspace switch or a fired arm registers again.
     /// Set on the window built to hold a tab moved out of another one, and never on the window it
     /// came from. With exactly two tabs open, tearing one off leaves both windows holding one
     /// workspace and one tab with the connection hosted twice, so a test on that state alone is
     /// true of the source as well and Cmd+W there closed the window instead of leaving the
     /// connection's own window standing.
     var hostsDetachedTab = false
-
-    var tabStripObservationIsArmed = false
-    var tabStripObservedManager: ObjectIdentifier?
-    var tabStripObservation: AnyCancellable?
 
     // MARK: - Panel Layout State
 
@@ -193,6 +179,7 @@ internal final class MainSplitViewController: NSSplitViewController {
 
     private var connectionStatusCancellable: AnyCancellable?
     private var railVisibilityCancellable: AnyCancellable?
+    private var tabBarVisibilityCancellable: AnyCancellable?
     private var connectionUpdatedCancellable: AnyCancellable?
     private var aiAvailabilityCancellable: AnyCancellable?
 
@@ -447,6 +434,11 @@ internal final class MainSplitViewController: NSSplitViewController {
             .sink { [weak self] _ in
                 self?.applyRailVisibility(workspaceCount: WorkspaceRailStore.entries.count)
             }
+        tabBarVisibilityCancellable = AppEvents.shared.editorTabBarVisibilityChanged
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.applyTabStripVisibility()
+            }
         connectionUpdatedCancellable = AppEvents.shared.connectionUpdated
             .receive(on: RunLoop.main)
             .sink { [weak self] changedId in
@@ -469,6 +461,7 @@ internal final class MainSplitViewController: NSSplitViewController {
     private func removeObservers() {
         connectionStatusCancellable = nil
         railVisibilityCancellable = nil
+        tabBarVisibilityCancellable = nil
         connectionUpdatedCancellable = nil
     }
 

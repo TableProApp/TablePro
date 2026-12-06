@@ -10,6 +10,12 @@ extension MainSplitViewController {
         toggleWorkspaceRail()
     }
 
+    // AppKit's own selector: View already owning it keeps AppKit from adding a second Show Tab Bar,
+    // and in a data file window `NSWindow` answers it for that window's tabs.
+    @objc func toggleTabBar(_ sender: Any?) {
+        toggleTabBar()
+    }
+
     /// Switching which connection the window shows is the window's own business, so it acts on the
     /// registry directly the way `toggleWorkspaceRail(_:)` already does. Routing it through the
     /// selected connection's `commandActions` made it a no-op exactly when it was needed: that

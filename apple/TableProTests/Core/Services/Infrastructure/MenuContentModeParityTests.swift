@@ -242,6 +242,7 @@ struct MenuContentModeParityTests {
         #selector(MainSplitViewController.createNewDatabase(_:)),
         #selector(MainSplitViewController.editCurrentSchema(_:)),
         #selector(MainSplitViewController.showQueryInsights(_:)),
+        #selector(MainSplitViewController.toggleTabBar(_:)),
     ])
     func agentModeDimsHiddenContentCommands(command: Selector) {
         var browse = Self.capableMenuContext(.browse)

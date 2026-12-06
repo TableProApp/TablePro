@@ -86,21 +86,16 @@ internal enum ConnectionWindowPaneResolver {
         }
     }
 
-    /// The tab strip's band is a list of tabs, so it appears only when there is a list worth
-    /// showing: content behind it, and more than one tab in it. A window with a single tab keeps
-    /// the chrome it always had, which is what the system does too.
-    ///
-    /// Agent mode never shows it. The tabs belong to the browse content, which the conversation has
-    /// replaced in the detail column, so a band over the conversation offered tabs a click could
-    /// select without anything on screen changing.
+    // Any tab count, so the + stays on screen and the content never shifts as tabs open and close.
+    // Agent mode's conversation replaces the browse content the tabs belong to.
     internal static func showsTabStrip(
-        for pane: ConnectionWindowPane,
-        tabCount: Int,
+        preferenceEnabled: Bool,
+        pane: ConnectionWindowPane,
         contentMode: ConnectionWorkspaceContentMode
     ) -> Bool {
         switch contentMode {
         case .browse:
-            return pane == .content && tabCount > 1
+            return preferenceEnabled && pane == .content
         case .agent:
             return false
         }

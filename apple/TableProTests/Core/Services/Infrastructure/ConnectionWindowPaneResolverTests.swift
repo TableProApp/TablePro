@@ -280,18 +280,17 @@ struct ConnectionWindowPaneResolverTests {
         }
     }
 
-    @Test("The tab strip band appears only for content with more than one tab")
-    func tabStripBandFollowsContentAndTabCount() {
-        #expect(ConnectionWindowPaneResolver.showsTabStrip(for: .content, tabCount: 2, contentMode: .browse))
-        #expect(ConnectionWindowPaneResolver.showsTabStrip(for: .content, tabCount: 9, contentMode: .browse))
-
-        /// A single tab is the window every connection opens with, and it gained no chrome
-        /// before this band existed.
-        #expect(!ConnectionWindowPaneResolver.showsTabStrip(for: .content, tabCount: 1, contentMode: .browse))
-        #expect(!ConnectionWindowPaneResolver.showsTabStrip(for: .content, tabCount: 0, contentMode: .browse))
+    @Test("The tab strip shows over content while the tab bar setting is on")
+    func tabStripShowsOverContent() {
+        #expect(ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: true, pane: .content, contentMode: .browse))
     }
 
-    @Test("A pane with no session behind it shows no tab strip, whatever the stale tab count says")
+    @Test("Hide Tab Bar takes the strip off content")
+    func hiddenTabBarHidesTheStrip() {
+        #expect(!ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: false, pane: .content, contentMode: .browse))
+    }
+
+    @Test("A pane with no session behind it shows no tab strip, whatever the setting")
     func tabStripBandHiddenWithoutContent() {
         for pane in [
             ConnectionWindowPane.connecting,
@@ -299,19 +298,31 @@ struct ConnectionWindowPaneResolverTests {
             .unavailable(.failed(Self.failure)),
             .empty,
         ] {
-            #expect(!ConnectionWindowPaneResolver.showsTabStrip(for: pane, tabCount: 5, contentMode: .browse))
+            for preferenceEnabled in [true, false] {
+                #expect(
+                    !ConnectionWindowPaneResolver.showsTabStrip(
+                        preferenceEnabled: preferenceEnabled,
+                        pane: pane,
+                        contentMode: .browse
+                    ),
+                    "\(pane)"
+                )
+            }
         }
     }
 
-    /// The tabs belong to the browse content, and Agent mode puts the conversation in its place. A
-    /// band left over the conversation offered tabs a click selected with nothing on screen moving.
-    @Test("Agent mode shows no tab strip, whatever the pane or the tab count")
+    // The conversation replaces the browse content the tabs belong to.
+    @Test("Agent mode shows no tab strip, whatever the pane or the setting")
     func tabStripBandHiddenInAgentMode() {
         for pane in Self.everyPane {
-            for tabCount in [0, 1, 2, 9] {
+            for preferenceEnabled in [true, false] {
                 #expect(
-                    !ConnectionWindowPaneResolver.showsTabStrip(for: pane, tabCount: tabCount, contentMode: .agent),
-                    "\(pane) with \(tabCount) tabs"
+                    !ConnectionWindowPaneResolver.showsTabStrip(
+                        preferenceEnabled: preferenceEnabled,
+                        pane: pane,
+                        contentMode: .agent
+                    ),
+                    "\(pane), setting \(preferenceEnabled)"
                 )
             }
         }
