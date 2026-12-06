@@ -78,7 +78,7 @@ struct AIChatTranscriptView: View {
                             .fontWeight(.semibold)
                     }
                     .controlSize(.large)
-                    .modifier(FloatingButtonStyle())
+                    .floatingControlStyle()
                     .help(String(localized: "Scroll to latest message"))
                     .padding(.bottom, 8)
                     .transition(.opacity)
@@ -245,24 +245,6 @@ struct ChatScrollPinning: Equatable {
 /// change of `isPinned`, which the view copies into its own state, is worth redrawing the transcript for.
 private final class ChatScrollTracker {
     var pinning = ChatScrollPinning()
-}
-
-/// A control floating over the transcript, so it has to read over code and tables as well as over prose. macOS 26
-/// draws such a control in glass; before that a bordered button carries its own opaque fill, round from macOS 14.
-private struct FloatingButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        } else if #available(macOS 14, *) {
-            content
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-    }
 }
 
 /// The scroll anchor opens the transcript at its end and keeps it there as content grows, leaving a reader who

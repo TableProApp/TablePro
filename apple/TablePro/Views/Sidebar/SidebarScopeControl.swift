@@ -35,13 +35,7 @@ internal final class SidebarScopeControl: NSSegmentedControl {
         segmentCount = Self.tabs.count
         trackingMode = .selectOne
         segmentDistribution = .fillEqually
-        controlSize = .regular
-        #if SDK_MACOS_27
-        if #available(macOS 27.0, *) {
-            role = .tabs
-            controlSize = .small
-        }
-        #endif
+        controlSize = adoptTabsRole() ? .small : .regular
         for (index, tab) in Self.tabs.enumerated() {
             setLabel(Self.title(for: tab), forSegment: index)
         }

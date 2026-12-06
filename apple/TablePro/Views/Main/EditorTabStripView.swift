@@ -77,12 +77,7 @@ internal final class EditorTabStripView: NSView {
         newTabButton.action = #selector(newTabClicked)
         newTabButton.toolTip = String(localized: "New Tab")
         newTabButton.setAccessibilityLabel(String(localized: "New Tab"))
-        if #available(macOS 26.0, *) {
-            newTabButton.bezelStyle = .glass
-            newTabButton.borderShape = .circle
-        } else {
-            newTabButton.bezelStyle = .circular
-        }
+        newTabButton.applyGlassBezel(.circle, fallback: .circular)
         addSubview(newTabButton)
 
         registerForDraggedTypes([.editorTab])

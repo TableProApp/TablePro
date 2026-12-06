@@ -60,13 +60,7 @@ final class UpdateIndicatorAccessoryController: NSTitlebarAccessoryViewControlle
     override func loadView() {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 28))
         button.translatesAutoresizingMaskIntoConstraints = false
-        if #available(macOS 26.0, *) {
-            button.bezelStyle = .glass
-            button.borderShape = .capsule
-            button.controlSize = .large
-        } else {
-            button.bezelStyle = .toolbar
-        }
+        button.applyGlassBezel(.capsule, glassControlSize: .large, fallback: .toolbar)
         button.target = self
         button.action = #selector(buttonClicked(_:))
         button.setAccessibilityIdentifier("update-indicator-button")

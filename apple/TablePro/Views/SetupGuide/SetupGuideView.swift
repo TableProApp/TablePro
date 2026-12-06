@@ -55,9 +55,9 @@ internal struct SetupGuideView: View {
                 .id(shownStep)
                 .transition(stepTransition)
             }
-            .modifier(TitlebarClip())
+            .titlebarScrollClip()
             SetupGuideFooter(model: model)
-                .modifier(FooterBackground())
+                .floatingBarBackground()
         }
         .frame(minWidth: 600, idealWidth: 640, minHeight: 560, idealHeight: 660)
         .sheet(item: importSheet) { sheet in
@@ -160,28 +160,6 @@ internal struct SetupGuideView: View {
             )
             .importSheetFrame()
             .id(id)
-        }
-    }
-}
-
-// Before macOS 26 nothing fades content under the transparent title bar, so the scroll view stops below it.
-private struct TitlebarClip: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-        } else {
-            content.clipped()
-        }
-    }
-}
-
-// macOS 26 puts its glass buttons straight on the window; earlier versions mark the bar with its material.
-private struct FooterBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-        } else {
-            content.background(.bar)
         }
     }
 }

@@ -74,11 +74,7 @@ internal final class SettingsSidebarViewController: NSViewController {
         searchField.target = self
         searchField.action = #selector(searchFieldChanged(_:))
         searchField.setAccessibilityIdentifier(Self.searchIdentifier)
-        if #available(macOS 26.0, *) {
-            searchField.controlSize = .large
-        } else {
-            searchField.controlSize = .regular
-        }
+        searchField.controlSize = .sidebarSearchField
     }
 
     private func configureTable() {
