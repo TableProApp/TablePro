@@ -295,11 +295,8 @@ internal final class CompareSyncWindowController: NSWindowController,
         item.visibilityPriority = visibility
         item.menuFormRepresentation = NSMenuItem(title: label, action: action, keyEquivalent: "")
         item.menuFormRepresentation?.target = self
-        /// macOS 26 is the first release with a prominent toolbar item style. Before it, weight
-        /// comes from position and grouping alone: a hand-tinted bezel would be this app inventing
-        /// chrome, which is what the rebuild set out to remove.
-        if prominent, #available(macOS 26.0, *) {
-            item.style = .prominent
+        if prominent {
+            item.applyProminentStyle()
         }
         return item
     }
