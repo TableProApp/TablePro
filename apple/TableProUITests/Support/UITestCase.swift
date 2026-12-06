@@ -281,7 +281,7 @@ internal class UITestCase: XCTestCase {
     }
 
     // The status-bar segment lands under the sidebar on the 1024x768 runner and the click silently
-    // hits the sidebar, so the result view is switched from View > Result View.
+    // hits the sidebar, so the result view is switched from View > View As.
     internal func showResultView(_ title: String, in app: XCUIApplication) {
         XCTAssertTrue(app.menuBars.firstMatch.waitToExist(timeout: 20), "The app must publish its menu bar")
         menuItem(title, under: "View", in: app).click()

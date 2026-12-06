@@ -111,4 +111,8 @@ extension MainSplitViewController {
         guard let item = sender as? NSMenuItem else { return }
         commandActions?.selectTab(number: item.tag)
     }
+
+    @objc func selectLastEditorTab(_ sender: Any?) {
+        commandActions?.selectLastTab()
+    }
 }

@@ -61,7 +61,7 @@ struct MainMenuStructureTests {
         #expect(AppDelegate().validateMenuItem(item))
     }
 
-    @Test("Top level order follows the macOS HIG")
+    @Test("The bar holds ten menus in the HIG order, the app's own between View and Window")
     func topLevelOrder() {
         let titles = buildMenu().items.map(\.title)
         #expect(titles == [
@@ -69,31 +69,34 @@ struct MainMenuStructureTests {
             String(localized: "File"),
             EditMenuBuilder.title,
             ViewMenuBuilder.title,
-            String(localized: "Database"),
+            NavigateMenuBuilder.title,
             String(localized: "Query"),
+            DataMenuBuilder.title,
+            String(localized: "Database"),
             String(localized: "Window"),
             String(localized: "Help")
         ])
     }
 
     @Test("Custom menus sit between View and Window")
-    func customMenuPlacement() {
+    func customMenuPlacement() throws {
         let titles = buildMenu().items.map(\.title)
-        let view = try? #require(titles.firstIndex(of: ViewMenuBuilder.title))
-        let window = try? #require(titles.firstIndex(of: String(localized: "Window")))
-        let database = try? #require(titles.firstIndex(of: String(localized: "Database")))
-        #expect(view ?? 0 < database ?? 0)
-        #expect(database ?? 0 < window ?? 0)
+        let view = try #require(titles.firstIndex(of: ViewMenuBuilder.title))
+        let window = try #require(titles.firstIndex(of: String(localized: "Window")))
+        for custom in [NavigateMenuBuilder.title, String(localized: "Query"), DataMenuBuilder.title, String(localized: "Database")] {
+            let index = try #require(titles.firstIndex(of: custom))
+            #expect(view < index && index < window, "\(custom)")
+        }
     }
 
-    @Test("Edit Document sits just above Insert Document in the Edit menu")
+    @Test("Edit Document sits just above Insert Document in the Data menu")
     func documentCommandsOrder() throws {
-        let edit = try #require(buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu)
-        let titles = edit.items.map(\.title)
+        let data = try #require(buildMenu().items.first { $0.title == DataMenuBuilder.title }?.submenu)
+        let titles = data.items.map(\.title)
         let editIndex = try #require(titles.firstIndex(of: String(localized: "Edit Document…")))
         let insertIndex = try #require(titles.firstIndex(of: String(localized: "Insert Document…")))
         #expect(editIndex + 1 == insertIndex)
-        #expect(edit.items[editIndex].action == #selector(MainSplitViewController.editDocument(_:)))
+        #expect(data.items[editIndex].action == #selector(MainSplitViewController.editDocument(_:)))
     }
 
     @Test("File's dump group holds Backup Dump and Restore Dump and nothing else")
@@ -349,11 +352,10 @@ struct MainMenuShortcutCoverageTests {
         #expect(duplicates.isEmpty, "Two shortcut actions share a name in Settings: \(duplicates)")
     }
 
-    @Test("Jump to Column… sits in the Edit menu's Find submenu on Cmd+Shift+J")
-    func jumpToColumnLivesUnderFind() {
-        let edit = buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu
-        let find = edit?.items.first { $0.title == String(localized: "Find") }?.submenu
-        let item = find?.items.first { $0.identifier == MenuItemFactory.identifier(for: .jumpToColumn) }
+    @Test("Jump to Column… sits in the Navigate menu on Cmd+Shift+J")
+    func jumpToColumnLivesInNavigate() {
+        let navigate = buildMenu().items.first { $0.title == NavigateMenuBuilder.title }?.submenu
+        let item = navigate?.items.first { $0.identifier == MenuItemFactory.identifier(for: .jumpToColumn) }
 
         #expect(item?.title == String(localized: "Jump to Column…"))
         #expect(item?.action == #selector(MainSplitViewController.jumpToColumn(_:)))
@@ -1270,9 +1272,17 @@ struct DatabaseMenuCommandTests {
         buildMenu().items.first { $0.title == String(localized: "Database") }?.submenu
     }
 
+    private func databaseItems() -> [NSMenuItem] {
+        databaseMenu().map(flatten) ?? []
+    }
+
+    private func submenu(_ title: String) -> NSMenu? {
+        databaseMenu()?.items.first { $0.title == title }?.submenu
+    }
+
     @Test("Every command deferred from the first pass is present")
     func deferredCommandsArePresent() {
-        let titles = (databaseMenu()?.items ?? []).map(\.title)
+        let titles = databaseItems().map(\.title)
         for expected in [
             String(localized: "New Database…"),
             String(localized: "Show Table Structure"),
@@ -1288,7 +1298,7 @@ struct DatabaseMenuCommandTests {
 
     @Test("Table Maintenance fills itself when the submenu opens")
     func maintenanceSubmenuIsDelegateDriven() {
-        let container = databaseMenu()?.items.first { $0.title == String(localized: "Table Maintenance") }
+        let container = databaseItems().first { $0.title == String(localized: "Table Maintenance") }
         let submenu = container?.submenu
         #expect(submenu?.delegate != nil, "Driver-specific operations must be built on menuNeedsUpdate")
         #expect(submenu?.items.isEmpty == true, "The submenu is filled when it opens, not at build time")
@@ -1303,9 +1313,9 @@ struct DatabaseMenuCommandTests {
         #expect(submenu?.items.isEmpty == true, "The submenu is filled when it opens, not at build time")
     }
 
-    @Test("New Folder follows New Sequence and routes through the responder chain")
+    @Test("Database > New ends with New Folder after New Sequence, routed through the responder chain")
     func newFolderFollowsNewSequence() throws {
-        let items = databaseMenu()?.items ?? []
+        let items = submenu(String(localized: "New"))?.items ?? []
         let sequenceIndex = try #require(items.firstIndex { $0.title == String(localized: "New Sequence…") })
         try #require(sequenceIndex + 1 < items.count)
         let folder = items[sequenceIndex + 1]
@@ -1385,7 +1395,7 @@ struct MainMenuBuilderTests {
 }
 
 @MainActor
-struct EditSetValueMenuTests {
+struct DataSetValueMenuTests {
     private struct Leaf {
         let title: String
         let action: Selector
@@ -1425,33 +1435,32 @@ struct EditSetValueMenuTests {
         ),
     ]
 
-    private func editMenu() throws -> NSMenu {
-        try #require(EditMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+    private func dataMenu() throws -> NSMenu {
+        try #require(DataMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
     }
 
-    private func setValueItem(in edit: NSMenu) throws -> NSMenuItem {
-        try #require(edit.items.first { $0.title == String(localized: "Set Value") })
+    private func setValueItem(in data: NSMenu) throws -> NSMenuItem {
+        try #require(data.items.first { $0.title == String(localized: "Set Value") })
     }
 
-    @Test("Set Value sits between Duplicate Row and Edit Document, outside Edit > Data")
+    @Test("Set Value sits between Duplicate Row and Edit Value, outside the data file section")
     func placement() throws {
-        let edit = try editMenu()
-        let titles = edit.items.map(\.title)
+        let data = try dataMenu()
+        let titles = data.items.map(\.title)
         let duplicate = try #require(titles.firstIndex(of: String(localized: "Duplicate Row")))
         let setValue = try #require(titles.firstIndex(of: String(localized: "Set Value")))
-        let editDocument = try #require(titles.firstIndex(of: String(localized: "Edit Document…")))
+        let editValue = try #require(titles.firstIndex(of: String(localized: "Edit Value")))
         #expect(duplicate + 1 == setValue)
-        #expect(setValue + 1 == editDocument)
+        #expect(setValue + 1 == editValue)
 
-        let item = edit.items[setValue]
+        let item = data.items[setValue]
         #expect(item.submenu != nil)
-        #expect(item.identifier != EditDataMenuGroup.submenuIdentifier)
-        #expect(item.identifier != EditDataMenuGroup.separatorIdentifier)
+        #expect(!DataFileMenuGroup.items(in: data).contains { $0 === item })
     }
 
     @Test("Set Value says what the grid's context menu says, in its order")
     func leavesMatchTheContextMenu() throws {
-        let setValue = try setValueItem(in: editMenu())
+        let setValue = try setValueItem(in: dataMenu())
         let items = try #require(setValue.submenu).items
         let separators = items.map { $0.isSeparatorItem }
         #expect(separators == [false, false, false, true, false, false, true, false])
@@ -1486,14 +1495,14 @@ struct EditSetValueMenuTests {
         }
     }
 
-    @Test("Showing or hiding Edit > Data leaves Set Value in place")
+    @Test("Showing or hiding the data file section leaves Set Value in place")
     func dataGroupLeavesSetValueVisible() throws {
-        let edit = try editMenu()
-        let setValue = try setValueItem(in: edit)
+        let data = try dataMenu()
+        let setValue = try setValueItem(in: data)
         let children = setValue.submenu?.items ?? []
         #expect(children.count == 8)
         for shown in [true, false] {
-            EditDataMenuGroup.setShown(shown, in: edit)
+            DataFileMenuGroup.setShown(shown, in: data)
             #expect(!setValue.isHidden, "data group shown: \(shown)")
             #expect(children.allSatisfy { !$0.isHidden }, "data group shown: \(shown)")
         }
@@ -1511,7 +1520,7 @@ struct EditSetValueMenuTests {
         }
         #expect(ShortcutAction.generateUUIDv4.displayName == SetValueOptions.title(for: .uuid(.v4)))
         #expect(ShortcutAction.generateUUIDv7.displayName == SetValueOptions.title(for: .uuid(.v7)))
-        #expect(ShortcutAction.setCellsToValue.displayName == String(localized: "Set Cells to Value"))
+        #expect(ShortcutAction.setCellsToValue.displayName == String(localized: "Set Cells to Value…"))
     }
 
     @Test("A key the user gives a Set Value command reaches its menu item")

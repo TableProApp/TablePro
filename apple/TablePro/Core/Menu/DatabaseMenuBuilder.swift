@@ -9,6 +9,7 @@ import AppKit
 @MainActor
 enum DatabaseMenuBuilder {
     static let identifier = NSUserInterfaceItemIdentifier("menu.database")
+    static let serverIdentifier = NSUserInterfaceItemIdentifier("menu.database.server")
     static let liveMessagesIdentifier = NSUserInterfaceItemIdentifier("menu.database.liveMessages")
     static let compareIdentifier = NSUserInterfaceItemIdentifier("menu.database.compare")
     static let compareSeparatorIdentifier = NSUserInterfaceItemIdentifier("menu.database.compareSeparator")
@@ -17,114 +18,38 @@ enum DatabaseMenuBuilder {
         "menu.database.manualCommitUnavailableFootnote"
     )
 
+    // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
+    private static let favoriteDatabaseDelegate = FavoriteDatabaseMenuDelegate()
+    private static let maintenanceDelegate = MaintenanceMenuDelegate()
+    private static let schemaDelegate = SchemaMenuDelegate()
+    private static let sessionContextDelegate = SessionContextMenuDelegate()
+    private static let safeModeDelegate = SafeModeMenuDelegate()
+
     static func build(keyboard: KeyboardSettings, modules: Set<AppModule> = []) -> NSMenuItem {
         let item = MenuItemFactory.menu(String(localized: "Database"), items: [
             MenuItemFactory.item(
-                String(localized: "Switch Connection…"),
+                .switchConnection,
                 action: #selector(MainSplitViewController.switchConnection(_:)),
-                shortcut: .switchConnection,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Move Tab to Connection…"),
+                .moveTabToConnection,
                 action: #selector(MainSplitViewController.moveTabToConnection(_:)),
-                shortcut: .moveTabToConnection,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Open Database…"),
+                .openDatabase,
                 action: #selector(MainSplitViewController.openContainerSwitcher(_:)),
-                shortcut: .openDatabase,
                 keyboard: keyboard
             ),
+            schemaSubmenu(),
+            favoriteDatabaseSubmenu(),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Refresh"),
-                action: #selector(MainSplitViewController.refreshDatabase(_:)),
-                shortcut: .refresh,
-                keyboard: keyboard
-            ),
-            autoRefreshSubmenu(),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "New Database…"),
-                action: #selector(MainSplitViewController.createNewDatabase(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "New Table…"),
-                action: #selector(MainSplitViewController.createNewTable(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "New View…"),
-                action: #selector(MainSplitViewController.createNewView(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "New Sequence…"),
-                action: #selector(MainSplitViewController.createNewSequence(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "New Folder"),
-                action: #selector(MainSplitViewController.createTableFolder(_:))
-            ),
-            MenuItemFactory.separator,
+            newSubmenu(),
+            objectSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 String(localized: "Search Database…"),
                 action: #selector(MainSplitViewController.searchDatabase(_:))
-            ),
-            // Mirrors the sidebar, acting on the browsed database; one command with two names reads as two.
-            MenuItemFactory.item(
-                String(localized: "Copy To…"),
-                action: #selector(MainSplitViewController.copyObjectsToDatabase(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Duplicate Database…"),
-                action: #selector(MainSplitViewController.duplicateCurrentDatabase(_:))
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Show Table Structure"),
-                action: #selector(MainSplitViewController.showTableStructure(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Edit View Definition…"),
-                action: #selector(MainSplitViewController.editViewDefinition(_:))
-            ),
-            // The sidebar's per-object commands, spelled as the sidebar spells them.
-            MenuItemFactory.item(
-                String(localized: "Show DDL"),
-                action: #selector(MainSplitViewController.showObjectDDL(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Copy DDL"),
-                action: #selector(MainSplitViewController.copyObjectDDL(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Refresh Materialized View…"),
-                action: #selector(MainSplitViewController.refreshMaterializedView(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Edit Comment…"),
-                action: #selector(MainSplitViewController.editObjectComment(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Set Next Value…"),
-                action: #selector(MainSplitViewController.setSequenceNextValue(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Edit Sequence…"),
-                action: #selector(MainSplitViewController.editSequence(_:))
-            ),
-            schemaSubmenu(),
-            sessionContextSubmenu(),
-            safeModeSubmenu()
-        ] + transactionItems(keyboard: keyboard) + [
-            favoriteDatabaseSubmenu(),
-            maintenanceSubmenu(),
-            MenuItemFactory.item(
-                String(localized: "Truncate Table"),
-                action: #selector(MainSplitViewController.truncateTable(_:)),
-                shortcut: .truncateTable,
-                keyboard: keyboard
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
@@ -135,26 +60,10 @@ enum DatabaseMenuBuilder {
                 String(localized: "Build Join Query…"),
                 action: #selector(MainSplitViewController.buildJoinQuery(_:))
             ),
-            MenuItemFactory.item(
-                String(localized: "Server Dashboard"),
-                action: #selector(MainSplitViewController.showServerDashboard(_:)),
-                shortcut: .showServerDashboard,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Users & Roles"),
-                action: #selector(MainSplitViewController.showUsersAndRoles(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Query Insights"),
-                action: #selector(MainSplitViewController.showQueryInsights(_:)),
-                shortcut: .showQueryInsights,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Table Health"),
-                action: #selector(MainSplitViewController.showTableHealth(_:))
-            ),
+            MenuItemFactory.separator,
+            serverSubmenu(keyboard: keyboard),
+            safeModeSubmenu(),
+            transactionSubmenu(keyboard: keyboard),
             MenuItemFactory.separator,
             // No ellipsis: the HIG keeps one for a command that asks for more input, and this asks for none.
             MenuItemFactory.item(
@@ -178,7 +87,9 @@ enum DatabaseMenuBuilder {
     }
 
     static func applyModules(_ modules: Set<AppModule>, to menu: NSMenu) {
-        applyLiveMessages(modules.contains(.liveMessages), to: menu)
+        if let server = menu.items.first(where: { $0.identifier == serverIdentifier })?.submenu {
+            applyLiveMessages(modules.contains(.liveMessages), to: server)
+        }
         applyCompare(modules.contains(.compareSync), to: menu)
     }
 
@@ -260,18 +171,119 @@ enum DatabaseMenuBuilder {
         return submenu
     }
 
-    private static let favoriteDatabaseDelegate = FavoriteDatabaseMenuDelegate()
+    private static func newSubmenu() -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "New"), items: [
+            MenuItemFactory.item(
+                String(localized: "New Database…"),
+                action: #selector(MainSplitViewController.createNewDatabase(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "New Table…"),
+                action: #selector(MainSplitViewController.createNewTable(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "New View…"),
+                action: #selector(MainSplitViewController.createNewView(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "New Sequence…"),
+                action: #selector(MainSplitViewController.createNewSequence(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "New Folder"),
+                action: #selector(MainSplitViewController.createTableFolder(_:))
+            )
+        ])
+    }
 
-    /// A literal title, like every other item here: System Settings binds an App Shortcut to a menu
-    /// item's exact title, so a title that flipped between "Add" and "Remove" would break the bind.
-    /// The submenu reports the current state with a checkmark instead.
+    // The sidebar's per-object commands, spelled as the sidebar spells them.
+    private static func objectSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Object"), items: [
+            MenuItemFactory.item(
+                String(localized: "Show Table Structure"),
+                action: #selector(MainSplitViewController.showTableStructure(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Edit View Definition…"),
+                action: #selector(MainSplitViewController.editViewDefinition(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Show DDL"),
+                action: #selector(MainSplitViewController.showObjectDDL(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Copy DDL"),
+                action: #selector(MainSplitViewController.copyObjectDDL(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Edit Comment…"),
+                action: #selector(MainSplitViewController.editObjectComment(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Refresh Materialized View…"),
+                action: #selector(MainSplitViewController.refreshMaterializedView(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Set Next Value…"),
+                action: #selector(MainSplitViewController.setSequenceNextValue(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Edit Sequence…"),
+                action: #selector(MainSplitViewController.editSequence(_:))
+            ),
+            MenuItemFactory.separator,
+            maintenanceSubmenu(),
+            MenuItemFactory.item(
+                .truncateTable,
+                action: #selector(MainSplitViewController.truncateTable(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.separator,
+            // Mirrors the sidebar, acting on the browsed database; one command with two names reads as two.
+            MenuItemFactory.item(
+                String(localized: "Copy To…"),
+                action: #selector(MainSplitViewController.copyObjectsToDatabase(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Duplicate Database…"),
+                action: #selector(MainSplitViewController.duplicateCurrentDatabase(_:))
+            )
+        ])
+    }
+
+    private static func serverSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Server"), items: [
+            MenuItemFactory.item(
+                .showServerDashboard,
+                action: #selector(MainSplitViewController.showServerDashboard(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                String(localized: "Users & Roles"),
+                action: #selector(MainSplitViewController.showUsersAndRoles(_:))
+            ),
+            MenuItemFactory.item(
+                .showQueryInsights,
+                action: #selector(MainSplitViewController.showQueryInsights(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                String(localized: "Table Health"),
+                action: #selector(MainSplitViewController.showTableHealth(_:))
+            ),
+            MenuItemFactory.separator,
+            sessionContextSubmenu()
+        ])
+        container.identifier = serverIdentifier
+        return container
+    }
+
+    // A fixed title with a checkmark inside: System Settings binds an App Shortcut to an exact title, so "Add" and "Remove" would break it.
     private static func favoriteDatabaseSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Favorite Database"), items: [])
         container.submenu?.delegate = favoriteDatabaseDelegate
         return container
     }
-
-    private static let maintenanceDelegate = MaintenanceMenuDelegate()
 
     private static func maintenanceSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Table Maintenance"), items: [])
@@ -279,28 +291,22 @@ enum DatabaseMenuBuilder {
         return container
     }
 
-    private static let schemaDelegate = SchemaMenuDelegate()
-
-    // The menu-bar twin of the activity area's schema menu. Open Schema Switcher above it carries search, favourites,
-    // drop and export.
+    // The menu-bar twin of the activity area's schema menu.
     private static func schemaSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Schema"), items: [])
         container.submenu?.delegate = schemaDelegate
         return container
     }
 
-    private static let sessionContextDelegate = SessionContextMenuDelegate()
-
-    /// Snowflake's warehouse and role, and anything else a driver publishes through
-    /// `fetchSessionContexts`. The set is per-driver and dynamic, which a toolbar item cannot be.
+    // Whatever a driver publishes through `fetchSessionContexts`, such as Snowflake's warehouse and role.
     private static func sessionContextSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Session Context"), items: [])
         container.submenu?.delegate = sessionContextDelegate
         return container
     }
 
-    private static func transactionItems(keyboard: KeyboardSettings) -> [NSMenuItem] {
-        [
+    private static func transactionSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Transaction"), items: [
             MenuItemFactory.item(
                 String(localized: "Manual Commit"),
                 action: #selector(MainSplitViewController.toggleManualCommit(_:))
@@ -311,18 +317,16 @@ enum DatabaseMenuBuilder {
             ),
             manualCommitFootnote(ManualCommit.unavailableExplanation, identifier: manualCommitUnavailableFootnoteIdentifier),
             MenuItemFactory.item(
-                String(localized: "Commit Transaction"),
+                .commitTransaction,
                 action: #selector(MainSplitViewController.commitOpenTransaction(_:)),
-                shortcut: .commitTransaction,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Roll Back Transaction"),
+                .rollbackTransaction,
                 action: #selector(MainSplitViewController.rollBackOpenTransaction(_:)),
-                shortcut: .rollbackTransaction,
                 keyboard: keyboard
             )
-        ]
+        ])
     }
 
     // Validation shows it under Manual Commit, which it shares an action with so it always validates as disabled.
@@ -334,22 +338,8 @@ enum DatabaseMenuBuilder {
         return item
     }
 
-    private static let autoRefreshDelegate = TableAutoRefreshMenuDelegate()
-
-    private static func autoRefreshSubmenu() -> NSMenuItem {
-        let container = MenuItemFactory.submenu(String(localized: "Auto Refresh"), items: [])
-        container.submenu?.delegate = autoRefreshDelegate
-        return container
-    }
-
-    private static let safeModeDelegate = SafeModeMenuDelegate()
-
-    /// The same list the toolbar's Safe Mode control opens, so every toolbar item keeps a menu-bar
-    /// command as the HIG asks.
+    // "Safe Mode Level", not "Safe Mode": a level inside is called Safe Mode, and two items with one title break App Shortcuts.
     private static func safeModeSubmenu() -> NSMenuItem {
-        /// "Safe Mode Level", not "Safe Mode": the levels inside it include one called Safe Mode,
-        /// and a submenu holding an item of its own name reads as a loop. It also gave the menu bar
-        /// two items with one title, which System Settings binds App Shortcuts by.
         let container = MenuItemFactory.submenu(String(localized: "Safe Mode Level"), items: [])
         container.submenu?.delegate = safeModeDelegate
         return container

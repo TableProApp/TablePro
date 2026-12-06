@@ -7,10 +7,10 @@ final class TableAutoRefreshUITests: UITestCase {
         XCTAssertTrue(grid.waitForValue("First", row: 1, column: 2), "document must open on its first row")
 
         // The 1024x768 runner gives the status bar its narrowest tier, which leaves Auto Refresh to this menu.
-        let autoRefresh = menuItem("Auto Refresh", under: "Database", in: app)
+        let autoRefresh = menuItem("Auto Refresh", under: "Data", in: app)
         autoRefresh.click()
         let everyFiveSeconds = autoRefresh.menuItems["Every 5 Seconds"].firstMatch
-        XCTAssertTrue(everyFiveSeconds.waitToExist(timeout: 10), "Database > Auto Refresh must list Every 5 Seconds")
+        XCTAssertTrue(everyFiveSeconds.waitToExist(timeout: 10), "Data > Auto Refresh must list Every 5 Seconds")
         everyFiveSeconds.click()
 
         XCTAssertTrue(

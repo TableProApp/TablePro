@@ -5,16 +5,16 @@
 
 import AppKit
 
-/// Builds the menu bar's items. Every item leaves `target` nil so AppKit resolves
-/// it against the key window's responder chain and asks that responder whether the
-/// item is enabled, which is the only mechanism that serves both a SwiftUI scene
-/// and an AppKit-owned window.
+// Every item leaves `target` nil so AppKit resolves it against the key window's responder chain and asks that responder whether it is enabled.
 @MainActor
 enum MenuItemFactory {
-    /// Stamped onto every item that carries a customizable shortcut so
-    /// `MainMenuKeyEquivalentSync` can find it again after the user rebinds.
+    // `MainMenuKeyEquivalentSync` finds the item again by this after the user rebinds.
     static func identifier(for action: ShortcutAction) -> NSUserInterfaceItemIdentifier {
         NSUserInterfaceItemIdentifier("shortcut.\(action.rawValue)")
+    }
+
+    static func identifier(for command: FixedCommand) -> NSUserInterfaceItemIdentifier {
+        NSUserInterfaceItemIdentifier("command.\(command.rawValue)")
     }
 
     static func item(
@@ -32,17 +32,29 @@ enum MenuItemFactory {
         return item
     }
 
+    // Title and key come from the registry; `title` only seeds an item that validation renames before it shows.
     static func item(
-        _ title: String,
+        _ command: ShortcutAction,
         action: Selector?,
-        shortcut: ShortcutAction,
         keyboard: KeyboardSettings,
-        target: AnyObject? = nil,
-        tag: Int = 0
+        title: String? = nil,
+        target: AnyObject? = nil
     ) -> NSMenuItem {
-        let item = item(title, action: action, target: target, tag: tag)
-        item.identifier = identifier(for: shortcut)
-        apply(shortcut: shortcut, keyboard: keyboard, to: item)
+        let item = item(title ?? command.menuTitle, action: action, target: target)
+        item.identifier = identifier(for: command)
+        apply(shortcut: command, keyboard: keyboard, to: item)
+        return item
+    }
+
+    static func item(_ command: FixedCommand, action: Selector?, tag: Int = 0) -> NSMenuItem {
+        let item = item(
+            command.title,
+            action: action,
+            keyEquivalent: command.keyEquivalent,
+            modifiers: command.modifiers,
+            tag: tag
+        )
+        item.identifier = identifier(for: command)
         return item
     }
 

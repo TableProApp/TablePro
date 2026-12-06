@@ -14,32 +14,38 @@ struct ManualCommitMenuTests {
         return try #require(bar.items.first { $0.title == String(localized: "Database") }?.submenu)
     }
 
+    private func transactionMenu() throws -> NSMenu {
+        try #require(try databaseMenu().items.first { $0.title == String(localized: "Transaction") }?.submenu)
+    }
+
     private func enabled(_ selector: Selector, _ context: MenuValidationContext) -> Bool {
         MainSplitViewController.isEnabled(selector, context: context)
     }
 
-    @Test("Manual Commit, its footnotes, Commit Transaction and Roll Back Transaction follow Safe Mode Level")
+    @Test("Database > Transaction follows Safe Mode Level and holds Manual Commit, its footnotes, Commit and Roll Back")
     func itemsFollowSafeModeLevel() throws {
-        let items = try databaseMenu().items
-        let safeMode = try #require(items.firstIndex { $0.title == String(localized: "Safe Mode Level") })
-        try #require(safeMode + 5 < items.count)
+        let database = try databaseMenu().items
+        let safeMode = try #require(database.firstIndex { $0.title == String(localized: "Safe Mode Level") })
+        #expect(database[safeMode + 1].title == String(localized: "Transaction"))
 
-        #expect(items[safeMode + 1].title == String(localized: "Manual Commit"))
-        #expect(items[safeMode + 1].action == #selector(MainSplitViewController.toggleManualCommit(_:)))
-        #expect(items[safeMode + 2].identifier == DatabaseMenuBuilder.manualCommitFootnoteIdentifier)
-        #expect(items[safeMode + 2].isHidden)
-        #expect(items[safeMode + 3].identifier == DatabaseMenuBuilder.manualCommitUnavailableFootnoteIdentifier)
-        #expect(items[safeMode + 3].title == ManualCommit.unavailableExplanation)
-        #expect(items[safeMode + 3].isHidden)
-        #expect(items[safeMode + 4].title == String(localized: "Commit Transaction"))
-        #expect(items[safeMode + 4].action == #selector(MainSplitViewController.commitOpenTransaction(_:)))
-        #expect(items[safeMode + 5].title == String(localized: "Roll Back Transaction"))
-        #expect(items[safeMode + 5].action == #selector(MainSplitViewController.rollBackOpenTransaction(_:)))
+        let items = try transactionMenu().items
+        try #require(items.count == 5)
+        #expect(items[0].title == String(localized: "Manual Commit"))
+        #expect(items[0].action == #selector(MainSplitViewController.toggleManualCommit(_:)))
+        #expect(items[1].identifier == DatabaseMenuBuilder.manualCommitFootnoteIdentifier)
+        #expect(items[1].isHidden)
+        #expect(items[2].identifier == DatabaseMenuBuilder.manualCommitUnavailableFootnoteIdentifier)
+        #expect(items[2].title == ManualCommit.unavailableExplanation)
+        #expect(items[2].isHidden)
+        #expect(items[3].title == String(localized: "Commit Transaction"))
+        #expect(items[3].action == #selector(MainSplitViewController.commitOpenTransaction(_:)))
+        #expect(items[4].title == String(localized: "Roll Back Transaction"))
+        #expect(items[4].action == #selector(MainSplitViewController.rollBackOpenTransaction(_:)))
     }
 
     @Test("The footnotes are laid out only when validation first shows one")
     func footnoteWrapsWhenShown() throws {
-        let items = try databaseMenu().items
+        let items = try transactionMenu().items
         let footnotes = items.filter { item in
             item.identifier.map { MainSplitViewController.manualCommitFootnotes.contains($0) } ?? false
         }
@@ -67,7 +73,7 @@ struct ManualCommitMenuTests {
     func transactionCommandsShipUnbound() throws {
         for action in [ShortcutAction.commitTransaction, .rollbackTransaction] {
             #expect(KeyboardSettings.defaultShortcuts[action] == nil)
-            let item = try #require(try databaseMenu().items.first { $0.identifier == MenuItemFactory.identifier(for: action) })
+            let item = try #require(try transactionMenu().items.first { $0.identifier == MenuItemFactory.identifier(for: action) })
             #expect(item.keyEquivalent.isEmpty)
         }
     }

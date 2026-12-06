@@ -1,17 +1,15 @@
 //
-//  EditDataMenuGroup.swift
+//  DataFileMenuGroup.swift
 //  TablePro
 //
 
 import AppKit
 
-/// Edit > Data only acts on a data file window, so it shows only while one would receive its
-/// commands. A hidden submenu still matches its items' key equivalents (measured on macOS 27), so
-/// every item in the group is hidden, not only the submenu.
+// The Data menu's data file section, from its separator to the end of the menu, shows only while a data file window would receive its commands.
+// A hidden submenu still matches its items' key equivalents (measured on macOS 27), so every leaf hides, not only the top items.
 @MainActor
-internal enum EditDataMenuGroup {
-    internal static let separatorIdentifier = NSUserInterfaceItemIdentifier("edit.data.separator")
-    internal static let submenuIdentifier = NSUserInterfaceItemIdentifier("edit.data")
+internal enum DataFileMenuGroup {
+    internal static let separatorIdentifier = NSUserInterfaceItemIdentifier("data.dataFile.separator")
 
     private static let probeAction = #selector(DataFileSplitViewController.dataFileShowProperties(_:))
 
@@ -24,8 +22,13 @@ internal enum EditDataMenuGroup {
         setShown(isShown(forReceiver: receiver), in: menu)
     }
 
+    internal static func items(in menu: NSMenu) -> ArraySlice<NSMenuItem> {
+        guard let start = menu.items.firstIndex(where: { $0.identifier == separatorIdentifier }) else { return [] }
+        return menu.items[start...]
+    }
+
     internal static func setShown(_ shown: Bool, in menu: NSMenu) {
-        let group = menu.items.filter { $0.identifier == separatorIdentifier || $0.identifier == submenuIdentifier }
+        let group = items(in: menu)
         // Runs on every modified keystroke, so nothing is written when the group already matches.
         guard group.contains(where: { $0.isHidden == shown }) else { return }
         for item in group {
@@ -41,11 +44,10 @@ internal enum EditDataMenuGroup {
     }
 }
 
-/// AppKit calls `menuNeedsUpdate` before the Edit menu opens and, because this delegate has no
-/// `menuHasKeyEquivalent`, before it matches a key equivalent too.
+// AppKit calls `menuNeedsUpdate` before the Data menu opens and, because this delegate has no `menuHasKeyEquivalent`, before it matches a key equivalent too.
 @MainActor
-internal final class EditMenuDelegate: NSObject, NSMenuDelegate {
+internal final class DataMenuDelegate: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
-        EditDataMenuGroup.update(in: menu)
+        DataFileMenuGroup.update(in: menu)
     }
 }

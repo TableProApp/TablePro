@@ -347,8 +347,9 @@ struct MainWindowToolbarNativeContractTests {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
         let database = try #require(menu.items.first { $0.submenu?.title == String(localized: "Database") }?.submenu)
 
-        for title in [String(localized: "Safe Mode Level"), String(localized: "Session Context")] {
-            let submenu = try #require(database.items.first { $0.title == title }?.submenu, "\(title)")
+        let server = try #require(database.items.first { $0.title == String(localized: "Server") }?.submenu)
+        for (title, parent) in [(String(localized: "Safe Mode Level"), database), (String(localized: "Session Context"), server)] {
+            let submenu = try #require(parent.items.first { $0.title == title }?.submenu, "\(title)")
             #expect(submenu.delegate != nil, "\(title) needs a delegate to fill it")
         }
     }

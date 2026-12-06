@@ -21,7 +21,7 @@ struct MoveTabToConnectionShortcutTests {
     func listedUnderConnections() {
         #expect(ShortcutAction.moveTabToConnection.category == .connections)
         #expect(ShortcutAction.moveTabToConnection.context == .global)
-        #expect(ShortcutAction.moveTabToConnection.displayName == String(localized: "Move Tab to Connection"))
+        #expect(ShortcutAction.moveTabToConnection.displayName == String(localized: "Move Tab to Connection…"))
     }
 }
 

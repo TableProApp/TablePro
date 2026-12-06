@@ -18,101 +18,52 @@ enum FileMenuBuilder {
 
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         let file = MenuItemFactory.menu(String(localized: "File"), items: [
-            MenuItemFactory.item(
-                String(localized: "New Connection…"),
-                action: #selector(AppDelegate.newConnection(_:)),
-                shortcut: .newConnection,
-                keyboard: keyboard
-            ),
+            MenuItemFactory.item(.newConnection, action: #selector(AppDelegate.newConnection(_:)), keyboard: keyboard),
             MenuItemFactory.item(
                 String(localized: "New Group…"),
                 action: #selector(WelcomeWindowController.newConnectionGroup(_:))
             ),
-            MenuItemFactory.item(
-                String(localized: "New Tab"),
-                action: #selector(MainSplitViewController.newEditorTab(_:)),
-                shortcut: .newTab,
-                keyboard: keyboard
-            ),
+            MenuItemFactory.item(.newTab, action: #selector(MainSplitViewController.newEditorTab(_:)), keyboard: keyboard),
             sessionSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Manage Connections"),
+                .manageConnections,
                 action: #selector(AppDelegate.manageConnections(_:)),
-                shortcut: .manageConnections,
                 keyboard: keyboard
             ),
             projectSubmenu(),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Open File…"),
-                action: #selector(AppDelegate.openFile(_:)),
-                shortcut: .openFile,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Open Quickly…"),
-                action: #selector(MainSplitViewController.openQuickSwitcher(_:)),
-                shortcut: .quickSwitcher,
-                keyboard: keyboard
-            ),
+            MenuItemFactory.item(.openFile, action: #selector(AppDelegate.openFile(_:)), keyboard: keyboard),
             MenuItemFactory.item(
                 String(localized: "Rename"),
                 action: #selector(WelcomeWindowController.renameConnectionListSelection(_:))
             ),
+            MenuItemFactory.item(.copyPath, action: #selector(FavoritesNSOutlineView.copyPath(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Copy Path"),
-                action: #selector(FavoritesNSOutlineView.copyPath(_:)),
-                shortcut: .copyPath,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Copy Relative Path"),
+                .copyRelativePath,
                 action: #selector(FavoritesNSOutlineView.copyRelativePath(_:)),
-                shortcut: .copyRelativePath,
                 keyboard: keyboard
             ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Save"),
-                action: #selector(MainSplitViewController.saveDocument(_:)),
-                shortcut: .saveChanges,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Discard Changes…"),
-                action: #selector(MainSplitViewController.discardChanges(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Save As…"),
-                action: #selector(MainSplitViewController.saveDocumentAs(_:)),
-                shortcut: .saveAs,
-                keyboard: keyboard
-            ),
-            revertToSubmenu(),
             MenuItemFactory.separator,
             // `performClose:` reaches every window, not only the editor; `EditorWindow` overrides it to close the front tab.
             MenuItemFactory.item(
-                CloseCommandTitleResolver.windowTitle,
+                .closeTab,
                 action: #selector(NSWindow.performClose(_:)),
-                shortcut: .closeTab,
-                keyboard: keyboard
+                keyboard: keyboard,
+                title: CloseCommandTitleResolver.windowTitle
             ),
             MenuItemFactory.item(
-                String(localized: "Close Other Tabs"),
+                .closeOtherTabs,
                 action: #selector(MainSplitViewController.closeOtherTabs(_:)),
-                shortcut: .closeOtherTabs,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Close Tabs for Other Databases"),
+                .closeTabsForOtherDatabases,
                 action: #selector(MainSplitViewController.closeTabsForOtherContainers(_:)),
-                shortcut: .closeTabsForOtherDatabases,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Close All Tabs"),
+                .closeAllTabs,
                 action: #selector(MainSplitViewController.closeAllTabs(_:)),
-                shortcut: .closeAllTabs,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
@@ -120,29 +71,24 @@ enum FileMenuBuilder {
                 action: #selector(MainSplitViewController.closeConnection(_:))
             ),
             MenuItemFactory.item(
-                String(localized: "Reopen Closed Tab"),
+                .reopenClosedTab,
                 action: #selector(AppDelegate.reopenClosedTab(_:)),
-                shortcut: .reopenClosedTab,
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
+            MenuItemFactory.item(
+                .saveChanges,
+                action: #selector(MainSplitViewController.saveDocument(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(.saveAs, action: #selector(MainSplitViewController.saveDocumentAs(_:)), keyboard: keyboard),
+            revertToSubmenu(),
+            MenuItemFactory.separator,
             importSubmenu(keyboard: keyboard),
             exportSubmenu(keyboard: keyboard),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Share Query…"),
-                action: #selector(MainSplitViewController.shareQuery(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Share Result…"),
-                action: #selector(MainSplitViewController.shareQueryResult(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Manage Shared Links…"),
-                action: #selector(AppDelegate.manageSharedLinks(_:))
-            ),
-            teamPublishSubmenu(),
             sharingSeparator(),
+            shareSubmenu(),
+            MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Backup Dump…"),
                 action: #selector(MainSplitViewController.backupDatabase(_:))
@@ -162,41 +108,58 @@ enum FileMenuBuilder {
         return separator
     }
 
-    // A session and a conversation are things this window opens and closes. Each item leaves `target` nil, so the
-    // window validates it through the responder chain.
+    private static func shareSubmenu() -> NSMenuItem {
+        let teamSeparator = MenuItemFactory.separator
+        teamSeparator.identifier = SharingMenuGroup.teamSeparatorIdentifier
+        let container = MenuItemFactory.submenu(String(localized: "Share"), items: [
+            MenuItemFactory.item(
+                String(localized: "Share Query…"),
+                action: #selector(MainSplitViewController.shareQuery(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Share Result…"),
+                action: #selector(MainSplitViewController.shareQueryResult(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Manage Shared Links…"),
+                action: #selector(AppDelegate.manageSharedLinks(_:))
+            ),
+            teamSeparator,
+            teamPublishSubmenu()
+        ])
+        container.identifier = SharingMenuGroup.identifier
+        return container
+    }
+
+    // Each item leaves `target` nil, so the window validates it through the responder chain.
     private static func sessionSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.submenu(String(localized: "Session"), items: [
             MenuItemFactory.item(
-                String(localized: "New Session"),
+                .newAgentSession,
                 action: #selector(MainSplitViewController.newAgentSession(_:)),
-                shortcut: .newAgentSession,
                 keyboard: keyboard
             ),
             // A leaf beside the list: AppKit ignores a key equivalent on an item that owns a submenu.
             MenuItemFactory.item(
-                String(localized: "Open Session"),
+                .openAgentSession,
                 action: #selector(MainSplitViewController.openAgentSession(_:)),
-                shortcut: .openAgentSession,
                 keyboard: keyboard
             ),
             recentSessionsSubmenu(),
             MenuItemFactory.item(
-                String(localized: "Close Session"),
+                .closeAgentSession,
                 action: #selector(MainSplitViewController.closeAgentSession(_:)),
-                shortcut: .closeAgentSession,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Delete Session…"),
+                .deleteAgentSession,
                 action: #selector(MainSplitViewController.deleteAgentSession(_:)),
-                shortcut: .deleteAgentSession,
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "New Conversation"),
+                .newAIConversation,
                 action: #selector(MainSplitViewController.newAIConversation(_:)),
-                shortcut: .newAIConversation,
                 keyboard: keyboard
             ),
             conversationHistorySubmenu(),
@@ -207,8 +170,7 @@ enum FileMenuBuilder {
         ])
     }
 
-    // The scope the connection lists show. It sits with the connection commands, away from Import > Open
-    // Project Folder…, which scans a source folder.
+    // The scope the connection lists show, away from Import > Open Project Folder…, which scans a source folder.
     private static func projectSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Project"), items: [])
         container.submenu?.delegate = projectDelegate
@@ -254,12 +216,7 @@ enum FileMenuBuilder {
         container.submenu?.insertItem(.separator(), at: 0)
         container.submenu?.insertItem(importFormatsSubmenu(), at: 0)
         container.submenu?.insertItem(
-            MenuItemFactory.item(
-                String(localized: "Import Data…"),
-                action: #selector(MainSplitViewController.importData(_:)),
-                shortcut: .importData,
-                keyboard: keyboard
-            ),
+            MenuItemFactory.item(.importData, action: #selector(MainSplitViewController.importData(_:)), keyboard: keyboard),
             at: 0
         )
         return container
@@ -274,16 +231,10 @@ enum FileMenuBuilder {
 
     private static func exportSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.submenu(String(localized: "Export"), items: [
+            MenuItemFactory.item(.export, action: #selector(MainSplitViewController.exportTables(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Export Tables…"),
-                action: #selector(MainSplitViewController.exportTables(_:)),
-                shortcut: .export,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Export Results…"),
+                .exportResults,
                 action: #selector(MainSplitViewController.exportQueryResults(_:)),
-                shortcut: .exportResults,
                 keyboard: keyboard
             ),
             MenuItemFactory.item(

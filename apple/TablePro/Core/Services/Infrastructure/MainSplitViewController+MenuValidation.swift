@@ -195,7 +195,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             return false
 
         // Agent mode hides the tab strip; on `isConnected` alone these switched tabs behind the conversation or did nothing.
-        case #selector(selectNumberedTab(_:)):
+        // Only Select Tab N sets `requestedTabNumber`; Select Last Tab needs just the second tab.
+        case #selector(selectNumberedTab(_:)), #selector(selectLastEditorTab(_:)):
             guard context.isConnected, !context.isAgentMode, context.editorTabCount > 1 else { return false }
             guard let number = context.requestedTabNumber else { return true }
             return number >= 1 && number <= context.editorTabCount

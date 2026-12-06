@@ -81487,6 +81487,9 @@
         }
       }
     },
+    "Edit Value" : {
+
+    },
     "Edit Values…" : {
       "localizations" : {
         "fr" : {
@@ -126497,6 +126500,18 @@
     "Menu and editor keys. Pick the app you used before to keep its keys." : {
 
     },
+    "menu.data" : {
+      "comment" : "The Data menu in the menu bar",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Data"
+          }
+        }
+      }
+    },
     "menu.edit" : {
       "comment" : "The Edit menu in the menu bar",
       "extractionState" : "extracted_with_value",
@@ -126541,6 +126556,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯"
+          }
+        }
+      }
+    },
+    "menu.navigate" : {
+      "comment" : "The Navigate menu in the menu bar",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Navigate"
           }
         }
       }
@@ -178241,6 +178268,9 @@
     "Run a SQL statement on a saved connection and pass the result to the next action." : {
 
     },
+    "Run All" : {
+
+    },
     "Run All Statements" : {
       "localizations" : {
         "fr" : {
@@ -178250,6 +178280,9 @@
           }
         }
       }
+    },
+    "Run and Advance" : {
+
     },
     "Run another query in this tab, or pin a result in another tab." : {
 
@@ -185712,6 +185745,9 @@
           }
         }
       }
+    },
+    "Select Last Tab" : {
+
     },
     "Select Model" : {
       "localizations" : {
@@ -235801,6 +235837,9 @@
         }
       }
     },
+    "Transaction" : {
+
+    },
     "transaction %@" : {
       "localizations" : {
         "fr" : {
@@ -246193,6 +246232,9 @@
           }
         }
       }
+    },
+    "View As" : {
+
     },
     "View as Text" : {
 
