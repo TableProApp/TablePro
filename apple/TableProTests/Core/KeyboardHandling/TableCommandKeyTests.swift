@@ -176,7 +176,7 @@ struct TableCommandKeyTests {
     func railReturnReachesController() throws {
         let rows = Rows()
         let controller = RailController()
-        let table = WorkspaceRailTableView(frame: .zero)
+        let table = WorkspaceRailOutlineView(frame: .zero)
         let window = mount(table, in: controller.view, rows: rows)
 
         try press(.returnKey, in: table)

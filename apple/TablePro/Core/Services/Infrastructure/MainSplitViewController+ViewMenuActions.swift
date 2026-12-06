@@ -59,6 +59,10 @@ extension MainSplitViewController {
         commandActions?.setSidebarLayout(.tree)
     }
 
+    @objc func focusConnections(_ sender: Any?) {
+        focusConnectionsRail()
+    }
+
     @objc func focusSidebarFilter(_ sender: Any?) {
         commandActions?.focusSidebarSearch()
     }

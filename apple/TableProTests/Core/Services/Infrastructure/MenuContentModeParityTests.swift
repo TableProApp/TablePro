@@ -211,6 +211,7 @@ struct MenuContentModeParityTests {
             #selector(MainSplitViewController.clearAIConversations(_:)),
             #selector(MainSplitViewController.focusAssistant(_:)),
             #selector(MainSplitViewController.toggleWorkspaceRail(_:)),
+            #selector(MainSplitViewController.focusConnections(_:)),
         ]
 
         for selector in unaffected {

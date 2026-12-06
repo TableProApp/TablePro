@@ -35,6 +35,7 @@ struct MenuValidationContext: Equatable {
     var canUseTableResultCommands = false
     var canUseGridFindCommands = false
     var canJumpToColumn = false
+    var canFocusConnections = false
     var canFocusObjectList = false
     var canFocusEditor = false
     var canFocusResults = false
@@ -462,6 +463,7 @@ extension MainSplitViewController: NSMenuItemValidation {
              #selector(showNextWorkspace(_:)):
             return context.hasSeveralWorkspaces
 
+        case #selector(focusConnections(_:)): return context.canFocusConnections
         case #selector(focusObjectList(_:)): return context.canFocusObjectList
         case #selector(focusEditor(_:)): return context.canFocusEditor
         case #selector(focusResults(_:)): return context.canFocusResults
@@ -543,6 +545,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(focusAssistant(_:)),
         #selector(focusInspector(_:)),
         #selector(toggleWorkspaceRail(_:)),
+        #selector(focusConnections(_:)),
         #selector(showPreviousWorkspace(_:)),
         #selector(showNextWorkspace(_:)),
         #selector(switchToRecentTab(_:)),
@@ -706,6 +709,7 @@ extension MainSplitViewController: NSMenuItemValidation {
                 agentSessionTarget: agentSessionTarget(for: nil)?.status,
                 hasAssistantConversation: conversations != nil,
                 hasStoredConversations: conversations?.conversations.isEmpty == false,
+                canFocusConnections: canFocusConnections,
                 canFocusAssistant: canFocusAssistant,
                 canMoveTabToConnection: canMoveSelectedTabToConnection,
                 hasSeveralWorkspaces: hasSeveralWorkspaces,
@@ -724,6 +728,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canUseTableResultCommands: actions.canUseTableResultCommands,
             canUseGridFindCommands: actions.canUseGridFindCommands,
             canJumpToColumn: actions.canJumpToColumn,
+            canFocusConnections: canFocusConnections,
             canFocusObjectList: canFocusObjectList,
             canFocusEditor: canFocusEditor,
             canFocusResults: canFocusResults,

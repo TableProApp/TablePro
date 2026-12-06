@@ -28,6 +28,7 @@ struct FocusCommandMenuTests {
         let titles = try focusSubmenu().items.map(\.title)
 
         #expect(titles == [
+            String(localized: "Focus Connections"),
             String(localized: "Focus Sidebar Filter"),
             String(localized: "Focus Object List"),
             String(localized: "Focus Editor"),
@@ -55,7 +56,7 @@ struct FocusCommandMenuTests {
     @Test("The Focus family shares the modifier the app already uses for it")
     func theFamilySharesOneModifier() throws {
         let expected: [ShortcutAction: Character] = [
-            .focusSidebarSearch: "f", .focusObjectList: "l", .focusEditor: "e",
+            .focusConnections: "0", .focusSidebarSearch: "f", .focusObjectList: "l", .focusEditor: "e",
             .focusResults: "r", .focusInspector: "i", .focusAssistant: "a",
         ]
 
@@ -70,7 +71,7 @@ struct FocusCommandMenuTests {
     }
 
     private static let family: [ShortcutAction] = [
-        .focusSidebarSearch, .focusObjectList, .focusEditor,
+        .focusConnections, .focusSidebarSearch, .focusObjectList, .focusEditor,
         .focusResults, .focusInspector, .focusAssistant,
     ]
 }

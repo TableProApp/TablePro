@@ -21,17 +21,18 @@ struct NavigationSidebarRailWidthTests {
         #expect(host.sidebar.railAllowance == 0)
     }
 
-    @Test("A strip shown for the first time opens at its minimum width")
-    func firstShowOpensAtTheMinimum() throws {
+    @Test("A strip shown for the first time opens wide enough to list its connections")
+    func firstShowOpensAtTheListWidth() throws {
         let host = SidebarHost()
         defer { host.tearDown() }
 
         host.sidebar.setRailVisible(true, animated: false)
         host.layout()
 
-        let minimum = host.sidebar.railController.currentLayout.minimumWidth
-        #expect(host.rail.frame.width == minimum)
-        #expect(try host.sidebar.railAllowance == minimum + host.splitView().dividerThickness)
+        let width = WorkspaceRailMetrics.defaultWidth
+        #expect(host.rail.frame.width == width)
+        #expect(host.sidebar.railController.currentLayout.presentation(forWidth: width) == .list)
+        #expect(try host.sidebar.railAllowance == width + host.splitView().dividerThickness)
     }
 
     @Test("Dragging the divider widens the strip and reports the new width")
@@ -45,11 +46,11 @@ struct NavigationSidebarRailWidthTests {
         widthChanges = 0
 
         let splitView = try host.splitView()
-        splitView.setPosition(170, ofDividerAt: 0)
+        splitView.setPosition(230, ofDividerAt: 0)
         host.layout()
 
-        #expect(host.rail.frame.width == 170)
-        #expect(host.sidebar.railAllowance == 170 + splitView.dividerThickness)
+        #expect(host.rail.frame.width == 230)
+        #expect(host.sidebar.railAllowance == 230 + splitView.dividerThickness)
         #expect(widthChanges > 0)
     }
 
@@ -68,7 +69,8 @@ struct NavigationSidebarRailWidthTests {
 
     @Test("Dragging stops where the object browser reaches its own minimum")
     func objectBrowserKeepsItsMinimum() throws {
-        let host = SidebarHost(width: 400)
+        // Wide enough for the strip's first width beside the browser's minimum, narrower than its maximum.
+        let host = SidebarHost(width: 500)
         defer { host.tearDown() }
         host.sidebar.setRailVisible(true, animated: false)
         host.layout()
@@ -83,7 +85,7 @@ struct NavigationSidebarRailWidthTests {
         )
         #expect(
             host.rail.frame.width
-                == 400 - splitView.dividerThickness - NavigationSidebarViewController.objectBrowserMinimumThickness
+                == 500 - splitView.dividerThickness - NavigationSidebarViewController.objectBrowserMinimumThickness
         )
     }
 
@@ -192,10 +194,12 @@ extension GlobalStateSuites {
             "A larger sidebar icon size widens a narrower strip, and a smaller one gives its width back",
             .appSettings { $0.general.sidebarRowSize = .medium }
         )
-        func iconSizeSetsTheMinimum() {
+        func iconSizeSetsTheMinimum() throws {
             let host = NavigationSidebarRailWidthTests.SidebarHost()
             defer { host.tearDown() }
             host.sidebar.setRailVisible(true, animated: false)
+            host.layout()
+            try host.splitView().setPosition(0, ofDividerAt: 0)
             host.layout()
             #expect(host.rail.frame.width == WorkspaceRailMetrics.medium.minimumWidth)
 
@@ -213,14 +217,16 @@ extension GlobalStateSuites {
         }
 
         @Test(
-            "A strip first loaded at the small icon size opens at the small minimum",
+            "A strip first loaded at the small icon size narrows to the small minimum",
             .appSettings { $0.general.sidebarRowSize = .small }
         )
-        func smallIconSizeOpensNarrow() {
+        func smallIconSizeNarrowsToItsMinimum() throws {
             let host = NavigationSidebarRailWidthTests.SidebarHost()
             defer { host.tearDown() }
 
             host.sidebar.setRailVisible(true, animated: false)
+            host.layout()
+            try host.splitView().setPosition(0, ofDividerAt: 0)
             host.layout()
 
             #expect(host.rail.frame.width == WorkspaceRailMetrics.small.minimumWidth)
@@ -229,11 +235,12 @@ extension GlobalStateSuites {
         /// The range used to be read off the width constraints while `animator()` was still moving
         /// them, so after the strip slid in the sidebar kept its old minimum and the object browser
         /// was squeezed below its own until the next drag. Raising it before the strip moved instead
-        /// snapped the sidebar wide in one frame, so it lands once the strip is in.
+        /// snapped the sidebar wide in one frame, so it lands once the strip is in. The setting is on from the start:
+        /// flipping it posts a change that re-reads the real entry count, which is 0 in this host.
         @Test(
             "An animated show widens the sidebar's range once the strip is in, not before",
             .appSettings {
-                $0.general.showWorkspaceRail = false
+                $0.general.showWorkspaceRail = true
                 $0.general.sidebarRowSize = .medium
             }
         )
@@ -243,14 +250,13 @@ extension GlobalStateSuites {
             host.split.reducesMotion = { false }
             let hidden = host.split.sidebarThicknessRange
 
-            AppSettingsManager.shared.general.showWorkspaceRail = true
             host.split.applyRailVisibility(workspaceCount: 2)
             try #require(host.split.isWorkspaceRailVisible)
             #expect(host.split.sidebarThicknessRange.min == hidden.min)
             #expect(host.split.sidebarThicknessRange.max == hidden.max)
 
             try await host.waitForRail()
-            let allowance = WorkspaceRailMetrics.medium.minimumWidth + 1
+            let allowance = WorkspaceRailMetrics.defaultWidth + 1
             #expect(host.split.railAllowance == allowance)
             #expect(
                 host.split.sidebarThicknessRange.min
@@ -266,7 +272,7 @@ extension GlobalStateSuites {
         @Test(
             "Under Reduce Motion the strip shows at once and the sidebar's range widens with it",
             .appSettings {
-                $0.general.showWorkspaceRail = false
+                $0.general.showWorkspaceRail = true
                 $0.general.sidebarRowSize = .medium
             }
         )
@@ -275,12 +281,11 @@ extension GlobalStateSuites {
             defer { host.tearDown() }
             host.split.reducesMotion = { true }
 
-            AppSettingsManager.shared.general.showWorkspaceRail = true
             host.split.applyRailVisibility(workspaceCount: 2)
             try #require(host.split.isWorkspaceRailVisible)
             host.window.layoutIfNeeded()
 
-            let allowance = WorkspaceRailMetrics.medium.minimumWidth + 1
+            let allowance = WorkspaceRailMetrics.defaultWidth + 1
             #expect(host.split.railAllowance == allowance)
             #expect(
                 host.split.sidebarThicknessRange.min
@@ -368,6 +373,8 @@ extension GlobalStateSuites {
             defer { host.tearDown() }
             host.split.applyRailVisibility(workspaceCount: 2)
             try await host.waitForRail()
+            try host.railSplitView().setPosition(0, ofDividerAt: 0)
+            host.window.layoutIfNeeded()
 
             for (preference, layout) in [
                 (SidebarRowSizePreference.large, WorkspaceRailMetrics.large),

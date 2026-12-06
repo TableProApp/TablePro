@@ -266,6 +266,12 @@ enum ViewMenuBuilder {
     private static func focusSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.submenu(String(localized: "Focus"), items: [
             MenuItemFactory.item(
+                String(localized: "Focus Connections"),
+                action: #selector(MainSplitViewController.focusConnections(_:)),
+                shortcut: .focusConnections,
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
                 String(localized: "Focus Sidebar Filter"),
                 action: #selector(MainSplitViewController.focusSidebarFilter(_:)),
                 shortcut: .focusSidebarSearch,
