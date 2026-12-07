@@ -174,6 +174,23 @@ final class AlertHelper {
         return allowed ?? false
     }
 
+    static func runQueryLinkApproval(connectionName: String, sql: String, databaseType: DatabaseType) async -> Bool {
+        let gate = ModalDecisionGate<Bool>.confirmation()
+        let opens = try? await runHostedDecision(
+            title: String(localized: "Open a Query from a Link?"),
+            fittingWidth: QueryLinkApprovalView.width,
+            gate: gate,
+            window: nil,
+            rootView: QueryLinkApprovalView(
+                connectionName: connectionName,
+                sql: sql,
+                databaseType: databaseType,
+                onDecide: { gate.deliver(.success($0)) }
+            )
+        )
+        return opens ?? false
+    }
+
     // Pairing is a security decision, so the attached case is a critical sheet that never queues behind another.
     static func runPairingApproval(request: PairingRequest) async throws -> PairingApproval {
         let codeExpiresAt = Date.now.addingTimeInterval(PairingExchangeStore.exchangeWindow)
@@ -231,7 +248,7 @@ final class AlertHelper {
         let confirmed = await withTaskCancellationHandler {
             try? await runHostedDecision(
                 title: title,
-                fittingWidth: 560,
+                fittingWidth: SQLReviewSheet.width,
                 gate: gate,
                 window: window,
                 rootView: sheet

@@ -100,6 +100,48 @@ struct CrossProcessApprovalTests {
         #expect(size.height < 600)
     }
 
+    private final class Decisions {
+        var answers: [Bool] = []
+    }
+
+    private func linkApproval(gate: ModalDecisionGate<Bool>, decisions: Decisions) -> QueryLinkApprovalView {
+        QueryLinkApprovalView(connectionName: "prod", sql: "SELECT * FROM orders", databaseType: .mysql) {
+            decisions.answers.append($0)
+            gate.deliver(.success($0))
+        }
+    }
+
+    @Test("Return never opens a query from a link")
+    func returnNeverOpensALinkedQuery() throws {
+        let gate = ModalDecisionGate<Bool>.confirmation()
+        let decisions = Decisions()
+        let window = window(hosting: linkApproval(gate: gate, decisions: decisions), gate: gate)
+
+        _ = try press("\r", keyCode: 36, in: window)
+
+        #expect(decisions.answers.isEmpty)
+    }
+
+    @Test("Escape cancels a query from a link")
+    func escapeCancelsALinkedQuery() async throws {
+        let gate = ModalDecisionGate<Bool>.confirmation()
+        let window = window(hosting: linkApproval(gate: gate, decisions: Decisions()), gate: gate)
+
+        window.cancelOperation(nil)
+
+        #expect(try await gate.value() == false)
+    }
+
+    @Test("The link prompt is sized by its query, not the screen")
+    func linkApprovalHasABoundedHeight() {
+        let gate = ModalDecisionGate<Bool>.confirmation()
+        let host = NSHostingController(rootView: linkApproval(gate: gate, decisions: Decisions()))
+        host.sizingOptions = []
+        let size = host.sizeThatFits(in: NSSize(width: QueryLinkApprovalView.width, height: .greatestFiniteMagnitude))
+        #expect(size.height.isFinite)
+        #expect(size.height < 600)
+    }
+
     @Test("A client name of any length leaves the connection it asks for on screen")
     func longClientNameKeepsTheConnectionVisible() {
         let message = MCPApprovalAlertPresenter.message(for: MCPApprovalRequest(
