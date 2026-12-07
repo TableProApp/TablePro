@@ -19,10 +19,13 @@ internal final class SettingsSidebarViewController: NSViewController {
     internal var onSelectPane: ((SettingsPane) -> Void)?
     internal var onOpenLocation: ((SettingsLocation) -> Void)?
     internal var searchEntries: () -> [SettingsSearchEntry] = { [] }
+    internal var hiddenRows: () -> Set<SettingsRowID> = { [] }
 
     internal private(set) var rows: [SettingsSidebarRow] = SettingsNavigation.rows(matching: "")
     private var query = ""
     private var location: SettingsLocation
+    // A row result opens its page with an anchor the model drops, so the pick is kept to stay selected over the pane.
+    private var pickedResult: SettingsLocation?
     private var isReflecting = false
 
     internal init(location: SettingsLocation) {
@@ -116,6 +119,9 @@ internal final class SettingsSidebarViewController: NSViewController {
 
     internal func reflect(_ location: SettingsLocation) {
         self.location = location
+        if pickedResult?.withoutAnchor != location {
+            pickedResult = nil
+        }
         guard isViewLoaded else { return }
         let index = row(for: location)
         isReflecting = true
@@ -131,6 +137,12 @@ internal final class SettingsSidebarViewController: NSViewController {
     }
 
     private func row(for location: SettingsLocation) -> Int? {
+        if let pickedResult, let index = rows.firstIndex(where: {
+            if case .page(_, let rowLocation) = $0 { return rowLocation == pickedResult }
+            return false
+        }) {
+            return index
+        }
         let pageRow = rows.firstIndex {
             if case .page(_, let rowLocation) = $0 { return rowLocation == location }
             return false
@@ -172,7 +184,9 @@ internal final class SettingsSidebarViewController: NSViewController {
     }
 
     private func reloadRows() {
-        rows = SettingsNavigation.rows(matching: query, adding: isFiltering ? searchEntries() : [])
+        rows = isFiltering
+            ? SettingsNavigation.rows(matching: query, adding: searchEntries(), hiding: hiddenRows())
+            : SettingsNavigation.rows(matching: query)
         isReflecting = true
         tableView.reloadData()
         isReflecting = false
@@ -203,8 +217,10 @@ internal final class SettingsSidebarViewController: NSViewController {
     private func pick(_ row: SettingsSidebarRow) {
         switch row {
         case .pane(let pane):
+            pickedResult = nil
             onSelectPane?(pane)
         case .page(_, let location):
+            pickedResult = location.anchor == nil ? nil : location
             onOpenLocation?(location)
         case .spacer:
             break
@@ -376,7 +392,11 @@ private final class SettingsSidebarPageCell: NSTableCellView {
     func configure(title: String, location: SettingsLocation) {
         label.stringValue = title
         setAccessibilityLabel(title)
-        let pageIdentifier = location.routes.last?.page.map(\.urlIdentifier)
-        label.setAccessibilityIdentifier(pageIdentifier.map { "settings-sidebar-page-\($0)" } ?? "")
+        if let anchor = location.anchor {
+            label.setAccessibilityIdentifier("settings-sidebar-row-\(anchor.rawValue)")
+        } else {
+            let pageIdentifier = location.routes.last?.page.map(\.urlIdentifier)
+            label.setAccessibilityIdentifier(pageIdentifier.map { "settings-sidebar-page-\($0)" } ?? "")
+        }
     }
 }

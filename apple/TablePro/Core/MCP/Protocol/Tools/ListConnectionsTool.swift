@@ -120,7 +120,7 @@ public struct ListConnectionsTool: MCPToolImplementation {
         guard await services.settingsProvider().allowsHiddenConnectionListing else {
             throw MCPProtocolError.insufficientScope(
                 required: [.connectionsDisplay],
-                reason: "Listing connections hidden from AI is turned off in Settings > MCP"
+                reason: "Listing connections hidden from AI is turned off in Settings > AI"
             )
         }
     }

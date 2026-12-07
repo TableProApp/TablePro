@@ -102,9 +102,9 @@ struct MCPServerOffContractTests {
         expectNoListener(manager)
     }
 
-    @Test("The refusal message names Settings > MCP")
+    @Test("The refusal message names Settings > AI")
     func refusalNamesTheSetting() {
-        #expect(MCPServerStartError.turnedOff.localizedDescription.contains("Settings > MCP"))
+        #expect(MCPServerStartError.turnedOff.localizedDescription.contains("Settings > AI"))
     }
 }
 
@@ -180,7 +180,7 @@ struct MCPBridgeRefusalTests {
             _ = try await acquirer.acquire()
         }
         #expect(ContinuousClock().now - started < .seconds(5))
-        #expect(MCPHandshakeAcquisitionError.serverTurnedOff.localizedDescription.contains("Settings > MCP"))
+        #expect(MCPHandshakeAcquisitionError.serverTurnedOff.localizedDescription.contains("Settings > AI"))
     }
 
     @Test("A refusal from before the launch does not answer it")

@@ -14,26 +14,22 @@ struct QueryHistorySettingsPage: View {
     }
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: SettingsPage.queryHistory.pageIdentifier) {
             Section {
-                Toggle(isOn: $history.value.autoCleanup) {
-                    Text("Remove old entries automatically")
-                    Text(
-                        """
-                        Removes entries past these limits at launch, every 100 queries and when a limit changes. \
-                        Removed entries can't be recovered.
-                        """
-                    )
-                }
-                .accessibilityIdentifier("history-auto-cleanup-toggle")
+                Toggle(isOn: $history.value.autoCleanup) { SettingsRowLabel(.historyAutoCleanup) }
+                    .accessibilityIdentifier("history-auto-cleanup-toggle")
+                    .settingsRow(.historyAutoCleanup)
 
-                Picker("Maximum entries", selection: $history.value.maxEntries) {
+                Picker(selection: $history.value.maxEntries) {
                     SettingsChoiceItems(Self.maxEntries, including: history.value.maxEntries) { count in
                         Text(Self.maxEntriesTitle(count))
                     }
+                } label: {
+                    SettingsRowLabel(.historyMaxEntries)
                 }
                 .disabled(!history.value.autoCleanup)
                 .accessibilityIdentifier("history-max-entries-picker")
+                .settingsRow(.historyMaxEntries)
 
                 // Stays enabled while cleanup is off: it also bounds how long query tab versions are kept.
                 Picker(selection: $history.value.maxDays) {
@@ -41,10 +37,10 @@ struct QueryHistorySettingsPage: View {
                         Text(Self.retentionTitle(days))
                     }
                 } label: {
-                    Text("Keep entries for")
-                    Text("Earlier versions of query tabs are kept this long too, up to 30 days.")
+                    SettingsRowLabel(.historyMaxDays)
                 }
                 .accessibilityIdentifier("history-max-days-picker")
+                .settingsRow(.historyMaxDays)
             }
 
             Section {
@@ -53,14 +49,11 @@ struct QueryHistorySettingsPage: View {
                         .disabled(isClearing)
                         .accessibilityIdentifier("history-clear-button")
                 } label: {
-                    Text("Clear query history")
-                    Text("Also deletes saved changes kept for Data Rewind and earlier versions of query tabs.")
+                    SettingsRowLabel(.clearHistory)
                 }
+                .settingsRow(.clearHistory)
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.queryHistory.pageIdentifier)
     }
 
     static func maxEntriesTitle(_ count: Int) -> String {

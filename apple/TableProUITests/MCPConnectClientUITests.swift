@@ -7,7 +7,7 @@ final class MCPConnectClientUITests: UITestCase {
         XCTAssertTrue(settings.waitToExist(timeout: 10), "The settings link must open the settings window")
 
         let enable = settings.switches["mcp-enable-server-toggle"]
-        XCTAssertTrue(waitUntilHittable(enable, timeout: 10), "The MCP pane must offer its Enable switch")
+        XCTAssertTrue(waitUntilHittable(enable, timeout: 10), "The mcp link must land on the AI pane's MCP server switch")
         if !isOn(enable) {
             enable.click()
         }
@@ -44,7 +44,7 @@ final class MCPConnectClientUITests: UITestCase {
         XCTAssertTrue(settings.waitToExist(timeout: 10), "The settings link must open the settings window")
 
         let enable = settings.switches["mcp-enable-server-toggle"]
-        XCTAssertTrue(waitUntilHittable(enable, timeout: 10), "The MCP pane must offer its Enable switch")
+        XCTAssertTrue(waitUntilHittable(enable, timeout: 10), "The mcp link must land on the AI pane's MCP server switch")
         if !isOn(enable) {
             enable.click()
         }
@@ -83,12 +83,12 @@ final class MCPConnectClientUITests: UITestCase {
     }
 
     func testAddServerSheetCancelsWithEscape() throws {
-        let app = try launchOpeningURL("tablepro://settings/mcp")
+        let app = try launchOpeningURL("tablepro://settings/ai/outside-servers")
         let settings = window("settings", in: app)
         XCTAssertTrue(settings.waitToExist(timeout: 10), "The settings link must open the settings window")
 
         let add = element("mcp-outside-server-add", in: settings)
-        XCTAssertTrue(scrollUntilHittable(add, in: settings, timeout: 10), "Outside MCP Servers offers Add Server… with the server off")
+        XCTAssertTrue(waitUntilHittable(add, timeout: 10), "Outside MCP Servers offers Add Server… with the server off")
         add.click()
 
         let sheet = settings.sheets.firstMatch

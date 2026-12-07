@@ -16,7 +16,7 @@ extension UITestCase {
         settings.descendants(matching: .any).matching(identifier: "settings-sidebar-\(pane)").firstMatch
     }
 
-    // `pane` is the stored pane id (General is "general", Extensions "plugins"); `page` is a page's
+    // `pane` is the stored pane id (General is "general", Plugins "plugins"); `page` is a page's
     // URL id, such as "software-update", reached through its settings-drill-<page> row.
     internal func selectSettingsPane(_ pane: String, page: String? = nil, in settings: XCUIElement) {
         let row = settingsSidebarRow(pane, in: settings)

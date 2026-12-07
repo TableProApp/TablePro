@@ -196,7 +196,7 @@ struct PairingApprovalSheet: View {
                 .accessibilityIdentifier("pairing-hidden-connections-toggle")
             } else {
                 // swiftlint:disable:next line_length
-                Text("This app also asks to list connections hidden from AI. To allow that, turn on “Allow apps to list connections hidden from AI” in Settings > MCP, then pair again.")
+                Text("This app also asks to list connections hidden from AI. To allow that, turn on “Allow apps to list connections hidden from AI” in Settings > AI, then pair again.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

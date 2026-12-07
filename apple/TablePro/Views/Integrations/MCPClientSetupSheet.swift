@@ -50,7 +50,7 @@ struct MCPClientSetupSheet: View {
                     .font(.callout)
             }
             if isServerDown {
-                NoticeLabel(String(localized: "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > MCP."))
+                NoticeLabel(String(localized: "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > AI."))
                     .font(.callout)
             }
         }

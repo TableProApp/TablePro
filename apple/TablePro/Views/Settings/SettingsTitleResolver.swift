@@ -13,6 +13,7 @@ internal final class SettingsTitleResolver {
         internal var isAIEnabled: @MainActor () -> Bool
         internal var isMCPEnabled: @MainActor () -> Bool
         internal var changes: @MainActor () -> [AnyPublisher<Void, Never>]
+        internal var offersAppleIntelligence: @MainActor () -> Bool = { true }
 
         internal static var live: Sources {
             Sources(
@@ -29,6 +30,12 @@ internal final class SettingsTitleResolver {
                         AppSettingsManager.shared.mcpSlice.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
                         FeatureAccess.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
                     ]
+                },
+                offersAppleIntelligence: {
+                    AppleIntelligenceAvailability.isOffered(
+                        SystemOnDeviceLanguageModel().availability,
+                        inUse: AppSettingsManager.shared.ai.useAppleIntelligence
+                    )
                 }
             )
         }
@@ -85,6 +92,14 @@ internal final class SettingsTitleResolver {
             SettingsSearchEntry(title: $0.displayName, location: SettingsLocation(route: .aiProvider($0.id)))
         }
         return plugins + providers
+    }
+
+    internal var hiddenRows: Set<SettingsRowID> {
+        var hidden: Set<SettingsRowID> = []
+        if !sources.isAIEnabled() { hidden.formUnion(SettingsRow.aiGated) }
+        if !sources.isMCPEnabled() { hidden.formUnion(SettingsRow.mcpGated) }
+        if !sources.offersAppleIntelligence() { hidden.insert(SettingsRow.appleIntelligence.id) }
+        return hidden
     }
 
     // Delivered a run-loop turn later: objectWillChange fires before the new value lands.

@@ -24,16 +24,18 @@ internal struct AppearanceChoicesView<ThemeRows: View>: View {
                     Text(mode.title).tag(mode)
                 }
             } label: {
-                Text("Appearance")
-                Text("Controls, sidebars and Settings follow this. Applies to this Mac.")
+                SettingsRowLabel(.appearanceMode)
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("appearance-mode-picker")
+            .settingsRow(.appearanceMode)
         }
 
         Section("Themes") {
             ThemeSlotPicker(slot: .light, settings: $settings)
+                .settingsRow(.lightTheme)
             ThemeSlotPicker(slot: .dark, settings: $settings)
+                .settingsRow(.darkTheme)
             themeRows
         }
     }

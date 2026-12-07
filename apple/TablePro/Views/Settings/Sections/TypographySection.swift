@@ -1,31 +1,16 @@
 import SwiftUI
 
-// Fonts are settings, not theme: importing a theme never changes someone's font or size.
-internal struct TypographyRows: View {
+// Fonts are settings, not theme: importing a theme never changes someone's font or size. One row per font, with its
+// family and size pop-ups side by side, so the editor and grid rows read the same.
+internal struct TypographyRow: View {
     internal enum Domain: Sendable {
         case editor
         case dataGrid
 
-        internal var familyTitle: LocalizedStringKey {
+        internal var row: SettingsRow {
             switch self {
-            case .editor: "Family"
-            case .dataGrid: "Font"
-            }
-        }
-
-        internal var sizeTitle: LocalizedStringKey {
-            switch self {
-            case .editor: "Size"
-            case .dataGrid: "Font size"
-            }
-        }
-
-        internal var subtitle: String {
-            switch self {
-            case .editor:
-                String(localized: "The SQL editor, the JSON viewer's Text mode and SQL previews. Applies to this Mac.")
-            case .dataGrid:
-                String(localized: "Grid cells, the inspector, cell popovers and the row diff. Applies to this Mac.")
+            case .editor: .editorFont
+            case .dataGrid: .gridFont
             }
         }
 
@@ -94,34 +79,46 @@ internal struct TypographyRows: View {
     internal var body: some View {
         let family = domain.family(of: typography)
         let missing = Self.missingFamily(family, in: fonts.families)
+        let row = domain.row
 
-        Picker(selection: Self.familyBinding(domain, of: $typography)) {
-            ForEach(fonts.families) { option in
-                Text(verbatim: option.displayName).tag(option.id)
-            }
-            if let missing {
-                Divider()
-                Text(verbatim: Self.notInstalledTitle(missing)).tag(missing)
+        LabeledContent {
+            HStack(spacing: 8) {
+                Picker(selection: Self.familyBinding(domain, of: $typography)) {
+                    ForEach(fonts.families) { option in
+                        Text(verbatim: option.displayName).tag(option.id)
+                    }
+                    if let missing {
+                        Divider()
+                        Text(verbatim: Self.notInstalledTitle(missing)).tag(missing)
+                    }
+                } label: {
+                    Text("Family")
+                }
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier(domain.familyIdentifier)
+
+                Picker(selection: Self.sizeBinding(domain, of: $typography)) {
+                    ForEach(TypographySettings.sizeRange, id: \.self) { size in
+                        Text("\(size) pt").tag(size)
+                    }
+                } label: {
+                    Text("Size")
+                }
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier(domain.sizeIdentifier)
             }
         } label: {
-            Text(domain.familyTitle)
+            Text(verbatim: row.title)
             if let missing {
                 NoticeLabel(domain.missingFamilyNotice(missing), severity: .warning)
                     .font(.subheadline)
-            } else {
-                Text(domain.subtitle)
+            } else if let detail = row.detail {
+                Text(verbatim: detail)
             }
         }
-        .accessibilityIdentifier(domain.familyIdentifier)
-
-        Picker(selection: Self.sizeBinding(domain, of: $typography)) {
-            ForEach(TypographySettings.sizeRange, id: \.self) { size in
-                Text("\(size) pt").tag(size)
-            }
-        } label: {
-            Text(domain.sizeTitle)
-        }
-        .accessibilityIdentifier(domain.sizeIdentifier)
+        .settingsRow(row)
     }
 
     // A saved family that is gone stays selectable, so the pop-up never draws blank and nothing is rewritten.

@@ -105,8 +105,12 @@ extension View {
     }
 }
 
+// The AI pane: the AI features while they are on, then the policy and the MCP server, which stay while AI is off since
+// MCP clients read the same policy.
 struct AISettingsView: View {
     @Binding var settings: AISettings
+    @Binding var mcp: MCPSettings
+    @ObservedObject var mcpModel: MCPSettingsModel
     @ObservedObject var visit: SettingsPaneVisit
 
     @EnvironmentObject private var paneModel: AISettingsPaneModel
@@ -114,7 +118,7 @@ struct AISettingsView: View {
     @State private var appleIntelligence: AppleIntelligenceAvailability?
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: "settings-pane-ai") {
             enableSection
             if settings.enabled {
                 activeProviderSection
@@ -129,11 +133,12 @@ struct AISettingsView: View {
                     SlashCommandsDrillRow(storage: CustomSlashCommandStorage.shared)
                 }
             }
-            privacySection
+            policySection
+            MCPSection(settings: $mcp, model: mcpModel)
+            Section {
+                OutsideServersDrillRow()
+            }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-pane-ai")
         .task(id: visit.count) {
             appleIntelligence = SystemOnDeviceLanguageModel().availability
         }
@@ -165,10 +170,10 @@ struct AISettingsView: View {
     private var enableSection: some View {
         Section {
             Toggle(isOn: $settings.enabled) {
-                Text("Enable AI features")
-                Text("Chat, Agent mode, inline suggestions and query actions such as Explain and Optimize.")
+                SettingsRowLabel(.aiEnabled)
             }
             .accessibilityIdentifier("settings-ai-enabled")
+            .settingsRow(.aiEnabled)
         }
     }
 
@@ -186,11 +191,12 @@ struct AISettingsView: View {
                     .tag(UUID?.some(provider.id))
                 }
             } label: {
-                Text("Active provider")
+                SettingsRowLabel(.activeProvider)
             }
             .pickerStyle(.menu)
             .disabled(settings.providers.isEmpty)
             .accessibilityIdentifier("settings-ai-active-provider")
+            .settingsRow(.activeProvider)
         }
     }
 
@@ -261,19 +267,13 @@ struct AISettingsView: View {
     }
 
     private var showsAppleIntelligence: Bool {
-        if settings.useAppleIntelligence { return true }
-        switch appleIntelligence {
-        case nil, .unavailable(.requiresNewerMacOS), .unavailable(.deviceNotEligible):
-            return false
-        default:
-            return true
-        }
+        AppleIntelligenceAvailability.isOffered(appleIntelligence, inUse: settings.useAppleIntelligence)
     }
 
     private var appleIntelligenceSection: some View {
         Section {
             Toggle(isOn: $settings.useAppleIntelligence) {
-                Text("Use for inline suggestions and query actions")
+                Text(verbatim: SettingsRow.appleIntelligence.title)
                 if let appleIntelligence {
                     Text(verbatim: appleIntelligence.unavailableExplanation
                         ?? String(localized: "Runs on this Mac and sends nothing over the network. Chat and Agent mode keep the active provider."))
@@ -281,6 +281,7 @@ struct AISettingsView: View {
             }
             .disabled(appleIntelligence?.isAvailable == false && !settings.useAppleIntelligence)
             .accessibilityIdentifier("settings-ai-apple-intelligence")
+            .settingsRow(.appleIntelligence)
         } header: {
             Text(verbatim: AppleIntelligenceAvailability.displayName)
         }
@@ -293,7 +294,7 @@ struct AISettingsView: View {
     private var inlineSuggestionsSection: some View {
         Section {
             Toggle(isOn: $settings.inlineSuggestionsEnabled) {
-                Text("Suggest SQL while typing")
+                Text(verbatim: SettingsRow.inlineSuggestions.title)
                 if canSuggestInline {
                     Text("Press Tab to accept, Escape to dismiss.")
                 } else {
@@ -302,6 +303,7 @@ struct AISettingsView: View {
             }
             .disabled(!canSuggestInline && !settings.inlineSuggestionsEnabled)
             .accessibilityIdentifier("settings-ai-inline")
+            .settingsRow(.inlineSuggestions)
 
             SettingsNumberField(
                 "Delay",
@@ -328,10 +330,10 @@ struct AISettingsView: View {
     private var agentSection: some View {
         Section {
             Toggle(isOn: $settings.maxToolRoundtripsEnabled) {
-                Text("Limit tool calls per reply")
-                Text("Agent mode pauses at the limit so you can continue. A higher limit uses more tokens per reply.")
+                SettingsRowLabel(.toolCallLimit)
             }
             .accessibilityIdentifier("settings-ai-tool-limit-enabled")
+            .settingsRow(.toolCallLimit)
 
             SettingsNumberField(
                 "Tool call limit",
@@ -356,8 +358,9 @@ struct AISettingsView: View {
 
     private var contextSection: some View {
         Section {
-            Toggle("Include database schema", isOn: $settings.includeSchema)
+            Toggle(isOn: $settings.includeSchema) { SettingsRowLabel(.includeSchema) }
                 .accessibilityIdentifier("settings-ai-include-schema")
+                .settingsRow(.includeSchema)
             SettingsNumberField(
                 "Maximum tables",
                 subtitle: "Used for chat context, {{schema}} commands and Copilot suggestions.",
@@ -366,10 +369,13 @@ struct AISettingsView: View {
                 step: 1,
                 identifier: "settings-ai-max-tables"
             )
-            Toggle("Include current query", isOn: $settings.includeCurrentQuery)
+            .settingsRow(.maxSchemaTables)
+            Toggle(isOn: $settings.includeCurrentQuery) { SettingsRowLabel(.includeCurrentQuery) }
                 .accessibilityIdentifier("settings-ai-include-query")
-            Toggle("Include query results", isOn: $settings.includeQueryResults)
+                .settingsRow(.includeCurrentQuery)
+            Toggle(isOn: $settings.includeQueryResults) { SettingsRowLabel(.includeQueryResults) }
                 .accessibilityIdentifier("settings-ai-include-results")
+                .settingsRow(.includeQueryResults)
         } header: {
             Text("Context")
         }
@@ -383,21 +389,21 @@ struct AISettingsView: View {
         )
     }
 
-    // Shown with AI off too: MCP clients read the same policy.
-    private var privacySection: some View {
+    // The policy's one home: MCP enforces it for connections without their own, so it shows with AI off too.
+    private var policySection: some View {
         Section {
             Picker(selection: $settings.defaultConnectionPolicy) {
                 ForEach(AIConnectionPolicy.allCases) { policy in
                     Text(verbatim: policy.displayName).tag(policy)
                 }
             } label: {
-                Text("Default AI policy")
-                Text("Applies to connections set to Use Default, in AI features and for MCP clients.")
+                SettingsRowLabel(.defaultAIPolicy)
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("settings-ai-connection-access")
+            .settingsRow(.defaultAIPolicy)
         } header: {
-            Text("Privacy")
+            Text("Policy")
         }
     }
 }
@@ -411,6 +417,20 @@ private struct SlashCommandsDrillRow: View {
             title: SettingsPage.slashCommands.title,
             value: SettingsFormat.count(storage.commands.count)
         )
+        .settingsRow(.drill(.slashCommands))
+    }
+}
+
+private struct OutsideServersDrillRow: View {
+    @ObservedObject private var store = MCPServerStore.shared
+
+    var body: some View {
+        SettingsDrillRow(
+            route: SettingsRoute.page(.mcpOutsideServers),
+            title: SettingsPage.mcpOutsideServers.title,
+            value: SettingsFormat.count(store.servers.count)
+        )
+        .settingsRow(.drill(.mcpOutsideServers))
     }
 }
 

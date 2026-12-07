@@ -1,6 +1,6 @@
 import SwiftUI
 
-internal struct ExtensionsSettingsEntry: View {
+internal struct PluginsSettingsEntry: View {
     internal let context: SettingsPaneContext
 
     internal var body: some View {
@@ -8,7 +8,7 @@ internal struct ExtensionsSettingsEntry: View {
     }
 }
 
-internal struct ExtensionsSettingsPageEntry: View {
+internal struct PluginsSettingsPageEntry: View {
     internal let route: SettingsRoute
     internal let context: SettingsPaneContext
     @EnvironmentObject private var model: ExtensionsPaneModel
@@ -32,7 +32,7 @@ internal struct ExtensionsSettingsPageEntry: View {
 }
 
 // The model sits above the stack, so the root and every pushed page share one view of the plugin manager.
-internal struct ExtensionsStackPresentations: ViewModifier {
+internal struct PluginsStackPresentations: ViewModifier {
     internal let context: SettingsPaneContext
     @StateObject private var model: ExtensionsPaneModel
 

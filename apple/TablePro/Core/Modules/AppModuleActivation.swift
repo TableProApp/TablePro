@@ -1,6 +1,6 @@
 import AppKit
 
-// The one writer of a module's state outside tests: the Extensions pane and Reset All Settings, both a click in TablePro.
+// The one writer of a module's state outside tests: the Plugins pane and Reset All Settings, both a click in TablePro.
 @MainActor
 enum AppModuleActivation {
     static func setEnabled(_ enabled: Bool, for module: AppModule, settings: AppModuleSettings = .shared) {

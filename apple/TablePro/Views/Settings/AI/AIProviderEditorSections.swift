@@ -542,7 +542,7 @@ private struct ClaudeAgentAccountSection: View {
                 }
             }
             SettingsHelpRow(
-                "Runs the claude command line tool, so chat bills against your Claude subscription. Database tools need the MCP server, in Settings > MCP."
+                "Runs the claude command line tool, so chat bills against your Claude subscription. Database tools need the MCP server, in Settings > AI."
             )
         } header: {
             Text("Claude Agent")

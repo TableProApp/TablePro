@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The Extensions pane root. The toolbar filter narrows it; the pages are their own views in the pane's stack.
+// The Plugins pane root. The toolbar filter narrows it; the pages are their own views in the pane's stack.
 struct InstalledPluginsView: View {
     private static let importTypes: [UTType] = [.zip] + (UTType("com.tablepro.plugin").map { [$0] } ?? [])
 

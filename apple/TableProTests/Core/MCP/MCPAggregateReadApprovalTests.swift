@@ -128,7 +128,7 @@ struct MCPAggregateReadApprovalTests {
         #expect(allowed == [granted])
     }
 
-    @Test("Under Never Ask the silent set is every connection the token may see")
+    @Test("Under Allow Without Asking the silent set is every connection the token may see")
     func neverAskKeepsEveryReadableConnection() async {
         let hidden = UUID()
         let blocked = UUID()

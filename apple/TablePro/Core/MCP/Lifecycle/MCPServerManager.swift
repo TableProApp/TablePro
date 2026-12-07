@@ -24,7 +24,7 @@ internal enum MCPServerStartError: Error, LocalizedError, Equatable {
     internal var errorDescription: String? {
         switch self {
         case .turnedOff:
-            String(localized: "The MCP server is turned off. Turn it on in Settings > MCP.")
+            String(localized: "The MCP server is turned off. Turn it on in Settings > AI.")
         }
     }
 }

@@ -170,19 +170,3 @@ final class MCPSettingsModel: ObservableObject {
         }
     }
 }
-
-struct MCPSettingsView: View {
-    @Binding var settings: MCPSettings
-    @ObservedObject var model: MCPSettingsModel
-    let onChangeAIPolicy: () -> Void
-
-    var body: some View {
-        Form {
-            MCPSection(settings: $settings, model: model, onChangeAIPolicy: onChangeAIPolicy)
-            MCPOutsideServersSection()
-        }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-pane-mcp")
-    }
-}

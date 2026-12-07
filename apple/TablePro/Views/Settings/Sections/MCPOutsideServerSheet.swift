@@ -25,20 +25,23 @@ internal struct MCPOutsideServerSheet: View {
     @State private var testTask: Task<Void, Never>?
     @State private var connections: [DatabaseConnection] = []
     @State private var hasLoaded = false
-    @State private var isConfirmingRemoval = false
 
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(
+            server == nil ? String(localized: "New MCP Server") : String(localized: "Edit MCP Server"),
+            primary: DialogAction(
+                server == nil ? String(localized: "Add") : String(localized: "Save"),
+                isEnabled: canSave,
+                identifier: "mcp-outside-server-save",
+                perform: save
+            ),
+            cancel: DialogAction(String(localized: "Cancel"), identifier: "mcp-outside-server-cancel") { dismiss() }
+        ) {
             Form {
                 serverSection
                 allowedOnSection
             }
             .formStyle(.grouped)
-
-            Divider()
-
-            footer
-                .padding()
         }
         .frame(width: 520, height: Self.height)
         .onAppear(perform: load)
@@ -48,15 +51,6 @@ internal struct MCPOutsideServerSheet: View {
         .onChange(of: name) { _ in resetFeedback() }
         .onChange(of: endpointText) { _ in resetFeedback() }
         .onChange(of: token) { _ in resetFeedback() }
-        .alert(String(localized: "Remove Server?"), isPresented: $isConfirmingRemoval) {
-            Button(String(localized: "Remove"), role: .destructive, action: remove)
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text(String(
-                format: String(localized: "“%@” and its token are removed from this Mac. Sessions lose its tools."),
-                server?.name ?? ""
-            ))
-        }
     }
 
     private static var height: CGFloat {
@@ -135,27 +129,6 @@ internal struct MCPOutsideServerSheet: View {
             SettingsHelpRow("A session can call this server's tools only from a connection you tick. It is offered on no others, and a tool it once saw cannot be called by name from one.")
         } header: {
             Text("Allowed On")
-        }
-    }
-
-    private var footer: some View {
-        DialogFooter {
-            if server != nil {
-                Button(String(localized: "Remove Server…"), role: .destructive) {
-                    isConfirmingRemoval = true
-                }
-                .accessibilityIdentifier("mcp-outside-server-remove")
-            }
-        } actions: {
-            Button(String(localized: "Cancel"), role: .cancel) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button(String(localized: "Save"), action: save)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
-                .accessibilityIdentifier("mcp-outside-server-save")
         }
     }
 
@@ -305,12 +278,6 @@ internal struct MCPOutsideServerSheet: View {
             saveError = error
             return
         }
-        dismiss()
-    }
-
-    private func remove() {
-        guard let server else { return }
-        MCPServerStore.shared.remove(id: server.id)
         dismiss()
     }
 }

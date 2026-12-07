@@ -146,7 +146,7 @@ struct AIChatTranscriptView: View {
             onRegenerate: shouldShowRegenerate(for: message) ? { viewModel.regenerate() } : nil,
             onEdit: message.role == .user && !viewModel.isStreaming ? { viewModel.editMessage(message) } : nil,
             onContinue: isPausedHere ? { viewModel.continueToolLoop() } : nil,
-            onAdjustToolLimit: isPausedHere ? { WindowOpener.shared.openSettings(tab: .ai) } : nil,
+            onAdjustToolLimit: isPausedHere ? { WindowOpener.shared.openSettings(SettingsLocation(row: .toolCallLimit)) } : nil,
             pausedToolCallCount: isPausedHere ? viewModel.toolLimitPauseCount : nil
         )
         .equatable()

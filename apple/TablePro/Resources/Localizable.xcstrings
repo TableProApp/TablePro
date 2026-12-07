@@ -3590,6 +3590,9 @@
         }
       }
     },
+    "%@ connects with a token from Settings > AI > Tokens, which can limit what it reaches. TablePro leaves it as is." : {
+
+    },
     "%@ connects with a token from Settings > MCP > Authentication, which can limit what it reaches. TablePro leaves it as is." : {
 
     },
@@ -22871,6 +22874,9 @@
     "Add a server or open a database file. You can also try the sample database." : {
 
     },
+    "Add a server to let sessions call its tools." : {
+
+    },
     "Add a service account key." : {
 
     },
@@ -23989,6 +23995,12 @@
           }
         }
       }
+    },
+    "Add one to share a username and password between connections." : {
+
+    },
+    "Add one to share an SSH server between connections." : {
+
     },
     "Add one to use chat and Agent mode." : {
       "localizations" : {
@@ -27562,6 +27574,9 @@
           }
         }
       }
+    },
+    "Allow Without Asking" : {
+
     },
     "Allowed Connections" : {
       "localizations" : {
@@ -42252,6 +42267,9 @@
     "Change the table comment" : {
 
     },
+    "Change this in Settings > AI." : {
+
+    },
     "Change this in Settings > Integrations." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -48448,7 +48466,13 @@
     "Clients can connect once the MCP server is running." : {
 
     },
+    "Clients can connect while the MCP server is on. Turn it on in Settings > AI." : {
+
+    },
     "Clients can connect while the MCP server is on. Turn it on in Settings > MCP." : {
+
+    },
+    "Clients cannot connect until it runs. Open Settings > AI to see why and try again." : {
 
     },
     "Clients cannot connect until it runs. Open Settings > MCP to see why and try again." : {
@@ -66272,6 +66296,9 @@
         }
       }
     },
+    "Credential Profiles Unavailable" : {
+
+    },
     "Credentials" : {
       "localizations" : {
         "fr" : {
@@ -81258,6 +81285,9 @@
         }
       }
     },
+    "Edit Credential Profile" : {
+
+    },
     "Edit Data in Place" : {
       "localizations" : {
         "fr" : {
@@ -81460,6 +81490,9 @@
         }
       }
     },
+    "Edit MCP Server" : {
+
+    },
     "Edit message" : {
       "localizations" : {
         "fr" : {
@@ -81641,6 +81674,12 @@
 
     },
     "Edit Settings" : {
+
+    },
+    "Edit Slash Command" : {
+
+    },
+    "Edit SSH Profile" : {
 
     },
     "Edit Table Options" : {
@@ -82110,6 +82149,9 @@
     "Editor Cursor" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Editor font" : {
+
     },
     "Editor Font" : {
       "extractionState" : "stale",
@@ -101369,6 +101411,9 @@
           }
         }
       }
+    },
+    "Grid font" : {
+
     },
     "Grid Line" : {
       "extractionState" : "manual",
@@ -131992,6 +132037,9 @@
     "New credential profile" : {
 
     },
+    "New Credential Profile" : {
+
+    },
     "New database" : {
       "localizations" : {
         "fr" : {
@@ -132356,6 +132404,9 @@
         }
       }
     },
+    "New MCP Server" : {
+
+    },
     "New Name" : {
 
     },
@@ -132526,7 +132577,13 @@
     "New settings" : {
 
     },
+    "New Slash Command" : {
+
+    },
     "New SSH profile" : {
+
+    },
+    "New SSH Profile" : {
 
     },
     "New Subfolder" : {
@@ -134614,6 +134671,9 @@
           }
         }
       }
+    },
+    "No Credential Profiles" : {
+
     },
     "No credential profiles yet." : {
       "localizations" : {
@@ -138846,6 +138906,9 @@
         }
       }
     },
+    "No Servers" : {
+
+    },
     "No servers yet." : {
       "localizations" : {
         "fr" : {
@@ -138915,6 +138978,9 @@
           }
         }
       }
+    },
+    "No Slash Commands" : {
+
     },
     "No slow queries" : {
       "localizations" : {
@@ -139065,6 +139131,9 @@
           }
         }
       }
+    },
+    "No SSH Profiles" : {
+
     },
     "No SSH servers yet." : {
       "localizations" : {
@@ -179735,6 +179804,9 @@
         }
       }
     },
+    "Runs the claude command line tool, so chat bills against your Claude subscription. Database tools need the MCP server, in Settings > AI." : {
+
+    },
     "Runs the claude command line tool, so chat bills against your Claude subscription. Database tools need the MCP server, in Settings > MCP." : {
       "localizations" : {
         "fr" : {
@@ -199309,6 +199381,9 @@
         }
       }
     },
+    "SSH Profiles Unavailable" : {
+
+    },
     "SSH Route" : {
 
     },
@@ -217761,7 +217836,13 @@
     "The installed %@ driver cannot connect through a tunnel yet. Update the database driver in Settings > Extensions, then connect again." : {
 
     },
+    "The installed %@ driver cannot connect through a tunnel yet. Update the database driver in Settings > Plugins, then connect again." : {
+
+    },
     "The installed %1$@ does not support %2$@. Update it in Settings > Extensions." : {
+
+    },
+    "The installed %1$@ does not support %2$@. Update it in Settings > Plugins." : {
 
     },
     "The instance connection name must be in the form project:region:instance." : {
@@ -218906,6 +218987,9 @@
         }
       }
     },
+    "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > AI." : {
+
+    },
     "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > MCP." : {
 
     },
@@ -218988,6 +219072,9 @@
           }
         }
       }
+    },
+    "The MCP server is turned off. Turn it on in Settings > AI." : {
+
     },
     "The MCP server is turned off. Turn it on in Settings > MCP." : {
 
@@ -226406,6 +226493,9 @@
     "This address does not answer as a TablePro server. Check it with your administrator." : {
 
     },
+    "This app also asks to list connections hidden from AI. To allow that, turn on “Allow apps to list connections hidden from AI” in Settings > AI, then pair again." : {
+
+    },
     "This app also asks to list connections hidden from AI. To allow that, turn on “Allow apps to list connections hidden from AI” in Settings > MCP, then pair again." : {
       "localizations" : {
         "fr" : {
@@ -227202,7 +227292,13 @@
     "This connection sets %1$@ to %2$@, which the installed %3$@ driver does not support yet. Update the database driver in Settings > Extensions, then connect again." : {
 
     },
+    "This connection sets %1$@ to %2$@, which the installed %3$@ driver does not support yet. Update the database driver in Settings > Plugins, then connect again." : {
+
+    },
     "This connection sets %1$@, which the installed %2$@ driver does not support yet. Update the database driver in Settings > Extensions, then connect again." : {
+
+    },
+    "This connection sets %1$@, which the installed %2$@ driver does not support yet. Update the database driver in Settings > Plugins, then connect again." : {
 
     },
     "This connection signs in with Kerberos, which TablePro on iPhone and iPad can't do." : {
@@ -228488,6 +228584,10 @@
           }
         }
       }
+    },
+    "This driver cannot restore an exported folder. Update it in Settings > Plugins." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This driver cannot send rows to COPY FROM STDIN." : {
       "extractionState" : "manual",
@@ -231997,6 +232097,9 @@
     "This server did not identify as StarRocks. Check the host and the MySQL port of its frontend." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "This server has no credential. Add its token in Settings > AI." : {
+
     },
     "This server has no credential. Add its token in Settings > Integrations." : {
       "extractionState" : "stale",
@@ -241747,6 +241850,9 @@
       }
     },
     "Update the %@ driver in Settings > Extensions to run this from an external client." : {
+
+    },
+    "Update the %@ driver in Settings > Plugins to run this from an external client." : {
 
     },
     "Update the database driver in Settings > Extensions to run a batch more than once with GO." : {
