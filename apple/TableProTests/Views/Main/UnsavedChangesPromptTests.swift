@@ -208,7 +208,7 @@ struct UnsavedChangesPromptTests {
     func failedDropStaysStaged() async {
         var performed: [StagedObjectOperation] = []
         coordinator.stagedObjectOperationPerformer = { operation in
-            if case .dropContainer(let ref, _) = operation, ref.name == "archive" { throw ExecutionGateError.cancelledByUser }
+            if case .dropContainer(let ref, _) = operation, ref.name == "archive" { throw ExecutionGateError.cancelledByUser("") }
             performed.append(operation)
         }
         coordinator.stageObjectOperation(.dropType(userType, cascade: false))
