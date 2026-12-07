@@ -242,6 +242,27 @@ struct AgentSessionRegistryTests {
         #expect(registry.currentSession(for: connectionId) === restored)
     }
 
+    // An action beside a busy reply starts a second session; opening the busy one's conversation must show that session.
+    @Test("A conversation another session holds is found, and the one on screen is not")
+    func otherSessionHoldingAConversation() throws {
+        let registry = AgentSessionRegistry(store: makeStore())
+        let connectionId = UUID()
+        let busy = registry.startSession(for: connectionId)
+        busy.viewModel.messages = [ChatTurn(role: .user, blocks: [.text("Which orders shipped late?")])]
+        busy.viewModel.persistCurrentConversation()
+        let held = try #require(busy.conversationId)
+        let shown = registry.startSession(for: connectionId)
+
+        #expect(registry.otherSession(holding: held, on: connectionId) === busy)
+        #expect(registry.otherSession(holding: held, on: UUID()) == nil)
+        #expect(registry.otherSession(holding: UUID(), on: connectionId) == nil)
+
+        registry.setDisplayedSession(busy.id, for: connectionId)
+        #expect(registry.otherSession(holding: held, on: connectionId) == nil, "The session on screen is not another")
+        #expect(shown.conversationId != held)
+        registry.removeSessions(for: connectionId)
+    }
+
     @Test("A session still working at terminate is recorded as failed")
     func terminationMarksWorkingSessionsFailed() throws {
         let store = makeStore()

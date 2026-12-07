@@ -139,6 +139,12 @@ internal final class AgentSessionRegistry: ObservableObject {
         return owned.first { !$0.status.isEnded } ?? owned.first
     }
 
+    // A conversation another session of the connection already holds, so a second engine never writes its transcript.
+    internal func otherSession(holding conversationId: UUID, on connectionId: UUID) -> AgentSession? {
+        let current = currentSession(for: connectionId)
+        return sessions(for: connectionId).first { $0 !== current && $0.conversationId == conversationId }
+    }
+
     internal func setDisplayedSession(_ sessionId: UUID, for connectionId: UUID) {
         guard sessions.contains(where: { $0.id == sessionId && $0.connectionId == connectionId }) else {
             return

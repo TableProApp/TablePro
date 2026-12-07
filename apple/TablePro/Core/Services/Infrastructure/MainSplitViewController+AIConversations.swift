@@ -14,6 +14,13 @@ internal extension MainSplitViewController {
 
     @objc func switchAIConversation(_ sender: Any?) {
         guard let id = (sender as? NSMenuItem)?.representedObject as? UUID else { return }
+        if let workspace = workspaces.selected, assistantConversationModel != nil,
+           let owner = workspace.agentSessions.otherSession(holding: id, on: workspace.connectionId) {
+            owner.resume()
+            workspace.agentSessions.setDisplayedSession(owner.id, for: workspace.connectionId)
+            followDisplayedAssistantSession(hosting: workspace.connectionId)
+            return
+        }
         assistantConversationModel?.switchConversation(to: id)
     }
 

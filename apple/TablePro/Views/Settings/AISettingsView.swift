@@ -127,7 +127,7 @@ struct AISettingsView: View {
                     appleIntelligenceSection
                 }
                 inlineSuggestionsSection
-                agentSection
+                toolCallSection
                 contextSection
                 Section {
                     SlashCommandsDrillRow(storage: CustomSlashCommandStorage.shared)
@@ -327,7 +327,7 @@ struct AISettingsView: View {
         )
     }
 
-    private var agentSection: some View {
+    private var toolCallSection: some View {
         Section {
             Toggle(isOn: $settings.maxToolRoundtripsEnabled) {
                 SettingsRowLabel(.toolCallLimit)
@@ -344,7 +344,7 @@ struct AISettingsView: View {
             )
             .disabled(!settings.maxToolRoundtripsEnabled)
         } header: {
-            Text("Agent")
+            Text("Tool Calls")
         }
     }
 
