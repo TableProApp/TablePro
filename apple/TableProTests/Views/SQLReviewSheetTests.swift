@@ -3,7 +3,9 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
+import SwiftUI
 @testable import TablePro
 import TableProPluginKit
 import Testing
@@ -168,6 +170,46 @@ struct SQLReviewSheetTests {
         """
         let result = SQLReviewSheet.build(statements: [statement], databaseType: databaseType)
         #expect(result.full == statement + ";")
+    }
+
+    private func fittedHeight(of statements: [String]) -> CGFloat {
+        let sheet = SQLReviewSheet(
+            isPresented: .constant(true),
+            statements: statements,
+            databaseType: .mysql,
+            title: "Run 1 Statement That Changes Data?",
+            showsStatementsVerbatim: true,
+            primaryAction: SQLReviewSheet.PrimaryAction(
+                title: "Run", isDestructive: false, takesDefaultAction: false, work: .immediate {}
+            )
+        )
+        let host = NSHostingController(rootView: sheet)
+        host.sizingOptions = []
+        return host.sizeThatFits(in: NSSize(width: SQLReviewSheet.width, height: 10_000)).height
+    }
+
+    // P073: the confirmation was a fixed 560 by 460 sheet for one line of SQL.
+    @Test("The review grows with its statement and stops growing at a long script")
+    func reviewIsSizedByItsStatements() {
+        let oneLine = fittedHeight(of: ["DELETE FROM orders WHERE id = 1"])
+        let twelveLines = fittedHeight(of: [(1 ... 12).map { "UPDATE t SET c = \($0) WHERE id = \($0);" }.joined(separator: "\n")])
+        let script = (1 ... 400).map { "UPDATE t SET c = \($0) WHERE id = \($0);" }
+        let long = fittedHeight(of: [script.joined(separator: "\n")])
+        let longer = fittedHeight(of: [(script + script).joined(separator: "\n")])
+
+        #expect(oneLine < 460)
+        #expect(oneLine < twelveLines)
+        #expect(twelveLines < long)
+        #expect(long == longer)
+        #expect(long < 1_000)
+    }
+
+    @Test("Rows count wrapped lines and the blank line between statements, up to the limit")
+    func shownRowsCountWrapping() {
+        #expect(SQLReviewSheet.shownRowCount(of: ["SELECT 1"], columns: 40, limit: 24) == 1)
+        #expect(SQLReviewSheet.shownRowCount(of: [String(repeating: "x", count: 100)], columns: 40, limit: 24) == 3)
+        #expect(SQLReviewSheet.shownRowCount(of: ["a\nb", "c"], columns: 40, limit: 24) == 4)
+        #expect(SQLReviewSheet.shownRowCount(of: [String(repeating: "a\n", count: 500)], columns: 40, limit: 24) == 24)
     }
 
     @Test("Empty statement list returns empty display")

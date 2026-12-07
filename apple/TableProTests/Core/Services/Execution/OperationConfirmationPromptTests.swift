@@ -150,26 +150,38 @@ struct OperationConfirmationPromptTests {
 
     // MARK: - The review dialog's confirming button
 
-    /// The alert this dialog replaced took Return off its confirming button on purpose
-    /// (`AlertHelper.addConfirmAndCancel`). A confirmation raised by an MCP client activates the app
-    /// over whatever the user was typing in, so a Return already on its way would answer it.
-    @Test("A confirmation raised for someone else never gives Execute the Return key")
-    func confirmationExecuteIsNotTheDefaultButton() {
+    // A confirmation takes focus over whatever the user was typing in, so a Return already on its way would answer it.
+    @Test("A confirmation never gives Run the Return key, and Escape cancels it")
+    func confirmationRunIsNotTheDefaultButton() {
         for isDestructive in [true, false] {
             let action = SQLReviewSheet.PrimaryAction(
                 title: OperationConfirmationPrompt.confirmTitle,
                 isDestructive: isDestructive,
                 takesDefaultAction: false
             ) {}
-            #expect(!action.takesDefaultAction)
+            #expect(action.keys.primary == .none)
+            #expect(action.keys.cancel == .cancelAction)
         }
     }
 
-    /// The Users and Roles review is a step the user asked for, so its Execute keeps Return.
-    @Test("A review the user opened keeps Return on its confirming button by default")
+    // The Users and Roles review is a step the user asked for; a destructive one still keeps Return off.
+    @Test("A review the user opened keeps Return on a confirming button that destroys nothing")
     func userInitiatedReviewKeepsTheDefaultButton() {
         let action = SQLReviewSheet.PrimaryAction(title: "Execute", isDestructive: false) {}
-        #expect(action.takesDefaultAction)
+        #expect(action.keys.primary == .defaultAction)
+        let destructive = SQLReviewSheet.PrimaryAction(title: "Execute", isDestructive: true) {}
+        #expect(destructive.keys.primary == .none)
+    }
+
+    @Test("A confirmation is titled by what it runs and confirmed with Run")
+    func confirmationTitleCountsTheStatements() {
+        #expect(OperationConfirmationPrompt.confirmTitle == "Run")
+        #expect(OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: true)
+            == "Run 1 Statement That Changes Data?")
+        #expect(OperationConfirmationPrompt.runTitle(statementCount: 3, changesData: true)
+            == "Run 3 Statements That Change Data?")
+        #expect(OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: false) == "Run 1 Statement?")
+        #expect(OperationConfirmationPrompt.runTitle(statementCount: 2, changesData: false) == "Run 2 Statements?")
     }
 
     // MARK: - MCP titles

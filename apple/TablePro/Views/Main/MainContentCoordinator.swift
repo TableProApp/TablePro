@@ -1150,7 +1150,7 @@ final class MainContentCoordinator: ObservableObject {
                     kind: .readQuery,
                     caller: .userInterface,
                     capabilities: .interactiveUser,
-                    operationDescription: String(localized: "Execute Query"),
+                    operationDescription: OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: false),
                     runsIn: askedScope
                 )
             )
