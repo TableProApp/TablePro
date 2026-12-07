@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -83,6 +84,24 @@ struct UnsavedChangesPromptTests {
 
         #expect(await guardAction(onTab: tabId))
         #expect(savedTabs == [tabId])
+    }
+
+    @Test("After Save the action waits for the reload the save started, which would turn it away")
+    func saveWaitsForItsReload() async throws {
+        let tabId = editedTab()
+        answer(.save)
+        let edits = coordinator.changeManager(forTab: tabId)
+        coordinator.saveBeforeDiscardableAction = { [coordinator] _ in
+            edits.clearChangesAndUndoHistory()
+            coordinator.isShowingSafeModePrompt = true
+            return true
+        }
+        let action = Task { await guardAction(onTab: tabId) }
+
+        try await waitUntil { coordinator.safeModePromptLoweredWaiters.count == 1 }
+        coordinator.isShowingSafeModePrompt = false
+
+        #expect(await action.value)
     }
 
     @Test("A save that fails, or leaves edits behind, stops the action and keeps the edits")

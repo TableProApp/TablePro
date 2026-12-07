@@ -422,6 +422,7 @@ final class MainContentCoordinator: ObservableObject {
     internal var isShowingSafeModePrompt = false {
         didSet { safeModePromptDidChange(wasShowing: oldValue) }
     }
+    internal var safeModePromptLoweredWaiters: [CheckedContinuation<Void, Never>] = []
 
     var tableLoadTurnedAwayByPrompt: ParkedTableLoad?
 

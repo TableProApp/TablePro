@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import Combine
 import Foundation
 
 extension MainContentCoordinator {
@@ -43,12 +44,16 @@ extension MainContentCoordinator {
             let manager = tabId.map { changeManager(forTab: $0) } ?? changeManager
             guard !manager.hasChanges else { return .keep }
             // The save reloads the tab it wrote; the action that asked would find the tab busy and do nothing.
-            if let tabId { await untilIdle(tabId) }
+            if let tabId { await untilRunsSettle(onTab: tabId) }
             return .saved
         }
     }
 
-    private func untilIdle(_ tabId: UUID) async {
+    // A run raises the prompt flag before its approval and starts executing before it lowers it.
+    private func untilRunsSettle(onTab tabId: UUID) async {
+        if isShowingSafeModePrompt {
+            await withCheckedContinuation { safeModePromptLoweredWaiters.append($0) }
+        }
         guard tabExecution.isExecuting(tabId) else { return }
         for await registry in $tabExecution.values where !registry.isExecuting(tabId) {
             return
