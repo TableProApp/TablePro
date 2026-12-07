@@ -461,6 +461,15 @@ final class FilterCoordinator: ObservableObject {
         change(ofTab: tabId) { TabFilterState.cellFilterState($0, adding: filter) }
     }
 
+    // Filter by Value: the column's value condition replaced; a pick that changes nothing reloads nothing.
+    func applyValueCondition(_ condition: TableFilter?, onColumn columnName: String, forTab tabId: UUID) {
+        guard canFilterRows else { return }
+        change(ofTab: tabId) { state in
+            let next = state.settingValueCondition(condition, onColumn: columnName)
+            return next.applied == state.applied ? nil : next
+        }
+    }
+
     // MARK: - Panel Visibility
 
     func toggleFilterPanel() {

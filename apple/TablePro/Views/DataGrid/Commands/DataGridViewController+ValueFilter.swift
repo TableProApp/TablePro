@@ -23,6 +23,7 @@ struct ColumnValueTally: Sendable {
         displayFormat: ValueDisplayFormat?,
         databaseType: DatabaseType?,
         dates: DateDisplayRenderer,
+        formatsValues: Bool = true,
         isCancelled: () -> Bool
     ) -> ColumnValueTally? {
         var counted = ColumnValueTally()
@@ -34,13 +35,21 @@ struct ColumnValueTally: Sendable {
                 counted.nullCount += 1
                 continue
             }
-            let display = GridDisplayOrderResolver.displayValue(
-                raw,
-                columnType: columnType,
-                displayFormat: displayFormat,
-                databaseType: databaseType,
-                dates: dates
-            )
+            let display: String
+            if formatsValues {
+                display = GridDisplayOrderResolver.displayValue(
+                    raw,
+                    columnType: columnType,
+                    displayFormat: displayFormat,
+                    databaseType: databaseType,
+                    dates: dates
+                )
+            } else if case .text(let text) = raw {
+                // A condition matches what the server stores, not how the cell formats it.
+                display = text
+            } else {
+                continue
+            }
             if counted.counts[display] == nil {
                 counted.order.append(display)
             }
@@ -58,7 +67,8 @@ struct ColumnValueTally: Sendable {
         columnType: ColumnType?,
         displayFormat: ValueDisplayFormat?,
         databaseType: DatabaseType?,
-        dateFormat: DateFormatOption
+        dateFormat: DateFormatOption,
+        formatsValues: Bool = true
     ) async -> [ColumnDistinctValue]? {
         tally(
             rows,
@@ -67,6 +77,7 @@ struct ColumnValueTally: Sendable {
             displayFormat: displayFormat,
             databaseType: databaseType,
             dates: DateDisplayRenderer(format: dateFormat),
+            formatsValues: formatsValues,
             isCancelled: { Task.isCancelled }
         )?.sorted()
     }
@@ -117,7 +128,10 @@ extension DataGridViewController {
         let displayFormat = model.displayFormat(for: column)
         let databaseType = model.configuration.traits.databaseType
         let dateFormat = DateFormattingService.shared.currentFormat
-        let initialFilter = model.store.valueFilter.filter(forColumn: dataIndex)
+        let conditionTarget = model.actions?.gridValueConditionTarget(for: column)
+        let initialFilter = conditionTarget.map { target in
+            target.current.flatMap { ValueFilterCondition.selection(for: $0, columnType: columnType) }
+        } ?? model.store.valueFilter.filter(forColumn: dataIndex)
         let loadedRowCount = rows.count
         let listedModel = model
         dismissValueFilterPopover()
@@ -129,7 +143,8 @@ extension DataGridViewController {
                 columnType: columnType,
                 displayFormat: displayFormat,
                 databaseType: databaseType,
-                dateFormat: dateFormat
+                dateFormat: dateFormat,
+                formatsValues: conditionTarget == nil
             )
             guard let values = listed, !Task.isCancelled, let self else { return }
             self.menuState.valueFilterListing = nil
@@ -144,6 +159,7 @@ extension DataGridViewController {
                 values: values,
                 loadedRowCount: loadedRowCount,
                 initialFilter: initialFilter,
+                conditionTarget: conditionTarget,
                 anchor: anchor
             )
         }
@@ -154,9 +170,11 @@ extension DataGridViewController {
         values: [ColumnDistinctValue],
         loadedRowCount: Int,
         initialFilter: ColumnValueFilter?,
+        conditionTarget: GridValueConditionTarget?,
         anchor: (view: NSView, rect: NSRect)
     ) {
         let columnID = column.id
+        let columnName = column.name
         menuState.valueFilterPopover = PopoverPresenter.show(
             relativeTo: anchor.rect,
             of: anchor.view,
@@ -167,8 +185,22 @@ extension DataGridViewController {
                 values: values,
                 loadedRowCount: loadedRowCount,
                 initialFilter: initialFilter,
+                refusal: conditionTarget.map { target in
+                    { selection in
+                        Self.valueConditionOutcome(selection, columnName: columnName, target: target).refusal
+                    }
+                },
                 // A change closes the popover once applied, in followRowChangesWithPopovers; declining the alert keeps the picks.
                 onApply: { filter in
+                    if let conditionTarget {
+                        dismiss()
+                        if case .condition(let condition) = Self.valueConditionOutcome(
+                            filter, columnName: columnName, target: conditionTarget
+                        ) {
+                            conditionTarget.apply(condition)
+                        }
+                        return
+                    }
                     guard let self, let current = self.model.columns.column(id: columnID) else {
                         dismiss()
                         return
@@ -180,6 +212,19 @@ extension DataGridViewController {
                 onCancel: dismiss
             )
         }
+    }
+
+    private static func valueConditionOutcome(
+        _ selection: ColumnValueFilter?,
+        columnName: String,
+        target: GridValueConditionTarget
+    ) -> ValueFilterCondition.Outcome {
+        ValueFilterCondition.outcome(
+            columnName: columnName,
+            columnType: target.columnType,
+            family: target.family,
+            selection: selection
+        )
     }
 
     func dismissValueFilterPopover() {

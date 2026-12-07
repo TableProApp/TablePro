@@ -157,6 +157,20 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
         coordinator?.addFilterForColumn(column.name)
     }
 
+    func gridValueConditionTarget(for column: DataGridColumn) -> GridValueConditionTarget? {
+        guard ownsWindowState, let coordinator, coordinator.canFilterRows else { return nil }
+        let tabId = tabId
+        let columnName = column.name
+        return GridValueConditionTarget(
+            current: coordinator.selectedTabFilterState.valueCondition(onColumn: columnName),
+            columnType: column.type,
+            family: SQLTypeFamily.of(coordinator.connection.type),
+            apply: { [weak coordinator] condition in
+                coordinator?.applyValueCondition(condition, onColumn: columnName, forTab: tabId)
+            }
+        )
+    }
+
     func gridHideColumn(_ column: DataGridColumn) {
         guard ownsWindowState else { return }
         coordinator?.hideColumn(column.name)
