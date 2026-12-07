@@ -14,12 +14,10 @@ struct RoutineDebugToolbarTests {
 
     private static func hidden(
         tabKind: TabType?,
-        contentMode: ConnectionWorkspaceContentMode = .browse,
         showsDebugItems: Bool = true
     ) -> Set<NSToolbarItem.Identifier> {
         let context = ToolbarContext(
             tabKind: tabKind,
-            contentMode: contentMode,
             isConnected: true,
             hasSelectedWorkspace: true,
             showsDebugItems: showsDebugItems
@@ -36,13 +34,12 @@ struct RoutineDebugToolbarTests {
         #expect(MainWindowToolbar.defaultItems(includingDebugItems: false) == MainWindowToolbar.defaultItemIdentifiers)
     }
 
-    @Test("Every other tab kind and Agent mode take the debug pair out of the titlebar", arguments: [
+    @Test("Every other tab kind takes the debug pair out of the titlebar", arguments: [
         TabType.query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .tableHealth,
         .objectSource, .versionHistory, .tableListing,
     ])
     func otherKindsHideThePair(tabKind: TabType) {
         #expect(Self.hidden(tabKind: tabKind).isSuperset(of: Self.pair))
-        #expect(Self.hidden(tabKind: .routineDebug, contentMode: .agent).isSuperset(of: Self.pair))
     }
 
     @Test("A debug tab shows its pair in place of the view switcher, Run, Stop and the commit control")
@@ -153,14 +150,13 @@ struct RoutineDebugToolbarTests {
         #expect(!record.isApplied)
     }
 
-    @Test("Step controls added from the palette leave the titlebar off a debug tab and in Agent mode")
+    @Test("Step controls added from the palette leave the titlebar off a debug tab")
     func paletteStepsHideOffDebugTabs() {
         let steps: Set<NSToolbarItem.Identifier> = [
             MainWindowToolbar.debugStepOver, MainWindowToolbar.debugStepInto, MainWindowToolbar.debugStepOut,
         ]
 
         #expect(Self.hidden(tabKind: .table).isSuperset(of: steps))
-        #expect(Self.hidden(tabKind: .routineDebug, contentMode: .agent).isSuperset(of: steps))
         #expect(Self.hidden(tabKind: .routineDebug).isDisjoint(with: steps))
         #expect(Self.hidden(tabKind: .table, showsDebugItems: false).isDisjoint(with: steps))
     }

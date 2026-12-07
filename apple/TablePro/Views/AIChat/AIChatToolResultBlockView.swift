@@ -73,9 +73,8 @@ struct AIChatToolResultBlockView: View {
     }
 
     private var statement: String? {
-        guard let call, case .object(let fields) = call.input, case .string(let query)? = fields["query"],
-              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return query
+        guard let call else { return nil }
+        return ChatToolTitle.stringArgument("query", in: call.input)
     }
 
     private var displayContent: String {

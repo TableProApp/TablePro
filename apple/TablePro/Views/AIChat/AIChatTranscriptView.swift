@@ -7,7 +7,6 @@ import SwiftUI
 
 struct AIChatTranscriptView: View {
     @ObservedObject var viewModel: AIChatViewModel
-    let contentWidth: ChatContentWidth
 
     @State private var tracker = ChatScrollTracker()
     @State private var isPinned = true
@@ -38,7 +37,7 @@ struct AIChatTranscriptView: View {
                     }
                     .coordinateSpace(name: Self.contentSpace)
                     .environment(\.chatToolCalls, toolCalls)
-                    .chatColumn(contentWidth)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
                 }

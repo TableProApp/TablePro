@@ -9,8 +9,6 @@ import TableProConnectionLibrary
 internal enum WelcomeMenuCommand: Equatable {
     case connect([LibraryRowID])
     case disconnect(UUID)
-    /// Open the connection and hand its window to the agent, which is the welcome window's second
-    /// way in. Its own command rather than a mode on Connect, because they land somewhere different.
     case openWithAssistant(UUID)
     case edit(UUID)
     // A Team Library row, edited in the connection form and published back to its team.

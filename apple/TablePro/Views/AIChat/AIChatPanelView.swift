@@ -10,8 +10,6 @@ struct AIChatPanelView: View {
     var editorSnapshot: (() -> AssistantEditorSnapshot)?
 
     @ObservedObject var viewModel: AIChatViewModel
-    // A reading measure in the window's content column, where filling it would run a line the whole window wide.
-    var contentWidth: ChatContentWidth = .pane
     @ObservedObject private var aiSettings = AppSettingsManager.shared.aiSlice
     @ObservedObject private var copilotService = CopilotService.shared
     @StateObject private var mentionState = MentionPopoverState()
@@ -41,7 +39,7 @@ struct AIChatPanelView: View {
             } else if viewModel.messages.isEmpty {
                 emptyState
             } else {
-                AIChatTranscriptView(viewModel: viewModel, contentWidth: contentWidth)
+                AIChatTranscriptView(viewModel: viewModel)
             }
 
             if let error = viewModel.errorMessage {
@@ -119,7 +117,7 @@ struct AIChatPanelView: View {
                     WindowOpener.shared.openSettings(tab: .ai)
                 }
             }
-            .chatColumn(contentWidth)
+            .frame(maxWidth: .infinity)
             .paneBarBackground()
         }
     }
@@ -157,8 +155,7 @@ struct AIChatPanelView: View {
                 }
             }
         }
-        // Capped like the transcript, while the bar material spans the pane.
-        .chatColumn(contentWidth)
+        .frame(maxWidth: .infinity)
         .paneBarBackground()
     }
 
@@ -189,8 +186,7 @@ struct AIChatPanelView: View {
                     sendOrStopButton
                 }
             }
-            // Capped before the padding, so the composer's leading edge lines up with the transcript's first character.
-            .chatColumn(contentWidth)
+            .frame(maxWidth: .infinity)
             .padding(8)
         }
     }

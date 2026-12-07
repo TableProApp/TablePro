@@ -4,10 +4,8 @@ import Foundation
 import TableProTestSupport
 import Testing
 
-/// The Tables and Favorites choice, in its own row at the top of the sidebar.
 @MainActor
 struct SidebarScopeControlTests {
-    /// The sidebar's own minimum, and the insets the row is laid out with.
     private static let sidebarMinimum = MainSplitViewController.sidebarMinThickness
     private static let rowInset: CGFloat = 10
 
@@ -35,9 +33,6 @@ struct SidebarScopeControlTests {
         #expect(control.controlSize == .regular)
     }
 
-    /// The toolbar version was measured announcing its SF Symbol names, "List" and "favorite". A
-    /// worded segment publishes its own label, measured on macOS 27 as a radio group of two radio
-    /// buttons under the control.
     @Test("Each segment names itself for assistive clients")
     func segmentsAreNamed() throws {
         let control = SidebarScopeControl()
@@ -83,8 +78,6 @@ struct SidebarScopeControlTests {
         #expect(control.selectedTab == .tables)
     }
 
-    /// Measured by laying the real sidebar chrome out at the sidebar's minimum width: the control
-    /// takes the row's width and never less than it asks for, so no segment is clipped.
     @Test("The control fits the sidebar at its minimum width")
     func fitsAtTheSidebarMinimum() throws {
         let container = SidebarContainerViewController()
@@ -97,8 +90,6 @@ struct SidebarScopeControlTests {
         #expect(control.frame.maxX <= Self.sidebarMinimum - Self.rowInset + 0.5)
     }
 
-    /// The same measurement for every language the app ships, from the catalog's own translations:
-    /// a label that only fits in English is a label clipped in Turkish.
     @Test("Both labels fit at the sidebar minimum in every shipped language")
     func fitsInEveryLanguage() throws {
         let available = Self.sidebarMinimum - 2 * Self.rowInset
@@ -113,8 +104,6 @@ struct SidebarScopeControlTests {
         }
     }
 
-    /// View > Show Tables and Show Favorites write the connection's state, and the control reads
-    /// it back, so all three stay in step whichever route moved them.
     @Test("The control follows the sidebar state in both directions")
     func selectionFollowsTheState() async throws {
         let connectionId = UUID()
@@ -144,9 +133,6 @@ struct SidebarScopeControlTests {
         #expect(!container.isScopeEnabled)
     }
 
-    /// Measured on macOS 27, a click on the segment already selected sends the action again. The
-    /// command behind it collapses the sidebar on a second press of the list it shows, so from a
-    /// control inside the sidebar that press is dropped rather than forwarded.
     @Test("Pressing the selected segment again does nothing")
     func reselectingIsNotForwarded() throws {
         let connectionId = UUID()
@@ -167,15 +153,11 @@ struct SidebarScopeControlTests {
         #expect(chosen.isEmpty)
     }
 
-    /// The state reaches the control through a run-loop hop and then a main-actor job, so the test
-    /// has to give the main thread back rather than spin it: a run loop spun inside this test runs
-    /// no main-actor job, measured, because the test is one.
     private static func waitFor(_ condition: () -> Bool) async -> Bool {
         let met: Void? = try? await waitUntil { condition() }
         return met != nil
     }
 
-    /// The two labels in every language the app catalog carries, English included.
     private static func shippedLabels() throws -> [(String, (tables: String, favorites: String))] {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<3 { directory.deleteLastPathComponent() }

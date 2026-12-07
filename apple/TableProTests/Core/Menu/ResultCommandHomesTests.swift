@@ -212,28 +212,6 @@ struct ResultCommandHomesTests {
         #expect(builds.columns == 1)
     }
 
-    @Test("Agent mode dims every command that left the status bar")
-    func agentModeDimsTheMovedCommands() {
-        var context = MenuValidationContext()
-        context.isConnected = true
-        context.isAgentMode = true
-        context.canCountRowsExactly = true
-        context.canFetchAllRows = true
-        context.canChooseColumns = true
-        context.hasHiddenColumns = true
-        context.hasVisibleColumns = true
-        for selector in [
-            #selector(MainSplitViewController.countRowsExactly(_:)),
-            #selector(MainSplitViewController.fetchAllRows(_:)),
-            #selector(MainSplitViewController.toggleResultColumn(_:)),
-            #selector(MainSplitViewController.showAllResultColumns(_:)),
-            #selector(MainSplitViewController.hideAllResultColumns(_:)),
-            #selector(MainSplitViewController.resetResultColumns(_:)),
-        ] {
-            #expect(!enabled(selector, context), "\(NSStringFromSelector(selector)) stayed lit in Agent mode")
-        }
-    }
-
     // MARK: - Auto Refresh
 
     @Test("Data > Auto Refresh says why a running interval waits")

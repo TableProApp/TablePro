@@ -57,7 +57,7 @@ struct ShortcutUniquenessTests {
             .setCellsToValue, .restorePreviousValues,
             .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab,
             .showTablesList, .showFavoritesList,
-            .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
+            .newAIConversation,
             .showPreviousWindowTab, .showNextWindowTab, .toggleTabBar,
             .toggleBreakpoint,
             .commitTransaction, .rollbackTransaction,
@@ -76,7 +76,7 @@ struct ShortcutUniquenessTests {
     // Each is a new row in Settings; the exhaustive switches force an arm, this holds that it names something.
     @Test("Each newly rebindable command is listed under a category with a name", arguments: [
         ShortcutAction.showTablesList, .showFavoritesList, .restorePreviousValues,
-        .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
+        .newAIConversation,
         .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab,
         .showServerDashboard, .showQueryInsights, .exportResults,
         .fetchAllRows, .countRowsExactly, .toggleQueryParameters,

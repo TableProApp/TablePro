@@ -110,8 +110,6 @@ struct ChatComposerScrollViewTests {
         #expect(scrollView.intrinsicContentSize.width == NSView.noIntrinsicMetric)
     }
 
-    /// The ring wraps the rounded surface SwiftUI paints, not the square bounds AppKit would ring
-    /// on its own, so the mask has to cover the whole frame and be re-asked for when it changes.
     @Test("The focus ring mask covers the composer's own bounds")
     func focusRingMaskCoversBounds() {
         let scrollView = makeComposer(width: 320)
@@ -139,9 +137,6 @@ struct ChatComposerScrollViewTests {
 
 @MainActor
 struct ChatComposerTextViewAccessibilityTests {
-    /// The placeholder is painted in `draw(_:)` and never reaches the accessibility tree, so this
-    /// value is the only name the AI chat field has. It went unset from #2097 until #2995 because
-    /// the one caller that set it compared against a value `makeNSView` had already stored.
     @Test("Setting the placeholder names the field for VoiceOver")
     func placeholderNamesTheField() {
         let textView = ChatComposerNSTextView.make()

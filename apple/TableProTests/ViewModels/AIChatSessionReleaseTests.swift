@@ -72,7 +72,7 @@ struct AIChatSessionReleaseTests {
         let conversationId = try #require(vm.activeConversationID)
         try await waitUntil { session.title == "Which orders shipped late?" }
 
-        registry.stopSession(id: session.id)
+        registry.stopSessions(for: connection.id)
         await Self.afterQueuedMainWork()
 
         #expect(vm.messages.isEmpty)
@@ -110,7 +110,7 @@ struct AIChatSessionReleaseTests {
         vm.messages = Self.turns("Which orders shipped late?", "Twelve.")
         vm.persistCurrentConversation()
         let conversationId = try #require(vm.activeConversationID)
-        registry.stopSession(id: session.id)
+        registry.stopSessions(for: connection.id)
 
         session.resume()
         registry.setDisplayedSession(session.id, for: connection.id)

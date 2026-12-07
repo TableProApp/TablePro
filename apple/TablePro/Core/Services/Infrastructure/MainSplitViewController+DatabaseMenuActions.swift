@@ -110,7 +110,7 @@ extension MainSplitViewController {
         )
     }
 
-    // Agent mode may never mount browse command actions, so use the workspace coordinator.
+    // A window still connecting has no browse command actions, so use the workspace coordinator.
     @objc func setSafeModeLevel(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let level = SafeModeLevel(rawValue: raw) else { return }

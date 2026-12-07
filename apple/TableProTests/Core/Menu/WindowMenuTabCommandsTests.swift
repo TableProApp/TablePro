@@ -85,9 +85,6 @@ struct WindowMenuTabCommandsTests {
 
         context.canPinEditorTab = true
         #expect(MainSplitViewController.isEnabled(selector, context: context))
-
-        context.isAgentMode = true
-        #expect(!MainSplitViewController.isEnabled(selector, context: context))
     }
 
     @Test("Rename Tab follows Pin Tab and ships unbound")
@@ -104,7 +101,7 @@ struct WindowMenuTabCommandsTests {
         #expect(ShortcutAction.renameTab.displayName == String(localized: "Rename Tab"))
     }
 
-    @Test("Rename Tab dims with the strip hidden, on a tab that cannot take a name, in Agent mode and while not connected")
+    @Test("Rename Tab dims with the strip hidden, on a tab that cannot take a name, and while not connected")
     func renameTabEnablement() {
         let selector = #selector(MainSplitViewController.renameEditorTab(_:))
         var context = MenuValidationContext()
@@ -121,10 +118,6 @@ struct WindowMenuTabCommandsTests {
         var ineligible = context
         ineligible.canRenameEditorTab = false
         #expect(!MainSplitViewController.isEnabled(selector, context: ineligible))
-
-        var agent = context
-        agent.isAgentMode = true
-        #expect(!MainSplitViewController.isEnabled(selector, context: agent))
 
         var offline = context
         offline.isConnected = false
@@ -203,11 +196,10 @@ struct RecentTabMenuValidationTests {
         #selector(MainSplitViewController.switchToLeastRecentTab(_:))
     ]
 
-    private func context(connected: Bool = true, agent: Bool = false, hasTab: Bool = true) -> MenuValidationContext {
+    private func context(connected: Bool = true, hasTab: Bool = true) -> MenuValidationContext {
         var context = MenuValidationContext()
         context.hasSelectedWorkspace = true
         context.isConnected = connected
-        context.isAgentMode = agent
         context.hasRecentTabToSwitchTo = hasTab
         return context
     }
@@ -220,12 +212,11 @@ struct RecentTabMenuValidationTests {
         }
     }
 
-    @Test("Dimmed with one tab, in Agent mode, and while not connected")
+    @Test("Dimmed with one tab and while not connected")
     @MainActor
     func dimmedWithoutSomethingToSwitchTo() {
         for selector in selectors {
             #expect(MainSplitViewController.isEnabled(selector, context: context(hasTab: false)) == false)
-            #expect(MainSplitViewController.isEnabled(selector, context: context(agent: true)) == false)
             #expect(MainSplitViewController.isEnabled(selector, context: context(connected: false)) == false)
         }
     }
@@ -250,13 +241,12 @@ struct RecentTabMenuValidationTests {
     }
 }
 
-// Validated on `isConnected` alone these stayed lit in Agent mode, where no strip is drawn, and with nothing to switch to.
+// Validated on `isConnected` alone these stayed lit with nothing to switch to.
 struct TabNavigationMenuValidationTests {
-    private func context(tabs: Int, agent: Bool = false, number: Int? = nil) -> MenuValidationContext {
+    private func context(tabs: Int, number: Int? = nil) -> MenuValidationContext {
         var context = MenuValidationContext()
         context.hasSelectedWorkspace = true
         context.isConnected = true
-        context.isAgentMode = agent
         context.editorTabCount = tabs
         context.requestedTabNumber = number
         return context
@@ -274,7 +264,6 @@ struct TabNavigationMenuValidationTests {
         for selector in stepping {
             #expect(MainSplitViewController.isEnabled(selector, context: context(tabs: 2)))
             #expect(MainSplitViewController.isEnabled(selector, context: context(tabs: 1)) == false)
-            #expect(MainSplitViewController.isEnabled(selector, context: context(tabs: 3, agent: true)) == false)
         }
     }
 
@@ -286,13 +275,11 @@ struct TabNavigationMenuValidationTests {
     func numberedNeedsThatTab() {
         #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 3, number: 3)))
         #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 3, number: 4)) == false)
-        #expect(MainSplitViewController.isEnabled(numbered, context: context(tabs: 3, agent: true, number: 1)) == false)
         #expect(FixedCommand.numberedTabs.compactMap { $0.tabNumber } == Array(1...8))
 
         #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 2)))
         #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 12)))
         #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 1)) == false)
-        #expect(MainSplitViewController.isEnabled(last, context: context(tabs: 3, agent: true)) == false)
     }
 
     // One tab shows no strip, and Select Tab 1 would reselect the tab already in front.

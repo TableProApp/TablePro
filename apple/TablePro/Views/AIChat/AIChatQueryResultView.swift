@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProTheme
 
 // A run_query reply in the conversation: the first rows, and the statement one click from a query tab.
 struct AIChatQueryResultView: View {

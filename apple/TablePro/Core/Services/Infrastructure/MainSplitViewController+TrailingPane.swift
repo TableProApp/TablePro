@@ -37,6 +37,11 @@ extension MainSplitViewController: TrailingPaneProxy {
         trailingPaneCommandContext.isShowing(.assistant)
     }
 
+    // A connection is on screen, whether or not it has finished connecting.
+    var hasSelectedWorkspace: Bool {
+        workspaces.selected != nil
+    }
+
     var canToggleTrailingPane: Bool {
         TrailingPaneCommandResolver.canTogglePane(trailingPaneCommandContext)
     }

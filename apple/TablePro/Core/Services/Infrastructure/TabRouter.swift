@@ -108,18 +108,6 @@ internal final class TabRouter {
         try await openConnection(id: connection.id, transientConnection: connection)
     }
 
-    /// Open a saved connection in a window of its own. One some window already hosts takes the
-    /// ordinary route instead, which selects it where it already is.
-    ///
-    /// The host is checked here rather than by the caller. A caller decides on a modifier key and
-    /// the work runs a main-actor job later, and anything else that opens a connection in between,
-    /// the MCP tool among them, would leave that answer stale and two workspaces restoring the same
-    /// tabs. Nothing is awaited between the question and the window.
-    ///
-    /// No pre-connect script prompt here, matching the window-opening half of `openConnection`. A
-    /// window whose connection carries a script does not auto-connect at all: it waits in its
-    /// not-connected state, where Connect asks. Asking first would put the same question twice and
-    /// the first answer would change nothing.
     internal func openConnectionPreferringNewWindow(id: UUID) async throws {
         guard WindowManager.shared.window(for: id) == nil else {
             try await openConnection(id: id)
@@ -154,9 +142,6 @@ internal final class TabRouter {
             existing.makeKeyAndOrderFront(nil)
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
             WindowOpener.shared.closeWelcome()
-            /// Raising the window is not the same as showing the connection the user picked, and a
-            /// window hosts several. Whether to dial is the workspace phase's call: no driver is
-            /// installed for the whole of a connect, so asking the driver restarted one in flight.
             if let host = existing.contentViewController as? MainSplitViewController {
                 if host.workspaces.contains(id) {
                     // A team row the team moved since dials where it points now, never where the window last dialed.
@@ -223,8 +208,6 @@ internal final class TabRouter {
         } else {
             throw TabRouterError.connectionNotFound(connectionId)
         }
-        /// A filtered open gets a new tab with the filter in its payload, so the filter is in place
-        /// before the first load and a tab already showing the table keeps its own filters.
         if initialFilterState == nil,
            focusExistingTableTab(connectionId: connectionId, database: database, schema: schema, table: table) {
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
@@ -412,10 +395,6 @@ internal final class TabRouter {
 
     // MARK: - Database File
 
-    /// A driver that opens a local file keeps the path in whichever field it declares, and DuckDB
-    /// and libSQL leave `database` empty. Reading it directly missed a live session on the same
-    /// file, and a second `duckdb_open` is an independent read-write instance whose writes the
-    /// first one never sees.
     private func openDatabaseFile(_ url: URL, type: DatabaseType) async throws {
         let filePath = url.path(percentEncoded: false)
         let connectionName = url.deletingPathExtension().lastPathComponent
@@ -433,9 +412,6 @@ internal final class TabRouter {
             throw TabRouterError.userCancelled
         }
 
-        /// Installing the driver can take long enough for the file to be renamed or removed under
-        /// us, and both engines create a database at a path that no longer exists. An empty one
-        /// left where the original stood is worse than reporting that it is gone.
         guard FileManager.default.fileExists(atPath: filePath) else {
             throw TabRouterError.fileNoLongerExists(url)
         }
@@ -505,9 +481,6 @@ internal final class TabRouter {
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
     }
 
-    /// The connection on screen, so the script lands where the user is looking. The last one to
-    /// connect is only a fallback for when no window shows a connected one: switching to a
-    /// connection that is already up never updates it.
     internal static func sqlFileConnectionId(
         shownConnectionId: UUID?,
         lastActiveConnectionId: UUID?,
@@ -547,7 +520,6 @@ internal final class TabRouter {
     internal func bringConnectionWindowToFront(_ connectionId: UUID) {
         if let window = WindowLifecycleMonitor.shared.mostRecentWindow(for: connectionId)
             ?? WindowManager.shared.window(for: connectionId) {
-            /// A window hosts several connections, so raising it can still show another one.
             if let host = window.contentViewController as? MainSplitViewController,
                host.workspaces.contains(connectionId) {
                 host.selectHostedConnection(connectionId)
