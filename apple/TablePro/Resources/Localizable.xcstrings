@@ -63844,6 +63844,9 @@
         }
       }
     },
+    "Couldn't Load Table Info" : {
+
+    },
     "Couldn't load the key change." : {
 
     },
@@ -85306,6 +85309,9 @@
         }
       }
     },
+    "Error code: %@" : {
+
+    },
     "Error:" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -100242,6 +100248,9 @@
         }
       }
     },
+    "Go to %1$@ %2$@" : {
+
+    },
     "Go to page" : {
       "localizations" : {
         "fr" : {
@@ -102170,6 +102179,9 @@
           }
         }
       }
+    },
+    "Hide Details" : {
+
     },
     "Hide Filter Bar" : {
       "localizations" : {
@@ -190654,6 +190666,9 @@
           }
         }
       }
+    },
+    "Show Details" : {
+
     },
     "Show Devices" : {
       "localizations" : {
