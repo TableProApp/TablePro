@@ -1,48 +1,44 @@
 @testable import TableProMobile
 import TableProModels
+import TableProUIModels
 import Testing
 
-@Suite("Safe mode badge")
 struct SafeModeBadgeTests {
+    private let faceID = DeviceOwnerProof(biometry: .faceID, secret: .passcode)
+
     @Test("Safe Mode off shows no badge")
     func offHasNoBadge() {
-        #expect(SafeModeBadge(level: .off) == nil)
+        #expect(SafeModeBadge(level: .off, proof: faceID) == nil)
     }
 
     @Test("Read-only reads as blocked")
     func readOnlyIsBlocked() throws {
-        let badge = try #require(SafeModeBadge(level: .readOnly))
+        let badge = try #require(SafeModeBadge(level: .readOnly, proof: faceID))
 
         #expect(badge.tint == .blocked)
         #expect(badge.symbolName == "lock.fill")
         #expect(!badge.title.isEmpty)
     }
 
-    @Test("Confirm writes reads as cautioned")
-    func confirmWritesIsCautioned() throws {
-        let badge = try #require(SafeModeBadge(level: .confirmWrites))
+    @Test(
+        "Every asking level reads as cautioned",
+        arguments: [SafeModeLevel.confirmWrites, .confirmAll, .confirmWritesWithProof, .confirmAllWithProof]
+    )
+    func askingLevelsAreCautioned(_ level: SafeModeLevel) throws {
+        let badge = try #require(SafeModeBadge(level: level, proof: faceID))
 
         #expect(badge.tint == .cautioned)
         #expect(badge.symbolName == "shield.fill")
         #expect(!badge.title.isEmpty)
     }
 
-    @Test("Every level that blocks or questions a write carries a symbol and a title")
-    func everyActiveLevelIsPresentableVertically() {
-        for level in SafeModeLevel.allCases where level != .off {
-            let badge = SafeModeBadge(level: level)
-            #expect(badge != nil)
-            #expect(badge?.symbolName.isEmpty == false)
-            #expect(badge?.title.isEmpty == false)
-        }
-    }
+    @Test("The badge names the level as the picker's choice does")
+    func titleFollowsThePicker() throws {
+        let proofLevel = try #require(SafeModeBadge(level: .confirmAllWithProof, proof: faceID))
+        let askFirst = try #require(SafeModeBadge(level: .confirmAll, proof: faceID))
 
-    @Test("The two active levels are told apart")
-    func activeLevelsAreDistinct() throws {
-        let readOnly = try #require(SafeModeBadge(level: .readOnly))
-        let confirmWrites = try #require(SafeModeBadge(level: .confirmWrites))
-
-        #expect(readOnly != confirmWrites)
-        #expect(readOnly.symbolName != confirmWrites.symbolName)
+        #expect(proofLevel.title == SafeModeTile.askWithProof.title(proof: faceID))
+        #expect(askFirst.title == SafeModeTile.askFirst.title(proof: faceID))
+        #expect(proofLevel.title != askFirst.title)
     }
 }

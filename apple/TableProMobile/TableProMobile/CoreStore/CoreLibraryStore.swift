@@ -176,20 +176,23 @@ final class CoreLibraryStore {
     private func importLegacy(_ legacy: LegacyLibraryMirror.Contents, into library: ConnectionLibrary) throws -> Library {
         // A newer build wrote the core's copy of a connection it holds unread; the previous stable's is older.
         let readable = legacy.connections.filter { !heldByCore.contains($0.id) }
+        let settled = readable.map { LibraryRecordMapping.keepingStoredSafeMode($0, stored: stored[$0.id]) }
         // Connection-string secrets an older Mac synced move to the Keychain before the core's file first holds them.
-        let cleaned = readable.map { MongoURISecretMigration.keepingSecretsInKeychain($0, in: secureStore) }
+        let cleaned = settled.map { MongoURISecretMigration.keepingSecretsInKeychain($0, in: secureStore) }
+        let movedSecrets = cleaned != settled
         // The previous stable has no projects, so an import starts with none.
         let imported = Library(connections: cleaned, groups: legacy.groups, tags: legacy.tags, projects: [])
-        if cleaned != readable {
+        if movedSecrets {
             try removeSecretCopies()
         }
         let digest = try replace(with: imported, favoritesOrder: favoritesOrder, in: library)
         // The previous stable's files carry both flags on each connection, so the imported records hold them now.
         keepEarlierFlagsOfHeld()
         loaded = true
+        // Shortcuts read the level from these files, so a level kept from the core goes back into them.
         if cleaned != readable {
             do {
-                try mirrorWrite(imported, coreDigest: digest ?? "", removingSecrets: true, removingUnreadable: UnreadableCopies())
+                try mirrorWrite(imported, coreDigest: digest ?? "", removingSecrets: movedSecrets, removingUnreadable: UnreadableCopies())
             } catch {
                 mirror.logBehind(error)
             }

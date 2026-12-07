@@ -908,6 +908,10 @@
         }
       }
     },
+    "%@, for every statement" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@, port %lld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3507,7 +3511,63 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Ask First" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask for every statement, not only changes" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Ask the SSH server's administrator to turn on a method TablePro supports." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Face ID or Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Face ID or Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Optic ID or Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Optic ID or Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Touch ID or Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Touch ID or Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before a change, then checks it's you." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before a statement that changes data." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before every statement, then checks it's you." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before every statement." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -4181,6 +4241,10 @@
     },
     "Binary values and values not loaded in full cannot be exported: %@." : {
 
+    },
+    "Blocks statements that change data." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Blue" : {
       "localizations" : {
@@ -5923,6 +5987,9 @@
           }
         }
       }
+    },
+    "Confirm it's you to run this on the database." : {
+
     },
     "Confirm passphrase" : {
       "localizations" : {
@@ -14046,6 +14113,9 @@
         }
       }
     },
+    "Load Rows" : {
+
+    },
     "Loading data..." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -17158,6 +17228,9 @@
     "Open Table" : {
 
     },
+    "Open TablePro to confirm it's you before adding rows to %@." : {
+
+    },
     "Open the File Read-Only" : {
 
     },
@@ -17658,6 +17731,9 @@
     "Party Popper" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Passcode Required" : {
+
     },
     "Passphrase" : {
       "localizations" : {
@@ -20670,6 +20746,9 @@
         }
       }
     },
+    "Rows Not Loaded" : {
+
+    },
     "Rows per batch" : {
 
     },
@@ -20794,6 +20873,9 @@
         }
       }
     },
+    "Run Query?" : {
+
+    },
     "Run Selection" : {
 
     },
@@ -20874,6 +20956,10 @@
     },
     "Runs every statement in one transaction, so a failure rolls back what the import changed. A database that commits CREATE, ALTER and DROP as they run, such as MySQL, keeps those statements and everything before them." : {
 
+    },
+    "Runs statements without asking." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Runs the query again and exports every row it returns." : {
 
@@ -21734,6 +21820,9 @@
       }
     },
     "Session Token (optional)" : {
+
+    },
+    "Set a passcode in Settings, or choose another Safe Mode level for the connection." : {
 
     },
     "Set a passphrase to include passwords." : {
@@ -24255,6 +24344,9 @@
 
     },
     "TablePro closed %@ when it went to the background, which rolled back its open transaction. It has been reopened; run the statements again, and commit before you leave the app." : {
+
+    },
+    "TablePro could not confirm it's you, so no rows were added." : {
 
     },
     "TablePro could not look up \"%@\" in DNS to find the AWS endpoint it points to. Check the network and try again." : {
@@ -28517,6 +28609,15 @@
     "This connection's Redis user is not allowed to run this command or reach this key. Ask an administrator to grant it in the user's ACL." : {
 
     },
+    "This connection's Safe Mode asks before every statement." : {
+
+    },
+    "This connection's Safe Mode checks it's you before a change, and this device has no passcode." : {
+
+    },
+    "This connection's Safe Mode checks it's you before a statement runs, and this device has no passcode." : {
+
+    },
     "This cursor has already been closed." : {
 
     },
@@ -28742,6 +28843,9 @@
 
     },
     "This device has a valid offline file, so it keeps its license slot until the file expires." : {
+
+    },
+    "This device has no passcode, so statements on this connection do not run until you set one in Settings." : {
 
     },
     "This device was already removed." : {

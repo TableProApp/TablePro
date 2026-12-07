@@ -35,6 +35,7 @@ final class RowDetailViewModel {
     private(set) var showSaveSuccess = false
 
     @ObservationIgnored private var writeGate = ConfirmedWriteGate<PlannedRowWrite>()
+    @ObservationIgnored private let proof: SafeModeProof
 
     @ObservationIgnored let onSaved: (() -> Void)?
     @ObservationIgnored let loadFullValueProvider: ((CellRef) async throws -> String?)?
@@ -54,7 +55,8 @@ final class RowDetailViewModel {
         foreignKeys: @escaping @autoclosure () -> [ForeignKeyInfo] = [],
         onSaved: (() -> Void)? = nil,
         loadFullValue: ((CellRef) async throws -> String?)? = nil,
-        liveSession: (() -> Result<ConnectionSession, AppError>)? = nil
+        liveSession: (() -> Result<ConnectionSession, AppError>)? = nil,
+        proof: SafeModeProof = SafeModeProof()
     ) {
         self.columns = columns
         self.rows = rows
@@ -70,6 +72,7 @@ final class RowDetailViewModel {
         self.readForeignKeys = foreignKeys
         self.onSaved = onSaved
         self.loadFullValueProvider = loadFullValue
+        self.proof = proof
     }
 
     deinit {
@@ -464,6 +467,11 @@ final class RowDetailViewModel {
     func executePendingSave() async -> Bool {
         pendingWriteConfirmation = false
         guard let confirmed = writeGate.confirm(under: safeModeLevel) else { return false }
+        let outcome = await proof.check(under: safeModeLevel)
+        guard outcome == .passed else {
+            if let error = outcome.error { operationError = error }
+            return false
+        }
         return await execute(confirmed)
     }
 

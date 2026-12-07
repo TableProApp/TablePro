@@ -78,7 +78,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSWindow.allowsAutomaticWindowTabbing = true
         WindowOpener.shared.setWelcomePresenter { WelcomeWindowController.present() }
-        WindowOpener.shared.setConnectionFormPresenter { ConnectionEditorWindowController.present($0, facet: $1) }
+        WindowOpener.shared.setConnectionFormPresenter { ConnectionEditorSheetController.present($0, facet: $1) }
         WindowOpener.shared.setIntegrationsActivityPresenter { IntegrationsActivityWindowController.present() }
         WindowOpener.shared.setSettingsPresenter { SettingsWindowController.present($0) }
         KeyRepeatFilter.shared.install()
@@ -224,7 +224,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        ConnectionEditorWindowController.closeAllForTermination()
+        ConnectionEditorSheetController.closeAllForTermination()
         SessionRecoveryTracker.saveOnQuit()
         // Synchronously: an actor hop at terminate may never run, which lost a killed session's last turn.
         AgentSessionRegistry.shared.persistSynchronouslyForTermination()
@@ -271,7 +271,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
 
         let welcomeItem = NSMenuItem(
-            title: String(localized: "Show Welcome Window"),
+            title: String(localized: "Welcome to TablePro"),
             action: #selector(showWelcomeFromDock),
             keyEquivalent: ""
         )

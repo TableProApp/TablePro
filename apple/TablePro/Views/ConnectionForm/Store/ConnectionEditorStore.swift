@@ -85,6 +85,8 @@ final class ConnectionEditorStore: ObservableObject {
     // A quit waits on it, so a Save it asked for finishes before the app goes.
     @Published var teamPublish: Task<TeamLibraryPublishOutcome, Never>?
     @Published var deleteError: ConnectionEditorDeleteError?
+    @Published var exportRequest: ConnectionExportRequest?
+    @Published var duplicateFailed = false
 
     @Published var cloudflaredDetection: BinaryDetection = .notChecked
     @Published var cloudSQLProxyDetection: BinaryDetection = .notChecked
@@ -125,8 +127,10 @@ final class ConnectionEditorStore: ObservableObject {
 
     weak var window: NSWindow?
     weak var undoManager: UndoManager?
-    var dismissAction: (() -> Void)?
+    // How the editor ended, for whatever hosts it to close it.
+    var finishAction: ((ConnectionEditorOutcome) -> Void)?
     var connectAction: (DatabaseConnection) -> Void = { ConnectionEditorStore.connectToDatabase($0) }
+    var openEditorAction: (UUID) -> Void = { WindowOpener.shared.openConnectionForm(editing: $0) }
     var presentTeamPublishOutcome: (TeamLibraryPublishOutcome) async -> Void = { outcome in
         await TeamLibraryPublishing.present(outcome) {
             WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
@@ -275,6 +279,11 @@ final class ConnectionEditorStore: ObservableObject {
         issues.contains { $0.facet == facet && $0.blocksSave && isRevealed($0) }
     }
 
+    // What a pane's tab marks: the errors shown in its rows.
+    func revealedErrors(in pane: ConnectionEditorPane) -> [FieldIssue] {
+        issues.filter { $0.facet.pane == pane && $0.blocksSave && isRevealed($0) }
+    }
+
     func noteEdited(_ row: EditorRow) {
         guard !revealsAllIssues, !revealedRows.contains(row) else { return }
         revealedRows.insert(row)
@@ -308,6 +317,9 @@ final class ConnectionEditorStore: ObservableObject {
 
     var canSave: Bool { !isRecordMissing && !isPublishingTeamCopy && firstBlockingIssue == nil }
 
+    // Save and Connect stay on while a field blocks them: pressing one goes to the field.
+    var canCommit: Bool { !isRecordMissing && !isPublishingTeamCopy }
+
     var canTest: Bool { !isTesting && !isRecordMissing && !issues.contains(where: \.blocksTest) }
 
     func focus(on issue: FieldIssue) {
@@ -317,6 +329,21 @@ final class ConnectionEditorStore: ObservableObject {
     func focus(facet: ConnectionFacet, row: EditorRow) {
         selectedFacet = facet
         focusRequest = FocusRequest(facet: facet, row: row, token: UUID())
+    }
+
+    var selectedPane: ConnectionEditorPane { selectedFacet.pane }
+
+    // The shown tab keeps its facet; another opens at its first.
+    func select(_ pane: ConnectionEditorPane) {
+        guard selectedFacet.pane != pane, let first = layout.facets(in: pane).first else { return }
+        selectedFacet = first.facet
+    }
+
+    // Opens the facet's pane at the facet, leaving the keyboard where it is.
+    func show(_ facet: ConnectionFacet) {
+        guard let row = layout.facet(facet)?.sections.first?.rows.first else { return }
+        selectedFacet = facet
+        focusRequest = FocusRequest(facet: facet, row: row, token: UUID(), movesFocus: false)
     }
 
     func focusFirstIssue() {
@@ -353,10 +380,23 @@ final class ConnectionEditorStore: ObservableObject {
 
     // A team's copy names who last changed it, so the person sees whose version they edit.
     var windowSubtitle: String {
-        guard let original = teamCopy?.original,
-              let lastChange = WelcomeRowPresentation.lastChangeLine(by: original.lastWriter, at: original.lastChangedAt)
-        else { return traits.displayName }
-        return lastChange
+        teamCopyLastChange ?? traits.displayName
+    }
+
+    var teamCopyLastChange: String? {
+        guard let original = teamCopy?.original else { return nil }
+        return WelcomeRowPresentation.lastChangeLine(by: original.lastWriter, at: original.lastChangedAt)
+    }
+
+    // "PostgreSQL on db.example.com", from the record the form would save, so a file, socket or host list reads as
+    // the connection list shows it. The engine alone while nothing names where it goes.
+    var headerSubtitle: String {
+        let edits = ConnectionEditorEngine.edits(draft, traits, originalTraits: originalTraits, context)
+        let record = loadedRecord.map { edits.applied(to: $0, since: baselineEdits) }
+            ?? edits.applied(to: DatabaseConnection(id: connectionId, name: ""))
+        let endpoint = record.endpointDescription.trimmingCharacters(in: .whitespaces)
+        guard !endpoint.isEmpty, endpoint != record.type.rawValue else { return traits.displayName }
+        return String(format: String(localized: "%1$@ on %2$@"), traits.displayName, endpoint)
     }
 
     var namePrompt: String {
@@ -368,7 +408,7 @@ final class ConnectionEditorStore: ObservableObject {
     }
 
     func cancel() {
-        dismissAction?()
+        finishAction?(.cancelled)
     }
 
     // Closing the window reaps a running test's staged secrets, which only its own completion deletes otherwise.
@@ -381,4 +421,15 @@ final class ConnectionEditorStore: ObservableObject {
         cloudflareLogin = nil
         cancellables.removeAll()
     }
+}
+
+enum ConnectionEditorOutcome: Equatable {
+    case saved(connecting: Bool)
+    case deleted
+    case cancelled
+}
+
+struct ConnectionExportRequest: Identifiable {
+    let id = UUID()
+    let connections: [DatabaseConnection]
 }

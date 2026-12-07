@@ -336,7 +336,7 @@ struct CoreLibraryStoreTests {
 
         let reopened = makeStore()
         var edited = try reopened.load()
-        #expect(edited.connections.first?.safeModeLevel == .confirmWrites)
+        #expect(edited.connections.first?.safeModeLevel == .confirmAllWithProof)
         edited.connections[0].name = "Renamed"
         try reopened.write(edited, keepingPastedSSHKeys: [:])
 

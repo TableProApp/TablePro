@@ -71,6 +71,10 @@ extension ConnectionEditorEngine {
         if let authentication = authenticationSection(draft, traits) {
             sections.append(authentication)
         }
+        // The mode alone, so the common choice sits with the address; certificates stay with SSL/TLS in Network.
+        if showsSSL(draft, traits) {
+            sections.append(SectionLayout(id: "quickSSL", title: nil, footer: nil, rows: [.builtIn(.quickSSLMode)]))
+        }
         return FacetLayout(facet: .general, title: ConnectionFacet.general.title, sections: sections)
     }
 
@@ -120,7 +124,7 @@ extension ConnectionEditorEngine {
             }
             var footer: String?
             if !usesLocalSocket(draft, traits), forwardsToUnixSocket(draft) {
-                footer = String(localized: "Host and Port are unused. The SSH tunnel forwards to the socket path set in SSH & Proxies.")
+                footer = String(localized: "Host and Port are unused. The SSH tunnel forwards to the socket path set on the Network tab.")
             }
             return SectionLayout(id: "connection", title: String(localized: "Connection"), footer: footer, rows: rows)
         }
@@ -437,7 +441,7 @@ extension ConnectionEditorEngine {
         var sections = [
             SectionLayout(
                 id: "sslMode",
-                title: nil,
+                title: ConnectionFacet.sslTLS.title,
                 footer: footerLines.isEmpty ? nil : footerLines.joined(separator: "\n"),
                 rows: modeRows
             )
@@ -482,9 +486,9 @@ extension ConnectionEditorEngine {
         FacetLayout(facet: .appearance, title: ConnectionFacet.appearance.title, sections: [
             SectionLayout(
                 id: "appearance",
-                title: nil,
+                title: ConnectionFacet.appearance.title,
                 footer: String(localized: "The icon and color mark this connection in the connection list and its window."),
-                rows: [.builtIn(.icon), .builtIn(.color), .builtIn(.tags), .builtIn(.group)]
+                rows: [.builtIn(.color), .builtIn(.icon), .builtIn(.group), .builtIn(.tags)]
             )
         ])
     }

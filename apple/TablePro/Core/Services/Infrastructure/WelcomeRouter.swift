@@ -13,19 +13,7 @@ internal struct PendingConnectionError {
     let error: Error
 }
 
-internal final class DatabaseTypeChooserPayload: Identifiable {
-    internal let id = UUID()
-    internal let initialType: DatabaseType?
-    internal let onSelected: (DatabaseType) -> Void
-
-    internal init(initialType: DatabaseType?, onSelected: @escaping (DatabaseType) -> Void) {
-        self.initialType = initialType
-        self.onSelected = onSelected
-    }
-}
-
 internal enum WelcomeRequest {
-    case chooseDatabaseType(DatabaseTypeChooserPayload)
     case exportConnections
     case importConnections
     case importFromApp

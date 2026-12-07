@@ -1,199 +1,89 @@
 import SwiftUI
-import TableProFFI
-import TableProSyncTransport
 
+internal struct WelcomeActions {
+    let newConnection: () -> Void
+    let openSampleDatabase: () -> Void
+    let runImport: (ImportCommand) -> Void
+}
+
+// The one place the app introduces itself: its icon, name and version over the three ways to start.
 struct WelcomeActionsPanel: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
-    @ObservedObject private var updates = UpdateCenter.shared
-    @ObservedObject private var syncCoordinator = SyncProviderCoordinator.shared
-    @ObservedObject private var moves = ProviderMoves.shared
-    @ObservedObject var approvals = SyncApprovalsModel.shared
-    @ObservedObject var conflicts = TeamLibrary.shared.conflicts
-    let onSignIn: () -> Void
-    let onNewConnection: () -> Void
-    let onOpenFile: () -> Void
-    let onImportFromURL: () -> Void
-    let onImportFromApp: () -> Void
-    let onImportFromAWS: () -> Void
-    let onImportConnectionsFile: () -> Void
-    let onOpenProjectFolder: () -> Void
-    let onResolveConflicts: () -> Void
-
-    // Captured once: the same appearance that reads the stored value overwrites it.
-    @State private var showsWhatsNew: Bool?
-    @State private var reviewsApprovals = false
+    @ObservedObject private var general = AppSettingsManager.shared.generalSlice
+    let actions: WelcomeActions
 
     var body: some View {
         VStack(spacing: 0) {
-            identity
-                .padding(.top, 28)
-
             Spacer(minLength: 24)
-
-            actions
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+            identity
+            Spacer(minLength: 28)
+            buttons
+            Spacer(minLength: 24)
+            // Xcode's Welcome window sets its launch checkbox at small size too.
+            Toggle(String(localized: "Show this window when TablePro opens"), isOn: showsAtLaunch)
+                .controlSize(.small)
+                .accessibilityIdentifier("welcome-shows-at-launch")
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear(perform: recordAppVersion)
-        .sheet(isPresented: $reviewsApprovals) {
-            SyncApprovalReviewSheet(model: approvals)
-        }
     }
 
     private var identity: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 6) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 96, height: 96)
-                .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 8, x: 0, y: 4)
+                .frame(width: 128, height: 128)
                 .accessibilityHidden(true)
-
-            VStack(spacing: 4) {
-                Text(verbatim: "TablePro")
-                    .font(.title2.weight(.semibold))
-
-                Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("welcome-version-line")
-
-                if let title = updates.status.indicatorTitle {
-                    Button(title) {
-                        updates.performPrimaryAction()
-                    }
-                    .buttonStyle(.link)
-                    .font(.callout)
-                    .help(updates.status.indicatorHelp ?? "")
-                    .accessibilityIdentifier("welcome-update-link")
-                }
-
-                if showsWhatsNew == true {
-                    Button(String(format: String(localized: "What's New in %@"), Bundle.main.appVersion)) {
-                        NSApp.sendAction(#selector(AppDelegate.openChangelog(_:)), to: nil, from: nil)
-                    }
-                    .buttonStyle(.link)
-                    .font(.callout)
-                    .accessibilityIdentifier("welcome-updated-line")
-                }
-            }
-
-            VStack(spacing: 4) {
-                licenseLine
-                syncLine
-                serviceKeysLine
-                approvalsLine
-                conflictsLine
-                if featureAccess.supportAudience == .prospect {
-                    SupportPromptLink(referrer: .welcome)
-                }
-            }
-            .font(.subheadline)
+            Text(verbatim: "TablePro")
+                .font(.largeTitle.bold())
+            Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("welcome-version-line")
         }
     }
 
-    private var actions: some View {
-        VStack(spacing: 8) {
-            Button(action: onNewConnection) {
-                Text("New Connection…")
+    private var buttons: some View {
+        VStack(spacing: 10) {
+            Button(action: actions.newConnection) {
+                Label(String(localized: "New Connection…"), systemImage: "plus")
                     .frame(maxWidth: .infinity)
             }
+            .primaryActionStyle()
+            .accessibilityIdentifier("welcome-new-connection")
 
-            Button(action: onOpenFile) {
-                Text("Open File…")
+            Button(action: actions.openSampleDatabase) {
+                Label(String(localized: "Open Sample Database"), systemImage: "shippingbox")
                     .frame(maxWidth: .infinity)
             }
+            .secondaryActionStyle()
+            .accessibilityIdentifier("welcome-open-sample")
 
-            WelcomeImportMenuButton(actions: WelcomeImportActions(
-                importConnectionsFile: onImportConnectionsFile,
-                importFromURL: onImportFromURL,
-                importFromApp: onImportFromApp,
-                importFromAWS: onImportFromAWS,
-                openProjectFolder: onOpenProjectFolder
-            ))
-            .frame(maxWidth: .infinity)
-        }
-        .controlSize(.large)
-    }
-
-    private func recordAppVersion() {
-        guard showsWhatsNew == nil else { return }
-        showsWhatsNew = WhatsNewNotice(bundle: .main, defaults: AppStorageEnvironment.shared.defaults).recordLaunch()
-    }
-
-    // Only a state that needs the person: a working plan says nothing, and neither does a free account.
-    @ViewBuilder
-    private var licenseLine: some View {
-        if let line = LicensePresentation.welcomeLine(state: featureAccess.state, now: Date()) {
-            Button(line.title) {
-                perform(line.action)
+            Menu {
+                ForEach(Array(ImportCommand.groups.enumerated()), id: \.offset) { index, group in
+                    if index > 0 {
+                        Divider()
+                    }
+                    ForEach(group, id: \.self) { command in
+                        Button(command.title) { actions.runImport(command) }
+                    }
+                }
+            } label: {
+                Label(String(localized: "Import Connections…"), systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.link)
-            .help(line.message)
-            .accessibilityIdentifier("welcome-license-line")
+            .menuStyle(.button)
+            .secondaryActionStyle()
+            .accessibilityIdentifier("welcome-import-menu")
         }
+        .flexibleButtonSizing()
+        .heroControlSize()
     }
 
-    // A state without an action, and a check whose outcome needs room, open Settings > Account.
-    private func perform(_ action: LicenseNoticeAction?) {
-        switch action {
-        case .signIn:
-            onSignIn()
-        case .some(let action):
-            action.perform(referrer: .welcome)
-        case nil:
-            WindowOpener.shared.openSettings(tab: .account)
-        }
-    }
-
-    // Only a blocker that stops uploads until the person acts; the Sync pane explains it.
-    @ViewBuilder
-    private var syncLine: some View {
-        let presentation = SyncStatusPresentation(status: syncCoordinator.syncStatus)
-        if presentation.showsOnWelcome {
-            Button(presentation.title) {
-                WindowOpener.shared.openSettings(tab: .sync)
-            }
-            .buttonStyle(.link)
-            .help(presentation.message ?? "")
-            .accessibilityIdentifier("welcome-sync-line")
-        }
-    }
-
-    // A key state stops uploads until the person acts, as the iCloud line's blockers do.
-    @ViewBuilder
-    private var serviceKeysLine: some View {
-        if let gate = SyncPaneLayout.keyBlocker(engine: moves.engineStatus, keys: moves.keyState) {
-            Button(gate.title) {
-                WindowOpener.shared.openSettings(tab: .sync)
-            }
-            .buttonStyle(.link)
-            .help(gate.detail ?? "")
-            .accessibilityIdentifier("welcome-sync-keys-line")
-        }
-    }
-
-    // Team Library changes wait for the person; the link opens them here, never on its own.
-    @ViewBuilder
-    private var approvalsLine: some View {
-        if approvals.waiting > 0 {
-            Button(SyncApprovalPresentation.waitingLine(approvals.waiting)) {
-                reviewsApprovals = true
-            }
-            .buttonStyle(.link)
-            .help(String(localized: "Your team changed Team Library connections. Review the changes before they apply on this Mac."))
-            .accessibilityIdentifier("welcome-sync-approvals-line")
-        }
-    }
-
-    // A pass the person did not wait on can leave Team Library conflicts; the link opens them, never the pass.
-    @ViewBuilder
-    private var conflictsLine: some View {
-        if !conflicts.conflicts.isEmpty {
-            Button(TeamLibrarySyncDescription.waitingConflicts(conflicts.conflicts.count), action: onResolveConflicts)
-                .buttonStyle(.link)
-                .help(String(localized: "You and a teammate changed the same Team Library items. Choose which version the team library keeps."))
-                .accessibilityIdentifier("welcome-sync-conflicts-line")
-        }
+    private var showsAtLaunch: Binding<Bool> {
+        Binding(
+            get: { general.value.startupBehavior == .showWelcome },
+            set: { general.value.startupBehavior = $0 ? .showWelcome : .reopenLast }
+        )
     }
 }

@@ -5,7 +5,7 @@
 
 import AppKit
 
-// The close button, Cmd+W, Cancel and Escape all ask this before the window closes.
+// Cancel, Escape and Cmd+W all ask this before the editor sheet ends.
 enum ConnectionEditorCloseGuard {
     enum Verdict: Equatable {
         case close

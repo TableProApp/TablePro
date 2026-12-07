@@ -10,6 +10,7 @@ import Testing
 
 struct WelcomeListStateTests {
     private func input(
+        libraryUnreadable: Bool = false,
         hasAnyConnection: Bool = true,
         hasVisibleContent: Bool = false,
         searchText: String = "",
@@ -17,6 +18,7 @@ struct WelcomeListStateTests {
         activeProjectName: String? = nil
     ) -> WelcomeListState.Input {
         WelcomeListState.Input(
+            libraryUnreadable: libraryUnreadable,
             hasAnyConnection: hasAnyConnection,
             hasVisibleContent: hasVisibleContent,
             searchText: searchText,
@@ -53,6 +55,13 @@ struct WelcomeListStateTests {
             WelcomeListState.resolve(input(hasVisibleContent: true, searchText: "prod", isTagFiltered: true))
                 == .content
         )
+    }
+
+    @Test("A library that did not read is never the first run, even with linked or team rows showing")
+    func unreadableLibraryWins() {
+        #expect(WelcomeListState.resolve(input(libraryUnreadable: true, hasAnyConnection: false)) == .unreadable)
+        #expect(WelcomeListState.resolve(input(libraryUnreadable: true, hasVisibleContent: true)) == .unreadable)
+        #expect(WelcomeListState.resolve(input(libraryUnreadable: true, activeProjectName: "Acme")) == .unreadable)
     }
 
     @Test("No connection at all is the first run, whatever the search holds")

@@ -94,7 +94,7 @@ struct ListBar<Content: View>: View {
 }
 
 extension View {
-    // An overlay for a fixed-height list whose height already counts ListBarMetrics.height; a scrolling list uses SettingsFullPageList's inset.
+    // An overlay for a fixed-height list whose height already counts ListBarMetrics.height; a scrolling list uses BorderedList's inset.
     func listBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         overlay(alignment: .bottom) {
             ListBar(content: content)

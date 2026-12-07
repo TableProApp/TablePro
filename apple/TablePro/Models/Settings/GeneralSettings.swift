@@ -8,7 +8,7 @@ enum StartupBehavior: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .showWelcome: return String(localized: "Show Welcome Screen")
+        case .showWelcome: return String(localized: "Show Welcome to TablePro")
         case .reopenLast: return String(localized: "Reopen Last Session")
         }
     }

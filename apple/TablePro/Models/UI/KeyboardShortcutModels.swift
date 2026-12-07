@@ -5,6 +5,7 @@ import SwiftUI
 enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     // Connections
     case manageConnections
+    case showWelcome
     case newConnection
     case openDatabase
     case switchConnection

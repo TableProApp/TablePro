@@ -221,6 +221,12 @@ enum CommandRegistry {
         switch action {
         case .manageConnections:
             Command(action, String(localized: "Manage Connections"), .connections)
+        // Xcode binds Welcome to Xcode to Shift-Command-1.
+        case .showWelcome:
+            Command(
+                action, String(localized: "Welcome to TablePro"), .connections,
+                key: .character("1", command: true, shift: true)
+            )
         case .newConnection:
             Command(action, String(localized: "New Connection…"), .connections, key: .character("n", command: true))
         case .openDatabase:

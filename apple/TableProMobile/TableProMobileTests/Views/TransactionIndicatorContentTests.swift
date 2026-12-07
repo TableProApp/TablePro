@@ -97,8 +97,8 @@ struct TransactionIndicatorContentTests {
     @Test(
         "Commit follows the Safe Mode write permission",
         arguments: zip(
-            [SafeModeLevel.off, .confirmWrites, .readOnly],
-            [TransactionIndicatorContent.CommitOffer.runs, .asksFirst, .hidden]
+            [SafeModeLevel.off, .confirmWrites, .confirmAll, .confirmWritesWithProof, .confirmAllWithProof, .readOnly],
+            [TransactionIndicatorContent.CommitOffer.runs, .asksFirst, .asksFirst, .asksFirst, .asksFirst, .hidden]
         )
     )
     func commitFollowsSafeMode(level: SafeModeLevel, offer: TransactionIndicatorContent.CommitOffer) {

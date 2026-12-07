@@ -14,40 +14,31 @@ internal struct ProjectNameSheet: View {
     let onCreate: (String) throws -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("New Project")
-                .font(.headline)
-
-            TextField("Project name", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
-                .accessibilityIdentifier("project-name-field")
-
-            if let errorMessage {
-                NoticeLabel(errorMessage, severity: .error)
-                    .font(.caption)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        DialogScaffold(
+            String(localized: "New Project"),
+            lead: String(localized: "A project shows only its own connections in the list, in search and in history."),
+            primary: DialogAction(
+                String(localized: "Create"),
+                isEnabled: !trimmedName.isEmpty,
+                identifier: "project-name-create",
+                perform: create
+            ),
+            cancel: DialogAction(String(localized: "Cancel"), identifier: "project-name-cancel") {
+                dismiss()
             }
-
-            HStack {
-                Button(String(localized: "Cancel")) {
-                    dismiss()
+        ) {
+            Form {
+                TextField(String(localized: "Name"), text: $name, prompt: Text("Project name"))
+                    .accessibilityIdentifier("project-name-field")
+                if let errorMessage {
+                    NoticeLabel(errorMessage, severity: .error)
+                        .font(.callout)
                 }
-                .keyboardShortcut(.cancelAction)
-
-                Button(String(localized: "Create"), action: create)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(trimmedName.isEmpty)
-                    .accessibilityIdentifier("project-name-create")
             }
+            .formStyle(.columns)
         }
-        .padding(20)
-        .frame(width: 300)
+        .fittedSheet(minWidth: 380, idealWidth: 440)
         .onChange(of: name) { _ in errorMessage = nil }
-        .onExitCommand {
-            dismiss()
-        }
     }
 
     private var trimmedName: String {

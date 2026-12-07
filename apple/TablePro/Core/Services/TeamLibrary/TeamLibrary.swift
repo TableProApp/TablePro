@@ -109,7 +109,7 @@ internal final class TeamLibrary: ObservableObject {
         reportDiscarded: @escaping @MainActor ([String]) -> Void = TeamLibraryUnsentChanges.presentDiscarded,
         forgetSecrets: @escaping @MainActor () -> Void = {
             ConnectionStorage.shared.removeSharedRowSecrets()
-            ConnectionEditorWindowController.closeTeamCopyEditors()
+            ConnectionEditorSheetController.closeTeamCopyEditors()
         }
     ) {
         self.source = source

@@ -65,13 +65,13 @@ struct SyncRecordMapperTests {
     }
 
     @Test(
-        "macOS wire values map to the nearest iOS level",
+        "Each of the Mac's levels maps to its own level here",
         arguments: [
             ("silent", SafeModeLevel.off),
             ("alert", SafeModeLevel.confirmWrites),
-            ("alertFull", SafeModeLevel.confirmWrites),
-            ("safeMode", SafeModeLevel.confirmWrites),
-            ("safeModeFull", SafeModeLevel.confirmWrites),
+            ("alertFull", SafeModeLevel.confirmAll),
+            ("safeMode", SafeModeLevel.confirmWritesWithProof),
+            ("safeModeFull", SafeModeLevel.confirmAllWithProof),
             ("readOnly", SafeModeLevel.readOnly)
         ]
     )
@@ -80,11 +80,23 @@ struct SyncRecordMapperTests {
         #expect(decoded.safeModeLevel == expected)
     }
 
-    @Test("An unrecognized wire value syncs as confirmWrites instead of off")
+    @Test("Spellings older iOS builds wrote still read as their level", arguments: [("off", SafeModeLevel.off), ("confirmWrites", .confirmWrites)])
+    func decodesOlderIOSSpellings(_ raw: String, _ expected: SafeModeLevel) throws {
+        let decoded = try #require(SyncRecordMapper.toConnection(makeRawRecord(safeModeLevelRaw: raw)))
+        #expect(decoded.safeModeLevel == expected)
+    }
+
+    @Test("A record this build writes carries the Mac's spelling of every level", arguments: SafeModeLevel.allCases)
+    func writesTheMacSpelling(_ level: SafeModeLevel) {
+        let record = SyncRecordMapper.toRecord(makeConnection(safeModeLevel: level), zoneID: zoneID)
+        #expect(record["safeModeLevel"] as? String == level.wireValue)
+    }
+
+    @Test("An unrecognized wire value syncs as Read-Only instead of a looser level")
     func unknownWireValueFailsClosed() throws {
         let record = makeRawRecord(safeModeLevelRaw: "someFutureLevel")
         let decoded = try #require(SyncRecordMapper.toConnection(record))
-        #expect(decoded.safeModeLevel == .confirmWrites)
+        #expect(decoded.safeModeLevel == .readOnly)
     }
 
     @Test("An unrecognized wire value keeps the legacy read-only restriction")
@@ -94,7 +106,7 @@ struct SyncRecordMapperTests {
         #expect(decoded.safeModeLevel == .readOnly)
     }
 
-    @Test("A rename preserves an unrecognized wire value and requires confirmation")
+    @Test("A rename preserves an unrecognized wire value and reads it as Read-Only")
     func renamePreservesUnknownWireValue() throws {
         let record = makeRawRecord(safeModeLevelRaw: "someFutureLevel")
         var connection = try #require(SyncRecordMapper.toConnection(record))
@@ -105,7 +117,7 @@ struct SyncRecordMapperTests {
         #expect(record["safeModeLevel"] as? String == "someFutureLevel")
         let decoded = try #require(SyncRecordMapper.toConnection(record))
         #expect(decoded.name == "Renamed")
-        #expect(decoded.safeModeLevel == .confirmWrites)
+        #expect(decoded.safeModeLevel == .readOnly)
     }
 }
 

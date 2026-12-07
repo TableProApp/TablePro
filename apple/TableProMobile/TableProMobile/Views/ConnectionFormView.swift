@@ -326,12 +326,7 @@ struct ConnectionFormView: View {
             }
             .pickerStyle(.menu)
 
-            Picker("Safe Mode", selection: $viewModel.safeModeLevel) {
-                ForEach(SafeModeLevel.allCases) { level in
-                    Text(level.displayName).tag(level)
-                }
-            }
-            .pickerStyle(.menu)
+            SafeModeRow(title: "Safe Mode", level: $viewModel.safeModeLevel)
         }
     }
 

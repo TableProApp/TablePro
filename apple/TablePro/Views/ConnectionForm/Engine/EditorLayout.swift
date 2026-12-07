@@ -20,6 +20,14 @@ struct EditorLayout: Equatable, Sendable {
         facets.first { $0.facet == facet }
     }
 
+    var panes: [ConnectionEditorPane] {
+        ConnectionEditorPane.allCases.filter { pane in facets.contains { $0.facet.pane == pane } }
+    }
+
+    func facets(in pane: ConnectionEditorPane) -> [FacetLayout] {
+        facets.filter { $0.facet.pane == pane }
+    }
+
     func facet(containing row: EditorRow) -> ConnectionFacet? {
         facets.first { $0.contains(row) }?.facet
     }
@@ -149,6 +157,7 @@ enum BuiltInRow: Hashable, Sendable {
     case tunnelCommandPreview
 
     case sslMode
+    case quickSSLMode
     case sslNoFallbackNotice
     case sslCertificateTrustNote
     case sslCACertificate
@@ -256,6 +265,7 @@ enum BuiltInRow: Hashable, Sendable {
         case .tunnelCommandExecutable: return "connection-form-tunnel-executable"
         case .tunnelCommandPreview: return "connection-form-tunnel-preview"
         case .sslMode: return "connection-form-ssl-mode"
+        case .quickSSLMode: return "connection-form-quick-ssl-mode"
         case .sslNoFallbackNotice: return "connection-form-ssl-no-fallback"
         case .sslCertificateTrustNote: return "connection-form-ssl-trust-note"
         case .sslCACertificate: return "connection-form-ssl-ca"
@@ -308,4 +318,6 @@ struct FocusRequest: Equatable, Sendable {
     let facet: ConnectionFacet
     let row: EditorRow
     let token: UUID
+    // False when a caller names a facet rather than a field: its pane scrolls there and the keyboard stays put.
+    var movesFocus = true
 }

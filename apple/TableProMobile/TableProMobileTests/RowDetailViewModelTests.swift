@@ -310,6 +310,50 @@ struct RowDetailViewModelTests {
         #expect(driver.executedQueries[0].uppercased().hasPrefix("UPDATE"))
     }
 
+    @Test("A confirmed save on a proof level runs only once the device owner authenticates")
+    func proofLevelSaveAsksTheOwner() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        ]
+        let refused = StubDeviceOwnerAuthenticator(answer: false)
+        let vm = RowDetailViewModel(
+            columns: makeColumns(), rows: makeRows(), initialIndex: 0,
+            table: TableInfo(name: "users"), session: makeSession(driver: driver),
+            columnDetails: makeColumns(), safeModeLevel: { .confirmWritesWithProof },
+            proof: SafeModeProof(authenticator: refused)
+        )
+        vm.startEditing()
+        vm.setEditedValue("Charlie", at: 1)
+        _ = await vm.saveChanges()
+
+        #expect(await vm.executePendingSave() == false)
+        #expect(refused.requests == 1)
+        #expect(driver.executedQueries.isEmpty, "no UPDATE runs without the owner's proof")
+    }
+
+    @Test("A confirmed save on a proof level runs once the owner authenticated")
+    func proofLevelSaveRunsAfterProof() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        ]
+        let allowed = StubDeviceOwnerAuthenticator(answer: true)
+        let vm = RowDetailViewModel(
+            columns: makeColumns(), rows: makeRows(), initialIndex: 0,
+            table: TableInfo(name: "users"), session: makeSession(driver: driver),
+            columnDetails: makeColumns(), safeModeLevel: { .confirmAllWithProof },
+            proof: SafeModeProof(authenticator: allowed)
+        )
+        vm.startEditing()
+        vm.setEditedValue("Charlie", at: 1)
+        _ = await vm.saveChanges()
+
+        #expect(await vm.executePendingSave() == true)
+        #expect(allowed.requests == 1)
+        #expect(driver.executedQueries.count == 1)
+    }
+
     @Test("saveChanges under readOnly never executes")
     func saveReadOnlyBlocks() async {
         let driver = MockDatabaseDriver()

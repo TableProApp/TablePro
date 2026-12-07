@@ -50,7 +50,7 @@ enum ConnectionTestFailureStep: Equatable {
     var suggestion: String? {
         switch self {
         case .tunnel:
-            return String(localized: "Check the settings in SSH & Proxies.")
+            return String(localized: "Check the settings on the Network tab.")
         case .tls:
             return String(localized: "Check the SSL mode and certificates in SSL/TLS.")
         case .authentication:

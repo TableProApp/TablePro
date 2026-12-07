@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProUIModels
 
 internal enum SafeModeLevel: String, Codable, CaseIterable, Identifiable {
     case silent = "silent"
@@ -109,5 +110,16 @@ internal extension SafeModeLevel {
         case 2: return .readOnly
         default: return nil
         }
+    }
+}
+
+// The picker's choice for each level: the stored values are the presentation's, one to one.
+internal extension SafeModeLevel {
+    var presentation: SafeModePresentation {
+        SafeModePresentation(storedValue: rawValue)
+    }
+
+    init(_ presentation: SafeModePresentation) {
+        self = SafeModeLevel(rawValue: presentation.storedValue) ?? .readOnly
     }
 }

@@ -9,9 +9,8 @@ import TableProConnectionLibrary
 
 extension NSToolbarItem.Identifier {
     static let welcomeProject = NSToolbarItem.Identifier("welcome-toolbar-project")
-    static let welcomeNewConnection = NSToolbarItem.Identifier("welcome-toolbar-new-connection")
-    static let welcomeNewGroup = NSToolbarItem.Identifier("welcome-toolbar-new-group")
-    static let welcomeViewOptions = NSToolbarItem.Identifier("welcome-toolbar-view-options")
+    static let welcomeTags = NSToolbarItem.Identifier("welcome-toolbar-tags")
+    static let welcomeSort = NSToolbarItem.Identifier("welcome-toolbar-sort")
     static let welcomeSearch = NSToolbarItem.Identifier("welcome-toolbar-search")
 }
 
@@ -22,8 +21,9 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     internal static let toolbarIdentifier = NSToolbar.Identifier("com.TablePro.welcome.toolbar")
 
     private let viewModel: WelcomeViewModel
-    private weak var newConnectionItem: NSToolbarItem?
-    private weak var viewOptionsItem: NSMenuToolbarItem?
+    private weak var tagsItem: NSMenuToolbarItem?
+    private let tagsMenu = NSMenu(title: String(localized: "Tags"))
+    private let sortMenu = NSMenu(title: String(localized: "Sort By"))
     private(set) weak var searchItem: NSSearchToolbarItem?
     private(set) weak var projectButton: NSPopUpButton?
     private(set) lazy var projectSwitcher = ProjectPopUpController(actions: ProjectPopUpActions(
@@ -31,7 +31,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         newProject: { [weak self] in self?.viewModel.requestNewProject() },
         manageProjects: { [weak self] in self?.viewModel.requestManageProjects() }
     ))
-    private(set) var viewOptionsSymbol = ToolbarSymbols.filter()
+    private(set) var tagsSymbol = WelcomeToolbarController.tagsSymbol(isActive: false)
     // `suggestionsDelegate` is weak.
     private var tagSuggestions: AnyObject?
     private var cancellables: Set<AnyCancellable> = []
@@ -39,6 +39,8 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     internal init(viewModel: WelcomeViewModel) {
         self.viewModel = viewModel
         super.init()
+        tagsMenu.delegate = self
+        sortMenu.delegate = self
     }
 
     internal func install(in window: NSWindow) {
@@ -78,16 +80,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
             .map(\.isActive)
             .removeDuplicates()
             .sink { [weak self] isActive in
-                self?.showViewOptionsSymbol(ToolbarSymbols.filter(isActive: isActive))
-            }
-            .store(in: &cancellables)
-
-        // The hop off the settings write keeps the item from changing part way through it.
-        viewModel.services.appEvents.keyboardSettingsChanged
-            .receive(on: RunLoop.main)
-            .sink { [weak self] in
-                guard let self else { return }
-                newConnectionItem?.toolTip = Self.newConnectionToolTip
+                self?.showTagsSymbol(Self.tagsSymbol(isActive: isActive))
             }
             .store(in: &cancellables)
     }
@@ -96,8 +89,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
 
     internal func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
-            .sidebarTrackingSeparator, .welcomeProject, .welcomeNewConnection, .welcomeNewGroup, .welcomeViewOptions,
-            .flexibleSpace, .welcomeSearch
+            .sidebarTrackingSeparator, .welcomeProject, .flexibleSpace, .welcomeTags, .welcomeSort, .welcomeSearch
         ]
     }
 
@@ -113,25 +105,24 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         switch itemIdentifier {
         case .welcomeProject:
             return makeProjectItem(itemIdentifier)
-        case .welcomeNewConnection:
-            let item = makeButton(
+        case .welcomeTags:
+            let item = makeMenuItem(
                 itemIdentifier,
-                label: String(localized: "New Connection"),
-                symbol: "plus",
-                action: #selector(newConnection(_:))
+                label: String(localized: "Tags"),
+                toolTip: String(localized: "Show connections with the selected tags"),
+                symbol: tagsSymbol,
+                menu: tagsMenu
             )
-            item.toolTip = Self.newConnectionToolTip
-            newConnectionItem = item
+            tagsItem = item
             return item
-        case .welcomeNewGroup:
-            return makeButton(
+        case .welcomeSort:
+            return makeMenuItem(
                 itemIdentifier,
-                label: String(localized: "New Group"),
-                symbol: "folder.badge.plus",
-                action: #selector(newGroup(_:))
+                label: String(localized: "Sort By"),
+                toolTip: String(localized: "Sort connections"),
+                symbol: "arrow.up.arrow.down",
+                menu: sortMenu
             )
-        case .welcomeViewOptions:
-            return makeViewOptionsItem(itemIdentifier)
         case .welcomeSearch:
             return makeSearchItem(itemIdentifier)
         default:
@@ -139,24 +130,24 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         }
     }
 
-    private static var newConnectionToolTip: String {
-        AppSettingsManager.shared.keyboard.shortcutHint(String(localized: "New Connection"), for: .newConnection)
+    internal static func tagsSymbol(isActive: Bool) -> String {
+        isActive ? "tag.fill" : "tag"
     }
 
-    private func makeButton(
+    private func makeMenuItem(
         _ identifier: NSToolbarItem.Identifier,
         label: String,
+        toolTip: String,
         symbol: String,
-        action: Selector
-    ) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
+        menu: NSMenu
+    ) -> NSMenuToolbarItem {
+        let item = NSMenuToolbarItem(itemIdentifier: identifier)
         item.label = label
         item.paletteLabel = label
-        item.toolTip = label
+        item.toolTip = toolTip
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.isBordered = true
-        item.target = self
-        item.action = action
+        item.showsIndicator = true
+        item.menu = menu
         return item
     }
 
@@ -179,21 +170,6 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
             ProjectMenuModel.entries(projects: projects, activeProjectId: activeProjectId),
             to: projectButton
         )
-    }
-
-    private func makeViewOptionsItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSMenuToolbarItem(itemIdentifier: identifier)
-        let label = String(localized: "View Options")
-        item.label = label
-        item.paletteLabel = label
-        item.toolTip = String(localized: "Sort and filter connections")
-        item.image = NSImage(systemSymbolName: viewOptionsSymbol, accessibilityDescription: label)
-        item.showsIndicator = true
-        let menu = NSMenu(title: label)
-        menu.delegate = self
-        item.menu = menu
-        viewOptionsItem = item
-        return item
     }
 
     private func makeSearchItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
@@ -219,24 +195,13 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         return item
     }
 
-    private func showViewOptionsSymbol(_ symbol: String) {
-        guard symbol != viewOptionsSymbol else { return }
-        viewOptionsSymbol = symbol
-        viewOptionsItem?.image = NSImage(
-            systemSymbolName: symbol,
-            accessibilityDescription: String(localized: "View Options")
-        )
+    private func showTagsSymbol(_ symbol: String) {
+        guard symbol != tagsSymbol else { return }
+        tagsSymbol = symbol
+        tagsItem?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: String(localized: "Tags"))
     }
 
     // MARK: - Actions
-
-    @objc private func newConnection(_ sender: Any?) {
-        WindowOpener.shared.openConnectionForm()
-    }
-
-    @objc private func newGroup(_ sender: Any?) {
-        viewModel.requestNewGroup(parentId: nil, movingConnectionIds: [])
-    }
 
     @objc private func searchFieldChanged(_ sender: NSSearchField) {
         viewModel.searchText = sender.stringValue
@@ -273,7 +238,16 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
 
     internal func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        menu.addItem(.sectionHeaderCompat(title: String(localized: "Sort By")))
+        // The toolbar shows these menus as pull-downs, which take item 0 as their title and never list it.
+        menu.addItem(NSMenuItem())
+        if menu === sortMenu {
+            fillSortMenu(menu)
+        } else {
+            fillTagsMenu(menu)
+        }
+    }
+
+    private func fillSortMenu(_ menu: NSMenu) {
         for option in WelcomeSortOption.allCases {
             menu.addItem(menuEntry(
                 option.title,
@@ -282,12 +256,17 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
                 isOn: option.mode == viewModel.sortMode
             ))
         }
+    }
 
+    private func fillTagsMenu(_ menu: NSMenu) {
         let tags = viewModel.availableTags
-        guard !tags.isEmpty else { return }
+        guard !tags.isEmpty else {
+            let none = NSMenuItem(title: String(localized: "No Tags"), action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+            return
+        }
         let activeIds = Set(viewModel.tagFilterIds)
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeaderCompat(title: String(localized: "Filter by Tag")))
         for tag in tags {
             let entry = menuEntry(
                 tag.name,
@@ -334,7 +313,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     }
 }
 
-// Picking a tag while typing is the one way to reach a tag filter without opening View Options.
+// Picking a tag while typing reaches a tag filter without opening the Tags menu.
 @available(macOS 15.0, *)
 @MainActor
 internal final class WelcomeTagSuggestions: NSTextSuggestionsDelegate {

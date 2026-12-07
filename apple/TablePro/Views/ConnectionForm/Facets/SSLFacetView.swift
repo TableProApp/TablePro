@@ -14,28 +14,24 @@ struct SSLFacetView: View {
     }
 
     var body: some View {
-        Form {
-            if let facet = store.layout.facet(.sslTLS) {
-                ForEach(facet.sections) { section in
-                    Section {
-                        ForEach(section.rows, id: \.self) { row in
-                            rowView(row)
-                                .id(row)
-                        }
-                    } header: {
-                        if let title = section.title {
-                            Text(verbatim: title)
-                        }
-                    } footer: {
-                        if let footer = footer(for: section) {
-                            Text(verbatim: footer)
-                        }
+        if let facet = store.layout.facet(.sslTLS) {
+            ForEach(facet.sections) { section in
+                Section {
+                    ForEach(section.rows, id: \.self) { row in
+                        rowView(row)
+                            .id(row)
+                    }
+                } header: {
+                    if let title = section.title {
+                        Text(verbatim: title)
+                    }
+                } footer: {
+                    if let footer = footer(for: section) {
+                        Text(verbatim: footer)
                     }
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollsToEditorFocus(.sslTLS, store: store)
     }
 
     // The mode section explains the mode that is selected, not the type's note about Preferred under every mode.
@@ -124,8 +120,10 @@ struct SSLFacetView: View {
 }
 
 // A mode the driver refuses here stays in the menu, dimmed, so the pop-up never reads blank; its issue says why.
+// General's quick copy edits and marks the same setting as the one in SSL/TLS.
 struct SSLModeRow: View {
     @ObservedObject var store: ConnectionEditorStore
+    var row: EditorRow = .builtIn(.sslMode)
 
     var body: some View {
         let offered = store.offeredSSLModes
@@ -143,8 +141,8 @@ struct SSLModeRow: View {
         } label: {
             EditorRowLabel(String(localized: "SSL Mode"), row: .builtIn(.sslMode), store: store)
         }
-        .accessibilityIdentifier(BuiltInRow.sslMode.accessibilityIdentifier)
-        .editorRowFocus(.builtIn(.sslMode), store: store)
+        .accessibilityIdentifier(row.accessibilityIdentifier)
+        .editorRowFocus(row, store: store)
     }
 }
 

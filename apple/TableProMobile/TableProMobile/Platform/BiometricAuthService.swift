@@ -2,10 +2,13 @@ import Foundation
 import LocalAuthentication
 import os
 import TableProLogRedaction
+import TableProUIModels
 
 @MainActor
 protocol DeviceOwnerAuthenticating {
     var availability: BiometricAuthService.Availability { get }
+    // What `authenticate` asks for here; nil when the device has no passcode, so it can ask for nothing.
+    var proof: DeviceOwnerProof? { get }
     func authenticate(reason: String) async -> Bool
 }
 
@@ -33,6 +36,25 @@ final class BiometricAuthService: DeviceOwnerAuthenticating {
         case .none: return .unavailable
         @unknown default: return .unavailable
         }
+    }
+
+    // Biometry counts only where a biometric evaluation would run: not enrolled or locked out, the prompt asks for the
+    // passcode alone.
+    var proof: DeviceOwnerProof? {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return nil }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            return DeviceOwnerProof(biometry: nil, secret: .passcode)
+        }
+        let biometry: DeviceOwnerProof.Biometry? = switch context.biometryType {
+        case .faceID: .faceID
+        case .touchID: .touchID
+        case .opticID: .opticID
+        case .none: nil
+        @unknown default: nil
+        }
+        return DeviceOwnerProof(biometry: biometry, secret: .passcode)
     }
 
     func authenticate(reason: String) async -> Bool {

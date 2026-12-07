@@ -2,6 +2,7 @@ import SwiftUI
 import TableProConnectionLibrary
 import TableProDatabase
 import TableProModels
+import TableProUIModels
 
 struct ConnectedView: View {
     @Environment(AppState.self) private var appState
@@ -383,7 +384,7 @@ struct ConnectedView: View {
                 }
             }
         }
-        if let badge = SafeModeBadge(level: connection.safeModeLevel) {
+        if let badge = SafeModeBadge(level: connection.safeModeLevel, proof: .current) {
             ToolbarItem(placement: .topBarTrailing) {
                 Label(badge.title, systemImage: badge.symbolName)
                     .foregroundStyle(badge.tint == .blocked ? Color.red : Color.orange)

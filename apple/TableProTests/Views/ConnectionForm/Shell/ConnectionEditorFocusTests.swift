@@ -14,8 +14,8 @@ import Testing
 
 @MainActor
 struct ConnectionEditorFocusTests {
-    private func makeController(_ fixture: ConnectionEditorStoreFixture) -> ConnectionEditorWindowController {
-        ConnectionEditorWindowController(store: fixture.makeStore(.new(type: .postgresql, parsedURL: nil)), frameAutosaveName: nil)
+    private func makeController(_ fixture: ConnectionEditorStoreFixture) -> ConnectionEditorSheetController {
+        ConnectionEditorSheetController(store: fixture.makeStore(.new(type: .postgresql, parsedURL: nil)))
     }
 
     private func flush(_ window: NSWindow) {
@@ -59,12 +59,12 @@ struct ConnectionEditorFocusTests {
         ))
     }
 
-    @Test("A facet built after focus(on:) focuses the requested row, whatever kind of row it is")
-    func focusReachesFacetsBuiltLater() async throws {
+    @Test("A pane built after focus(on:) focuses the requested row, whatever kind of row it is")
+    func focusReachesPanesBuiltLater() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let controller = makeController(fixture)
         defer { controller.close() }
-        let store = controller.store
+        let store = controller.formStore
         let window = try #require(controller.window)
         store.selectTransport(.ssh)
         let jumpHost = store.addJumpHost()
@@ -80,7 +80,7 @@ struct ConnectionEditorFocusTests {
         store.updateMaskingRule(MaskingRule(id: rule, pattern: "probe-pattern"))
         store.updateJumpHost(SSHJumpHost(id: jumpHost, host: "probe-jump-host"))
         flush(window)
-        try #require(controller.detail.visitedFacets == [.general])
+        try #require(controller.formContent.detail.visitedPanes == [.general])
 
         let cases: [(ConnectionFacet, EditorRow, String)] = [
             (.sshAndProxies, .builtIn(.sshHost), "probe-ssh-host"),
@@ -102,7 +102,7 @@ struct ConnectionEditorFocusTests {
             }
             #expect(store.focusRequest == nil, "\(row)")
         }
-        #expect(controller.detail.visitedFacets.count == 7)
+        #expect(controller.formContent.detail.visitedPanes == Set(ConnectionEditorPane.allCases))
     }
 
     @Test("A row focused below the fold is scrolled into view, so the keyboard never lands out of sight")
@@ -110,7 +110,7 @@ struct ConnectionEditorFocusTests {
         let fixture = try ConnectionEditorStoreFixture()
         let controller = makeController(fixture)
         defer { controller.close() }
-        let store = controller.store
+        let store = controller.formStore
         let window = try #require(controller.window)
         store.selectTransport(.ssh)
         var last = UUID()
@@ -120,7 +120,7 @@ struct ConnectionEditorFocusTests {
         }
         store.updateJumpHost(SSHJumpHost(id: last, host: "probe-last-hop"))
         store.selectedFacet = .sshAndProxies
-        try await waitUntil { controller.detail.shownContent == .facet(.sshAndProxies) }
+        try await waitUntil { controller.formContent.detail.shownContent == .pane(.network) }
         flush(window)
 
         store.focus(facet: .sshAndProxies, row: .builtIn(.jumpHost(last)))
@@ -133,14 +133,14 @@ struct ConnectionEditorFocusTests {
         }
     }
 
-    @Test("Escape in a text field ends the edit and keeps the window; outside one it is left to Cancel")
+    @Test("Escape in a text field ends the edit and keeps the editor; outside one it is left to Cancel")
     func escapeInTextField() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let controller = makeController(fixture)
         defer { controller.close() }
         let window = try #require(controller.window)
         flush(window)
-        let host = try #require(controller.detail.host(for: .general)?.view)
+        let host = try #require(controller.formContent.detail.host(for: .general)?.view)
         let field = try #require(editableField(in: host))
         #expect(window.makeFirstResponder(field))
         #expect((window.firstResponder as? NSTextView)?.isFieldEditor == true)
@@ -149,27 +149,27 @@ struct ConnectionEditorFocusTests {
         #expect(controller.consumesKeyDown(try escape(in: window)))
 
         #expect(!(window.firstResponder is NSTextView))
-        #expect(!controller.store.isClosing)
+        #expect(!controller.formStore.isClosing)
         #expect(!controller.consumesKeyDown(try escape(in: window)))
     }
 
-    @Test("Escape in a code editor ends the edit and never cancels the window")
+    @Test("Escape in a code editor ends the edit and never cancels the editor")
     func escapeInCodeEditor() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let controller = makeController(fixture)
         defer { controller.close() }
         let window = try #require(controller.window)
-        controller.store.selectedFacet = .startup
-        try await waitUntil { controller.detail.shownContent == .facet(.startup) }
+        controller.formStore.selectedFacet = .startup
+        try await waitUntil { controller.formContent.detail.shownContent == .pane(.advanced) }
         flush(window)
-        let host = try #require(controller.detail.host(for: .startup)?.view)
+        let host = try #require(controller.formContent.detail.host(for: .advanced)?.view)
         let editor = try #require(textView(in: host))
         #expect(window.makeFirstResponder(editor))
 
         #expect(controller.consumesKeyDown(try escape(in: window)))
 
         #expect(window.firstResponder !== editor)
-        #expect(!controller.store.isClosing)
+        #expect(!controller.formStore.isClosing)
     }
 
     @Test("Escape with no field being edited reaches Cancel and its close guard")
@@ -184,6 +184,6 @@ struct ConnectionEditorFocusTests {
         #expect(!clean.consumesKeyDown(try escape(in: window)))
         #expect(window.performKeyEquivalent(with: try escape(in: window)))
 
-        try await waitUntil { clean.store.isClosing }
+        try await waitUntil { clean.formStore.isClosing }
     }
 }

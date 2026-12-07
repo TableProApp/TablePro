@@ -73,7 +73,12 @@ extension ConnectionEditorStore {
         guard case .success(let parsed) = ConnectionURLParser.parse(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return .notAURL
         }
-        let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return applyParsedURL(parsed, sourceText: text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    // A URL the engine step already parsed, through the same mapping as a paste into Host.
+    @discardableResult
+    func applyParsedURL(_ parsed: ParsedConnectionURL, sourceText: String = "") -> PastedURLOutcome {
         if parsed.type != draft.type {
             let proposal = proposeRetype(to: parsed.type)
             if !isNew, proposal.needsConfirmation {
@@ -81,9 +86,9 @@ extension ConnectionEditorStore {
                 pendingRetype = proposal
                 return .needsRetypeConfirmation(proposal)
             }
-            return .applied(applyPasted(parsed, retypeTo: parsed.type, sourceText: source))
+            return .applied(applyPasted(parsed, retypeTo: parsed.type, sourceText: sourceText))
         }
-        return .applied(applyPasted(parsed, retypeTo: nil, sourceText: source))
+        return .applied(applyPasted(parsed, retypeTo: nil, sourceText: sourceText))
     }
 
     @discardableResult

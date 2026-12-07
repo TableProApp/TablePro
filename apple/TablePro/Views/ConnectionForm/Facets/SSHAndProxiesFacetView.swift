@@ -11,15 +11,11 @@ struct SSHAndProxiesFacetView: View {
     @ObservedObject var store: ConnectionEditorStore
 
     var body: some View {
-        Form {
-            if let facet = store.layout.facet(.sshAndProxies) {
-                ForEach(facet.sections) { section in
-                    SSHAndProxiesSectionView(section: section, store: store)
-                }
+        if let facet = store.layout.facet(.sshAndProxies) {
+            ForEach(facet.sections) { section in
+                SSHAndProxiesSectionView(section: section, store: store)
             }
         }
-        .formStyle(.grouped)
-        .scrollsToEditorFocus(.sshAndProxies, store: store)
     }
 }
 

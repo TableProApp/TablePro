@@ -36,6 +36,8 @@ enum WindowMenuBuilder {
                 action: #selector(NSWindow.mergeAllWindows(_:))
             ),
             MenuItemFactory.separator,
+            MenuItemFactory.item(.showWelcome, action: #selector(AppDelegate.manageConnections(_:)), keyboard: keyboard),
+            MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Bring All to Front"),
                 action: #selector(NSApplication.arrangeInFront(_:))

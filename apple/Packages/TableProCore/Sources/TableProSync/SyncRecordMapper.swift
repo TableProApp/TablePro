@@ -70,7 +70,7 @@ public enum SyncRecordMapper {
         fields[.type] = connection.type.rawValue as CKRecordValue
         fields[.sortOrder] = Int64(connection.sortOrder) as CKRecordValue
         fields[.isReadOnly] = Int64(connection.isReadOnly ? 1 : 0) as CKRecordValue
-        fields[.safeModeLevel] = connection.safeModeLevel.rawValue as CKRecordValue
+        fields[.safeModeLevel] = connection.safeModeLevel.wireValue as CKRecordValue
         fields[.sshEnabled] = Int64(connection.sshEnabled ? 1 : 0) as CKRecordValue
         fields[.sslEnabled] = Int64(connection.sslEnabled ? 1 : 0) as CKRecordValue
         fields[.isFavorite] = Int64(connection.isFavorite ? 1 : 0) as CKRecordValue
@@ -289,7 +289,7 @@ public enum SyncRecordMapper {
         fields[.sortOrder] = Int64(connection.sortOrder) as CKRecordValue
         fields[.isReadOnly] = Int64(connection.isReadOnly ? 1 : 0) as CKRecordValue
         if connection.safeModeLevel != serverSafeModeLevel {
-            fields[.safeModeLevel] = connection.safeModeLevel.rawValue as CKRecordValue
+            fields[.safeModeLevel] = connection.safeModeLevel.wireValue as CKRecordValue
         }
         fields[.sshEnabled] = Int64(connection.sshEnabled ? 1 : 0) as CKRecordValue
         fields[.sslEnabled] = Int64(connection.sslEnabled ? 1 : 0) as CKRecordValue

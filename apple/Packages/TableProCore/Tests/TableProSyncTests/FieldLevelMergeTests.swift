@@ -167,8 +167,8 @@ struct FieldLevelMergeTests {
     }
 
     @Test(
-        "A rename keeps a Safe Mode level the Mac set and this platform cannot name",
-        arguments: ["silent", "alert", "alertFull", "safeMode", "safeModeFull"]
+        "A rename keeps the Safe Mode level the Mac wrote",
+        arguments: ["silent", "alert", "alertFull", "safeMode", "safeModeFull", "off", "confirmWrites"]
     )
     func renameKeepsMacSafeModeLevel(_ macLevel: String) throws {
         let serverRecord = try macServerRecord(safeModeLevel: macLevel)
@@ -182,7 +182,7 @@ struct FieldLevelMergeTests {
     }
 
     @Test(
-        "A reorder keeps a Safe Mode level the Mac set and this platform cannot name",
+        "A reorder keeps the Safe Mode level the Mac wrote",
         arguments: ["alert", "alertFull", "safeMode", "safeModeFull"]
     )
     func reorderKeepsMacSafeModeLevel(_ macLevel: String) throws {
@@ -206,7 +206,7 @@ struct FieldLevelMergeTests {
         connection.safeModeLevel = .off
         SyncRecordMapper.updateRecord(serverRecord, with: connection)
 
-        #expect(serverRecord["safeModeLevel"] as? String == "off")
+        #expect(serverRecord["safeModeLevel"] as? String == "silent")
         #expect(SyncRecordMapper.toConnection(serverRecord)?.safeModeLevel == .off)
     }
 
@@ -230,7 +230,19 @@ struct FieldLevelMergeTests {
         connection.safeModeLevel = .confirmWrites
         SyncRecordMapper.updateRecord(serverRecord, with: connection)
 
-        #expect(serverRecord["safeModeLevel"] as? String == "confirmWrites")
+        #expect(serverRecord["safeModeLevel"] as? String == "alert")
+    }
+
+    @Test("Moving between two of the Mac's asking levels here writes the new one")
+    func changingBetweenAskingLevelsReplacesMacLevel() throws {
+        let serverRecord = try macServerRecord(safeModeLevel: "alert")
+        var connection = try #require(SyncRecordMapper.toConnection(serverRecord))
+
+        connection.safeModeLevel = .confirmAllWithProof
+        SyncRecordMapper.updateRecord(serverRecord, with: connection)
+
+        #expect(serverRecord["safeModeLevel"] as? String == "safeModeFull")
+        #expect(SyncRecordMapper.toConnection(serverRecord)?.safeModeLevel == .confirmAllWithProof)
     }
 }
 

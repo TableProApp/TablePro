@@ -3,6 +3,20 @@ import Foundation
 import TableProModels
 import UniformTypeIdentifiers
 
+nonisolated enum SafeModeProofIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case notConfirmed
+    case noPasscode
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .notConfirmed:
+            "TablePro could not confirm it's you, so no rows were added."
+        case .noPasscode:
+            "This connection's Safe Mode checks it's you before a change, and this device has no passcode."
+        }
+    }
+}
+
 nonisolated protocol RowInsertingIntent: ForegroundContinuableIntent {
     var connection: ConnectionEntity { get }
     var database: DatabaseEntity? { get }
@@ -29,6 +43,9 @@ nonisolated extension RowInsertingIntent {
                 actionName: .add,
                 dialog: dialog
             )
+            if savedConnection.safeModeLevel.asksForProof {
+                try await proveOwner(under: savedConnection.safeModeLevel)
+            }
         case .proceed:
             break
         }
@@ -40,18 +57,36 @@ nonisolated extension RowInsertingIntent {
     private func unlockApp(_ lock: AppLockState) async throws {
         guard await lock.evaluateLock() else { return }
         let prompt = String(format: String(localized: "Unlock TablePro to add rows to %@."), table.name)
+        try await comeToForeground(prompt, orThrow: AppLockedError())
+        guard await lock.unlock() else { throw AppLockedError() }
+    }
+
+    // Face ID and the passcode prompt only show in the foreground.
+    private func proveOwner(under level: SafeModeLevel) async throws {
+        let prompt = String(format: String(localized: "Open TablePro to confirm it's you before adding rows to %@."), table.name)
+        try await comeToForeground(prompt, orThrow: SafeModeProofIntentError.notConfirmed)
+        switch await SafeModeProof.outcome(under: level) {
+        case .passed:
+            return
+        case .refused:
+            throw SafeModeProofIntentError.notConfirmed
+        case .unavailable:
+            throw SafeModeProofIntentError.noPasscode
+        }
+    }
+
+    private func comeToForeground(_ prompt: String, orThrow failure: some Error) async throws {
         let dialog = IntentDialog(LocalizedStringResource(String.LocalizationValue(prompt)))
         do {
             if #available(iOS 26.0, *) {
-                guard systemContext.currentMode.canContinueInForeground else { throw AppLockedError() }
+                guard systemContext.currentMode.canContinueInForeground else { throw failure }
                 try await continueInForeground(dialog)
             } else {
                 try await requestToContinueInForeground(dialog)
             }
         } catch {
-            throw AppLockedError()
+            throw failure
         }
-        guard await lock.unlock() else { throw AppLockedError() }
     }
 
     func resultDialog(affectedRows: Int) -> IntentDialog {
