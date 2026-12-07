@@ -91,6 +91,9 @@ struct FilterSheetView: View {
             .onAppear {
                 sheet = FilterSheetDraft(filters: filters, logicMode: logicMode, offersClause: offersSQLClause)
             }
+            .onChange(of: offersSQLClause) { _, offers in
+                sheet.modes = FilterBarModes(offersRawClause: offers, usesKeyPattern: false)
+            }
             .confirmationDialog(
                 String(localized: "Clear Filter?"),
                 isPresented: $showClearConfirmation,
@@ -198,7 +201,8 @@ nonisolated struct FilterSheetDraft {
     var conditions: [TableFilter]
     var clause: String
     var match: ConditionMatch
-    let modes: FilterBarModes
+    // Changes while the sheet is open when Safe Mode does, and a clause no longer offered then never applies.
+    var modes: FilterBarModes
     private var chosenMode: FilterBarMode
 
     init(filters: [TableFilter], logicMode: FilterLogicMode, offersClause: Bool) {

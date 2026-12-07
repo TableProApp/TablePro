@@ -80,6 +80,8 @@ struct QueryEditorView: View {
     @State private var showsResults = false
     @State private var hasHardwareKeyboard = GCKeyboard.coalesced != nil
     @State private var resultColumnWidths: [String: CGFloat] = [:]
+    // A row opened from the results sheet covers the editor without taking it off screen.
+    @State private var coversEditorWithRow = false
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
 
     private var session: ConnectionSession? { coordinator.session }
@@ -272,8 +274,8 @@ struct QueryEditorView: View {
             .sheet(isPresented: resultsSheetBinding) {
                 editorPresentations(resultsSheet, inResultsSheet: true)
             }
-            .onChange(of: isExecuting) { _, running in
-                if running, placesResultsInSheet { showsResults = true }
+            .onChange(of: appError != nil) { _, failed in
+                if failed { revealResults() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
                 hasHardwareKeyboard = GCKeyboard.coalesced != nil
@@ -357,6 +359,10 @@ struct QueryEditorView: View {
         placesResultsInSheet && showsResults
     }
 
+    private func revealResults() {
+        if placesResultsInSheet { showsResults = true }
+    }
+
     private var resultsSheetBinding: Binding<Bool> {
         Binding(get: { presentsResultsSheet }, set: { showsResults = $0 })
     }
@@ -381,6 +387,8 @@ struct QueryEditorView: View {
     private var resultsSheet: some View {
         NavigationStack {
             resultsPane
+                .onAppear { coversEditorWithRow = false }
+                .onDisappear { coversEditorWithRow = true }
                 .navigationTitle(isSelecting ? selectionTitle : Text("Results"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -558,24 +566,31 @@ struct QueryEditorView: View {
 
     // An empty buffer only: a template never lands over text the person wrote.
     private var showsInsertSelect: Bool {
-        databaseType.speaksSQL && !tables.isEmpty && !isExecuting
-            && !query.contains { !$0.isWhitespace }
+        offersInsertSelect && !isExecuting && !query.contains { !$0.isWhitespace }
     }
 
     private var insertSelectMenu: some View {
         Menu {
-            ForEach(tables) { table in
-                if let template = QueryTemplate.selectAll(table: table.name, schema: activeSchema, type: databaseType) {
-                    Button(table.name) {
-                        add(template)
-                    }
-                }
-            }
+            insertSelectItems
         } label: {
             Label("Insert SELECT", systemImage: "text.insert")
         }
         .menuStyle(.button)
         .buttonStyle(.bordered)
+    }
+
+    private var offersInsertSelect: Bool {
+        databaseType.speaksSQL && !tables.isEmpty
+    }
+
+    private var insertSelectItems: some View {
+        ForEach(tables) { table in
+            if let template = QueryTemplate.selectAll(table: table.name, schema: activeSchema, type: databaseType) {
+                Button(table.name) {
+                    add(template)
+                }
+            }
+        }
     }
 
     // A template or history entry: Undo takes it back, so an editor not in the window yet takes it when it shows.
@@ -608,7 +623,8 @@ struct QueryEditorView: View {
     }
 
     private var menuActions: QueryEditorActions? {
-        guard QueryEditorActions.publishes(isOnScreen: isOnScreen, detail: coordinator.detail) else {
+        let isShown = isOnScreen && !(presentsResultsSheet && coversEditorWithRow)
+        guard QueryEditorActions.publishes(isOnScreen: isShown, detail: coordinator.detail) else {
             return nil
         }
         return QueryEditorActions(
@@ -842,6 +858,11 @@ struct QueryEditorView: View {
             columnWidths: $resultColumnWidths
         ) { index, column in
             resultCellMenu(columns: columns, rowIndex: index, column: column)
+        } rowPreview: { index in
+            let rows = window.rows
+            resultRowCard(columns: columns, row: rows.indices.contains(index) ? rows[index].displayValues() : [])
+                .padding()
+                .frame(maxWidth: 360, alignment: .leading)
         } row: { index, line in
             if let isSelected = viewModel.selection.pick(of: index) {
                 Button {
@@ -1034,6 +1055,16 @@ struct QueryEditorView: View {
                 showClearConfirmation = true
             } label: {
                 Label("Clear Query", systemImage: "trash")
+            }
+
+            // The run bar offers it only on an empty editor; here it adds after the text already written.
+            if offersInsertSelect {
+                Menu {
+                    insertSelectItems
+                } label: {
+                    Label("Insert SELECT", systemImage: "text.insert")
+                }
+                .disabled(isExecuting)
             }
 
             if !placesResultsInSheet, hasResultRows {
@@ -1296,10 +1327,13 @@ struct QueryEditorView: View {
         // A run with a `USE` in any window holds the session until the picker follows it, and an import until it ends.
         if let refusal = coordinator.runRefusal {
             appError = refusal
+            revealResults()
             return
         }
 
         isExecuting = true
+        // Here rather than on a change of isExecuting: a fast run ends before any update sees it running.
+        revealResults()
         let movesDatabase = coordinator.beginDatabaseMove(ifRunning: trimmed)
         let startedAt = Date()
         executionStartTime = startedAt

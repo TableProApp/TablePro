@@ -29,7 +29,7 @@ struct QueryEditorActionsTests {
         state.withdrawQueryEditor(second)
         #expect(state.queryEditor == nil)
 
-        let navigators = ConnectionNavigatorActions(select: { _ in }, showQueryEditor: {})
+        let navigators = ConnectionNavigatorActions(canShowQueryEditor: true, select: { _ in }, showQueryEditor: {})
         state.publishNavigators(navigators, from: first)
         state.publishNavigators(navigators, from: second)
         state.withdrawNavigators(first)
@@ -38,8 +38,8 @@ struct QueryEditorActionsTests {
         #expect(state.navigators == nil)
 
         let table = TableMenuActions(
-            canAddRow: true, canDeleteSelection: false, canGoToPreviousPage: false, canGoToNextPage: true,
-            addRow: {}, deleteSelection: {}, refresh: {}, previousPage: {}, nextPage: {}, find: {}
+            canAddRow: true, canDeleteSelection: false, canRefresh: true, canGoToPreviousPage: false,
+            canGoToNextPage: true, canFind: true, addRow: {}, deleteSelection: {}, refresh: {}, previousPage: {}, nextPage: {}, find: {}
         )
         state.publishTable(table, from: first)
         state.publishTable(table, from: second)

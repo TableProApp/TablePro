@@ -70,6 +70,17 @@ struct FilterSheetDraftTests {
         #expect(draft.applied.filters.isEmpty)
     }
 
+    @Test("A clause typed before Safe Mode left Off is not applied once the sheet stops offering it")
+    func clauseWithdrawnWhileOpen() {
+        var draft = FilterSheetDraft(filters: [Self.status], logicMode: .and, offersClause: true)
+        draft.mode = .raw
+        draft.clause = "total > 100"
+        draft.modes = FilterBarModes(offersRawClause: false, usesKeyPattern: false)
+        #expect(draft.mode == .conditions)
+        #expect(!draft.applied.filters.contains { $0.columnName == TableFilter.rawSQLColumn })
+        #expect(draft.applied.filters.map(\.columnName) == ["status"])
+    }
+
     @Test("A blank clause cannot be applied")
     func blankClause() {
         var draft = FilterSheetDraft(filters: [], logicMode: .and, offersClause: true)

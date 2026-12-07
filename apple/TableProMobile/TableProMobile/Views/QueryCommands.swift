@@ -19,6 +19,7 @@ struct QueryEditorActions {
 }
 
 struct ConnectionNavigatorActions {
+    let canShowQueryEditor: Bool
     let select: (ConnectionNavigator) -> Void
     let showQueryEditor: () -> Void
 }
@@ -27,8 +28,10 @@ struct ConnectionNavigatorActions {
 struct TableMenuActions {
     let canAddRow: Bool
     let canDeleteSelection: Bool
+    let canRefresh: Bool
     let canGoToPreviousPage: Bool
     let canGoToNextPage: Bool
+    let canFind: Bool
     let addRow: () -> Void
     let deleteSelection: () -> Void
     let refresh: () -> Void
@@ -41,6 +44,7 @@ struct TableMenuActions {
 struct LibraryMenuActions {
     let canEditLibrary: Bool
     let offersSample: Bool
+    let canOpenConnection: Bool
     let newConnection: () -> Void
     let openSample: () -> Void
     let welcomeTour: () -> Void
@@ -128,12 +132,12 @@ struct QueryCommands: Commands {
             // One editor per connection, so Command-T shows it rather than starting another, as New Query Tab does on the Mac.
             Button("Query Editor") { navigators?.showQueryEditor() }
                 .keyboardShortcut("t", modifiers: .command)
-                .disabled(navigators == nil)
+                .disabled(!(navigators?.canShowQueryEditor ?? false))
         }
         CommandGroup(after: .textEditing) {
             Button("Find…") { table?.find() }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(table == nil)
+                .disabled(!(table?.canFind ?? false))
         }
         CommandGroup(before: .sidebar) {
             // One section: loose items placed before the sidebar group came out in reverse on iPadOS 27.
@@ -175,7 +179,7 @@ struct QueryCommands: Commands {
             Divider()
             Button("Refresh") { table?.refresh() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(table == nil)
+                .disabled(!(table?.canRefresh ?? false))
             Divider()
             Button("Previous Page") { table?.previousPage() }
                 .keyboardShortcut("[", modifiers: .command)
@@ -188,7 +192,7 @@ struct QueryCommands: Commands {
             Button("Welcome Tour") { library?.welcomeTour() }
                 .disabled(!(library?.canEditLibrary ?? false))
             Button("Open Sample Database") { library?.openSample() }
-                .disabled(!(library?.offersSample ?? false))
+                .disabled(!(library?.offersSample ?? false) || !(library?.canOpenConnection ?? false))
         }
     }
 }

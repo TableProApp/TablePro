@@ -1177,7 +1177,7 @@ struct ConnectionListView: View {
     // MARK: - Menu Bar
 
     private var libraryMenuSignature: [Bool] {
-        [appState.isLibraryWritable, appState.activeProject == nil]
+        [appState.isLibraryWritable, appState.activeProject == nil, presenter.isHeldByEditor]
     }
 
     private func publishLibraryMenu() {
@@ -1185,6 +1185,8 @@ struct ConnectionListView: View {
             canEditLibrary: appState.isLibraryWritable,
             // The sample lands in no project, so a project's list would open it and never show it.
             offersSample: appState.activeProject == nil,
+            // A row with unsaved edits keeps the detail column, so no other connection opens over it.
+            canOpenConnection: !presenter.isHeldByEditor,
             newConnection: { perform(.addConnection) },
             openSample: { perform(.openSample) },
             welcomeTour: { presenter.presentSetupGuide() },

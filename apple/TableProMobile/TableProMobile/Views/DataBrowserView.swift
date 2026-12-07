@@ -85,6 +85,11 @@ struct DataBrowserView: View {
             && !connection.safeModeLevel.blocksWrites && !viewModel.columnDetails.isEmpty
     }
 
+    // A clause of the person's own runs inside the browse read, which no Safe Mode check reads, so only Off offers it.
+    private var offersSQLClause: Bool {
+        connection.type.speaksSQL && !(session?.driver is any DriverQueryBuilding) && connection.safeModeLevel == .off
+    }
+
     private var canDeleteRows: Bool {
         allowsRowEditing && browsesSQLRows && viewModel.canLocateRows && !connection.safeModeLevel.blocksWrites
     }
@@ -272,9 +277,14 @@ struct DataBrowserView: View {
                     columns: columns,
                     databaseType: connection.type,
                     operators: (session?.driver as? any DriverQueryBuilding)?.filterOperators ?? FilterOperator.allCases,
-                    offersSQLClause: connection.type.speaksSQL && !(session?.driver is any DriverQueryBuilding)
-                        && connection.safeModeLevel == .off,
-                    onApply: { Task { await viewModel.applyFilters() } },
+                    offersSQLClause: offersSQLClause,
+                    onApply: {
+                        // The sheet may have opened before Safe Mode changed in another window or over sync.
+                        if !offersSQLClause {
+                            viewModel.filters.removeAll { $0.columnName == TableFilter.rawSQLColumn }
+                        }
+                        Task { await viewModel.applyFilters() }
+                    },
                     onClear: { Task { await viewModel.clearFilters() } }
                 )
             }
@@ -514,6 +524,16 @@ struct DataBrowserView: View {
             columnWidths: $columnWidths
         ) { index, column in
             cellMenu(row: index, column: column)
+        } rowPreview: { index in
+            // The row itself can be thousands of points wide; the lift preview shows its card.
+            RowCard(
+                columns: columns,
+                columnDetails: viewModel.columnDetails,
+                row: rows.indices.contains(index) ? rows[index].displayValues() : [],
+                previewFieldCount: DuoLayoutResolver.regularPreviewFieldCount
+            )
+            .padding()
+            .frame(maxWidth: 360, alignment: .leading)
         } row: { index, line in
             if let isSelected = viewModel.selection.pick(of: index) {
                 Button {
@@ -1050,7 +1070,16 @@ struct DataBrowserView: View {
 
     // The actions hold closures, so this is what decides when the menu needs them again.
     private var tableMenuSignature: [Bool] {
-        [canInsertRow, canDeleteSelection, canGoToPreviousPage, canGoToNextPage, browsesSQLRows]
+        [canInsertRow, canDeleteSelection, canRefreshPage, canGoToPreviousPage, canGoToNextPage, canFind]
+    }
+
+    // Under a level that asks before reads, the first page waits for Load Rows, which asks and proves the owner.
+    private var canRefreshPage: Bool {
+        page == .data && !holdsFirstLoad
+    }
+
+    private var canFind: Bool {
+        browsesSQLRows && !holdsFirstLoad
     }
 
     private var canDeleteSelection: Bool {
@@ -1058,11 +1087,11 @@ struct DataBrowserView: View {
     }
 
     private var canGoToPreviousPage: Bool {
-        page == .data && viewModel.canGoToPreviousPage
+        canRefreshPage && viewModel.canGoToPreviousPage
     }
 
     private var canGoToNextPage: Bool {
-        page == .data && viewModel.canGoToNextPage
+        canRefreshPage && viewModel.canGoToNextPage
     }
 
     // A pushed referenced table takes the menu while it shows, and gives it back to this one when it goes.
@@ -1071,15 +1100,20 @@ struct DataBrowserView: View {
         menuState?.publishTable(TableMenuActions(
             canAddRow: canInsertRow,
             canDeleteSelection: canDeleteSelection,
+            canRefresh: canRefreshPage,
             canGoToPreviousPage: canGoToPreviousPage,
             canGoToNextPage: canGoToNextPage,
+            canFind: canFind,
             addRow: { showInsertSheet = true },
             deleteSelection: { confirmSelectionDelete(viewModel.selection.indices(within: rows.count)) },
-            refresh: { Task { await viewModel.load() } },
+            refresh: {
+                guard canRefreshPage else { return }
+                Task { await viewModel.load() }
+            },
             previousPage: { Task { await viewModel.goToPreviousPage() } },
             nextPage: { Task { await viewModel.goToNextPage() } },
             find: {
-                guard browsesSQLRows else { return }
+                guard canFind else { return }
                 page = .data
                 searchFocused = true
             }

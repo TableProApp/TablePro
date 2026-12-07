@@ -159,7 +159,7 @@ struct RowGridSort {
     let change: (SortState) -> Void
 }
 
-struct RowGrid<Line: View, CellMenu: View>: View {
+struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
     let columns: [ColumnInfo]
     let window: RowWindow
     let keyColumn: Int?
@@ -169,7 +169,8 @@ struct RowGrid<Line: View, CellMenu: View>: View {
     var sort: RowGridSort?
     @Binding var columnWidths: [String: CGFloat]
     @ViewBuilder let cellMenu: (_ row: Int, _ column: Int) -> CellMenu
-    @ViewBuilder let row: (_ index: Int, _ line: RowGridLine<CellMenu>) -> Line
+    @ViewBuilder let rowPreview: (_ row: Int) -> RowPreview
+    @ViewBuilder let row: (_ index: Int, _ line: RowGridLine<CellMenu, RowPreview>) -> Line
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
@@ -260,7 +261,8 @@ struct RowGrid<Line: View, CellMenu: View>: View {
                     row(index, RowGridLine(
                         columns: columns, values: rows[index].displayValues(), layout: layout, width: width, style: style,
                         isSelected: selectedRows.map { $0.contains(index) },
-                        menu: { column in cellMenu(index, column) }
+                        menu: { column in cellMenu(index, column) },
+                        preview: { rowPreview(index) }
                     ))
                 }
             } header: {
@@ -420,7 +422,7 @@ struct RowGridLineStyle {
     let selectionWidth: CGFloat
 }
 
-struct RowGridLine<CellMenu: View>: View {
+struct RowGridLine<CellMenu: View, RowPreview: View>: View {
     let columns: [ColumnInfo]
     let values: [String?]
     let layout: RowGridLayout
@@ -430,6 +432,7 @@ struct RowGridLine<CellMenu: View>: View {
     let isSelected: Bool?
     // The cell's own menu, so Copy Value names the value under the finger or the pointer.
     let menu: (_ column: Int) -> CellMenu
+    let preview: () -> RowPreview
 
     // Opaque, so the pinned cells still cover the columns scrolled under them.
     private var background: Color {
@@ -447,7 +450,9 @@ struct RowGridLine<CellMenu: View>: View {
                         .frame(width: layout.widths[position], alignment: .leading)
                         .contentShape(.rect)
                         // In Select mode a long press belongs to the selection, so the cells offer no menu.
-                        .modifier(RowGridMenu(isEnabled: isSelected == nil) { menu(layout.order[position]) })
+                        .modifier(RowGridCellMenu(isEnabled: isSelected == nil, preview: preview) {
+                            menu(layout.order[position])
+                        })
                 }
                 .modifier(RowGridCell(isPinned: position == 0, style: style, background: background))
             }
@@ -503,6 +508,20 @@ private struct RowGridMenu<MenuItems: View>: ViewModifier {
     func body(content: Content) -> some View {
         if isEnabled {
             content.contextMenu { items() }
+        } else {
+            content
+        }
+    }
+}
+
+private struct RowGridCellMenu<MenuItems: View, Preview: View>: ViewModifier {
+    let isEnabled: Bool
+    let preview: () -> Preview
+    @ViewBuilder let items: () -> MenuItems
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.contextMenu { items() } preview: { preview() }
         } else {
             content
         }

@@ -98,6 +98,7 @@ private struct OpenConnectionHost: ViewModifier {
             }
             .onChange(of: editorHold, initial: true) { syncEditorHold() }
             .onChange(of: coordinator.map(ObjectIdentifier.init), initial: true) { publishNavigators() }
+            .onChange(of: [isConnected, presenter.isHeldByEditor]) { publishNavigators() }
             .onChange(of: isRemoved, initial: true) { _, removed in
                 guard removed else { return }
                 showDeletedAlert = true
@@ -199,6 +200,8 @@ private struct OpenConnectionHost: ViewModifier {
             return
         }
         menuState?.publishNavigators(ConnectionNavigatorActions(
+            // A row with unsaved edits holds the detail column, and an unconnected one shows no editor.
+            canShowQueryEditor: isConnected && !presenter.isHeldByEditor,
             select: { [presenter] navigator in
                 coordinator.navigator = navigator
                 presenter.compactColumn = .content
