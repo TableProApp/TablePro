@@ -12275,6 +12275,9 @@
     "%lld changes couldn't be uploaded and stay on this Mac." : {
 
     },
+    "%lld changes have not been saved." : {
+
+    },
     "%lld changes here were never uploaded to the earlier account." : {
 
     },
@@ -12906,6 +12909,9 @@
           }
         }
       }
+    },
+    "%lld more" : {
+
     },
     "%lld more issues" : {
 
@@ -15508,6 +15514,9 @@
       }
     },
     "1 change couldn't be uploaded and stays on this Mac." : {
+
+    },
+    "1 change has not been saved." : {
 
     },
     "1 change here was never uploaded to the earlier account." : {
@@ -29705,6 +29714,9 @@
         }
       }
     },
+    "Another page replaces these rows." : {
+
+    },
     "Another profile already has this name." : {
       "localizations" : {
         "fr" : {
@@ -29746,6 +29758,9 @@
       }
     },
     "Another program is already listening on local port %d. Choose another port for the Cloud SQL Auth Proxy, or leave it empty." : {
+
+    },
+    "Another result replaces this one." : {
 
     },
     "Another selected row adds the same query." : {
@@ -39635,6 +39650,9 @@
     "Can't Read Your Connections" : {
 
     },
+    "Can't Save Changes to %@" : {
+
+    },
     "Can't Show This Result" : {
       "localizations" : {
         "fr" : {
@@ -42981,6 +42999,9 @@
           }
         }
       }
+    },
+    "Changing which rows show replaces them." : {
+
     },
     "Channel" : {
 
@@ -47640,6 +47661,9 @@
         }
       }
     },
+    "Clearing removes the results." : {
+
+    },
     "Clearing the results will discard all unsaved changes." : {
 
     },
@@ -49518,6 +49542,9 @@
       }
     },
     "Closing stops this work." : {
+
+    },
+    "Closing this result removes its rows." : {
 
     },
     "Closing this result will discard all unsaved changes." : {
@@ -52960,6 +52987,12 @@
           }
         }
       }
+    },
+    "Comment Not Saved" : {
+
+    },
+    "comment on %@" : {
+
     },
     "Comment Unavailable" : {
       "localizations" : {
@@ -77757,6 +77790,9 @@
         }
       }
     },
+    "Don't Save discards them." : {
+
+    },
     "Don't Share" : {
 
     },
@@ -78529,6 +78565,9 @@
           }
         }
       }
+    },
+    "drop %@" : {
+
     },
     "Drop %@" : {
       "localizations" : {
@@ -95658,6 +95697,9 @@
           }
         }
       }
+    },
+    "Filtering reloads the rows." : {
+
     },
     "Filtering…" : {
       "localizations" : {
@@ -117298,6 +117340,9 @@
         }
       }
     },
+    "Leave the comment empty to remove it. The change is written when you save." : {
+
+    },
     "Leave the principal and password blank to use your existing Kerberos ticket. Run kinit user@REALM.COM in Terminal first if you don't have one." : {
       "localizations" : {
         "fr" : {
@@ -130225,6 +130270,9 @@
     "Moving back to iCloud…" : {
 
     },
+    "Moving this tab to another database or schema reloads it." : {
+
+    },
     "Moving this tab to another database or schema will discard all unsaved changes." : {
 
     },
@@ -130237,6 +130285,9 @@
           }
         }
       }
+    },
+    "Moving through this tab's history replaces what it shows." : {
+
     },
     "Moving to TablePro Sync…" : {
 
@@ -141379,6 +141430,9 @@
         }
       }
     },
+    "Not connected to the database." : {
+
+    },
     "Not connected to the Kafka cluster." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -142925,6 +142979,9 @@
 
     },
     "Nothing is at this path. Start the server, or check the path." : {
+
+    },
+    "Nothing is dropped until you save your changes." : {
 
     },
     "Nothing is left to copy once the target is taken into account." : {
@@ -167537,6 +167594,9 @@
         }
       }
     },
+    "Refresh reloads the rows." : {
+
+    },
     "Refresh the materialized view “%@”?" : {
       "localizations" : {
         "fr" : {
@@ -179739,6 +179799,9 @@
     "Running query in “%1$@” on %2$@" : {
 
     },
+    "Running the query replaces this result." : {
+
+    },
     "Running the query will replace this result and discard all unsaved changes." : {
 
     },
@@ -181056,6 +181119,9 @@
           }
         }
       }
+    },
+    "Save Changes to %@?" : {
+
     },
     "Save column and primary key changes before converting existing columns." : {
 
@@ -192730,6 +192796,9 @@
     "Show the messages that arrived while paused" : {
 
     },
+    "Show the tab to save its changes." : {
+
+    },
     "Show Themes Folder in Finder" : {
       "localizations" : {
         "fr" : {
@@ -193246,6 +193315,9 @@
           }
         }
       }
+    },
+    "Showing or hiding columns reloads the rows." : {
+
     },
     "Showing or hiding columns will reload data and discard all unsaved changes." : {
       "localizations" : {
@@ -197491,6 +197563,9 @@
           }
         }
       }
+    },
+    "Sorting reloads the rows." : {
+
     },
     "Sorting will reload data and discard all unsaved changes." : {
       "localizations" : {
@@ -227449,6 +227524,9 @@
         }
       }
     },
+    "This connection is read-only." : {
+
+    },
     "This connection link could not be read: %@" : {
 
     },
@@ -237441,6 +237519,9 @@
           }
         }
       }
+    },
+    "truncate %@" : {
+
     },
     "Truncate %d tables" : {
       "localizations" : {
