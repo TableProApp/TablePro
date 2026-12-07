@@ -326,16 +326,30 @@ struct MainContentView: View {
             isPresented: dismiss,
             statements: coordinator.toolbarState.previewStatements,
             databaseType: coordinator.toolbarState.databaseType,
-            primaryAction: coordinator.activeStructureSession.flatMap { session -> SQLReviewSheet.PrimaryAction? in
-                guard session.hasChanges else { return nil }
-                return SQLReviewSheet.PrimaryAction(
-                    title: String(localized: "Save Changes"),
-                    isDestructive: false,
-                    work: .immediate {
-                        coordinator.activeSheet = nil
-                        session.save()
-                    }
-                )
+            primaryAction: sqlPreviewPrimaryAction
+        )
+    }
+
+    // The sheet saves what it shows: the staged structure, or else the grid's edits and the sidebar's table operations.
+    private var sqlPreviewPrimaryAction: SQLReviewSheet.PrimaryAction? {
+        if let session = coordinator.activeStructureSession, session.hasChanges {
+            return SQLReviewSheet.PrimaryAction(
+                title: String(localized: "Save Changes"),
+                isDestructive: false,
+                work: .immediate {
+                    coordinator.activeSheet = nil
+                    session.save()
+                }
+            )
+        }
+        guard let commandActions, commandActions.hasDataWork,
+              coordinator.saveBlockingIssue(forTab: tabManager.selectedTabId) == nil else { return nil }
+        return SQLReviewSheet.PrimaryAction(
+            title: String(localized: "Save Changes"),
+            isDestructive: false,
+            work: .immediate {
+                coordinator.activeSheet = nil
+                commandActions.saveDataWork()
             }
         )
     }
@@ -587,7 +601,11 @@ struct MainContentView: View {
             },
             onGoToPage: { page in
                 coordinator.goToPage(page)
-            }
+            },
+            stagedObjects: StagedObjectNames(
+                truncated: pendingTruncates.map(\.table.name),
+                dropped: pendingDeletes.map(\.table.name)
+            )
         )
     }
 }

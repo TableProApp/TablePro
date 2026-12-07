@@ -37,6 +37,7 @@ struct MainEditorContentView: View {
     let onPageSizeChange: (Int) -> Void
     let onShowAll: () -> Void
     let onGoToPage: (Int) -> Void
+    var stagedObjects = StagedObjectNames()
 
     @State private var serverDashboardViewModels: [UUID: ServerDashboardViewModel] = [:]
     @State private var usersRolesViewModels: [UUID: UsersRolesViewModel] = [:]
@@ -607,6 +608,10 @@ struct MainEditorContentView: View {
             resultContent(presentation.content, tab: tab, rows: rows)
                 .gridStandInBackground(isActive: presentation.content.standsInForGrid)
 
+            if showsPendingChangesBar(tab: tab) {
+                pendingChangesBar
+            }
+
             if presentation.showsStatusBar {
                 if let model = coordinator.activeGridModel {
                     // The results section is reused across tabs so the grid controller can be (G4b); key the reader to
@@ -621,6 +626,29 @@ struct MainEditorContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // Above the status bar while Save has rows or sidebar operations to write; a Structure view shows its own.
+    private func showsPendingChangesBar(tab: QueryTab) -> Bool {
+        guard tab.tabType == .table || tab.tabType == .query,
+              tab.display.resultsViewMode != .structure else { return false }
+        return changeManager.hasChanges || !stagedObjects.isEmpty
+    }
+
+    private var pendingChangesBar: some View {
+        let summary = changeManager.pending.summary
+        return PendingChangesBar(
+            summary: PendingChangeSummary(
+                added: summary.added,
+                edited: summary.edited,
+                deleted: summary.deleted + stagedObjects.count
+            ),
+            message: PendingChangesDescription.message(rows: summary, objects: stagedObjects),
+            isCommitting: coordinator.isSavingSelectedTab,
+            onReview: { coordinator.commandActions?.previewSQL() },
+            onDiscard: { coordinator.commandActions?.discardChanges() },
+            onCommit: { coordinator.commandActions?.saveChanges() }
+        )
     }
 
     @ViewBuilder
