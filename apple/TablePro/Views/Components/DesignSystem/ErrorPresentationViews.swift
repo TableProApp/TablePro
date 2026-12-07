@@ -37,7 +37,7 @@ struct ErrorNoticeBar: View {
             severity: .error,
             message: presentation.title,
             detail: presentation.message,
-            actions: [actions.recovery.first, actions.showDetails].compactMap { $0 }
+            actions: actions.all
         )
     }
 }
@@ -46,6 +46,12 @@ struct ErrorNoticeBar: View {
 struct ErrorPresentationActions {
     let recovery: [PaneAction]
     let showDetails: PaneAction?
+
+    // Every fix, not only the first: a TLS failure offers Edit Connection and Try Again, and without details no sheet
+    // offers the second.
+    var all: [PaneAction] {
+        recovery + [showDetails].compactMap { $0 }
+    }
 
     init(_ presentation: ErrorPresentation, perform: @escaping @MainActor (RecoveryAction) -> Void) {
         recovery = presentation.actions.map { action in

@@ -78,5 +78,7 @@ internal final class RowInspectorState: ObservableObject {
 internal struct InspectorValueReadFailure: Equatable {
     internal let tabId: UUID
     internal let rowID: RowID
+    // Row IDs are positional, so the failure also names the rows it was about.
+    internal let contentEpoch: Int
     internal let presentation: ErrorPresentation
 }

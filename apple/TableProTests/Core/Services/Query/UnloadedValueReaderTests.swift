@@ -279,6 +279,34 @@ struct UnloadedValueLoadTests {
         #expect(paneState.inspector.valueReadFailure == nil)
         #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id).value(at: 0, column: 1) == .bytes(Data([7, 7])))
     }
+
+    // Row IDs are positional: the failure stayed on a new first row whose values were all loaded.
+    @Test("A read failure leaves once the rows are replaced and the row has nothing to load")
+    func readFailureLeavesWithItsRows() async throws {
+        let connection = TestFixtures.makeConnection(type: .mysql)
+        let driver = BlobAnsweringDriver(connection: connection, rows: [])
+        driver.failure = DatabaseError.queryFailed("permission denied for table files")
+        let fixture = CoordinatorFixture(connection: connection, driver: driver)
+        let paneState = TrailingPaneState()
+        fixture.coordinator.trailingPaneState = paneState
+        var tab = QueryTab(title: "files", query: "", tabType: .table, tableName: "files")
+        tab.tableContext.primaryKeyColumns = ["id"]
+        let columns = ["id", "data"]
+        let columnTypes: [ColumnType] = [.integer(rawType: "INT"), .blob(rawType: "LONGBLOB")]
+        fixture.addTab(tab, rows: TableRows.from(
+            queryRows: [["1", .null]], columns: columns, columnTypes: columnTypes, unloadedCells: [0: [1: 10]]
+        ))
+        await fixture.coordinator.loadInspectorRowValues(tabId: tab.id, rowID: .existing(0))
+        #expect(paneState.inspector.valueReadFailure != nil)
+
+        fixture.coordinator.setActiveTableRows(
+            TableRows.from(queryRows: [["9", .bytes(Data([1]))]], columns: columns, columnTypes: columnTypes),
+            for: tab.id
+        )
+        await fixture.coordinator.loadInspectorRowValues(tabId: tab.id, rowID: .existing(0))
+
+        #expect(paneState.inspector.valueReadFailure == nil)
+    }
 }
 
 @MainActor

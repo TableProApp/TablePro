@@ -86,8 +86,9 @@ struct FieldEditState: Identifiable {
     }
 
     // The key a Go to jump looks up: the one value every selected row holds, never NULL, DEFAULT or SQL to be written.
+    // Not a binary key: the follow compares text, so the bytes read as Latin-1 match no row.
     var followedForeignKeyValue: String? {
-        guard foreignKey != nil, !hasMultipleValues, !isAbsent, !isUnloaded,
+        guard foreignKey != nil, !isBinaryValue, !hasMultipleValues, !isAbsent, !isUnloaded,
               !isPendingNull, !isPendingDefault, !isPendingExpression, !isPendingRemoval,
               let value = pendingValue ?? originalValue, !value.isEmpty else { return nil }
         return value

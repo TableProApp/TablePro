@@ -83,15 +83,20 @@ extension MainContentCoordinator {
     // A failure stays in the inspector: an alert per selected row stacked a sheet for every arrow key press.
     func loadInspectorRowValues(tabId: UUID, rowID: RowID) async {
         let inspector = trailingPaneState?.inspector
-        if inspector?.valueReadFailure.map({ $0.tabId != tabId || $0.rowID != rowID }) == true {
+        let epoch = tabExecution.contentEpoch(for: tabId)
+        let hasUnloaded = tabManager.selectedTabId == tabId
+            && tabSessionRegistry.tableRows(for: tabId).hasUnloadedValues(rowID)
+        // A failure about other rows, or about a row that now has nothing to load, is not this row's.
+        if let failure = inspector?.valueReadFailure,
+           failure.tabId != tabId || failure.rowID != rowID || failure.contentEpoch != epoch || !hasUnloaded {
             inspector?.valueReadFailure = nil
         }
-        guard tabManager.selectedTabId == tabId,
-              tabSessionRegistry.tableRows(for: tabId).hasUnloadedValues(rowID) else { return }
+        guard hasUnloaded else { return }
         let loaded = await loadUnloadedValues(tabId: tabId, rowIDs: [rowID]) { presentation in
             inspector?.valueReadFailure = InspectorValueReadFailure(
                 tabId: tabId,
                 rowID: rowID,
+                contentEpoch: epoch,
                 presentation: presentation.offeringRetry()
             )
         }

@@ -18,6 +18,21 @@ struct ErrorAlertTests {
     private static let escape = "\u{1B}"
     private static let returnKey = "\r"
 
+    // The notice kept only the first fix, so a TLS failure offered Edit Connection and no Try Again.
+    @Test("A pane's error notice offers every fix, then the details")
+    func noticeOffersEveryFix() {
+        let presentation = ErrorPresentation(
+            title: "Could Not Load Value",
+            message: "SSL handshake failed.",
+            details: "SSL error 1",
+            actions: [.editConnection, .retry]
+        )
+        let actions = ErrorPresentationActions(presentation) { _ in }
+        #expect(actions.all.map { $0.title } == [
+            RecoveryAction.editConnection.title, RecoveryAction.retry.title, String(localized: "Show Details"),
+        ])
+    }
+
     @Test("An error with nothing to do shows OK alone, on Return")
     func plainErrorShowsOK() {
         let alert = ErrorAlert(ErrorPresentation(title: "Could Not Save", message: "Disk full."))

@@ -24,7 +24,8 @@ struct ForeignKeyJumpTests {
     private func makeField(
         rows: [[String?]] = [["13"]],
         foreignKeys: [String: ForeignKeyInfo] = ["customer_id": ForeignKeyJumpTests.customer],
-        unloadedCells: [Set<Int>] = []
+        unloadedCells: [Set<Int>] = [],
+        binaryColumns: Set<Int> = []
     ) throws -> FieldEditState {
         let state = MultiRowEditState()
         state.configure(
@@ -33,7 +34,8 @@ struct ForeignKeyJumpTests {
             unloadedCells: unloadedCells,
             columns: ["customer_id"],
             columnTypes: [.integer(rawType: "INT")],
-            foreignKeys: foreignKeys
+            foreignKeys: foreignKeys,
+            binaryColumns: binaryColumns
         )
         return try #require(state.fields.first)
     }
@@ -90,6 +92,12 @@ struct ForeignKeyJumpTests {
     @Test("Every selected row holding the same key can be followed")
     func agreeingRowsAreFollowed() throws {
         #expect(try makeField(rows: [["13"], ["13"]]).followedForeignKeyValue == "13")
+    }
+
+    // A BLOB key read as Latin-1 text matched no row on the referenced table.
+    @Test("A binary key offers no jump")
+    func binaryKeyIsNotFollowed() throws {
+        #expect(try makeField(rows: [["AB"]], binaryColumns: [0]).followedForeignKeyValue == nil)
     }
 
     @Test("A list with no way to follow a key, as a data file's, offers no jump")
