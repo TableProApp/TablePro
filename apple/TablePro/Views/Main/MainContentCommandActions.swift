@@ -832,24 +832,6 @@ final class MainContentCommandActions: ObservableObject {
 
     // MARK: - Data Operations (Group A: Called Directly)
 
-    var hasDataWork: Bool { hasRowOrTableWork || coordinator?.stagedObjectOperations.isEmpty == false }
-
-    var hasRowOrTableWork: Bool {
-        coordinator?.changeManager.hasChanges == true
-            || !pendingTruncates.wrappedValue.isEmpty
-            || !pendingDeletes.wrappedValue.isEmpty
-    }
-
-    // What Save would write for the grid: cell edits, the staged TRUNCATE and DROP, and the sidebar's object changes.
-    func discardDataWork() {
-        var truncates = pendingTruncates.wrappedValue
-        var deletes = pendingDeletes.wrappedValue
-        coordinator?.handleDiscard(pendingTruncates: &truncates, pendingDeletes: &deletes)
-        pendingTruncates.wrappedValue = truncates
-        pendingDeletes.wrappedValue = deletes
-        coordinator?.unstageObjectOperations()
-    }
-
     func restorePreviousValues() {
         guard coordinator?.admitsSheetCommand() == true else { return }
         coordinator?.rewindLastSave()
@@ -1477,5 +1459,26 @@ extension MainContentCommandActions {
             DataGridCommandScope(selection: model.selection, focus: nil, isRowHeader: true),
             as: commands.rowCopyFormat
         )
+    }
+}
+
+// Same file: these read the private staged truncates and drops.
+extension MainContentCommandActions {
+    var hasDataWork: Bool { hasRowOrTableWork || coordinator?.stagedObjectOperations.isEmpty == false }
+
+    var hasRowOrTableWork: Bool {
+        coordinator?.changeManager.hasChanges == true
+            || !pendingTruncates.wrappedValue.isEmpty
+            || !pendingDeletes.wrappedValue.isEmpty
+    }
+
+    // What Save would write for the grid: cell edits, the staged TRUNCATE and DROP, and the sidebar's object changes.
+    func discardDataWork() {
+        var truncates = pendingTruncates.wrappedValue
+        var deletes = pendingDeletes.wrappedValue
+        coordinator?.handleDiscard(pendingTruncates: &truncates, pendingDeletes: &deletes)
+        pendingTruncates.wrappedValue = truncates
+        pendingDeletes.wrappedValue = deletes
+        coordinator?.unstageObjectOperations()
     }
 }
