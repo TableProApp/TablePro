@@ -632,7 +632,11 @@ struct MainEditorContentView: View {
     ) -> some View {
         switch content {
         case .idle:
-            Color.clear
+            if tab.tabType == .query {
+                StatePane(QueryResultStates.beforeFirstRun(run: idleRunAction(tabId: tab.id)))
+            } else {
+                Color.clear
+            }
         case .executing:
             ExecutingResultPane()
         case let .structure(tableName):
@@ -709,6 +713,15 @@ struct MainEditorContentView: View {
             ServerOutputView(output: output)
         case let .unavailable(mode):
             unavailableModeView(mode)
+        }
+    }
+
+    // Without a session there is nothing Run could reach, so the pane only explains itself.
+    private func idleRunAction(tabId: UUID) -> PaneAction? {
+        guard MainWindowToolbar.hasLiveSession(coordinator.toolbarState.connectionState) else { return nil }
+        let title = AppSettingsManager.shared.keyboard.shortcutHint(String(localized: "Run"), for: .executeQuery)
+        return PaneAction(title, systemImage: "play.fill", identifier: "results-run") {
+            coordinator.runQuery(onTab: tabId, viewport: .keepPlace)
         }
     }
 

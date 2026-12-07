@@ -2,9 +2,6 @@
 //  ResultSuccessView.swift
 //  TablePro
 //
-//  Compact DDL/DML success view for the results panel.
-//  Replaces the full-screen QuerySuccessView for multi-result contexts.
-//
 
 import SwiftUI
 import TableProPluginKit
@@ -15,19 +12,23 @@ struct ResultSuccessView: View {
     let statusMessage: String?
     var serverOutput: PluginServerOutput = .none
 
-    private var primaryMessage: String {
-        if rowsAffected == 0, let status = statusMessage, !status.isEmpty {
-            return status
-        }
-        if rowsAffected == 0 {
-            return String(localized: "Query executed successfully")
-        }
-        return String(format: String(localized: "%lld row(s) affected"), Int64(rowsAffected))
+    private var message: String? {
+        QueryResultStates.statementRanMessage(rowsAffected: rowsAffected, executionTime: executionTime)
+    }
+
+    private var footnote: String? {
+        guard let statusMessage, !statusMessage.isEmpty else { return nil }
+        return statusMessage
     }
 
     var body: some View {
         if serverOutput.isEmpty {
-            summary
+            StatePane(.empty(PaneState.Empty(
+                title: QueryResultStates.statementRanTitle,
+                message: message,
+                systemImage: "checkmark.circle",
+                footnote: footnote
+            )))
         } else {
             VStack(spacing: 0) {
                 compactSummary
@@ -37,46 +38,24 @@ struct ResultSuccessView: View {
         }
     }
 
-    /// The summary on one line, so the output under it gets the height.
+    // One line, so the server output under it gets the height.
     private var compactSummary: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .accessibilityHidden(true)
-            Text(primaryMessage)
-            if let time = executionTime {
-                Text(String(format: "%.3fs", time))
+        HStack {
+            Label(QueryResultStates.statementRanTitle, systemImage: "checkmark.circle")
+            if let message {
+                Text(message)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+            }
+            if let footnote {
+                Text(footnote)
+                    .foregroundStyle(.secondary)
             }
             Spacer()
         }
         .font(.subheadline)
-        .padding(.horizontal, 12)
+        .padding(.horizontal)
         .padding(.vertical, 8)
-    }
-
-    private var summary: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "checkmark.circle.fill")
-                .font(.largeTitle)
-                .foregroundStyle(.green)
-            Text(primaryMessage)
-                .font(.body)
-            if let time = executionTime {
-                Text(String(format: "%.3fs", time))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            if rowsAffected > 0, let status = statusMessage, !status.isEmpty {
-                Text(status)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
