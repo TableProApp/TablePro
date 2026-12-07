@@ -24,12 +24,29 @@ struct QueryEditorView: View {
     @State private var query = ""
     @State private var editorFocused = false
     @State private var editorHandle = SQLEditorHandle()
-    @State private var viewModel = QueryEditorViewModel()
     @State private var completion = QueryCompletionController()
-    @State private var appError: AppError?
-    @State private var isExecuting = false
-    @State private var executionTime: TimeInterval?
-    @State private var executeTask: Task<Void, Never>?
+    private var run: QueryEditorRun { coordinator.queryEditorRun }
+    private var viewModel: QueryEditorViewModel { run.viewModel }
+    private var isExecuting: Bool {
+        get { run.isExecuting }
+        nonmutating set { run.isExecuting = newValue }
+    }
+    private var executionTime: TimeInterval? {
+        get { run.executionTime }
+        nonmutating set { run.executionTime = newValue }
+    }
+    private var executeTask: Task<Void, Never>? {
+        get { run.executeTask }
+        nonmutating set { run.executeTask = newValue }
+    }
+    private var appError: AppError? {
+        get { run.appError }
+        nonmutating set { run.appError = newValue }
+    }
+    private var executionStartTime: Date? {
+        get { run.executionStartTime }
+        nonmutating set { run.executionStartTime = newValue }
+    }
 
     private var resultRowCount: Int {
         viewModel.window.count
@@ -44,7 +61,6 @@ struct QueryEditorView: View {
     init(connectionId: UUID) {
         _sceneQuery = SceneStorage("queryEditor.text.\(connectionId.uuidString)")
     }
-    @State private var executionStartTime: Date?
     @State private var showQueryConfirmation = false
     @State private var showWriteBlockedAlert = false
     @State private var showFunctionBlockedAlert = false
@@ -57,8 +73,7 @@ struct QueryEditorView: View {
     @State private var hapticSuccess = false
     @State private var hapticError = false
     @State private var containerSize: CGSize = .zero
-    @State private var savedQueriesRoute: SavedQueriesSheetRoute?
-    @State private var savedQueryFolderExpansion: Set<UUID> = []
+    @State private var savedQuerySQL: SavedQuerySQL?
     @State private var exportItem: MobileExportItem?
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
 
@@ -280,13 +295,8 @@ struct QueryEditorView: View {
             )
         }
         .toolbar { selectionBar }
-        .toolbar(isSelecting ? .hidden : .automatic, for: .tabBar)
-        .sheet(item: $savedQueriesRoute) { route in
-            SavedQueriesSheet(
-                route: route,
-                connectionId: connectionId,
-                expandedFolderIds: $savedQueryFolderExpansion
-            ) { coordinator.pendingQuery = SavedQueryDraft.editorText(opening: $0) }
+        .sheet(item: $savedQuerySQL) { item in
+            SavedQueriesSheet(sql: item.sql, connectionId: connectionId)
         }
         .confirmationDialog(
             String(localized: "Clear Query"),
@@ -439,7 +449,7 @@ struct QueryEditorView: View {
     }
 
     private var menuActions: QueryEditorActions? {
-        guard QueryEditorActions.publishes(isOnScreen: isOnScreen, selectedTab: coordinator.selectedTab) else {
+        guard QueryEditorActions.publishes(isOnScreen: isOnScreen, detail: coordinator.detail) else {
             return nil
         }
         return QueryEditorActions(
@@ -786,25 +796,13 @@ struct QueryEditorView: View {
     private var queryMenu: some View {
         Menu {
             Button {
-                savedQueriesRoute = .list
-            } label: {
-                Label("Saved Queries", systemImage: "list.star")
-            }
-
-            Button {
-                savedQueriesRoute = SavedQueryDraft.savableSQL(from: query).map { SavedQueriesSheetRoute.save(sql: $0) }
+                savedQuerySQL = SavedQueryDraft.savableSQL(from: query).map(SavedQuerySQL.init)
             } label: {
                 Label("Save Query…", systemImage: "star")
             }
             .disabled(!query.contains { !$0.isWhitespace } || appState.savedQueries.status != .ready)
 
             Divider()
-
-            Button {
-                coordinator.selectedTab = .history
-            } label: {
-                Label("History", systemImage: "clock")
-            }
 
             Button {
                 runAllStatements(dismissingKeyboard: true)

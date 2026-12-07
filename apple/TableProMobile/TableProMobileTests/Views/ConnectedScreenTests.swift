@@ -20,16 +20,16 @@ struct ConnectedScreenTests {
         ConnectedScreen.resolve(phase: phase, isReconnecting: isReconnecting, isHeldByEditor: isHeldByEditor)
     }
 
-    private func showsTabs(_ screen: ConnectedScreen) -> Bool {
-        guard case .tabs = screen else { return false }
+    private func showsNavigators(_ screen: ConnectedScreen) -> Bool {
+        guard case .navigators = screen else { return false }
         return true
     }
 
-    @Test("A connected session shows the tabs whether or not an editor holds them")
-    func connectedShowsTabs() {
-        #expect(showsTabs(screen(.connected)))
-        #expect(showsTabs(screen(.connected, isHeldByEditor: true)))
-        #expect(showsTabs(screen(.connected, isReconnecting: true)))
+    @Test("A connected session shows the navigators whether or not an editor holds them")
+    func connectedShowsNavigators() {
+        #expect(showsNavigators(screen(.connected)))
+        #expect(showsNavigators(screen(.connected, isHeldByEditor: true)))
+        #expect(showsNavigators(screen(.connected, isReconnecting: true)))
     }
 
     @Test("A failure with no unsaved edits shows the error")
@@ -67,12 +67,12 @@ struct ConnectedScreenTests {
         }
     }
 
-    @Test("A failed or lost session under unsaved edits keeps the tabs and the editor on screen")
-    func failureUnderEditsKeepsTabs() {
-        #expect(showsTabs(screen(.failed(failure), isHeldByEditor: true)))
-        #expect(showsTabs(screen(.lost(failure), isHeldByEditor: true)))
-        #expect(showsTabs(screen(.connecting, isHeldByEditor: true)))
-        #expect(showsTabs(screen(.notConnected, isHeldByEditor: true)))
+    @Test("A failed or lost session under unsaved edits keeps the navigators and the editor on screen")
+    func failureUnderEditsKeepsNavigators() {
+        #expect(showsNavigators(screen(.failed(failure), isHeldByEditor: true)))
+        #expect(showsNavigators(screen(.lost(failure), isHeldByEditor: true)))
+        #expect(showsNavigators(screen(.connecting, isHeldByEditor: true)))
+        #expect(showsNavigators(screen(.notConnected, isHeldByEditor: true)))
     }
 
     @Test("Connecting with no unsaved edits shows the connecting screen")

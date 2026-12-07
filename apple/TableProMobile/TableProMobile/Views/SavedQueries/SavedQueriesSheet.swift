@@ -1,33 +1,24 @@
 import SwiftUI
 
-enum SavedQueriesSheetRoute: Identifiable, Hashable {
-    case list
-    case save(sql: String)
+struct SavedQuerySQL: Identifiable {
+    let sql: String
 
-    var id: String {
-        switch self {
-        case .list:
-            "list"
-        case .save:
-            "save"
-        }
-    }
+    var id: String { sql }
 }
 
+// Saving from the editor; browsing lives in the connection's Queries navigator.
 struct SavedQueriesSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
 
-    let route: SavedQueriesSheetRoute
+    let sql: String
     let connectionId: UUID
-    @Binding var expandedFolderIds: Set<UUID>
-    let onOpen: (String) -> Void
 
     var body: some View {
         NavigationStack {
             switch appState.savedQueries.status {
             case .ready:
-                content
+                SavedQueryFormView(newQuery: sql, connectionId: connectionId)
             case .loading:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,19 +28,6 @@ struct SavedQueriesSheet: View {
             case .failed:
                 unavailableView
             }
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch route {
-        case .list:
-            SavedQueryListView(connectionId: connectionId, expandedFolderIds: $expandedFolderIds) { sql in
-                onOpen(sql)
-                dismiss()
-            }
-        case .save(let sql):
-            SavedQueryFormView(newQuery: sql, connectionId: connectionId)
         }
     }
 

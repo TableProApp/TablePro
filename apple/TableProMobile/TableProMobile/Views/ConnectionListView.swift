@@ -1,7 +1,9 @@
 import CloudKit
+import os
 import SwiftUI
 import TableProConnectionLibrary
 import TableProImport
+import TableProLogRedaction
 import TableProModels
 import TableProSyncTransport
 import TipKit
@@ -13,11 +15,15 @@ nonisolated struct ConnectionTagToken: Identifiable, Hashable, Sendable {
 }
 
 struct ConnectionListView: View {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionListView")
+
     @Environment(AppState.self) private var appState
     @Environment(AppLockState.self) private var lockState
     @Environment(ConnectionCoordinatorStore.self) private var coordinatorStore
     @Environment(ScenePresenter.self) private var presenter
     @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @SceneStorage("lastConnectionId") private var selectedConnectionIdString: String?
 
     @State private var searchText = ""
@@ -30,12 +36,13 @@ struct ConnectionListView: View {
     @State private var groupPendingDeletion: ConnectionGroup?
     @State private var isConfirmingSampleReset = false
     @State private var showingFileImporter = false
-
-    /// Whether SwiftUI has the connection cover on screen, which is not the same question as whether
-    /// a connection is selected. Measured on iOS 27: a cover whose item the body already read is
-    /// still cancelled without a trace when a handler in the same update clears it, so only a cover
-    /// that is on screen dismisses, and only one that is on screen can be waited on.
-    @State private var isConnectionCoverOnScreen = false
+    // The connection the columns already present: a restore hold postpones only one they do not.
+    @State private var shownConnectionId: UUID?
+    // The first connection presented, restored or tapped, takes a collapsed split view to its column once.
+    @State private var hasPlacedFirstConnection = false
+    @State private var openRow: LibraryRowID?
+    @State private var connectionAwaitingDiscard: UUID?
+    @State private var connectionPendingDisconnect: UUID?
     @State private var importResult: MobileImportOutcomeMessage?
     @State private var scrollTarget: LibraryRowID?
     @State private var actionErrorMessage: String?
@@ -48,20 +55,36 @@ struct ConnectionListView: View {
 
     private var presentedConnection: DatabaseConnection? {
         guard let id = selectedConnectionUUID,
-              presenter.presentsConnectionCover(isOnScreen: isConnectionCoverOnScreen) else { return nil }
+              presenter.presentsConnection(isShown: shownConnectionId == id) else { return nil }
         return presentableRecord(for: id)
     }
 
-    // An open cover whose record turns Mac-only redials and ends on the refusal, so it is not closed here.
+    // A shown connection whose record turns Mac-only redials and ends on the refusal, so it is not closed here.
     private func presentableRecord(for id: UUID) -> DatabaseConnection? {
         guard let record = coordinatorStore.presentedRecord(for: id, in: appState.connections) else { return nil }
-        return isConnectionCoverOnScreen || !MacOnlyConnection.isMacOnly(record) ? record : nil
+        return shownConnectionId == id || !MacOnlyConnection.isMacOnly(record) ? record : nil
     }
 
-    private var openConnection: Binding<DatabaseConnection?> {
+    // Outside edit mode the selection is the open connection, so the sidebar marks it the way Mail marks a mailbox.
+    // A collapsed split view shows the library alone, where a kept mark would swallow a second tap on the same row.
+    private var listSelection: Binding<Set<LibraryRowID>> {
         Binding(
-            get: { presentedConnection },
-            set: { selectedConnectionIdString = $0?.id.uuidString }
+            get: {
+                if isEditing { return selection }
+                guard horizontalSizeClass != .compact, let id = presentedConnection?.id else { return [] }
+                if let openRow, case .connection(let rowConnectionId, _) = openRow, rowConnectionId == id {
+                    return [openRow]
+                }
+                return [.connection(id, section: .connections)]
+            },
+            set: { rows in
+                if isEditing {
+                    selection = rows
+                    return
+                }
+                guard let row = rows.first, case .connection(let id, _) = row else { return }
+                requestOpen(id, from: row)
+            }
         )
     }
 
@@ -146,7 +169,7 @@ struct ConnectionListView: View {
 
     var body: some View {
         @Bindable var presenter = presenter
-        NavigationStack {
+        NavigationSplitView(columnVisibility: $presenter.columnVisibility, preferredCompactColumn: $presenter.compactColumn) {
             content
                 .modifier(ProjectTitleModifier(
                     activeProject: appState.activeProject,
@@ -194,11 +217,28 @@ struct ConnectionListView: View {
                     presenter.beginLaunch(with: appState)
                     deliverPendingIntent()
                 }
-        }
-        .fullScreenCover(item: openConnection, onDismiss: connectionCoverDidDismiss) { connection in
-            ConnectionCover(connection: connection, objects: sceneObjects) {
-                isConnectionCoverOnScreen = true
+        } content: {
+            if let connection = presentedConnection {
+                ConnectedView(connection: connection) { disconnect(connection.id) }
+                    .id(connection.id)
+            } else {
+                ContentUnavailableView {
+                    Label("No Connection Selected", systemImage: "server.rack")
+                } description: {
+                    Text("Pick a connection to browse its objects.")
+                } actions: {
+                    // In portrait the split view opens with the library tucked away, whatever visibility it was given.
+                    if presenter.columnVisibility != .all {
+                        Button("Show Connections") { presenter.showLibrary() }
+                    }
+                }
             }
+        } detail: {
+            ConnectionDetailColumn(connectionId: presentedConnection?.id)
+        }
+        .openConnectionHost(presentedConnection, close: closeConnection)
+        .onChange(of: presentedConnection?.id, initial: true) { _, id in
+            presentedConnectionDidChange(to: id)
         }
         .sheet(item: $presenter.sheet, onDismiss: sheetDidDismiss) { sheet in
             sheetContent(sheet)
@@ -249,6 +289,21 @@ struct ConnectionListView: View {
         } message: { error in
             Text(verbatim: [error.message, error.recovery].compactMap { $0 }.joined(separator: " "))
         }
+        .discardChangesDialog(isPresented: discardPresented) {
+            guard let id = connectionAwaitingDiscard else { return }
+            connectionAwaitingDiscard = nil
+            open(id)
+        }
+        .confirmationDialog(
+            String(localized: "Disconnect?"),
+            isPresented: disconnectPresented,
+            titleVisibility: .visible,
+            presenting: connectionPendingDisconnect
+        ) { id in
+            Button(String(localized: "Disconnect"), role: .destructive) { disconnect(id) }
+        } message: { _ in
+            Text("The open transaction is rolled back and its uncommitted changes are discarded.")
+        }
     }
 
     // MARK: - Content
@@ -278,7 +333,7 @@ struct ConnectionListView: View {
         let groupsById = Dictionary(appState.groups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let canReorder = appState.libraryPreferences.sortMode == .manual && !outline.isQueryActive
 
-        return List(selection: $selection) {
+        return List(selection: listSelection) {
             if let syncProblem {
                 Section {
                     ConnectionListSyncProblemRow(error: syncProblem) { action in
@@ -439,10 +494,11 @@ struct ConnectionListView: View {
                     section: section,
                     tags: appState.tags,
                     groups: appState.groups,
-                    holdsTransaction: appState.sessionTransactions.hold(for: connection.id) != nil
+                    holdsTransaction: appState.sessionTransactions.hold(for: connection.id) != nil,
+                    status: coordinatorStore.existing(connection.id)?.displayStatus ?? .notConnected,
+                    safeModeProof: .current
                 ),
                 isRenaming: renamingRow == rowId,
-                onOpen: { open(connection.id) },
                 onCommitRename: { commitRename(rowId, connectionId: connection.id, name: $0) },
                 onCancelRename: { renamingRow = nil }
             )
@@ -567,10 +623,25 @@ struct ConnectionListView: View {
     private func connectionMenu(for connection: DatabaseConnection, section: LibrarySectionKind) -> some View {
         if !MacOnlyConnection.isMacOnly(connection) {
             Button {
-                open(connection.id)
+                requestOpen(connection.id, from: .connection(connection.id, section: section))
             } label: {
                 Label("Open", systemImage: "arrow.right.circle")
             }
+            if supportsMultipleWindows {
+                Button {
+                    openInNewWindow(connection.id)
+                } label: {
+                    Label("Open in New Window", systemImage: "macwindow.badge.plus")
+                }
+            }
+        }
+        if offersDisconnect(connection.id) {
+            Button {
+                requestDisconnect(connection.id)
+            } label: {
+                Label("Disconnect", systemImage: "xmark.circle")
+            }
+            .disabled(holdsEditor(connection.id))
         }
         if !connection.isSample {
             Button {
@@ -888,6 +959,10 @@ struct ConnectionListView: View {
                 presenter.sheet = nil
             }
             .environment(appState)
+        case .connectionInfo(let connectionId):
+            if let coordinator = coordinatorStore.existing(connectionId) {
+                ConnectionInfoSheet(coordinator: coordinator, objects: sceneObjects)
+            }
         }
     }
 
@@ -962,6 +1037,20 @@ struct ConnectionListView: View {
         return ErrorClassifier.connectionFailure(error)
     }
 
+    private var discardPresented: Binding<Bool> {
+        Binding(
+            get: { connectionAwaitingDiscard != nil },
+            set: { if !$0 { connectionAwaitingDiscard = nil } }
+        )
+    }
+
+    private var disconnectPresented: Binding<Bool> {
+        Binding(
+            get: { connectionPendingDisconnect != nil },
+            set: { if !$0 { connectionPendingDisconnect = nil } }
+        )
+    }
+
     private var refusalPresented: Binding<Bool> {
         Binding(
             get: { refusal != nil },
@@ -971,14 +1060,75 @@ struct ConnectionListView: View {
 
     // MARK: - Actions
 
+    // An unsaved edit on the open connection asks before another one replaces it; Back keeps it, as a switch did not.
+    private func requestOpen(_ connectionId: UUID, from row: LibraryRowID) {
+        openRow = row
+        guard presenter.isHeldByEditor, selectedConnectionUUID != connectionId, !isMacOnly(connectionId) else {
+            open(connectionId)
+            return
+        }
+        connectionAwaitingDiscard = connectionId
+    }
+
     private func open(_ connectionId: UUID) {
         guard !isMacOnly(connectionId) else {
-            selectedConnectionIdString = nil
-            presenter.presentRefusal(for: connectionId, coverIsOnScreen: isConnectionCoverOnScreen)
+            presenter.refusedConnectionId = connectionId
             return
         }
         ConnectionListTips.connectionOpened()
+        hasPlacedFirstConnection = true
         selectedConnectionIdString = connectionId.uuidString
+        presenter.showConnection()
+    }
+
+    private func closeConnection() {
+        selectedConnectionIdString = nil
+        presenter.showLibrary()
+    }
+
+    private func openInNewWindow(_ connectionId: UUID) {
+        let activity = NSUserActivity(activityType: SceneIntent.viewConnectionActivity)
+        activity.userInfo = ["connectionId": connectionId.uuidString]
+        let request = UISceneSessionActivationRequest(role: .windowApplication, userActivity: activity, options: nil)
+        UIApplication.shared.activateSceneSession(for: request) { error in
+            Self.logger.error("Open in New Window failed: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    private func offersDisconnect(_ connectionId: UUID) -> Bool {
+        guard let coordinator = coordinatorStore.existing(connectionId) else { return false }
+        return ConnectionStatusPresentation(coordinator.displayStatus).offersDisconnect
+    }
+
+    private func holdsEditor(_ connectionId: UUID) -> Bool {
+        let holdsHere = presenter.isHeldByEditor && selectedConnectionUUID == connectionId
+        return holdsHere || coordinatorStore.existing(connectionId)?.anotherWindowHoldsEditor == true
+    }
+
+    // A held transaction is rolled back by the server when its session ends, so that asks first.
+    private func requestDisconnect(_ connectionId: UUID) {
+        guard coordinatorStore.existing(connectionId)?.transactionHold == nil else {
+            connectionPendingDisconnect = connectionId
+            return
+        }
+        disconnect(connectionId)
+    }
+
+    private func disconnect(_ connectionId: UUID) {
+        if selectedConnectionUUID == connectionId {
+            closeConnection()
+        }
+        coordinatorStore.disconnect(connectionId)
+    }
+
+    private func presentedConnectionDidChange(to id: UUID?) {
+        shownConnectionId = id
+        if id != nil, !hasPlacedFirstConnection {
+            hasPlacedFirstConnection = true
+            presenter.showConnection()
+        }
+        presenter.discardDataImport(unlessFor: selectedConnectionUUID)
+        coordinatorStore.discardRemovedRecords()
     }
 
     private func isMacOnly(_ connectionId: UUID) -> Bool {
@@ -1001,6 +1151,7 @@ struct ConnectionListView: View {
     }
 
     private func reveal(_ connectionIds: [UUID]) {
+        presenter.showLibrary()
         guard let plan = ConnectionListReveal.plan(
             revealing: connectionIds,
             in: outlineRequest,
@@ -1066,7 +1217,7 @@ struct ConnectionListView: View {
     private func confirmConnectionDeletion() {
         let ids = connectionsPendingDeletion
         if let open = selectedConnectionUUID, ids.contains(open) {
-            selectedConnectionIdString = nil
+            closeConnection()
         }
         selection = selection.filter { row in
             guard case .connection(let id, _) = row else { return true }
@@ -1094,10 +1245,9 @@ struct ConnectionListView: View {
         }
     }
 
-    // The chooser has gone, so the cover the chosen connection needs can come up.
+    // The chooser has gone, so the chosen connection opens with no sheet over it.
     private func openConnectionForDataImport() {
-        guard let pending = presenter.pendingDataImport, !isConnectionCoverOnScreen,
-              selectedConnectionUUID != pending.connectionId else { return }
+        guard let pending = presenter.pendingDataImport, selectedConnectionUUID != pending.connectionId else { return }
         open(pending.connectionId)
     }
 
@@ -1114,8 +1264,8 @@ struct ConnectionListView: View {
             }
             open(connectionId)
         case .importConnections(let url):
-            selectedConnectionIdString = nil
-            presenter.presentImportFile(url, coverIsOnScreen: isConnectionCoverOnScreen)
+            presenter.showLibrary()
+            presenter.present(.importFile(url))
         case .importData(let url):
             // The connection on screen, or the one about to be restored, keeps its session and takes the file.
             if let connectionId = selectedConnectionUUID, presentableRecord(for: connectionId) != nil {
@@ -1130,16 +1280,7 @@ struct ConnectionListView: View {
         guard appState.loadStatus == .ready,
               let id = selectedConnectionUUID,
               presentableRecord(for: id) == nil else { return }
-        selectedConnectionIdString = nil
-    }
-
-    private func connectionCoverDidDismiss() {
-        isConnectionCoverOnScreen = false
-        presenter.discardDataImport(unlessFor: selectedConnectionUUID)
-        presenter.dismissConnectionEditor()
-        coordinatorStore.discardRemovedRecords()
-        presenter.presentHeldImport()
-        presenter.presentHeldRefusal()
+        closeConnection()
     }
 }
 

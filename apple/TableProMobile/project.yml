@@ -87,6 +87,8 @@ targets:
       - ../TablePro/Core/Services/Infrastructure/Toolbar/ToolbarSymbols.swift
       # Animations that follow Reduce Motion, the same in both apps.
       - ../TablePro/Theme/MotionAccessibility.swift
+      # A connection's environment, stored in additionalFields and read the same in both apps.
+      - ../TablePro/Models/Connection/ConnectionEnvironment.swift
       # The PostHog client and what it may collect, the same in both apps.
       - ../TablePro/Core/Services/Telemetry/PostHogTelemetryClient.swift
       # The account's adapter over the core, its Keychain host secrets and its sign-in sheet, the same in both apps.

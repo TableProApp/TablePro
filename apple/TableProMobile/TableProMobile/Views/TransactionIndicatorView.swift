@@ -2,10 +2,6 @@ import SwiftUI
 import TableProModels
 
 extension View {
-    func transactionAccessory(for coordinator: ConnectionCoordinator) -> some View {
-        modifier(TransactionAccessoryPlacement(coordinator: coordinator))
-    }
-
     func transactionBar(for coordinator: ConnectionCoordinator, isEnabled: Bool = true) -> some View {
         modifier(TransactionBarPlacement(coordinator: coordinator, isEnabled: isEnabled))
     }
@@ -38,22 +34,6 @@ private struct RollBackDismissal: ViewModifier {
     }
 }
 
-// The 26.0 tabViewBottomAccessory(content:) overload is avoided: it draws an empty capsule while nothing is held.
-private struct TransactionAccessoryPlacement: ViewModifier {
-    @Environment(AppState.self) private var appState
-    let coordinator: ConnectionCoordinator
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: coordinator.transactionHold != nil) {
-                TransactionAccessory(coordinator: coordinator, transactions: appState.sessionTransactions)
-            }
-        } else {
-            content
-        }
-    }
-}
-
 // Goes on each screen, outside its own bar: on a navigation container it covers a pushed screen's last rows.
 private struct TransactionBarPlacement: ViewModifier {
     @Environment(AppState.self) private var appState
@@ -61,33 +41,13 @@ private struct TransactionBarPlacement: ViewModifier {
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content
-        } else {
-            content.bottomSafeAreaBar {
-                if isEnabled, coordinator.transactionHold != nil {
-                    TransactionIndicatorView(coordinator: coordinator, transactions: appState.sessionTransactions)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                }
+        content.bottomSafeAreaBar {
+            if isEnabled, coordinator.transactionHold != nil {
+                TransactionIndicatorView(coordinator: coordinator, transactions: appState.sessionTransactions)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
             }
         }
-    }
-}
-
-@available(iOS 26.1, *)
-private struct TransactionAccessory: View {
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    let coordinator: ConnectionCoordinator
-    let transactions: SessionTransactionMonitor
-
-    var body: some View {
-        TransactionIndicatorView(
-            coordinator: coordinator,
-            transactions: transactions,
-            prefersCompact: placement == .inline
-        )
-        .padding(.horizontal, 16)
     }
 }
 
@@ -95,7 +55,6 @@ struct TransactionIndicatorView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let coordinator: ConnectionCoordinator
     let transactions: SessionTransactionMonitor
-    var prefersCompact = false
 
     // What each dialog was opened for, so a swapped session or newer work refuses rather than acts.
     @State private var rollBackTarget: SessionTransactionMonitor.HoldToken?
@@ -103,7 +62,7 @@ struct TransactionIndicatorView: View {
 
     private var connectionId: UUID { coordinator.connection.id }
     private var isBusy: Bool { transactions.isBusy(connectionId) }
-    private var isCompact: Bool { prefersCompact || dynamicTypeSize.isAccessibilitySize }
+    private var isCompact: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         if let hold = coordinator.transactionHold {

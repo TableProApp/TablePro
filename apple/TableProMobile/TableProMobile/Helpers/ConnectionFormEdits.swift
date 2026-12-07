@@ -66,7 +66,8 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     var username: String
     var database: String
     var groupId: UUID?
-    var tagId: UUID?
+    var tagIds: [UUID]
+    var environment: ConnectionEnvironment
     var iconName: String?
     var safeModeLevel: SafeModeLevel
     var sslMode: SSLModeChoice?
@@ -76,10 +77,15 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     var iam: IAMOptions?
     var cloudflareD1: CloudflareD1Options?
 
-    static func tagIds(selecting tagId: UUID?, over existing: [UUID]) -> [UUID] {
-        let others = existing.dropFirst().filter { $0 != tagId }
-        guard let tagId else { return Array(others) }
-        return [tagId] + others
+    // What the form added and removed lands on the tags the record holds now, in their order: a tag another device
+    // added while the form was open stays, and one it removed stays removed.
+    static func tagIds(_ edited: [UUID], from opening: [UUID], over existing: [UUID]) -> [UUID] {
+        let removed = Set(opening).subtracting(edited)
+        let opened = Set(opening)
+        var seen: Set<UUID> = []
+        let kept = existing.filter { !removed.contains($0) && seen.insert($0).inserted }
+        let added = edited.filter { !opened.contains($0) && seen.insert($0).inserted }
+        return kept + added
     }
 
     func applied(to base: DatabaseConnection, changedSince opening: ConnectionFormEdits?) -> DatabaseConnection {
@@ -95,7 +101,12 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         if changed(\.username) { connection.username = username }
         if changed(\.database) { connection.database = database }
         if changed(\.groupId) { connection.groupId = groupId }
-        if changed(\.tagId) { connection.tagIds = Self.tagIds(selecting: tagId, over: connection.tagIds) }
+        if changed(\.tagIds) {
+            connection.tagIds = Self.tagIds(tagIds, from: opening?.tagIds ?? [], over: connection.tagIds)
+        }
+        if changed(\.environment) {
+            connection.additionalFields[ConnectionEnvironment.fieldKey] = environment == .none ? nil : environment.rawValue
+        }
         if changed(\.iconName) { connection.iconName = iconName }
         if changed(\.safeModeLevel) {
             connection.safeModeLevel = safeModeLevel

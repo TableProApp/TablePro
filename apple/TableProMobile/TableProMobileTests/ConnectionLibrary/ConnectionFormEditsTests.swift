@@ -74,20 +74,35 @@ struct ConnectionFormEditsTests {
         #expect(saved.host == "replica.example.com")
     }
 
-    @Test("A tag pick replaces only the first of the tags the record holds now")
-    func tagPickReplacesTheCurrentFirstTag() {
+    @Test("Tags added and removed here land on the tags the record holds now")
+    func tagEditsMergeWithTheCurrentTags() {
         let snapshot = storedConnection()
         let viewModel = ConnectionFormViewModel(editing: snapshot)
-        let macFirst = UUID()
-        let macSecond = UUID()
+        let opened = snapshot.tagIds[0]
+        let addedOnMac = UUID()
         let picked = UUID()
         var current = snapshot
-        current.tagIds = [macFirst, macSecond]
+        current.tagIds = [opened, addedOnMac]
 
-        viewModel.tagId = picked
+        viewModel.tagIds = [picked]
         let saved = viewModel.applyingEdits(to: current)
 
-        #expect(saved.tagIds == [picked, macSecond])
+        #expect(saved.tagIds == [addedOnMac, picked])
+    }
+
+    @Test("The environment picked here is stored where the Mac reads it, and None removes it")
+    func environmentIsStoredInTheMacField() {
+        let snapshot = storedConnection()
+        let viewModel = ConnectionFormViewModel(editing: snapshot)
+
+        viewModel.environment = .production
+        let production = viewModel.applyingEdits(to: snapshot)
+        #expect(production.additionalFields[ConnectionEnvironment.fieldKey] == "production")
+
+        let reopened = ConnectionFormViewModel(editing: production)
+        #expect(reopened.environment == .production)
+        reopened.environment = .none
+        #expect(reopened.applyingEdits(to: production).additionalFields[ConnectionEnvironment.fieldKey] == nil)
     }
 
     @Test("Editing a connection that uses a Mac socket keeps the socket path")

@@ -8896,6 +8896,8 @@
       }
     },
     "%1$@, %2$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "shouldTranslate" : false
     },
     "%1$@, %2$@ s" : {
@@ -14863,6 +14865,8 @@
       }
     },
     "+%lld" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -55466,6 +55470,8 @@
       }
     },
     "Connected" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {

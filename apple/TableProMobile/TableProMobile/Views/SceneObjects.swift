@@ -18,16 +18,31 @@ extension View {
     }
 }
 
-struct ConnectionCover: View {
-    let connection: DatabaseConnection
+struct ConnectionInfoSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let coordinator: ConnectionCoordinator
     let objects: SceneObjects
-    let onAppear: () -> Void
 
     var body: some View {
-        ConnectedView(connection: connection)
-            .id(connection.id)
-            .onAppear(perform: onAppear)
-            .sceneObjects(objects)
+        NavigationStack {
+            ConnectionInfoView()
+                .navigationTitle("Connection Info")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if !coordinator.connection.isSample {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Edit") {
+                                objects.presenter.present(.editConnection(coordinator.connection))
+                            }
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        CloseButton { dismiss() }
+                    }
+                }
+        }
+        .environment(coordinator)
+        .sceneObjects(objects)
     }
 }
 

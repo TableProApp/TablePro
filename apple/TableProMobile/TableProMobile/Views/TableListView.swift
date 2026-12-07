@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct TableListView: View {
     @Environment(AppState.self) private var appState
     @Environment(ConnectionCoordinator.self) private var coordinator
+    @Environment(ScenePresenter.self) private var presenter
 
     private var connection: DatabaseConnection { coordinator.connection }
     private var tables: [TableInfo] { coordinator.tables }
@@ -113,9 +114,21 @@ struct TableListView: View {
         }
     }
 
+    // A collapsed split view pushes the picked table; side by side it shows in the detail column at once.
+    private var tableSelection: Binding<TableInfo?> {
+        Binding(
+            get: { coordinator.selectedTable },
+            set: { table in
+                coordinator.selectedTable = table
+                if table != nil {
+                    presenter.showDetail()
+                }
+            }
+        )
+    }
+
     var body: some View {
-        @Bindable var coordinator = coordinator
-        return List(selection: $coordinator.selectedTable) {
+        List(selection: tableSelection) {
             ForEach(tableSections, id: \.0) { sectionTitle, items in
                 Section {
                     ForEach(items) { table in
@@ -196,7 +209,11 @@ struct TableListView: View {
             await coordinator.refreshTables()
         }
         .onAppear {
+            guard coordinator.pendingTableName != nil else { return }
             coordinator.navigateToPendingTable()
+            if coordinator.pendingTableName == nil {
+                presenter.showDetail()
+            }
         }
         .background {
             Button("") { searchFocused = true }
