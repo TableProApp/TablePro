@@ -5,8 +5,19 @@
 
 import SwiftUI
 
-/// One field of the inspected row. Its value menu is always drawn: it is the only route to Set
-/// NULL, Set DEFAULT, Generate UUID and the SQL functions, and a hover-gated one hid them from the keyboard.
+// A field's jump to the row its foreign key names.
+internal struct ForeignKeyJump {
+    internal let title: String
+    internal let perform: () -> Void
+
+    internal init?(field: FieldEditState, follow: ((String, ForeignKeyInfo) -> Void)?) {
+        guard let follow, let info = field.foreignKey, let value = field.followedForeignKeyValue else { return nil }
+        title = String(format: String(localized: "Go to %1$@ %2$@"), info.referencedTable, value)
+        perform = { follow(value, info) }
+    }
+}
+
+// The value menu is always drawn: it is the only keyboard route to Set NULL, Set DEFAULT, Generate UUID and SQL functions.
 internal struct InspectorFieldRow: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     internal let context: FieldEditorContext
@@ -17,6 +28,7 @@ internal struct InspectorFieldRow: View {
     internal let isExpanded: Bool
     internal let commands: [SetValueCommand]
     internal var isPendingExpression = false
+    internal var foreignKeyJump: ForeignKeyJump?
     internal let onSetValue: (SetValueCommand) -> Void
     internal var onRemoveField: (() -> Void)?
     internal var onToggleExpand: (() -> Void)?
@@ -62,12 +74,22 @@ internal struct InspectorFieldRow: View {
                 valueMenu
             }
             editor
+            if let foreignKeyJump {
+                Button(action: foreignKeyJump.perform) {
+                    Label(foreignKeyJump.title, systemImage: "arrow.up.forward")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.link)
+                .controlSize(.small)
+                .help(foreignKeyJump.title)
+                .accessibilityIdentifier("inspector-foreign-key-jump")
+            }
         }
         .padding(.vertical, InspectorMetrics.betweenFields / 2)
     }
 
-    /// Carries the full name as a tooltip, which is what the HIG asks of a label it had to clip:
-    /// "consider using an expansion tooltip to show the full version of clipped or truncated text".
+    // The full name as a tooltip, as the HIG asks of a clipped label.
     private var fieldLabel: some View {
         Text(context.columnName)
             .font(.subheadline)
@@ -79,13 +101,7 @@ internal struct InspectorFieldRow: View {
 
     // MARK: - Header pieces
 
-    /// Drawn without accessibility of their own; the row's own label carries what they mean, so a
-    /// reader is told which field is the primary key and which holds an unsaved edit. They were
-    /// bare `Image` and `Circle` decoration before and said nothing at all.
-    ///
-    /// A row with neither takes no width for them, so its name sits at the same leading edge as the
-    /// value beneath it. Reserving the space on every row instead indented every name past its own
-    /// value by 18pt, which is the misalignment this layout exists to remove.
+    // The row's label says what they mean. A row with neither takes no width, so its name lines up with its value.
     @ViewBuilder
     private var statusGlyphs: some View {
         if isPrimaryKey {
@@ -101,9 +117,7 @@ internal struct InspectorFieldRow: View {
         }
     }
 
-    /// The unsaved-edit marker sits at the trailing end rather than in front of the name, so
-    /// recording an edit cannot shift the name it belongs to. It is the glyph the filter bar's
-    /// Show edited fields only toggle draws, so the two read as one idea, and not a coloured dot.
+    // Trailing, so recording an edit cannot shift the name; the same glyph as Show edited fields only.
     @ViewBuilder
     private var modifiedGlyph: some View {
         if isModified {
@@ -125,13 +139,7 @@ internal struct InspectorFieldRow: View {
 
     // MARK: - Value menu
 
-    /// Always drawn, never hover-gated.
-    ///
-    /// The button's own disclosure chevron is the whole control. A chevron supplied as the label
-    /// would be its icon and would render beside that one, which is why the hand-drawn version had
-    /// to hide the real indicator to look right at all. The `Label` carries a title with no icon so
-    /// the control still has a name: `.accessibilityLabel` on a `Menu` does not add one, it
-    /// replaces whatever the label was providing with nothing.
+    // The menu's own chevron is the control. The title-only `Label` names it: `.accessibilityLabel` on a `Menu` blanks it.
     private var valueMenu: some View {
         Menu {
             menuContent
@@ -147,6 +155,7 @@ internal struct InspectorFieldRow: View {
         .accessibilityIdentifier("inspector-value-menu")
     }
 
+    @ViewBuilder
     private var menuContent: some View {
         FieldMenuContent(
             value: context.copyableValue,
@@ -162,6 +171,10 @@ internal struct InspectorFieldRow: View {
                 ? nil : onRemoveField,
             onClear: { context.value.wrappedValue = context.originalValue ?? "" }
         )
+        if let foreignKeyJump {
+            Divider()
+            Button(foreignKeyJump.title, action: foreignKeyJump.perform)
+        }
     }
 
     // MARK: - Editor
@@ -193,8 +206,7 @@ internal struct InspectorFieldRow: View {
         }
     }
 
-    /// Exhaustive, so a new kind is classified instead of inheriting an arm. The structured editors
-    /// opt out: each carries a toolbar beside the value and names the value font on its own text.
+    // Exhaustive, so a new kind is classified. Structured editors set the value font on their own text.
     private static func valueFont(for kind: FieldEditorKind) -> Font? {
         switch kind {
         case .json, .phpSerialized, .binaryValue, .image:

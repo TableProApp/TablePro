@@ -22,7 +22,7 @@ struct MultiRowEditStateSetValueTests {
         rowIDs: [RowID] = [.existing(0)],
         expressionCells: [Set<Int>] = [],
         externallyModifiedColumns: Set<Int> = [],
-        foreignKeyColumns: Set<String> = [],
+        foreignKeys: [String: ForeignKeyInfo] = [:],
         nonNullableColumns: Set<String> = [],
         serverAssignedColumns: Set<String> = [],
         displayFormats: [ValueDisplayFormat?] = [],
@@ -38,7 +38,7 @@ struct MultiRowEditStateSetValueTests {
             columns: Self.columns,
             columnTypes: columnTypes ?? Self.columnTypes,
             externallyModifiedColumns: externallyModifiedColumns,
-            foreignKeyColumns: foreignKeyColumns,
+            foreignKeys: foreignKeys,
             nonNullableColumns: nonNullableColumns,
             serverAssignedColumns: serverAssignedColumns,
             displayFormats: displayFormats,
@@ -107,7 +107,9 @@ struct MultiRowEditStateSetValueTests {
         #expect(commands(state, at: 0).contains(.uuid(.v7)))
         #expect(!commands(state, at: 2).contains(.uuid(.v4)))
 
-        let foreignKey = makeState(foreignKeyColumns: ["id"])
+        let foreignKey = makeState(foreignKeys: [
+            "id": ForeignKeyInfo(name: "fk_id", column: "id", referencedTable: "accounts", referencedColumn: "id"),
+        ])
         #expect(!commands(foreignKey, at: 0).contains(.uuid(.v4)))
 
         let oldDriver = makeState(cellWriter: .none)

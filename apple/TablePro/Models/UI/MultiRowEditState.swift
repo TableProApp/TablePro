@@ -25,7 +25,8 @@ struct FieldEditState: Identifiable {
     var isBinaryValue: Bool = false
 
     var isPrimaryKey: Bool = false
-    var isForeignKey: Bool = false
+    var foreignKey: ForeignKeyInfo?
+    var isForeignKey: Bool { foreignKey != nil }
 
     // Resolved once: it costs a JSONSerialization and a PHP-serialized parse, and view bodies re-parsed it on every hover.
     var resolvedEditor: FieldEditorKind?
@@ -82,6 +83,14 @@ struct FieldEditState: Identifiable {
         } else {
             return pendingValue
         }
+    }
+
+    // The key a Go to jump looks up: the one value every selected row holds, never NULL, DEFAULT or SQL to be written.
+    var followedForeignKeyValue: String? {
+        guard foreignKey != nil, !hasMultipleValues, !isAbsent, !isUnloaded,
+              !isPendingNull, !isPendingDefault, !isPendingExpression, !isPendingRemoval,
+              let value = pendingValue ?? originalValue, !value.isEmpty else { return nil }
+        return value
     }
 }
 
@@ -183,7 +192,7 @@ final class MultiRowEditState: ObservableObject {
         columnTypes: [ColumnType],
         externallyModifiedColumns: Set<Int> = [],
         primaryKeyColumns: Set<String> = [],
-        foreignKeyColumns: Set<String> = [],
+        foreignKeys: [String: ForeignKeyInfo] = [:],
         serverOwnedColumns: Set<String> = [],
         nonNullableColumns: Set<String> = [],
         serverAssignedColumns: Set<String> = [],
@@ -286,7 +295,7 @@ final class MultiRowEditState: ObservableObject {
                 isJson: isJson,
                 isBinaryValue: binaryColumns.contains(colIndex),
                 isPrimaryKey: primaryKeyColumns.contains(columnName),
-                isForeignKey: foreignKeyColumns.contains(columnName),
+                foreignKey: foreignKeys[columnName],
                 isServerOwned: serverOwnedColumns.contains(columnName) || isUnloaded,
                 isNullable: !nonNullableColumns.contains(columnName),
                 serverAssignsValue: serverAssignedColumns.contains(columnName),

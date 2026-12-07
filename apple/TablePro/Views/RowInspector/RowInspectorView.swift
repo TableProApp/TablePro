@@ -148,7 +148,10 @@ internal struct RowInspectorView: View {
             editState: state.editState,
             isEditable: context.isEditable && !context.isRowDeleted,
             databaseType: connection.type,
-            onPopOut: popOut
+            onPopOut: popOut,
+            onFollowForeignKey: { value, info in
+                commandActions?.followForeignKey(value: value, info: info)
+            }
         )
     }
 

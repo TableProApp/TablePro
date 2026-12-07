@@ -234,7 +234,6 @@ extension MainContentView {
         }
 
         let pkColumns = Set(tab.tableContext.primaryKeyColumns)
-        let fkColumns = Set(tableRows.columnForeignKeys.keys)
 
         let stringRows: [[String?]] = allRows.map { row in
             row.map { cell -> String? in
@@ -256,7 +255,7 @@ extension MainContentView {
             columnTypes: columnTypes,
             externallyModifiedColumns: modifiedColumns,
             primaryKeyColumns: pkColumns,
-            foreignKeyColumns: fkColumns,
+            foreignKeys: tableRows.columnForeignKeys,
             serverOwnedColumns: tableRows.generatedColumns.union(changeManager.unwritableColumns(among: tableRows.columns)),
             nonNullableColumns: Set(tableRows.columnNullable.compactMap { $0.value ? nil : $0.key }),
             serverAssignedColumns: Set(tableRows.columns.filter { tableRows.serverAssignsValue(forColumn: $0) }),

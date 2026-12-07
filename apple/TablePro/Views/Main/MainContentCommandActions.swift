@@ -955,6 +955,10 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.navigateToFKReference(reference: reference, value: value)
     }
 
+    func followForeignKey(value: String, info: ForeignKeyInfo) {
+        coordinator?.navigateToFKReference(value: value, fkInfo: info, intent: .follow)
+    }
+
     func retryTableInfo() {
         guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
         Task { await coordinator.loadTableMetadata(for: tab) }
