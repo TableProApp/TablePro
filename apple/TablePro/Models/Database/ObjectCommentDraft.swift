@@ -5,8 +5,7 @@
 
 import Foundation
 
-/// Empty or whitespace-only text removes the comment rather than storing it, which is what PostgreSQL
-/// itself does with an empty string.
+// Empty or whitespace-only text removes the comment, as PostgreSQL does with an empty string.
 internal struct ObjectCommentDraft: Equatable {
     internal let original: String?
     internal var text: String
