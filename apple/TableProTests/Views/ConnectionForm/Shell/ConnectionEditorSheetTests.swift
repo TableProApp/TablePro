@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import TableProPluginKit
@@ -50,6 +51,12 @@ struct ConnectionEditorSheetTests {
     ) throws -> Editor {
         let controller = ConnectionEditorSheetController(store: fixture.makeStore(request), facet: facet)
         return Editor(controller: controller, content: try #require(controller.form))
+    }
+
+    @available(macOS 26.0, *)
+    private func tabAccessory(of controller: Editor) -> NSSplitViewItemAccessoryViewController? {
+        let split = controller.detail.parent as? NSSplitViewController
+        return split?.splitViewItem(for: controller.detail)?.topAlignedAccessoryViewControllers.first
     }
 
     private func newConnection(_ fixture: ConnectionEditorStoreFixture) -> ConnectionEditorSheetController {
@@ -129,23 +136,29 @@ struct ConnectionEditorSheetTests {
         #expect(controller.detail.visitedPanes == [.general, .network, .safety])
     }
 
-    @Test("The tabs sit in the shown pane's top bar and move with the pane")
-    func tabsFloatInTheShownPane() async throws {
+    @Test("The tabs stay in the bar above the panes while the panes switch under them")
+    func tabsStayAboveThePanes() async throws {
         let fixture = try ConnectionEditorStoreFixture()
         let controller = try makeController(fixture, .new(type: .postgresql, parsedURL: nil))
         defer { controller.close() }
         let control = controller.tabBar.control
         let general = try #require(controller.detail.host(for: .general))
-
-        try await waitUntil { control.isDescendant(of: general.view) }
+        try await waitUntil { general.view.window != nil }
+        let strip = try #require(control.superview)
         #expect(control.window === controller.window)
+        #expect(!control.isDescendant(of: controller.detail.view))
+        if #available(macOS 26.0, *) {
+            let accessory = try #require(tabAccessory(of: controller))
+            #expect(control.isDescendant(of: accessory.view))
+        }
 
         control.selectedSegment = try #require(segment(of: .network, in: controller))
         _ = control.sendAction(control.action, to: control.target)
-        let network = try #require(controller.detail.host(for: .network))
 
-        try await waitUntil { control.isDescendant(of: network.view) }
+        try await waitUntil { controller.detail.shownContent == .pane(.network) }
+        #expect(control.superview === strip)
         #expect(control.window === controller.window)
+        #expect(controller.detail.host(for: .network)?.view.window === controller.window)
         #expect(general.view.window == nil)
     }
 
@@ -161,15 +174,13 @@ struct ConnectionEditorSheetTests {
         defer { controller.close() }
         let control = controller.tabBar.control
         let window = try #require(controller.window)
-        let general = try #require(controller.detail.host(for: .general))
-        try await waitUntil { control.isDescendant(of: general.view) }
+        try await waitUntil { control.window === window }
         try #require(window.makeFirstResponder(control))
 
         control.selectedSegment = try #require(segment(of: .safety, in: controller))
         _ = control.sendAction(control.action, to: control.target)
-        let safety = try #require(controller.detail.host(for: .safety))
 
-        try await waitUntil { control.isDescendant(of: safety.view) }
+        try await waitUntil { controller.detail.shownContent == .pane(.safety) }
         #expect(window.firstResponder === control)
     }
 
@@ -529,6 +540,27 @@ struct ConnectionEditorSheetTests {
         #expect(controller.content.header?.isHidden == true)
         #expect(controller.detail.shownContent == .recordMissing)
         #expect(controller.closeVerdict == .close)
+    }
+
+    @Test("A connection deleted while the editor is open collapses the tab bar")
+    func deletionWhileOpenCollapsesTheTabs() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres()
+        fixture.seed([connection])
+        let controller = try makeController(fixture, .edit(connectionId: connection.id))
+        defer { controller.close() }
+        let control = controller.tabBar.control
+        try await waitUntil { control.window === controller.window }
+
+        fixture.storage.deleteConnection(connection)
+        fixture.events.connectionUpdated.send(nil)
+
+        try await waitUntil { controller.detail.shownContent == .recordMissing }
+        #expect(control.isHidden)
+        if #available(macOS 26.0, *) {
+            let accessory = try #require(tabAccessory(of: controller))
+            #expect(accessory.isHidden)
+        }
     }
 
     // MARK: - Size

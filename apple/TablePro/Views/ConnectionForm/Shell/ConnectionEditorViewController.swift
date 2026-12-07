@@ -7,7 +7,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-// The form step of the editor sheet: header, the shown pane under its tabs, and the footer. It ends through
+// The form step of the editor sheet: header, pane tabs, the shown pane and the footer. It ends through
 // `store.finishAction`, which the sheet answers by ending: after a save, a connect, a delete, or a Cancel the close guard
 // let through. The sheet calls `teardown()` once it is gone.
 @MainActor
@@ -15,6 +15,7 @@ final class ConnectionEditorViewController: NSViewController {
     let store: ConnectionEditorStore
     let tabBar: ConnectionEditorPaneTabBar
     let detail: ConnectionEditorDetailViewController
+    let paneBar: AccessoryBarController
     private(set) var header: NSHostingView<ConnectionEditorHeader>?
     private(set) var footer: NSHostingView<ConnectionEditorFooter>?
     private let onBack: (() -> Void)?
@@ -29,17 +30,10 @@ final class ConnectionEditorViewController: NSViewController {
         self.onBack = onBack
         let relay = EditorRelay()
         let tabBar = ConnectionEditorPaneTabBar()
+        let detail = ConnectionEditorDetailViewController(store: store, onCloseMissingRecord: { relay.editor?.requestClose() })
         self.tabBar = tabBar
-        detail = ConnectionEditorDetailViewController(onCloseMissingRecord: { relay.editor?.requestClose() }) {
-            AnyView(
-                ConnectionEditorPaneView(store: store, pane: $0)
-                    .floatingBar(edge: .top) {
-                        ConnectionEditorPaneTabSlot(tabBar: tabBar)
-                            .padding(.horizontal)
-                            .padding(.bottom, 8)
-                    }
-            )
-        }
+        self.detail = detail
+        paneBar = AccessoryBarController(content: detail, bar: Self.tabStrip(holding: tabBar.control))
         super.init(nibName: nil, bundle: nil)
         relay.editor = self
         // Before the sheet exists, so its title is never blank.
@@ -77,14 +71,12 @@ final class ConnectionEditorViewController: NSViewController {
             bar.setContentHuggingPriority(.defaultLow, for: .horizontal)
             bar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        addChild(detail)
-        detail.view.setContentHuggingPriority(.defaultLow, for: .vertical)
-        detail.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        tabBar.control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        addChild(paneBar)
+        paneBar.view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        paneBar.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
-        // The footer sits under the pane, never over it, so the last row is never hidden behind the buttons. The tabs
-        // float over the pane, in its top bar.
-        let stack = NSStackView(views: [header, detail.view, footer])
+        // The footer sits under the pane, never over it, so the last row is never hidden behind the buttons.
+        let stack = NSStackView(views: [header, paneBar.view, footer])
         stack.orientation = .vertical
         stack.alignment = .centerX
         // The pane takes the height the header, tabs and footer leave.
@@ -102,10 +94,25 @@ final class ConnectionEditorViewController: NSViewController {
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             header.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            detail.view.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            paneBar.view.widthAnchor.constraint(equalTo: stack.widthAnchor),
             footer.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         view = root
+    }
+
+    private static func tabStrip(holding control: NSSegmentedControl) -> NSView {
+        let strip = NSView()
+        control.translatesAutoresizingMaskIntoConstraints = false
+        control.setContentHuggingPriority(.required, for: .vertical)
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        strip.addSubview(control)
+        NSLayoutConstraint.activate([
+            control.topAnchor.constraint(equalTo: strip.topAnchor),
+            control.bottomAnchor.constraint(equalTo: strip.bottomAnchor),
+            control.centerXAnchor.constraint(equalTo: strip.centerXAnchor),
+            control.leadingAnchor.constraint(greaterThanOrEqualTo: strip.leadingAnchor, constant: 20),
+        ])
+        return strip
     }
 
     override func viewDidLoad() {
@@ -145,6 +152,7 @@ final class ConnectionEditorViewController: NSViewController {
         let isRecordMissing = store.isRecordMissing
         header?.isHidden = isRecordMissing
         tabBar.control.isHidden = isRecordMissing
+        paneBar.isBarHidden = isRecordMissing
         tabBar.show(ConnectionEditorPaneTab.tabs(for: store), selecting: isRecordMissing ? nil : store.selectedPane)
         detail.show(isRecordMissing ? .recordMissing : .pane(store.selectedPane))
     }

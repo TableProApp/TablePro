@@ -87,7 +87,7 @@ struct ConnectionEditorRenderCostTests {
         let store = fixture.makeStore(.new(type: .postgresql, parsedURL: nil))
         store.selectTransport(.ssh)
         let counter = RenderCounter()
-        let detail = ConnectionEditorDetailViewController(onCloseMissingRecord: {}) { pane in
+        let detail = ConnectionEditorDetailViewController(store: store, onCloseMissingRecord: {}) { pane in
             AnyView(CountingPanePage(store: store, pane: pane, counter: counter))
         }
         let window = NSWindow(
