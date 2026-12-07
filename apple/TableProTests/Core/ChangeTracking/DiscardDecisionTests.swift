@@ -84,12 +84,12 @@ struct DiscardDecisionTests {
     @Test("Staging the same change again replaces the older choice and keeps one entry")
     func stagingReplaces() {
         let sales = DatabaseContainerRef.database("sales")
-        var staged: [StagedObjectOperation] = []
+        var staged: [StagedObjectEntry] = []
         staged.stage(.dropContainer(sales, dropsDependentObjects: false))
         staged.stage(.dropContainer(.database("archive"), dropsDependentObjects: false))
         staged.stage(.dropContainer(sales, dropsDependentObjects: true))
         #expect(staged.count == 2)
-        #expect(staged.last == .dropContainer(sales, dropsDependentObjects: true))
+        #expect(staged.last?.operation == .dropContainer(sales, dropsDependentObjects: true))
     }
 
     @Test("A comment staged on an object seeds the editor, and going back to the server's comment matches it")

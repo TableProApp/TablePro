@@ -12,9 +12,11 @@ extension MainContentCoordinator {
     // The queue is the connection's, shared by its windows, so only one of them runs it at a time.
     private static var connectionsSavingStagedObjects: Set<UUID> = []
 
-    var stagedObjectOperations: [StagedObjectOperation] {
+    var stagedObjectEntries: [StagedObjectEntry] {
         services.databaseManager.session(for: connectionId)?.pendingObjectOperations ?? []
     }
+
+    var stagedObjectOperations: [StagedObjectOperation] { stagedObjectEntries.operations }
 
     func stageObjectOperation(_ operation: StagedObjectOperation) {
         services.databaseManager.updateSession(connectionId) { $0.pendingObjectOperations.stage(operation) }
@@ -33,7 +35,7 @@ extension MainContentCoordinator {
         let operation = StagedObjectOperation.setComment(target, comment: draft.commentToSave)
         guard !draft.matchesServer else {
             services.databaseManager.updateSession(connectionId) { session in
-                session.pendingObjectOperations.removeAll { $0.id == operation.id }
+                session.pendingObjectOperations.removeAll { $0.operation.id == operation.id }
             }
             return
         }
@@ -46,12 +48,13 @@ extension MainContentCoordinator {
 
     // The batch Save was pressed for, in the order staged. One discarded meanwhile is skipped, one staged meanwhile
     // waits for the next Save, and the first failure stops the run and stays staged with everything after it.
-    func saveStagedObjectOperations(_ batch: [StagedObjectOperation]) async -> Bool {
+    func saveStagedObjectOperations(_ batch: [StagedObjectEntry]) async -> Bool {
         guard !batch.isEmpty else { return true }
         guard Self.connectionsSavingStagedObjects.insert(connectionId).inserted else { return false }
         defer { Self.connectionsSavingStagedObjects.remove(connectionId) }
-        for operation in batch {
-            guard stagedObjectOperations.contains(operation) else { continue }
+        for entry in batch {
+            guard stagedObjectEntries.contains(entry) else { continue }
+            let operation = entry.operation
             do {
                 if let stagedObjectOperationPerformer {
                     try await stagedObjectOperationPerformer(operation)
@@ -76,9 +79,7 @@ extension MainContentCoordinator {
             }
             // Only this entry: one staged again while the save ran is a newer choice and waits for the next Save.
             services.databaseManager.updateSession(connectionId) { session in
-                if let index = session.pendingObjectOperations.firstIndex(of: operation) {
-                    session.pendingObjectOperations.remove(at: index)
-                }
+                session.pendingObjectOperations.removeAll { $0.id == entry.id }
             }
         }
         return true

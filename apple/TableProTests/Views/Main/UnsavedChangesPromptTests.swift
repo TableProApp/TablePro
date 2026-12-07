@@ -174,7 +174,7 @@ struct UnsavedChangesPromptTests {
         ])
         #expect(performed().isEmpty)
 
-        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries))
         #expect(performed().count == 2)
         #expect(coordinator.stagedObjectOperations.isEmpty)
     }
@@ -188,7 +188,7 @@ struct UnsavedChangesPromptTests {
         ))
         #expect(performed().isEmpty)
 
-        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries))
         #expect(performed() == [.dropContainer(schema, dropsDependentObjects: true)])
     }
 
@@ -199,7 +199,7 @@ struct UnsavedChangesPromptTests {
         #expect(performed().isEmpty)
         #expect(coordinator.stagedObjectOperations.count == 1)
 
-        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries))
         #expect(performed() == [.dropType(userType, cascade: false)])
     }
 
@@ -214,7 +214,7 @@ struct UnsavedChangesPromptTests {
         coordinator.stageObjectOperation(.dropContainer(.database("archive"), dropsDependentObjects: false))
         coordinator.stageObjectOperation(.dropContainer(.database("sales"), dropsDependentObjects: false))
 
-        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations) == false)
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries) == false)
         #expect(performed == [.dropType(userType, cascade: false)])
         #expect(coordinator.stagedObjectOperations == [
             .dropContainer(.database("archive"), dropsDependentObjects: false),
@@ -232,14 +232,14 @@ struct UnsavedChangesPromptTests {
             performed.append(operation)
             guard operation == archive else { return }
             coordinator.services.databaseManager.updateSession(coordinator.connectionId) { session in
-                session.pendingObjectOperations.removeAll { $0 == sales }
+                session.pendingObjectOperations.removeAll { $0.operation == sales }
             }
             coordinator.stageObjectOperation(late)
         }
         coordinator.stageObjectOperation(archive)
         coordinator.stageObjectOperation(sales)
 
-        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries))
         #expect(performed == [archive])
         #expect(coordinator.stagedObjectOperations == [late])
     }
@@ -249,12 +249,31 @@ struct UnsavedChangesPromptTests {
         let archive = StagedObjectOperation.dropContainer(.database("archive"), dropsDependentObjects: false)
         var nested: Bool?
         coordinator.stagedObjectOperationPerformer = { [coordinator] _ in
-            nested = await coordinator.saveStagedObjectOperations([archive])
+            nested = await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries)
         }
         coordinator.stageObjectOperation(archive)
 
-        #expect(await coordinator.saveStagedObjectOperations([archive]))
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries))
         #expect(nested == false)
+    }
+
+    @Test("A drop discarded and staged again while Save runs is a new choice and waits for the next Save")
+    func restagedDropWaits() async {
+        let archive = StagedObjectOperation.dropContainer(.database("archive"), dropsDependentObjects: false)
+        let sales = StagedObjectOperation.dropContainer(.database("sales"), dropsDependentObjects: false)
+        var performed: [StagedObjectOperation] = []
+        coordinator.stagedObjectOperationPerformer = { [coordinator] operation in
+            performed.append(operation)
+            guard operation == archive else { return }
+            coordinator.unstageObjectOperations()
+            coordinator.stageObjectOperation(sales)
+        }
+        coordinator.stageObjectOperation(archive)
+        coordinator.stageObjectOperation(sales)
+
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectEntries))
+        #expect(performed == [archive])
+        #expect(coordinator.stagedObjectOperations == [sales])
     }
 
     @Test("Discarding clears staged drops and comments without running them")

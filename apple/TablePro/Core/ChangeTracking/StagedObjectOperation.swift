@@ -43,9 +43,18 @@ enum StagedObjectOperation: Equatable, Identifiable {
     }
 }
 
-extension Array where Element == StagedObjectOperation {
+// Each staging is its own entry, so a Save runs only what was staged before it was pressed, even when the same
+// choice is discarded and staged again while that Save runs.
+struct StagedObjectEntry: Equatable, Identifiable {
+    let id: UUID
+    let operation: StagedObjectOperation
+}
+
+extension Array where Element == StagedObjectEntry {
+    var operations: [StagedObjectOperation] { map(\.operation) }
+
     mutating func stage(_ operation: StagedObjectOperation) {
-        removeAll { $0.id == operation.id }
-        append(operation)
+        removeAll { $0.operation.id == operation.id }
+        append(StagedObjectEntry(id: UUID(), operation: operation))
     }
 }

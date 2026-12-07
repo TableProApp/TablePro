@@ -34,7 +34,7 @@ struct ConnectionSession: Identifiable {
     var pendingTruncates: Set<DatabaseTreeTableRef> = []
     var pendingDeletes: Set<DatabaseTreeTableRef> = []
     var tableOperationOptions: [DatabaseTreeTableRef: TableOperationOptions] = [:]
-    var pendingObjectOperations: [StagedObjectOperation] = []
+    var pendingObjectOperations: [StagedObjectEntry] = []
     // What the sidebar lists and where a new tab opens, never where an open tab queries: a tab carries its own.
     var browseSchema: String?
     var browseDatabase: String?
