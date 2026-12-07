@@ -63,7 +63,7 @@ internal enum ConnectionTransactionActions {
                 break
             case .denied(_, .cancelledByUser):
                 return false
-            case .denied(let reason, .policy):
+            case .denied(let reason, .policy), .denied(let reason, .readOnly):
                 throw SessionTransactionDenial(reason: reason)
             }
         }

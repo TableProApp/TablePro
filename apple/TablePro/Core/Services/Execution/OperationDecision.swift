@@ -21,11 +21,11 @@ internal struct OperationReceipt: Sendable, Equatable {
     }
 }
 
-/// Why the gate said no. Only the gate knows whether the person at the keyboard answered Cancel or
-/// a rule refused them, and a caller needs that to stay quiet after a Cancel rather than report the
-/// user's own choice back to them as a failure.
+// Only the gate knows whether the user answered Cancel, which a caller keeps quiet about, or a rule refused.
 internal enum OperationDenialCause: Sendable, Equatable {
     case policy
+    // Safe Mode's Read-Only level, which the user can change; the query editor offers the level picker for it.
+    case readOnly
     case cancelledByUser
 }
 
@@ -49,11 +49,10 @@ internal extension OperationDecision {
         return nil
     }
 
-    /// What a caller that throws its denial raises, with a Cancel kept apart from a refusal.
     var denialError: ExecutionGateError? {
         guard case .denied(let reason, let cause) = self else { return nil }
         switch cause {
-        case .policy:
+        case .policy, .readOnly:
             return .denied(reason)
         case .cancelledByUser:
             return .cancelledByUser(reason)

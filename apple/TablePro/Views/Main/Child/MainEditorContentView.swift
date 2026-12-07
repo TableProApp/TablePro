@@ -488,6 +488,27 @@ struct MainEditorContentView: View {
         }
     }
 
+    @ViewBuilder
+    private func readOnlyRefusalNotice(_ refusal: ReadOnlyRefusal, tabId: UUID) -> some View {
+        NoticeBar(
+            severity: .warning,
+            message: ReadOnlyRefusal.message(connectionName: connection.name),
+            detail: refusal.detail,
+            actions: [
+                PaneAction(String(localized: "Change Safe Mode…"), identifier: "read-only-change-safe-mode") {
+                    coordinator.showSafeModeLevels()
+                },
+                PaneAction(String(localized: "Copy Statement"), identifier: "read-only-copy-statement") {
+                    ClipboardService.shared.writeText(refusal.statement)
+                },
+            ],
+            onDismiss: {
+                tabManager.mutate(tabId: tabId) { $0.execution.readOnlyRefusal = nil }
+            }
+        )
+        Divider()
+    }
+
     // Read at click time: typing does not rebuild this view, so the captured tab's text can be stale.
     private func fixWithAI(_ error: QueryTabError, inTab tab: QueryTab) {
         let current = tabManager.tabs.first(where: { $0.id == tab.id }) ?? tab
@@ -565,6 +586,10 @@ struct MainEditorContentView: View {
 
             if presentation.showsErrorBanner {
                 executionErrorBanner(tab: tab)
+            }
+
+            if let refusal = tab.execution.readOnlyRefusal {
+                readOnlyRefusalNotice(refusal, tabId: tab.id)
             }
 
             if let notice = tab.shownOutdatedPageNotice {

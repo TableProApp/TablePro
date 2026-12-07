@@ -45,8 +45,8 @@ final class QueryExecutionCoordinator: ObservableObject {
             case .authorized:
                 guard parent.rereadCanStart(install.source), stillHolds(target) else { return }
                 start(route, parameters: parameters, bypassRowLimit: bypassRowLimit, install: install, onTab: target.tabId)
-            case .denied(let reason, _):
-                parent.tabManager.mutate(tabId: target.tabId) { $0.execution.errorMessage = reason }
+            case .denied(let reason, let cause):
+                parent.reportRunDenial(reason, cause: cause, statement: request.sql, onTab: target.tabId)
             }
         }
     }
@@ -113,14 +113,17 @@ final class QueryExecutionCoordinator: ObservableObject {
         extraCapabilities: CallerCapabilities = []
     ) -> OperationRequest {
         let sql = statements.map(\.sql)
+        let kind = OperationKind.worst(of: sql, databaseType: parent.connection.type)
         return OperationRequest(
             connectionId: parent.connectionId,
             databaseType: parent.connection.type,
             sql: sql.joined(separator: "\n"),
-            kind: OperationKind.worst(of: sql, databaseType: parent.connection.type),
+            kind: kind,
             caller: .userInterface,
             capabilities: CallerCapabilities.interactiveUser.union(extraCapabilities),
-            operationDescription: String(localized: "Execute Query"),
+            operationDescription: OperationConfirmationPrompt.runTitle(
+                statementCount: sql.count, changesData: kind.declaresWrite
+            ),
             runsIn: parent.tabManager.tabs.first { $0.id == tabId }.flatMap(parent.scope(for:))
         )
     }

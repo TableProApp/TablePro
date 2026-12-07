@@ -63,10 +63,8 @@ extension MainContentCoordinator {
             case .authorized:
                 guard queryExecutionCoordinator.stillHolds(target) else { return }
                 queryExecutionCoordinator.executeExplain(request, anchor: anchor, onTab: tabId)
-            case .denied(let reason, .policy):
-                tabManager.mutate(tabId: tabId) { $0.execution.errorMessage = reason }
-            case .denied(_, .cancelledByUser):
-                return
+            case .denied(let reason, let cause):
+                reportRunDenial(reason, cause: cause, statement: authorization.sql, onTab: tabId)
             }
         }
     }
@@ -75,14 +73,15 @@ extension MainContentCoordinator {
 
     // An Oracle actual plan runs its statement in the tab's schema, where a bare name resolves.
     private func authorizationRequest(for request: ExplainRequest, runsIn: DatabaseScope?) -> OperationRequest {
-        OperationRequest(
+        let kind = request.operationKind(databaseType: connection.type)
+        return OperationRequest(
             connectionId: connectionId,
             databaseType: connection.type,
             sql: request.gatedSQL(databaseType: connection.type),
-            kind: request.operationKind(databaseType: connection.type),
+            kind: kind,
             caller: .userInterface,
             capabilities: .interactiveUser,
-            operationDescription: String(localized: "Execute Query"),
+            operationDescription: OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: kind.declaresWrite),
             runsIn: runsIn
         )
     }
