@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProUIModels
 
 // Everything the inspector draws. The assistant's context is separate, so a selection change never rebuilds it.
 // The row's fields are not here: they live in `MultiRowEditState`.
@@ -19,6 +20,9 @@ internal struct RowInspectorContext: Equatable {
     // Only on a tab that has a table, so a query tab never shows the statistics of the last table opened.
     internal let tableMetadata: TableMetadata?
 
+    // Why the numbers are missing, when the read failed; numbers kept from an earlier read still show over it.
+    internal var tableInfoFailure: ErrorPresentation?
+
     // Raw cell values, because the JSON rendering quotes a value by its column's own type.
     internal let jsonRow: JSONRowSnapshot?
 
@@ -31,6 +35,7 @@ internal struct RowInspectorContext: Equatable {
         isEditable: false,
         isRowDeleted: false,
         tableMetadata: nil,
+        tableInfoFailure: nil,
         jsonRow: nil,
         structure: nil
     )

@@ -299,6 +299,7 @@ final class MainContentCoordinator: ObservableObject {
     let editorUndoHistories = EditorUndoHistories()
     // Published because the inspector rebuilds its snapshot from it (load, comment refetch, rename).
     @Published var tableMetadataCache: [UUID: TableMetadataCacheEntry] = [:]
+    @Published var tableMetadataFailures: [UUID: TableMetadataFailure] = [:]
     // Bumped per Table Info invalidation so an in-flight read can't mark the cache current; per window, as it can precede a tab entry.
     var tableMetadataGeneration = 0
     var displayStateClock = 0
@@ -917,6 +918,7 @@ final class MainContentCoordinator: ObservableObject {
         discardTableHealthModels(Array(tableHealthModels.keys))
         displayFormatsCache.removeAll()
         tableMetadataCache.removeAll()
+        tableMetadataFailures.removeAll()
         schemaColumns.removeAll()
         columnScopeRequeryTask?.cancel()
         releaseImportFile()

@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProUIModels
 
 // The window's inspector: the selected row in one of two renderings, or a structure definition's form while a
 // Structure view or a Create Table tab is on screen. No navigation: a structured value grows in place and the
@@ -48,6 +49,11 @@ internal struct RowInspectorView: View {
                 StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
             } else {
                 InspectorSubjectView(subject: context.subject)
+                if let failure = state.valueReadFailure, let presentation = state.shownValueReadFailure {
+                    ErrorNoticeBar(presentation: presentation) { action in
+                        perform(action) { commandActions?.retryInspectorValues(failure) }
+                    }
+                }
                 content
             }
         }
@@ -77,6 +83,10 @@ internal struct RowInspectorView: View {
         .labelsHidden()
     }
 
+    private func perform(_ action: RecoveryAction, retry: @escaping @MainActor () -> Void) {
+        RecoveryActionPerformer.perform(action, connection: connection, retry: retry)
+    }
+
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
     private var offeredRendering: InspectorViewMode? {
         guard context.structure == nil, context.hasRow, context.jsonRow != nil else { return nil }
@@ -103,6 +113,10 @@ internal struct RowInspectorView: View {
             }
         } else if let metadata = context.tableMetadata {
             TableInfoView(metadata: metadata, server: server)
+        } else if let failure = context.tableInfoFailure {
+            StatePane(PaneState.failed(failure) { action in
+                perform(action) { commandActions?.retryTableInfo() }
+            })
         } else if let server {
             VStack(spacing: 0) {
                 InspectorServerSection(server: server)

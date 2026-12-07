@@ -955,6 +955,16 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.navigateToFKReference(reference: reference, value: value)
     }
 
+    func retryTableInfo() {
+        guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
+        Task { await coordinator.loadTableMetadata(for: tab) }
+    }
+
+    func retryInspectorValues(_ failure: InspectorValueReadFailure) {
+        guard let coordinator else { return }
+        Task { await coordinator.loadInspectorRowValues(tabId: failure.tabId, rowID: failure.rowID) }
+    }
+
     func exportTables() {
         guard coordinator?.admitsSheetCommand() == true else { return }
         coordinator?.openExportDialog()

@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 import os
 import TableProPluginKit
+import TableProUIModels
 
 private let unloadedValuesLog = Logger(subsystem: "com.TablePro", category: "UnloadedValues")
 
@@ -79,14 +80,33 @@ extension MainContentCoordinator {
         return false
     }
 
+    // A failure stays in the inspector: an alert per selected row stacked a sheet for every arrow key press.
     func loadInspectorRowValues(tabId: UUID, rowID: RowID) async {
+        let inspector = trailingPaneState?.inspector
+        if inspector?.valueReadFailure.map({ $0.tabId != tabId || $0.rowID != rowID }) == true {
+            inspector?.valueReadFailure = nil
+        }
         guard tabManager.selectedTabId == tabId,
               tabSessionRegistry.tableRows(for: tabId).hasUnloadedValues(rowID) else { return }
-        await loadUnloadedValues(tabId: tabId, rowIDs: [rowID])
+        let loaded = await loadUnloadedValues(tabId: tabId, rowIDs: [rowID]) { presentation in
+            inspector?.valueReadFailure = InspectorValueReadFailure(
+                tabId: tabId,
+                rowID: rowID,
+                presentation: presentation.offeringRetry()
+            )
+        }
+        if loaded, let failure = inspector?.valueReadFailure, failure.tabId == tabId, failure.rowID == rowID {
+            inspector?.valueReadFailure = nil
+        }
     }
 
     @discardableResult
-    func loadUnloadedValues(tabId: UUID, rowIDs: [RowID], columns: IndexSet? = nil) async -> Bool {
+    func loadUnloadedValues(
+        tabId: UUID,
+        rowIDs: [RowID],
+        columns: IndexSet? = nil,
+        reportFailure: (@MainActor (ErrorPresentation) -> Void)? = nil
+    ) async -> Bool {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return false }
         let tableRows = tabSessionRegistry.tableRows(for: tabId)
         let rows = rowIDs.compactMap { tableRows.unloadedRow(withID: $0) }
@@ -131,12 +151,16 @@ extension MainContentCoordinator {
             read = try result.get()
         } catch {
             unloadedValuesLog.error("Loading values failed: \(error.publicLogShape, privacy: .public)")
-            if !DatabaseCancellationDiagnosis.isCancellation(error) {
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Could Not Load Value"),
-                    message: error.localizedDescription,
-                    window: contentWindow
-                )
+            guard let presentation = ErrorPresentationMapper.presentation(
+                for: error,
+                title: String(localized: "Could Not Load Value")
+            ) else { return false }
+            if let reportFailure {
+                reportFailure(presentation)
+            } else {
+                AlertHelper.showErrorSheet(presentation, window: contentWindow) { [connection] action in
+                    RecoveryActionPerformer.perform(action, connection: connection)
+                }
             }
             return false
         }
