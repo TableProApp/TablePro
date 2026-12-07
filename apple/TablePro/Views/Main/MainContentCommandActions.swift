@@ -832,9 +832,7 @@ final class MainContentCommandActions: ObservableObject {
 
     // MARK: - Data Operations (Group A: Called Directly)
 
-    var hasDataWork: Bool {
-        hasRowOrTableWork || coordinator?.stagedObjectOperations.isEmpty == false
-    }
+    var hasDataWork: Bool { hasRowOrTableWork || coordinator?.stagedObjectOperations.isEmpty == false }
 
     var hasRowOrTableWork: Bool {
         coordinator?.changeManager.hasChanges == true
@@ -1313,8 +1311,7 @@ final class MainContentCommandActions: ObservableObject {
     }
 
     private var hasPendingTableOps: Bool {
-        !pendingTruncates.wrappedValue.isEmpty || !pendingDeletes.wrappedValue.isEmpty
-            || coordinator?.stagedObjectOperations.isEmpty == false
+        !pendingTruncates.wrappedValue.isEmpty || !pendingDeletes.wrappedValue.isEmpty || coordinator?.stagedObjectOperations.isEmpty == false
     }
 
     private func clearPendingTableOps() {

@@ -13,7 +13,7 @@ struct StagedObjectNames: Equatable {
     var objectChanges: [String] = []
 
     var count: Int { truncated.count + dropped.count + objectChanges.count }
-    var isEmpty: Bool { count == 0 }
+    var isEmpty: Bool { truncated.isEmpty && dropped.isEmpty && objectChanges.isEmpty }
 }
 
 enum PendingChangesDescription {
