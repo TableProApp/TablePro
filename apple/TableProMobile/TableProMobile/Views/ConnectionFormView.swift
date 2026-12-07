@@ -21,6 +21,7 @@ struct ConnectionFormView: View {
     @State private var showPKCS12Password = false
     @State private var pastingServiceAccountKey = false
     @State private var pushedJumpHostId: UUID?
+    @State private var chosenEngine: [DatabaseType] = []
     @State private var reconnectingConnectionName: String?
     // Held by the form, so going back to the picker shows the list it already fetched.
     @State private var cloudflareD1Databases = CloudflareD1DatabaseList()
@@ -89,186 +90,257 @@ struct ConnectionFormView: View {
         )
     }
 
+    // A new connection starts on the engine step and pushes the form, so the form page shows Back and Save and Cancel
+    // stays on the step, as the HIG asks of a multi-step sheet. An edit opens on the form.
+    private var enginePath: Binding<[DatabaseType]> {
+        Binding(
+            get: { chosenEngine },
+            set: { path in
+                if let engine = path.last, engine != viewModel.type {
+                    viewModel.type = engine
+                }
+                chosenEngine = path
+            }
+        )
+    }
+
     var body: some View {
         @Bindable var viewModel = viewModel
-        return NavigationStack {
-            Form {
-                connectionSection(viewModel: viewModel)
-                organizationSection(viewModel: viewModel)
-
-                if viewModel.type == .sqlite {
-                    sqliteSection(viewModel: viewModel)
-                } else if viewModel.type == .duckdb {
-                    duckDBSection(viewModel: viewModel)
-                } else if viewModel.type == .cloudflareD1 {
-                    cloudflareD1Sections(viewModel: viewModel)
-                } else {
-                    serverSection(viewModel: viewModel)
-                }
-
-                if viewModel.type == .oracle {
-                    oracleSection(viewModel: viewModel)
-                }
-
-                if viewModel.type == .mongodb {
-                    mongoSection(viewModel: viewModel)
-                }
-
-                if viewModel.hasNetworkTransport {
-                    Section {
-                        if viewModel.type == .oracle {
-                            Picker(String(localized: "SSL Mode"), selection: $viewModel.oracleSSLMode) {
-                                Text(String(localized: "Disabled")).tag(SSLModeChoice.disable)
-                                Text(String(localized: "Preferred")).tag(SSLModeChoice.preferred)
-                                Text(String(localized: "Required")).tag(SSLModeChoice.require)
-                                if viewModel.offersOracleVerifyCa {
-                                    Text(String(localized: "Verify CA")).tag(SSLModeChoice.verifyCa)
-                                }
-                                Text(String(localized: "Verify Identity")).tag(SSLModeChoice.verifyFull)
-                            }
-                        } else if viewModel.type == .mssql {
-                            // No verify modes to choose: this form collects no CA file for FreeTDS. A synced one shows as it is.
-                            Picker(String(localized: "SSL Mode"), selection: $viewModel.mssqlSSLMode) {
-                                Text(String(localized: "Disabled")).tag(SSLModeChoice.disable)
-                                Text(String(localized: "Preferred")).tag(SSLModeChoice.preferred)
-                                Text(String(localized: "Required")).tag(SSLModeChoice.require)
-                                if viewModel.storedMSSQLVerifyMode == .verifyCa {
-                                    Text(String(localized: "Verify CA")).tag(SSLModeChoice.verifyCa)
-                                }
-                                if viewModel.storedMSSQLVerifyMode == .verifyFull {
-                                    Text(String(localized: "Verify Identity")).tag(SSLModeChoice.verifyFull)
-                                }
-                            }
-                        }
-                    } footer: {
-                        if let note = viewModel.oracleSSLModeNote ?? viewModel.mssqlSSLModeNote {
-                            Text(note)
+        return NavigationStack(path: enginePath) {
+            if viewModel.isEditing {
+                formPage(viewModel: viewModel)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            DiscardChangesCancelButton(hasChanges: viewModel.hasChanges) { dismiss() }
                         }
                     }
-                    if viewModel.usesCertificateSection {
-                        ConnectionSSLSection(
-                            viewModel: viewModel,
-                            onChooseFile: { present(.certificate($0)) },
-                            onChoosePKCS12: { present(.pkcs12) },
-                            onPaste: { pasteTarget = $0 }
-                        )
-                    }
-                    sshSection(viewModel: viewModel)
-                }
-
-                if !MacOnlyConnection.isMacOnly(type: viewModel.type) {
-                    testSection
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .interactiveDismissDisabled(viewModel.hasChanges)
-            .holdsScene(withUnsavedChanges: viewModel.hasChanges)
-            .task {
-                viewModel.loadCertificateSummaries()
-                await viewModel.loadStoredCredentials(secureStore: appState.secureStore)
-            }
-            .task(id: viewModel.iam.identityCenter.request) {
-                await viewModel.runIdentityCenterRequest()
-            }
-            .navigationTitle(viewModel.isEditing ? String(localized: "Edit Connection") : String(localized: "New Connection"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    DiscardChangesCancelButton(hasChanges: viewModel.hasChanges) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    ConfirmButton(title: "Save", action: handleSave)
-                        .disabled(!viewModel.canSave || viewModel.isSaving)
-                        .confirmationDialog(
-                            String(localized: "Reconnect and Roll Back?"),
-                            isPresented: confirmingReconnect,
-                            titleVisibility: .visible,
-                            presenting: reconnectingConnectionName
-                        ) { _ in
-                            Button(String(localized: "Save and Reconnect"), role: .destructive) { save() }
-                            Button(String(localized: "Cancel"), role: .cancel) {}
-                        } message: { name in
-                            Text(OpenTransactionWarning.reconnectingOnSave(connectionName: name))
+            } else {
+                ConnectionEngineStep()
+                    .navigationTitle("New Connection")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            DiscardChangesCancelButton(hasChanges: viewModel.hasChanges) { dismiss() }
                         }
-                }
+                    }
+                    .navigationDestination(for: DatabaseType.self) { _ in
+                        formPage(viewModel: viewModel)
+                    }
             }
-            .fileImporter(
-                isPresented: showFilePicker,
-                allowedContentTypes: contentTypes(for: activeFilePicker),
-                allowsMultipleSelection: false
-            ) { result in
-                let picker = pendingFilePicker
-                pendingFilePicker = nil
-                switch picker {
-                case .sqliteDatabase: viewModel.handleSQLiteFilePicker(result)
-                case .duckdbDatabase: viewModel.handleDuckDBFilePicker(result)
-                case .sshKey: viewModel.handleSSHKeyFilePicker(result)
-                case .certificate(let role): viewModel.importCertificateFile(result, role: role)
-                case .pkcs12:
-                    viewModel.stagePKCS12(result)
-                    showPKCS12Password = viewModel.pendingPKCS12 != nil
-                case .serviceAccountKey: viewModel.importServiceAccountKeyFile(result)
-                case nil: break
-                }
-            }
-            .navigationDestination(item: $pushedJumpHostId) { hopId in
-                JumpHostEditorView(viewModel: viewModel, hopId: hopId)
-            }
-            .sheet(item: $pasteTarget) { role in
-                CertificatePasteSheet(viewModel: viewModel, role: role)
-            }
-            .sheet(isPresented: $pastingServiceAccountKey) {
-                ServiceAccountKeyPasteSheet(viewModel: viewModel)
-            }
-            .alert("Certificate Password", isPresented: $showPKCS12Password) {
-                SecureField("Password", text: $viewModel.pkcs12Password)
-                Button("Import") { viewModel.importPKCS12() }
-                Button("Cancel", role: .cancel) { viewModel.cancelPKCS12() }
-            } message: {
-                Text("Enter the password used when the certificate file was exported.")
-            }
-            .alert("Certificate", isPresented: showCertificateError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(viewModel.certificateError ?? "")
-            }
-            .alert("New Database", isPresented: $showNewDatabaseAlert) {
-                TextField("Database name", text: $viewModel.newDatabaseName)
-                Button("Create") { viewModel.createNewDatabase() }
-                Button("Cancel", role: .cancel) { viewModel.newDatabaseName = "" }
-            } message: {
-                Text("Enter a name for the new database file.")
-            }
-            .alert("Keychain Warning", isPresented: showCredentialError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(viewModel.credentialError ?? String(localized: "Failed to save credentials."))
-            }
-            .alert("Database File", isPresented: showFileError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(viewModel.fileError ?? "")
-            }
-            .alert("Private Key", isPresented: showSSHKeyFileError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(viewModel.sshKeyFileError ?? "")
-            }
-            .alert("Service Account Key", isPresented: showServiceAccountKeyFileError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(viewModel.iam.serviceAccountKeyFileError ?? "")
-            }
-            .libraryWriteFailureAlert(
-                viewModel.saveFailure,
-                onDismiss: viewModel.dismissSaveFailure,
-                closeForm: { dismiss() }
-            )
-            .sensoryFeedback(.success, trigger: hapticSuccess)
-            .sensoryFeedback(.error, trigger: hapticError)
         }
-        // On the stack, not the form: pushing the jump host editor would count as the form leaving.
+        .interactiveDismissDisabled(viewModel.hasChanges)
+        .holdsScene(withUnsavedChanges: viewModel.hasChanges)
+        .task {
+            viewModel.loadCertificateSummaries()
+            await viewModel.loadStoredCredentials(secureStore: appState.secureStore)
+        }
+        .task(id: viewModel.iam.identityCenter.request) {
+            await viewModel.runIdentityCenterRequest()
+        }
+        // On the stack, not a page: the SSH and SSL pages pick files and paste keys while the form sits below them.
+        .fileImporter(
+            isPresented: showFilePicker,
+            allowedContentTypes: contentTypes(for: activeFilePicker),
+            allowsMultipleSelection: false
+        ) { result in
+            let picker = pendingFilePicker
+            pendingFilePicker = nil
+            switch picker {
+            case .sqliteDatabase: viewModel.handleSQLiteFilePicker(result)
+            case .duckdbDatabase: viewModel.handleDuckDBFilePicker(result)
+            case .sshKey: viewModel.handleSSHKeyFilePicker(result)
+            case .certificate(let role): viewModel.importCertificateFile(result, role: role)
+            case .pkcs12:
+                viewModel.stagePKCS12(result)
+                showPKCS12Password = viewModel.pendingPKCS12 != nil
+            case .serviceAccountKey: viewModel.importServiceAccountKeyFile(result)
+            case nil: break
+            }
+        }
+        .sheet(item: $pasteTarget) { role in
+            CertificatePasteSheet(viewModel: viewModel, role: role)
+        }
+        .sheet(isPresented: $pastingServiceAccountKey) {
+            ServiceAccountKeyPasteSheet(viewModel: viewModel)
+        }
+        .alert("Certificate Password", isPresented: $showPKCS12Password) {
+            SecureField("Password", text: $viewModel.pkcs12Password)
+            Button("Import") { viewModel.importPKCS12() }
+            Button("Cancel", role: .cancel) { viewModel.cancelPKCS12() }
+        } message: {
+            Text("Enter the password used when the certificate file was exported.")
+        }
+        .alert("Certificate", isPresented: showCertificateError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.certificateError ?? "")
+        }
+        .alert("New Database", isPresented: $showNewDatabaseAlert) {
+            TextField("Database name", text: $viewModel.newDatabaseName)
+            Button("Create") { viewModel.createNewDatabase() }
+            Button("Cancel", role: .cancel) { viewModel.newDatabaseName = "" }
+        } message: {
+            Text("Enter a name for the new database file.")
+        }
+        .alert("Keychain Warning", isPresented: showCredentialError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.credentialError ?? String(localized: "Failed to save credentials."))
+        }
+        .alert("Database File", isPresented: showFileError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.fileError ?? "")
+        }
+        .alert("Private Key", isPresented: showSSHKeyFileError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.sshKeyFileError ?? "")
+        }
+        .alert("Service Account Key", isPresented: showServiceAccountKeyFileError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.iam.serviceAccountKeyFileError ?? "")
+        }
+        .libraryWriteFailureAlert(
+            viewModel.saveFailure,
+            onDismiss: viewModel.dismissSaveFailure,
+            closeForm: { dismiss() }
+        )
+        .sensoryFeedback(.success, trigger: hapticSuccess)
+        .sensoryFeedback(.error, trigger: hapticError)
+        // On the stack, not the form: pushing a page would count as the form leaving.
         .connectionPrompts(viewModel.prompts)
+    }
+
+    private func formPage(viewModel: ConnectionFormViewModel) -> some View {
+        Form {
+            connectionSection(viewModel: viewModel)
+
+            if viewModel.type == .sqlite {
+                sqliteSection(viewModel: viewModel)
+            } else if viewModel.type == .duckdb {
+                duckDBSection(viewModel: viewModel)
+            } else if viewModel.type == .cloudflareD1 {
+                cloudflareD1Sections(viewModel: viewModel)
+            } else {
+                serverSection(viewModel: viewModel)
+            }
+
+            if viewModel.type == .oracle {
+                oracleSection(viewModel: viewModel)
+            }
+
+            if viewModel.type == .mongodb {
+                mongoSection(viewModel: viewModel)
+            }
+
+            pagesSection(viewModel: viewModel)
+            organizationSection(viewModel: viewModel)
+
+            if !MacOnlyConnection.isMacOnly(type: viewModel.type) {
+                testSection
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(formTitle(viewModel: viewModel))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                ConfirmButton(title: "Save", action: handleSave)
+                    .disabled(!viewModel.canSave || viewModel.isSaving)
+                    .confirmationDialog(
+                        String(localized: "Reconnect and Roll Back?"),
+                        isPresented: confirmingReconnect,
+                        titleVisibility: .visible,
+                        presenting: reconnectingConnectionName
+                    ) { _ in
+                        Button(String(localized: "Save and Reconnect"), role: .destructive) { save() }
+                        Button(String(localized: "Cancel"), role: .cancel) {}
+                    } message: { name in
+                        Text(OpenTransactionWarning.reconnectingOnSave(connectionName: name))
+                    }
+            }
+        }
+    }
+
+    private func formTitle(viewModel: ConnectionFormViewModel) -> String {
+        viewModel.isEditing ? String(localized: "Edit Connection") : viewModel.type.mobileDisplayName
+    }
+
+    // MARK: - Pages
+
+    // SSL, the tunnel and Safe Mode each get a page, so the form itself holds only what every connection needs.
+    @ViewBuilder
+    private func pagesSection(viewModel: ConnectionFormViewModel) -> some View {
+        @Bindable var viewModel = viewModel
+        Section {
+            if viewModel.hasNetworkTransport {
+                NavigationLink {
+                    Form {
+                        sslSections(viewModel: viewModel)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .navigationTitle("SSL/TLS")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    LabeledContent("SSL/TLS") {
+                        Text((viewModel.effectiveSSLMode ?? .disable).title)
+                    }
+                }
+                NavigationLink {
+                    Form {
+                        sshSection(viewModel: viewModel)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .navigationTitle("SSH Tunnel")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationDestination(item: $pushedJumpHostId) { hopId in
+                        JumpHostEditorView(viewModel: viewModel, hopId: hopId)
+                    }
+                } label: {
+                    LabeledContent("SSH Tunnel") {
+                        Text(viewModel.sshEnabled ? String(localized: "On") : String(localized: "Off"))
+                    }
+                }
+            }
+            SafeModeRow(title: "Safe Mode", level: $viewModel.safeModeLevel)
+        }
+    }
+
+    @ViewBuilder
+    private func sslSections(viewModel: ConnectionFormViewModel) -> some View {
+        @Bindable var viewModel = viewModel
+        if viewModel.type == .oracle || viewModel.type == .mssql {
+            Section {
+                if viewModel.type == .oracle {
+                    Picker(String(localized: "SSL Mode"), selection: $viewModel.oracleSSLMode) {
+                        ForEach(SSLModeChoice.oracleChoices(offersVerifyCa: viewModel.offersOracleVerifyCa), id: \.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                } else {
+                    // No verify modes to choose: this form collects no CA file for FreeTDS. A synced one shows as it is.
+                    Picker(String(localized: "SSL Mode"), selection: $viewModel.mssqlSSLMode) {
+                        ForEach(SSLModeChoice.mssqlChoices(storedVerifyMode: viewModel.storedMSSQLVerifyMode), id: \.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                }
+            } footer: {
+                if let note = viewModel.oracleSSLModeNote ?? viewModel.mssqlSSLModeNote {
+                    Text(note)
+                }
+            }
+        }
+        if viewModel.usesCertificateSection {
+            ConnectionSSLSection(
+                viewModel: viewModel,
+                onChooseFile: { present(.certificate($0)) },
+                onChoosePKCS12: { present(.pkcs12) },
+                onPaste: { pasteTarget = $0 }
+            )
+        }
     }
 
     // MARK: - Connection Section
@@ -280,7 +352,8 @@ struct ConnectionFormView: View {
             TextField("Name", text: $viewModel.name)
                 .textInputAutocapitalization(.never)
 
-            if DatabaseType.mobileSupportedTypes.contains(viewModel.type) {
+            // A new connection chose its engine on the step before; Back returns there.
+            if viewModel.isEditing, DatabaseType.mobileSupportedTypes.contains(viewModel.type) {
                 Picker("Database Type", selection: $viewModel.type) {
                     ForEach(DatabaseType.mobileSupportedTypes, id: \.rawValue) { dbType in
                         Label {
@@ -295,7 +368,7 @@ struct ConnectionFormView: View {
                         .tag(dbType)
                     }
                 }
-            } else {
+            } else if viewModel.isEditing {
                 LabeledContent("Database Type", value: viewModel.type.mobileDisplayName)
             }
         }
@@ -317,16 +390,14 @@ struct ConnectionFormView: View {
             }
             .pickerStyle(.menu)
 
-            Picker("Tag", selection: $viewModel.tagId) {
-                Text("None").tag(UUID?.none)
-                ForEach(appState.tags) { tag in
-                    Text(verbatim: tag.name)
-                        .tag(Optional(tag.id))
+            ConnectionTagsRow(tags: appState.tags, selection: $viewModel.tagIds)
+
+            Picker("Environment", selection: $viewModel.environment) {
+                ForEach(ConnectionEnvironment.allCases) { environment in
+                    Text(environment.displayName).tag(environment)
                 }
             }
             .pickerStyle(.menu)
-
-            SafeModeRow(title: "Safe Mode", level: $viewModel.safeModeLevel)
         }
     }
 
@@ -747,6 +818,12 @@ struct ConnectionFormView: View {
                         Text(verbatim: testResult.message)
                             .font(.footnote)
                             .foregroundStyle(testResult.success ? .green : .red)
+                    }
+                    if let serverVersion = testResult.serverVersion {
+                        Text(String(format: String(localized: "Server version %@"), serverVersion))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 28)
                     }
                     if let recovery = testResult.recovery {
                         Text(verbatim: recovery)

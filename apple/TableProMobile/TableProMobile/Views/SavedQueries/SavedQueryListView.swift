@@ -3,16 +3,19 @@ import TableProConnectionLibrary
 import TableProModels
 
 // Routes carry the row as the user saw it, so a form stays open when a pull deletes the record.
-enum SavedQueryListRoute: Hashable {
+enum SavedQueryListRoute: Hashable, Identifiable {
     case edit(SavedQuery)
     case move(SavedQuery)
     case newFolder(parentId: UUID?)
     case renameFolder(SavedQueryFolder)
+
+    var id: Self { self }
 }
 
+// The connection's Queries navigator. Its forms open as sheets: a push from the content column would land in the
+// detail column.
 struct SavedQueryListView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
 
     let connectionId: UUID
     @Binding var expandedFolderIds: Set<UUID>
@@ -52,19 +55,21 @@ struct SavedQueryListView: View {
             }
         }
         .searchable(text: $searchText, prompt: Text("Search Saved Queries"))
-        .navigationTitle("Saved Queries")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     route = .newFolder(parentId: nil)
                 } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                 }
-                CloseButton { dismiss() }
+                .disabled(appState.savedQueries.status != .ready)
             }
         }
-        .navigationDestination(item: $route) { destination($0) }
+        .sheet(item: $route) { destination in
+            NavigationStack {
+                self.destination(destination)
+            }
+        }
         .confirmationDialog(
             String(localized: "Delete Saved Query?"),
             isPresented: queryDeletionPresented,
@@ -231,6 +236,11 @@ struct SavedQueryListView: View {
                 recordScope: query.connectionId,
                 title: String(localized: "Move to Folder")
             ) { move(query, to: $0) }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelButton { route = nil }
+                }
+            }
         case .newFolder(let parentId):
             SavedQueryFolderNameForm(mode: .create(parentId: parentId), connectionId: connectionId) { _ in
                 if let parentId {

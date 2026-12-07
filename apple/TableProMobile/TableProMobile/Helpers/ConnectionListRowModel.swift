@@ -1,6 +1,7 @@
 import Foundation
 import TableProConnectionLibrary
 import TableProModels
+import TableProUIModels
 
 nonisolated struct ConnectionListLabel: Hashable, Sendable {
     let name: String
@@ -13,11 +14,11 @@ nonisolated struct ConnectionListGroupLabel: Hashable, Sendable {
     let iconName: String?
 }
 
-nonisolated struct ConnectionListRowModel: Hashable, Sendable {
-    static let visibleTagLimit = 2
+nonisolated struct ConnectionListRowModel: Equatable, Sendable {
+    static let visibleTagLimit = LibraryRowPresentation.visibleTagLimit
 
     let id: UUID
-    let title: String
+    let presentation: LibraryRowPresentation
     let detail: String
     let type: DatabaseType
     let iconName: String?
@@ -30,16 +31,22 @@ nonisolated struct ConnectionListRowModel: Hashable, Sendable {
     let showsFavoriteMark: Bool
     let isMacOnly: Bool
     let holdsTransaction: Bool
+    let environment: ConnectionEnvironment
+    let safeModeSymbol: String?
+
+    var title: String { presentation.title }
+    var status: ConnectionDisplayStatus { presentation.status }
 
     init(
         connection: DatabaseConnection,
         section: LibrarySectionKind,
         tags allTags: [ConnectionTag],
         groups: [ConnectionGroup],
-        holdsTransaction: Bool = false
+        holdsTransaction: Bool = false,
+        status: ConnectionDisplayStatus = .notConnected,
+        safeModeProof: DeviceOwnerProof = DeviceOwnerProof(biometry: nil, secret: .passcode)
     ) {
         id = connection.id
-        title = connection.name.isEmpty ? connection.host : connection.name
         detail = ConnectionDetailFormatter.detail(for: connection)
         type = connection.type
         iconName = connection.iconName
@@ -48,6 +55,9 @@ nonisolated struct ConnectionListRowModel: Hashable, Sendable {
         showsFavoriteMark = connection.isFavorite && section == .connections
         isMacOnly = MacOnlyConnection.isMacOnly(connection)
         self.holdsTransaction = holdsTransaction
+        environment = ConnectionEnvironment.stored(in: connection.additionalFields)
+        let safeMode = SafeModeBadge(level: connection.safeModeLevel, proof: safeModeProof)
+        safeModeSymbol = safeMode?.symbolName
 
         let tagsById = Dictionary(allTags.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let resolved = connection.tagIds.compactMap { tagsById[$0] }
@@ -57,28 +67,53 @@ nonisolated struct ConnectionListRowModel: Hashable, Sendable {
 
         let showsGroup = section == .favorites || section == .recent
         let group = connection.groupId.flatMap { id in groups.first { $0.id == id } }
-        groupLabel = showsGroup
+        let groupLabel = showsGroup
             ? group.map { ConnectionListGroupLabel(name: $0.name, color: $0.color, iconName: $0.iconName) }
             : nil
+        self.groupLabel = groupLabel
+
+        var notes: [String] = []
+        if isMacOnly {
+            notes.append(MacOnlyConnection.status)
+        }
+        if let safeMode {
+            notes.append(safeMode.title)
+        }
+        if connection.isFavorite {
+            notes.append(String(localized: "Favorite"))
+        }
+        if holdsTransaction {
+            notes.append(String(localized: "Transaction open"))
+        }
+        presentation = LibraryRowPresentation(
+            title: connection.name.isEmpty ? connection.host : connection.name,
+            engineName: connection.type.mobileDisplayName,
+            place: detail,
+            environmentName: environment.accessibilityName,
+            groupName: groupLabel?.name,
+            tagNames: resolved.map(\.name),
+            status: status,
+            notes: notes
+        )
+    }
+
+    // What the row says under its title after the engine and place: the environment, then the group and tags.
+    var captionText: String {
+        [environment.displayNameIfSet, presentation.labelsText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 
     var accessibilityLabel: String {
-        var parts = [title, type.mobileDisplayName, detail]
-        if isMacOnly {
-            parts.append(MacOnlyConnection.status)
-        }
-        if let groupLabel {
-            parts.append(String(format: String(localized: "in %@"), groupLabel.name))
-        }
-        if !tagNames.isEmpty {
-            parts.append(String(format: String(localized: "tags %@"), tagNames.joined(separator: ", ")))
-        }
-        if isFavorite {
-            parts.append(String(localized: "Favorite"))
-        }
-        if holdsTransaction {
-            parts.append(String(localized: "Transaction open"))
-        }
-        return parts.joined(separator: ", ")
+        [presentation.accessibilityLabel, presentation.accessibilityValue]
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
+}
+
+nonisolated extension ConnectionEnvironment {
+    var displayNameIfSet: String? {
+        self == .none ? nil : displayName
     }
 }

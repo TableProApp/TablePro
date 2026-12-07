@@ -26,7 +26,7 @@ struct SceneRootView: View {
             .environment(presenter)
             .environment(menuState)
             .focusedSceneValue(\.queryEditorActions, menuState.queryEditor)
-            .focusedSceneValue(\.connectedTabActions, menuState.tabs)
+            .focusedSceneValue(\.connectionNavigatorActions, menuState.navigators)
             .onChange(of: appState.connections) { previous, current in
                 coordinatorStore.reconcile(from: previous, to: current)
             }

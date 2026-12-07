@@ -6,7 +6,7 @@
 import SwiftUI
 
 // Stored as the app-managed `additionalFields["environment"]` key, so it syncs with the existing field set.
-enum ConnectionEnvironment: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum ConnectionEnvironment: String, CaseIterable, Identifiable, Sendable {
     case none
     case production
     case staging

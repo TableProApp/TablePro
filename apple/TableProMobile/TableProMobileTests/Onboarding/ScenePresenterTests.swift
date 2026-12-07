@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import TableProImport
 @testable import TableProMobile
 import Testing
@@ -318,69 +319,34 @@ struct ScenePresenterTests {
         #expect(presenter.restoreHolds.isEmpty)
     }
 
-    @Test("A restore hold postpones a connection that is not open, and never closes one that is")
-    func holdNeverClosesAnOpenConnection() {
+    @Test("A restore hold postpones a connection that is not shown, and never closes one that is")
+    func holdNeverClosesAShownConnection() {
         let presenter = ScenePresenter(isLockedAtLaunch: true)
 
-        #expect(presenter.presentsConnectionCover(isOnScreen: false) == false)
-        #expect(presenter.presentsConnectionCover(isOnScreen: true))
+        #expect(presenter.presentsConnection(isShown: false) == false)
+        #expect(presenter.presentsConnection(isShown: true))
 
         presenter.lockDidChange(false)
-        #expect(presenter.presentsConnectionCover(isOnScreen: false))
+        #expect(presenter.presentsConnection(isShown: false))
     }
 
-    @Test("A file that arrives with no cover on screen is presented at once")
-    func importWithoutCoverIsPresentedAtOnce() {
+    @Test("A collapsed split view opens on the library and goes to the detail only when asked")
+    func compactColumnStartsOnTheLibrary() {
         let presenter = ScenePresenter()
-        let file = URL(fileURLWithPath: "/tmp/Team.tablepro")
+        #expect(presenter.compactColumn == .sidebar)
 
-        presenter.presentImportFile(file, coverIsOnScreen: false)
-        #expect(presenter.sheet?.id == SceneSheet.importFile(file).id)
-        #expect(presenter.heldImportFile == nil)
+        presenter.showDetail()
+        #expect(presenter.compactColumn == .detail)
     }
 
-    @Test("A file that arrives over an open connection is presented once, when the cover dismisses")
-    func importOverACoverWaitsForTheDismissal() {
+    @Test("Connect and Try Again each ask for one more open")
+    func retryConnectCountsAttempts() {
         let presenter = ScenePresenter()
-        let file = URL(fileURLWithPath: "/tmp/Team.tablepro")
+        let before = presenter.connectAttempts
 
-        presenter.presentImportFile(file, coverIsOnScreen: true)
-        #expect(presenter.sheet == nil)
-        #expect(presenter.heldImportFile == file)
-
-        presenter.presentHeldImport()
-        #expect(presenter.sheet?.id == SceneSheet.importFile(file).id)
-        #expect(presenter.heldImportFile == nil)
-
-        presenter.sheet = nil
-        presenter.presentHeldImport()
-        #expect(presenter.sheet == nil)
-    }
-
-    @Test("A refusal with no cover on screen is presented at once")
-    func refusalWithoutCoverIsPresentedAtOnce() {
-        let presenter = ScenePresenter()
-
-        presenter.presentRefusal(for: connectionId, coverIsOnScreen: false)
-        #expect(presenter.refusedConnectionId == connectionId)
-        #expect(presenter.heldRefusalId == nil)
-    }
-
-    @Test("A refusal that arrives over an open connection is presented once, when the cover dismisses")
-    func refusalOverACoverWaitsForTheDismissal() {
-        let presenter = ScenePresenter()
-
-        presenter.presentRefusal(for: connectionId, coverIsOnScreen: true)
-        #expect(presenter.refusedConnectionId == nil)
-        #expect(presenter.heldRefusalId == connectionId)
-
-        presenter.presentHeldRefusal()
-        #expect(presenter.refusedConnectionId == connectionId)
-        #expect(presenter.heldRefusalId == nil)
-
-        presenter.refusedConnectionId = nil
-        presenter.presentHeldRefusal()
-        #expect(presenter.refusedConnectionId == nil)
+        presenter.retryConnect()
+        presenter.retryConnect()
+        #expect(presenter.connectAttempts == before + 2)
     }
 
     @Test("An import waits until the stored library can be written")

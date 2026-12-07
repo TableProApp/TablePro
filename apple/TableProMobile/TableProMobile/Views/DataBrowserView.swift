@@ -148,7 +148,6 @@ struct DataBrowserView: View {
             }
             .toolbar { topToolbar }
             .toolbar { selectionBar }
-            .toolbar(isSelecting ? .hidden : .automatic, for: .tabBar)
             .navigationBarBackButtonHidden(isSelecting)
             .bottomSafeAreaBar {
                 if showsPaginationBar && !isSelecting {

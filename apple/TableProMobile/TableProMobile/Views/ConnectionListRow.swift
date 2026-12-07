@@ -8,7 +8,6 @@ struct ConnectionListRow: View {
 
     let model: ConnectionListRowModel
     let isRenaming: Bool
-    let onOpen: () -> Void
     let onCommitRename: (String) -> Void
     let onCancelRename: () -> Void
 
@@ -19,6 +18,7 @@ struct ConnectionListRow: View {
         editMode?.wrappedValue.isEditing == true
     }
 
+    // The list's selection opens the row, so the split view marks the open connection and a collapsed one pushes it.
     var body: some View {
         if isRenaming {
             content
@@ -27,23 +27,12 @@ struct ConnectionListRow: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(model.accessibilityLabel)
         } else {
-            Button(action: onOpen) {
-                HStack(spacing: 8) {
-                    content
-                    if !model.isMacOnly {
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                }
+            content
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .hoverEffect()
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(model.accessibilityLabel)
-            .accessibilityHint(accessibilityHint)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(model.accessibilityLabel)
+                .accessibilityHint(accessibilityHint)
+                .accessibilityAddTraits(.isButton)
         }
     }
 
@@ -68,7 +57,7 @@ struct ConnectionListRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 title
-                Text(model.detail)
+                Text(model.presentation.detailLine)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(lineLimit)
@@ -78,25 +67,16 @@ struct ConnectionListRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(lineLimit)
                 }
-                if model.groupLabel != nil || !model.tags.isEmpty {
-                    ConnectionRowLabels(model: model, lineLimit: lineLimit)
+                if !model.captionText.isEmpty {
+                    Text(verbatim: model.captionText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(lineLimit)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if model.holdsTransaction {
-                Image(systemName: TransactionIndicatorContent.openSymbolName)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .accessibilityHidden(true)
-            }
-
-            if model.showsFavoriteMark {
-                Image(systemName: "star.fill")
-                    .font(.caption)
-                    .foregroundStyle(.yellow)
-                    .accessibilityHidden(true)
-            }
+            ConnectionRowAccessories(model: model)
         }
     }
 
@@ -130,6 +110,7 @@ struct ConnectionListRow: View {
     }
 }
 
+// The identity color tints the engine glyph only; the tile stays a system fill so no row reads as an alarm.
 struct ConnectionTile: View {
     let type: DatabaseType
     let iconName: String?
@@ -139,53 +120,52 @@ struct ConnectionTile: View {
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 18
 
     var body: some View {
-        let hasColor = color != .none
-        DatabaseIconView(type: type, iconName: iconName, size: iconSize, tint: hasColor ? .white : nil)
-            .frame(width: side, height: side)
-            .background(
-                hasColor
-                    ? ConnectionColorPicker.swiftUIColor(for: color)
-                    : DatabaseIconView.color(for: type).opacity(0.12),
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-            )
-            .accessibilityHidden(true)
+        DatabaseIconView(
+            type: type,
+            iconName: iconName,
+            size: iconSize,
+            tint: color == .none ? nil : ConnectionColorPicker.swiftUIColor(for: color)
+        )
+        .frame(width: side, height: side)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
-private struct ConnectionRowLabels: View {
+// Trailing marks, each spoken through the row's label: the live state, Safe Mode, an open transaction, a favorite.
+private struct ConnectionRowAccessories: View {
     let model: ConnectionListRowModel
-    let lineLimit: Int?
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let group = model.groupLabel {
-                ConnectionRowLabel(name: group.name, systemImage: LibraryGlyph.groupSymbol(group.iconName), color: group.color)
+        let status = ConnectionStatusPresentation(model.status)
+        HStack(spacing: 6) {
+            if let symbol = status.symbol {
+                if symbol == .progress {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if let name = symbol.systemName {
+                    Image(systemName: name)
+                        .foregroundStyle(status.tint.color)
+                }
+            } else if model.status == .connected, let text = model.presentation.statusText {
+                Text(text)
+                    .foregroundStyle(.secondary)
             }
-            ForEach(model.tags, id: \.self) { tag in
-                ConnectionRowLabel(name: tag.name, systemImage: "tag.fill", color: tag.color)
+            if let safeModeSymbol = model.safeModeSymbol {
+                Image(systemName: safeModeSymbol)
+                    .foregroundStyle(.secondary)
             }
-            if model.hiddenTagCount > 0 {
-                Text(verbatim: "+\(model.hiddenTagCount)")
+            if model.holdsTransaction {
+                Image(systemName: TransactionIndicatorContent.openSymbolName)
+                    .foregroundStyle(.orange)
+            }
+            if model.showsFavoriteMark {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(.yellow)
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(lineLimit)
-    }
-}
-
-private struct ConnectionRowLabel: View {
-    let name: String
-    let systemImage: String
-    let color: ConnectionColor
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: systemImage)
-                .imageScale(.small)
-                .foregroundStyle(color == .none ? Color.secondary : ConnectionColorPicker.swiftUIColor(for: color))
-            Text(verbatim: name)
-        }
+        .accessibilityHidden(true)
     }
 }
 

@@ -20,7 +20,7 @@ struct ConnectionRedialTests {
         )
     }
 
-    @Test("Reordering, renaming, grouping and tagging do not count as a redial")
+    @Test("Reordering, renaming, grouping, tagging and an environment do not count as a redial")
     func presentationChangesKeepTheSession() {
         let original = connection()
 
@@ -43,6 +43,10 @@ struct ConnectionRedialTests {
         var coloured = original
         coloured.color = .red
         #expect(coloured.dialsTheSameWay(as: original))
+
+        var labelled = original
+        labelled.additionalFields[ConnectionEnvironment.fieldKey] = ConnectionEnvironment.production.rawValue
+        #expect(labelled.dialsTheSameWay(as: original))
     }
 
     @Test("Anything that changes where or how the app dials counts as a redial")

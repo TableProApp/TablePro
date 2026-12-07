@@ -2,14 +2,24 @@ import SwiftUI
 
 struct QueryHistoryView: View {
     @Environment(ConnectionCoordinator.self) private var coordinator
+    @Environment(ScenePresenter.self) private var presenter
     @State private var showClearConfirmation = false
+    @State private var searchText = ""
+
+    private var shownItems: [QueryHistoryItem] {
+        let newestFirst = coordinator.queryHistory.reversed()
+        let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return Array(newestFirst) }
+        return newestFirst.filter { $0.query.localizedCaseInsensitiveContains(term) }
+    }
 
     var body: some View {
+        let shown = shownItems
         List {
-            ForEach(coordinator.queryHistory.reversed()) { item in
+            ForEach(shown) { item in
                 Button {
-                    coordinator.pendingQuery = item.query
-                    coordinator.selectedTab = .query
+                    coordinator.openQueryEditor(with: item.query)
+                    presenter.showDetail()
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -44,13 +54,12 @@ struct QueryHistoryView: View {
                 }
             }
             .onDelete { indexSet in
-                let reversed = Array(coordinator.queryHistory.reversed())
                 for index in indexSet {
-                    coordinator.deleteHistoryItem(reversed[index].id)
+                    coordinator.deleteHistoryItem(shown[index].id)
                 }
             }
 
-            if !coordinator.queryHistory.isEmpty || coordinator.keepsDamagedHistoryCopy {
+            if searchText.isEmpty, !coordinator.queryHistory.isEmpty || coordinator.keepsDamagedHistoryCopy {
                 Section {
                     Button(String(localized: "Clear All History"), role: .destructive) {
                         showClearConfirmation = true
@@ -68,6 +77,7 @@ struct QueryHistoryView: View {
                 coordinator.clearHistory()
             }
         }
+        .searchable(text: $searchText, prompt: Text("Search History"))
         .overlay {
             if coordinator.queryHistory.isEmpty, !coordinator.keepsDamagedHistoryCopy {
                 ContentUnavailableView(
@@ -75,6 +85,8 @@ struct QueryHistoryView: View {
                     systemImage: "clock",
                     description: Text("Executed queries will appear here.")
                 )
+            } else if shown.isEmpty, !searchText.isEmpty {
+                ContentUnavailableView.search(text: searchText)
             }
         }
     }
