@@ -317,7 +317,7 @@ final class MultiRowEditState: ObservableObject {
                 newField.editorID = preservedEditorID
             }
             // Same display format as the grid, or a column set to JSON or PHP-serialized opened a plain text field here.
-            newField.resolvedEditor = FieldEditorResolver.resolve(
+            newField.resolvedEditor = EditorKindResolver.resolve(
                 for: columnTypeEnum,
                 isLongText: isLongText,
                 originalValue: originalValue,
@@ -362,7 +362,7 @@ final class MultiRowEditState: ObservableObject {
         revealsInvisibleCharacters = reveals
         for index in fields.indices {
             let field = fields[index]
-            let resolved = FieldEditorResolver.resolve(
+            let resolved = EditorKindResolver.resolve(
                 for: field.columnTypeEnum,
                 isLongText: field.isLongText,
                 originalValue: field.originalValue,

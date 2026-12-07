@@ -10,7 +10,7 @@ extension DataGridViewController {
     func valueEditor(for cell: DataGridEditCell) -> DataGridValueEditor? {
         let isWritable = model.isColumnWritable(cell.column) && !isRowDeleted(cell.row.id)
         // A locked column reads here, where it beeps under Return: this command never types into the cell.
-        let mode = CellInteractionResolver().resolve(cellContext(for: cell, locksAsReadOnly: true))
+        let mode = EditorKindResolver.interaction(for: cellContext(for: cell, locksAsReadOnly: true))
         return DataGridValueEditor.resolve(
             mode: mode,
             chevron: isWritable ? chevronEditor(for: cell) : nil,

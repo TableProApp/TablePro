@@ -40,7 +40,7 @@ struct DataGridValueEditorResolutionTests {
 
     @Test("Long or multi-line text opens its popover, editable or not")
     func longTextOpensThePopover() {
-        let long = String(repeating: "x", count: CellInteractionResolver.inlineLengthLimit + 1)
+        let long = String(repeating: "x", count: EditorKindResolver.inlineLengthLimit + 1)
         #expect(resolve(.editText(value: long)) == .mode(.editText(value: long)))
         #expect(resolve(.viewText(value: "a\nb"), isWritable: false) == .mode(.viewText(value: "a\nb")))
     }

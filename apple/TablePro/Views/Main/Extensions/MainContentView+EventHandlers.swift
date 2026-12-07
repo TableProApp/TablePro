@@ -291,7 +291,7 @@ extension MainContentView {
                 columnType: index < types.count ? types[index] : nil,
                 databaseType: coordinator.connection.type
             )
-            // FieldEditorResolver also reads .raw as skip JSON, PHP and image detection, so no override stays nil.
+            // EditorKindResolver also reads .raw as skip JSON, PHP and image detection, so no override stays nil.
             return resolved == .raw ? nil : resolved
         }
     }

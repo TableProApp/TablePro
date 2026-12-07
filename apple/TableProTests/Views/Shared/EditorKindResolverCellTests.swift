@@ -1,5 +1,5 @@
 //
-//  CellInteractionResolverTests.swift
+//  EditorKindResolverCellTests.swift
 //  TableProTests
 //
 
@@ -7,61 +7,59 @@ import Foundation
 @testable import TablePro
 import Testing
 
-struct CellInteractionResolverReadOnlyTests {
-    private let resolver = CellInteractionResolver()
-
+struct EditorKindResolverCellReadOnlyTests {
     @Test("deleted row returns blocked regardless of editability")
     func deletedRowReturnsBlocked() {
         let context = ContextFactory.make(value: "hello", isTableEditable: false, isRowDeleted: true)
-        #expect(resolver.resolve(context) == .blocked)
+        #expect(EditorKindResolver.interaction(for: context) == .blocked)
     }
 
     @Test("deleted row blocked even in editable table")
     func deletedRowBlockedInEditableTable() {
         let context = ContextFactory.make(value: "hello", isTableEditable: true, isRowDeleted: true)
-        #expect(resolver.resolve(context) == .blocked)
+        #expect(EditorKindResolver.interaction(for: context) == .blocked)
     }
 
     @Test("read-only plain text opens the text viewer with its value")
     func readOnlyPlainTextReturnsViewInline() {
         let context = ContextFactory.make(value: "hello", isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewText(value: "hello"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "hello"))
     }
 
     @Test("read-only nil value opens the text viewer on the NULL placeholder")
     func readOnlyNilValueReturnsViewInlineWithNull() {
         let context = ContextFactory.make(value: nil, isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewText(value: "NULL"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "NULL"))
     }
 
     @Test("read-only multiline text opens the text viewer")
     func readOnlyMultilineReturnsViewInline() {
         let context = ContextFactory.make(value: "line1\nline2", isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewText(value: "line1\nline2"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "line1\nline2"))
     }
 
     @Test("read-only BLOB column returns viewBlob")
     func readOnlyBlobColumnReturnsViewBlob() {
         let context = ContextFactory.make(value: nil, columnType: .blob(rawType: "BLOB"), isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .viewBlob)
     }
 
     @Test("read-only JSON column shows its value inline; the chevron opens the JSON viewer")
     func readOnlyJsonColumnShowsInline() {
         let context = ContextFactory.make(value: #"{"k":1}"#, columnType: .json(rawType: "JSON"), isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewText(value: #"{"k":1}"#))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: #"{"k":1}"#))
     }
 
     @Test("immutable column on editable table follows the read-only inline path")
     func immutableColumnFollowsReadOnlyPath() {
         let context = ContextFactory.make(value: "id-123", isTableEditable: true, isImmutableColumn: true)
-        #expect(resolver.resolve(context) == .viewText(value: "id-123"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "id-123"))
     }
 
     @Test("JSON-looking text is not content-routed; it shows inline")
     func jsonLikeTextShowsInline() {
         let context = ContextFactory.make(value: #"{"k":1}"#, columnType: nil, isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewText(value: #"{"k":1}"#))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: #"{"k":1}"#))
     }
 
     @Test("read-only override .json shows the JSON viewer")
@@ -72,7 +70,7 @@ struct CellInteractionResolverReadOnlyTests {
             isTableEditable: false,
             displayFormatOverride: .json
         )
-        #expect(resolver.resolve(context) == .viewJson)
+        #expect(EditorKindResolver.interaction(for: context) == .viewJson)
     }
 
     @Test("read-only override .phpSerialized shows the PHP viewer")
@@ -83,70 +81,68 @@ struct CellInteractionResolverReadOnlyTests {
             isTableEditable: false,
             displayFormatOverride: .phpSerialized
         )
-        #expect(resolver.resolve(context) == .viewPhpSerialized)
+        #expect(EditorKindResolver.interaction(for: context) == .viewPhpSerialized)
     }
 }
 
-struct CellInteractionResolverEditableTests {
-    private let resolver = CellInteractionResolver()
-
+struct EditorKindResolverCellEditableTests {
     @Test("editable plain single-line returns editInline")
     func editablePlainSingleLineReturnsEditInline() {
         let context = ContextFactory.make(value: "hello", isTableEditable: true)
-        #expect(resolver.resolve(context) == .editInline(value: "hello"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "hello"))
     }
 
     @Test("a single-line value past the inline limit edits in the text popover, one at the limit in the cell")
     func longValueEditsInPopover() {
-        let limit = CellInteractionResolver.inlineLengthLimit
+        let limit = EditorKindResolver.inlineLengthLimit
         let atLimit = String(repeating: "a", count: limit)
         let pastLimit = atLimit + "a"
 
-        #expect(resolver.resolve(ContextFactory.make(value: atLimit, isTableEditable: true)) == .editInline(value: atLimit))
-        #expect(resolver.resolve(ContextFactory.make(value: pastLimit, isTableEditable: true)) == .editText(value: pastLimit))
+        #expect(EditorKindResolver.interaction(for: ContextFactory.make(value: atLimit, isTableEditable: true)) == .editInline(value: atLimit))
+        #expect(EditorKindResolver.interaction(for: ContextFactory.make(value: pastLimit, isTableEditable: true)) == .editText(value: pastLimit))
     }
 
     @Test("editable plain multiline edits in the text popover")
     func editablePlainMultilineEditsInPopover() {
         let context = ContextFactory.make(value: "line1\nline2", isTableEditable: true)
-        #expect(resolver.resolve(context) == .editText(value: "line1\nline2"))
+        #expect(EditorKindResolver.interaction(for: context) == .editText(value: "line1\nline2"))
     }
 
     @Test("editable JSON column edits inline; the chevron opens the JSON editor")
     func editableJsonColumnEditsInline() {
         let context = ContextFactory.make(value: #"{"k":1}"#, columnType: .json(rawType: "JSON"), isTableEditable: true)
-        #expect(resolver.resolve(context) == .editInline(value: #"{"k":1}"#))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: #"{"k":1}"#))
     }
 
     @Test("editable multiline JSON column edits in the text popover")
     func editableMultilineJsonColumnEditsInPopover() {
         let value = "{\n\"k\": 1\n}"
         let context = ContextFactory.make(value: value, columnType: .json(rawType: "JSON"), isTableEditable: true)
-        #expect(resolver.resolve(context) == .editText(value: value))
+        #expect(EditorKindResolver.interaction(for: context) == .editText(value: value))
     }
 
     @Test("editable BLOB column returns editBlob")
     func editableBlobColumnReturnsEditBlob() {
         let context = ContextFactory.make(value: "x", columnType: .blob(rawType: "BLOB"), isTableEditable: true)
-        #expect(resolver.resolve(context) == .editBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .editBlob)
     }
 
     @Test("JSON-looking text is not content-routed; it edits inline")
     func jsonLikeTextEditsInline() {
         let context = ContextFactory.make(value: #"{"k":1}"#, isTableEditable: true)
-        #expect(resolver.resolve(context) == .editInline(value: #"{"k":1}"#))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: #"{"k":1}"#))
     }
 
     @Test("editable override .json opens the JSON editor")
     func editableOverrideJsonOpensEditor() {
         let context = ContextFactory.make(value: "plain", isTableEditable: true, displayFormatOverride: .json)
-        #expect(resolver.resolve(context) == .editJson)
+        #expect(EditorKindResolver.interaction(for: context) == .editJson)
     }
 
     @Test("editable override .phpSerialized shows the PHP viewer")
     func editableOverridePhpShowsViewer() {
         let context = ContextFactory.make(value: "plain", isTableEditable: true, displayFormatOverride: .phpSerialized)
-        #expect(resolver.resolve(context) == .viewPhpSerialized)
+        #expect(EditorKindResolver.interaction(for: context) == .viewPhpSerialized)
     }
 
     @Test("editable override .uuid still edits inline")
@@ -157,19 +153,19 @@ struct CellInteractionResolverEditableTests {
             isTableEditable: true,
             displayFormatOverride: .uuid
         )
-        #expect(resolver.resolve(context) == .editInline(value: "0x00"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "0x00"))
     }
 
     @Test("editable foreign key column returns editInline")
     func editableForeignKeyReturnsEditInline() {
         let context = ContextFactory.make(value: "1", columnType: .integer(rawType: "INT"), isTableEditable: true)
-        #expect(resolver.resolve(context) == .editInline(value: "1"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "1"))
     }
 
     @Test("editable boolean column returns editInline, not a picker")
     func editableBooleanColumnReturnsEditInline() {
         let context = ContextFactory.make(value: "true", columnType: .boolean(rawType: "BOOL"), isTableEditable: true)
-        #expect(resolver.resolve(context) == .editInline(value: "true"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "true"))
     }
 
     @Test("editable enum column returns editInline, not a picker")
@@ -179,25 +175,23 @@ struct CellInteractionResolverEditableTests {
             columnType: .enumType(rawType: "ENUM", values: ["small", "medium", "large"]),
             isTableEditable: true
         )
-        #expect(resolver.resolve(context) == .editInline(value: "small"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "small"))
     }
 
     @Test("read-only boolean column opens the text viewer")
     func readOnlyBooleanColumnReturnsViewInline() {
         let context = ContextFactory.make(value: "true", columnType: .boolean(rawType: "BOOL"), isTableEditable: false)
-        #expect(resolver.resolve(context) == .viewText(value: "true"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "true"))
     }
 }
 
-struct CellInteractionResolverBinaryTests {
-    private let resolver = CellInteractionResolver()
-
+struct EditorKindResolverCellBinaryTests {
     @Test("a binary cell in a text column opens the blob editor")
     func binaryCellInTextColumnEdits() {
         let context = ContextFactory.make(
             value: nil, columnType: .text(rawType: "RedisRaw"), isTableEditable: true, isBinaryValue: true
         )
-        #expect(resolver.resolve(context) == .editBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .editBlob)
     }
 
     @Test("a binary cell in a read-only table opens the blob viewer")
@@ -205,7 +199,7 @@ struct CellInteractionResolverBinaryTests {
         let context = ContextFactory.make(
             value: nil, columnType: .text(rawType: "RedisRaw"), isTableEditable: false, isBinaryValue: true
         )
-        #expect(resolver.resolve(context) == .viewBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .viewBlob)
     }
 
     @Test("a binary cell in an immutable column is not editable")
@@ -214,7 +208,7 @@ struct CellInteractionResolverBinaryTests {
             value: nil, columnType: .text(rawType: "RedisRaw"), isTableEditable: true,
             isImmutableColumn: true, isBinaryValue: true
         )
-        #expect(resolver.resolve(context) == .viewBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .viewBlob)
     }
 
     @Test("a text cell in the same column still edits inline")
@@ -222,7 +216,7 @@ struct CellInteractionResolverBinaryTests {
         let context = ContextFactory.make(
             value: "hello", columnType: .text(rawType: "RedisRaw"), isTableEditable: true
         )
-        #expect(resolver.resolve(context) == .editInline(value: "hello"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "hello"))
     }
 
     @Test("a deleted row stays blocked even when binary")
@@ -230,7 +224,7 @@ struct CellInteractionResolverBinaryTests {
         let context = ContextFactory.make(
             value: nil, isTableEditable: true, isRowDeleted: true, isBinaryValue: true
         )
-        #expect(resolver.resolve(context) == .blocked)
+        #expect(EditorKindResolver.interaction(for: context) == .blocked)
     }
 
     @Test(
@@ -248,7 +242,7 @@ struct CellInteractionResolverBinaryTests {
                 value: nil, columnType: .blob(rawType: "BLOB"), isTableEditable: isTableEditable,
                 isBinaryValue: true, displayFormatOverride: format
             )
-            #expect(resolver.resolve(context) == .viewBinaryValue(expected))
+            #expect(EditorKindResolver.interaction(for: context) == .viewBinaryValue(expected))
         }
     }
 
@@ -257,7 +251,7 @@ struct CellInteractionResolverBinaryTests {
         let context = ContextFactory.make(
             value: nil, columnType: .blob(rawType: "BLOB"), isTableEditable: true, displayFormatOverride: .messagePack
         )
-        #expect(resolver.resolve(context) == .editBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .editBlob)
     }
 
     @Test("Text and both UUID formats keep the hex editor on a binary cell")
@@ -267,7 +261,7 @@ struct CellInteractionResolverBinaryTests {
                 value: nil, columnType: .blob(rawType: "BINARY(16)"), isTableEditable: true,
                 isBinaryValue: true, displayFormatOverride: format
             )
-            #expect(resolver.resolve(context) == .editBlob)
+            #expect(EditorKindResolver.interaction(for: context) == .editBlob)
         }
     }
 
@@ -278,7 +272,7 @@ struct CellInteractionResolverBinaryTests {
             value: "\u{0}\u{0}\u{0}\u{0}\u{1}{}", columnType: .text(rawType: "TEXT"), isTableEditable: true,
             displayFormatOverride: .schemaRegistry(connectionID: connectionID)
         )
-        #expect(resolver.resolve(context) == .viewBinaryValue(.schemaRegistry(connectionID: connectionID)))
+        #expect(EditorKindResolver.interaction(for: context) == .viewBinaryValue(.schemaRegistry(connectionID: connectionID)))
     }
 
     @Test("A decoder format left on a text column edits as text")
@@ -286,19 +280,17 @@ struct CellInteractionResolverBinaryTests {
         let context = ContextFactory.make(
             value: "hello", columnType: .text(rawType: "TEXT"), isTableEditable: true, displayFormatOverride: .messagePack
         )
-        #expect(resolver.resolve(context) == .editInline(value: "hello"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "hello"))
     }
 }
 
-struct CellInteractionResolverForeignKeyTests {
-    private let resolver = CellInteractionResolver()
-
+struct EditorKindResolverCellForeignKeyTests {
     @Test("a writable foreign key cell opens the value picker")
     func writableForeignKeyOpensThePicker() {
         let context = ContextFactory.make(
             value: "42", columnType: .integer(rawType: "INTEGER"), isTableEditable: true, isForeignKey: true
         )
-        #expect(resolver.resolve(context) == .editForeignKey)
+        #expect(EditorKindResolver.interaction(for: context) == .editForeignKey)
     }
 
     @Test("an empty foreign key cell opens the picker too")
@@ -306,7 +298,7 @@ struct CellInteractionResolverForeignKeyTests {
         let context = ContextFactory.make(
             value: nil, columnType: .integer(rawType: "INTEGER"), isTableEditable: true, isForeignKey: true
         )
-        #expect(resolver.resolve(context) == .editForeignKey)
+        #expect(EditorKindResolver.interaction(for: context) == .editForeignKey)
     }
 
     @Test("a read-only foreign key cell keeps its viewer")
@@ -314,7 +306,7 @@ struct CellInteractionResolverForeignKeyTests {
         let context = ContextFactory.make(
             value: "42", columnType: .integer(rawType: "INTEGER"), isForeignKey: true
         )
-        #expect(resolver.resolve(context) == .viewText(value: "42"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "42"))
     }
 
     @Test("an immutable foreign key column keeps its viewer")
@@ -323,7 +315,7 @@ struct CellInteractionResolverForeignKeyTests {
             value: "42", columnType: .integer(rawType: "INTEGER"),
             isTableEditable: true, isImmutableColumn: true, isForeignKey: true
         )
-        #expect(resolver.resolve(context) == .viewText(value: "42"))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: "42"))
     }
 
     @Test("a deleted row stays blocked on a foreign key column")
@@ -331,7 +323,7 @@ struct CellInteractionResolverForeignKeyTests {
         let context = ContextFactory.make(
             value: "42", isTableEditable: true, isRowDeleted: true, isForeignKey: true
         )
-        #expect(resolver.resolve(context) == .blocked)
+        #expect(EditorKindResolver.interaction(for: context) == .blocked)
     }
 
     // The picker lists keys; the reference is still followed from the arrow and the context menu.
@@ -340,7 +332,7 @@ struct CellInteractionResolverForeignKeyTests {
         let context = ContextFactory.make(
             value: nil, columnType: .blob(rawType: "BLOB"), isTableEditable: true, isForeignKey: true
         )
-        #expect(resolver.resolve(context) == .editBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .editBlob)
     }
 
     @Test("a foreign key column shown as JSON keeps the JSON editor")
@@ -349,7 +341,7 @@ struct CellInteractionResolverForeignKeyTests {
             value: "{}", columnType: .text(rawType: "TEXT"), isTableEditable: true,
             isForeignKey: true, displayFormatOverride: .json
         )
-        #expect(resolver.resolve(context) == .editJson)
+        #expect(EditorKindResolver.interaction(for: context) == .editJson)
     }
 
     @Test("a column with no foreign key still edits inline")
@@ -357,7 +349,7 @@ struct CellInteractionResolverForeignKeyTests {
         let context = ContextFactory.make(
             value: "42", columnType: .integer(rawType: "INTEGER"), isTableEditable: true
         )
-        #expect(resolver.resolve(context) == .editInline(value: "42"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "42"))
     }
 }
 
@@ -387,8 +379,7 @@ private enum ContextFactory {
     }
 }
 
-struct CellInteractionResolverImageTests {
-    private let resolver = CellInteractionResolver()
+struct EditorKindResolverCellImageTests {
     private let markup = "<svg><rect/></svg>"
 
     @Test("SVG in a read-only text column opens the SVG viewer")
@@ -399,7 +390,7 @@ struct CellInteractionResolverImageTests {
             isTableEditable: false,
             detectedContent: .image(.svg)
         )
-        #expect(resolver.resolve(context) == .viewSvg)
+        #expect(EditorKindResolver.interaction(for: context) == .viewSvg)
     }
 
     @Test("SVG in an editable text column opens the SVG viewer with its source editable")
@@ -410,7 +401,7 @@ struct CellInteractionResolverImageTests {
             isTableEditable: true,
             detectedContent: .image(.svg)
         )
-        #expect(resolver.resolve(context) == .editSvg)
+        #expect(EditorKindResolver.interaction(for: context) == .editSvg)
     }
 
     @Test("SVG in an immutable column keeps the read-only viewer")
@@ -422,7 +413,7 @@ struct CellInteractionResolverImageTests {
             isImmutableColumn: true,
             detectedContent: .image(.svg)
         )
-        #expect(resolver.resolve(context) == .viewSvg)
+        #expect(EditorKindResolver.interaction(for: context) == .viewSvg)
     }
 
     // Raw Value is how a column opts out of every kind of detection, image included.
@@ -435,7 +426,7 @@ struct CellInteractionResolverImageTests {
             displayFormatOverride: .raw,
             detectedContent: .image(.svg)
         )
-        #expect(resolver.resolve(context) == .viewText(value: markup))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: markup))
     }
 
     // A binary column keeps the hex popover, which grows an Image segment of its own.
@@ -448,7 +439,7 @@ struct CellInteractionResolverImageTests {
             isBinaryValue: true,
             detectedContent: .image(.raster("public.png"))
         )
-        #expect(resolver.resolve(context) == .viewBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .viewBlob)
     }
 
     @Test("SVG stored as bytes keeps the blob path rather than the text one")
@@ -460,7 +451,7 @@ struct CellInteractionResolverImageTests {
             isBinaryValue: true,
             detectedContent: .image(.svg)
         )
-        #expect(resolver.resolve(context) == .editBlob)
+        #expect(EditorKindResolver.interaction(for: context) == .editBlob)
     }
 
     @Test("a row marked for deletion opens nothing, image or not")
@@ -472,12 +463,11 @@ struct CellInteractionResolverImageTests {
             isRowDeleted: true,
             detectedContent: .image(.svg)
         )
-        #expect(resolver.resolve(context) == .blocked)
+        #expect(EditorKindResolver.interaction(for: context) == .blocked)
     }
 }
 
-struct CellInteractionResolverPhpTests {
-    private let resolver = CellInteractionResolver()
+struct EditorKindResolverCellPhpTests {
     private let serialized = #"a:1:{i:0;s:3:"foo";}"#
 
     // A read-only cell has no editor to steal, so a complete serialized value there opens the viewer.
@@ -487,12 +477,12 @@ struct CellInteractionResolverPhpTests {
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: false,
             detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(readOnly) == .viewPhpSerialized)
+        #expect(EditorKindResolver.interaction(for: readOnly) == .viewPhpSerialized)
         let immutable = ContextFactory.make(
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: true,
             isImmutableColumn: true, detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(immutable) == .viewPhpSerialized)
+        #expect(EditorKindResolver.interaction(for: immutable) == .viewPhpSerialized)
     }
 
     // An editable cell keeps its text editor: detection never steals it, since a serialized value and
@@ -503,7 +493,7 @@ struct CellInteractionResolverPhpTests {
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: true,
             detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(context) == .editInline(value: serialized))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: serialized))
     }
 
     // Display As PHP Serialized is the explicit opt-in that opens the viewer on an editable cell too.
@@ -513,7 +503,7 @@ struct CellInteractionResolverPhpTests {
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: true,
             displayFormatOverride: .phpSerialized, detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(context) == .viewPhpSerialized)
+        #expect(EditorKindResolver.interaction(for: context) == .viewPhpSerialized)
     }
 
     // Raw Value opts a column out of detection.
@@ -523,7 +513,7 @@ struct CellInteractionResolverPhpTests {
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: false,
             displayFormatOverride: .raw, detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(context) == .viewText(value: serialized))
+        #expect(EditorKindResolver.interaction(for: context) == .viewText(value: serialized))
     }
 
     @Test("a deleted row opens nothing, serialized or not")
@@ -532,7 +522,7 @@ struct CellInteractionResolverPhpTests {
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: true,
             isRowDeleted: true, detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(context) == .blocked)
+        #expect(EditorKindResolver.interaction(for: context) == .blocked)
     }
 
     // An explicit format choice wins over content detection, as it does in the inspector, so the two
@@ -543,33 +533,32 @@ struct CellInteractionResolverPhpTests {
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: false,
             displayFormatOverride: .json, detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(readOnly) == .viewJson)
+        #expect(EditorKindResolver.interaction(for: readOnly) == .viewJson)
         let editable = ContextFactory.make(
             value: serialized, columnType: .text(rawType: "TEXT"), isTableEditable: true,
             displayFormatOverride: .json, detectedContent: .phpSerialized
         )
-        #expect(resolver.resolve(editable) == .editJson)
+        #expect(EditorKindResolver.interaction(for: editable) == .editJson)
     }
 }
 
-struct CellInteractionResolverVectorTests {
-    private let resolver = CellInteractionResolver()
+struct EditorKindResolverCellVectorTests {
     private let vector = ColumnType.vector(rawType: "vector(3)")
 
     @Test("A vector opens the vector viewer, editable where the cell is")
     func vectorOpensViewer() {
-        #expect(resolver.resolve(ContextFactory.make(value: "[1,2,3]", columnType: vector, isTableEditable: true)) == .editVector)
-        #expect(resolver.resolve(ContextFactory.make(value: "[1,2,3]", columnType: vector)) == .viewVector)
+        #expect(EditorKindResolver.interaction(for: ContextFactory.make(value: "[1,2,3]", columnType: vector, isTableEditable: true)) == .editVector)
+        #expect(EditorKindResolver.interaction(for: ContextFactory.make(value: "[1,2,3]", columnType: vector)) == .viewVector)
         #expect(
-            resolver.resolve(ContextFactory.make(value: "{1:2}/3", columnType: .vector(rawType: "sparsevec(3)"))) == .viewVector
+            EditorKindResolver.interaction(for: ContextFactory.make(value: "{1:2}/3", columnType: .vector(rawType: "sparsevec(3)"))) == .viewVector
         )
     }
 
     @Test("NULL and text the viewer cannot list keep the text editor")
     func unreadableValueKeepsTextEditor() {
-        #expect(resolver.resolve(ContextFactory.make(value: nil, columnType: vector, isTableEditable: true)) == .editInline(value: ""))
+        #expect(EditorKindResolver.interaction(for: ContextFactory.make(value: nil, columnType: vector, isTableEditable: true)) == .editInline(value: ""))
         #expect(
-            resolver.resolve(ContextFactory.make(value: "oops", columnType: vector, isTableEditable: true)) == .editInline(value: "oops")
+            EditorKindResolver.interaction(for: ContextFactory.make(value: "oops", columnType: vector, isTableEditable: true)) == .editInline(value: "oops")
         )
     }
 
@@ -578,12 +567,50 @@ struct CellInteractionResolverVectorTests {
         let context = ContextFactory.make(
             value: "[1,2,3]", columnType: vector, isTableEditable: true, displayFormatOverride: .json
         )
-        #expect(resolver.resolve(context) == .editVector)
+        #expect(EditorKindResolver.interaction(for: context) == .editVector)
     }
 
     @Test("A bracketed value in a column that is no vector keeps the text editor")
     func textColumnUnchanged() {
         let context = ContextFactory.make(value: "[1,2,3]", columnType: .text(rawType: "text"), isTableEditable: true)
-        #expect(resolver.resolve(context) == .editInline(value: "[1,2,3]"))
+        #expect(EditorKindResolver.interaction(for: context) == .editInline(value: "[1,2,3]"))
+    }
+}
+
+@MainActor
+struct EditorKindResolverAgreementTests {
+    private static func cell(_ type: ColumnType, value: String, isBinaryValue: Bool = false,
+                             format: ValueDisplayFormat? = nil) -> CellContext {
+        CellContext(
+            columnType: type,
+            value: value,
+            isTableEditable: true,
+            isRowDeleted: false,
+            isImmutableColumn: false,
+            isBinaryValue: isBinaryValue,
+            displayFormatOverride: format
+        )
+    }
+
+    @Test("A cell and a field open the same decoded viewer for a binary format")
+    func binaryFormatAgrees() {
+        let blob = ColumnType.blob(rawType: "BLOB")
+        let field = EditorKindResolver.resolve(
+            for: blob, isLongText: false, originalValue: "\u{82}", displayFormatOverride: .messagePack, isBinaryValue: true
+        )
+
+        #expect(field == .binaryValue(.messagePack))
+        #expect(EditorKindResolver.interaction(for: Self.cell(blob, value: "\u{82}", isBinaryValue: true, format: .messagePack))
+            == .viewBinaryValue(.messagePack))
+    }
+
+    @Test("A cell and a field open the vector editor for a vector value, and text for text in a vector column")
+    func vectorAgrees() {
+        let vector = ColumnType.vector(rawType: "vector(3)")
+
+        #expect(EditorKindResolver.resolve(for: vector, isLongText: false, originalValue: "[1,2,3]") == .vector)
+        #expect(EditorKindResolver.interaction(for: Self.cell(vector, value: "[1,2,3]")) == .editVector)
+        #expect(EditorKindResolver.resolve(for: vector, isLongText: false, originalValue: "oops") != .vector)
+        #expect(EditorKindResolver.interaction(for: Self.cell(vector, value: "oops")) == .editInline(value: "oops"))
     }
 }

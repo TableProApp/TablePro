@@ -11,16 +11,13 @@ internal struct FieldEditorContext {
     internal let value: Binding<String>
     internal let originalValue: String?
 
-    /// What the field is showing, resolved once by `FieldValueState` rather than by each editor.
-    /// Every editor reads this and none of them re-derives it from `originalValue`, which is what
-    /// made a picker report NULL over a value the user had just chosen.
+    // Resolved once: an editor re-deriving it from `originalValue` reported NULL over a value just chosen.
     internal let valueState: FieldValueState
 
     internal let isReadOnly: Bool
     internal let commitBytes: ((Data) -> Void)?
 
-    /// The editor to build, already resolved by the caller. `FieldEditorResolver` falls back to the
-    /// column type and the value only when this is nil, and resolving costs a parse of the value.
+    // Nil makes `EditorKindResolver` parse the value again.
     internal let editor: FieldEditorKind?
 
     // False where the store has no NULL or DEFAULT to write, as in a data file.
@@ -60,34 +57,24 @@ internal struct FieldEditorContext {
 
     internal var hasMultipleValues: Bool { valueState == .multipleValues }
 
-    /// The prompt a text field shows while it is empty. A state with its own name says it; an
-    /// ordinary value echoes the stored one so the user can see what they are replacing. An emptied
-    /// date, number or boolean is staged as NULL, so it says that instead.
+    // A named state says itself; a value echoes the stored one; an emptied date, number or boolean stages NULL.
     internal var placeholderText: String {
         if let placeholder = valueState.placeholder { return placeholder }
         if valueState == .value(""), originalValue != "", !columnType.hasEmptyValue { return "NULL" }
         return originalValue ?? "NULL"
     }
 
-    /// What Copy Value puts on the pasteboard.
-    ///
-    /// A state with no value of its own edits from empty, so the editor's own text is "" once the
-    /// user has asked for NULL or DEFAULT. Copying that would hand back an empty string for a row
-    /// that still holds its stored value, since nothing is written until Save.
+    // The stored value while NULL or DEFAULT is only staged, since the editor's own text is empty then.
     internal var copyableValue: String {
         valueState.placeholder == nil ? value.wrappedValue : (originalValue ?? "")
     }
 
-    /// Set NULL, Set DEFAULT and the SQL functions only make sense where an edit can be recorded.
-    /// The copy actions in the same menu are always available, which is why this is its own flag.
+    // Copy stays available where no edit can be recorded, so this is its own flag.
     internal var canMutate: Bool {
         !isReadOnly && allowsNullAndDefault
     }
 
-    /// A text view has no placeholder of its own, and echoing a long stored value behind an emptied
-    /// editor would draw the whole value twice. Only the state placeholders belong there, and nil
-    /// where the stored value really is the empty string: a database client must not report `''`
-    /// as NULL.
+    // Only state placeholders: an echoed long value draws twice, and an empty string is never reported as NULL.
     internal var emptyStatePlaceholder: String? {
         valueState.placeholder
     }

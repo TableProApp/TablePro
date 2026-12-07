@@ -176,7 +176,7 @@ extension DataGridViewController {
         guard loadsUnloadedValue(of: cell, then: { $0.openEditor(for: target) }) else { return }
         // A checkbox cell is its mark: a field over it would type text into a flag.
         guard !model.configuration.checkboxColumns.contains(cell.column.dataIndex) else { return }
-        present(CellInteractionResolver().resolve(cellContext(for: cell)), for: cell)
+        present(EditorKindResolver.interaction(for: cellContext(for: cell)), for: cell)
     }
 
     func present(_ mode: CellInteractionMode, for cell: DataGridEditCell) {
@@ -214,7 +214,7 @@ extension DataGridViewController {
             refuseEdit(of: cell.column)
             return false
         }
-        if CellInteractionResolver.editsInPopover(original) {
+        if EditorKindResolver.editsInPopover(original) {
             return beginTextPopoverEditing(cell, text: original, original: original, selection: nil)
         }
         return beginFieldEditing(cell, text: original, original: original, selection: nil, reveals: true)

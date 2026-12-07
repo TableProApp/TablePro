@@ -131,7 +131,7 @@ internal struct InspectorFieldListView: View {
 
     @ViewBuilder
     private func row(for field: FieldEditState) -> some View {
-        let kind = FieldEditorResolver.resolve(field: field)
+        let kind = EditorKindResolver.resolve(field: field)
         let editable = Self.isFieldEditable(field, kind: kind, rowIsEditable: isEditable)
         let commands = editState.setValueCommands(for: field, isWritable: editable && offersDatabaseValues)
         InspectorFieldRow(
@@ -223,7 +223,7 @@ internal struct InspectorFieldListView: View {
               offersDatabaseValues,
               let focusedField,
               let field = editState.fields.first(where: { $0.editorID == focusedField }),
-              Self.isFieldEditable(field, kind: FieldEditorResolver.resolve(field: field), rowIsEditable: isEditable),
+              Self.isFieldEditable(field, kind: EditorKindResolver.resolve(field: field), rowIsEditable: isEditable),
               let command = Self.stateShortcutCommand(
                   for: key, offered: editState.setValueCommands(for: field, isWritable: true)
               )
