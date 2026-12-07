@@ -8,13 +8,10 @@ struct WhatsNewSheet: View {
     var body: some View {
         NavigationStack {
             WhatsNewContent(version: version) {
-                Button {
+                Button("Continue") {
                     dismiss()
-                } label: {
-                    Text("Continue")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .onboardingProminentButton()
             }
             .toolbar(.hidden, for: .navigationBar)
         }

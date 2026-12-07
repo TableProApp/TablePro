@@ -32,7 +32,7 @@ struct AccountSection: View {
                 }
             }
         } header: {
-            Text("TablePro Account")
+            Text("Account")
         } footer: {
             if let notice = signOutNotice {
                 Text(notice)

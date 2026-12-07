@@ -46,8 +46,6 @@ private struct ConnectionDetailContent: View {
         case .queryEditor:
             QueryEditorView(connectionId: coordinator.connection.id)
                 .disabled(coordinator.isSwitching)
-                .navigationTitle(String(localized: "Query"))
-                .navigationBarTitleDisplayMode(.inline)
         case nil:
             ContentUnavailableView(
                 "No Table Selected",

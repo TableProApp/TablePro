@@ -178,6 +178,7 @@ struct ConnectionListView: View {
                     manage: { presenter.present(.projects) }
                 ))
                 .toolbar { toolbarContent }
+                .onChange(of: libraryMenuSignature, initial: true) { publishLibraryMenu() }
                 .onChange(of: editMode) { _, mode in
                     guard mode == .inactive else { return }
                     selection = []
@@ -877,7 +878,7 @@ struct ConnectionListView: View {
                 Button {
                     presenter.presentSetupGuide()
                 } label: {
-                    Label("Setup Guide", systemImage: "signpost.right")
+                    Label("Welcome Tour", systemImage: "signpost.right")
                 }
                 .disabled(!appState.isLibraryWritable)
                 Button {
@@ -911,6 +912,8 @@ struct ConnectionListView: View {
         switch sheet {
         case .firstRun(let pages):
             FirstRunSheet(pages: pages) { presenter.recordStartAction($0) }
+                // Each question page has its own way out; a swipe would only bring the questions back next launch.
+                .interactiveDismissDisabled(pages.contains { $0 != .origin })
         case .whatsNew(let version):
             WhatsNewSheet(version: version)
         case .addConnection:
@@ -1171,6 +1174,26 @@ struct ConnectionListView: View {
         scrollTarget = plan.scrollTarget
     }
 
+    // MARK: - Menu Bar
+
+    private var libraryMenuSignature: [Bool] {
+        [appState.isLibraryWritable, appState.activeProject == nil, presenter.isHeldByEditor]
+    }
+
+    private func publishLibraryMenu() {
+        menuState?.publishLibrary(LibraryMenuActions(
+            canEditLibrary: appState.isLibraryWritable,
+            // The sample lands in no project, so a project's list would open it and never show it.
+            offersSample: appState.activeProject == nil,
+            // A row with unsaved edits keeps the detail column, so no other connection opens over it.
+            canOpenConnection: !presenter.isHeldByEditor,
+            newConnection: { perform(.addConnection) },
+            openSample: { perform(.openSample) },
+            welcomeTour: { presenter.presentSetupGuide() },
+            settings: { presenter.present(.settings) }
+        ))
+    }
+
     private func openSampleDatabase() {
         do {
             let sampleId = try appState.openSampleDatabase()
@@ -1234,7 +1257,12 @@ struct ConnectionListView: View {
         openConnectionForDataImport()
         switch handoff {
         case .open(let connectionId):
-            open(connectionId)
+            // A new or imported connection opens over a row with unsaved edits only after the discard question.
+            if presenter.isHeldByEditor, selectedConnectionUUID != connectionId, !isMacOnly(connectionId) {
+                connectionAwaitingDiscard = connectionId
+            } else {
+                open(connectionId)
+            }
         case .reveal(let connectionIds):
             reveal(connectionIds)
         case nil:

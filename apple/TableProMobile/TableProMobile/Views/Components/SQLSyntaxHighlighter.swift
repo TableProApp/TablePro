@@ -1,9 +1,36 @@
+import TableProTheme
 import UIKit
 
 enum SQLSyntaxHighlighter {
     static let maxHighlightLength = 10_000
 
-    private static let defaultFont = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+    // The size at the default text size; Dynamic Type scales it from there, as it scales body text.
+    static let baseFont = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+
+    static func font(compatibleWith traits: UITraitCollection?) -> UIFont {
+        UIFontMetrics(forTextStyle: .body).scaledFont(for: baseFont, compatibleWith: traits)
+    }
+
+    // The Mac editor's default theme slots. Dynamic, so Dark Mode or Increase Contrast recolors without a new pass.
+    static func color(for slot: ThemeSlot) -> UIColor {
+        UIColor { traits in
+            let appearance: ThemeAppearance = traits.userInterfaceStyle == .dark ? .dark : .light
+            let highContrast = traits.accessibilityContrast == .high
+            guard let color = DefaultSyntaxPalette.color(for: slot, appearance: appearance, highContrast: highContrast) else {
+                return .label
+            }
+            return UIColor(
+                red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255, blue: CGFloat(color.blue) / 255,
+                alpha: CGFloat(color.alpha) / 255
+            )
+        }
+    }
+
+    private static let keywordColor = color(for: .syntaxKeyword)
+    private static let stringColor = color(for: .syntaxString)
+    private static let numberColor = color(for: .syntaxNumber)
+    private static let commentColor = color(for: .syntaxComment)
+    private static let functionColor = color(for: .syntaxFunction)
 
     private static let keywordRegex: Regex<Substring> = {
         let keywords = [
@@ -41,7 +68,7 @@ enum SQLSyntaxHighlighter {
     private static let blockCommentRegex = #/\/\*[\s\S]*?\*\//#
     private static let stringRegex = #/'(?:[^']|'')*'/#
 
-    static func highlight(_ textStorage: NSTextStorage, in editedRange: NSRange) {
+    static func highlight(_ textStorage: NSTextStorage, in editedRange: NSRange, font: UIFont = baseFont) {
         let fullLength = textStorage.length
         guard fullLength > 0, editedRange.location < fullLength else { return }
 
@@ -69,7 +96,7 @@ enum SQLSyntaxHighlighter {
         textStorage.beginEditing()
 
         textStorage.setAttributes(
-            [.foregroundColor: UIColor.label, .font: defaultFont],
+            [.foregroundColor: UIColor.label, .font: font],
             range: highlightRange
         )
 
@@ -77,12 +104,12 @@ enum SQLSyntaxHighlighter {
         let scanText = fullText[scanRange]
         var protected: [Range<String.Index>] = []
 
-        apply(blockCommentRegex, color: .systemGray, scanText: scanText, in: fullText, on: textStorage, protected: &protected)
-        apply(lineCommentRegex, color: .systemGray, scanText: scanText, in: fullText, on: textStorage, protected: &protected)
-        apply(stringRegex, color: .systemRed, scanText: scanText, in: fullText, on: textStorage, protected: &protected)
-        apply(keywordRegex, color: .systemBlue, scanText: scanText, in: fullText, on: textStorage, protected: &protected, recordsProtection: false)
-        apply(functionRegex, color: .systemPurple, scanText: scanText, in: fullText, on: textStorage, protected: &protected, recordsProtection: false)
-        apply(numberRegex, color: .systemOrange, scanText: scanText, in: fullText, on: textStorage, protected: &protected, recordsProtection: false)
+        apply(blockCommentRegex, color: commentColor, scanText: scanText, in: fullText, on: textStorage, protected: &protected)
+        apply(lineCommentRegex, color: commentColor, scanText: scanText, in: fullText, on: textStorage, protected: &protected)
+        apply(stringRegex, color: stringColor, scanText: scanText, in: fullText, on: textStorage, protected: &protected)
+        apply(keywordRegex, color: keywordColor, scanText: scanText, in: fullText, on: textStorage, protected: &protected, recordsProtection: false)
+        apply(functionRegex, color: functionColor, scanText: scanText, in: fullText, on: textStorage, protected: &protected, recordsProtection: false)
+        apply(numberRegex, color: numberColor, scanText: scanText, in: fullText, on: textStorage, protected: &protected, recordsProtection: false)
 
         textStorage.endEditing()
     }

@@ -19,8 +19,8 @@ struct QueryEditorActionsTests {
         let first = UUID()
         let second = UUID()
         let actions = QueryEditorActions(
-            runTitle: "Run Statement", canRun: true, isExecuting: false,
-            run: {}, runAll: {}, stop: {}, clear: {}
+            canRun: true, isExecuting: false, canSave: true,
+            run: {}, runAll: {}, stop: {}, save: {}, clear: {}
         )
         state.publishQueryEditor(actions, from: first)
         state.publishQueryEditor(actions, from: second)
@@ -29,12 +29,24 @@ struct QueryEditorActionsTests {
         state.withdrawQueryEditor(second)
         #expect(state.queryEditor == nil)
 
-        state.publishNavigators(ConnectionNavigatorActions { _ in }, from: first)
-        state.publishNavigators(ConnectionNavigatorActions { _ in }, from: second)
+        let navigators = ConnectionNavigatorActions(canShowQueryEditor: true, select: { _ in }, showQueryEditor: {})
+        state.publishNavigators(navigators, from: first)
+        state.publishNavigators(navigators, from: second)
         state.withdrawNavigators(first)
         #expect(state.navigators != nil)
         state.withdrawNavigators(second)
         #expect(state.navigators == nil)
+
+        let table = TableMenuActions(
+            canAddRow: true, canDeleteSelection: false, canRefresh: true, canGoToPreviousPage: false,
+            canGoToNextPage: true, canFind: true, addRow: {}, deleteSelection: {}, refresh: {}, previousPage: {}, nextPage: {}, find: {}
+        )
+        state.publishTable(table, from: first)
+        state.publishTable(table, from: second)
+        state.withdrawTable(first)
+        #expect(state.table != nil)
+        state.withdrawTable(second)
+        #expect(state.table == nil)
     }
 }
 

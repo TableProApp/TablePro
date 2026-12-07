@@ -22,7 +22,8 @@ struct SettingsView: View {
             AccountSection(account: appState.account, managed: appState.onboarding.managed)
             biometricSection
             iCloudSection
-            defaultsSection
+            connectionsSection
+            dataSection
             usageDataSection
             liveActivitySection
             aboutSection
@@ -68,7 +69,7 @@ struct SettingsView: View {
                 Toggle(String(localized: "Sync Passwords"), isOn: $syncPasswords)
             }
         } header: {
-            Text("iCloud")
+            Text("Sync")
         } footer: {
             if !appState.onboarding.managed.allowsICloudSync {
                 Text("Your organization turned off iCloud sync for TablePro.")
@@ -130,19 +131,28 @@ struct SettingsView: View {
         }
     }
 
-    private var defaultsSection: some View {
+    // Section names follow the Mac's Settings panes where the setting lives there too.
+    private var connectionsSection: some View {
+        Section {
+            SafeModeRow(title: "Default Safe Mode", level: defaultSafeModeBinding)
+        } header: {
+            Text("Connections")
+        } footer: {
+            Text("Applied when you add a connection.")
+        }
+    }
+
+    private var dataSection: some View {
         Section {
             Picker(String(localized: "Rows per Page"), selection: $defaultPageSize) {
                 ForEach(AppPreferences.pageSizeOptions, id: \.self) { size in
                     Text("\(size) rows").tag(size)
                 }
             }
-
-            SafeModeRow(title: "Default Safe Mode", level: defaultSafeModeBinding)
         } header: {
-            Text("New Connections")
+            Text("Data")
         } footer: {
-            Text("Defaults applied when adding a new connection and when opening a table for the first time.")
+            Text("Applied when a table opens for the first time.")
         }
     }
 

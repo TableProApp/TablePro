@@ -78,7 +78,9 @@ struct RowDetailView: View {
             AccessibilityNotification.Announcement(String(localized: "Row updated")).post()
         }
         .bottomSafeAreaBar {
-            if viewModel.showsRowNavigator {
+            if viewModel.isEditing {
+                pendingBar
+            } else if viewModel.showsRowNavigator {
                 rowNavigator
             }
         }
@@ -120,7 +122,7 @@ struct RowDetailView: View {
             }
         }
         .alert("Save Changes?", isPresented: $showSaveConfirmation) {
-            Button(String(localized: "Save"), role: .destructive) {
+            Button(String(localized: "Save")) {
                 Task { await executePendingSave() }
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
@@ -155,17 +157,10 @@ struct RowDetailView: View {
             }
         }
 
-        ToolbarItem(placement: .primaryAction) {
-            if viewModel.canEdit {
-                if viewModel.isEditing {
-                    ConfirmButton(title: "Save", isInProgress: viewModel.isSaving) {
-                        Task { await handleSave() }
-                    }
-                    .disabled(viewModel.isSaving || viewModel.hasInvalidJSONEdit)
-                } else {
-                    Button { viewModel.startEditing() } label: {
-                        Label("Edit", systemImage: "pencil")
-                    }
+        if viewModel.canEdit, !viewModel.isEditing {
+            ToolbarItem(placement: .primaryAction) {
+                Button { viewModel.startEditing() } label: {
+                    Label("Edit", systemImage: "pencil")
                 }
             }
         }
@@ -177,6 +172,38 @@ struct RowDetailView: View {
                 }
                 .disabled(viewModel.isSaving)
             }
+        }
+    }
+
+    // The one Save while editing: it names how many fields go to the server, as the Mac's pending bar does.
+    private var pendingBar: some View {
+        let count = viewModel.editedFieldCount
+        return Button {
+            Task { await handleSave() }
+        } label: {
+            ZStack {
+                Text(Self.saveTitle(count: count))
+                    .opacity(viewModel.isSaving ? 0 : 1)
+                if viewModel.isSaving {
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .keyboardShortcut("s", modifiers: .command)
+        .disabled(count == 0 || viewModel.isSaving || viewModel.hasInvalidJSONEdit)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    // Two keys rather than inflection markup, as the Mac's pending bar: markup reads verbatim where a catalog lacks it.
+    static func saveTitle(count: Int) -> String {
+        switch count {
+        case 0: String(localized: "Save")
+        case 1: String(localized: "Save 1 Change")
+        default: String(format: String(localized: "Save %lld Changes"), Int64(count))
         }
     }
 

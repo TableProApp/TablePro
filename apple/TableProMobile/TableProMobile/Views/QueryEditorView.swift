@@ -1,4 +1,5 @@
 import os
+import GameController
 import SwiftUI
 import TableProDatabase
 import TableProModels
@@ -75,6 +76,12 @@ struct QueryEditorView: View {
     @State private var containerSize: CGSize = .zero
     @State private var savedQuerySQL: SavedQuerySQL?
     @State private var exportItem: MobileExportItem?
+    // Compact width only: whether the results sheet is up. Regular width shows results below the editor.
+    @State private var showsResults = false
+    @State private var hasHardwareKeyboard = GCKeyboard.coalesced != nil
+    @State private var resultColumnWidths: [String: CGFloat] = [:]
+    // A row opened from the results sheet covers the editor without taking it off screen.
+    @State private var coversEditorWithRow = false
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
 
     private var session: ConnectionSession? { coordinator.session }
@@ -178,140 +185,269 @@ struct QueryEditorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            editorSection
-            Divider()
-            resultSection
-        }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
-        .onChange(of: menuSignature, initial: true) {
-            menuState?.publishQueryEditor(menuActions, from: menuOwner)
-        }
-        .onAppear {
-            editorHandle.databaseType = databaseType
-            isOnScreen = true
-            if let pending = coordinator.pendingQuery {
-                coordinator.pendingQuery = nil
-                deferredAdds.append(pending)
+        editorPresentations(editorScreen, inResultsSheet: false)
+    }
+
+    private var editorScreen: some View {
+        editorLayout
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
+            .onChange(of: menuSignature, initial: true) {
+                menuState?.publishQueryEditor(menuActions, from: menuOwner)
             }
-            let adds = deferredAdds
-            deferredAdds = []
-            guard query.isEmpty else {
-                // A turn later the text view sits in the window, so Undo can take the add back.
-                Task { @MainActor in
-                    for text in adds {
-                        applyAdd(text)
+            .onAppear {
+                editorHandle.databaseType = databaseType
+                isOnScreen = true
+                if let pending = coordinator.pendingQuery {
+                    coordinator.pendingQuery = nil
+                    deferredAdds.append(pending)
+                }
+                let adds = deferredAdds
+                deferredAdds = []
+                guard query.isEmpty else {
+                    // A turn later the text view sits in the window, so Undo can take the add back.
+                    Task { @MainActor in
+                        for text in adds {
+                            applyAdd(text)
+                        }
+                    }
+                    return
+                }
+                // The text view takes the restored text on the next update, so these go through the binding.
+                var restored = sceneQuery ?? draft.restore(for: connectionId) ?? ""
+                var selection: NSRange?
+                for text in adds {
+                    let edit = QueryTextInsertion.edit(
+                        adding: text, to: restored, databaseType: databaseType, session: editorHandle.sessionFacts
+                    )
+                    restored = QueryTextInsertion.applying(edit, to: restored)
+                    selection = edit.selection
+                }
+                query = restored
+                if let selection { editorHandle.select(selection, onceTextIs: restored) }
+            }
+            .task(id: session.map { ObjectIdentifier($0.driver) }) {
+                editorHandle.sessionFacts = await session?.driver.sessionLexicalFacts()
+            }
+            .onChange(of: query) { _, newValue in
+                sceneQuery = newValue
+                draft.textChanged(newValue, for: connectionId)
+            }
+            .onDisappear {
+                isOnScreen = false
+                menuState?.withdrawQueryEditor(menuOwner)
+                draft.flush()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase != .active else { return }
+                draft.flush()
+            }
+            .onChange(of: coordinator.pendingQuery) { _, newQuery in
+                guard let newQuery else { return }
+                coordinator.pendingQuery = nil
+                add(newQuery)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                Task { await viewModel.handlePressure(.warning) }
+            }
+            .onChange(of: MemoryPressureMonitor.shared.currentLevel) { _, level in
+                Task { await viewModel.handlePressure(level) }
+            }
+            .onChange(of: completionScope, initial: true) { _, scope in
+                completion.update(
+                    scope: scope,
+                    readColumns: sessionColumnReader,
+                    readCatalogColumns: catalogColumnReader,
+                    readSchemaTables: sessionTableReader,
+                    readCatalogSchemaTables: catalogTableReader,
+                    readCatalogForeignKeys: catalogForeignKeyReader
+                )
+            }
+            .sensoryFeedback(.success, trigger: hapticSuccess)
+            .sensoryFeedback(.error, trigger: hapticError)
+            .navigationTitle(isSelecting && !placesResultsInSheet ? selectionTitle : Text("Query"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !placesResultsInSheet {
+                    selectionToolbar
+                }
+            }
+            .sheet(isPresented: resultsSheetBinding) {
+                editorPresentations(resultsSheet, inResultsSheet: true)
+            }
+            .onChange(of: appError != nil) { _, failed in
+                if failed { revealResults() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+                hasHardwareKeyboard = GCKeyboard.coalesced != nil
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
+                hasHardwareKeyboard = GCKeyboard.coalesced != nil
+            }
+    }
+
+    // A host already showing a sheet cannot present, so while the results sheet is up its content presents these.
+    private func editorPresentations(_ content: some View, inResultsSheet: Bool) -> some View {
+        content
+            .alert(String(localized: "Write Query Blocked"), isPresented: gate($showWriteBlockedAlert, inResultsSheet)) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("This connection is in read-only mode. Write queries are not allowed.")
+            }
+            .alert(String(localized: "Query Blocked"), isPresented: gate($showFunctionBlockedAlert, inResultsSheet)) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("This query calls a function that can change data, which Read-Only does not run. Switch Safe Mode to \(SafeModeTile.askFirst.title(proof: .current)) to run it.")
+            }
+            .confirmationDialog(
+                pendingQuery?.writes == false ? String(localized: "Run Query?") : String(localized: "Execute Write Query?"),
+                isPresented: gate($showQueryConfirmation, inResultsSheet),
+                titleVisibility: .visible,
+                presenting: pendingQuery
+            ) { pending in
+                if pending.writes {
+                    Button(String(localized: "Execute"), role: .destructive) { runConfirmed(pending) }
+                } else {
+                    Button(String(localized: "Run")) { runConfirmed(pending) }
+                }
+            } message: { pending in
+                if pending.writes {
+                    Text("This query will modify data. Are you sure you want to continue?")
+                } else {
+                    Text("This connection's Safe Mode asks before every statement.")
+                }
+            }
+            .sheet(item: gate($savedQuerySQL, inResultsSheet)) { item in
+                SavedQueriesSheet(sql: item.sql, connectionId: connectionId)
+            }
+            .confirmationDialog(
+                String(localized: "Clear Query"),
+                isPresented: gate($showClearConfirmation, inResultsSheet),
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "Clear"), role: .destructive) {
+                    query = ""
+                    viewModel.reset()
+                    appError = nil
+                    executionTime = nil
+                }
+            } message: {
+                Text("Query text and results will be cleared.")
+            }
+    }
+
+    private func gate(_ flag: Binding<Bool>, _ inResultsSheet: Bool) -> Binding<Bool> {
+        Binding(
+            get: { flag.wrappedValue && inResultsSheet == presentsResultsSheet },
+            set: { flag.wrappedValue = $0 }
+        )
+    }
+
+    private func gate<Item>(_ item: Binding<Item?>, _ inResultsSheet: Bool) -> Binding<Item?> {
+        Binding(
+            get: { inResultsSheet == presentsResultsSheet ? item.wrappedValue : nil },
+            set: { item.wrappedValue = $0 }
+        )
+    }
+
+    // MARK: - Layout
+
+    private var placesResultsInSheet: Bool {
+        duoWidthClass == .compact
+    }
+
+    private var presentsResultsSheet: Bool {
+        placesResultsInSheet && showsResults
+    }
+
+    private func revealResults() {
+        if placesResultsInSheet { showsResults = true }
+    }
+
+    private var resultsSheetBinding: Binding<Bool> {
+        Binding(get: { presentsResultsSheet }, set: { showsResults = $0 })
+    }
+
+    // The editor keeps one place in the tree whatever the width, so a resize never rebuilds the text view and its Undo.
+    // In compact width the run bar sits above the editor, where a results sheet at half height leaves it in reach.
+    private var editorLayout: some View {
+        VStack(spacing: 0) {
+            if placesResultsInSheet {
+                actionBar
+                Divider()
+            }
+            editorSection
+            if !placesResultsInSheet {
+                actionBar
+                Divider()
+                resultsPane
+            }
+        }
+    }
+
+    private var resultsSheet: some View {
+        NavigationStack {
+            resultsPane
+                .onAppear { coversEditorWithRow = false }
+                .onDisappear { coversEditorWithRow = true }
+                .navigationTitle(isSelecting ? selectionTitle : Text("Results"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if isSelecting {
+                        selectionToolbar
+                    } else {
+                        ToolbarItem(placement: .cancellationAction) {
+                            CloseButton { showsResults = false }
+                        }
+                        if hasResultRows {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Menu {
+                                    resultsMenuItems
+                                } label: {
+                                    Label("More", systemImage: ToolbarSymbols.more())
+                                }
+                            }
+                        }
                     }
                 }
-                return
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .presentationContentInteraction(.scrolls)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var selectionTitle: Text {
+        Text("^[\(viewModel.selection.count) Row](inflect: true) Selected")
+    }
+
+    private var hasResultRows: Bool {
+        !viewModel.window.isEmpty
+    }
+
+    // The results and what they present travel together, below the editor or in the sheet.
+    private var resultsPane: some View {
+        resultSection
+            .sheet(isPresented: $showShareSheet) {
+                ActivityViewController(items: [shareText])
             }
-            // The text view takes the restored text on the next update, so these go through the binding.
-            var restored = sceneQuery ?? draft.restore(for: connectionId) ?? ""
-            var selection: NSRange?
-            for text in adds {
-                let edit = QueryTextInsertion.edit(
-                    adding: text, to: restored, databaseType: databaseType, session: editorHandle.sessionFacts
+            .sheet(item: $exportItem) { item in
+                MobileExportSheet(
+                    input: item.input,
+                    environment: .live(connectionManager: appState.connectionManager, coordinator: coordinator)
                 )
-                restored = QueryTextInsertion.applying(edit, to: restored)
-                selection = edit.selection
             }
-            query = restored
-            if let selection { editorHandle.select(selection, onceTextIs: restored) }
-        }
-        .task(id: session.map { ObjectIdentifier($0.driver) }) {
-            editorHandle.sessionFacts = await session?.driver.sessionLexicalFacts()
-        }
-        .onChange(of: query) { _, newValue in
-            sceneQuery = newValue
-            draft.textChanged(newValue, for: connectionId)
-        }
-        .onDisappear {
-            isOnScreen = false
-            menuState?.withdrawQueryEditor(menuOwner)
-            draft.flush()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase != .active else { return }
-            draft.flush()
-        }
-        .onChange(of: coordinator.pendingQuery) { _, newQuery in
-            guard let newQuery else { return }
-            coordinator.pendingQuery = nil
-            add(newQuery)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            Task { await viewModel.handlePressure(.warning) }
-        }
-        .onChange(of: MemoryPressureMonitor.shared.currentLevel) { _, level in
-            Task { await viewModel.handlePressure(level) }
-        }
-        .onChange(of: completionScope, initial: true) { _, scope in
-            completion.update(
-                scope: scope,
-                readColumns: sessionColumnReader,
-                readCatalogColumns: catalogColumnReader,
-                readSchemaTables: sessionTableReader,
-                readCatalogSchemaTables: catalogTableReader,
-                readCatalogForeignKeys: catalogForeignKeyReader
-            )
-        }
-        .alert(String(localized: "Write Query Blocked"), isPresented: $showWriteBlockedAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("This connection is in read-only mode. Write queries are not allowed.")
-        }
-        .alert(String(localized: "Query Blocked"), isPresented: $showFunctionBlockedAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("This query calls a function that can change data, which Read-Only does not run. Switch Safe Mode to \(SafeModeTile.askFirst.title(proof: .current)) to run it.")
-        }
-        .confirmationDialog(
-            pendingQuery?.writes == false ? String(localized: "Run Query?") : String(localized: "Execute Write Query?"),
-            isPresented: $showQueryConfirmation,
-            titleVisibility: .visible,
-            presenting: pendingQuery
-        ) { pending in
-            if pending.writes {
-                Button(String(localized: "Execute"), role: .destructive) { runConfirmed(pending) }
-            } else {
-                Button(String(localized: "Run")) { runConfirmed(pending) }
+            .alert(
+                String(localized: "Cannot Export"),
+                isPresented: Binding(
+                    get: { resultsExportError != nil },
+                    set: { if !$0 { resultsExportError = nil } }
+                ),
+                presenting: resultsExportError
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { error in
+                Text(verbatim: error.localizedDescription)
             }
-        } message: { pending in
-            if pending.writes {
-                Text("This query will modify data. Are you sure you want to continue?")
-            } else {
-                Text("This connection's Safe Mode asks before every statement.")
-            }
-        }
-        .sensoryFeedback(.success, trigger: hapticSuccess)
-        .sensoryFeedback(.error, trigger: hapticError)
-        .sheet(isPresented: $showShareSheet) {
-            ActivityViewController(items: [shareText])
-        }
-        .sheet(item: $exportItem) { item in
-            MobileExportSheet(
-                input: item.input,
-                environment: .live(connectionManager: appState.connectionManager, coordinator: coordinator)
-            )
-        }
-        .toolbar { selectionBar }
-        .sheet(item: $savedQuerySQL) { item in
-            SavedQueriesSheet(sql: item.sql, connectionId: connectionId)
-        }
-        .confirmationDialog(
-            String(localized: "Clear Query"),
-            isPresented: $showClearConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Clear"), role: .destructive) {
-                query = ""
-                viewModel.reset()
-                appError = nil
-                executionTime = nil
-            }
-        } message: {
-            Text("Query text and results will be cleared.")
-        }
     }
 
     // MARK: - Editor
@@ -331,92 +467,130 @@ struct QueryEditorView: View {
     }
 
     private var editorSection: some View {
-        VStack(spacing: 0) {
-            SQLHighlightTextView(text: $query, isFocused: $editorFocused, handle: editorHandle, completion: completion)
-                .frame(minHeight: 80, maxHeight: editorMaxHeight)
-
-            actionBar
-        }
+        SQLHighlightTextView(
+            text: $query, isFocused: $editorFocused, handle: editorHandle, completion: completion,
+            offersKeywordKeys: databaseType.speaksSQL, hidesKeyboardKeys: hasHardwareKeyboard
+        )
+        .frame(minHeight: 80, maxHeight: placesResultsInSheet ? .infinity : editorMaxHeight)
     }
 
-    @ViewBuilder
     private var actionBar: some View {
-        if isSelecting {
-            RowSelectionHeader(
-                selection: Binding(get: { viewModel.selection }, set: { viewModel.selection = $0 }),
-                rowCount: viewModel.window.count
-            )
-        } else {
-            runActionBar
-        }
+        runActionBar
     }
 
     private var runActionBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
+            if showsInsertSelect {
+                insertSelectMenu
+            } else {
+                runStatus
+            }
+
+            Spacer(minLength: 0)
+
+            if placesResultsInSheet, !showsResults, viewModel.hasOutcome || appError != nil || isExecuting {
+                Button {
+                    showsResults = true
+                } label: {
+                    Label("Show Results", systemImage: "tablecells")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+            }
+
+            queryMenu
+
             if isExecuting {
                 Button {
                     stop()
                 } label: {
                     Label(String(localized: "Stop"), systemImage: "stop.fill")
-                        .font(.subheadline.weight(.medium))
                 }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(.red)
-            } else {
-                Menu {
-                    Button {
-                        runAtCursor(dismissingKeyboard: true)
-                    } label: {
-                        Label(runAtCursorTitle, systemImage: "play")
-                    }
-                    Button {
-                        runAllStatements(dismissingKeyboard: true)
-                    } label: {
-                        Label("Run All Statements", systemImage: "play.square.stack")
-                    }
-                } label: {
-                    Label(String(localized: "Run"), systemImage: "play.fill")
-                        .font(.subheadline.weight(.medium))
-                } primaryAction: {
-                    runAtCursor(dismissingKeyboard: true)
-                }
-                .menuStyle(.button)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!canRun)
-                .accessibilityHint(Text("Runs the statement at the cursor, or the selected text."))
             }
 
-            Spacer()
+            runButton
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
 
+    // Run runs the statement at the cursor; its menu holds Run All, the one other way to run.
+    private var runButton: some View {
+        Menu {
+            Button {
+                runAtCursor(dismissingKeyboard: true)
+            } label: {
+                Label(runAtCursorTitle, systemImage: "play")
+            }
+            Button {
+                runAllStatements(dismissingKeyboard: true)
+            } label: {
+                Label("Run All Statements", systemImage: "play.square.stack")
+            }
+        } label: {
+            Label(String(localized: "Run"), systemImage: "play.fill")
+        } primaryAction: {
+            runAtCursor(dismissingKeyboard: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderedProminent)
+        .disabled(!canRun)
+        .accessibilityHint(Text("Runs the statement at the cursor, or the selected text."))
+    }
+
+    @ViewBuilder
+    private var runStatus: some View {
+        Group {
             if let runNote = editorHandle.runNote {
                 Text(verbatim: runNote)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             } else if isExecuting, let startTime = executionStartTime {
                 TimelineView(.periodic(from: startTime, by: 0.1)) { context in
                     let elapsed = context.date.timeIntervalSince(startTime)
                     Text(String(format: "%.1fs", elapsed))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                 }
             } else if let time = executionTime {
-                Text(String(format: "%.1fms", time * 1_000))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if resultRowCount > 0 {
+                    Text("\(resultRowCount) rows in \(String(format: "%.1fms", time * 1_000))")
+                } else {
+                    Text(String(format: "%.1fms", time * 1_000))
+                }
             }
-
-            if resultRowCount > 0, editorHandle.runNote == nil {
-                Text("\(resultRowCount) rows")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            queryMenu
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+
+    // An empty buffer only: a template never lands over text the person wrote.
+    private var showsInsertSelect: Bool {
+        offersInsertSelect && !isExecuting && !query.contains { !$0.isWhitespace }
+    }
+
+    private var insertSelectMenu: some View {
+        Menu {
+            insertSelectItems
+        } label: {
+            Label("Insert SELECT", systemImage: "text.insert")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+    }
+
+    private var offersInsertSelect: Bool {
+        databaseType.speaksSQL && !tables.isEmpty
+    }
+
+    private var insertSelectItems: some View {
+        ForEach(tables) { table in
+            if let template = QueryTemplate.selectAll(table: table.name, schema: activeSchema, type: databaseType) {
+                Button(table.name) {
+                    add(template)
+                }
+            }
+        }
     }
 
     // A template or history entry: Undo takes it back, so an editor not in the window yet takes it when it shows.
@@ -445,22 +619,32 @@ struct QueryEditorView: View {
     // The actions hold closures, so this is what decides when the menu needs them again.
     private var menuSignature: [String] {
         guard let menuActions else { return [] }
-        return [menuActions.runTitle, String(menuActions.canRun), String(menuActions.isExecuting)]
+        return [String(menuActions.canRun), String(menuActions.isExecuting), String(menuActions.canSave)]
     }
 
     private var menuActions: QueryEditorActions? {
-        guard QueryEditorActions.publishes(isOnScreen: isOnScreen, detail: coordinator.detail) else {
+        let isShown = isOnScreen && !(presentsResultsSheet && coversEditorWithRow)
+        guard QueryEditorActions.publishes(isOnScreen: isShown, detail: coordinator.detail) else {
             return nil
         }
         return QueryEditorActions(
-            runTitle: runAtCursorTitle,
             canRun: canRun,
             isExecuting: isExecuting,
+            canSave: canSaveQuery,
             run: { runAtCursor(dismissingKeyboard: false) },
             runAll: { runAllStatements(dismissingKeyboard: false) },
             stop: { stop() },
+            save: { saveQuery() },
             clear: { showClearConfirmation = true }
         )
+    }
+
+    private var canSaveQuery: Bool {
+        query.contains { !$0.isWhitespace } && appState.savedQueries.status == .ready
+    }
+
+    private func saveQuery() {
+        savedQuerySQL = SavedQueryDraft.savableSQL(from: query).map(SavedQuerySQL.init)
     }
 
     private var canRun: Bool {
@@ -491,9 +675,9 @@ struct QueryEditorView: View {
                     Label("Run a Query", systemImage: "terminal")
                 } description: {
                     if databaseType.speaksSQL {
-                        Text("Write SQL and tap the play button.")
+                        Text("Write a statement, then choose Run. Results show here.")
                     } else {
-                        Text("Write a query and tap the play button.")
+                        Text("Write a query, then choose Run. Results show here.")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -550,10 +734,32 @@ struct QueryEditorView: View {
                         .foregroundStyle(.secondary)
                         .padding(.leading, 28)
                 }
+                if let range = failedStatementRange(isScriptFailure: isScriptFailure) {
+                    Button("Show in Editor") {
+                        showInEditor(range)
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.leading, 28)
+                    .padding(.top, 4)
+                }
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    // The failed statement as it stands in the editor now; an edit since the run that changed it shows nothing.
+    private func failedStatementRange(isScriptFailure: Bool) -> NSRange? {
+        guard isScriptFailure, let sql = viewModel.failedSQL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !sql.isEmpty else { return nil }
+        let range = (query as NSString).range(of: sql)
+        return range.location == NSNotFound ? nil : range
+    }
+
+    private func showInEditor(_ range: NSRange) {
+        showsResults = false
+        editorHandle.select(range, onceTextIs: query)
+        editorFocused = true
     }
 
     /// The error on screen is the run's own only while the view model still holds the failure that produced it.
@@ -644,13 +850,20 @@ struct QueryEditorView: View {
     private var resultGrid: some View {
         let columns = viewModel.columns
         let window = viewModel.window
-        let rows = window.rows
         return RowGrid(
             columns: columns,
             window: window,
             keyColumn: RowKey.columnIndex(columns: columns, primaryKeys: []),
-            selectedRows: isSelecting ? viewModel.selection.rows : nil
-        ) { index, line in
+            selectedRows: isSelecting ? viewModel.selection.rows : nil,
+            columnWidths: $resultColumnWidths
+        ) { index, column in
+            resultCellMenu(columns: columns, rowIndex: index, column: column)
+        } rowPreview: { index in
+            let rows = window.rows
+            resultRowCard(columns: columns, row: rows.indices.contains(index) ? rows[index].displayValues() : [])
+                .padding()
+                .frame(maxWidth: 360, alignment: .leading)
+        } row: { index, line in
             if let isSelected = viewModel.selection.pick(of: index) {
                 Button {
                     viewModel.selection.toggle(index)
@@ -665,13 +878,6 @@ struct QueryEditorView: View {
                     line
                 }
                 .hoverEffect()
-                .contextMenu {
-                    resultRowContextMenu(columns: columns, rowIndex: index)
-                } preview: {
-                    resultRowCard(columns: columns, row: rows.indices.contains(index) ? rows[index].displayValues() : [])
-                        .padding()
-                        .frame(maxWidth: 360, alignment: .leading)
-                }
             }
         }
     }
@@ -704,9 +910,28 @@ struct QueryEditorView: View {
         .environment(\.editMode, RowSelectionBinding.editMode($viewModel.selection))
     }
 
+    // The table screen's selection chrome: Select All and Done above, Export and Copy below.
     @ToolbarContentBuilder
-    private var selectionBar: some ToolbarContent {
+    private var selectionToolbar: some ToolbarContent {
         if isSelecting {
+            ToolbarItem(placement: .topBarLeading) {
+                let count = viewModel.window.count
+                let selectsAll = viewModel.selection.selectsAll(of: count)
+                Button(selectsAll ? String(localized: "Deselect All") : String(localized: "Select All")) {
+                    if selectsAll {
+                        viewModel.selection.clearRows()
+                    } else {
+                        viewModel.selection.selectAll(count: count)
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    viewModel.selection.end()
+                } label: {
+                    Label("Done", systemImage: "checkmark")
+                }
+            }
             ToolbarItemGroup(placement: .bottomBar) {
                 let indices = viewModel.selection.indices(within: viewModel.window.count)
                 Button {
@@ -765,6 +990,24 @@ struct QueryEditorView: View {
     }
 
     @ViewBuilder
+    private func resultCellMenu(columns: [ColumnInfo], rowIndex: Int, column: Int) -> some View {
+        let rows = viewModel.window.rows
+        let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
+        if cells.indices.contains(column), case .text(let value) = cells[column] {
+            Button("Copy Value", systemImage: "doc.on.doc") {
+                ClipboardExporter.copyToClipboard(value)
+            }
+        }
+        if columns.indices.contains(column) {
+            Button("Copy Column Name", systemImage: "textformat") {
+                ClipboardExporter.copyToClipboard(columns[column].name)
+            }
+        }
+        Divider()
+        copyRowMenu(columns: columns, cells: cells)
+    }
+
+    @ViewBuilder
     private func resultRowContextMenu(columns: [ColumnInfo], rowIndex: Int) -> some View {
         let rows = viewModel.window.rows
         let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
@@ -775,6 +1018,11 @@ struct QueryEditorView: View {
                 Label("Copy Value", systemImage: "doc.on.doc")
             }
         }
+        copyRowMenu(columns: columns, cells: cells)
+    }
+
+    @ViewBuilder
+    private func copyRowMenu(columns: [ColumnInfo], cells: [Cell]) -> some View {
         if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
             Menu("Copy Row") {
                 ForEach(ExportFormat.offered(for: databaseType)) { format in
@@ -793,106 +1041,86 @@ struct QueryEditorView: View {
 
     // MARK: - Query Menu
 
+    // Save Query and Clear Query; Run All lives in Run's menu, and the template in Insert SELECT and New Query from Table.
     private var queryMenu: some View {
         Menu {
             Button {
-                savedQuerySQL = SavedQueryDraft.savableSQL(from: query).map(SavedQuerySQL.init)
+                saveQuery()
             } label: {
                 Label("Save Query…", systemImage: "star")
             }
-            .disabled(!query.contains { !$0.isWhitespace } || appState.savedQueries.status != .ready)
-
-            Divider()
-
-            Button {
-                runAllStatements(dismissingKeyboard: true)
-            } label: {
-                Label("Run All Statements", systemImage: "play.square.stack")
-            }
-            .disabled(!canRun)
-
-            if !tables.isEmpty, databaseType.speaksSQL {
-                Menu {
-                    ForEach(tables) { table in
-                        if let template = QueryTemplate.selectAll(
-                            table: table.name, schema: activeSchema, type: databaseType
-                        ) {
-                            Button(table.name) {
-                                add(template)
-                            }
-                        }
-                    }
-                } label: {
-                    Label("SELECT * FROM ...", systemImage: "text.badge.star")
-                }
-            }
-
-            if !viewModel.window.isEmpty {
-                Button {
-                    viewModel.selection.begin()
-                } label: {
-                    Label("Select Rows", systemImage: "checklist")
-                }
-                .disabled(isExecuting)
-                RowLayoutPicker()
-                if canExport {
-                    Button {
-                        presentResultsExport()
-                    } label: {
-                        Label("Export Results…", systemImage: "square.and.arrow.up.on.square")
-                    }
-                    .disabled(isExecuting)
-                }
-                Section("Share Results") {
-                    ForEach(ExportFormat.offered(for: databaseType)) { format in
-                        Button {
-                            exportResults(as: format) { text in
-                                shareText = text
-                                showShareSheet = true
-                            }
-                        } label: {
-                            Label(format.rawValue, systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(isExportingResults)
-                    }
-                }
-                Section("Copy Results") {
-                    ForEach(ExportFormat.offered(for: databaseType)) { format in
-                        Button {
-                            exportResults(as: format) { text in
-                                ClipboardExporter.copyToClipboard(text)
-                            }
-                        } label: {
-                            Label(format.rawValue, systemImage: "doc.on.clipboard")
-                        }
-                        .disabled(isExportingResults)
-                    }
-                }
-            }
-
-            Divider()
+            .disabled(!canSaveQuery)
 
             Button(role: .destructive) {
                 showClearConfirmation = true
             } label: {
-                Label("Clear", systemImage: "trash")
+                Label("Clear Query", systemImage: "trash")
+            }
+
+            // The run bar offers it only on an empty editor; here it adds after the text already written.
+            if offersInsertSelect {
+                Menu {
+                    insertSelectItems
+                } label: {
+                    Label("Insert SELECT", systemImage: "text.insert")
+                }
+                .disabled(isExecuting)
+            }
+
+            if !placesResultsInSheet, hasResultRows {
+                Section("Results") {
+                    resultsMenuItems
+                }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.body)
-                .foregroundStyle(.secondary)
+            Label("More", systemImage: "ellipsis")
         }
-        .alert(
-            String(localized: "Cannot Export"),
-            isPresented: Binding(
-                get: { resultsExportError != nil },
-                set: { if !$0 { resultsExportError = nil } }
-            ),
-            presenting: resultsExportError
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { error in
-            Text(verbatim: error.localizedDescription)
+        .labelStyle(.iconOnly)
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+    }
+
+    @ViewBuilder
+    private var resultsMenuItems: some View {
+        Button {
+            viewModel.selection.begin()
+        } label: {
+            Label("Select Rows", systemImage: "checklist")
+        }
+        .disabled(isExecuting)
+        RowLayoutPicker()
+        if canExport {
+            Button {
+                presentResultsExport()
+            } label: {
+                Label("Export Results…", systemImage: "square.and.arrow.up.on.square")
+            }
+            .disabled(isExecuting)
+        }
+        Menu {
+            ForEach(ExportFormat.offered(for: databaseType)) { format in
+                Button(format.rawValue) {
+                    exportResults(as: format) { text in
+                        shareText = text
+                        showShareSheet = true
+                    }
+                }
+                .disabled(isExportingResults)
+            }
+        } label: {
+            Label("Share Results", systemImage: "square.and.arrow.up")
+        }
+        Menu {
+            ForEach(ExportFormat.offered(for: databaseType)) { format in
+                Button(format.rawValue) {
+                    exportResults(as: format) { text in
+                        ClipboardExporter.copyToClipboard(text)
+                    }
+                }
+                .disabled(isExportingResults)
+            }
+        } label: {
+            Label("Copy Results", systemImage: "doc.on.clipboard")
         }
     }
 
@@ -1099,10 +1327,13 @@ struct QueryEditorView: View {
         // A run with a `USE` in any window holds the session until the picker follows it, and an import until it ends.
         if let refusal = coordinator.runRefusal {
             appError = refusal
+            revealResults()
             return
         }
 
         isExecuting = true
+        // Here rather than on a change of isExecuting: a fast run ends before any update sees it running.
+        revealResults()
         let movesDatabase = coordinator.beginDatabaseMove(ifRunning: trimmed)
         let startedAt = Date()
         executionStartTime = startedAt
