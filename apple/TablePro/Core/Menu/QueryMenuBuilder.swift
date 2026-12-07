@@ -7,6 +7,9 @@ import AppKit
 
 @MainActor
 enum QueryMenuBuilder {
+    static let explainVariantsIdentifier = NSUserInterfaceItemIdentifier("menu.query.explainWith")
+    private static let explainVariantDelegate = ExplainVariantMenuDelegate()
+
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.menu(String(localized: "Query"), items: [
             MenuItemFactory.item(.executeQuery, action: #selector(MainSplitViewController.executeQuery(_:)), keyboard: keyboard),
@@ -22,6 +25,11 @@ enum QueryMenuBuilder {
             ),
             MenuItemFactory.item(.fetchAllRows, action: #selector(MainSplitViewController.fetchAllRows(_:)), keyboard: keyboard),
             MenuItemFactory.item(.cancelQuery, action: #selector(MainSplitViewController.cancelQuery(_:)), keyboard: keyboard),
+            MenuItemFactory.item(
+                .toggleQueryParameters,
+                action: #selector(MainSplitViewController.toggleQueryParameters(_:)),
+                keyboard: keyboard
+            ),
             MenuItemFactory.separator,
             // Two commands for two effects, both unbound: destructive and infrequent.
             MenuItemFactory.item(
@@ -34,6 +42,7 @@ enum QueryMenuBuilder {
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(.explainQuery, action: #selector(MainSplitViewController.explainQuery(_:)), keyboard: keyboard),
+            explainVariantsSubmenu(),
             MenuItemFactory.item(.formatQuery, action: #selector(MainSplitViewController.formatQuery(_:)), keyboard: keyboard),
             MenuItemFactory.item(
                 .removeInvisibleCharacters,
@@ -78,6 +87,14 @@ enum QueryMenuBuilder {
             MenuItemFactory.separator,
             assistantSubmenu(keyboard: keyboard)
         ])
+    }
+
+    // Shown only for an engine with several plans; Explain Query runs the first.
+    private static func explainVariantsSubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Explain With"), items: [])
+        container.identifier = explainVariantsIdentifier
+        container.submenu?.delegate = explainVariantDelegate
+        return container
     }
 
     private static func resultsSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {

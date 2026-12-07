@@ -2,29 +2,35 @@
 //  MainContentCoordinator+Explain.swift
 //  TablePro
 //
-//  The one path that runs EXPLAIN, whatever asked for it: the toolbar button, a variant picked
-//  from its menu, or the Query menu item. Every one of them authorizes through the execution
-//  gate and is fenced against a superseded result, the same way a normal query is.
-//
 
 import Foundation
 import TableProEditorKit
 import TableProPluginKit
 import TableProSQLGrammar
 
+// The one path that runs EXPLAIN, from the Query menu, Explain With or the editor's context menu. Each authorizes
+// through the execution gate and is fenced against a superseded result, as a normal query is.
 extension MainContentCoordinator {
     @discardableResult
-    func runExplain(onTab tabId: UUID, variant: ExplainVariant? = nil) -> Task<Void, Never>? {
+    func runExplain(
+        onTab tabId: UUID,
+        variant: ExplainVariant? = nil,
+        target: AIQueryTarget = .selectionOrStatementAtCursor
+    ) -> Task<Void, Never>? {
         guard tabManager.selectedTab?.id == tabId else { return nil }
         // Nil when the discard prompt has to ask first: the plan follows the answer.
         var started: Task<Void, Never>?
         confirmRunDiscard(onTab: tabId) { [weak self] in
-            started = self?.startExplain(variant: variant, onTab: tabId)
+            started = self?.startExplain(variant: variant, target: target, onTab: tabId)
         }
         return started
     }
 
-    private func startExplain(variant: ExplainVariant?, onTab tabId: UUID) -> Task<Void, Never>? {
+    private func startExplain(
+        variant: ExplainVariant?,
+        target statementTarget: AIQueryTarget,
+        onTab tabId: UUID
+    ) -> Task<Void, Never>? {
         flushEditorText(forTab: tabId)
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return nil }
         guard !tabExecution.isExecuting(tabId) else {
@@ -32,7 +38,7 @@ extension MainContentCoordinator {
             return nil
         }
         guard !isShowingSafeModePrompt else { return nil }
-        guard let statement = explainStatement(in: tab) else { return nil }
+        guard let statement = explainStatement(in: tab, target: statementTarget) else { return nil }
         let anchor = tab.tabType == .table ? nil : StatementAnchor(statement)
         guard let request = ExplainRequest.make(
             variant: variant,
@@ -81,11 +87,9 @@ extension MainContentCoordinator {
         )
     }
 
-    /// The statement EXPLAIN will describe, and where it sits in the tab's query.
-    ///
-    /// Resolved the same way a run resolves it, so the plan is anchored to the statement the reader would have run.
-    /// A table tab's query is generated rather than typed, so its offset is meaningless and the caller drops it.
-    private func explainStatement(in tab: QueryTab) -> SQLStatementScanner.ExecutableStatement? {
+    // Resolved as a run resolves it, so the plan is anchored to the statement the reader would have run. A table tab's
+    // query is generated rather than typed, so its offset is meaningless and the caller drops it.
+    private func explainStatement(in tab: QueryTab, target: AIQueryTarget) -> SQLStatementScanner.ExecutableStatement? {
         let fullQuery = tab.content.query
 
         let sql: String
@@ -94,9 +98,9 @@ extension MainContentCoordinator {
             sql = fullQuery
             sourceOffset = 0
         } else {
-            let target = selectionOrStatementAtCursor(in: fullQuery)
-            sql = target.sql
-            sourceOffset = target.offset
+            let resolved = editorText(for: target, in: fullQuery)
+            sql = resolved.sql
+            sourceOffset = resolved.offset
         }
 
         return QueryStatementScanner

@@ -5,11 +5,27 @@
 
 import Foundation
 
-/// Points a query tab at another entry from the editor's container picker.
 internal enum QueryContainerRebinding {
-    /// On an engine whose entries are databases the schema goes with the old database: a schema
-    /// only means something inside the database that holds it, and a moved tab kept naming one the
-    /// new database may not have. On one whose entries are schemas the database stays.
+    internal enum Route: Equatable {
+        case rebindTab(UUID)
+        case browse
+    }
+
+    // A query tab carries the container its SQL runs in, so picking one in the activity area moves the tab with it.
+    // Every other tab, the other dimension and a reconnecting database switch move the window instead.
+    internal static func route(
+        picking target: ContainerSwitchTarget,
+        selectedTab: (id: UUID, type: TabType)?,
+        anchorTarget: ContainerSwitchTarget?,
+        reconnectsOnDatabaseSwitch: Bool
+    ) -> Route {
+        guard let selectedTab, selectedTab.type == .query, target == anchorTarget else { return .browse }
+        if target == .database, reconnectsOnDatabaseSwitch { return .browse }
+        return .rebindTab(selectedTab.id)
+    }
+
+    // On an engine whose entries are databases the schema goes with the old database: a schema only means
+    // something inside the database that holds it. On one whose entries are schemas the database stays.
     internal static func rebind(
         _ context: inout TabTableContext,
         to container: String,

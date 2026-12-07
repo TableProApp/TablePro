@@ -83,6 +83,30 @@ struct QueryContainerChangeTests {
         #expect(fixture.coordinator.activeResultEditRefusal == .schemaMoved)
     }
 
+    @Test("A database picked in the activity area moves the focused query tab with it")
+    func activityPickMovesTheQueryTab() async {
+        let fixture = CoordinatorFixture()
+        fixture.coordinator.executionGate = AlwaysDenyGate.cancelling
+        let tab = fixture.addTab(queryTab(database: "staging"))
+
+        await fixture.coordinator.pickContainer("production", target: .database)
+
+        #expect(fixture.tabManager.tabs.first { $0.id == tab.id }?.tableContext.databaseName == "production")
+    }
+
+    @Test("The activity area's database switch is locked while the focused query tab runs, and only then")
+    func runningQueryTabLocksTheDatabaseSwitch() {
+        let fixture = CoordinatorFixture()
+        let tab = fixture.addTab(queryTab(database: "staging"))
+        #expect(fixture.coordinator.runLockedContainerTarget == nil)
+
+        let running = fixture.coordinator.tabExecution.claim(tab.id)
+        #expect(fixture.coordinator.runLockedContainerTarget == .database)
+
+        _ = fixture.coordinator.tabExecution.settle(running)
+        #expect(fixture.coordinator.runLockedContainerTarget == nil)
+    }
+
     @Test("Showing a pinned result read in another schema leaves the tab where the picker put it, and offers no Fetch All")
     func resultSwitchKeepsTheSchemaBinding() throws {
         let fixture = CoordinatorFixture()

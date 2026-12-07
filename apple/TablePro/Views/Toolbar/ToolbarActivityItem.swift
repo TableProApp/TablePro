@@ -217,8 +217,8 @@ internal final class ToolbarActivityView: NSView {
         case .connected, .running, .reconnecting: isLive = true
         case .connecting, .disconnected: isLive = false
         }
-        databaseButton.isEnabled = isLive
-        schemaButton.isEnabled = isLive
+        databaseButton.isEnabled = isLive && next.database?.lockReason == nil
+        schemaButton.isEnabled = isLive && next.schema?.lockReason == nil
         safeModeButton.isEnabled = isLive
 
         if let safeMode = next.safeMode {
@@ -320,7 +320,7 @@ internal final class ToolbarActivityView: NSView {
     private func apply(_ scope: ToolbarActivity.Scope?, to button: NSPopUpButton) {
         guard let scope else { return }
         button.title = scope.name
-        button.toolTip = String(format: String(localized: "Switch %@"), scope.entityName)
+        button.toolTip = scope.lockReason ?? String(format: String(localized: "Switch %@"), scope.entityName)
         button.setAccessibilityLabel(String(
             format: String(localized: "%1$@ %2$@", comment: "A container kind and its name, as in Database main"),
             scope.entityName,

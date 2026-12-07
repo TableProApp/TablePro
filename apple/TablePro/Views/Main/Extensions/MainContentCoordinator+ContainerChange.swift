@@ -35,7 +35,34 @@ extension MainContentCoordinator {
         }
     }
 
-    // The picker is off while the tab runs: a running tab moved elsewhere would land its rows under the new database.
+    // The activity area's one switch: a focused query tab moves with the pick, anything else moves the window.
+    internal func pickContainer(_ name: String, target: ContainerSwitchTarget) async {
+        switch containerPickRoute(for: target) {
+        case .rebindTab(let tabId):
+            changeQueryContainer(of: tabId, to: name, target: target)
+        case .browse:
+            await switchContainer(to: name, target: target)
+        }
+    }
+
+    internal func containerPickRoute(for target: ContainerSwitchTarget) -> QueryContainerRebinding.Route {
+        QueryContainerRebinding.route(
+            picking: target,
+            selectedTab: tabManager.selectedTab.map { ($0.id, $0.tabType) },
+            anchorTarget: PluginManager.shared.containerSwitchTarget(for: connection.type),
+            reconnectsOnDatabaseSwitch: PluginManager.shared.requiresReconnectForDatabaseSwitch(for: connection.type)
+        )
+    }
+
+    // The dimension a running query tab holds: picking it would land the run's rows under another container.
+    internal var runLockedContainerTarget: ContainerSwitchTarget? {
+        guard let target = PluginManager.shared.containerSwitchTarget(for: connection.type),
+              case .rebindTab(let tabId) = containerPickRoute(for: target),
+              tabExecution.isExecuting(tabId) else { return nil }
+        return target
+    }
+
+    // Refused while the tab runs: a running tab moved elsewhere would land its rows under the new database.
     private func canChangeContainer(of tabId: UUID, to name: String) -> Bool {
         guard tabManager.selectedTabId == tabId, !tabExecution.isExecuting(tabId),
               let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return false }

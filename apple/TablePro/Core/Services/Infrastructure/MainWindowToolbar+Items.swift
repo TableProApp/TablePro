@@ -78,7 +78,8 @@ extension MainWindowToolbar {
             schema: state.currentSchema.map {
                 ToolbarActivity.Scope(entityName: PluginManager.shared.schemaEntityName(for: type), name: $0)
             },
-            safeMode: safeModeStatus
+            safeMode: safeModeStatus,
+            runLocked: coordinator.runLockedContainerTarget
         )
     }
 

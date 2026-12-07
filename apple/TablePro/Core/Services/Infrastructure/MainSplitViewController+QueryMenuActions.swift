@@ -26,6 +26,15 @@ extension MainSplitViewController {
         commandActions?.explainQuery()
     }
 
+    @objc func explainQueryVariant(_ sender: Any?) {
+        guard let id = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        commandActions?.explainQuery(variantId: id)
+    }
+
+    @objc func toggleQueryParameters(_ sender: Any?) {
+        commandActions?.toggleQueryParameters()
+    }
+
     @objc func formatQuery(_ sender: Any?) {
         commandActions?.formatQuery()
     }

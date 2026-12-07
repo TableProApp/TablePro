@@ -1001,7 +1001,8 @@ final class MainContentCoordinator: ObservableObject {
     func runQuery(
         onTab tabId: UUID,
         viewport: GridReloadIntent, trigger: TableLoadTrigger = .userInitiated,
-        bypassRowLimit: Bool = false, extraCapabilities: CallerCapabilities = []
+        bypassRowLimit: Bool = false, extraCapabilities: CallerCapabilities = [],
+        target: AIQueryTarget = .selectionOrStatementAtCursor
     ) {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
         guard !tabExecution.isExecuting(tabId) else {
@@ -1021,10 +1022,10 @@ final class MainContentCoordinator: ObservableObject {
             flushEditorText(forTab: tabId)
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
             // The offset lets each result point back at its statement. Both paths pass untrimmed text and let the scanner trim.
-            let target = selectionOrStatementAtCursor(in: tab.content.query)
+            let resolved = editorText(for: target, in: tab.content.query)
             executeResolvedSQL(
-                target.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
-                sourceOffset: target.offset, extraCapabilities: extraCapabilities
+                resolved.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
+                sourceOffset: resolved.offset, extraCapabilities: extraCapabilities
             )
         }
     }

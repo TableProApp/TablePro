@@ -47,7 +47,7 @@ struct DatabaseSwitcherPopoverHost: View {
                     }
                 ),
                 onSelect: { [weak coordinator] container in
-                    Task { await coordinator?.switchContainer(to: container, target: switchTarget) }
+                    Task { await coordinator?.pickContainer(container, target: switchTarget) }
                 },
                 dismiss: dismiss
             )

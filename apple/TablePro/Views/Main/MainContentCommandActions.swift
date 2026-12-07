@@ -934,9 +934,19 @@ final class MainContentCommandActions: ObservableObject {
         QueryFormatterFactory.supportsFormatting(connection.type)
     }
 
+    var explainVariants: [ExplainVariant] {
+        connection.type.explainVariants
+    }
+
     func explainQuery() {
         guard let coordinator, let tabId = coordinator.tabManager.selectedTab?.id else { return }
         coordinator.runExplain(onTab: tabId)
+    }
+
+    func explainQuery(variantId: String) {
+        guard let coordinator, let tabId = coordinator.tabManager.selectedTab?.id,
+              let variant = explainVariants.first(where: { $0.id == variantId }) else { return }
+        coordinator.runExplain(onTab: tabId, variant: variant)
     }
 
     var aiQueryActionAvailability: AIQueryActionAvailability {
