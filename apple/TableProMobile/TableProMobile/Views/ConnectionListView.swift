@@ -222,11 +222,16 @@ struct ConnectionListView: View {
                 ConnectedView(connection: connection) { disconnect(connection.id) }
                     .id(connection.id)
             } else {
-                ContentUnavailableView(
-                    "No Connection Selected",
-                    systemImage: "server.rack",
-                    description: Text("Pick a connection to browse its objects.")
-                )
+                ContentUnavailableView {
+                    Label("No Connection Selected", systemImage: "server.rack")
+                } description: {
+                    Text("Pick a connection to browse its objects.")
+                } actions: {
+                    // In portrait the split view opens with the library tucked away, whatever visibility it was given.
+                    if presenter.columnVisibility != .all {
+                        Button("Show Connections") { presenter.showLibrary() }
+                    }
+                }
             }
         } detail: {
             ConnectionDetailColumn(connectionId: presentedConnection?.id)

@@ -22282,6 +22282,9 @@
         }
       }
     },
+    "Show Connections" : {
+
+    },
     "Showing the first %d rows. Add LIMIT to fetch more." : {
       "localizations" : {
         "ko" : {

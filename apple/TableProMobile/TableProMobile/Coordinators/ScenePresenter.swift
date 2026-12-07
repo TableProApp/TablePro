@@ -77,7 +77,8 @@ final class ScenePresenter {
     var sheet: SceneSheet?
     // The column a collapsed split view shows; the split view writes it back as the person navigates.
     var compactColumn: NavigationSplitViewColumn = .sidebar
-    // Side by side, the library stays out until a connection opens; after that the split view fits the columns to its width.
+    // Side by side, the library shows until a connection opens; after that the split view fits the columns to its width.
+    // The split view writes back what it shows, so this reads `.doubleColumn` once a portrait iPad has launched.
     var columnVisibility: NavigationSplitViewVisibility = .all
     // Bumped by Connect and Try Again, so the open runs again for the connection on screen.
     private(set) var connectAttempts = 0
