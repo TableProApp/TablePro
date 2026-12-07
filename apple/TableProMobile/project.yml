@@ -300,6 +300,7 @@ targets:
           - TableProSync
           - TableProSyncTransport
           - TableProTabularIO
+          - TableProTheme
           - TableProTLSClientIdentity
           - TableProUIModels
           - TableProWireIO

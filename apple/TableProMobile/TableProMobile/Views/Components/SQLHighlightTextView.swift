@@ -6,26 +6,32 @@ struct SQLHighlightTextView: UIViewRepresentable {
     @Binding var isFocused: Bool
     let handle: SQLEditorHandle?
     let completion: QueryCompletionController?
-
-    private static let font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+    // The keyword keys type SQL, so an engine with another query language gets none.
+    let offersKeywordKeys: Bool
+    // A hardware keyboard types the keywords itself and dismisses with its own keys; the suggestions stay.
+    let hidesKeyboardKeys: Bool
 
     init(
         text: Binding<String>,
         isFocused: Binding<Bool> = .constant(false),
         handle: SQLEditorHandle? = nil,
-        completion: QueryCompletionController? = nil
+        completion: QueryCompletionController? = nil,
+        offersKeywordKeys: Bool = true,
+        hidesKeyboardKeys: Bool = false
     ) {
         self._text = text
         self._isFocused = isFocused
         self.handle = handle
         self.completion = completion
+        self.offersKeywordKeys = offersKeywordKeys
+        self.hidesKeyboardKeys = hidesKeyboardKeys
     }
 
     func makeUIView(context: Context) -> UITextView {
         let textView = SQLEditorTextView()
         context.coordinator.textView = textView
         textView.delegate = context.coordinator
-        textView.font = Self.font
+        textView.font = SQLSyntaxHighlighter.font(compatibleWith: textView.traitCollection)
         textView.autocorrectionType = .no
         textView.autocapitalizationType = .none
         textView.smartQuotesType = .no
@@ -38,6 +44,15 @@ struct SQLHighlightTextView: UIViewRepresentable {
         textView.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
         textView.textStorage.delegate = context.coordinator
         textView.inputAccessoryView = context.coordinator.makeAccessoryToolbar()
+        // The highlighter writes the font into every run, so a new text size takes a full pass, not the text view alone.
+        textView.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: UITextView, _) in
+            let font = SQLSyntaxHighlighter.font(compatibleWith: view.traitCollection)
+            view.font = font
+            let length = view.textStorage.length
+            guard length > 0 else { return }
+            SQLSyntaxHighlighter.highlight(view.textStorage, in: NSRange(location: 0, length: length), font: font)
+        }
+        context.coordinator.setKeyboardKeysHidden(hidesKeyboardKeys)
         handle?.attach(textView) { [weak coordinator = context.coordinator] text in
             guard let coordinator, coordinator.parent.text != text else { return }
             coordinator.parent.text = text
@@ -47,12 +62,16 @@ struct SQLHighlightTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ textView: UITextView, context: Context) {
+        context.coordinator.setKeyboardKeysHidden(hidesKeyboardKeys)
         if textView.text != text {
             context.coordinator.isUpdating = true
             textView.text = text
             let length = (text as NSString).length
             if length > 0 {
-                SQLSyntaxHighlighter.highlight(textView.textStorage, in: NSRange(location: 0, length: length))
+                SQLSyntaxHighlighter.highlight(
+                    textView.textStorage, in: NSRange(location: 0, length: length),
+                    font: textView.font ?? SQLSyntaxHighlighter.baseFont
+                )
             }
             context.coordinator.isUpdating = false
             handle?.editorDidChange()
@@ -73,9 +92,16 @@ struct SQLHighlightTextView: UIViewRepresentable {
         weak var textView: UITextView?
         private weak var suggestionBar: QuerySuggestionBar?
         private weak var accessoryScrollView: UIScrollView?
+        private var keyboardOnlyViews: [UIView] = []
 
         init(_ parent: SQLHighlightTextView) {
             self.parent = parent
+        }
+
+        func setKeyboardKeysHidden(_ hidden: Bool) {
+            for view in keyboardOnlyViews where view.isHidden != hidden {
+                view.isHidden = hidden
+            }
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -112,8 +138,9 @@ struct SQLHighlightTextView: UIViewRepresentable {
             changeInLength delta: Int
         ) {
             guard editedMask.contains(.editedCharacters), !isUpdating else { return }
+            let font = textView?.font ?? SQLSyntaxHighlighter.baseFont
             DispatchQueue.main.async {
-                SQLSyntaxHighlighter.highlight(textStorage, in: editedRange)
+                SQLSyntaxHighlighter.highlight(textStorage, in: editedRange, font: font)
             }
         }
 
@@ -151,9 +178,13 @@ struct SQLHighlightTextView: UIViewRepresentable {
             self.suggestionBar = suggestionBar
             accessoryScrollView = scrollView
 
-            let keywords = ["SELECT", "FROM", "WHERE", "JOIN", "AND", "OR", "INSERT", "UPDATE", "DELETE", "*", "(", ")", ";"]
-            for keyword in keywords {
-                stackView.addArrangedSubview(makeKeywordButton(keyword))
+            if parent.offersKeywordKeys {
+                let keywords = ["SELECT", "FROM", "WHERE", "JOIN", "AND", "OR", "INSERT", "UPDATE", "DELETE", "*", "(", ")", ";"]
+                for keyword in keywords {
+                    let button = makeKeywordButton(keyword)
+                    stackView.addArrangedSubview(button)
+                    keyboardOnlyViews.append(button)
+                }
             }
 
             scrollView.addSubview(stackView)
@@ -161,6 +192,7 @@ struct SQLHighlightTextView: UIViewRepresentable {
             let doneButton = UIButton(type: .system)
             doneButton.setTitle(String(localized: "Done"), for: .normal)
             doneButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+            keyboardOnlyViews.append(doneButton)
             doneButton.addTarget(self, action: #selector(dismissKeyboard), for: .touchUpInside)
             doneButton.translatesAutoresizingMaskIntoConstraints = false
             doneButton.setContentHuggingPriority(.required, for: .horizontal)

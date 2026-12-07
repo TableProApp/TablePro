@@ -1110,6 +1110,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%1$@, sort key %2$d" : {
+
+    },
     "%1$@: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -1417,6 +1420,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 列不符合此變更要求的外鍵，因此沒有做任何變更。請修正或移除這些列，然後再試一次。"
+          }
+        }
+      }
+    },
+    "%lld rows in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld rows in %2$@"
           }
         }
       }
@@ -2064,6 +2077,9 @@
         }
       }
     },
+    "A WHERE condition in this database's SQL. It runs alone, without the conditions." : {
+
+    },
     "About" : {
       "localizations" : {
         "ko" : {
@@ -2474,6 +2490,9 @@
     "Add an access key for this device in the connection's Authentication section. The connection on the Mac does not change." : {
 
     },
+    "Add Condition" : {
+
+    },
     "Add Connection" : {
       "localizations" : {
         "ko" : {
@@ -2616,6 +2635,9 @@
           }
         }
       }
+    },
+    "Add Row" : {
+
     },
     "Add Row to Table" : {
       "localizations" : {
@@ -2790,6 +2812,9 @@
           }
         }
       }
+    },
+    "Add to Sort" : {
+
     },
     "Added %lld rows to %@." : {
       "localizations" : {
@@ -3043,6 +3068,9 @@
     "All columns" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "All Conditions" : {
+
     },
     "All connections" : {
 
@@ -3321,6 +3349,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Any Condition" : {
+
+    },
     "Any statement in the batch that ran stays applied." : {
 
     },
@@ -3336,6 +3367,9 @@
     "App" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "App Settings…" : {
+
     },
     "Application (Client) ID" : {
       "extractionState" : "manual",
@@ -3373,6 +3407,12 @@
     "Application default credentials not found. Run gcloud auth application-default login." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Applied when a table opens for the first time." : {
+
+    },
+    "Applied when you add a connection." : {
+
     },
     "Apply" : {
       "localizations" : {
@@ -5521,6 +5561,9 @@
         }
       }
     },
+    "Clear Filter?" : {
+
+    },
     "Clear History" : {
       "localizations" : {
         "ko" : {
@@ -5966,6 +6009,9 @@
           }
         }
       }
+    },
+    "Conditions" : {
+
     },
     "Config File" : {
       "extractionState" : "manual",
@@ -7619,6 +7665,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Couldn't Connect to %@" : {
+
+    },
     "Count all rows" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -9108,6 +9157,9 @@
           }
         }
       }
+    },
+    "e.g. id = 1" : {
+
     },
     "Each array element must be a JSON object" : {
 
@@ -11012,6 +11064,9 @@
         }
       }
     },
+    "Filter Mode" : {
+
+    },
     "Filtered and Sorted" : {
 
     },
@@ -11042,6 +11097,9 @@
           }
         }
       }
+    },
+    "Find…" : {
+
     },
     "Finish Signing In" : {
       "localizations" : {
@@ -11090,6 +11148,9 @@
     "Fish" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Fit Column Width" : {
+
     },
     "Flag" : {
       "extractionState" : "manual",
@@ -11186,6 +11247,9 @@
 
     },
     "FreeTDS could not set up the login." : {
+
+    },
+    "From" : {
 
     },
     "Full Tray" : {
@@ -13149,6 +13213,9 @@
           }
         }
       }
+    },
+    "Insert SELECT" : {
+
     },
     "Insert, skip existing" : {
 
@@ -15418,6 +15485,9 @@
         }
       }
     },
+    "New Connection…" : {
+
+    },
     "New Connections" : {
       "localizations" : {
         "ko" : {
@@ -15537,6 +15607,9 @@
 
     },
     "New Project…" : {
+
+    },
+    "New Query from Table" : {
 
     },
     "New Subfolder" : {
@@ -19825,6 +19898,9 @@
         }
       }
     },
+    "Refresh" : {
+
+    },
     "Refresh from iCloud" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -20053,6 +20129,9 @@
         }
       }
     },
+    "Remove from Sort" : {
+
+    },
     "Remove the extensions from this connection in Edit Connection." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -20112,6 +20191,9 @@
           }
         }
       }
+    },
+    "Removes every condition and shows all rows." : {
+
     },
     "Rename" : {
       "localizations" : {
@@ -20433,6 +20515,9 @@
 
     },
     "result" : {
+
+    },
+    "Results" : {
 
     },
     "Results Cleared" : {
@@ -20909,6 +20994,9 @@
         }
       }
     },
+    "Run All" : {
+
+    },
     "Run All Statements" : {
 
     },
@@ -21166,6 +21254,12 @@
           }
         }
       }
+    },
+    "Save %lld Changes" : {
+
+    },
+    "Save 1 Change" : {
+
     },
     "Save and Reconnect" : {
 
@@ -22285,6 +22379,15 @@
     "Show Connections" : {
 
     },
+    "Show in Editor" : {
+
+    },
+    "Show Results" : {
+
+    },
+    "Show Rows That Match" : {
+
+    },
     "Showing the first %d rows. Add LIMIT to fetch more." : {
       "localizations" : {
         "ko" : {
@@ -22684,6 +22787,9 @@
         }
       }
     },
+    "Sort Ascending" : {
+
+    },
     "Sort By" : {
       "localizations" : {
         "ko" : {
@@ -22711,6 +22817,15 @@
           }
         }
       }
+    },
+    "Sort Descending" : {
+
+    },
+    "Sorted ascending" : {
+
+    },
+    "Sorted descending" : {
+
     },
     "Source" : {
 
@@ -29901,6 +30016,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "To" : {
+
+    },
     "To free up space, open Settings, tap your name, then tap iCloud." : {
 
     },
@@ -30965,6 +31083,9 @@
         }
       }
     },
+    "Use This Condition" : {
+
+    },
     "Use This Server" : {
 
     },
@@ -31408,6 +31529,9 @@
         }
       }
     },
+    "Welcome Tour" : {
+
+    },
     "What's New" : {
       "localizations" : {
         "ko" : {
@@ -31695,6 +31819,12 @@
       "generatesSymbol" : false
     },
     "Write a query and tap the play button." : {
+
+    },
+    "Write a query, then choose Run. Results show here." : {
+
+    },
+    "Write a statement, then choose Run. Results show here." : {
 
     },
     "Write and Run SQL" : {

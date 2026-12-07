@@ -49,6 +49,26 @@ nonisolated struct RowGridLayout: Equatable, Sendable {
         return RowGridLayout(order: order, widths: [limit] + widths.dropFirst())
     }
 
+    // A width the person dragged wins over the measured one, within the same bounds a drag is held to.
+    func applying(widths overrides: [String: CGFloat], columnNames: [String], metrics: RowGridMetrics) -> RowGridLayout {
+        guard !overrides.isEmpty else { return self }
+        let resized = order.indices.map { position in
+            let column = order[position]
+            guard columnNames.indices.contains(column), let width = overrides[columnNames[column]] else {
+                return widths[position]
+            }
+            return Self.clampedWidth(width, metrics: metrics)
+        }
+        return RowGridLayout(order: order, widths: resized)
+    }
+
+    static func clampedWidth(_ width: CGFloat, metrics: RowGridMetrics) -> CGFloat {
+        min(max(width.rounded(), metrics.minimumWidth), metrics.maximumWidth * resizedWidthFactor)
+    }
+
+    // A dragged column may grow past the measured cap, so a long value can be read whole.
+    static let resizedWidthFactor: CGFloat = 3
+
     static func displayOrder(columnCount: Int, keyColumn: Int?) -> [Int] {
         let columns = Array(0..<columnCount)
         guard let keyColumn, columns.contains(keyColumn) else { return columns }
@@ -88,13 +108,68 @@ nonisolated struct RowGridViewport: Equatable, Sendable {
     let leadingInset: CGFloat
 }
 
-struct RowGrid<Line: View>: View {
+// Tapping a header sorts by that column alone, as the Mac grid's header does; the header's menu adds a column to the
+// sort, so a multi-column sort never comes from a stray tap.
+nonisolated enum RowGridSorting {
+    struct Mark: Equatable, Sendable {
+        let ascending: Bool
+        // One-based, and only while more than one column sorts.
+        let rank: Int?
+    }
+
+    static func mark(for column: String, in sort: SortState) -> Mark? {
+        guard let index = sort.columns.firstIndex(where: { $0.name == column }) else { return nil }
+        return Mark(ascending: sort.columns[index].ascending, rank: sort.columns.count > 1 ? index + 1 : nil)
+    }
+
+    static func tapping(_ column: String, in sort: SortState) -> SortState {
+        guard let index = sort.columns.firstIndex(where: { $0.name == column }) else {
+            return SortState(columns: [SortColumn(name: column, ascending: true)])
+        }
+        let current = sort.columns[index]
+        guard sort.columns.count == 1 else {
+            return SortState(columns: [SortColumn(name: column, ascending: !current.ascending)])
+        }
+        return current.ascending ? SortState(columns: [SortColumn(name: column, ascending: false)]) : SortState()
+    }
+
+    static func sorting(_ column: String, ascending: Bool, in sort: SortState) -> SortState {
+        SortState(columns: [SortColumn(name: column, ascending: ascending)])
+    }
+
+    // Kept in place when the column already sorts, so its rank does not move.
+    static func adding(_ column: String, ascending: Bool, to sort: SortState) -> SortState {
+        var columns = sort.columns
+        let entry = SortColumn(name: column, ascending: ascending)
+        if let index = columns.firstIndex(where: { $0.name == column }) {
+            columns[index] = entry
+        } else {
+            columns.append(entry)
+        }
+        return SortState(columns: columns)
+    }
+
+    static func removing(_ column: String, from sort: SortState) -> SortState {
+        SortState(columns: sort.columns.filter { $0.name != column })
+    }
+}
+
+struct RowGridSort {
+    let state: SortState
+    let change: (SortState) -> Void
+}
+
+struct RowGrid<Line: View, CellMenu: View>: View {
     let columns: [ColumnInfo]
     let window: RowWindow
     let keyColumn: Int?
     // Nil outside Select mode; then no selection column is drawn.
     var selectedRows: Set<Int>?
-    @ViewBuilder let row: (_ index: Int, _ line: RowGridLine) -> Line
+    // Nil where the rows cannot be sorted again, as a query's result.
+    var sort: RowGridSort?
+    @Binding var columnWidths: [String: CGFloat]
+    @ViewBuilder let cellMenu: (_ row: Int, _ column: Int) -> CellMenu
+    @ViewBuilder let row: (_ index: Int, _ line: RowGridLine<CellMenu>) -> Line
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
@@ -105,6 +180,7 @@ struct RowGrid<Line: View>: View {
     @ScaledMetric(relativeTo: .subheadline) private var selectionColumnWidth: CGFloat = 44
     @State private var computedLayout: (key: LayoutKey, layout: RowGridLayout)?
     @State private var viewport = RowGridViewport(width: 0, leadingInset: 0)
+    @State private var resizing: (column: String, startWidth: CGFloat)?
 
     private var rows: [Row] { window.rows }
 
@@ -115,14 +191,12 @@ struct RowGrid<Line: View>: View {
             sample: rows.prefix(RowGridLayout.sampledRowCount),
             keyColumn: keyColumn,
             dynamicTypeSize: dynamicTypeSize,
-            metrics: RowGridMetrics(
-                minimumWidth: minimumWidth, maximumWidth: maximumWidth, horizontalPadding: horizontalPadding
-            )
+            metrics: metrics
         )
     }
 
-    private var style: RowGridLine.Style {
-        RowGridLine.Style(
+    private var style: RowGridLineStyle {
+        RowGridLineStyle(
             horizontalPadding: horizontalPadding,
             verticalPadding: verticalPadding,
             hairline: HairlineThickness.points(forDisplayScale: displayScale),
@@ -131,9 +205,15 @@ struct RowGrid<Line: View>: View {
         )
     }
 
+    private var metrics: RowGridMetrics {
+        RowGridMetrics(minimumWidth: minimumWidth, maximumWidth: maximumWidth, horizontalPadding: horizontalPadding)
+    }
+
     var body: some View {
         let key = layoutKey
-        let layout = currentLayout(for: key).limitingKeyColumn(toViewportWidth: viewport.width)
+        let layout = currentLayout(for: key)
+            .applying(widths: columnWidths, columnNames: key.columnNames, metrics: metrics)
+            .limitingKeyColumn(toViewportWidth: viewport.width)
         let selectionWidth = selectedRows == nil ? 0 : selectionColumnWidth
         ScrollView([.horizontal, .vertical]) {
             grid(layout, width: max(layout.totalWidth + selectionWidth, viewport.width))
@@ -179,7 +259,8 @@ struct RowGrid<Line: View>: View {
                 ForEach(rows.indices, id: \.self) { index in
                     row(index, RowGridLine(
                         columns: columns, values: rows[index].displayValues(), layout: layout, width: width, style: style,
-                        isSelected: selectedRows.map { $0.contains(index) }
+                        isSelected: selectedRows.map { $0.contains(index) },
+                        menu: { column in cellMenu(index, column) }
                     ))
                 }
             } header: {
@@ -189,21 +270,14 @@ struct RowGrid<Line: View>: View {
         .frame(width: width, alignment: .leading)
     }
 
-    private func header(_ layout: RowGridLayout, width: CGFloat, style: RowGridLine.Style) -> some View {
+    private func header(_ layout: RowGridLayout, width: CGFloat, style: RowGridLineStyle) -> some View {
         HStack(spacing: 0) {
             ForEach(layout.order.indices, id: \.self) { position in
                 HStack(spacing: 0) {
                     if position == 0, style.selectionWidth > 0 {
                         Color.clear.frame(width: style.selectionWidth)
                     }
-                    Text(verbatim: columns[layout.order[position]].name)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, style.horizontalPadding)
-                        .padding(.vertical, style.verticalPadding)
-                        .frame(width: layout.widths[position], alignment: .leading)
+                    headerCell(column: columns[layout.order[position]].name, width: layout.widths[position], style: style)
                 }
                 .modifier(RowGridCell(isPinned: position == 0, style: style, background: Color(.systemBackground)))
             }
@@ -213,8 +287,112 @@ struct RowGrid<Line: View>: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color(.separator)).frame(height: style.hairline)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func headerCell(column name: String, width: CGFloat, style: RowGridLineStyle) -> some View {
+        let mark = sort.flatMap { RowGridSorting.mark(for: name, in: $0.state) }
+        let title = HStack(spacing: 4) {
+            Text(verbatim: name)
+                .lineLimit(1)
+            if let mark {
+                Image(systemName: mark.ascending ? "chevron.up" : "chevron.down")
+                    .imageScale(.small)
+                if let rank = mark.rank {
+                    Text(verbatim: "\(rank)")
+                        .monospacedDigit()
+                }
+            }
+        }
+        .font(.subheadline)
+        .fontWeight(.semibold)
+        .foregroundStyle(mark == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+        .padding(.horizontal, style.horizontalPadding)
+        .padding(.vertical, style.verticalPadding)
+        .frame(width: width, alignment: .leading)
+
+        Group {
+            if let sort {
+                Button {
+                    sort.change(RowGridSorting.tapping(name, in: sort.state))
+                } label: {
+                    title.contentShape(.rect)
+                }
+                .hoverEffect()
+                .contextMenu { headerMenu(column: name, sort: sort) }
+            } else {
+                title
+                    .modifier(RowGridMenu(isEnabled: columnWidths[name] != nil) { resetWidthButton(column: name) })
+            }
+        }
+        .overlay(alignment: .trailing) { resizeHandle(column: name, width: width) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityValue(sortDescription(mark))
+        .accessibilityAddTraits(sort == nil ? .isHeader : [.isHeader, .isButton])
+        .accessibilityAdjustableAction { direction in
+            let step: CGFloat = direction == .increment ? 24 : -24
+            columnWidths[name] = RowGridLayout.clampedWidth(width + step, metrics: metrics)
+        }
+    }
+
+    @ViewBuilder
+    private func headerMenu(column name: String, sort: RowGridSort) -> some View {
+        Button("Sort Ascending", systemImage: "chevron.up") {
+            sort.change(RowGridSorting.sorting(name, ascending: true, in: sort.state))
+        }
+        Button("Sort Descending", systemImage: "chevron.down") {
+            sort.change(RowGridSorting.sorting(name, ascending: false, in: sort.state))
+        }
+        if sort.state.isSorting, !sort.state.columns.contains(where: { $0.name == name }) {
+            Menu("Add to Sort", systemImage: "plus") {
+                Button("Ascending") { sort.change(RowGridSorting.adding(name, ascending: true, to: sort.state)) }
+                Button("Descending") { sort.change(RowGridSorting.adding(name, ascending: false, to: sort.state)) }
+            }
+        }
+        if sort.state.columns.contains(where: { $0.name == name }) {
+            Button("Remove from Sort", systemImage: "minus") {
+                sort.change(RowGridSorting.removing(name, from: sort.state))
+            }
+        }
+        resetWidthButton(column: name)
+    }
+
+    @ViewBuilder
+    private func resetWidthButton(column name: String) -> some View {
+        if columnWidths[name] != nil {
+            Divider()
+            Button("Fit Column Width", systemImage: "arrow.left.and.right") {
+                columnWidths[name] = nil
+            }
+        }
+    }
+
+    // Wider than its hairline, so a finger finds the column edge; the drag starts from the width on screen.
+    private func resizeHandle(column name: String, width: CGFloat) -> some View {
+        Color.clear
+            .frame(width: 22)
+            .contentShape(.rect)
+            .offset(x: 11)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { value in
+                        if resizing?.column != name {
+                            resizing = (name, width)
+                        }
+                        let start = resizing?.startWidth ?? width
+                        columnWidths[name] = RowGridLayout.clampedWidth(start + value.translation.width, metrics: metrics)
+                    }
+                    .onEnded { _ in resizing = nil }
+            )
+            .accessibilityHidden(true)
+    }
+
+    private func sortDescription(_ mark: RowGridSorting.Mark?) -> Text {
+        guard let mark else { return Text(verbatim: "") }
+        let direction = mark.ascending ? String(localized: "Sorted ascending") : String(localized: "Sorted descending")
+        guard let rank = mark.rank else { return Text(verbatim: direction) }
+        return Text(verbatim: String(format: String(localized: "%1$@, sort key %2$d"), direction, rank))
     }
 
     // The sample rows are compared by where they sit in the window, so a body pass reads none of their text.
@@ -234,22 +412,24 @@ struct RowGrid<Line: View>: View {
     }
 }
 
-struct RowGridLine: View {
-    struct Style {
-        let horizontalPadding: CGFloat
-        let verticalPadding: CGFloat
-        let hairline: CGFloat
-        let pinnedInset: CGFloat
-        let selectionWidth: CGFloat
-    }
+struct RowGridLineStyle {
+    let horizontalPadding: CGFloat
+    let verticalPadding: CGFloat
+    let hairline: CGFloat
+    let pinnedInset: CGFloat
+    let selectionWidth: CGFloat
+}
 
+struct RowGridLine<CellMenu: View>: View {
     let columns: [ColumnInfo]
     let values: [String?]
     let layout: RowGridLayout
     let width: CGFloat
-    let style: Style
+    let style: RowGridLineStyle
     // Nil outside Select mode.
     let isSelected: Bool?
+    // The cell's own menu, so Copy Value names the value under the finger or the pointer.
+    let menu: (_ column: Int) -> CellMenu
 
     // Opaque, so the pinned cells still cover the columns scrolled under them.
     private var background: Color {
@@ -265,6 +445,9 @@ struct RowGridLine: View {
                     }
                     cell(value(at: layout.order[position]))
                         .frame(width: layout.widths[position], alignment: .leading)
+                        .contentShape(.rect)
+                        // In Select mode a long press belongs to the selection, so the cells offer no menu.
+                        .modifier(RowGridMenu(isEnabled: isSelected == nil) { menu(layout.order[position]) })
                 }
                 .modifier(RowGridCell(isPinned: position == 0, style: style, background: background))
             }
@@ -313,9 +496,22 @@ struct RowGridLine: View {
     }
 }
 
+private struct RowGridMenu<MenuItems: View>: ViewModifier {
+    let isEnabled: Bool
+    @ViewBuilder let items: () -> MenuItems
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.contextMenu { items() }
+        } else {
+            content
+        }
+    }
+}
+
 private struct RowGridCell: ViewModifier {
     let isPinned: Bool
-    let style: RowGridLine.Style
+    let style: RowGridLineStyle
     let background: Color
 
     func body(content: Content) -> some View {

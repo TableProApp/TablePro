@@ -300,6 +300,10 @@ final class RowDetailViewModel {
         isEditing && !editedColumnIndices.isEmpty
     }
 
+    var editedFieldCount: Int {
+        isEditing ? editedColumnIndices.count : 0
+    }
+
     private var editedColumnIndices: [Int] {
         let original = currentRow
         return columns.indices.filter { index in

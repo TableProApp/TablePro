@@ -29,23 +29,21 @@ struct MediumWidgetView: View {
                     if let url = URL(string: "tablepro://connect/\(connection.id.uuidString)") {
                         Link(destination: url) {
                             HStack(spacing: 8) {
-                                DatabaseTypeStyle.iconImage(for: connection.glyph, size: 14)
+                                DatabaseTypeStyle.iconImage(for: connection.glyph, size: 16)
                                     .foregroundStyle(DatabaseTypeStyle.iconColor(for: connection.type))
-                                    .frame(width: 28, height: 28)
-                                    .background(DatabaseTypeStyle.iconColor(for: connection.type).opacity(0.15))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .frame(width: 24, height: 24)
 
                                 Text(connection.name)
-                                    .font(.caption)
+                                    .font(.subheadline)
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
 
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(.fill.quaternary)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            // Concentric with the widget's own corners, wherever the tile sits in the grid.
+                            .background(.fill.quaternary, in: ContainerRelativeShape())
                         }
                     }
                 }

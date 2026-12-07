@@ -46,7 +46,12 @@ struct ConnectedView: View {
         case .notConnected:
             statusScreen(notConnectedView)
         case .failed(let error):
-            statusScreen(unavailableView(error, title: nil, systemImage: nil) { presenter.retryConnect() })
+            statusScreen(unavailableView(
+                error,
+                title: String(format: String(localized: "Couldn't Connect to %@"), displayTitle),
+                systemImage: nil,
+                retryTitle: String(localized: "Try Again")
+            ) { presenter.retryConnect() })
         case .lost(let error):
             let presentation = ConnectionStatusPresentation(coordinator.displayStatus)
             // The toolbar's Reconnect: a redial where the window was, not a fresh open of the saved database.
@@ -68,13 +73,14 @@ struct ConnectedView: View {
         _ error: AppError,
         title: String?,
         systemImage: String?,
+        retryTitle: String = String(localized: "Reconnect"),
         retry: @escaping () async -> Void
     ) -> some View {
         ErrorView(
             error: error,
             title: title,
             systemImage: systemImage,
-            retryTitle: String(localized: "Reconnect"),
+            retryTitle: retryTitle,
             onRetry: error.canRetry ? retry : nil,
             onEditConnection: connection.isSample ? nil : { presenter.present(.editConnection(liveRecord)) }
         )
@@ -211,7 +217,6 @@ struct ConnectedView: View {
             } label: {
                 Label("Query Editor", systemImage: "square.and.pencil")
             }
-            .keyboardShortcut("t", modifiers: .command)
             .disabled(presenter.isHeldByEditor)
         }
     }

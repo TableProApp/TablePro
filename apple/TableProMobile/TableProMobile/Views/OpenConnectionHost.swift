@@ -198,10 +198,17 @@ private struct OpenConnectionHost: ViewModifier {
             menuState?.withdrawNavigators(menuOwner)
             return
         }
-        menuState?.publishNavigators(ConnectionNavigatorActions { [presenter] navigator in
-            coordinator.navigator = navigator
-            presenter.compactColumn = .content
-        }, from: menuOwner)
+        menuState?.publishNavigators(ConnectionNavigatorActions(
+            select: { [presenter] navigator in
+                coordinator.navigator = navigator
+                presenter.compactColumn = .content
+            },
+            showQueryEditor: { [presenter] in
+                guard !presenter.isHeldByEditor else { return }
+                coordinator.openQueryEditor()
+                presenter.showDetail()
+            }
+        ), from: menuOwner)
     }
 
     private var isConnected: Bool {
