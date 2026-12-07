@@ -215,7 +215,7 @@ extension ConnectionEditorStore {
         dirtyBaseline = dirtyFingerprint()
         hasUnsavedChanges = false
         isClosing = true
-        dismissAction?()
+        finishAction?(.saved(connecting: connect))
         services.appEvents.connectionUpdated.send(record.id)
         if connect {
             connectAction(record)

@@ -41,6 +41,11 @@ struct DataBrowserView: View {
     @State private var showRowFilePicker = false
     @State private var importFile: IdentifiableURL?
     @State private var pendingSelectionDelete: PendingRowsDelete?
+    // Set while a level that asks before every statement waits for the person to let the first page load, as the Mac
+    // asks before a table tab's first load.
+    @State private var holdsFirstLoad = false
+    @State private var showFirstLoadConfirmation = false
+    @State private var hasLoaded = false
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
 
     private var activeSchema: String? {
@@ -158,7 +163,25 @@ struct DataBrowserView: View {
                 if let filters = reference?.filters() {
                     viewModel.seedFilters(filters)
                 }
+                // Coming back from a pushed row reloads without asking again.
+                if connection.safeModeLevel.confirmsReads, !hasLoaded {
+                    holdsFirstLoad = true
+                    showFirstLoadConfirmation = true
+                    return
+                }
+                hasLoaded = true
                 await viewModel.load(isInitial: true)
+            }
+            .confirmationDialog(
+                String(localized: "Run Query?"),
+                isPresented: $showFirstLoadConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "Run")) {
+                    Task { await loadHeldFirstPage() }
+                }
+            } message: {
+                Text("This connection's Safe Mode asks before every statement.")
             }
             // Pushed when the one row lands, not after the key read and the count that follow it.
             .onChange(of: viewModel.hasSingleRowMatch) { _, found in
@@ -176,14 +199,17 @@ struct DataBrowserView: View {
                     session: session, table: table, databaseType: connection.type,
                     host: connection.host, schema: source.schema, database: source.database, trackRead: pageReads
                 )
+                // A held first load waits for Run, which then reads the new source.
+                guard !holdsFirstLoad else { return }
                 Task { await viewModel.load(isInitial: true) }
             }
             .onChange(of: appState.sessionTransactions.rollBackCount(for: connection.id)) {
+                guard !holdsFirstLoad else { return }
                 Task { await viewModel.load() }
             }
             // A load an import refused runs once the import ends.
             .onChange(of: coordinator.isImportRunning) { _, running in
-                guard !running, viewModel.waitsForImport else { return }
+                guard !running, viewModel.waitsForImport, !holdsFirstLoad else { return }
                 Task { await viewModel.load() }
             }
             .onDisappear { viewModel.cancel() }
@@ -331,6 +357,7 @@ struct DataBrowserView: View {
                     LiteralSearchField("Search all columns", text: $searchText, isEditing: $searchFocused) {
                         Task { await viewModel.applySearch(searchText) }
                     }
+                    .disabled(holdsFirstLoad)
                     .padding(.horizontal, 8)
                     .background(.bar)
                 }
@@ -350,7 +377,16 @@ struct DataBrowserView: View {
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.isLoading {
+        if holdsFirstLoad {
+            ContentUnavailableView {
+                Label("Rows Not Loaded", systemImage: "hand.raised")
+            } description: {
+                Text("This connection's Safe Mode asks before every statement.")
+            } actions: {
+                Button("Load Rows") { showFirstLoadConfirmation = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else if viewModel.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let appError = viewModel.loadError {
@@ -757,6 +793,7 @@ struct DataBrowserView: View {
                 Label("Filter", systemImage: ToolbarSymbols.filter(isActive: viewModel.hasActiveFilters))
             }
             .badge(viewModel.activeFilterCount)
+            .disabled(holdsFirstLoad)
         }
     }
 
@@ -957,8 +994,33 @@ struct DataBrowserView: View {
         pendingSelectionDelete = PendingRowsDelete(locators: locators, source: viewModel.rowSource)
     }
 
+    private func loadHeldFirstPage() async {
+        guard await provedOwner() else { return }
+        holdsFirstLoad = false
+        hasLoaded = true
+        await viewModel.load(isInitial: true)
+    }
+
+    // The proof levels check it's you once the person confirmed, before the statement runs.
+    private func provedOwner() async -> Bool {
+        let outcome = await SafeModeProof().check(under: connection.safeModeLevel)
+        if let error = outcome.error { viewModel.operationError = error }
+        return outcome == .passed
+    }
+
+    // The prompt can stay up a while, so a delete also needs the level and the browsed source unchanged once it is in.
+    private func provedDelete(raisedOn source: DataBrowserViewModel.RowSource) async -> Bool {
+        let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
+        if let error = outcome.error { viewModel.operationError = error }
+        return outcome == .passed && !viewModel.refusesDelete(raisedOn: source)
+    }
+
     private func performSelectionDelete(_ pending: PendingRowsDelete) async {
         guard !viewModel.refusesDelete(raisedOn: pending.source) else {
+            hapticError.toggle()
+            return
+        }
+        guard await provedDelete(raisedOn: pending.source) else {
             hapticError.toggle()
             return
         }
@@ -980,6 +1042,10 @@ struct DataBrowserView: View {
 
     private func performDelete(_ pending: PendingRowDelete) async {
         guard !viewModel.refusesDelete(raisedOn: pending.source) else {
+            hapticError.toggle()
+            return
+        }
+        guard await provedDelete(raisedOn: pending.source) else {
             hapticError.toggle()
             return
         }

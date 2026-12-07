@@ -118,17 +118,17 @@ internal struct WelcomeConnectionRow: View {
                     WelcomeConnectionAccessories(model: model)
                 }
 
-                if model.hasSecondLine {
-                    HStack(spacing: 8) {
-                        Text(model.detail)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 6)
-                        WelcomeConnectionLabels(model: model)
-                    }
+                HStack(spacing: 8) {
+                    Text(model.detailLine)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 6)
+                    Text(model.labelsText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
         }
         .padding(.trailing, 8)
@@ -165,27 +165,6 @@ private struct WelcomeConnectionAccessories: View {
 
             ConnectionStatusMark(presentation: ConnectionStatusPresentation(model.status))
         }
-    }
-}
-
-private struct WelcomeConnectionLabels: View {
-    let model: WelcomeConnectionRowModel
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if let group = model.groupLabel {
-                ConnectionSymbolLabel(label: group)
-            }
-            ForEach(model.tags, id: \.self) { tag in
-                ConnectionSymbolLabel(label: tag)
-            }
-            if model.hiddenTagCount > 0 {
-                Text(String(format: String(localized: "+%lld"), Int64(model.hiddenTagCount)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .fixedSize()
     }
 }
 

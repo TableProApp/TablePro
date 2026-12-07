@@ -194,7 +194,7 @@ extension ConnectionEditorStore {
             if ConnectionEditorEngine.normalized(draft, traits) == published {
                 hasUnsavedChanges = false
                 isClosing = true
-                dismissAction?()
+                finishAction?(.saved(connecting: false))
             }
             await presentTeamPublishOutcome(outcome)
         }

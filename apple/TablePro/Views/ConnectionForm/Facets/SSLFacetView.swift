@@ -14,28 +14,24 @@ struct SSLFacetView: View {
     }
 
     var body: some View {
-        Form {
-            if let facet = store.layout.facet(.sslTLS) {
-                ForEach(facet.sections) { section in
-                    Section {
-                        ForEach(section.rows, id: \.self) { row in
-                            rowView(row)
-                                .id(row)
-                        }
-                    } header: {
-                        if let title = section.title {
-                            Text(verbatim: title)
-                        }
-                    } footer: {
-                        if let footer = footer(for: section) {
-                            Text(verbatim: footer)
-                        }
+        if let facet = store.layout.facet(.sslTLS) {
+            ForEach(facet.sections) { section in
+                Section {
+                    ForEach(section.rows, id: \.self) { row in
+                        rowView(row)
+                            .id(row)
+                    }
+                } header: {
+                    if let title = section.title {
+                        Text(verbatim: title)
+                    }
+                } footer: {
+                    if let footer = footer(for: section) {
+                        Text(verbatim: footer)
                     }
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollsToEditorFocus(.sslTLS, store: store)
     }
 
     // The mode section explains the mode that is selected, not the type's note about Preferred under every mode.

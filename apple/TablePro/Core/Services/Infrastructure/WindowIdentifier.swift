@@ -19,7 +19,7 @@ internal enum WindowIdentifier {
     // Never under the `welcome` prefix: every connection open closes the windows that match it.
     internal static let setupGuide = "setup-guide"
 
-    // The connection editor's frame saves under `ConnectionEditorWindowFrame.autosaveName`.
+    // The connection editor's sheet: it has no frame of its own to save.
     internal static let connectionForm = "connection-form"
 
     internal static let connection = "main"

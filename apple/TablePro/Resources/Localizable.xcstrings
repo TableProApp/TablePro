@@ -6712,6 +6712,10 @@
         }
       }
     },
+    "%@, for every statement" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@, open in this window" : {
       "localizations" : {
         "fr" : {
@@ -22860,6 +22864,9 @@
     "Add a saved query to watch its result here." : {
 
     },
+    "Add a server or open a database file. You can also try the sample database." : {
+
+    },
     "Add a service account key." : {
 
     },
@@ -29177,6 +29184,9 @@
         }
       }
     },
+    "Analytics" : {
+
+    },
     "ANALYZE (update statistics afterwards)" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -29696,6 +29706,9 @@
     "Another task needs this connection alone. Try again when it ends." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Another version of TablePro changed your connections in a way this version cannot read." : {
+
     },
     "Answered with %d tools." : {
       "localizations" : {
@@ -33313,6 +33326,14 @@
         }
       }
     },
+    "Ask First" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask for every statement, not only changes" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Ask for Reset" : {
 
     },
@@ -33406,6 +33427,38 @@
       }
     },
     "Ask the SSH server's administrator to turn on a method TablePro supports." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Face ID or Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Face ID or Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Optic ID or Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Optic ID or Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Password" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Touch ID or Passcode" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Ask with Touch ID or Password" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -33525,6 +33578,22 @@
           }
         }
       }
+    },
+    "Asks before a change, then checks it's you." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before a statement that changes data." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before every statement, then checks it's you." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Asks before every statement." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Asks for a value for each :name placeholder before the query runs." : {
       "localizations" : {
@@ -37629,6 +37698,10 @@
         }
       }
     },
+    "Blocks statements that change data." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Blue" : {
       "localizations" : {
         "fr" : {
@@ -39483,6 +39556,9 @@
         }
       }
     },
+    "Can't Read Your Connections" : {
+
+    },
     "Can't Show This Result" : {
       "localizations" : {
         "fr" : {
@@ -39621,6 +39697,9 @@
       }
     },
     "Cancel Backup?" : {
+
+    },
+    "Cancel Install" : {
 
     },
     "Cancel installing %@" : {
@@ -43889,6 +43968,9 @@
     "Check the settings in SSH & Proxies." : {
 
     },
+    "Check the settings on the Network tab." : {
+
+    },
     "Check the SSL mode and certificates in SSL/TLS." : {
 
     },
@@ -45416,6 +45498,12 @@
         }
       }
     },
+    "Choose another kind of database" : {
+
+    },
+    "Choose another kind of database, or paste a connection URL." : {
+
+    },
     "Choose at least one file to import." : {
 
     },
@@ -45805,6 +45893,12 @@
           }
         }
       }
+    },
+    "Choose the kind of database instead" : {
+
+    },
+    "Choose the kind of database, or paste a connection URL." : {
+
     },
     "Choose the SQLite extension libraries to load when this connection opens." : {
       "localizations" : {
@@ -47579,6 +47673,9 @@
           }
         }
       }
+    },
+    "Click + to add a project." : {
+
     },
     "Click + to add a relationship between this table and another" : {
       "localizations" : {
@@ -55135,6 +55232,9 @@
         }
       }
     },
+    "Connect to a Database" : {
+
+    },
     "Connect to Columns" : {
 
     },
@@ -57680,6 +57780,9 @@
           }
         }
       }
+    },
+    "connections.json could not be read." : {
+
     },
     "Connects straight to the host and port on the General tab." : {
       "localizations" : {
@@ -60616,6 +60719,9 @@
           }
         }
       }
+    },
+    "Copy URL" : {
+
     },
     "Copy uses this format for selected rows. A single cell still copies its value, and Edit > Copy Special offers every format." : {
 
@@ -63577,6 +63683,9 @@
 
     },
     "Couldn't Drop Partition" : {
+
+    },
+    "Couldn't Duplicate Connection" : {
 
     },
     "Couldn't Duplicate Profile" : {
@@ -75424,6 +75533,9 @@
           }
         }
       }
+    },
+    "Detected %@ URL" : {
+
     },
     "Detected: %@" : {
 
@@ -94184,6 +94296,9 @@
         }
       }
     },
+    "Files" : {
+
+    },
     "Fill" : {
       "localizations" : {
         "fr" : {
@@ -98210,6 +98325,9 @@
           }
         }
       }
+    },
+    "Found in the URL" : {
+
     },
     "Found on this Mac: %@" : {
 
@@ -109799,6 +109917,9 @@
         }
       }
     },
+    "Install %@" : {
+
+    },
     "Install %@…" : {
 
     },
@@ -109843,6 +109964,9 @@
       }
     },
     "Install adds TablePro to a client on this Mac. Select a client to see its settings and set it up by hand." : {
+
+    },
+    "Install and Continue" : {
 
     },
     "Install from File…" : {
@@ -114759,6 +114883,9 @@
           }
         }
       }
+    },
+    "Key-Value and Document" : {
+
     },
     "Keyboard" : {
       "localizations" : {
@@ -123071,6 +123198,9 @@
           }
         }
       }
+    },
+    "macOS did not let TablePro read the connection library." : {
+
     },
     "macOS will ask for your login password" : {
       "localizations" : {
@@ -137288,6 +137418,9 @@
         }
       }
     },
+    "No Projects" : {
+
+    },
     "No providers" : {
       "localizations" : {
         "fr" : {
@@ -139335,6 +139468,9 @@
           }
         }
       }
+    },
+    "No Tags" : {
+
     },
     "No Text Changes" : {
 
@@ -146709,6 +146845,9 @@
         }
       }
     },
+    "Open Account Settings" : {
+
+    },
     "Open Account Settings…" : {
       "localizations" : {
         "fr" : {
@@ -148142,6 +148281,9 @@
           }
         }
       }
+    },
+    "Open Sync Settings" : {
+
     },
     "Open System Settings" : {
       "localizations" : {
@@ -153043,6 +153185,9 @@
           }
         }
       }
+    },
+    "Paste a connection URL. TablePro reads the database type and fills in the form." : {
+
     },
     "Paste a connection URL. We'll detect the database type and pre-fill the form." : {
       "localizations" : {
@@ -159884,6 +160029,9 @@
     "Project %@ has no Bigtable instance." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Project Actions" : {
+
     },
     "Project Folder" : {
 
@@ -175311,6 +175459,9 @@
     "Review Move…" : {
 
     },
+    "Review the changes before they apply on this Mac." : {
+
+    },
     "Review the current query against its tables" : {
       "localizations" : {
         "fr" : {
@@ -179493,6 +179644,10 @@
         }
       }
     },
+    "Runs statements without asking." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Runs the claude command line tool so chat bills against your Claude subscription. Database tools need the MCP server turned on in Settings > Integrations." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -179878,6 +180033,9 @@
           }
         }
       }
+    },
+    "Safety" : {
+
     },
     "Same" : {
       "localizations" : {
@@ -181117,6 +181275,12 @@
         }
       }
     },
+    "Save the connection" : {
+
+    },
+    "Save the connection and connect" : {
+
+    },
     "Save These as a Profile…" : {
       "localizations" : {
         "fr" : {
@@ -181148,6 +181312,9 @@
       }
     },
     "Save Type Changes" : {
+
+    },
+    "Save Without Connecting" : {
 
     },
     "Save…" : {
@@ -190637,6 +190804,9 @@
         }
       }
     },
+    "Show connections with the selected tags" : {
+
+    },
     "Show DDL" : {
       "localizations" : {
         "fr" : {
@@ -192312,6 +192482,9 @@
         }
       }
     },
+    "Show this window when TablePro opens" : {
+
+    },
     "Show Toolbar" : {
       "localizations" : {
         "fr" : {
@@ -192432,6 +192605,9 @@
         }
       }
     },
+    "Show Welcome to TablePro" : {
+
+    },
     "Show Welcome Window" : {
       "localizations" : {
         "fr" : {
@@ -192471,6 +192647,9 @@
           }
         }
       }
+    },
+    "Show what the server said" : {
+
     },
     "Show Workspace Rail" : {
       "extractionState" : "stale",
@@ -196693,6 +196872,9 @@
           }
         }
       }
+    },
+    "Sort connections" : {
+
     },
     "Sort Connections By" : {
       "localizations" : {
@@ -208013,6 +208195,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "TablePro could not open its connection library." : {
+
+    },
     "TablePro could not open its query history database, so nothing is being recorded and nothing can be shown. Your existing history is still on disk." : {
       "comment" : "A description of the error that occurs when the query history database cannot be opened.",
       "isCommentAutoGenerated" : true,
@@ -208220,6 +208405,9 @@
 
     },
     "TablePro could not read your saved connections, so it did not save over them." : {
+
+    },
+    "TablePro could not rebuild the connection library from connections.json." : {
 
     },
     "TablePro could not save the change to the Keychain. The token works again after TablePro restarts." : {
@@ -209550,6 +209738,9 @@
       }
     },
     "TablePro uploaded the changes left from before the update once. These were not taken and were dropped: %@." : {
+
+    },
+    "TablePro was updated to %@." : {
 
     },
     "TablePro Website" : {
@@ -215043,6 +215234,12 @@
     "The connection is reconnecting. Try again once it is back." : {
 
     },
+    "The connection library could not be read." : {
+
+    },
+    "The connection library is damaged, and there is no earlier copy to rebuild it from." : {
+
+    },
     "The connection moved to another database or schema after this call was approved, so it did not run. Propose it again to run it where the connection is now." : {
 
     },
@@ -215408,6 +215605,9 @@
 
     },
     "The connections in this group could not be saved. Nothing was changed." : {
+
+    },
+    "The copy could not be saved. Check disk space and permissions, then try again." : {
 
     },
     "the copy failed its integrity check: %@" : {
@@ -242148,6 +242348,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "URL" : {
+
+    },
     "URL with a password" : {
       "localizations" : {
         "fr" : {
@@ -243405,6 +243608,9 @@
 
     },
     "Use this when you lost your recovery key and this Mac still has your keys. You get a new recovery key now." : {
+
+    },
+    "Use URL" : {
 
     },
     "Use Your Recovery Key" : {
@@ -251465,6 +251671,9 @@
           }
         }
       }
+    },
+    "You and a teammate changed the same Team Library items." : {
+
     },
     "You and a teammate changed the same Team Library items. Choose which version the team library keeps." : {
 

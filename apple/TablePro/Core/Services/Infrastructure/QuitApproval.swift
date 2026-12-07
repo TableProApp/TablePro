@@ -15,7 +15,7 @@ internal enum QuitApproval {
     internal static func approve(
         registry: RunningWorkRegistry = .shared,
         relaunchApproved: Bool = AppRelauncher.shared.hasApprovedRunningWork,
-        approveEditors: @MainActor () async -> Bool = { await ConnectionEditorWindowController.prepareToTerminate() }
+        approveEditors: @MainActor () async -> Bool = { await ConnectionEditorSheetController.prepareToTerminate() }
     ) async -> QuitPlan? {
         // The connection editors first: their Cancel keeps the app open before anything else is asked or stopped.
         guard await approveEditors() else { return nil }

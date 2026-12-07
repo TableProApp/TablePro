@@ -30,6 +30,9 @@ final class ConnectionStorage {
     private var revisionSeen = -1
 
     private(set) var lastLoadFailed = false
+    var loadFailure: LibraryReadFailure? {
+        lastLoadFailed ? library.lastLoadFailure ?? .unreadable : nil
+    }
     var fileReadCount: Int { library.readCount }
     var fileWriteCount: Int { library.writeCount }
 

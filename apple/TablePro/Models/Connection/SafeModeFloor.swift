@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProUIModels
 
 /// The weakest Safe Mode level a connection may run at, and why it cannot go lower.
 ///
@@ -85,7 +86,7 @@ internal struct SafeModeFloor: Equatable, Sendable {
         case .managedPolicy:
             return String(
                 format: String(localized: "Your organization requires Safe Mode to be at least %@ on every connection."),
-                level.displayName
+                level.presentation.name(proof: .current)
             )
         case .agentMode:
             return String(

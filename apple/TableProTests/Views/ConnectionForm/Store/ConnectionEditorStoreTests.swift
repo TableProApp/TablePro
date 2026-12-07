@@ -543,7 +543,7 @@ struct ConnectionEditorStoreTests {
         fixture.seed([connection])
         let store = fixture.makeStore(.edit(connectionId: connection.id))
         var dismissed = false
-        store.dismissAction = { dismissed = true }
+        store.finishAction = { _ in dismissed = true }
         try fixture.makeLibraryReadOnly(true)
         guard case .failure(let error) = store.delete() else {
             Issue.record("The delete reported success")
@@ -563,13 +563,13 @@ struct ConnectionEditorStoreTests {
         fixture.recents.record(connection.id)
         fixture.listPreferences.setFavoritesOrder([connection.id])
         let store = fixture.makeStore(.edit(connectionId: connection.id))
-        var dismissed = false
-        store.dismissAction = { dismissed = true }
+        var outcome: ConnectionEditorOutcome?
+        store.finishAction = { outcome = $0 }
         guard case .success = store.delete() else {
             Issue.record("The delete failed")
             return
         }
-        #expect(dismissed)
+        #expect(outcome == .deleted)
         #expect(fixture.storage.loadConnection(id: connection.id) == nil)
         #expect(fixture.recents.lastConnected[connection.id] == nil)
         #expect(!fixture.listPreferences.favoritesOrder.contains(connection.id))

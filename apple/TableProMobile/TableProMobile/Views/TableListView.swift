@@ -223,7 +223,7 @@ struct TableListView: View {
             Button(String(localized: "Truncate"), role: .destructive) {
                 if let action = tableToTruncate {
                     Task {
-                        guard let driver = driver(for: action) else { return }
+                        guard await provedOwner(), let driver = driver(for: action) else { return }
                         do {
                             let statement = SQLBuilder.truncateStatement(
                                 table: action.table.name, schema: action.placement.schema,
@@ -254,7 +254,7 @@ struct TableListView: View {
             Button(String(localized: "Drop"), role: .destructive) {
                 if let action = tableToDrop {
                     Task {
-                        guard let driver = driver(for: action) else { return }
+                        guard await provedOwner(), let driver = driver(for: action) else { return }
                         do {
                             let quoted = SQLBuilder.qualifiedIdentifier(
                                 table: action.table.name, schema: action.placement.schema,
@@ -287,6 +287,16 @@ struct TableListView: View {
         } message: {
             Text(errorMessage)
         }
+    }
+
+    // The proof levels check it's you once the person confirmed, before the statement runs; the placement is checked after it.
+    private func provedOwner() async -> Bool {
+        let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
+        if let error = outcome.error {
+            errorMessage = [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
+            showError = true
+        }
+        return outcome == .passed
     }
 
     @ToolbarContentBuilder

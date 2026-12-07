@@ -19,7 +19,7 @@ final class SetupGuideUITests: UITestCase {
         XCTAssertTrue(waitForPredicate(timeout: 5) { !guide.exists }, "Skip must close the guide")
         let welcome = welcomeWindow(in: app)
         XCTAssertTrue(
-            welcome.buttons["Open Sample Database"].waitToExist(timeout: 5),
+            welcome.staticTexts["Connect to a Database"].waitToExist(timeout: 5),
             "Skip with nothing chosen lands on Welcome's empty library"
         )
 

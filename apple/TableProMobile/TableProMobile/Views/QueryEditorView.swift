@@ -4,6 +4,13 @@ import TableProDatabase
 import TableProModels
 import TableProQuery
 import TableProSQLGrammar
+import TableProUIModels
+
+// A query Safe Mode asked about, run as it was planned once the person confirms it.
+private struct ConfirmedQuery {
+    let sql: String
+    let writes: Bool
+}
 
 struct QueryEditorView: View {
     @Environment(ConnectionCoordinator.self) private var coordinator
@@ -38,10 +45,10 @@ struct QueryEditorView: View {
         _sceneQuery = SceneStorage("queryEditor.text.\(connectionId.uuidString)")
     }
     @State private var executionStartTime: Date?
-    @State private var showWriteConfirmation = false
+    @State private var showQueryConfirmation = false
     @State private var showWriteBlockedAlert = false
     @State private var showFunctionBlockedAlert = false
-    @State private var pendingWriteQuery = ""
+    @State private var pendingQuery: ConfirmedQuery?
     @State private var showClearConfirmation = false
     @State private var showShareSheet = false
     @State private var shareText = ""
@@ -241,14 +248,25 @@ struct QueryEditorView: View {
         .alert(String(localized: "Query Blocked"), isPresented: $showFunctionBlockedAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("This query calls a function that can change data, which Read-Only does not run. Switch Safe Mode to \(SafeModeLevel.confirmWrites.displayName) to run it.")
+            Text("This query calls a function that can change data, which Read-Only does not run. Switch Safe Mode to \(SafeModeTile.askFirst.title(proof: .current)) to run it.")
         }
-        .confirmationDialog(String(localized: "Execute Write Query?"), isPresented: $showWriteConfirmation, titleVisibility: .visible) {
-            Button(String(localized: "Execute"), role: .destructive) {
-                executeTask = Task { await executeQueryDirect(pendingWriteQuery, enforcesReadOnly: false) }
+        .confirmationDialog(
+            pendingQuery?.writes == false ? String(localized: "Run Query?") : String(localized: "Execute Write Query?"),
+            isPresented: $showQueryConfirmation,
+            titleVisibility: .visible,
+            presenting: pendingQuery
+        ) { pending in
+            if pending.writes {
+                Button(String(localized: "Execute"), role: .destructive) { runConfirmed(pending) }
+            } else {
+                Button(String(localized: "Run")) { runConfirmed(pending) }
             }
-        } message: {
-            Text("This query will modify data. Are you sure you want to continue?")
+        } message: { pending in
+            if pending.writes {
+                Text("This query will modify data. Are you sure you want to continue?")
+            } else {
+                Text("This connection's Safe Mode asks before every statement.")
+            }
         }
         .sensoryFeedback(.success, trigger: hapticSuccess)
         .sensoryFeedback(.error, trigger: hapticError)
@@ -997,23 +1015,68 @@ struct QueryEditorView: View {
                 showWriteBlockedAlert = true
                 return
             case .requiresConfirmation:
-                pendingWriteQuery = trimmed
-                showWriteConfirmation = true
+                askToRun(ConfirmedQuery(sql: trimmed, writes: true))
                 return
             case .proceed:
                 break
             }
-        } else if ReadOnlyFunctionGuard.refuses(
-            trimmed, databaseType: databaseType, level: safeModeLevel, enforcesReadOnlyMode: readOnlyMode
-        ) {
+        } else if await refusesRead(trimmed, on: session, enforcesReadOnlyMode: readOnlyMode) {
             showFunctionBlockedAlert = true
             return
-        } else if await refusesBareFunctionName(trimmed, on: session) {
-            showFunctionBlockedAlert = true
+        } else if safeModeLevel.confirmsReads {
+            askToRun(ConfirmedQuery(sql: trimmed, writes: false))
             return
         }
 
         await executeQueryDirect(trimmed, enforcesReadOnly: readOnlyMode)
+    }
+
+    private func askToRun(_ query: ConfirmedQuery) {
+        pendingQuery = query
+        showQueryConfirmation = true
+    }
+
+    // Another window or a sync pull can make the connection Read-Only while the dialog or the proof is up, so the
+    // level's guards run again once both are done.
+    private func runConfirmed(_ query: ConfirmedQuery) {
+        executeTask = Task {
+            if query.writes, safeModeLevel.blocksWrites {
+                showWriteBlockedAlert = true
+                return
+            }
+            let proof = await SafeModeProof().check(under: safeModeLevel)
+            guard proof == .passed else {
+                if let error = proof.error { appError = error }
+                return
+            }
+            guard let session else { return }
+            if query.writes {
+                guard !safeModeLevel.blocksWrites else {
+                    showWriteBlockedAlert = true
+                    return
+                }
+                await executeQueryDirect(query.sql, enforcesReadOnly: false)
+                return
+            }
+            let readOnlyMode = await ReadOnlyFunctionGuard.runsInReadOnlyMode(
+                writes: false, level: safeModeLevel, driver: session.driver
+            )
+            guard !(await refusesRead(query.sql, on: session, enforcesReadOnlyMode: readOnlyMode)) else {
+                showFunctionBlockedAlert = true
+                return
+            }
+            await executeQueryDirect(query.sql, enforcesReadOnly: readOnlyMode)
+        }
+    }
+
+    // A function call can write, so Read-Only lets a read through only where the session refuses writes itself.
+    private func refusesRead(_ sql: String, on session: ConnectionSession, enforcesReadOnlyMode: Bool) async -> Bool {
+        if ReadOnlyFunctionGuard.refuses(
+            sql, databaseType: databaseType, level: safeModeLevel, enforcesReadOnlyMode: enforcesReadOnlyMode
+        ) {
+            return true
+        }
+        return await refusesBareFunctionName(sql, on: session)
     }
 
     // Read on the session itself, whose current schema the query resolves its names in.

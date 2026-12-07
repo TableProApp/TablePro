@@ -862,13 +862,25 @@ struct IOSConnectionImportServiceTests {
 
     // MARK: - Settings
 
-    @Test(
-        "A Mac confirmation level imports as Confirm Writes",
-        arguments: ["alert", "alertFull", "safeMode", "safeModeFull"]
-    )
-    func macConfirmationLevelImportsAsConfirmWrites(_ wireValue: String) async throws {
+    @Test("Each Mac level imports as its own level", arguments: [
+        ("alert", SafeModeLevel.confirmWrites),
+        ("alertFull", .confirmAll),
+        ("safeMode", .confirmWritesWithProof),
+        ("safeModeFull", .confirmAllWithProof)
+    ])
+    func macConfirmationLevelImportsAsItself(_ wireValue: String, _ level: SafeModeLevel) async throws {
         let connection = try await importedConnection(settings(safeModeLevel: wireValue))
-        #expect(connection.safeModeLevel == .confirmWrites)
+        #expect(connection.safeModeLevel == level)
+    }
+
+    @Test("Every level survives an export and import", arguments: SafeModeLevel.allCases)
+    func everyLevelRoundTripsThroughAFile(_ level: SafeModeLevel) async throws {
+        var original = DatabaseConnection(name: "Orders", type: .postgresql, host: "db.example.com")
+        original.safeModeLevel = level
+        original.isReadOnly = level.blocksWrites
+        let exported = IOSConnectionExportService.portableSettings(for: original, keepingLocalCredentials: true)
+        let connection = try await importedConnection(settings(safeModeLevel: exported.safeModeLevel))
+        #expect(connection.safeModeLevel == level)
     }
 
     @Test("A Mac Silent connection imports as Off")
@@ -895,10 +907,10 @@ struct IOSConnectionImportServiceTests {
         #expect(connection.isReadOnly)
     }
 
-    @Test("An unrecognized level imports as Confirm Writes instead of Off")
-    func unrecognizedLevelImportsAsConfirmWrites() async throws {
+    @Test("An unrecognized level imports as Read-Only instead of a looser level")
+    func unrecognizedLevelImportsAsReadOnly() async throws {
         let connection = try await importedConnection(settings(safeModeLevel: "someFutureLevel"))
-        #expect(connection.safeModeLevel == .confirmWrites)
+        #expect(connection.safeModeLevel == .readOnly)
     }
 
     @Test("Explicit timeout overrides import with query zero intact")

@@ -26,7 +26,7 @@ struct DatabaseTypeChooserModelTests {
         model.searchText = "PostgreSQL"
 
         #expect(
-            model.filteredTypes.contains(.cockroachdb),
+            model.orderedTypes.contains(.cockroachdb),
             "CockroachDB's tagline mentions PostgreSQL, so it is still a visible result"
         )
         #expect(model.orderedTypes.first == .postgresql, "The named driver lists first, ahead of CockroachDB")
@@ -191,5 +191,96 @@ struct DatabaseTypeChooserModelTests {
         model.preselect(.mariadb)
         model.searchText = "Maria"
         #expect(model.highlightedType == .mariadb)
+    }
+
+    @Test("each engine is listed once, SQLite under Files")
+    func eachEngineOnce() {
+        let model = model()
+        let rows = model.orderedTypes
+        #expect(rows.count == Set(rows).count)
+        #expect(model.groups.first { $0.engines.contains { $0.type == .sqlite } }?.section == .files)
+    }
+
+    @Test("a URL typed or pasted into the search field is detected and narrows the list to its engine")
+    func urlInTheSearchFieldIsDetected() {
+        let model = model()
+        model.searchText = "postgres://ada@db.example.com/billing"
+
+        #expect(model.detectedURL?.type == .postgresql)
+        #expect(model.detectedEngineName == "PostgreSQL")
+        #expect(model.orderedTypes == [.postgresql])
+        #expect(model.highlightedType == .postgresql)
+    }
+
+    @Test("dismissing a URL that came through the search field clears the field")
+    func dismissingClearsTheSearchURL() {
+        let model = model()
+        model.searchText = "mysql://root@localhost/shop"
+        model.dismissDetectedURL()
+
+        #expect(model.detectedURL == nil)
+        #expect(model.searchText.isEmpty)
+        #expect(model.orderedTypes.count == 6)
+    }
+
+    @Test("a paste outside the search field selects the URL's engine and keeps the query")
+    func pasteOutsideTheFieldKeepsTheQuery() {
+        let model = model()
+        #expect(model.receivePaste("mariadb://app@db.internal:3306/orders\n"))
+
+        #expect(model.detectedURL?.type == .mariadb)
+        #expect(model.searchText.isEmpty)
+        #expect(model.highlightedType == .mariadb)
+        #expect(model.orderedTypes.count == 6, "The list is not narrowed by a paste it did not receive as a query")
+    }
+
+    @Test("a paste that is no connection URL changes nothing")
+    func pasteOfPlainTextIsIgnored() {
+        let model = model()
+        model.preselect(.mysql)
+        #expect(!model.receivePaste("just some words"))
+        #expect(model.detectedURL == nil)
+        #expect(model.highlightedType == .mysql)
+    }
+
+    @Test("typing after a paste drops the notice the paste raised")
+    func typingDropsAPastedURL() {
+        let model = model()
+        model.receivePaste("postgresql://host/db")
+        model.searchText = "my"
+        #expect(model.detectedURL == nil)
+    }
+
+    @Test("a waiting Continue is dropped when the selection moves to another engine")
+    func pendingContinueFollowsTheSelection() {
+        let model = model()
+        model.preselect(.postgresql)
+        model.continueAfterInstall(.postgresql)
+        #expect(model.pendingContinue == .postgresql)
+
+        model.highlightedType = .mysql
+        #expect(model.pendingContinue == nil)
+        #expect(!model.takePendingContinue(for: .postgresql))
+    }
+
+    @Test("a waiting Continue is taken once, for the engine it waits on")
+    func pendingContinueIsTakenOnce() {
+        let model = model()
+        model.preselect(.mysql)
+        model.continueAfterInstall(.mysql)
+
+        #expect(!model.takePendingContinue(for: .postgresql))
+        #expect(model.takePendingContinue(for: .mysql))
+        #expect(!model.takePendingContinue(for: .mysql))
+    }
+
+    @Test("leaving the step drops a waiting Continue, so a late install does not move it on")
+    func droppedContinueIsNotTaken() {
+        let model = model()
+        model.preselect(.mysql)
+        model.continueAfterInstall(.mysql)
+        model.dropPendingContinue()
+
+        #expect(!model.takePendingContinue(for: .mysql))
     }
 }

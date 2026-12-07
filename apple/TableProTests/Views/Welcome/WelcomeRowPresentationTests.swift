@@ -65,7 +65,7 @@ struct WelcomeRowPresentationTests {
         #expect(coloredModel.identityColor == .green)
     }
 
-    @Test("A linked folder row names its server as a saved row does, and a file row its file")
+    @Test("A linked folder row names its host as a saved row does, and a file row its folder")
     func linkedRowDetail() {
         func row(_ exportable: ExportableConnection) -> WelcomeConnectionRowModel {
             let linked = LinkedConnection(
@@ -86,9 +86,40 @@ struct WelcomeRowPresentationTests {
             name: "Shared", host: "localhost", port: 0, database: "/tmp/shared.sqlite", username: "", type: "SQLite"
         ))
 
-        #expect(server.detail == "db.acme.io/app")
-        #expect(otherPort.detail == "db.acme.io:6543")
-        #expect(file.detail == "/tmp/shared.sqlite")
+        #expect(server.detail == "db.acme.io")
+        #expect(otherPort.detail == "db.acme.io")
+        #expect(file.detail == "tmp")
+        #expect(server.detailLine == "PostgreSQL, db.acme.io")
+        #expect(file.detailLine == "SQLite, tmp")
+    }
+
+    @Test("A saved file row names the folder that holds the file, never the path")
+    func fileRowNamesItsFolder() {
+        let connection = DatabaseConnection(name: "Shop", database: "/Users/me/Documents/shop.sqlite", type: .sqlite)
+
+        let model = savedRow(connection)
+
+        #expect(model.detail == "Documents")
+        #expect(model.detailLine == "SQLite, Documents")
+    }
+
+    @Test("Group, tags and the hidden count read as one line of plain text")
+    func labelsReadAsPlainText() {
+        let group = ConnectionGroup(name: "Acme")
+        var connection = DatabaseConnection(name: "Prod", host: "db.acme.io", type: .postgresql)
+        connection.groupId = group.id
+        let favorite = WelcomeRowPresentation.savedConnection(
+            connection,
+            section: .favorites,
+            tags: [tag("api"), tag("eu"), tag("billing")],
+            group: group,
+            groupPath: ["Acme"],
+            isDriverRejected: false
+        )
+        let plain = savedRow(DatabaseConnection(name: "Plain", host: "db.acme.io", type: .postgresql))
+
+        #expect(favorite.labelsText == "Acme, api, eu, +1")
+        #expect(plain.labelsText.isEmpty)
     }
 
     @Test("The tooltip carries the account, the group path and the tags, and no middle dots")
@@ -390,8 +421,8 @@ struct WelcomeRowPresentationTests {
         )
 
         #expect(unnamedModel.detail.isEmpty)
-        #expect(!unnamedModel.hasSecondLine)
-        #expect(namedModel.detail == named.connectionSubtitle)
-        #expect(namedModel.hasSecondLine)
+        #expect(unnamedModel.detailLine == "PostgreSQL")
+        #expect(namedModel.detail == "db.example.com")
+        #expect(namedModel.detailLine == "PostgreSQL, db.example.com")
     }
 }

@@ -87,6 +87,7 @@ final class WelcomeViewModel: ObservableObject {
     // MARK: - Library
 
     @Published private(set) var connections: [DatabaseConnection] = []
+    @Published private(set) var libraryReadFailure: LibraryReadFailure?
     @Published private(set) var groups: [ConnectionGroup] = []
     @Published private(set) var tags: [ConnectionTag] = []
     private(set) var connectionsById: [UUID: DatabaseConnection] = [:]
@@ -147,11 +148,6 @@ final class WelcomeViewModel: ObservableObject {
     @Published var groupToDelete: ConnectionGroup?
     @Published var activeSheet: WelcomeActiveSheet?
     @Published var pluginInstallConnection: DatabaseConnection?
-
-    @Published var databaseTypeChooser: DatabaseTypeChooserPayload?
-    @Published var urlImportPresented = false
-    @Published var pendingInstallType: DatabaseType?
-    var pendingInstallPayload: DatabaseTypeChooserPayload?
 
     @Published var libraryErrorMessage: String?
 
@@ -296,6 +292,7 @@ final class WelcomeViewModel: ObservableObject {
 
     var listState: WelcomeListState {
         WelcomeListState.resolve(WelcomeListState.Input(
+            libraryUnreadable: libraryReadFailure != nil,
             hasAnyConnection: hasAnyConnection,
             hasVisibleContent: !outline.isEmpty,
             searchText: query.trimmedText,
@@ -641,10 +638,26 @@ final class WelcomeViewModel: ObservableObject {
 
     func loadConnections() {
         connections = storage.loadConnections()
+        libraryReadFailure = storage.loadFailure
         tags = services.tagStorage.loadTags()
         groups = groupStorage.loadGroups()
         pruneDeviceState()
         rebuildOutline()
+    }
+
+    func retryLibraryRead() {
+        storage.invalidateCache()
+        loadConnections()
+    }
+
+    // The file the failure is about. Finder selects nothing for a file that is not there, so then its folder.
+    var libraryFileToReveal: URL {
+        let file = libraryReadFailure == .legacyFileUnreadable ? storage.library.mirror.file.fileURL : storage.library.coreFileURL
+        return FileManager.default.fileExists(atPath: file.path) ? file : file.deletingLastPathComponent()
+    }
+
+    func showLibraryInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([libraryFileToReveal])
     }
 
     // A library that did not load, or a record this build cannot read, keeps its place.
@@ -760,9 +773,7 @@ final class WelcomeViewModel: ObservableObject {
     // A presentation a routed request or a failed connect opened; the setup guide stays out of its way.
     var hasRoutedPresentation: Bool {
         activeSheet != nil
-            || databaseTypeChooser != nil
-            || urlImportPresented
-            || pendingInstallType != nil
+            || ConnectionEditorSheetController.isPresentingOnWelcome
             || pluginInstallConnection != nil
             || pluginDiagnostic != nil
             || showConnectionError

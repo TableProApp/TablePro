@@ -10,12 +10,16 @@ internal struct WelcomeLibraryPane: View {
     @ObservedObject var viewModel: WelcomeViewModel
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear {
-                viewModel.setUp()
-            }
-            .modifier(WelcomePresentations(vm: viewModel) { viewModel.focusList() })
+        VStack(spacing: 0) {
+            WelcomeNoticeArea(resolveConflicts: { viewModel.presentTeamLibraryConflicts() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            viewModel.setUp()
+        }
+        .modifier(WelcomePresentations(vm: viewModel) { viewModel.focusList() })
     }
 
     @ViewBuilder
@@ -23,16 +27,25 @@ internal struct WelcomeLibraryPane: View {
         switch viewModel.listState {
         case .content:
             WelcomeOutlineView(viewModel: viewModel, revision: viewModel.outlineRevision)
+        case .unreadable:
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Can't Read Your Connections"),
+                message: viewModel.libraryReadFailure?.message,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "welcome-unreadable-retry") {
+                    viewModel.retryLibraryRead()
+                },
+                secondary: [PaneAction(String(localized: "Show in Finder"), identifier: "welcome-unreadable-reveal") {
+                    viewModel.showLibraryInFinder()
+                }]
+            )))
+        // New Connection and Open Sample Database sit beside the list, as Xcode leaves its empty recents list bare.
         case .firstRun:
-            EmptyStateView(
-                icon: "cylinder.split.1x2",
-                title: String(localized: "No Connections"),
-                description: String(localized: "Connect to your own database, or open the sample database to look around."),
-                actionTitle: String(localized: "Open Sample Database"),
-                action: { viewModel.openSampleDatabase() },
-                secondaryActionTitle: viewModel.hasImportableApp ? String(localized: "Import from Other App…") : nil,
-                secondaryAction: viewModel.hasImportableApp ? { viewModel.importConnectionsFromApp() } : nil
-            )
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "Connect to a Database"),
+                message: String(localized: "Add a server or open a database file. You can also try the sample database."),
+                systemImage: "cylinder.split.1x2",
+                secondary: importFromAppAction
+            )))
         case .emptyProject(let project):
             EmptyStateView(
                 icon: "cylinder.split.1x2",
@@ -60,5 +73,13 @@ internal struct WelcomeLibraryPane: View {
                 action: { viewModel.clearTagFilters() }
             )
         }
+    }
+
+    // The one first-run action the pane beside the list does not offer as a button.
+    private var importFromAppAction: [PaneAction] {
+        guard viewModel.hasImportableApp else { return [] }
+        return [PaneAction(String(localized: "Import from Other App…"), identifier: "welcome-empty-import-app") {
+            viewModel.importConnectionsFromApp()
+        }]
     }
 }

@@ -21,13 +21,10 @@ struct ConnectionEditorQuitTests {
         _ fixture: ConnectionEditorStoreFixture,
         _ connection: DatabaseConnection,
         host: String? = nil
-    ) -> ConnectionEditorWindowController {
-        let controller = ConnectionEditorWindowController(
-            store: fixture.makeStore(.edit(connectionId: connection.id)),
-            frameAutosaveName: nil
-        )
+    ) -> ConnectionEditorSheetController {
+        let controller = ConnectionEditorSheetController(store: fixture.makeStore(.edit(connectionId: connection.id)))
         if let host {
-            controller.store.update { $0.host = host }
+            controller.formStore.update { $0.host = host }
         }
         return controller
     }
@@ -36,7 +33,7 @@ struct ConnectionEditorQuitTests {
     private struct TeamEditor {
         let team: TeamLibraryFixture
         let storage: ConnectionEditorStoreFixture
-        let editor: ConnectionEditorWindowController
+        let editor: ConnectionEditorSheetController
     }
 
     // A recorder a quit running in its own task can write to.
@@ -71,17 +68,30 @@ struct ConnectionEditorQuitTests {
         let original = try #require(team.library.content.connections.first)
         let target = TeamCopyTarget(original: original, secrets: nil, destination: team.library.destination(original.teamID))
         let storage = try ConnectionEditorStoreFixture()
-        let controller = ConnectionEditorWindowController(
-            store: storage.makeStore(.editTeamCopy(target), teamLibrary: team.library),
-            frameAutosaveName: nil
+        let controller = ConnectionEditorSheetController(
+            store: storage.makeStore(.editTeamCopy(target), teamLibrary: team.library)
         )
-        controller.store.update { $0.portText = "5433" }
+        controller.formStore.update { $0.portText = "5433" }
         return TeamEditor(team: team, storage: storage, editor: controller)
     }
 
-    private func neverReviewed(_ count: Int, _ front: ConnectionEditorWindowController) -> WindowCloseReview.Answer {
+    private func neverReviewed(_ count: Int, _ front: ConnectionEditorSheetController) -> WindowCloseReview.Answer {
         Issue.record("Review Changes asked about \(count) editors")
         return .cancel
+    }
+
+    @Test("An editor still at its engine step has nothing to save and is not asked")
+    func engineStepIsNotAsked() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let choosing = ConnectionEditorSheetController(newConnectionMaking: { fixture.makeStore($0) })
+        defer { choosing.close() }
+
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [choosing] }, review: neverReviewed) { _, _ in
+            Issue.record("An editor with no form was asked")
+            return .cancel
+        }
+
+        #expect(approved)
     }
 
     @Test("An editor with nothing to save is not asked, and the quit goes on")
@@ -93,7 +103,7 @@ struct ConnectionEditorQuitTests {
         defer { clean.close() }
         var asked: [String] = []
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [clean] }, review: neverReviewed) { _, prompt in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [clean] }, review: neverReviewed) { _, prompt in
             asked.append(prompt.connectionName)
             return .cancel
         }
@@ -110,12 +120,12 @@ struct ConnectionEditorQuitTests {
         let edited = editor(fixture, connection, host: "replica.example.com")
         defer { edited.close() }
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .cancel
         }
 
         #expect(!approved)
-        #expect(!edited.store.isClosing)
+        #expect(!edited.formStore.isClosing)
         #expect(fixture.storage.loadConnection(id: connection.id)?.host == "db.example.com")
     }
 
@@ -127,7 +137,7 @@ struct ConnectionEditorQuitTests {
         let edited = editor(fixture, connection, host: "replica.example.com")
         defer { edited.close() }
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .dontSave
         }
 
@@ -146,14 +156,14 @@ struct ConnectionEditorQuitTests {
         defer { clean.close() }
         var prompts: [ConnectionEditorSavePrompt] = []
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [clean, edited] }, review: neverReviewed) { _, prompt in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [clean, edited] }, review: neverReviewed) { _, prompt in
             prompts.append(prompt)
             return .save
         }
 
         #expect(approved)
         #expect(prompts == [ConnectionEditorSavePrompt(connectionName: "Orders")])
-        #expect(edited.store.isClosing)
+        #expect(edited.formStore.isClosing)
         #expect(fixture.storage.loadConnection(id: connection.id)?.host == "replica.example.com")
     }
 
@@ -164,17 +174,17 @@ struct ConnectionEditorQuitTests {
         fixture.seed([connection])
         let edited = editor(fixture, connection, host: "replica.example.com")
         defer { edited.close() }
-        edited.store.setPort("99999")
-        edited.store.selectedFacet = .appearance
+        edited.formStore.setPort("99999")
+        edited.formStore.selectedFacet = .appearance
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .save
         }
 
         #expect(!approved)
-        #expect(!edited.store.isClosing)
-        #expect(edited.store.selectedFacet == .general)
-        #expect(edited.store.revealedIssue(for: .builtIn(.port)) != nil)
+        #expect(!edited.formStore.isClosing)
+        #expect(edited.formStore.selectedFacet == .general)
+        #expect(edited.formStore.revealedIssue(for: .builtIn(.port)) != nil)
         #expect(fixture.storage.loadConnection(id: connection.id)?.port == 5_432)
     }
 
@@ -196,7 +206,7 @@ struct ConnectionEditorQuitTests {
         var reviewed: [Int] = []
         var asked: [String] = []
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate(
+        let approved = await ConnectionEditorSheetController.prepareToTerminate(
             { [first, second, third] },
             review: { count, front in
                 reviewed.append(count)
@@ -229,7 +239,7 @@ struct ConnectionEditorQuitTests {
         }
         var asked = 0
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate(
+        let approved = await ConnectionEditorSheetController.prepareToTerminate(
             { [first, second] },
             review: { _, _ in .discard },
             ask: { _, _ in
@@ -258,7 +268,7 @@ struct ConnectionEditorQuitTests {
         }
         var asked = 0
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate(
+        let approved = await ConnectionEditorSheetController.prepareToTerminate(
             { [first, second] },
             review: { _, _ in .cancel },
             ask: { _, _ in
@@ -285,10 +295,10 @@ struct ConnectionEditorQuitTests {
         }
         var asked: [String] = []
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [first, second] }, review: neverReviewed) { _, prompt in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [first, second] }, review: neverReviewed) { _, prompt in
             asked.append(prompt.connectionName)
             if prompt.connectionName == "Orders" {
-                second.store.update { $0.host = "two.example.com" }
+                second.formStore.update { $0.host = "two.example.com" }
             }
             return .dontSave
         }
@@ -308,7 +318,7 @@ struct ConnectionEditorQuitTests {
         defer { first.close() }
         var asked: [String] = []
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate(
+        let approved = await ConnectionEditorSheetController.prepareToTerminate(
             { [first, second] },
             review: { _, _ in .review },
             ask: { _, prompt in
@@ -320,7 +330,7 @@ struct ConnectionEditorQuitTests {
 
         #expect(approved)
         #expect(asked == ["Orders"])
-        #expect(second.store.isClosing)
+        #expect(second.formStore.isClosing)
     }
 
     @Test("Save on a team's copy waits until the team takes the edit, then lets the quit go on")
@@ -329,14 +339,14 @@ struct ConnectionEditorQuitTests {
         let (team, edited) = (fixture.team, fixture.editor)
         defer { edited.close() }
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .save
         }
 
         #expect(approved)
         #expect(team.engine.connectionEdits.first?.connection.connection.port == 5_433)
-        #expect(edited.store.isClosing)
-        #expect(!edited.store.isPublishingTeamCopy)
+        #expect(edited.formStore.isClosing)
+        #expect(!edited.formStore.isPublishingTeamCopy)
     }
 
     @Test("A team edit kept on this Mac to go later lets the quit go on once its message is read")
@@ -347,9 +357,9 @@ struct ConnectionEditorQuitTests {
         let (team, edited) = (fixture.team, fixture.editor)
         defer { edited.close() }
         var shown: [TeamLibraryPublishOutcome] = []
-        edited.store.presentTeamPublishOutcome = { shown.append($0) }
+        edited.formStore.presentTeamPublishOutcome = { shown.append($0) }
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .save
         }
 
@@ -366,13 +376,13 @@ struct ConnectionEditorQuitTests {
         let edited = fixture.editor
         defer { edited.close() }
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .save
         }
 
         #expect(!approved)
-        #expect(!edited.store.isClosing)
-        #expect(ConnectionEditorPresentations.alertsSaveError(edited.store.saveError))
+        #expect(!edited.formStore.isClosing)
+        #expect(ConnectionEditorPresentations.alertsSaveError(edited.formStore.saveError))
     }
 
     @Test("A team edit that meets a teammate's stops the quit and shows the conflicts")
@@ -383,9 +393,9 @@ struct ConnectionEditorQuitTests {
         let edited = fixture.editor
         defer { edited.close() }
         var shown: [TeamLibraryPublishOutcome] = []
-        edited.store.presentTeamPublishOutcome = { shown.append($0) }
+        edited.formStore.presentTeamPublishOutcome = { shown.append($0) }
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
             .save
         }
 
@@ -400,16 +410,16 @@ struct ConnectionEditorQuitTests {
         defer { edited.close() }
         let gate = AsyncGate()
         team.engine.holdNextConnectionEdit(at: gate)
-        _ = edited.store.save()
+        _ = edited.formStore.save()
         let answers = Answers([.cancel])
 
         let quit = Task {
-            await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+            await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
                 answers.next()
             }
         }
         await gate.arrived(1)
-        #expect(edited.store.isPublishingTeamCopy)
+        #expect(edited.formStore.isPublishingTeamCopy)
         await gate.open()
 
         #expect(await quit.value)
@@ -427,18 +437,18 @@ struct ConnectionEditorQuitTests {
             held.editor.close()
             conflicting.editor.close()
         }
-        conflicting.editor.store.presentTeamPublishOutcome = { _ in }
+        conflicting.editor.formStore.presentTeamPublishOutcome = { _ in }
         let heldGate = AsyncGate()
         let conflictingGate = AsyncGate()
         held.team.engine.holdNextConnectionEdit(at: heldGate)
         conflicting.team.engine.holdNextConnectionEdit(at: conflictingGate)
-        _ = held.editor.store.save()
-        _ = conflicting.editor.store.save()
+        _ = held.editor.formStore.save()
+        _ = conflicting.editor.formStore.save()
 
         let answers = Answers([])
 
         let quit = Task {
-            await ConnectionEditorWindowController.prepareToTerminate(
+            await ConnectionEditorSheetController.prepareToTerminate(
                 {
                     answers.rounds += 1
                     return [held.editor, conflicting.editor]
@@ -450,7 +460,7 @@ struct ConnectionEditorQuitTests {
         await conflictingGate.arrived(1)
         try await waitUntil { answers.rounds > 0 }
         await conflictingGate.open()
-        try await waitUntil { !conflicting.editor.store.isPublishingTeamCopy }
+        try await waitUntil { !conflicting.editor.formStore.isPublishingTeamCopy }
         await heldGate.open()
 
         #expect(await quit.value == false)
@@ -469,17 +479,17 @@ struct ConnectionEditorQuitTests {
             local.close()
             team.editor.close()
         }
-        team.editor.store.presentTeamPublishOutcome = { _ in }
+        team.editor.formStore.presentTeamPublishOutcome = { _ in }
         var asked: [String] = []
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate(
+        let approved = await ConnectionEditorSheetController.prepareToTerminate(
             { [local, team.editor] },
             review: { _, _ in .review },
             ask: { editor, prompt in
                 asked.append(prompt.connectionName)
                 if editor === local {
-                    _ = team.editor.store.save()
-                    _ = await team.editor.store.teamPublish?.value
+                    _ = team.editor.formStore.save()
+                    _ = await team.editor.formStore.teamPublish?.value
                 }
                 return .dontSave
             }
@@ -487,7 +497,7 @@ struct ConnectionEditorQuitTests {
 
         #expect(!approved)
         #expect(asked == ["Orders"])
-        #expect(team.editor.store.isClosing)
+        #expect(team.editor.formStore.isClosing)
     }
 
     @Test("Discard Changes still waits for a team edit saved while it was asked, and stops when it meets a teammate's change")
@@ -503,13 +513,13 @@ struct ConnectionEditorQuitTests {
             local.close()
             team.editor.close()
         }
-        team.editor.store.presentTeamPublishOutcome = { _ in }
+        team.editor.formStore.presentTeamPublishOutcome = { _ in }
         var asked = 0
 
-        let approved = await ConnectionEditorWindowController.prepareToTerminate(
+        let approved = await ConnectionEditorSheetController.prepareToTerminate(
             { [local, team.editor] },
             review: { _, _ in
-                _ = team.editor.store.save()
+                _ = team.editor.formStore.save()
                 return .discard
             },
             ask: { _, _ in
@@ -533,12 +543,12 @@ struct ConnectionEditorQuitTests {
         let answers = Answers([.save, .dontSave])
 
         let quit = Task {
-            await ConnectionEditorWindowController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
+            await ConnectionEditorSheetController.prepareToTerminate({ [edited] }, review: neverReviewed) { _, _ in
                 answers.next()
             }
         }
         await gate.arrived(1)
-        edited.store.update { $0.name = "Production" }
+        edited.formStore.update { $0.name = "Production" }
         await gate.open()
 
         #expect(await quit.value)

@@ -1,25 +1,31 @@
 //
-//  ConnectionEditorCommitBar.swift
+//  ConnectionEditorFooter.swift
 //  TablePro
 //
 
 import AppKit
 import SwiftUI
 
-// What the bar's buttons ask the window for: each ends editing first, so a half-typed value counts.
-struct ConnectionEditorCommitActions {
+// What the footer's buttons ask the editor for: each ends editing first, so a half-typed value counts.
+struct ConnectionEditorActions {
     var test: () -> Void
     var save: () -> Void
     var commit: () -> Void
     var cancel: () -> Void
+    // Only a new connection goes back to the engine step.
+    var back: (() -> Void)?
     var copyURL: () -> Void
+    var duplicate: () -> Void
+    var export: () -> Void
     var delete: () -> Void
 }
 
-// Full width under the sidebar and the detail, as a sidebar editor with several bottom controls has it.
-struct ConnectionEditorCommitBar: View {
+// Test and its result lead; More, Cancel and the one primary trail: Connect for a new connection, Save for one that
+// exists. A new connection's Back sits beside Connect, as a step back sits beside the step forward. The rest of the
+// commands sit in More.
+struct ConnectionEditorFooter: View {
     @ObservedObject var store: ConnectionEditorStore
-    let actions: ConnectionEditorCommitActions
+    let actions: ConnectionEditorActions
 
     // One stable container carries the presentations, so a sheet stays up if the record goes missing under it.
     var body: some View {
@@ -27,46 +33,77 @@ struct ConnectionEditorCommitBar: View {
             if store.isRecordMissing {
                 Color.clear.frame(height: 0)
             } else {
-                Divider()
-                bar
+                DialogFooter {
+                    testButton
+                    ConnectionEditorCommitStatus(store: store)
+                        .layoutPriority(-1)
+                } actions: {
+                    moreMenu
+                    Button(String(localized: "Cancel"), action: actions.cancel)
+                        .keyboardShortcut(.cancelAction)
+                        .secondaryActionStyle()
+                        .fixedSize()
+                        .accessibilityIdentifier("connection-form-cancel")
+                    if let back = actions.back {
+                        Button(String(localized: "Back"), action: back)
+                            .secondaryActionStyle()
+                            .fixedSize()
+                            .help(String(localized: "Choose another kind of database"))
+                            .accessibilityIdentifier("connection-form-back")
+                    }
+                    Button(store.isNew ? String(localized: "Connect") : String(localized: "Save"), action: actions.commit)
+                        .keyboardShortcut(.defaultAction)
+                        .primaryActionStyle()
+                        .disabled(!store.canCommit)
+                        .fixedSize()
+                        .help(primaryHelp)
+                        .accessibilityIdentifier(store.isNew ? "connection-form-save-connect" : "connection-form-save")
+                }
+                .padding()
             }
         }
         .modifier(ConnectionEditorPresentations(store: store))
     }
 
-    // The Spacer keeps both groups on their edges when there is no status to show.
-    private var bar: some View {
-        HStack(spacing: 12) {
-            moreMenu
-            testButton
-            ConnectionEditorCommitStatus(store: store)
-                .layoutPriority(-1)
-            Spacer(minLength: 0)
-            Button(String(localized: "Cancel"), action: actions.cancel)
-                .keyboardShortcut(.cancelAction)
-                .fixedSize()
-                .accessibilityIdentifier("connection-form-cancel")
-            if store.isNew {
-                Button(String(localized: "Save"), action: actions.save)
-                    .disabled(!store.canSave)
-                    .fixedSize()
-                    .accessibilityIdentifier("connection-form-save")
-            }
-            Button(store.isNew ? String(localized: "Save & Connect") : String(localized: "Save"), action: actions.commit)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!store.canSave)
-                .fixedSize()
-                .accessibilityIdentifier(store.isNew ? "connection-form-save-connect" : "connection-form-save")
+    private var primaryHelp: String {
+        if let issue = store.firstBlockingIssue {
+            return issue.message
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
+        return store.isNew ? String(localized: "Save the connection and connect") : String(localized: "Save the connection")
+    }
+
+    private var testButton: some View {
+        Button(store.isTesting ? String(localized: "Cancel Test") : String(localized: "Test Connection"), action: actions.test)
+            .secondaryActionStyle()
+            .disabled(!store.isTesting && !store.canTest)
+            .fixedSize()
+            .accessibilityIdentifier("connection-form-test")
     }
 
     private var moreMenu: some View {
         Menu {
+            if store.isNew {
+                Button(action: actions.save) {
+                    Label(String(localized: "Save Without Connecting"), systemImage: "square.and.arrow.down")
+                }
+                .disabled(!store.canCommit)
+                .accessibilityIdentifier("connection-form-save")
+                Divider()
+            } else if store.canActOnSavedRecord {
+                Button(action: actions.duplicate) {
+                    Label(String(localized: "Duplicate"), systemImage: "plus.square.on.square")
+                }
+                .accessibilityIdentifier("connection-form-duplicate")
+            }
             Button(action: actions.copyURL) {
-                Label(String(localized: "Copy as URL"), systemImage: "link")
+                Label(String(localized: "Copy URL"), systemImage: "link")
+            }
+            .accessibilityIdentifier("connection-form-copy-url")
+            if store.canActOnSavedRecord {
+                Button(action: actions.export) {
+                    Label(String(localized: "Export…"), systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("connection-form-export")
             }
             if store.canDelete {
                 Divider()
@@ -80,8 +117,10 @@ struct ConnectionEditorCommitBar: View {
                 .accessibilityIdentifier("connection-form-delete")
             }
         } label: {
+            // The circle is the symbol's own, so the button needs no bezel sized to a text line.
             Label(String(localized: "More"), systemImage: "ellipsis.circle")
                 .labelStyle(.iconOnly)
+                .imageScale(.large)
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
@@ -99,16 +138,9 @@ struct ConnectionEditorCommitBar: View {
         image.isTemplate = false
         return image
     }
-
-    private var testButton: some View {
-        Button(store.isTesting ? String(localized: "Cancel Test") : String(localized: "Test Connection"), action: actions.test)
-            .disabled(!store.isTesting && !store.canTest)
-            .fixedSize()
-            .accessibilityIdentifier("connection-form-test")
-    }
 }
 
-// One line, truncating, the whole text in the tooltip.
+// One line beside Test, truncating, the whole text in the tooltip.
 struct ConnectionEditorCommitStatus: View {
     @ObservedObject var store: ConnectionEditorStore
 
@@ -122,7 +154,7 @@ struct ConnectionEditorCommitStatus: View {
             // A test result outranks a blocking issue: Test needs no name, and its result would never show otherwise.
             testStatus
         } else if let issue = store.firstBlockingIssue {
-            // Save is off either way, so the bar says why; it turns red only once the issue is revealed.
+            // Save goes to the issue either way, so the footer says why; it turns red only once the issue is revealed.
             Button {
                 store.reveal(issue)
             } label: {
@@ -195,14 +227,12 @@ private struct ConnectionTestDetailsButton<Details: View>: View {
     @State private var isShowingDetails = false
 
     var body: some View {
-        Button {
+        Button(String(localized: "Details")) {
             isShowingDetails = true
-        } label: {
-            Image(systemName: "info.circle")
         }
-        .buttonStyle(.borderless)
-        .help(String(localized: "Details"))
-        .accessibilityLabel(String(localized: "Details"))
+        .buttonStyle(.link)
+        .fixedSize()
+        .help(String(localized: "Show what the server said"))
         .popover(isPresented: $isShowingDetails, arrowEdge: .top) {
             details()
         }

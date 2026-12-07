@@ -16,10 +16,6 @@ internal struct WelcomePresentations: ViewModifier {
             }) { sheet in
                 activeSheetContent(sheet)
             }
-            .modifier(WelcomeConnectionCreationOverlays(vm: vm))
-            .pluginInstallPrompt(for: $vm.pendingInstallType, type: \.self) { type in
-                vm.completePendingInstall(for: type)
-            }
             .pluginInstallPrompt(for: $vm.pluginInstallConnection, type: \.type) { connection in
                 vm.connectAfterInstall(connection)
             }
@@ -231,39 +227,6 @@ private struct WelcomeImportResultAlert: ViewModifier {
                 if let outcomeMessage {
                     Text(verbatim: outcomeMessage.message)
                 }
-            }
-    }
-}
-
-private struct WelcomeConnectionCreationOverlays: ViewModifier {
-    @ObservedObject var vm: WelcomeViewModel
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(item: $vm.databaseTypeChooser, onDismiss: {
-                WindowOpener.shared.openStagedConnectionForm()
-            }) { payload in
-                DatabaseTypeChooserSheet(
-                    initialType: payload.initialType,
-                    onSelected: { type in
-                        vm.selectDatabaseType(type, for: payload)
-                    },
-                    onImportFromURL: { vm.presentURLImport() },
-                    onCancel: { vm.databaseTypeChooser = nil }
-                )
-            }
-            .sheet(isPresented: $vm.urlImportPresented, onDismiss: {
-                WindowOpener.shared.openStagedConnectionForm()
-            }) {
-                ImportFromURLSheet(
-                    onImported: { parsed in
-                        vm.urlImportPresented = false
-                        WindowOpener.shared.stageConnectionFormDraft(parsedURL: parsed)
-                    },
-                    onCancel: {
-                        vm.urlImportPresented = false
-                    }
-                )
             }
     }
 }

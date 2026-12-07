@@ -20,6 +20,14 @@ struct EditorLayout: Equatable, Sendable {
         facets.first { $0.facet == facet }
     }
 
+    var panes: [ConnectionEditorPane] {
+        ConnectionEditorPane.allCases.filter { pane in facets.contains { $0.facet.pane == pane } }
+    }
+
+    func facets(in pane: ConnectionEditorPane) -> [FacetLayout] {
+        facets.filter { $0.facet.pane == pane }
+    }
+
     func facet(containing row: EditorRow) -> ConnectionFacet? {
         facets.first { $0.contains(row) }?.facet
     }
@@ -308,4 +316,6 @@ struct FocusRequest: Equatable, Sendable {
     let facet: ConnectionFacet
     let row: EditorRow
     let token: UUID
+    // False when a caller names a facet rather than a field: its pane scrolls there and the keyboard stays put.
+    var movesFocus = true
 }

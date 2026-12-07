@@ -81,7 +81,7 @@ extension ConnectionEditorStore {
             LibraryOrdering.favoritesOrder(listPreferences.favoritesOrder, removing: [connectionId])
         )
         hasUnsavedChanges = false
-        dismissAction?()
+        finishAction?(.deleted)
         services.appEvents.connectionUpdated.send(connectionId)
         return .success(())
     }

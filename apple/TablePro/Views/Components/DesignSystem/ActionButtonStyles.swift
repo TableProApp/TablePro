@@ -33,6 +33,16 @@ extension View {
         }
     }
 
+    // Before macOS 26 the bezel already follows a label set to `.frame(maxWidth: .infinity)`, which callers keep.
+    @ViewBuilder
+    func flexibleButtonSizing() -> some View {
+        if #available(macOS 26.0, *) {
+            buttonSizing(.flexible)
+        } else {
+            self
+        }
+    }
+
     // A button floating over content has to read over anything under it, so before glass it keeps
     // a bordered button's opaque fill. The circle border shape arrived in macOS 14.
     @ViewBuilder

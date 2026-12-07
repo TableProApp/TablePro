@@ -11,7 +11,8 @@ struct SettingsView: View {
     @AppStorage(AppLockState.lockTimeoutKey) private var lockTimeoutSeconds = AppLockState.AutoLockTimeout.fiveMinutes.rawValue
     @AppStorage(AppPreferences.syncPasswordsKey) private var syncPasswords = false
     @AppStorage(AppPreferences.defaultPageSizeKey) private var defaultPageSize = 100
-    @AppStorage(AppPreferences.defaultSafeModeKey) private var defaultSafeModeRaw = SafeModeLevel.off.rawValue
+    @AppStorage(AppPreferences.defaultSafeModeKey) private var defaultSafeModeRaw: String?
+    @AppStorage(AppPreferences.exactDefaultSafeModeKey) private var exactDefaultSafeModeRaw: String?
     @AppStorage(AppPreferences.hideQueryPreviewInActivityKey) private var hideQueryPreviewInActivity = false
 
     private let auth = BiometricAuthService()
@@ -137,11 +138,7 @@ struct SettingsView: View {
                 }
             }
 
-            Picker(String(localized: "Default Safe Mode"), selection: $defaultSafeModeRaw) {
-                ForEach(SafeModeLevel.allCases) { level in
-                    Text(level.displayName).tag(level.rawValue)
-                }
-            }
+            SafeModeRow(title: "Default Safe Mode", level: defaultSafeModeBinding)
         } header: {
             Text("New Connections")
         } footer: {
@@ -199,6 +196,16 @@ struct SettingsView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         guard !build.isEmpty else { return appState.currentAppVersion }
         return String(format: String(localized: "%1$@ (%2$@)"), appState.currentAppVersion, build)
+    }
+
+    private var defaultSafeModeBinding: Binding<SafeModeLevel> {
+        Binding(
+            get: { AppPreferences.defaultSafeMode(stored: defaultSafeModeRaw, exact: exactDefaultSafeModeRaw) },
+            set: { level in
+                defaultSafeModeRaw = level.previousStableValue
+                exactDefaultSafeModeRaw = level.rawValue
+            }
+        )
     }
 
     private var lockBinding: Binding<Bool> {

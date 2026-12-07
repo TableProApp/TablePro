@@ -54,8 +54,10 @@ internal final class WindowOpener: ObservableObject {
         }
     }
 
+    // Welcome stays while a connection editor hangs on it, so what was typed there is not lost.
     internal func closeWelcome() {
         for window in NSApp.windows where AppLaunchCoordinator.isWelcomeWindow(window) {
+            guard !ConnectionEditorSheetController.isHosted(by: window) else { continue }
             window.close()
         }
     }
@@ -76,9 +78,22 @@ internal final class WindowOpener: ObservableObject {
         }
     }
 
+    // A new connection with nothing chosen yet: the editor sheet opens at its engine step.
     internal func openConnectionForm() {
-        presentTypeChooser(initialType: nil) { selected in
-            WindowOpener.shared.stageConnectionFormDraft(type: selected)
+        perform { opener in
+            guard let present = opener.openConnectionFormAction else { return false }
+            present(.create(draftId: UUID()), nil)
+            return true
+        }
+    }
+
+    // Import from URL: the New Connection sheet at its URL page.
+    internal func openConnectionFormForURL() {
+        let draftId = ConnectionFormDraftStore.shared.stage(ConnectionFormDraft(opensURLPage: true))
+        perform { opener in
+            guard let present = opener.openConnectionFormAction else { return false }
+            present(.create(draftId: draftId), nil)
+            return true
         }
     }
 
@@ -103,14 +118,6 @@ internal final class WindowOpener: ObservableObject {
         guard let draftId = stagedDraftId else { return }
         stagedDraftId = nil
         _ = ConnectionFormDraftStore.shared.consume(draftId)
-    }
-
-    internal func presentTypeChooser(
-        initialType: DatabaseType?,
-        onSelected: @escaping (DatabaseType) -> Void
-    ) {
-        let payload = DatabaseTypeChooserPayload(initialType: initialType, onSelected: onSelected)
-        WelcomeRouter.shared.route(.chooseDatabaseType(payload))
     }
 
     internal func openIntegrationsActivity() {

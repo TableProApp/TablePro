@@ -143,8 +143,15 @@ struct TransactionIndicatorView: View {
         ) { target in
             Button(String(localized: "Commit")) {
                 // The level can change on another device while the dialog is up.
-                guard !coordinator.connection.safeModeLevel.blocksWrites else { return }
-                perform { try await coordinator.commitTransaction(as: target) }
+                let level = coordinator.connection.safeModeLevel
+                guard !level.blocksWrites else { return }
+                perform {
+                    // A proof level checks it's you before the changes are saved, as every other write does.
+                    let outcome = await SafeModeProof().checkWrite { coordinator.connection.safeModeLevel }
+                    if let error = outcome.error { throw error }
+                    guard outcome == .passed else { return }
+                    try await coordinator.commitTransaction(as: target)
+                }
             }
         } message: { _ in
             Text("Its changes are saved to the database.")

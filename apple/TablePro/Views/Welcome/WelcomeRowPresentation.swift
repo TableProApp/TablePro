@@ -47,8 +47,16 @@ internal struct WelcomeConnectionRowModel: Equatable {
     // Part of the model so a reload hands a reused row a changed value; status has no observable home.
     internal let status: ConnectionDisplayStatus
 
-    internal var hasSecondLine: Bool {
-        !detail.isEmpty || groupLabel != nil || !tags.isEmpty || hiddenTagCount > 0
+    // The engine always shows, since a custom icon can stand in for the engine's tile.
+    internal var detailLine: String {
+        detail.isEmpty ? type.displayName : String(format: String(localized: "%1$@, %2$@"), type.displayName, detail)
+    }
+
+    // Plain secondary text: a tag's color stays in the tag editor and the Tags menu.
+    internal var labelsText: String {
+        var names = (groupLabel.map { [$0.name] } ?? []) + tags.map(\.name)
+        if hiddenTagCount > 0 { names.append(String(format: String(localized: "+%lld"), Int64(hiddenTagCount))) }
+        return names.joined(separator: ", ")
     }
 
     // The tile is hidden from VoiceOver, so the label names the engine a custom icon may replace.
@@ -164,7 +172,7 @@ internal enum WelcomeRowPresentation {
         return WelcomeConnectionRowModel(
             id: connection.id,
             name: connection.name,
-            detail: Self.detail(connection.connectionSubtitle, under: connection.name),
+            detail: Self.place(of: connection, named: connection.name),
             type: connection.type,
             iconName: connection.iconName,
             identityColor: connection.identityColor,
@@ -220,12 +228,12 @@ internal enum WelcomeRowPresentation {
     internal static func sharedConnection(_ linked: LinkedConnection, section: LibrarySectionKind) -> WelcomeConnectionRowModel {
         let exportable = linked.connection
         let type = DatabaseType(rawValue: exportable.type)
-        let detail = linked.databaseConnection().connectionSubtitle
+        let database = linked.databaseConnection()
         let account = exportable.username.isEmpty ? "" : exportable.username + "@"
         return WelcomeConnectionRowModel(
             id: linked.id,
             name: exportable.name,
-            detail: Self.detail(detail, under: exportable.name),
+            detail: Self.place(of: database, named: exportable.name),
             type: type,
             iconName: LibrarySymbolCatalog.normalizedName(exportable.iconName),
             identityColor: exportable.color.flatMap { ConnectionColor(rawValue: $0) }.flatMap { $0.isDefault ? nil : $0 },
@@ -235,15 +243,28 @@ internal enum WelcomeRowPresentation {
             groupLabel: nil,
             isLocalOnly: false,
             isDriverRejected: false,
-            tooltip: [exportable.name, type.displayName, account + detail].joined(separator: "\n"),
+            tooltip: [exportable.name, type.displayName, account + database.connectionSubtitle].joined(separator: "\n"),
             status: ConnectionStatusResolver.status(for: linked.id)
         )
     }
 
-    // A connection saved with no name is named after its address, which would then repeat under it.
-    internal static func detail(_ detail: String, under name: String) -> String {
-        let trimmed = detail.trimmingCharacters(in: .whitespaces)
-        return trimmed == name.trimmingCharacters(in: .whitespaces) ? "" : detail
+    // Where the connection lives, short: the host or a file's folder. The tooltip carries the whole address, and a
+    // connection saved with no name is named after it, so it would only repeat.
+    internal static func place(of connection: DatabaseConnection, named name: String) -> String {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        guard trimmedName != connection.connectionSubtitle.trimmingCharacters(in: .whitespaces) else { return "" }
+        let endpoint = connection.endpointDescription
+        let sockets = [connection.localSocketFile, connection.sshForwardUnixSocketPath].compactMap { $0 }
+        if sockets.contains(where: { ($0 as NSString).abbreviatingWithTildeInPath == endpoint }) {
+            return (endpoint as NSString).lastPathComponent
+        }
+        if let file = connection.localDatabaseFiles.first ?? (endpoint.hasPrefix("/") || endpoint.hasPrefix("~") ? endpoint : nil) {
+            return URL(fileURLWithPath: (file as NSString).expandingTildeInPath).deletingLastPathComponent().lastPathComponent
+        }
+        if !connection.host.isEmpty, !connection.hostIsPlaceholder, endpoint.hasPrefix(connection.host) {
+            return connection.host
+        }
+        return endpoint
     }
 
     internal static func tooltip(for connection: DatabaseConnection, groupPath: [String], tags: [ConnectionTag]) -> String {

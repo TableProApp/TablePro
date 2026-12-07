@@ -541,7 +541,7 @@ extension WelcomeViewModel {
         case .importConnections:
             importConnectionsFromFile()
         case .importFromURL:
-            urlImportPresented = true
+            WindowOpener.shared.openConnectionFormForURL()
         case .importFromApp:
             importConnectionsFromApp()
         case .importFromAWS:
