@@ -37,6 +37,7 @@ internal final class ToolbarActivityItem: NSToolbarItem {
 
         // A view-backed item overflows as an inert entry unless it brings its own.
         let overflow = NSMenu(title: label)
+        overflow.delegate = self
         overflow.addItem(databaseEntry)
         overflow.addItem(schemaEntry)
         overflow.addItem(Self.submenuEntry(String(localized: "Safe Mode Level"), delegate: safeModeMenuDelegate))
@@ -65,6 +66,13 @@ internal final class ToolbarActivityItem: NSToolbarItem {
         menu.delegate = delegate
         entry.submenu = menu
         return entry
+    }
+}
+
+// NSToolbar validates only visible items, so an overflowed area kept the scopes of the workspace it last saw.
+extension ToolbarActivityItem: NSMenuDelegate {
+    internal func menuNeedsUpdate(_ menu: NSMenu) {
+        validate()
     }
 }
 

@@ -370,6 +370,29 @@ struct ToolbarActivityTests {
         }
     }
 
+    // NSToolbar validates only visible items, so an overflowed area kept the scopes of the workspace it last saw.
+    @MainActor
+    @Test("Opening the overflow menu shows the scopes of the workspace the window shows now")
+    func overflowMenuReadsTheWorkspace() throws {
+        let stub = StubMenu()
+        let item = ToolbarActivityItem(
+            itemIdentifier: NSToolbarItem.Identifier("com.TablePro.tests.activity.overflow"),
+            databaseMenuDelegate: stub,
+            schemaMenuDelegate: stub,
+            safeModeMenuDelegate: stub
+        )
+        var activity = Self.resolve(switchable: [.database], isFileBased: true, schema: nil)
+        item.activityProvider = { activity }
+        item.validate()
+        let menu = try #require(item.menuFormRepresentation?.submenu)
+        #expect(menu.items.map { $0.isHidden } == [true, true, false])
+
+        activity = Self.resolve()
+        menu.delegate?.menuNeedsUpdate?(menu)
+
+        #expect(menu.items.map { $0.isHidden } == [false, false, false])
+    }
+
     // A stack allowed to clip its views made NSToolbar measure the whole area as empty and draw only the lock.
     @MainActor
     @Test("In a real toolbar the area takes its ideal width and shows its status", arguments: [false, true])
