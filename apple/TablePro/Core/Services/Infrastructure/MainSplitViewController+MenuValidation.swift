@@ -150,8 +150,8 @@ struct MenuValidationContext: Equatable {
     var hasDatabase = false
     var supportsSchemaSwitching = false
     var supportsDatabaseSwitching = false
-    // The dimension a running query tab holds; the activity area's button dims on the same value.
-    var runLockedContainer: ContainerSwitchTarget?
+    // A running query tab holds its database and schema; the activity area's buttons dim on the same value.
+    var containerPicksRunLocked = false
     var supportsExplain = false
     var supportsFormatting = false
     var hasSessionContexts = false
@@ -373,11 +373,11 @@ extension MainSplitViewController: NSMenuItemValidation {
     ) -> Bool? {
         switch selector {
         case #selector(openContainerSwitcher(_:)):
-            return context.isConnected && context.supportsContainerSwitching && context.runLockedContainer == nil
+            return context.isConnected && context.supportsContainerSwitching && !context.containerPicksRunLocked
         case #selector(switchToDatabase(_:)):
-            return context.isConnected && context.supportsDatabaseSwitching && context.runLockedContainer != .database
+            return context.isConnected && context.supportsDatabaseSwitching && !context.containerPicksRunLocked
         case #selector(switchToSchema(_:)), #selector(openSchemaSwitcher(_:)):
-            return context.isConnected && context.supportsSchemaSwitching && context.runLockedContainer != .schema
+            return context.isConnected && context.supportsSchemaSwitching && !context.containerPicksRunLocked
         case #selector(switchSessionContext(_:)):
             return context.isConnected && context.hasSessionContexts
         case #selector(setFavoriteDatabaseEnvironment(_:)), #selector(removeFavoriteDatabase(_:)):
@@ -861,7 +861,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             hasDatabase: actions.hasDatabase,
             supportsSchemaSwitching: actions.supportsSchemaSwitching,
             supportsDatabaseSwitching: actions.supportsDatabaseSwitching,
-            runLockedContainer: actions.coordinator?.runLockedContainerTarget,
+            containerPicksRunLocked: actions.coordinator?.runLocksContainerPicks ?? false,
             supportsExplain: actions.supportsExplain,
             supportsFormatting: actions.supportsFormatting,
             hasSessionContexts: actions.hasSessionContexts,

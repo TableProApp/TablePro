@@ -16,14 +16,17 @@ struct DatabaseSwitcherPopoverHost: View {
             let switchTarget = target
                 ?? PluginManager.shared.containerSwitchTarget(for: connection.type)
                 ?? .database
+            // The focused query tab's own containers, as the activity area names them and a pick moves them.
             let activeContainer: String? = switch switchTarget {
-            case .database: session?.browseDatabase ?? connection.database
-            case .schema: coordinator.toolbarState.currentSchema ?? session?.browseSchema
+            case .database: coordinator.activityContainer(.database) ?? session?.browseDatabase ?? connection.database
+            case .schema: coordinator.activityContainer(.schema) ?? session?.browseSchema
             }
 
             DatabaseSwitcherPopover(
                 currentDatabase: activeContainer,
-                activeDatabase: session?.browseDatabase ?? connection.database,
+                activeDatabase: switchTarget == .schema
+                    ? coordinator.schemaPickDatabase
+                    : session?.browseDatabase ?? connection.database,
                 switchTarget: switchTarget,
                 databaseType: connection.type,
                 connectionId: connection.id,
@@ -33,7 +36,7 @@ struct DatabaseSwitcherPopoverHost: View {
                     onRequestCreate: { [weak coordinator] in
                         switch switchTarget {
                         case .database: coordinator?.activeSheet = .createDatabase
-                        case .schema: coordinator?.createSchema(database: nil)
+                        case .schema: coordinator?.createSchema(database: coordinator?.schemaPickDatabase)
                         }
                     },
                     onRequestDrop: { [weak coordinator] containers in

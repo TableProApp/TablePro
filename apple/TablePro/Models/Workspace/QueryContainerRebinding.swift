@@ -11,16 +11,15 @@ internal enum QueryContainerRebinding {
         case browse
     }
 
-    // A query tab carries the container its SQL runs in, so picking one in the activity area moves the tab with it.
-    // Every other tab, the other dimension and a reconnecting database switch move the window instead.
+    // A query tab carries the database and schema its SQL runs in, and the activity area names them, so a pick in
+    // either moves the tab. A database the session reconnects to switch runs the tab on a connection of its own.
+    // Every other tab moves the window.
     internal static func route(
         picking target: ContainerSwitchTarget,
         selectedTab: (id: UUID, type: TabType)?,
-        anchorTarget: ContainerSwitchTarget?,
-        reconnectsOnDatabaseSwitch: Bool
+        switchable: [ContainerSwitchTarget]
     ) -> Route {
-        guard let selectedTab, selectedTab.type == .query, target == anchorTarget else { return .browse }
-        if target == .database, reconnectsOnDatabaseSwitch { return .browse }
+        guard let selectedTab, selectedTab.type == .query, switchable.contains(target) else { return .browse }
         return .rebindTab(selectedTab.id)
     }
 

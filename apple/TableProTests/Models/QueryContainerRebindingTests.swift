@@ -40,40 +40,24 @@ struct QueryContainerRebindingTests {
     private func route(
         _ target: ContainerSwitchTarget,
         type: TabType = .query,
-        anchor: ContainerSwitchTarget? = .database,
-        reconnects: Bool = false
+        switchable: [ContainerSwitchTarget] = [.database, .schema]
     ) -> QueryContainerRebinding.Route {
-        QueryContainerRebinding.route(
-            picking: target,
-            selectedTab: (Self.tab, type),
-            anchorTarget: anchor,
-            reconnectsOnDatabaseSwitch: reconnects
-        )
+        QueryContainerRebinding.route(picking: target, selectedTab: (Self.tab, type), switchable: switchable)
     }
 
-    @Test("A pick in the dimension a query tab is anchored to moves the tab")
-    func queryTabMovesWithThePick() {
+    // The schema pick moved the window while a moved tab kept running in its own schema.
+    @Test("A pick in any dimension the engine switches moves a focused query tab")
+    func queryTabMovesWithEveryPick() {
         #expect(route(.database) == .rebindTab(Self.tab))
-        #expect(route(.schema, anchor: .schema) == .rebindTab(Self.tab))
+        #expect(route(.schema) == .rebindTab(Self.tab))
+        #expect(route(.schema, switchable: [.schema]) == .rebindTab(Self.tab))
     }
 
-    @Test("Any other tab, or the other dimension, moves the window instead")
+    @Test("Any other tab, no tab, or a dimension the engine does not switch moves the window instead")
     func otherPicksBrowse() {
         #expect(route(.database, type: .table) == .browse)
-        #expect(route(.schema) == .browse)
-        #expect(route(.database, anchor: nil) == .browse)
-        #expect(QueryContainerRebinding.route(
-            picking: .database,
-            selectedTab: nil,
-            anchorTarget: .database,
-            reconnectsOnDatabaseSwitch: false
-        ) == .browse)
-    }
-
-    // The editor's picker was read-only on these engines; the switch reconnects the session, so the window moves.
-    @Test("A database switch that reconnects the session never moves the tab")
-    func reconnectingSwitchBrowses() {
-        #expect(route(.database, reconnects: true) == .browse)
-        #expect(route(.schema, anchor: .schema, reconnects: true) == .rebindTab(Self.tab))
+        #expect(route(.database, switchable: [.schema]) == .browse)
+        #expect(route(.database, switchable: []) == .browse)
+        #expect(QueryContainerRebinding.route(picking: .database, selectedTab: nil, switchable: [.database]) == .browse)
     }
 }

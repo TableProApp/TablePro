@@ -22,7 +22,7 @@ struct ToolbarActivityTests {
         isFileBased: Bool = false,
         schema: ToolbarActivity.Scope? = ToolbarActivityTests.schema,
         safeMode: SafeModeStatus? = nil,
-        runLocked: ContainerSwitchTarget? = nil
+        runLocked: Bool = false
     ) -> ToolbarActivity {
         ToolbarActivity.resolve(
             phase: phase,
@@ -324,19 +324,15 @@ struct ToolbarActivityTests {
         #expect(menu.items.map { $0.title } == ["", "main", "analytics"])
     }
 
-    @Test("A running query tab locks only the dimension it holds, and says why")
-    func runLockNamesTheHeldDimension() {
+    @Test("A running query tab locks both dimensions it holds, each saying why")
+    func runLockNamesEachDimension() {
         let open = Self.resolve()
         #expect(open.database?.lockReason == nil)
         #expect(open.schema?.lockReason == nil)
 
-        let database = Self.resolve(isExecuting: true, runLocked: .database)
-        #expect(database.database?.lockReason?.contains("Database") == true)
-        #expect(database.schema?.lockReason == nil)
-
-        let schema = Self.resolve(isExecuting: true, runLocked: .schema)
-        #expect(schema.database?.lockReason == nil)
-        #expect(schema.schema?.lockReason?.contains("Schema") == true)
+        let locked = Self.resolve(isExecuting: true, runLocked: true)
+        #expect(locked.database?.lockReason?.contains("Database") == true)
+        #expect(locked.schema?.lockReason?.contains("Schema") == true)
     }
 
     @MainActor
@@ -345,12 +341,12 @@ struct ToolbarActivityTests {
         let view = Self.makeView()
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
 
-        view.apply(Self.resolve(isExecuting: true, runLocked: .database), force: true)
+        view.apply(Self.resolve(isExecuting: true, runLocked: true), force: true)
         let database = try #require(Self.scopeButton("Database", in: stack) as? NSPopUpButton)
         let schema = try #require(Self.scopeButton("Schema", in: stack) as? NSPopUpButton)
         #expect(!database.isEnabled)
-        #expect(database.toolTip == Self.resolve(runLocked: .database).database?.lockReason)
-        #expect(schema.isEnabled)
+        #expect(database.toolTip == Self.resolve(runLocked: true).database?.lockReason)
+        #expect(!schema.isEnabled)
 
         view.apply(Self.resolve(), force: true)
         #expect(database.isEnabled)

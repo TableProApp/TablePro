@@ -156,7 +156,16 @@ final class DatabaseSwitcherViewModel: ObservableObject {
             }
             return try await tree.databaseNames(connectionId: connectionId, databaseType: databaseType)
         case .schema:
-            return try await services.databaseManager.withBrowseMetadataDriver(connectionId: connectionId) { driver in
+            // A query tab in another database picks among that database's schemas.
+            let manager = services.databaseManager
+            if let activeDatabase, !activeDatabase.isEmpty,
+               activeDatabase != manager.browseScope(for: connectionId)?.database {
+                let scope = DatabaseScope(connectionId: connectionId, database: activeDatabase, schema: nil)
+                return try await manager.withMetadataRead(scope: scope, workload: .interactive) { driver in
+                    try await driver.fetchSchemas()
+                }
+            }
+            return try await manager.withBrowseMetadataDriver(connectionId: connectionId) { driver in
                 try await driver.fetchSchemas()
             }
         }

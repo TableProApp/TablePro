@@ -28,7 +28,7 @@ final class ActivityDatabaseMenuDelegate: NSObject, NSMenuDelegate {
                     )
                 }
             }
-            let current = coordinator.toolbarState.currentDatabase
+            let current = coordinator.activityContainer(.database) ?? ""
             let sections = DatabaseSwitchList.sections(
                 databases: databases,
                 selected: SharedSidebarState.forConnection(connectionId).databaseFilterSelected,
@@ -60,18 +60,30 @@ final class ActivitySchemaMenuDelegate: NSObject, NSMenuDelegate {
         let controller = NSApp.target(forAction: Self.action, to: nil, from: nil) as? MainSplitViewController
         if let coordinator = controller?.commandActions?.coordinator {
             let connectionId = coordinator.connection.id
-            let current = DatabaseManager.shared.session(for: connectionId)?.browseSchema
+            let current = coordinator.activityContainer(.schema)
+            let database = coordinator.schemaPickDatabase
             let sections = SchemaMenuModel.sections(
-                all: SchemaService.shared.schemas(for: connectionId),
+                all: Self.schemas(connectionId: connectionId, database: database, browsing: coordinator.browseDatabaseName),
                 system: Set(PluginManager.shared.systemSchemaNames(for: coordinator.connection.type)),
-                selected: SharedSidebarState.forConnection(connectionId)
-                    .schemaFilter(for: coordinator.browseDatabaseName),
+                selected: SharedSidebarState.forConnection(connectionId).schemaFilter(for: database),
                 active: current
             )
             ActivityScopeMenu.add(names: sections.user, current: current, action: Self.action, to: menu)
             ActivityScopeMenu.add(names: sections.system, current: current, action: Self.action, to: menu)
         }
         ActivityScopeMenu.addOther(action: Self.otherAction, to: menu)
+    }
+
+    // A query tab in another database picks among that database's schemas; the schema service holds the browsed one's.
+    private static func schemas(connectionId: UUID, database: String, browsing: String) -> [String] {
+        guard database != browsing else { return SchemaService.shared.schemas(for: connectionId) }
+        let tree = DatabaseTreeMetadataService.shared
+        let schemas = tree.schemas(connectionId: connectionId, database: database)
+        if schemas.isEmpty {
+            // Loaded here so the next open lists them; Other… reads the same database meanwhile.
+            Task { await tree.loadSchemas(connectionId: connectionId, database: database) }
+        }
+        return schemas
     }
 
     func menuHasKeyEquivalent(
