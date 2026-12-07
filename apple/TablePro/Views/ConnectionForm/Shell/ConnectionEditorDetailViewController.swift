@@ -16,6 +16,7 @@ final class ConnectionEditorDetailViewController: NSViewController {
         case recordMissing
     }
 
+    private let store: ConnectionEditorStore
     private let onCloseMissingRecord: () -> Void
     private let makePage: @MainActor (ConnectionEditorPane) -> AnyView
     private var paneHosts: [ConnectionEditorPane: NSHostingController<AnyView>] = [:]
@@ -23,11 +24,13 @@ final class ConnectionEditorDetailViewController: NSViewController {
     private(set) var shownContent: Content?
 
     init(
+        store: ConnectionEditorStore,
         onCloseMissingRecord: @escaping () -> Void,
-        makePage: @escaping @MainActor (ConnectionEditorPane) -> AnyView
+        makePage: (@MainActor (ConnectionEditorPane) -> AnyView)? = nil
     ) {
+        self.store = store
         self.onCloseMissingRecord = onCloseMissingRecord
-        self.makePage = makePage
+        self.makePage = makePage ?? { AnyView(ConnectionEditorPaneView(store: store, pane: $0)) }
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -54,8 +57,10 @@ final class ConnectionEditorDetailViewController: NSViewController {
         case .recordMissing:
             shown = recordMissingHost ?? makeRecordMissingHost()
         }
-        for child in children where child !== shown && child.view.superview != nil {
-            child.view.removeFromSuperview()
+        // Its own hosts only: a split item's accessory is also a child of the item's view controller.
+        let hosts: [NSViewController] = Array(paneHosts.values) + [recordMissingHost].compactMap { $0 }
+        for host in hosts where host !== shown && host.view.superview != nil {
+            host.view.removeFromSuperview()
         }
         shown.view.frame = view.bounds
         shown.view.autoresizingMask = [.width, .height]
