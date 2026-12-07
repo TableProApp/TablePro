@@ -1,21 +1,23 @@
 //
-//  DataFileFilterPanel.swift
+//  DataFileFilterBar.swift
 //  TablePro
 //
 
 import SwiftUI
+import TableProUIModels
 
-struct DataFileFilterPanel: View {
+struct DataFileFilterBar: View {
     @ObservedObject var controller: DataFileController
 
     var body: some View {
-        FilterPanelView(
+        FilterBar(
             state: $controller.filterState,
-            configuration: FilterPanelConfiguration(
+            configuration: FilterBarConfiguration(
                 columns: controller.columnNames.displayNames,
                 primaryKeyColumn: nil,
-                offersRawFilter: false,
+                modes: FilterBarModes(offersRawClause: false, usesKeyPattern: false),
                 caseMatching: .inMemory,
+                offersAnyColumn: true,
                 sqlPreview: nil,
                 presetStore: FilterPresetStorage.shared
             ),
@@ -24,7 +26,7 @@ struct DataFileFilterPanel: View {
     }
 }
 
-extension DataFileController: FilterPanelActions {
+extension DataFileController: FilterBarActions {
     func closeFilterPanel() {
         filterState.isVisible = false
         focusGrid()

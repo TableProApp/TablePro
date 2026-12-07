@@ -6,6 +6,7 @@
 import Combine
 import Foundation
 import SwiftUI
+import TableProUIModels
 
 @MainActor
 final class FilterCoordinator: ObservableObject {
@@ -33,8 +34,8 @@ final class FilterCoordinator: ObservableObject {
         changeSelectedTab { $0.turningOff() }
     }
 
-    func removeAllFilters() {
-        changeSelectedTab { $0.removingAllFilters() }
+    func clearFilters() {
+        changeSelectedTab { $0.clearing() }
     }
 
     // A row that is not running leaves the rows alone, so it needs no reload and no discard guard.
@@ -125,6 +126,7 @@ final class FilterCoordinator: ObservableObject {
             )
         }
 
+        next.markRevertPoint()
         parent.tabManager.mutate(tabId: tabId) {
             $0.pagination.reset()
             $0.content.query = query
@@ -540,6 +542,8 @@ final class FilterCoordinator: ObservableObject {
         state.applied = appliesRestored ? saved.restoredApplication : nil
         state.isVisible = settings.alwaysShowPanel || !restored.isEmpty
         state.filterLogicMode = restored.isEmpty ? state.filterLogicMode : saved.logicMode
+        state.restoreMode()
+        state.revertPoint = restored.isEmpty ? nil : state.draft
         return state
     }
 
@@ -565,23 +569,18 @@ final class FilterCoordinator: ObservableObject {
             databaseType: databaseType,
             stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, connectionId: parent.connectionId)
         )
-        let filtersToPreview = filtersForPreview(in: state)
-
-        if filtersToPreview.isEmpty {
+        guard let application = state.checkedApplication else {
             return "-- " + String(localized: "No checked filter is complete. Choose a column and enter a value.")
         }
+        let filtersToPreview = application.filters
 
-        guard let whereClause = generator.generateWhereClause(from: filtersToPreview, logicMode: state.filterLogicMode)
+        guard let whereClause = generator.generateWhereClause(from: filtersToPreview, logicMode: application.logicMode)
         else {
             let message = FilterSQLGenerator.refusalMessage(for: filtersToPreview, databaseType: databaseType)
                 ?? String(localized: "This database cannot filter rows with these conditions.")
             return "-- \(message)"
         }
         return whereClause
-    }
-
-    private func filtersForPreview(in state: TabFilterState) -> [TableFilter] {
-        state.filters.filter { $0.isEnabled && $0.isValid }
     }
 
     // MARK: - Private
@@ -608,7 +607,7 @@ final class FilterCoordinator: ObservableObject {
     }
 }
 
-extension FilterCoordinator: FilterPanelActions {
+extension FilterCoordinator: FilterBarActions, FilterBarPatternSearching {
     func focusGrid() {
         parent.focusActiveGrid()
     }

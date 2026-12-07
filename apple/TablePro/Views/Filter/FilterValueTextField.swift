@@ -44,6 +44,7 @@ struct FilterValueTextField: NSViewRepresentable {
     var placeholder: String = ""
     var completionSource: FilterCompletionSource = .staticValues([])
     var allowsMultiLine: Bool = false
+    var isMonospaced: Bool = false
     var onSubmit: () -> Void = {}
     var onCancel: () -> Void = {}
     var onApplyAlone: (() -> Void)?
@@ -252,9 +253,10 @@ struct FilterValueTextField: NSViewRepresentable {
 
     // SwiftUI sets a hosted control's size from the environment, so the font follows it rather than
     // keeping a fixed size that mismatched the pop-ups beside it.
-    private static func applyFont(to field: NSTextField, controlSize: NSControl.ControlSize) {
+    private static func applyFont(to field: NSTextField, controlSize: NSControl.ControlSize, isMonospaced: Bool = false) {
         field.controlSize = controlSize
-        field.font = .systemFont(ofSize: NSFont.systemFontSize(for: controlSize))
+        let size = NSFont.systemFontSize(for: controlSize)
+        field.font = isMonospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size)
     }
 
     private static func controlSize(of environment: EnvironmentValues) -> NSControl.ControlSize {
@@ -269,7 +271,7 @@ struct FilterValueTextField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let textField = SubstitutionDisabledTextField()
         textField.bezelStyle = .roundedBezel
-        Self.applyFont(to: textField, controlSize: Self.controlSize(of: context.environment))
+        Self.applyFont(to: textField, controlSize: Self.controlSize(of: context.environment), isMonospaced: isMonospaced)
         textField.placeholderString = placeholder
         textField.delegate = context.coordinator
         textField.stringValue = text
@@ -312,8 +314,9 @@ struct FilterValueTextField: NSViewRepresentable {
         context.coordinator.textField = textField
 
         let controlSize = Self.controlSize(of: context.environment)
-        if textField.font?.pointSize != NSFont.systemFontSize(for: controlSize) {
-            Self.applyFont(to: textField, controlSize: controlSize)
+        if textField.font?.pointSize != NSFont.systemFontSize(for: controlSize)
+            || textField.font?.fontDescriptor.symbolicTraits.contains(.monoSpace) != isMonospaced {
+            Self.applyFont(to: textField, controlSize: controlSize, isMonospaced: isMonospaced)
         }
         textField.placeholderString = placeholder
         // The completion provider can arrive after the first layout, so resolve pairing on every update.

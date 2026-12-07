@@ -1,12 +1,13 @@
 //
-//  QueryTabFilterPanel.swift
+//  TableFilterBar.swift
 //  TablePro
 //
 
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
-internal struct QueryTabFilterPanel: View {
+internal struct TableFilterBar: View {
     @ObservedObject var coordinator: MainContentCoordinator
     /// The panel draws `coordinator.selectedTabFilterState`, which lives on `QueryTabManager.tabs`
     /// and not on the coordinator, so the store that publishes it has to be named here. Without it
@@ -31,7 +32,7 @@ internal struct QueryTabFilterPanel: View {
     ]
 
     var body: some View {
-        FilterPanelView(
+        FilterBar(
             state: coordinator.filterCoordinator.selectedTabFilterStateBinding,
             configuration: configuration,
             actions: coordinator.filterCoordinator
@@ -62,20 +63,27 @@ internal struct QueryTabFilterPanel: View {
         SuggestionSource(tableName: coordinator.currentTableName, scope: coordinator.selectedTabScope)
     }
 
-    private var configuration: FilterPanelConfiguration {
-        FilterPanelConfiguration(
+    private var configuration: FilterBarConfiguration {
+        let descriptor = coordinator.browseFilterDescriptor
+        return FilterBarConfiguration(
             columns: columns,
             primaryKeyColumn: primaryKeyColumn,
             enumValuesByColumn: enumValuesByColumn,
             fieldPaths: fieldPaths,
             valueCompletionKeywords: isSQLDialect ? Self.sqlKeywords : [],
-            offersRawFilter: PluginManager.shared.supportsRawFilter(for: databaseType),
-            rawFilterLabel: rawFilterLabel,
+            modes: FilterBarModes(
+                offersRawClause: PluginManager.shared.supportsRawFilter(for: databaseType),
+                usesKeyPattern: descriptor != nil
+            ),
+            rawModeLabel: isSQLDialect ? String(localized: "SQL") : String(localized: "Raw Filter"),
+            rawClauseKeyword: isSQLDialect ? "WHERE" : nil,
             rawSQLCompletionProvider: rawSQLCompletionProvider,
+            rawClauseError: rawClauseError,
             caseMatching: .engine(PluginManager.shared.caseSensitivityStyle(for: databaseType)),
             offersMatchAny: PluginManager.shared.supportsMatchAnyFilters(for: databaseType),
             sqlPreview: coordinator.filterCoordinator,
-            presetStore: FilterPresetStorage.shared
+            presetStore: FilterPresetStorage.shared,
+            pattern: descriptor.map { FilterBarPattern(descriptor: $0, search: coordinator.filterCoordinator) }
         )
     }
 
@@ -83,9 +91,13 @@ internal struct QueryTabFilterPanel: View {
         PluginManager.shared.sqlDialect(for: databaseType) != nil
     }
 
-    /// "Raw SQL" is the wrong name on a store that takes a filter document rather than SQL.
-    private var rawFilterLabel: String {
-        isSQLDialect ? String(localized: "Raw SQL") : String(localized: "Raw Filter")
+    // The server's refusal of the clause that runs, shown under the field it came from.
+    private var rawClauseError: String? {
+        guard let tab = tabManager.selectedTab,
+              let message = tab.execution.errorMessage, !message.isEmpty,
+              let clause = tab.filterState.rawClause,
+              tab.filterState.aloneFilterID == clause.id else { return nil }
+        return message
     }
 
     /// A relational driver reports no field paths, so this settles to an empty list without a

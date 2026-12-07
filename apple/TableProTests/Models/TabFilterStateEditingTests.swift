@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProUIModels
 import Testing
 
 struct TabFilterStateEditingTests {
@@ -24,52 +25,50 @@ struct TabFilterStateEditingTests {
     @Test("A new row takes the default column the settings name")
     func newFilterDefaultColumn() {
         let columns = ["id", "name"]
-        let resolved = { (column: FilterDefaultColumn, primaryKey: String?, offersRaw: Bool) -> String in
+        let resolved = { (column: FilterDefaultColumn, primaryKey: String?) -> String in
             TabFilterState.newFilter(
                 settings: self.settings(column),
                 columns: columns,
-                primaryKeyColumn: primaryKey,
-                offersRawFilter: offersRaw
+                primaryKeyColumn: primaryKey
             ).columnName
         }
 
-        #expect(resolved(.rawSQL, nil, true) == TableFilter.rawSQLColumn)
-        #expect(resolved(.primaryKey, "name", true) == "name")
-        #expect(resolved(.primaryKey, nil, true) == "id")
-        #expect(resolved(.anyColumn, "name", true) == "id")
+        #expect(resolved(.rawSQL, "name") == "name")
+        #expect(resolved(.rawSQL, nil) == "id")
+        #expect(resolved(.primaryKey, "name") == "name")
+        #expect(resolved(.primaryKey, nil) == "id")
+        #expect(resolved(.anyColumn, "name") == "id")
     }
 
-    @Test("Raw SQL as the default column means the first column when the host offers no raw filter")
-    func rawDefaultFallsBackToFirstColumn() {
+    @Test("A condition row never becomes the clause: Raw SQL as the default opens the bar on the clause instead")
+    func rawDefaultOpensTheClauseMode() {
         let filter = TabFilterState.newFilter(
             settings: settings(.rawSQL),
             columns: ["city", "country"],
-            primaryKeyColumn: "country",
-            offersRawFilter: false
+            primaryKeyColumn: "country"
         )
 
-        #expect(filter.columnName == "city")
+        #expect(filter.columnName == "country")
         #expect(!filter.isRawSQL)
+        let clauseEngine = FilterBarModes(offersRawClause: true, usesKeyPattern: false)
+        let conditionsOnly = FilterBarModes(offersRawClause: false, usesKeyPattern: false)
+        #expect(TabFilterState.openingMode(settings: settings(.rawSQL), modes: clauseEngine) == .raw)
+        #expect(TabFilterState.openingMode(settings: settings(.rawSQL), modes: conditionsOnly) == .conditions)
+        #expect(TabFilterState.openingMode(settings: settings(.primaryKey), modes: clauseEngine) == .conditions)
     }
 
     @Test("With no columns a new row names none, whatever the default")
     func newFilterWithoutColumns() {
-        for column in [FilterDefaultColumn.primaryKey, .anyColumn] {
-            let filter = TabFilterState.newFilter(
-                settings: settings(column), columns: [], primaryKeyColumn: nil, offersRawFilter: true
-            )
+        for column in FilterDefaultColumn.allCases {
+            let filter = TabFilterState.newFilter(settings: settings(column), columns: [], primaryKeyColumn: nil)
             #expect(filter.columnName.isEmpty, "\(column)")
         }
-        let rawless = TabFilterState.newFilter(
-            settings: settings(.rawSQL), columns: [], primaryKeyColumn: nil, offersRawFilter: false
-        )
-        #expect(rawless.columnName.isEmpty)
     }
 
     @Test("A new row takes the default operator and that operator's usual case setting")
     func newFilterOperator() {
         let filter = TabFilterState.newFilter(
-            settings: settings(.anyColumn, .contains), columns: ["name"], primaryKeyColumn: nil, offersRawFilter: true
+            settings: settings(.anyColumn, .contains), columns: ["name"], primaryKeyColumn: nil
         )
 
         #expect(filter.filterOperator == .contains)
@@ -83,7 +82,7 @@ struct TabFilterStateEditingTests {
         var state = state([TestFixtures.makeTableFilter(column: "id")])
 
         let id = state.addFilter(
-            settings: settings(.anyColumn), columns: ["name"], primaryKeyColumn: nil, offersRawFilter: true
+            settings: settings(.anyColumn), columns: ["name"], primaryKeyColumn: nil
         )
 
         #expect(state.filters.count == 2)
@@ -98,7 +97,7 @@ struct TabFilterStateEditingTests {
         var state = state([first, last])
 
         let id = state.addFilter(
-            settings: settings(.anyColumn), columns: ["name"], primaryKeyColumn: nil, offersRawFilter: true,
+            settings: settings(.anyColumn), columns: ["name"], primaryKeyColumn: nil,
             after: first.id
         )
 
@@ -265,19 +264,20 @@ struct TabFilterStateEditingTests {
         }
     }
 
-    @Test("Remove All hides the bar and stops filtering")
-    func removingAllFilters() {
+    @Test("Clear removes every condition and the clause, stops filtering and keeps the bar open")
+    func clearing() {
         var state = state([
             TestFixtures.makeTableFilter(column: "id"),
-            TestFixtures.makeTableFilter(column: "name")
+            TestFixtures.makeTableFilter(column: "name"),
+            .rawCondition("id > 1")
         ]).applyingCheckedRows()
         state.isVisible = true
 
-        let next = state.removingAllFilters()
+        let next = state.clearing()
 
         #expect(next.filters.isEmpty)
         #expect(!next.isFiltering)
-        #expect(!next.isVisible)
+        #expect(next.isVisible)
     }
 
     @Test("Applying in the current mode keeps a row applied alone alone")
@@ -342,7 +342,11 @@ struct TabFilterStateEditingTests {
         state.filterLogicMode = .or
         let applied = state.applied
 
-        state.loadPreset(FilterPreset(name: "Names", filters: [presetRow]))
+        state.loadPreset(
+            FilterPreset(name: "Names", filters: [presetRow]),
+            modes: FilterBarModes(offersRawClause: true, usesKeyPattern: false),
+            offersAnyColumn: false
+        )
 
         #expect(state.filters == [presetRow])
         #expect(state.applied == applied)
@@ -430,7 +434,9 @@ struct TabFilterStateEditingTests {
             TableFilter(columnName: "Column 1", value: "c"),
             TableFilter.rawCondition("1 = 1"),
         ]
-        var state = state(rows).applyingCheckedRows()
+        // A clause running beside conditions comes only from a state the previous stable saved.
+        var state = state(rows)
+        state.applied = AppliedFilters(filters: rows, logicMode: .and)
         let moves = ["Column 2": "Column 3", "Column 3": "Column 2"]
 
         state.remapColumns { moves[$0] ?? ($0 == "Column 1" ? nil : $0) }

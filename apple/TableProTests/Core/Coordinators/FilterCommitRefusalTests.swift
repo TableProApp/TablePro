@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProUIModels
 import Testing
 
 @testable import TablePro
@@ -38,7 +39,7 @@ struct FilterCommitRefusalTests {
         #expect(refused.filterState.filters.count == 1)
     }
 
-    @Test("A raw condition the boundary check refuses is reported with its reason and never runs")
+    @Test("A SQL clause the boundary check refuses is reported with its reason and never runs")
     func refusedRawConditionNamesTheReason() throws {
         let tabManager = QueryTabManager()
         let coordinator = MainContentCoordinator(
@@ -48,6 +49,7 @@ struct FilterCommitRefusalTests {
         )
         var tab = QueryTab(title: "users", query: "unfiltered", tabType: .table, tableName: "users")
         tab.filterState.filters = [TableFilter.rawCondition("status = 'a' -- temp")]
+        tab.filterState.mode = .raw
         tabManager.tabs.append(tab)
         tabManager.selectedTabId = tab.id
 
@@ -63,7 +65,7 @@ struct FilterCommitRefusalTests {
         #expect(refused.filterState.filters.count == 1)
     }
 
-    @Test("A refused Apply keeps the filters that were running")
+    @Test("A refused SQL clause keeps the conditions that were running")
     func refusedApplyKeepsWhatRan() throws {
         let tabManager = QueryTabManager()
         let coordinator = MainContentCoordinator(
@@ -76,6 +78,7 @@ struct FilterCommitRefusalTests {
         var tab = QueryTab(title: "users", query: "filtered by status", tabType: .table, tableName: "users")
         tab.filterState.filters = [running, TableFilter.rawCondition("status = 'a' -- temp")]
         tab.filterState.applied = .checkedRows(of: [running], logicMode: .and)
+        tab.filterState.mode = .raw
         tabManager.tabs.append(tab)
         tabManager.selectedTabId = tab.id
 

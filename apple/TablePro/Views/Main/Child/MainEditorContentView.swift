@@ -781,19 +781,15 @@ struct MainEditorContentView: View {
         if tab.filterState.isVisible && tab.tabType == .table
             && tab.display.resultsViewMode.showsRowFilters
         {
-            if let descriptor = coordinator.browseFilterDescriptor {
-                KeyPatternSearchBar(coordinator: coordinator, descriptor: descriptor)
-            } else {
-                QueryTabFilterPanel(
-                    coordinator: coordinator,
-                    tabManager: tabManager,
-                    // Hidden columns leave the SELECT, not the table, so a row can still filter on one.
-                    columns: coordinator.columnsForVisibilityPicker(for: tab, resultColumns: rows.columns),
-                    primaryKeyColumn: changeManager.primaryKeyColumn,
-                    databaseType: connection.type,
-                    enumValuesByColumn: rows.filterPickerValues
-                )
-            }
+            TableFilterBar(
+                coordinator: coordinator,
+                tabManager: tabManager,
+                // Hidden columns leave the SELECT, not the table, so a row can still filter on one.
+                columns: coordinator.columnsForVisibilityPicker(for: tab, resultColumns: rows.columns),
+                primaryKeyColumn: changeManager.primaryKeyColumn,
+                databaseType: connection.type,
+                enumValuesByColumn: rows.filterPickerValues
+            )
             Divider()
         }
     }

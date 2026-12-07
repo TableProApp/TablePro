@@ -46,7 +46,6 @@ final class DataFileController: ObservableObject {
     private(set) var chosenDialect: DelimitedDialect?
 
     @Published var filterState = TabFilterState()
-    @Published var searchText = ""
     @Published var sortState = SortState() {
         didSet {
             guard gridModel.store.sortState != sortState else { return }
@@ -264,7 +263,6 @@ final class DataFileController: ObservableObject {
         inferredKinds = sheet.kinds
         kindOverrides = [:]
         filterState = TabFilterState()
-        searchText = ""
         sortState = SortState()
         sortReferences = []
         displayKeys = nil
