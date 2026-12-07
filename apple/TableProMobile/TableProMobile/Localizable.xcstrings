@@ -1106,6 +1106,10 @@
         }
       }
     },
+    "%1$@, %2$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -1428,6 +1432,10 @@
     },
     "^[Delete %lld Row](inflect: true)?" : {
 
+    },
+    "+%lld" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "+%lld more columns" : {
       "localizations" : {
@@ -2748,6 +2756,9 @@
           }
         }
       }
+    },
+    "Add tags with Manage Tags in the connection list." : {
+
     },
     "Add the CA certificate that signed the server's certificate, or set SSL Mode to Required." : {
 
@@ -6148,6 +6159,8 @@
       "generatesSymbol" : false
     },
     "Connected" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -6439,6 +6452,9 @@
           }
         }
       }
+    },
+    "Connection Info" : {
+
     },
     "Connection Is Read-Only" : {
 
@@ -8682,6 +8698,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Development environment" : {
+
+    },
     "Device" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -8818,6 +8837,15 @@
           }
         }
       }
+    },
+    "Disconnect" : {
+
+    },
+    "Disconnect from %@?" : {
+
+    },
+    "Disconnect?" : {
+
     },
     "Disconnected" : {
       "localizations" : {
@@ -9731,6 +9759,9 @@
     "Envelope" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Environment" : {
+
     },
     "Environments & Status" : {
       "extractionState" : "manual",
@@ -14205,6 +14236,12 @@
         }
       }
     },
+    "Local" : {
+
+    },
+    "Local environment" : {
+
+    },
     "Local File" : {
 
     },
@@ -15253,6 +15290,9 @@
     "Name or UUID" : {
 
     },
+    "Navigator" : {
+
+    },
     "Network" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -15682,6 +15722,9 @@
       "generatesSymbol" : false
     },
     "No columns found in the file." : {
+
+    },
+    "No Connection Selected" : {
 
     },
     "No Connections" : {
@@ -16738,6 +16781,9 @@
         }
       }
     },
+    "On" : {
+
+    },
     "ON DELETE %@" : {
       "localizations" : {
         "ko" : {
@@ -17158,6 +17204,9 @@
           }
         }
       }
+    },
+    "Open in New Window" : {
+
     },
     "Open it in TablePro on your Mac." : {
 
@@ -18188,6 +18237,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Pick a connection to browse its objects." : {
+
+    },
     "Pick a table to browse its rows." : {
       "localizations" : {
         "ko" : {
@@ -18611,6 +18663,12 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Production" : {
+
+    },
+    "Production environment" : {
+
+    },
     "Profile \"%@\" has a source_profile chain that is too long to resolve." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -19024,6 +19082,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Queries" : {
+
+    },
     "Queries on the Lock Screen" : {
       "localizations" : {
         "ko" : {
@@ -19084,6 +19145,9 @@
       }
     },
     "Query Blocked" : {
+
+    },
+    "Query Editor" : {
 
     },
     "Query Error" : {
@@ -21349,6 +21413,12 @@
         }
       }
     },
+    "Search Databases" : {
+
+    },
+    "Search History" : {
+
+    },
     "Search Icons" : {
 
     },
@@ -21688,6 +21758,9 @@
           }
         }
       }
+    },
+    "Server version %@" : {
+
     },
     "Servers & Network" : {
       "extractionState" : "manual",
@@ -23113,6 +23186,9 @@
     "SSL Mode Unavailable" : {
 
     },
+    "SSL/TLS" : {
+
+    },
     "SSO portal returned HTTP %lld for profile \"%@\"." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -23329,6 +23405,12 @@
     "Stack" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Staging" : {
+
+    },
+    "Staging environment" : {
+
     },
     "Star" : {
       "extractionState" : "manual",
@@ -26616,6 +26698,9 @@
 
     },
     "The MongoDB script engine could not start." : {
+
+    },
+    "The open transaction is rolled back and its uncommitted changes are discarded." : {
 
     },
     "The operation violates a database constraint." : {
