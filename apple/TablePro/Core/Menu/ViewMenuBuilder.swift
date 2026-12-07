@@ -39,7 +39,6 @@ enum ViewMenuBuilder {
                 action: #selector(MainSplitViewController.toggleAssistant(_:)),
                 keyboard: keyboard
             ),
-            modeSubmenu(keyboard: keyboard),
             MenuItemFactory.separator,
             // These reveal a collapsed sidebar too, where its own scope control is off screen.
             MenuItemFactory.item(
@@ -128,28 +127,6 @@ enum ViewMenuBuilder {
             MenuItemFactory.separator,
             MenuItemFactory.item(.enterFullScreen, action: #selector(NSWindow.toggleFullScreen(_:)))
         ]
-    }
-
-    // Browse and Agent as a checked pair sharing one selector, the shape the View As submenu uses.
-    private static func modeSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
-        let items = ConnectionWorkspaceContentMode.allCases.map { mode -> NSMenuItem in
-            let item = MenuItemFactory.item(
-                mode.localizedTitle,
-                action: #selector(MainSplitViewController.setContentModeFromMenu(_:))
-            )
-            item.representedObject = mode.rawValue
-            return item
-        }
-        // One chord toggles; a key on one arm of the radio pair would leave the other unreachable from the keyboard.
-        let container = MenuItemFactory.submenu(String(localized: "Mode"), items: items)
-        let toggle = MenuItemFactory.item(
-            .toggleAgentMode,
-            action: #selector(MainSplitViewController.toggleContentModeFromMenu(_:)),
-            keyboard: keyboard
-        )
-        container.submenu?.addItem(.separator())
-        container.submenu?.addItem(toggle)
-        return container
     }
 
     // From the enum, so a mode cannot reach the toolbar switcher without a menu item and a key.

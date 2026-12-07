@@ -16,7 +16,7 @@ internal final class LaunchIntentRouter {
             case .openConnection,
                  .openTable,
                  .openQuery,
-                 .openAgentSession,
+                 .openAssistant,
                  .openDatabaseURL,
                  .openDatabaseFile,
                  .openSQLFile,
@@ -161,7 +161,7 @@ internal final class LaunchIntentRouter {
             title = String(localized: "Pairing Failed")
         case .installPlugin:
             title = String(localized: "Plugin Installation Failed")
-        case .openConnection, .openTable, .openQuery, .openAgentSession, .openDatabaseURL,
+        case .openConnection, .openTable, .openQuery, .openAssistant, .openDatabaseURL,
              .openDatabaseFile, .reopenClosedTab:
             title = String(localized: "Connection Failed")
         case .openSQLFile, .openDataFile:

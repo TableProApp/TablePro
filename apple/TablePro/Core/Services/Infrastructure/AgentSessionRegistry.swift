@@ -74,11 +74,46 @@ internal final class AgentSessionRegistry: ObservableObject {
                 self.objectWillChange.send()
                 Task { @MainActor [weak self] in self?.persist() }
             }
+        observeFloor(of: session)
+    }
+
+    // MARK: - Safe Mode floor
+
+    // The level lives on the engine, which a stored session builds only when shown, so both are watched.
+    private func observeFloor(of session: AgentSession) {
+        let connectionId = session.connectionId
+        floorCancellables[session.id] = session.objectWillChange
+            .merge(with: session.engineDidLoad)
+            .sink { [weak self] _ in self?.scheduleFloorCheck(for: connectionId) }
+    }
+
+    private func scheduleFloorCheck(for connectionId: UUID) {
+        guard pendingFloorChecks.insert(connectionId).inserted else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.pendingFloorChecks.remove(connectionId)
+            self.checkFloor(for: connectionId)
+        }
+    }
+
+    private func checkFloor(for connectionId: UUID) {
+        let holds = holdsSafeModeFloor(for: connectionId)
+        guard holds != floorHolders.contains(connectionId) else { return }
+        if holds {
+            floorHolders.insert(connectionId)
+        } else {
+            floorHolders.remove(connectionId)
+        }
+        onFloorChange(connectionId)
+    }
+
+    internal func holdsSafeModeFloor(for connectionId: UUID) -> Bool {
+        sessions.contains { $0.connectionId == connectionId && $0.holdsSafeModeFloor }
     }
 
     // MARK: - Reading
 
-    // The rail's order. Two stamped in the same instant list the one added last first.
+    // Latest first. Two stamped in the same instant list the one added last first.
     internal func sessions(for connectionId: UUID) -> [AgentSession] {
         sessions.enumerated()
             .filter { $0.element.connectionId == connectionId }
@@ -98,15 +133,8 @@ internal final class AgentSessionRegistry: ObservableObject {
     // Falls back to the latest of any, so a window after a relaunch, with every session stopped, carries on.
     internal func currentSession(for connectionId: UUID) -> AgentSession? {
         let owned = sessions(for: connectionId)
-        switch displayed[connectionId] {
-        case .session(let id)?:
-            if let match = owned.first(where: { $0.id == id }) {
-                return match
-            }
-        case .nothing?:
-            return nil
-        case nil:
-            break
+        if let id = displayed[connectionId], let match = owned.first(where: { $0.id == id }) {
+            return match
         }
         return owned.first { !$0.status.isEnded } ?? owned.first
     }
@@ -115,13 +143,7 @@ internal final class AgentSessionRegistry: ObservableObject {
         guard sessions.contains(where: { $0.id == sessionId && $0.connectionId == connectionId }) else {
             return
         }
-        displayed[connectionId] = .session(sessionId)
-    }
-
-    // A stopped session is shown only once someone opens it, which resumes it.
-    private func handOverDisplay(from session: AgentSession) {
-        let next = sessions(for: session.connectionId).first { $0.id != session.id && !$0.status.isEnded }
-        displayed[session.connectionId] = next.map { .session($0.id) } ?? .nothing
+        displayed[connectionId] = sessionId
     }
 
     // MARK: - Writing
@@ -135,10 +157,11 @@ internal final class AgentSessionRegistry: ObservableObject {
             viewModel: makeEngine(id, nil)
         )
         sessions.append(session)
-        displayed[connectionId] = .session(id)
+        displayed[connectionId] = id
         observeActivity(of: session)
         persist()
         attachRemoteTools(to: session)
+        scheduleFloorCheck(for: connectionId)
         return session
     }
 
@@ -147,12 +170,14 @@ internal final class AgentSessionRegistry: ObservableObject {
         if let existing = currentSession(for: connectionId) {
             existing.resume()
             attachRemoteTools(to: existing)
+            scheduleFloorCheck(for: connectionId)
             return existing
         }
         guard startingIfNeeded else { return nil }
         return startSession(for: connectionId)
     }
 
+    // An action that would interrupt a reply still streaming gets a conversation of its own beside it.
     @discardableResult
     internal func resolveIdleSession(for connectionId: UUID) -> AgentSession {
         if let current = resolveSession(for: connectionId, startingIfNeeded: false),
@@ -160,19 +185,6 @@ internal final class AgentSessionRegistry: ObservableObject {
             return current
         }
         return startSession(for: connectionId)
-    }
-
-    // The panes are handed over first, so no window shows the session when its memory is released.
-    internal func stopSession(id: UUID) {
-        guard let session = session(id: id) else { return }
-        let isShown = currentSession(for: session.connectionId) === session
-        session.stop()
-        detachRemoteTools(from: id)
-        if isShown {
-            handOverDisplay(from: session)
-        }
-        session.release()
-        persist()
     }
 
     // A connection can be hosted by two windows, and one of them closing is not the connection going away.
@@ -195,19 +207,7 @@ internal final class AgentSessionRegistry: ObservableObject {
         if !live.isEmpty {
             persist()
         }
-    }
-
-    // Only an explicit, confirmed user action reaches here.
-    internal func removeSession(id: UUID) {
-        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
-        let session = sessions[index]
-        let isShown = currentSession(for: session.connectionId) === session
-        discard(session)
-        sessions.remove(at: index)
-        if isShown {
-            handOverDisplay(from: session)
-        }
-        persist()
+        checkFloor(for: connectionId)
     }
 
     // A deleted connection, from this Mac or another: nothing can open its sessions again.
@@ -220,6 +220,7 @@ internal final class AgentSessionRegistry: ObservableObject {
         sessions.removeAll { $0.connectionId == connectionId }
         displayed[connectionId] = nil
         persist()
+        checkFloor(for: connectionId)
     }
 
     // A session never opened has no engine, so its transcript is deleted from the store directly.
@@ -231,6 +232,7 @@ internal final class AgentSessionRegistry: ObservableObject {
         detachRemoteTools(from: session.id)
         AIProviderFactory.resetCopilotConversation(sessionId: session.id)
         activityCancellables[session.id] = nil
+        floorCancellables[session.id] = nil
         if let engine {
             if let conversationId { engine.deleteStoredConversations([conversationId]) }
             engine.forgetTranscript()

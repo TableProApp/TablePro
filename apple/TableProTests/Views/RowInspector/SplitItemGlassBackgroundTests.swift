@@ -45,10 +45,4 @@ struct SplitItemGlassBackgroundTests {
     func inspectorFieldListShowsTheGlass() {
         #expect(drawsListMaterial(fieldList()) == !ThemeWindowBackdrop.canReachChrome)
     }
-
-    @Test("The agent's proposed statements let the trailing pane's glass show through on macOS 26 and later")
-    func proposedStatementsShowTheGlass() {
-        let statements = [ProposedStatement(id: "1", sql: "SELECT 1", toolName: "run_query", state: .ran)]
-        #expect(drawsListMaterial(AgentProposedStatementsView(statements: statements)) == !ThemeWindowBackdrop.canReachChrome)
-    }
 }

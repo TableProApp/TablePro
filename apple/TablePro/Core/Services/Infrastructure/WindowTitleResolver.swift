@@ -26,13 +26,10 @@ enum WindowTitleResolver {
         String(localized: "SQL Query")
     }
 
-    // A window that is not showing content names its connection, never a tab it stopped showing. Agent mode names the
-    // conversation over the tabs. Wherever the title is not the connection, the subtitle names it and its database, so
-    // the connection stays named with the rail hidden.
+    // A window that is not showing content names its connection, never a tab it stopped showing. Wherever the title is
+    // not the connection, the subtitle names it and its database, so the connection stays named with the rail hidden.
     static func resolveWindow(
         pane: ConnectionWindowPane,
-        contentMode: ConnectionWorkspaceContentMode,
-        agentSessionTitle: String?,
         connection: DatabaseConnection?,
         databaseName: String?,
         tab: QueryTab?,
@@ -41,13 +38,6 @@ enum WindowTitleResolver {
     ) -> ResolvedWindowTitle {
         let connectionName = connection?.name ?? ""
         let location = subtitle(connectionName: connectionName, databaseName: databaseName)
-
-        switch ConnectionWindowPaneResolver.detailMode(for: pane, contentMode: contentMode) {
-        case .agent:
-            return agentTitle(agentSessionTitle, subtitle: location)
-        case .browse:
-            break
-        }
 
         guard pane == .content else {
             return connectionTitle(connectionName)
@@ -73,14 +63,6 @@ enum WindowTitleResolver {
 
     private static func connectionTitle(_ name: String) -> ResolvedWindowTitle {
         ResolvedWindowTitle(title: name.isBlank ? fallbackTitle : name, subtitle: "")
-    }
-
-    // A conversation is not a file, so no proxy icon, whatever file the tab behind it was opened from.
-    private static func agentTitle(_ sessionTitle: String?, subtitle: String) -> ResolvedWindowTitle {
-        guard let sessionTitle, !sessionTitle.isBlank else {
-            return ResolvedWindowTitle(title: ConnectionWorkspaceContentMode.agent.localizedTitle, subtitle: subtitle)
-        }
-        return ResolvedWindowTitle(title: sessionTitle, subtitle: subtitle)
     }
 
     static func title(for tabType: TabType) -> String {

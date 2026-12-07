@@ -12,11 +12,10 @@ internal enum TrailingPaneMenuSection: Hashable {
     case conversations
     // Kept apart from the conversations because it deletes.
     case clearRecents
-    case resultView
 }
 
 // Each surface draws its own header, since `WorkspacePanes` parents one surface's controller at a time; this one
-// value keeps the three the same shape.
+// value keeps the two the same shape.
 internal struct TrailingPaneHeaderModel: Equatable {
     internal let surface: TrailingPaneSurface
     internal let segments: [TrailingPaneSurface]
@@ -26,13 +25,12 @@ internal struct TrailingPaneHeaderModel: Equatable {
     // `inspectorRendering` is nil when the selection has one rendering only, so no JSON command is offered over it.
     internal init(
         surface: TrailingPaneSurface,
-        contentMode: ConnectionWorkspaceContentMode,
         isAIEnabled: Bool,
         inspectorRendering: InspectorViewMode? = nil,
         hasContent: Bool = true
     ) {
         self.surface = surface
-        self.segments = TrailingPaneSurfaceResolver.selectable(contentMode: contentMode, isAIEnabled: isAIEnabled)
+        self.segments = TrailingPaneSurfaceResolver.selectable(isAIEnabled: isAIEnabled)
         self.menuSections = hasContent ? Self.sections(for: surface, inspectorRendering: inspectorRendering) : []
     }
 
@@ -50,7 +48,6 @@ internal struct TrailingPaneHeaderModel: Equatable {
         switch surface {
         case .inspector: String(localized: "Inspector Options")
         case .assistant: String(localized: "Assistant Options")
-        case .agentResult: String(localized: "Result Options")
         }
     }
 
@@ -63,8 +60,6 @@ internal struct TrailingPaneHeaderModel: Equatable {
             inspectorRendering == .json ? [.jsonReading] : []
         case .assistant:
             [.conversations, .clearRecents]
-        case .agentResult:
-            [.resultView]
         }
     }
 }

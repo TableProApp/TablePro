@@ -32,9 +32,12 @@ internal final class AgentSession: ObservableObject, Identifiable {
             let viewModel = makeEngine(id, storedConversationId)
             engine = .loaded(viewModel)
             observeEngine(viewModel)
+            engineDidLoad.send()
             return viewModel
         }
     }
+
+    internal let engineDidLoad = PassthroughSubject<Void, Never>()
 
     internal var viewModelIfLoaded: AIChatViewModel? {
         guard case .loaded(let viewModel) = engine else { return nil }
@@ -262,5 +265,19 @@ internal struct AgentSessionRecord: Codable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, connectionId, conversationId, status, title, startedAt, lastActiveAt, schemaVersion
+    }
+
+    // One per connection, the one last worked in; a tie keeps the one added last. Order otherwise unchanged.
+    internal static func compacted(_ records: [AgentSessionRecord]) -> [AgentSessionRecord] {
+        var keptIndex: [UUID: Int] = [:]
+        for (index, record) in records.enumerated() {
+            if let current = keptIndex[record.connectionId],
+               records[current].lastActiveAt > record.lastActiveAt {
+                continue
+            }
+            keptIndex[record.connectionId] = index
+        }
+        let kept = Set(keptIndex.values)
+        return records.indices.filter { kept.contains($0) }.map { records[$0] }
     }
 }

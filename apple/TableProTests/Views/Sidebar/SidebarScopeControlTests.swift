@@ -167,33 +167,6 @@ struct SidebarScopeControlTests {
         #expect(chosen.isEmpty)
     }
 
-    /// Agent mode draws its session rail where the object list goes, so the scope and the filter
-    /// both stand down, and the list takes their height rather than sitting under an empty band.
-    @Test("Agent mode hides the scope row and the filter row, and the list takes their height")
-    func agentModeHidesTheChrome() throws {
-        let container = SidebarContainerViewController()
-        container.view.frame = NSRect(x: 0, y: 0, width: Self.sidebarMinimum, height: 600)
-        container.view.layoutSubtreeIfNeeded()
-        let list = try #require(container.children.first?.view)
-        let browsingTop = list.frame.maxY
-
-        container.setChromeHidden(true)
-        container.view.layoutSubtreeIfNeeded()
-        let control = try #require(container.view.subviews.compactMap { $0 as? SidebarScopeControl }.first)
-        let filter = try #require(container.view.subviews.compactMap { $0 as? NSStackView }.first)
-
-        #expect(container.isChromeHidden)
-        #expect(control.isHidden)
-        #expect(filter.isHidden)
-        #expect(list.frame.maxY > browsingTop, "The list stayed under the hidden rows")
-
-        container.setChromeHidden(false)
-        container.view.layoutSubtreeIfNeeded()
-        #expect(!control.isHidden)
-        #expect(!filter.isHidden)
-        #expect(abs(list.frame.maxY - browsingTop) < 0.5)
-    }
-
     /// The state reaches the control through a run-loop hop and then a main-actor job, so the test
     /// has to give the main thread back rather than spin it: a run loop spun inside this test runs
     /// no main-actor job, measured, because the test is one.

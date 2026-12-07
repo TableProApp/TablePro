@@ -246,10 +246,10 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         Self.lifecycleLogger.debug("[switch] windowDidBecomeKey seq=\(seq) total ms=\(Int(Date().timeIntervalSince(t0) * 1_000))")
     }
 
-    // Every undo domain registering on the window lands in the selected connection's history for the mode on screen.
+    // Every undo domain registering on the window lands in the selected connection's history.
     internal func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
         guard let host = window.contentViewController as? MainSplitViewController else { return nil }
-        return host.workspaces.selected?.activeUndoManager
+        return host.workspaces.selected?.undoManager
     }
 
     internal func windowDidResignKey(_ notification: Notification) {

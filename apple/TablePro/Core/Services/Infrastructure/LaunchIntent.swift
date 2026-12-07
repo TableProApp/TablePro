@@ -12,7 +12,7 @@ internal enum LaunchIntent: @unchecked Sendable {
         objectType: TableInfo.TableType? = nil
     )
     case openQuery(connectionId: UUID, sql: String)
-    case openAgentSession(connectionId: UUID, prompt: String?)
+    case openAssistant(connectionId: UUID)
     case importConnection(ConnectionBundle)
     case openSQLFile(URL)
     case openDatabaseFile(URL, DatabaseType)
@@ -32,7 +32,7 @@ internal enum LaunchIntent: @unchecked Sendable {
         case .openConnection(let id),
              .openTable(let id, _, _, _, _, _),
              .openQuery(let id, _),
-             .openAgentSession(let id, _):
+             .openAssistant(let id):
             return id
         case .reopenClosedTab(let entry):
             return entry.connectionId

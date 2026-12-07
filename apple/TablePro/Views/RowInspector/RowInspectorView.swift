@@ -12,19 +12,13 @@ import TableProUIModels
 internal struct RowInspectorView: View {
     @ObservedObject private var state: RowInspectorState
     private let paneState: TrailingPaneState
-    private let contentMode: ConnectionWorkspaceContentMode
     private let connection: DatabaseConnection
 
     @Environment(\.commandActions) private var commandActions
 
-    internal init(
-        paneState: TrailingPaneState,
-        contentMode: ConnectionWorkspaceContentMode,
-        connection: DatabaseConnection
-    ) {
+    internal init(paneState: TrailingPaneState, connection: DatabaseConnection) {
         _state = ObservedObject(wrappedValue: paneState.inspector)
         self.paneState = paneState
-        self.contentMode = contentMode
         self.connection = connection
     }
 
@@ -39,7 +33,6 @@ internal struct RowInspectorView: View {
         VStack(spacing: 0) {
             TrailingPaneHeaderView(
                 surface: .inspector,
-                contentMode: contentMode,
                 paneState: paneState,
                 inspectorRendering: offeredRendering
             ) { section in
@@ -70,7 +63,7 @@ internal struct RowInspectorView: View {
         switch section {
         case .jsonReading:
             JSONReadingCommands(viewModel: state.jsonViewModel)
-        case .conversations, .clearRecents, .resultView:
+        case .conversations, .clearRecents:
             EmptyView()
         }
     }

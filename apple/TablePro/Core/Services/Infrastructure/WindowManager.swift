@@ -359,9 +359,6 @@ internal final class WindowManager {
         }
 
         targetHost.selectHostedConnection(targetConnectionId)
-        if target.resolvedContentMode == .agent {
-            targetHost.setContentMode(.browse, for: targetConnectionId)
-        }
         bringToFront(targetHost.view.window)
         if DatabaseManager.shared.activeSessions[targetConnectionId]?.reportedStatus.isConnected != true {
             targetHost.reconnectWorkspaceIfIdle(targetConnectionId, adoptsSSHProfileEdits: false)
@@ -590,13 +587,7 @@ internal final class WindowManager {
         hostedWorkspaces().compactMap { $0.sessionState?.coordinator }
     }
 
-    /// Every window's controller hosting this connection, for a command whose result the other
-    /// windows have to be told about rather than discover.
-    ///
-    /// A workspace nobody selected repairs itself on selection through its pane render key, but a
-    /// second window showing the same connection has that workspace selected already, so nothing
-    /// there is about to ask. Closing or deleting an agent session from one window is exactly that
-    /// case: the other window's assistant is pointed at a session that has gone.
+    // A second window showing the same connection has it selected already, so it is told rather than left to discover.
     internal func hostControllers(for connectionId: UUID) -> [MainSplitViewController] {
         hosts().filter { $0.workspaces.workspace(for: connectionId) != nil }
     }

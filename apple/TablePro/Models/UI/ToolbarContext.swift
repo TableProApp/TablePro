@@ -11,7 +11,6 @@ internal struct ToolbarContext: Equatable {
     // A newly opened window can have no selected tab.
     internal let tabKind: TabType?
     internal let resultsMode: ResultsViewMode?
-    internal let contentMode: ConnectionWorkspaceContentMode
 
     // A running query does not make the session unavailable.
     internal let isConnected: Bool
@@ -51,7 +50,6 @@ internal struct ToolbarContext: Equatable {
     internal struct VisibilityKey: Equatable {
         internal let tabKind: TabType?
         internal let resultsMode: ResultsViewMode?
-        internal let contentMode: ConnectionWorkspaceContentMode
         internal let supportsImport: Bool
         internal var stagesObjectChanges = false
         internal var showsDebugItems = false
@@ -62,7 +60,6 @@ internal struct ToolbarContext: Equatable {
         VisibilityKey(
             tabKind: tabKind,
             resultsMode: resultsMode,
-            contentMode: contentMode,
             supportsImport: supportsImport,
             stagesObjectChanges: stagesObjectChanges,
             showsDebugItems: showsDebugItems,
@@ -73,7 +70,6 @@ internal struct ToolbarContext: Equatable {
     internal init(
         tabKind: TabType? = nil,
         resultsMode: ResultsViewMode? = nil,
-        contentMode: ConnectionWorkspaceContentMode = .browse,
         isConnected: Bool = false,
         hasSelectedWorkspace: Bool = false,
         canToggleTrailingPane: Bool = false,
@@ -96,7 +92,6 @@ internal struct ToolbarContext: Equatable {
     ) {
         self.tabKind = tabKind
         self.resultsMode = resultsMode
-        self.contentMode = contentMode
         self.isConnected = isConnected
         self.hasSelectedWorkspace = hasSelectedWorkspace
         self.canToggleTrailingPane = canToggleTrailingPane
@@ -141,7 +136,6 @@ internal struct ToolbarContext: Equatable {
         self.init(
             tabKind: key.tabKind,
             resultsMode: key.resultsMode,
-            contentMode: key.contentMode,
             isConnected: isConnected,
             hasSelectedWorkspace: hasSelectedWorkspace,
             canToggleTrailingPane: canToggleTrailingPane,

@@ -7,6 +7,8 @@ import SwiftUI
 
 struct AIChatToolResultBlockView: View {
     let block: ToolResultBlock
+    // Nil when the call is not in the transcript, as in a conversation trimmed to fit.
+    var call: ToolUseBlock?
 
     @State private var isExpanded: Bool = false
 
@@ -36,6 +38,12 @@ struct AIChatToolResultBlockView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.borderless)
+            .help(isExpanded ? String(localized: "Hide the reply") : String(localized: "Show the reply as the model read it"))
+
+            if let queryResult {
+                AIChatQueryResultView(result: queryResult, statement: statement)
+                    .padding(.horizontal, -8)
+            }
 
             if isExpanded {
                 CodeWell(displayContent, font: Self.contentFont)
@@ -54,6 +62,20 @@ struct AIChatToolResultBlockView: View {
         block.isError
             ? String(localized: "Error")
             : String(localized: "Result")
+    }
+
+    private static let queryTools: Set<String> = ["execute_query", "confirm_destructive_operation"]
+
+    private var queryResult: ChatQueryResult? {
+        guard !block.isError, let call, Self.queryTools.contains(call.name) else { return nil }
+        let result = ChatQueryResult.decode(block.content)
+        return result == .unreadable ? nil : result
+    }
+
+    private var statement: String? {
+        guard let call, case .object(let fields) = call.input, case .string(let query)? = fields["query"],
+              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return query
     }
 
     private var displayContent: String {

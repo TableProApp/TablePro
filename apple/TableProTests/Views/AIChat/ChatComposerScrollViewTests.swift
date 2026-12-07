@@ -156,38 +156,4 @@ struct ChatComposerTextViewAccessibilityTests {
         textView.placeholder = "second"
         #expect(textView.accessibilityPlaceholderValue() as? String == "second")
     }
-
-    @Test("The context menu offers the highlight toggle in the state the preference holds")
-    func contextMenuCarriesTheToggle() throws {
-        let textView = ChatComposerNSTextView.make()
-        var toggled = 0
-        textView.onToggleHighlight = { toggled += 1 }
-
-        let event = try #require(NSEvent.mouseEvent(
-            with: .rightMouseDown,
-            location: NSPoint(x: 10, y: 10),
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        ))
-
-        textView.highlightEnabled = true
-        let onMenu = try #require(textView.menu(for: event))
-        let onItem = try #require(onMenu.items.last)
-        #expect(onItem.state == .on)
-
-        textView.highlightEnabled = false
-        let offMenu = try #require(textView.menu(for: event))
-        let offItem = try #require(offMenu.items.last)
-        #expect(offItem.state == .off)
-
-        let action = try #require(offItem.action)
-        _ = offItem.target as AnyObject?
-        NSApp.sendAction(action, to: offItem.target, from: offItem)
-        #expect(toggled == 1)
-    }
 }

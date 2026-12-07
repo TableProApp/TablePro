@@ -5,29 +5,26 @@ internal enum TrailingPaneHeaderMetrics {
     internal static let height: CGFloat = 30
 }
 
-// `TrailingPaneHeaderModel` decides the picker, title and menu, so the three surfaces cannot draw it three ways.
+// `TrailingPaneHeaderModel` decides the picker, title and menu, so the two surfaces cannot draw it two ways.
 internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
     private let surface: TrailingPaneSurface
-    private let contentMode: ConnectionWorkspaceContentMode
     private let paneState: TrailingPaneState?
     private let inspectorRendering: InspectorViewMode?
     private let hasContent: Bool
     private let menuSection: (TrailingPaneMenuSection) -> MenuSectionContent
 
-    // Live: turning the assistant off changes nothing the pane's render key holds while browsing.
+    // Live: turning the assistant off changes nothing the pane's render key holds.
     @ObservedObject private var aiSettings = AppSettingsManager.shared.aiSlice
 
-    // `paneState` is nil for the result column and for a session that went; there is no stored surface to write.
+    // `paneState` is nil over a connection with no state yet; there is no stored surface to write.
     internal init(
         surface: TrailingPaneSurface,
-        contentMode: ConnectionWorkspaceContentMode,
         paneState: TrailingPaneState?,
         inspectorRendering: InspectorViewMode? = nil,
         hasContent: Bool = true,
         @ViewBuilder menuSection: @escaping (TrailingPaneMenuSection) -> MenuSectionContent
     ) {
         self.surface = surface
-        self.contentMode = contentMode
         self.paneState = paneState
         self.inspectorRendering = inspectorRendering
         self.hasContent = hasContent
@@ -37,7 +34,6 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
     private var model: TrailingPaneHeaderModel {
         TrailingPaneHeaderModel(
             surface: surface,
-            contentMode: contentMode,
             isAIEnabled: aiSettings.value.enabled,
             inspectorRendering: inspectorRendering,
             hasContent: hasContent
@@ -137,7 +133,6 @@ private struct TrailingPaneSurfacePicker: View {
         Binding(
             get: { state.surface },
             set: { surface in
-                guard surface.isUserSelectable else { return }
                 state.surface = surface
             }
         )

@@ -10,8 +10,6 @@ enum FileMenuBuilder {
     // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
     private static let closeTitleDelegate = CloseCommandMenuDelegate()
     private static let importFormatDelegate = ImportFormatMenuDelegate()
-    private static let agentSessionDelegate = AgentSessionMenuDelegate()
-    private static let conversationHistoryDelegate = ConversationHistoryMenuDelegate()
     private static let revertToDelegate = QueryTabRevertMenuDelegate()
     private static let projectDelegate = ProjectMenuDelegate()
     private static let teamPublishDelegate = TeamPublishMenuDelegate()
@@ -24,7 +22,6 @@ enum FileMenuBuilder {
                 action: #selector(WelcomeWindowController.newConnectionGroup(_:))
             ),
             MenuItemFactory.item(.newTab, action: #selector(MainSplitViewController.newEditorTab(_:)), keyboard: keyboard),
-            sessionSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 .manageConnections,
                 action: #selector(AppDelegate.manageConnections(_:)),
@@ -131,45 +128,6 @@ enum FileMenuBuilder {
         return container
     }
 
-    // Each item leaves `target` nil, so the window validates it through the responder chain.
-    private static func sessionSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
-        MenuItemFactory.submenu(String(localized: "Session"), items: [
-            MenuItemFactory.item(
-                .newAgentSession,
-                action: #selector(MainSplitViewController.newAgentSession(_:)),
-                keyboard: keyboard
-            ),
-            // A leaf beside the list: AppKit ignores a key equivalent on an item that owns a submenu.
-            MenuItemFactory.item(
-                .openAgentSession,
-                action: #selector(MainSplitViewController.openAgentSession(_:)),
-                keyboard: keyboard
-            ),
-            recentSessionsSubmenu(),
-            MenuItemFactory.item(
-                .closeAgentSession,
-                action: #selector(MainSplitViewController.closeAgentSession(_:)),
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                .deleteAgentSession,
-                action: #selector(MainSplitViewController.deleteAgentSession(_:)),
-                keyboard: keyboard
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                .newAIConversation,
-                action: #selector(MainSplitViewController.newAIConversation(_:)),
-                keyboard: keyboard
-            ),
-            conversationHistorySubmenu(),
-            MenuItemFactory.item(
-                String(localized: "Clear Recents…"),
-                action: #selector(MainSplitViewController.clearAIConversations(_:))
-            )
-        ])
-    }
-
     // The scope the connection lists show, away from Import > Open Project Folder…, which scans a source folder.
     private static func projectSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Project"), items: [])
@@ -183,20 +141,6 @@ enum FileMenuBuilder {
         container.identifier = TeamPublishMenuGroup.identifier
         container.submenu?.delegate = teamPublishDelegate
         container.isHidden = true
-        return container
-    }
-
-    // Filled when it opens; a list built with the menu bar would be frozen at launch.
-    private static func recentSessionsSubmenu() -> NSMenuItem {
-        let container = MenuItemFactory.submenu(String(localized: "Recent Sessions"), items: [])
-        container.submenu?.delegate = agentSessionDelegate
-        return container
-    }
-
-    // Filled when it opens, since the set changes with every reply.
-    private static func conversationHistorySubmenu() -> NSMenuItem {
-        let container = MenuItemFactory.submenu(String(localized: "Conversation History"), items: [])
-        container.submenu?.delegate = conversationHistoryDelegate
         return container
     }
 

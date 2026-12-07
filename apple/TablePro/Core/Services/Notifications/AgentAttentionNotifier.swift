@@ -162,8 +162,11 @@ extension AgentAttentionNotifier: NotificationHandling {
               let window = host.view.window else { return }
         window.makeKeyAndOrderFront(nil)
         host.selectHostedConnection(session.connectionId)
-        host.setContentMode(.agent, for: session.connectionId)
-        host.openAgentSession(id: session.id, connectionId: session.connectionId)
+        session.resume()
+        host.workspaces.workspace(for: session.connectionId)?.agentSessions
+            .setDisplayedSession(session.id, for: session.connectionId)
+        host.followDisplayedAssistantSession(hosting: session.connectionId)
+        host.showAssistant()
     }
 
     private func session(from userInfo: [AnyHashable: Any]) -> AgentSession? {
@@ -180,7 +183,6 @@ internal enum AgentSessionVisibility {
             guard let window = host.view.window, window.occlusionState.contains(.visible),
                   let workspace = host.workspaces.selected,
                   workspace.connectionId == session.connectionId else { return false }
-            if workspace.displayedAgentSession?.id == session.id { return true }
             return host.isAssistantVisible
                 && workspace.agentSessions.currentSession(for: session.connectionId)?.id == session.id
         }

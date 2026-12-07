@@ -107,11 +107,6 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case showFavoritesList
     case toggleInspector
     case toggleAssistant
-    case toggleAgentMode
-    case newAgentSession
-    case openAgentSession
-    case closeAgentSession
-    case deleteAgentSession
     case newAIConversation
     case toggleFilters
     case toggleHistory

@@ -13,15 +13,14 @@ internal struct ToolbarViewSwitcherState: Equatable {
 
     internal static let empty = ToolbarViewSwitcherState(modes: [], selected: nil, isEnabled: false)
 
-    // Same answer as View > Result View: browse mode, and only the modes the tab offers now. A tab with no result yet
+    // Same answer as View > Result View: only the modes the tab offers now. A tab with no result yet
     // keeps the segments its kind brings, dimmed, so the first run does not reflow the titlebar.
     internal static func resolve(
         tabKind: TabType?,
-        contentMode: ConnectionWorkspaceContentMode,
         availableModes: [ResultsViewMode],
         selected: ResultsViewMode?
     ) -> ToolbarViewSwitcherState {
-        guard contentMode == .browse, let baseModes = baseModes(for: tabKind) else { return .empty }
+        guard let baseModes = baseModes(for: tabKind) else { return .empty }
         guard !availableModes.isEmpty else {
             return ToolbarViewSwitcherState(modes: baseModes, selected: nil, isEnabled: false)
         }

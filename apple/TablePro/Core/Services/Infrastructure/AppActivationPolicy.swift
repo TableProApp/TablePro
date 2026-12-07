@@ -74,7 +74,7 @@ internal extension LaunchIntent {
         case .openConnection,
              .openTable,
              .openQuery,
-             .openAgentSession,
+             .openAssistant,
              .importConnection,
              .openSQLFile,
              .openDatabaseFile,

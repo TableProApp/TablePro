@@ -23,14 +23,12 @@ struct MenuValidationContext: Equatable {
     var hasSelectedWorkspace = false
     // From `ConnectionWindowPhase`, not the coordinator, which outlives a lost session and kept commands lit while dialing.
     var isConnected = false
-    // Session commands belong to the rail, which only Agent mode shows.
-    var isAgentMode = false
-    // The session the menu item names, else the rail's highlighted one; nil dims Open, Close and Delete Session.
-    var agentSessionTarget: AgentSessionStatus?
     // False until the assistant is opened, and with AI off, matching how the pane's own menu dims the same three.
     var hasAssistantConversation = false
     // Separate from `hasAssistantConversation`: a conversation started and never sent has a model and nothing to switch to.
     var hasStoredConversations = false
+    // The conversation on screen has been saved, so there is something to delete.
+    var hasActiveConversation = false
     var isReadOnly = false
     var canUseTableResultCommands = false
     var canUseGridFindCommands = false
@@ -181,8 +179,7 @@ extension MainSplitViewController: NSMenuItemValidation {
     static func resolvedEnablement(_ selector: Selector, context: MenuValidationContext) -> Bool? {
         guard let answer = ownEnablement(selector, context: context) else { return nil }
         if context.isPresentingSheet, sheetCommandSelectors.contains(selector) { return false }
-        guard context.isAgentMode else { return answer }
-        return answer && agentModeSelectors.contains(selector)
+        return answer
     }
 
     private static func ownEnablement(_ selector: Selector, context: MenuValidationContext) -> Bool? {
@@ -206,10 +203,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(previewFKReference(_:)), #selector(openValueEditor(_:)):
             return false
 
-        // Agent mode hides the tab strip; on `isConnected` alone these switched tabs behind the conversation or did nothing.
         // Only Select Tab N sets `requestedTabNumber`; Select Last Tab needs just the second tab.
         case #selector(selectNumberedTab(_:)), #selector(selectLastEditorTab(_:)):
-            guard context.isConnected, !context.isAgentMode, context.editorTabCount > 1 else { return false }
+            guard context.isConnected, context.editorTabCount > 1 else { return false }
             guard let number = context.requestedTabNumber else { return true }
             return number >= 1 && number <= context.editorTabCount
 
@@ -247,9 +243,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(switchConnection(_:)):
             return context.hasSelectedWorkspace
         case #selector(selectNextEditorTab(_:)), #selector(selectPreviousEditorTab(_:)):
-            return context.isConnected && !context.isAgentMode && context.editorTabCount > 1
+            return context.isConnected && context.editorTabCount > 1
         case #selector(switchToRecentTab(_:)), #selector(switchToLeastRecentTab(_:)):
-            return context.isConnected && !context.isAgentMode && context.hasRecentTabToSwitchTo
+            return context.isConnected && context.hasRecentTabToSwitchTo
 
         case #selector(closeOtherTabs(_:)):
             return context.canCloseOtherTabs
@@ -258,7 +254,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(closeAllTabs(_:)):
             return context.canCloseAllTabs
         case #selector(togglePinnedEditorTab(_:)):
-            return context.isConnected && !context.isAgentMode && context.canPinEditorTab
+            return context.isConnected && context.canPinEditorTab
 
         case #selector(importData(_:)), #selector(importDataFormat(_:)):
             return context.isConnected && !context.isReadOnly && context.hasImportFormats
@@ -267,10 +263,6 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(restoreDatabase(_:)):
             return context.isConnected && context.supportsRestore && !context.isReadOnly
 
-        // Not `isConnected`: Agent mode shows the typed prompt while dialling, the state this command is most wanted in.
-        case #selector(setContentModeFromMenu(_:)),
-             #selector(toggleContentModeFromMenu(_:)):
-            return context.hasSelectedWorkspace && AppSettingsManager.shared.ai.enabled
         case #selector(previewSQL(_:)):
             return context.isConnected && context.hasDataPendingChanges
         // Only query tabs have a results pane; `isConnected` alone lit it on seven kinds and wrote an unguarded collapse flag.
@@ -338,7 +330,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(showTableHealth(_:)):
             return context.isConnected && context.supportsTableHealth && context.hasDatabase
         case #selector(openLiveMessages(_:)):
-            return context.isConnected && !context.isAgentMode && context.canOpenLiveMessages
+            return context.isConnected && context.canOpenLiveMessages
 
         case #selector(toggleFilterBar(_:)):
             return context.isConnected && context.canUseTableResultCommands
@@ -447,13 +439,11 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(rollBackOpenTransaction(_:)),
     ]
 
-    // Agent mode does not draw the debug tab these act on.
     private static func isRoutineDebugCommandEnabled(
         _ selector: Selector,
         context: MenuValidationContext
     ) -> Bool? {
         guard routineDebugSelectors.contains(selector) else { return nil }
-        guard !context.isAgentMode else { return false }
         let debug = context.routineDebug
         switch selector {
         case #selector(chooseRoutineToDebug(_:)): return context.isConnected && debug.canChooseRoutine
@@ -523,28 +513,11 @@ extension MainSplitViewController: NSMenuItemValidation {
         // Needs a connection on screen, which is what can hold a selection, not merely a window.
         case #selector(clearSelection(_:)): return context.isConnected
 
-        default: return isAgentSessionCommandEnabled(selector, context: context)
+        default: return isConversationCommandEnabled(selector, context: context)
         }
     }
 
-    // No live connection needed: the rail stands in every phase and a session outlives its connection.
-    private static func isAgentSessionCommandEnabled(
-        _ selector: Selector,
-        context: MenuValidationContext
-    ) -> Bool? {
-        switch selector {
-        case #selector(newAgentSession(_:)):
-            return context.isAgentMode
-        case #selector(openAgentSession(_:)), #selector(deleteAgentSession(_:)):
-            return context.isAgentMode && context.agentSessionTarget != nil
-        case #selector(closeAgentSession(_:)):
-            return context.isAgentMode && context.agentSessionTarget?.isEnded == false
-        default:
-            return isConversationCommandEnabled(selector, context: context)
-        }
-    }
-
-    // Answers in both modes (one conversation, two surfaces), dimmed on the same conditions as the pane header's menu.
+    // Dimmed on the same conditions as the Assistant header's menu.
     private static func isConversationCommandEnabled(
         _ selector: Selector,
         context: MenuValidationContext
@@ -554,48 +527,12 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.hasAssistantConversation
         case #selector(switchAIConversation(_:)), #selector(clearAIConversations(_:)):
             return context.hasAssistantConversation && context.hasStoredConversations
+        case #selector(deleteAIConversation(_:)):
+            return context.hasAssistantConversation && context.hasActiveConversation
         default:
             return nil
         }
     }
-
-    // Agent mode mounts no browse content, so the window answers there only for the window, the connection and the conversation.
-    static let agentModeSelectors: Set<Selector> = [
-        #selector(switchConnection(_:)),
-        #selector(closeConnection(_:)),
-        #selector(requestDisconnect),
-        #selector(setSafeModeLevel(_:)),
-        #selector(toggleManualCommit(_:)),
-        #selector(commitOpenTransaction(_:)),
-        #selector(rollBackOpenTransaction(_:)),
-        #selector(releaseFileLock(_:)),
-        #selector(openContainerSwitcher(_:)),
-        #selector(openSchemaSwitcher(_:)),
-        #selector(switchToSchema(_:)),
-        #selector(switchToDatabase(_:)),
-        #selector(switchSessionContext(_:)),
-        #selector(setFavoriteDatabaseEnvironment(_:)),
-        #selector(removeFavoriteDatabase(_:)),
-        #selector(setContentModeFromMenu(_:)),
-        #selector(toggleContentModeFromMenu(_:)),
-        #selector(newAgentSession(_:)),
-        #selector(openAgentSession(_:)),
-        #selector(closeAgentSession(_:)),
-        #selector(deleteAgentSession(_:)),
-        #selector(newAIConversation(_:)),
-        #selector(switchAIConversation(_:)),
-        #selector(clearAIConversations(_:)),
-        #selector(focusAssistant(_:)),
-        #selector(focusInspector(_:)),
-        #selector(toggleWorkspaceRail(_:)),
-        #selector(focusConnections(_:)),
-        #selector(showPreviousWorkspace(_:)),
-        #selector(showNextWorkspace(_:)),
-        #selector(switchToRecentTab(_:)),
-        #selector(switchToLeastRecentTab(_:)),
-        #selector(undo(_:)),
-        #selector(redo(_:)),
-    ]
 
     // Each presents a sheet on this window; a window with a sheet attached takes no second one.
     static let sheetCommandSelectors: Set<Selector> = [
@@ -637,8 +574,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(closeOtherTabs(_:)),
         #selector(closeTabsForOtherContainers(_:)),
         #selector(closeAllTabs(_:)),
-        #selector(closeAgentSession(_:)),
-        #selector(deleteAgentSession(_:)),
+        #selector(deleteAIConversation(_:)),
         #selector(clearAIConversations(_:)),
         #selector(commitOpenTransaction(_:)),
         #selector(rollBackOpenTransaction(_:)),
@@ -741,22 +677,20 @@ extension MainSplitViewController: NSMenuItemValidation {
         var context = MenuValidationContext()
         context.hasSelectedWorkspace = true
         context.isConnected = Self.isConnected(phase: workspace.phase, pane: workspace.resolvedPane)
-        context.isAgentMode = workspace.resolvedContentMode == .agent
         context.supportsServerDashboard = workspace.sessionState?.coordinator.commandActions?
             .supportsServerDashboard ?? false
         return context
     }
 
-    // Rail facts and Focus Assistant come from the window: off the connection they dimmed with no coordinator or in Agent mode.
+    // Rail facts and Focus Assistant come from the window: off the connection they dimmed with no coordinator.
     var menuValidationContext: MenuValidationContext {
         let conversations = assistantConversationModel
         guard let actions = commandActions else {
             return MenuValidationContext(
                 hasSelectedWorkspace: workspaces.selectedConnectionId != nil,
-                isAgentMode: contentMode == .agent,
-                agentSessionTarget: agentSessionTarget(for: nil)?.status,
                 hasAssistantConversation: conversations != nil,
                 hasStoredConversations: conversations?.conversations.isEmpty == false,
+                hasActiveConversation: conversations?.activeConversationID != nil,
                 canFocusConnections: canFocusConnections,
                 canFocusAssistant: canFocusAssistant,
                 canMoveTabToConnection: canMoveSelectedTabToConnection,
@@ -768,10 +702,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         return MenuValidationContext(
             hasSelectedWorkspace: workspaces.selectedConnectionId != nil,
             isConnected: isConnected,
-            isAgentMode: contentMode == .agent,
-            agentSessionTarget: agentSessionTarget(for: nil)?.status,
             hasAssistantConversation: conversations != nil,
             hasStoredConversations: conversations?.conversations.isEmpty == false,
+            hasActiveConversation: conversations?.activeConversationID != nil,
             isReadOnly: actions.isReadOnly,
             canUseTableResultCommands: actions.canUseTableResultCommands,
             canUseGridFindCommands: actions.canUseGridFindCommands,
@@ -852,8 +785,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             canSearchDatabase: actions.canSearchDatabase,
             canBuildJoinQuery: actions.canBuildJoinQuery,
             hasMaintenanceOperations: !actions.maintenanceOperations.isEmpty,
-            canUndo: contentMode == .browse ? actions.canUndo : agentUndoManager?.canUndo == true,
-            canRedo: contentMode == .browse ? actions.canRedo : agentUndoManager?.canRedo == true,
+            canUndo: actions.canUndo,
+            canRedo: actions.canRedo,
             hasEditorForFind: EditorEventRouter.shared.keyWindowHasEditor,
             hasSelectionForFind: EditorEventRouter.shared.keyWindowEditorHasSelectionForFind,
             hasActiveGridFind: actions.hasActiveGridFind,
@@ -921,8 +854,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             columns: { resultColumnMenuState },
             readoutActions: { commandActions?.readoutActions ?? [] }
         )
-        guard Self.agentSessionSelectors.contains(action) else { return context }
-        context.agentSessionTarget = agentSessionTarget(for: menuItem)?.status
         return context
     }
 
@@ -963,26 +894,12 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(resetResultColumns(_:)),
     ]
 
-    // The only selectors that may read a session id out of a menu item.
-    private static let agentSessionSelectors: Set<Selector> = [
-        #selector(openAgentSession(_:)),
-        #selector(closeAgentSession(_:)),
-        #selector(deleteAgentSession(_:)),
-    ]
-
-    private func isCurrentContentMode(_ menuItem: NSMenuItem) -> Bool {
-        guard let raw = menuItem.representedObject as? String,
-              let mode = ConnectionWorkspaceContentMode(rawValue: raw) else { return false }
-        return contentMode == mode
-    }
-
     // Write only on change: any title or state write re-lays out an open menu and cancels tracking, so a click dismissed it.
     private func applyDynamicTitle(to menuItem: NSMenuItem) {
         guard let action = menuItem.action else { return }
         switch action {
         case #selector(toggleSidebar(_:)):
             setTitle(isSidebarCollapsed ? "Show Sidebar" : "Hide Sidebar", on: menuItem)
-        // In Agent mode the pane toggle names the result column instead of an inspector nobody sees.
         case #selector(toggleInspector(_:)):
             setResolvedTitle(TrailingPaneCommandResolver.paneToggleTitle(trailingPaneCommandContext), on: menuItem)
         case #selector(toggleAssistant(_:)):
@@ -1039,8 +956,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             setState(commandActions?.wrapsGridText == true ? .on : .off, on: menuItem)
         case #selector(setResultView(_:)):
             setState(isCurrentResultView(menuItem) ? .on : .off, on: menuItem)
-        case #selector(setContentModeFromMenu(_:)):
-            setState(isCurrentContentMode(menuItem) ? .on : .off, on: menuItem)
         case #selector(toggleManualCommit(_:)):
             applyManualCommitState(to: menuItem)
         case #selector(useFlatSidebarLayout(_:)):
@@ -1099,13 +1014,12 @@ extension MainSplitViewController: NSMenuItemValidation {
 
     // The mode is in `representedObject`, so enablement needs the item, not the selector the shared table keys on.
     private func canShowResultView(_ menuItem: NSMenuItem) -> Bool {
-        guard contentMode == .browse else { return false }
         guard let raw = menuItem.representedObject as? String,
               let mode = ResultsViewMode(rawValue: raw) else { return false }
         return commandActions?.availableResultsViewModes.contains(mode) ?? false
     }
 
-    // Uses the status the list is built from: the connection's own floor is blind to Agent mode and enabled a level held at Alert.
+    // Uses the status the list is built from: the connection's own floor is blind to the Assistant's and enabled a level held at Alert.
     private func canChooseSafeModeLevel(_ menuItem: NSMenuItem) -> Bool {
         guard isConnected,
               let raw = menuItem.representedObject as? String,

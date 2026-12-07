@@ -25,9 +25,9 @@ extension MainSplitViewController {
         commandActions?.newTab()
     }
 
-    // The strip's words for the same command. Agent mode shows no tab, so it names what a window with none would close.
+    // The strip's words for the same command; a window with no tab names what it would close.
     var closeCommandTitle: String? {
-        if contentMode == .browse, commandActions?.hasOpenTab == true { return String(localized: "Close Tab") }
+        if commandActions?.hasOpenTab == true { return String(localized: "Close Tab") }
         if let workspace = workspaces.selected,
            let entry = WorkspaceCloseAction.closableEntry(
                connectionId: workspace.connectionId,
@@ -44,10 +44,6 @@ extension MainSplitViewController {
         guard let actions = commandActions else {
             guard let connectionId = workspaces.selectedConnectionId else { return false }
             WindowManager.shared.closeWindow(for: connectionId)
-            return true
-        }
-        guard contentMode == .browse else {
-            actions.closeWorkspace()
             return true
         }
         // A window holding only a moved tab closes with it, after `closeTabAwaiting` so a cancelled save prompt keeps both.

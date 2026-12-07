@@ -43,14 +43,16 @@ struct AIChatToolUseBlockView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 4) {
-                        Text(callingLabel)
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                        Text(block.name)
+                        Text(title)
                             .fontWeight(.semibold)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if let status = ChatToolTitle.status(for: block.approvalState) {
+                            Text(status)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
                     }
                     .font(.caption)
                     if hasInput {
@@ -66,6 +68,7 @@ struct AIChatToolUseBlockView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.borderless)
+            .help(block.name)
 
             if isPending, let proposedStatement {
                 CodeWell(proposedStatement, font: themeEngine.valueFontSwiftUI)
@@ -98,8 +101,6 @@ struct AIChatToolUseBlockView: View {
         .padding(.horizontal, 8)
     }
 
-    /// A destructive statement is confirmed every time it is proposed. No standing grant, no Safe
-    /// Mode level and no earlier answer covers the next one.
     private var allowsStandingGrant: Bool {
         ChatToolRegistry.shared.tool(named: block.name)?.mode != .agentOnly
     }
@@ -134,8 +135,6 @@ struct AIChatToolUseBlockView: View {
         )
     }
 
-    /// The statement itself, when the call carries one, so the user answers about SQL rather than
-    /// about a tool name with a JSON blob under it. The whole input stays behind the disclosure.
     private var proposedStatement: String? {
         guard case .object(let fields) = block.input,
               case .string(let query)? = fields["query"],
@@ -143,13 +142,8 @@ struct AIChatToolUseBlockView: View {
         return query
     }
 
-    private var callingLabel: String {
-        switch block.approvalState {
-        case .pending:   return String(localized: "Pending approval for")
-        case .cancelled: return String(localized: "Cancelled")
-        case .denied:    return String(localized: "Blocked")
-        case .approved:  return String(localized: "Calling")
-        }
+    private var title: String {
+        ChatToolTitle.title(forTool: block.name, input: block.input)
     }
 
     private var hasInput: Bool {

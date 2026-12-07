@@ -45,8 +45,7 @@ internal extension MainSplitViewController {
     var showsEditorTabStrip: Bool {
         ConnectionWindowPaneResolver.showsTabStrip(
             preferenceEnabled: isTabBarEnabled,
-            pane: currentPane,
-            contentMode: contentMode
+            pane: currentPane
         )
     }
 

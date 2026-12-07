@@ -14,7 +14,7 @@ extension MainSplitViewController {
 
     // Nil off a table tab, so the submenu's checkmark never names another tab's interval.
     var tableAutoRefreshInterval: TableAutoRefreshInterval? {
-        guard contentMode == .browse, isConnected else { return nil }
+        guard isConnected else { return nil }
         return commandActions?.tableAutoRefreshInterval
     }
 
