@@ -48,7 +48,7 @@ extension MainContentCoordinator {
                 pendingDeletes: pendingDeletes,
                 tableOperationOptions: tableOperationOptions
             )
-            toolbarState.previewStatements = plan.displayStatements
+            toolbarState.previewStatements = plan.displayStatements + stagedObjectStatements()
         } catch {
             toolbarState.previewStatements = [
                 String(format: String(localized: "-- Error generating SQL: %@"), error.localizedDescription)

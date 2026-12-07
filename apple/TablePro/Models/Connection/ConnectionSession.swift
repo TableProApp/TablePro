@@ -34,6 +34,7 @@ struct ConnectionSession: Identifiable {
     var pendingTruncates: Set<DatabaseTreeTableRef> = []
     var pendingDeletes: Set<DatabaseTreeTableRef> = []
     var tableOperationOptions: [DatabaseTreeTableRef: TableOperationOptions] = [:]
+    var pendingObjectOperations: [StagedObjectOperation] = []
     // What the sidebar lists and where a new tab opens, never where an open tab queries: a tab carries its own.
     var browseSchema: String?
     var browseDatabase: String?
@@ -118,6 +119,7 @@ struct ConnectionSession: Identifiable {
         pendingTruncates = []
         pendingDeletes = []
         tableOperationOptions = [:]
+        pendingObjectOperations = []
     }
 
     mutating func clearAllState() {
@@ -136,6 +138,7 @@ struct ConnectionSession: Identifiable {
             && pendingTruncates == other.pendingTruncates
             && pendingDeletes == other.pendingDeletes
             && tableOperationOptions == other.tableOperationOptions
+            && pendingObjectOperations == other.pendingObjectOperations
             && browseSchema == other.browseSchema
             && browseDatabase == other.browseDatabase
             && connectionWarning == other.connectionWarning

@@ -77,6 +77,7 @@ struct DatabaseDropRequest: Identifiable, Equatable {
         if dropsDependentObjects {
             lines.append(String(localized: "Objects that depend on them will be dropped too."))
         }
+        lines.append(String(localized: "Nothing is dropped until you save your changes."))
         return lines.joined(separator: "\n\n")
     }
 

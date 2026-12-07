@@ -1,0 +1,116 @@
+//
+//  MainContentCoordinator+StagedObjects.swift
+//  TablePro
+//
+
+import Foundation
+import os
+
+private let stagedObjectsLogger = Logger(subsystem: "com.TablePro", category: "StagedObjects")
+
+extension MainContentCoordinator {
+    var stagedObjectOperations: [StagedObjectOperation] {
+        services.databaseManager.session(for: connectionId)?.pendingObjectOperations ?? []
+    }
+
+    func stageObjectOperation(_ operation: StagedObjectOperation) {
+        services.databaseManager.updateSession(connectionId) { $0.pendingObjectOperations.stage(operation) }
+    }
+
+    func stagedComment(on target: DatabaseObjectTarget) -> String?? {
+        let id = StagedObjectOperation.setComment(target, comment: nil).id
+        for case .setComment(let staged, let comment) in stagedObjectOperations
+        where StagedObjectOperation.setComment(staged, comment: nil).id == id {
+            return .some(comment)
+        }
+        return .none
+    }
+
+    func stageComment(_ draft: ObjectCommentDraft, on target: DatabaseObjectTarget) {
+        let operation = StagedObjectOperation.setComment(target, comment: draft.commentToSave)
+        guard !draft.matchesServer else {
+            services.databaseManager.updateSession(connectionId) { session in
+                session.pendingObjectOperations.removeAll { $0.id == operation.id }
+            }
+            return
+        }
+        stageObjectOperation(operation)
+    }
+
+    func unstageObjectOperations() {
+        services.databaseManager.updateSession(connectionId) { $0.pendingObjectOperations.removeAll() }
+    }
+
+    // In the order staged; the first failure stops the run and stays staged with everything after it.
+    func saveStagedObjectOperations() async -> Bool {
+        let operations = stagedObjectOperations
+        guard !operations.isEmpty else { return true }
+        guard !isSavingStagedObjects else { return false }
+        isSavingStagedObjects = true
+        defer { isSavingStagedObjects = false }
+        for operation in operations {
+            do {
+                if let stagedObjectOperationPerformer {
+                    try await stagedObjectOperationPerformer(operation)
+                } else {
+                    try await perform(operation)
+                }
+            } catch {
+                let failure = GatedOperationFailure(error)
+                if failure.reportsFailure {
+                    stagedObjectsLogger.error("Staged change failed: \(error.publicLogShape, privacy: .public)")
+                }
+                if let message = failure.message {
+                    AlertHelper.showErrorSheet(
+                        title: operation.isDrop
+                            ? String(localized: "Drop Failed")
+                            : String(localized: "Comment Not Saved"),
+                        message: String(format: String(localized: "%1$@: %2$@"), operation.summary, message),
+                        window: contentWindow
+                    )
+                }
+                return false
+            }
+            // Only this entry: one staged again while the save ran is a newer choice and waits for the next Save.
+            services.databaseManager.updateSession(connectionId) { session in
+                if let index = session.pendingObjectOperations.firstIndex(of: operation) {
+                    session.pendingObjectOperations.remove(at: index)
+                }
+            }
+        }
+        return true
+    }
+
+    // What Review Changes lists for each staged object change; a container drop has no statement of its own.
+    func stagedObjectStatements() -> [String] {
+        let driver = services.databaseManager.driver(for: connectionId)
+        return stagedObjectOperations.map { operation in
+            switch operation {
+            case .dropContainer(let ref, _):
+                let entity = ref.kind == .schema
+                    ? PluginManager.shared.schemaEntityName(for: connection.type)
+                    : PluginManager.shared.containerEntityName(for: connection.type)
+                return "-- " + String(format: String(localized: "Drop %1$@ \"%2$@\""), entity, ref.name)
+            case .dropType(let ref, let cascade):
+                return driver?.generateDropTypeSQL(type: ref.type, cascade: cascade)
+                    ?? "-- " + operation.summary
+            case .setComment(let target, let comment):
+                guard let driver else { return "-- " + operation.summary }
+                return ObjectCommentEditing.statement(for: comment, on: target, driver: driver)
+                    ?? "-- " + operation.summary
+            }
+        }
+    }
+
+    private func perform(_ operation: StagedObjectOperation) async throws {
+        switch operation {
+        case .dropContainer(let ref, _):
+            try await dropContainer(ref)
+            services.catalogChangeService.record(.containerDropped(ref, connectionId: connectionId))
+        case .dropType(let ref, let cascade):
+            try await runStagedUserTypeDrop(ref, cascade: cascade)
+        case .setComment(let target, let comment):
+            try await ObjectCommentEditing.setComment(comment, on: target, connection: connection)
+        }
+    }
+}

@@ -189,14 +189,9 @@ extension MainContentCoordinator {
 
     // MARK: - Drop
 
+    // Staged like a sidebar Drop Table: the alert asks about Cascade, and Save runs it (D-22).
     func dropUserType(_ ref: DatabaseTreeUserTypeRef) {
-        guard !safeModeLevel.blocksAllWrites,
-              let scope = services.databaseManager.resolvedScope(
-                  database: ref.database,
-                  schema: ref.schema,
-                  for: connectionId
-              )
-        else { return }
+        guard !safeModeLevel.blocksAllWrites else { return }
         let support = DatabaseObjectToolEligibility.Support.of(services.databaseManager.driver(for: connectionId))
         let prompt = UserTypeDropPrompt(
             qualifiedName: ref.type.qualifiedName,
@@ -204,33 +199,26 @@ extension MainContentCoordinator {
         )
         UserTypeDropAlert.present(prompt: prompt, window: contentWindow) { [weak self] cascade in
             guard let self, let cascade else { return }
-            self.runUserTypeDrop(ref, cascade: cascade, scope: scope)
+            self.stageObjectOperation(.dropType(ref, cascade: cascade))
         }
     }
 
-    private func runUserTypeDrop(_ ref: DatabaseTreeUserTypeRef, cascade: Bool, scope: DatabaseScope) {
-        Task {
-            do {
-                try await UserTypeDropping.drop(
-                    ref.type,
-                    cascade: cascade,
-                    in: scope,
-                    connection: connection,
-                    isConfirmationPreCleared: true
-                )
-            } catch ExecutionGateError.cancelledByUser {
-                return
-            } catch {
-                Self.userTypeLogger.error("Drop Type failed: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Drop Failed"),
-                    message: error.localizedDescription,
-                    window: contentWindow
-                )
-                return
-            }
-            closeTabsForRemovedObjects(ids: userTypeTabIds(database: ref.database, schema: ref.schema, name: ref.type.name))
-            if cascade { Self.refreshTableDefinitions(connectionId: connectionId, database: scope.database) }
+    func runStagedUserTypeDrop(_ ref: DatabaseTreeUserTypeRef, cascade: Bool) async throws {
+        guard let scope = services.databaseManager.resolvedScope(
+            database: ref.database,
+            schema: ref.schema,
+            for: connectionId
+        ) else {
+            throw DatabaseObjectCommandError.notConnected
         }
+        try await UserTypeDropping.drop(
+            ref.type,
+            cascade: cascade,
+            in: scope,
+            connection: connection,
+            isConfirmationPreCleared: true
+        )
+        closeTabsForRemovedObjects(ids: userTypeTabIds(database: ref.database, schema: ref.schema, name: ref.type.name))
+        if cascade { Self.refreshTableDefinitions(connectionId: connectionId, database: scope.database) }
     }
 }

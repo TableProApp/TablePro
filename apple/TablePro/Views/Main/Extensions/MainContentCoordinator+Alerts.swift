@@ -44,6 +44,7 @@ extension MainContentCoordinator {
         let session = services.databaseManager.session(for: connectionId)
         let tableOperations = includingTableOperations
             ? (session?.pendingTruncates.count ?? 0) + (session?.pendingDeletes.count ?? 0)
+                + (session?.pendingObjectOperations.count ?? 0)
             : 0
         let subject = manager.hasChanges
             ? (tab?.tableContext.tableName ?? tab?.title ?? connection.name)

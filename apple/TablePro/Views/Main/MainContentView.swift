@@ -98,7 +98,8 @@ struct MainContentView: View {
                 presenting: coordinator.containerDropRequest
             ) { request in
                 Button(request.confirmButtonTitle, role: .destructive) {
-                    Task { await dropContainers(request) }
+                    coordinator.stageContainerDrop(request)
+                    coordinator.containerDropRequest = nil
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {
                     coordinator.containerDropRequest = nil
@@ -115,11 +116,6 @@ struct MainContentView: View {
                 if !newValue { coordinator.containerDropRequest = nil }
             }
         )
-    }
-
-    private func dropContainers(_ request: DatabaseDropRequest) async {
-        await coordinator.dropContainers(request)
-        coordinator.containerDropRequest = nil
     }
 
     // MARK: - Sheet Content
@@ -226,7 +222,13 @@ struct MainContentView: View {
         case .copyObjects(let launch):
             CopyObjectsSheet(launch: launch, connection: connection)
         case .editObjectComment(let target):
-            ObjectCommentSheet(target: target, connection: connection)
+            ObjectCommentSheet(
+                target: target,
+                connection: connection,
+                stagedComment: coordinator.stagedComment(on: target)
+            ) { draft in
+                coordinator.stageComment(draft, on: target)
+            }
         case .setSequenceNextValue(let target):
             SetSequenceValueSheet(target: target, connection: connection)
         case .editSequence(let target):
@@ -349,7 +351,7 @@ struct MainContentView: View {
             isDestructive: false,
             work: .immediate {
                 coordinator.activeSheet = nil
-                commandActions.saveDataWork()
+                commandActions.saveChanges()
             }
         )
     }
@@ -604,7 +606,8 @@ struct MainContentView: View {
             },
             stagedObjects: StagedObjectNames(
                 truncated: pendingTruncates.map(\.table.name),
-                dropped: pendingDeletes.map(\.table.name)
+                dropped: pendingDeletes.map(\.table.name),
+                objectChanges: coordinator.stagedObjectOperations.map(\.summary)
             )
         )
     }

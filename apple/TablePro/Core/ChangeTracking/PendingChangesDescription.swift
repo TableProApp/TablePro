@@ -5,12 +5,14 @@
 
 import Foundation
 
-// What a Save would write beyond the grid's rows: objects the sidebar staged to truncate or drop.
+// What a Save would write beyond the grid's rows: what the sidebar staged to truncate, drop or comment.
 struct StagedObjectNames: Equatable {
     var truncated: [String] = []
     var dropped: [String] = []
+    // Already worded, in the order staged: "drop sales", "comment on orders_view".
+    var objectChanges: [String] = []
 
-    var count: Int { truncated.count + dropped.count }
+    var count: Int { truncated.count + dropped.count + objectChanges.count }
     var isEmpty: Bool { count == 0 }
 }
 
@@ -35,6 +37,7 @@ enum PendingChangesDescription {
         if rows.deleted > 0 { parts.append(String(format: String(localized: "%lld deleted"), rows.deleted)) }
         let named = objects.truncated.sorted().map { String(format: String(localized: "truncate %@"), $0) }
             + objects.dropped.sorted().map { String(format: String(localized: "drop %@"), $0) }
+            + objects.objectChanges
         parts += named.prefix(maximumNamedObjects)
         if named.count > maximumNamedObjects {
             parts.append(String(format: String(localized: "%lld more"), Int64(named.count - maximumNamedObjects)))

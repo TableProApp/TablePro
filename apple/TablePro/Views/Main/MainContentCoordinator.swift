@@ -395,6 +395,9 @@ final class MainContentCoordinator: ObservableObject {
         await DiscardDecision.ask(prompt, window: window)
     }
     internal var saveBeforeDiscardableAction: (@MainActor (UUID?) async -> Bool)?
+    // Tests run staged object operations against a recorder; nil runs them on the server.
+    internal var stagedObjectOperationPerformer: (@MainActor (StagedObjectOperation) async throws -> Void)?
+    internal var isSavingStagedObjects = false
 
     // Lowered by whichever run raised it, so a table load it turned away is retried whatever path asked.
     internal var isShowingSafeModePrompt = false {
