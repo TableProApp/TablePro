@@ -51,6 +51,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "\"%@\" is a reserved theme identifier." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "\"%@\" is in the list more than once." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -144,6 +148,14 @@
     "“%@” is not a host or host:port" : {
 
     },
+    "\"%@\" is not a TextMate theme." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "\"%@\" is not a valid color. Use #RRGGBB or #RRGGBBAA." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "\"%@\" is not a valid entry point name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -203,6 +215,10 @@
           }
         }
       }
+    },
+    "\"%@\" is not a valid theme identifier." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "\"%@\" is not an AWS region" : {
       "extractionState" : "manual",
@@ -358,6 +374,14 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "\"colors\" in the theme is not a list of colors." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "\"tokenColors\" must be a list of rules or the path to a .tmTheme file." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@" : {
       "localizations" : {
         "ko" : {
@@ -489,6 +513,10 @@
     },
     "%@ changed after this save was prepared, so nothing was changed. Review the save and save again." : {
 
+    },
+    "%@ changed on disk since it was opened. The newer file was kept and reloaded." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%@ changed while its documents were being checked, so nothing was changed. Save again." : {
 
@@ -739,6 +767,10 @@
     },
     "%@ statements" : {
 
+    },
+    "%@ was deleted outside TablePro." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%@ was given arguments it cannot use." : {
       "extractionState" : "manual",
@@ -2043,6 +2075,26 @@
     "A text index cannot be unique." : {
 
     },
+    "A theme author must be one line of at most %d characters." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "A theme name must be one line of at most %d characters." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "A theme named “%@” already exists." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "A token color scope in the theme has more than %d dot-separated parts." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "A token color scope in the theme is longer than %@ characters." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "A tunnel forwards one address, and the node Sentinel names is on the server's own network, so Sentinel mode cannot run through one. Connect to a data node directly, or turn the tunnel off." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -3174,6 +3226,10 @@
     "Also include global saved queries" : {
 
     },
+    "Alternate Row" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Always" : {
 
     },
@@ -4243,6 +4299,10 @@
     "AWS SSO Sign-In Required" : {
 
     },
+    "Background" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Bag" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -4290,6 +4350,10 @@
         }
       }
     },
+    "Binary" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Binary values and values not loaded in full cannot be exported: %@." : {
 
     },
@@ -4334,6 +4398,14 @@
       "generatesSymbol" : false
     },
     "Bookmark" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Bool False" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Bool True" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -4848,6 +4920,10 @@
     },
     "Change Options" : {
 
+    },
+    "Changes" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Changes from iCloud could not be saved on this device. They download again on the next sync." : {
 
@@ -7860,10 +7936,126 @@
     "CSV" : {
 
     },
+    "Current Line" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Current Statement" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Cursor" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Data" : {
 
     },
     "Data & Analytics" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Alternate Row" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Background" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Binary" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Bool False" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Bool True" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Date & Time" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Deleted" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Deleted Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Enum" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Focus Border" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Header Background" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Header Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Inactive Selection" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Inserted" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid JSON" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Line" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Modified" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid NULL Value" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Number" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Row Number" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Selected Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Selection" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid String" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Data Grid UUID" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -8175,6 +8367,10 @@
         }
       }
     },
+    "Date & Time" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Decimal" : {
 
     },
@@ -8294,6 +8490,10 @@
         }
       }
     },
+    "Default Dark" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Default DB" : {
       "localizations" : {
         "ko" : {
@@ -8321,6 +8521,10 @@
           }
         }
       }
+    },
+    "Default Light" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Default Safe Mode" : {
       "localizations" : {
@@ -8701,6 +8905,14 @@
           }
         }
       }
+    },
+    "Deleted" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Deleted Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Delimiter" : {
 
@@ -9356,6 +9568,42 @@
     "Editing a document needs MongoDB 4.0 or later." : {
 
     },
+    "Editor" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Background" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Current Line" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Current Statement" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Cursor" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Invisibles" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Line Number" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Selection" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Editor Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "ElastiCache IAM authentication requires TLS. Enable SSL in the connection's SSL settings." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -9807,6 +10055,10 @@
     },
     "Enter the start URL and SSO Region in this connection's Authentication section, then sign in." : {
 
+    },
+    "Enum" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Envelope" : {
       "extractionState" : "manual",
@@ -11160,6 +11412,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Focus Border" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Focus search" : {
       "localizations" : {
         "ko" : {
@@ -11768,6 +12024,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Grid Line" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Group" : {
       "localizations" : {
         "ko" : {
@@ -11922,6 +12182,14 @@
       "generatesSymbol" : false
     },
     "Hare" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Header Background" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Header Text" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -12926,6 +13194,10 @@
         }
       }
     },
+    "Inactive Selection" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Include byte order mark" : {
 
     },
@@ -13223,6 +13495,10 @@
     "Insert, Skip Existing" : {
 
     },
+    "Inserted" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Inserted: %@" : {
 
     },
@@ -13364,6 +13640,10 @@
     },
     "Invalid number." : {
 
+    },
+    "Invisibles" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "is not null" : {
       "localizations" : {
@@ -13765,6 +14045,8 @@
 
     },
     "Keyword" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -14094,6 +14376,10 @@
 
     },
     "Line Chart" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Line Number" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -14995,6 +15281,10 @@
           }
         }
       }
+    },
+    "Modified" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Modules" : {
       "extractionState" : "manual",
@@ -16684,6 +16974,8 @@
 
     },
     "NULL" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -16716,6 +17008,10 @@
     },
     "NULL text" : {
 
+    },
+    "NULL Value" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Nullable" : {
       "extractionState" : "manual",
@@ -17490,6 +17786,8 @@
 
     },
     "Operator" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -20814,6 +21112,10 @@
     "Row Not Found" : {
 
     },
+    "Row Number" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Row updated" : {
       "localizations" : {
         "ko" : {
@@ -21764,6 +22066,14 @@
     },
     "Selected Rows" : {
 
+    },
+    "Selected Text" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Selection" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Semicolon (;)" : {
 
@@ -23838,6 +24148,10 @@
         }
       }
     },
+    "String" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Structure" : {
 
     },
@@ -24228,6 +24542,42 @@
           }
         }
       }
+    },
+    "Syntax" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax Comment" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax Function" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax Keyword" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax NULL" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax Number" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax Operator" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax String" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Syntax Type" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "System Table" : {
 
@@ -24676,6 +25026,10 @@
     },
     "TablePro does not have this row's stored _id, so it cannot tell which document it is." : {
 
+    },
+    "TablePro does not use these theme keys: %@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "TablePro doesn't support “%@” connections" : {
       "extractionState" : "manual",
@@ -25163,7 +25517,8 @@
       }
     },
     "Text" : {
-
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Text Search" : {
       "extractionState" : "manual",
@@ -26286,6 +26641,10 @@
     "The field “%@” appears more than once." : {
 
     },
+    "The file does not declare a theme format version." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The file does not read as %1$@, so it is read as %2$@." : {
 
     },
@@ -26321,6 +26680,18 @@
           }
         }
       }
+    },
+    "The file is not valid JSON." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The file is too large. A theme file can be at most %@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The file nests arrays and objects more than %d levels deep." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The filter of index %@ is not one SQL expression, so it cannot be written." : {
       "extractionState" : "manual",
@@ -28198,6 +28569,42 @@
         }
       }
     },
+    "The theme has more than %@ token color rules." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme has no colors TablePro can use." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme identifier \"%1$@\" is already used by %2$@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme includes \"%@\", which is not next to it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme includes \"%@\", which is outside its folder. Put that file next to the theme and import again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme includes itself through \"%@\"." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme is missing the required field \"%@\"." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme nests includes more than %d levels deep." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The theme sets \"%@\" more than once." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The top-level field “%@” holds Timestamp(0, 0), which MongoDB replaces with the current time on every save." : {
 
     },
@@ -28268,6 +28675,14 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Theme format %1$d is no longer supported. This version of TablePro reads format %2$d and later." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Theme format %1$d was made for a newer TablePro. This version reads format %2$d and earlier." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "There is no file at \"%@\"." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -28309,6 +28724,10 @@
     },
     "These settings stay on this device. The Mac reads them from its AWS profile." : {
 
+    },
+    "These theme keys need theme format %1$d: %2$@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This _id reads as more than one value type in this collection, such as text and an ObjectId, so TablePro cannot tell which document the row names. Use a query." : {
 
@@ -29216,6 +29635,10 @@
           }
         }
       }
+    },
+    "This file is not a TablePro theme or a VS Code color theme." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This file is not a valid TablePro export" : {
       "extractionState" : "manual",
@@ -31176,6 +31599,10 @@
         }
       }
     },
+    "UUID" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Value" : {
       "localizations" : {
         "ko" : {
@@ -31259,6 +31686,10 @@
           }
         }
       }
+    },
+    "Values" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Values a spreadsheet would read as formulas, written with a leading single quote: %lld. Turn off Sanitize formula-like values to export them unchanged." : {
 
@@ -31770,6 +32201,10 @@
       "generatesSymbol" : false
     },
     "Window" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Window Background" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
