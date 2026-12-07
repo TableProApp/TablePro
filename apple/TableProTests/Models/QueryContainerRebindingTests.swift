@@ -57,11 +57,19 @@ struct QueryContainerRebindingTests {
         #expect(route(.database, switchable: [.database]) == .rebindTab(Self.tab))
     }
 
-    // Alone in another database, a PostgreSQL tab ran with whatever schema another tab left on that connection.
-    @Test("A database pick where schemas scope SQL switches the window and brings the tab along")
-    func databasePickBringsTheTab() {
-        #expect(route(.database) == .switchWithTab(Self.tab))
+    @Test("A database pick moves a focused query tab whether or not its schemas scope SQL")
+    func databasePickMovesTheTab() {
+        #expect(route(.database) == .rebindTab(Self.tab))
         #expect(route(.database, scopes: false) == .rebindTab(Self.tab))
+    }
+
+    // Before the window landed, a PostgreSQL tab reran on its own connection there, with a schema another tab had set.
+    @Test("A database move waits for the user's next run where schemas scope SQL, and nothing else does")
+    func databaseMoveHoldsTheRerun() {
+        #expect(!QueryContainerRebinding.rerunsAtOnce(after: .database, schemaScopesNames: true))
+        #expect(QueryContainerRebinding.rerunsAtOnce(after: .database, schemaScopesNames: false))
+        #expect(QueryContainerRebinding.rerunsAtOnce(after: .schema, schemaScopesNames: true))
+        #expect(QueryContainerRebinding.rerunsAtOnce(after: nil, schemaScopesNames: true))
     }
 
     // SQL Server keeps resolving unqualified names in the user's default schema whatever schema is picked.

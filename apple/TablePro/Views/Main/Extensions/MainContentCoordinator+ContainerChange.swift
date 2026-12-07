@@ -29,8 +29,6 @@ extension MainContentCoordinator {
         switch containerPickRoute(for: target) {
         case .rebindTab(let tabId):
             changeQueryContainer(of: tabId, to: name, target: target)
-        case .switchWithTab(let tabId):
-            await switchDatabase(to: name, bringing: tabId)
         case .browse:
             await switchContainer(to: name, target: target)
         }
@@ -45,20 +43,6 @@ extension MainContentCoordinator {
         )
     }
 
-    // Asked before the window moves, so Cancel leaves both where they were. A failed switch leaves the tab too.
-    private func switchDatabase(to name: String, bringing tabId: UUID) async {
-        guard tabManager.selectedTabId == tabId, !tabExecution.isExecuting(tabId) else { return }
-        guard canChangeContainer(of: tabId, to: name, target: .database) else {
-            await switchDatabase(to: name)
-            return
-        }
-        let confirmed = await withCheckedContinuation { continuation in
-            confirmDiscardChangesIfNeeded(forTab: tabId, action: .containerChange) { continuation.resume(returning: $0) }
-        }
-        guard confirmed, await switchDatabase(to: name) else { return }
-        rebindQueryTab(tabId, to: name, target: .database)
-    }
-
     private func rebindQueryTab(_ tabId: UUID, to name: String, target: ContainerSwitchTarget?) {
         guard canChangeContainer(of: tabId, to: name, target: target) else { return }
         retargetTab(tabId)
@@ -70,7 +54,12 @@ extension MainContentCoordinator {
         tabManager.markTabRenamed(tabId)
         SchemaProviderRegistry.shared.reclaimUnheldProviders(for: connectionId)
         let rebound = tabManager.tabs.first { $0.id == tabId }
-        guard ContainerChangeRerunPolicy.reruns(showing: rebound?.display.activeResultSet) else { return }
+        guard ContainerChangeRerunPolicy.reruns(showing: rebound?.display.activeResultSet),
+              QueryContainerRebinding.rerunsAtOnce(
+                  after: target,
+                  schemaScopesNames: PluginManager.shared.schemaSwitchScopesUnqualifiedNames(for: connection.type)
+              )
+        else { return }
         // The statement at the caret may not be the one that produced the rows, so a write asks first.
         runQuery(onTab: tabId, viewport: .firstRow, extraCapabilities: .confirmsWrites)
     }

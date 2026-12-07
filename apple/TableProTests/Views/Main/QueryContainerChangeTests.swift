@@ -136,7 +136,7 @@ struct QueryContainerChangeTests {
     }
 
     // A schema pick moved the window, leaving the tab running in its own schema.
-    @Test("On PostgreSQL a schema pick moves the focused query tab, and a database pick brings it along with the window")
+    @Test("On PostgreSQL a schema pick and a database pick both move the focused query tab")
     func postgresPicksMoveTheQueryTab() async {
         let fixture = makeFixture(.postgresql, browsing: "staging")
         fixture.coordinator.executionGate = AlwaysDenyGate.cancelling
@@ -145,7 +145,7 @@ struct QueryContainerChangeTests {
         await fixture.coordinator.pickContainer("staging", target: .schema)
         #expect(fixture.tabManager.tabs.first { $0.id == tab.id }?.tableContext.schemaName == "staging")
         #expect(fixture.coordinator.activityContainer(.schema) == "staging")
-        #expect(fixture.coordinator.containerPickRoute(for: .database) == .switchWithTab(tab.id))
+        #expect(fixture.coordinator.containerPickRoute(for: .database) == .rebindTab(tab.id))
     }
 
     // SQL Server's schema switch leaves unqualified names in the user's default schema, so a tab bound to it ran in dbo.
