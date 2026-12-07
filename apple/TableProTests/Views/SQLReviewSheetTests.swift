@@ -172,7 +172,7 @@ struct SQLReviewSheetTests {
         #expect(result.full == statement + ";")
     }
 
-    private func fittedHeight(of statements: [String]) -> CGFloat {
+    private func fittedHeight(of statements: [String], within height: CGFloat = 10_000) -> CGFloat {
         let sheet = SQLReviewSheet(
             isPresented: .constant(true),
             statements: statements,
@@ -185,7 +185,17 @@ struct SQLReviewSheetTests {
         )
         let host = NSHostingController(rootView: sheet)
         host.sizingOptions = []
-        return host.sizeThatFits(in: NSSize(width: SQLReviewSheet.width, height: 10_000)).height
+        return host.sizeThatFits(in: NSSize(width: SQLReviewSheet.width, height: height)).height
+    }
+
+    // The statement area kept its full height, so at a large editor font on a short screen Run and Cancel left the window.
+    @Test("On a short screen the statement area gives way and the review still fits")
+    func reviewFitsAShortScreen() {
+        let script = (1 ... 400).map { "UPDATE t SET c = \($0) WHERE id = \($0);" }.joined(separator: "\n")
+        let natural = fittedHeight(of: [script])
+        let budget = natural - 150
+
+        #expect(fittedHeight(of: [script], within: budget) <= budget)
     }
 
     // P073: the confirmation was a fixed 560 by 460 sheet for one line of SQL.

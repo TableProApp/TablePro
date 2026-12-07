@@ -35,9 +35,7 @@ internal struct QueryLinkApprovalView: View {
             )
         ) {
             SQLStatementPreview(prepared: prepared, databaseType: databaseType)
-                .frame(height: SQLReviewSheet.statementHeight(
-                    for: statements, width: Self.width - 2 * SQLReviewSheet.contentPadding
-                ))
+                .statementPreviewHeight(for: statements, width: Self.width - 2 * SQLReviewSheet.contentPadding)
         } actions: {
             Button(String(localized: "Cancel"), role: .cancel) { onDecide(false) }
                 .keyboardShortcut(for: Self.keys.cancel)

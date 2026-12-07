@@ -104,8 +104,9 @@ struct SQLReviewSheet: View {
             Divider()
 
             content
-                .frame(height: Self.statementHeight(for: statements, width: Self.width - 2 * Self.contentPadding)
-                    + 2 * Self.contentPadding)
+                .statementPreviewHeight(
+                    for: statements, width: Self.width - 2 * Self.contentPadding, padding: Self.contentPadding
+                )
 
             Divider()
 
@@ -154,6 +155,11 @@ struct SQLReviewSheet: View {
         let counted = shownRowCount(of: statements, columns: columns, limit: shownRows.upperBound)
         let rows = min(max(counted, shownRows.lowerBound), shownRows.upperBound)
         return (CGFloat(rows) * lineHeight + insets.top + insets.bottom).rounded(.up)
+    }
+
+    // The fewest rows a statement area gives way to on a short screen before it scrolls.
+    static func minimumStatementHeight(width: CGFloat) -> CGFloat {
+        statementHeight(for: [], width: width)
     }
 
     // Wrapped rows, with the blank line between statements; it stops counting at `limit`, so a long script costs nothing.
@@ -367,5 +373,17 @@ struct SQLReviewSheet: View {
         guard let prepared else { return }
         ClipboardService.shared.writeText(prepared.full)
         AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
+    }
+}
+
+extension View {
+    // Measured from the statements, but a short screen takes rows off it rather than push the buttons out of the window.
+    func statementPreviewHeight(for statements: [String], width: CGFloat, padding: CGFloat = 0) -> some View {
+        let ideal = SQLReviewSheet.statementHeight(for: statements, width: width) + 2 * padding
+        return frame(
+            minHeight: SQLReviewSheet.minimumStatementHeight(width: width) + 2 * padding,
+            idealHeight: ideal,
+            maxHeight: ideal
+        )
     }
 }
