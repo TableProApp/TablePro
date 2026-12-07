@@ -666,8 +666,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(executeAllStatements(_:)),
              #selector(executeQueryWithoutLimit(_:)):
             return context.isConnected && context.hasQueryText
+        // Formatting rewrites text already on screen, so a dropped session does not stop it.
         case #selector(formatQuery(_:)):
-            return context.isConnected && context.hasQueryText && context.supportsFormatting
+            return context.hasQueryText && context.supportsFormatting
         case #selector(explainQuery(_:)):
             return QueryCommandAvailability.canExplain(
                 isConnected: context.isConnected,

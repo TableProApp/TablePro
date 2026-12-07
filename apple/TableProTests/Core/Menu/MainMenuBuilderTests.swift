@@ -599,6 +599,15 @@ struct MainMenuValidationTests {
         }
     }
 
+    // Formatting rewrites text the reader already has; the editor bar's Format never waited for a session.
+    @Test("Format Query does not wait for a session")
+    func formatIgnoresTheSession() {
+        var context = MenuValidationContext()
+        context.hasQueryText = true
+        context.supportsFormatting = true
+        #expect(enabled(#selector(MainSplitViewController.formatQuery(_:)), context))
+    }
+
     // #2172: a disabled Paste still owns Cmd+V and swallowed it window-wide; isEnabled's default: true would light it forever.
     @Test("Paste needs a connection and somewhere for the rows to land")
     func pasteNeedsSomewhereToLand() {
