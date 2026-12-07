@@ -89,8 +89,9 @@ struct ExplainAuthorizationTests {
         #expect(requests.first?.kind.declaresWrite == true)
         #expect(decisions.first?.isAuthorized == false)
         #expect(harness.driver.sentStatements.isEmpty)
-        #expect(harness.errorMessage != nil)
-        #expect(harness.errorMessage == decisions.first?.deniedReason)
+        #expect(harness.errorMessage == nil)
+        #expect(harness.readOnlyRefusal?.reason == decisions.first?.deniedReason)
+        #expect(harness.readOnlyRefusal?.statement.hasPrefix("EXPLAIN (ANALYZE, FORMAT JSON) DELETE") == true)
     }
 
     @Test("Explain Analyze of a DELETE under Alert asks first, and a Cancel sends nothing and reports nothing")
@@ -223,6 +224,10 @@ struct ExplainAuthorizationTests {
             self.gate = gate
             self.authenticating = authenticating
             self.tabId = tab.id
+        }
+
+        var readOnlyRefusal: ReadOnlyRefusal? {
+            coordinator.tabManager.tabs.first { $0.id == tabId }?.execution.readOnlyRefusal
         }
 
         var errorMessage: String? {
