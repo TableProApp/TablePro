@@ -6,17 +6,11 @@
 import AppKit
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 @MainActor
 final class AlertHelper {
-    /// An `NSButton` holds exactly one key equivalent, so moving Return onto Cancel overwrites the
-    /// Escape that `NSAlert` puts there and leaves the alert with no way out from the keyboard.
-    /// Return is taken off the confirming button instead and handed to nobody, which is the shape
-    /// macOS itself ships for a destructive alert: Escape cancels, and destroying takes a
-    /// deliberate click.
-    ///
-    /// `hasDestructiveAction` alone reaches the same state, but only once the alert lays out, so
-    /// the binding is written here as well to make it true from the moment the alert is built.
+    // One key equivalent per button: Return comes off confirm and Escape stays on Cancel; set now, as `hasDestructiveAction` waits for layout.
     static func addConfirmAndCancel(
         to alert: NSAlert,
         confirmButton: String,
@@ -28,8 +22,7 @@ final class AlertHelper {
         addCancelButton(to: alert, title: cancelButton)
     }
 
-    /// `NSAlert` only recognises a cancel button by its title, which stops matching the moment the
-    /// title is localized, so the binding is made explicit rather than inferred.
+    // `NSAlert` finds Cancel by its title, which a translation breaks, so the binding is explicit.
     @discardableResult
     static func addCancelButton(to alert: NSAlert, title: String) -> NSButton {
         let cancel = alert.addButton(withTitle: title)
@@ -37,9 +30,7 @@ final class AlertHelper {
         return cancel
     }
 
-    /// A text view laid inside a scroll view by hand has to be told it may grow and that its text
-    /// container tracks its width. Left at its default zero-sized container it lays out no text at
-    /// all, so the accessory reads as an empty box.
+    // A hand-built text view in a scroll view lays out no text until told to grow and track its width.
     static func scrollingTextAccessory(_ text: String) -> NSScrollView {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 380, height: 140))
         scroll.hasVerticalScroller = true
@@ -64,10 +55,7 @@ final class AlertHelper {
         return scroll
     }
 
-    /// The window a sheet belongs on. A sheet the user is meant to read against their work must
-    /// land on a document window, so a floating panel is never a candidate: the Quick Switcher
-    /// closes the moment it loses focus, taking the sheet with it. An explicit window is honoured
-    /// as given, and when nothing qualifies the caller runs the alert application-modal instead.
+    // Never a floating panel: the Quick Switcher closes when it loses focus and takes the sheet with it.
     static func resolveWindow(_ window: NSWindow?) -> NSWindow? {
         if let window { return window }
         if let candidate = [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }).first(where: isContentWindow) {
@@ -76,16 +64,12 @@ final class AlertHelper {
         return NSApp.windows.first { $0.isVisible && isContentWindow($0) }
     }
 
-    /// A decision the user has not answered yet is never a parent for the next one. It is titled,
-    /// so it qualifies on shape alone, and the detached arm leaves it key while it waits: without
-    /// this a second alert would open as a sheet on the consent window it is asking about.
+    // An unanswered decision is never the parent of the next one, or a second alert opens on the consent window.
     static func isContentWindow(_ window: NSWindow) -> Bool {
         !(window is NSPanel) && !(window is ModalDecisionWindow) && window.styleMask.contains(.titled)
     }
 
-    /// The one presentation path for every alert in the app: a sheet on the window the user was
-    /// working in, and an application-modal run only when no window qualifies. Each presenter used
-    /// to spell this out for itself, which is how they drifted apart on which window they accepted.
+    // The one presentation path: a sheet on the working window, application-modal only when none qualifies.
     static func present(
         _ alert: NSAlert,
         in window: NSWindow?,
@@ -113,8 +97,7 @@ final class AlertHelper {
 
     // MARK: - Confirmations
 
-    /// A question whose confirming button keeps Return. `confirmDestructive` takes it off on
-    /// purpose, which is right for destroying something and wrong for a step already asked for.
+    // Confirm keeps Return here: `confirmDestructive` takes it off for destroying, which is wrong for a step already asked for.
     static func confirm(
         title: String,
         message: String,
@@ -167,8 +150,7 @@ final class AlertHelper {
 
     // MARK: - Cross-Process Approval
 
-    /// Return and Escape both refuse. `NSAlert` gives a button one key equivalent, so no alert can
-    /// bind both to Deny; the decision window takes Escape and the view gives Deny Return.
+    // No alert can bind both keys to Deny, so the decision window takes Escape and the view gives Deny Return.
     static func runCrossProcessApproval(
         title: String,
         message: String,
@@ -192,8 +174,7 @@ final class AlertHelper {
         return allowed ?? false
     }
 
-    /// Pairing is a security decision, so the attached case uses a critical sheet: it must not
-    /// queue behind whatever sheet the window is already showing.
+    // Pairing is a security decision, so the attached case is a critical sheet that never queues behind another.
     static func runPairingApproval(request: PairingRequest) async throws -> PairingApproval {
         let codeExpiresAt = Date.now.addingTimeInterval(PairingExchangeStore.exchangeWindow)
         let gate = ModalDecisionGate<PairingApproval>.pairing()
@@ -211,13 +192,7 @@ final class AlertHelper {
         )
     }
 
-    /// A statement the user has to read before approving it. The alert vocabulary cannot carry one:
-    /// `informativeText` is a proportional label with no scrolling and no selection, so a statement
-    /// long enough to be worth reviewing is exactly the one it cannot show.
-    ///
-    /// The windowless path is the ordinary case rather than a fallback. A request arriving over MCP
-    /// reaches a Mac whose TablePro may have no window open at all, and that is precisely when this
-    /// dialog is the only place the statement is visible.
+    // `informativeText` cannot scroll or select, and a request over MCP may reach a Mac with no window, so this has its own.
     static func runStatementConfirmation(
         title: String,
         subtitle: String,
@@ -267,18 +242,7 @@ final class AlertHelper {
         return confirmed ?? false
     }
 
-    /// The one presentation path for a SwiftUI decision the user must answer: a critical sheet on
-    /// the window they were working in, and a window of its own when none qualifies.
-    ///
-    /// Both arms resolve through the gate's continuation. `NSApp.runModal` used to drive the
-    /// windowless arm, which nested an AppKit event loop inside the Swift concurrency job that
-    /// routed the request, and let AppKit re-enter main-actor code from inside that loop. Awaiting
-    /// the gate leaves the run loop to AppKit and suspends the job the way every other arm does.
-    ///
-    /// `sizingOptions = []` stays: it is the firewall that stops hosted content pinning the
-    /// window's split dividers (#1872), and it also makes `preferredContentSize` inert, so the
-    /// window's size has to be measured and written here. Measured behind it: a window built from a
-    /// hosting controller with only `preferredContentSize` set comes out 1x32.
+    // Both arms await the gate: `NSApp.runModal` nested an event loop in the routing job. `sizingOptions = []` stays (#1872), so the size is measured here.
     private static func runHostedDecision<Value: Sendable>(
         title: String,
         fittingWidth: CGFloat,
@@ -286,8 +250,7 @@ final class AlertHelper {
         window: NSWindow?,
         rootView: some View
     ) async throws -> Value {
-        /// Resolved before the measurement, not after, because the screen the decision lands on is
-        /// the parent's and the caller passes no window for the detached case.
+        // Resolved first: the decision lands on the parent's screen and the detached case passes no window.
         let parent = resolveWindow(window)
         let styleMask: NSWindow.StyleMask = [.titled, .closable]
         let budget = ModalDecisionWindowSizing.contentBudget(
@@ -313,8 +276,7 @@ final class AlertHelper {
                 sheetWindow.close()
                 AppActivationPolicyController.shared.reevaluate(excluding: sheetWindow)
             }
-            /// The level an app-modal alert runs at, so the decision shows over other apps while
-            /// the keyboard stays with the one the person is using.
+            // The app-modal alert level: over other apps, with the keyboard left where it is.
             sheetWindow.level = .modalPanel
             sheetWindow.center()
             sheetWindow.makeKeyAndOrderFront(nil)
@@ -341,8 +303,7 @@ final class AlertHelper {
         let window = ModalDecisionWindow(contentViewController: host)
         window.styleMask = styleMask
         window.isReleasedWhenClosed = false
-        /// The HIG gives Escape to Cancel on every alert and sheet, and a confirmation that came
-        /// forward over the user's own work is exactly the one that has to stay dismissable.
+        // The HIG gives Escape to Cancel on every alert and sheet.
         window.onCancel = { [weak gate] in gate?.cancel() }
 
         let delegate = ModalDecisionWindowDelegate { [weak gate] in gate?.cancel() }
@@ -366,7 +327,7 @@ final class AlertHelper {
         alert.informativeText = message
         alert.alertStyle = .warning
 
-        /// `NSDocument`'s own order: Save, Cancel, then Don't Save on Cmd+D.
+        // `NSDocument`'s order: Save, Cancel, then Don't Save on Cmd+D.
         alert.addButton(withTitle: String(localized: "Save"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         let dontSaveButton = alert.addButton(withTitle: String(localized: "Don't Save"))
@@ -473,6 +434,19 @@ final class AlertHelper {
         window: NSWindow?
     ) {
         present(errorAlert(title: title, message: message, recoverySuggestion: recoverySuggestion), in: window)
+    }
+
+    static func showErrorSheet(
+        _ presentation: ErrorPresentation,
+        window: NSWindow? = nil,
+        revealsDetails: Bool = false,
+        perform: @escaping @MainActor (RecoveryAction) -> Void = { _ in }
+    ) {
+        let errorAlert = ErrorAlert(presentation, revealsDetails: revealsDetails)
+        present(errorAlert.alert, in: window) { response in
+            guard let action = errorAlert.action(for: response) else { return }
+            perform(action)
+        }
     }
 
     static func errorAlert(title: String, message: String, recoverySuggestion: String? = nil) -> NSAlert {
