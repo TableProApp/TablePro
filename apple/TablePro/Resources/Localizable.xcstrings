@@ -4818,6 +4818,9 @@
     "%@ is read-only, so rows cannot be added." : {
 
     },
+    "%@ is read-only. The statement was not run." : {
+
+    },
     "%@ is required" : {
       "localizations" : {
         "fr" : {
@@ -9917,6 +9920,9 @@
         }
       }
     },
+    "%1$lld rows changed in %2$@." : {
+
+    },
     "%1$lld rows from %2$lld files in %3$@ seconds." : {
 
     },
@@ -13671,6 +13677,9 @@
     "%lld rows before it were rolled back." : {
 
     },
+    "%lld rows changed." : {
+
+    },
     "%lld rows do not match the foreign keys this change asks for, so nothing was changed. Correct or remove those rows, then try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -16012,6 +16021,12 @@
 
     },
     "1 row before it was rolled back." : {
+
+    },
+    "1 row changed in %@." : {
+
+    },
+    "1 row changed." : {
 
     },
     "1 row does not fit a %1$@ INSERT on its own, so its statement passes that size." : {
@@ -18708,6 +18723,9 @@
 
     },
     "A larger text, JSON or binary value stays on the server until you open, copy or export it. The grid shows the start of a text value. Applies to tables with a primary key." : {
+
+    },
+    "A link wants to open this query on \"%@\". It opens in the editor and does not run." : {
 
     },
     "A link you chose Always Allow for connects without asking again. Only connections on this Mac can be trusted." : {
@@ -42105,6 +42123,9 @@
         }
       }
     },
+    "Change Safe Mode…" : {
+
+    },
     "Change the filter to see the other rows." : {
       "localizations" : {
         "fr" : {
@@ -60263,6 +60284,9 @@
           }
         }
       }
+    },
+    "Copy Statement" : {
+
     },
     "Copy stopped" : {
       "localizations" : {
@@ -88988,6 +89012,9 @@
         }
       }
     },
+    "Explain With" : {
+
+    },
     "Explain with AI" : {
       "localizations" : {
         "fr" : {
@@ -102312,6 +102339,9 @@
           }
         }
       }
+    },
+    "Hide Parameters" : {
+
     },
     "Hide passphrase" : {
 
@@ -146556,6 +146586,9 @@
         }
       }
     },
+    "Open a Query from a Link?" : {
+
+    },
     "Open a session for a saved connection. Returns only after the driver is connected." : {
       "localizations" : {
         "fr" : {
@@ -163630,6 +163663,9 @@
         }
       }
     },
+    "Ran in %@." : {
+
+    },
     "Range" : {
       "localizations" : {
         "fr" : {
@@ -174420,6 +174456,9 @@
     "Results kept per run:" : {
 
     },
+    "Results show here." : {
+
+    },
     "Resume" : {
       "localizations" : {
         "fr" : {
@@ -178346,7 +178385,19 @@
         }
       }
     },
+    "Run %lld Statements That Change Data?" : {
+
+    },
+    "Run %lld Statements?" : {
+
+    },
     "Run ${query} on ${connection}" : {
+
+    },
+    "Run 1 Statement That Changes Data?" : {
+
+    },
+    "Run 1 Statement?" : {
 
     },
     "Run a maintenance operation the engine supports, on one table or on the whole database. TablePro generates the statements; the user approves them. Needs tools:write." : {
@@ -178388,6 +178439,9 @@
           }
         }
       }
+    },
+    "Run a Query to See Results" : {
+
     },
     "Run a saved query on the Server Dashboard" : {
 
@@ -178792,6 +178846,9 @@
         }
       }
     },
+    "Run Selection" : {
+
+    },
     "Run some queries and this tab will show which you run most, which run slowest, and which got slower." : {
       "localizations" : {
         "fr" : {
@@ -178881,6 +178938,9 @@
           }
         }
       }
+    },
+    "Run Statement" : {
+
     },
     "Run Statement and Advance" : {
       "localizations" : {
@@ -191464,6 +191524,9 @@
     "Show or hide the query's parameters" : {
 
     },
+    "Show Parameters" : {
+
+    },
     "Show partitions" : {
       "localizations" : {
         "fr" : {
@@ -200609,6 +200672,9 @@
         }
       }
     },
+    "Statement Ran" : {
+
+    },
     "Statement text" : {
       "localizations" : {
         "fr" : {
@@ -202158,6 +202224,9 @@
     "Stop Sign" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Stop the query in this tab to switch %@" : {
+
     },
     "Stop Transfer" : {
 
