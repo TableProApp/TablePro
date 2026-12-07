@@ -30,6 +30,7 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
         view = control
 
         overflowMenu.autoenablesItems = false
+        overflowMenu.delegate = self
         let entry = NSMenuItem(title: label, action: nil, keyEquivalent: "")
         entry.submenu = overflowMenu
         menuFormRepresentation = entry
@@ -66,9 +67,13 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
         if control.selectedSegment != selectedIndex {
             control.selectedSegment = selectedIndex
         }
-        for item in overflowMenu.items {
-            item.isEnabled = next.isEnabled
-            item.state = Self.mode(of: item) == next.selected ? .on : .off
+        mark(overflowMenu)
+    }
+
+    private func mark(_ menu: NSMenu) {
+        for item in menu.items {
+            item.isEnabled = state.isEnabled
+            item.state = Self.mode(of: item) == state.selected ? .on : .off
         }
     }
 
@@ -97,6 +102,8 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
 
     @objc private func menuChosen(_ sender: NSMenuItem) {
         guard let mode = Self.mode(of: sender) else { return }
+        // NSToolbar validates only visible items, so an overflowed switcher may hold a view the tab has since left.
+        validate()
         choose(mode)
     }
 
@@ -109,5 +116,12 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
 
     private static func mode(of item: NSMenuItem) -> ResultsViewMode? {
         (item.representedObject as? String).flatMap(ResultsViewMode.init(rawValue:))
+    }
+}
+
+extension ToolbarViewSwitcherItem: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        validate()
+        mark(menu)
     }
 }
