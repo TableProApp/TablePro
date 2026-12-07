@@ -144,6 +144,25 @@ struct EditingGrid {
 
 @MainActor
 struct DataGridEditingTests {
+    // MARK: - Context menu
+
+    @Test("The row menu shows the key the menu bar binds to the same command")
+    func rowMenuShowsShortcuts() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let keyboard = AppSettingsManager.shared.keyboard
+        let menu = try #require(grid.controller.buildRowMenu(row: 0, displayColumn: 1))
+
+        for (title, action) in [("Copy", ShortcutAction.copy), ("Paste", .paste)] {
+            let item = try #require(menu.items.first { $0.title == title })
+            let bound = try #require(keyboard.menuKeyEquivalent(for: action))
+            #expect(item.keyEquivalent == bound.characters)
+            #expect(item.keyEquivalentModifierMask == bound.modifiers)
+        }
+        #expect(DataGridViewController.shortcut(for: .null) == .setValueNull)
+        #expect(DataGridViewController.shortcut(for: .uuid(.v7)) == .generateUUIDv7)
+    }
+
     // MARK: - Field lifecycle
 
     @Test("Beginning an edit mounts the field in that one cell and hands it the field editor")
