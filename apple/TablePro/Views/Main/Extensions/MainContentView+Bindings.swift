@@ -159,6 +159,7 @@ extension MainContentView {
             inspectorRowSourceRevision: coordinator.inspectorRowSourceRevision,
             gridDisplayRevision: coordinator.gridDisplayRevision,
             structureEditor: coordinator.activeStructureEditor.map { ObjectIdentifier($0) },
+            queryPlanResultSetId: currentTab?.display.activeExplainResult?.id,
             isSaving: coordinator.isSavingSelectedTab
         )
     }
@@ -173,6 +174,8 @@ struct InspectorTrigger: Equatable {
     let gridDisplayRevision: Int
     // A structure session or Create Table draft appears after its view first mounts, which moves nothing else here.
     var structureEditor: ObjectIdentifier?
+    // A plan arrives in a result set of its own, which moves nothing else here.
+    var queryPlanResultSetId: UUID?
     // The fields go read-only while a save of this tab runs, and back when it ends.
     var isSaving = false
 }

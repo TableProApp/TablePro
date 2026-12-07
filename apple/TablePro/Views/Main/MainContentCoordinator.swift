@@ -297,6 +297,8 @@ final class MainContentCoordinator: ObservableObject {
     var displayFormatsCache: [UUID: DisplayFormatsCacheEntry] = [:]
     // One editor serves every query tab of the window, so each tab's undo history waits here while another is shown.
     let editorUndoHistories = EditorUndoHistories()
+    // Here rather than in the plan view: the inspector reads the selected step while the plan is on screen.
+    let queryPlanViewStates = QueryPlanViewStateStore()
     // Published because the inspector rebuilds its snapshot from it (load, comment refetch, rename).
     @Published var tableMetadataCache: [UUID: TableMetadataCacheEntry] = [:]
     @Published var tableMetadataFailures: [UUID: TableMetadataFailure] = [:]

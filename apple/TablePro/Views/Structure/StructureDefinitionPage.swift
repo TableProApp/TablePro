@@ -3,62 +3,30 @@
 //  TablePro
 //
 
-import AppKit
 import SwiftUI
 
-// Columns, indexes, foreign keys and check constraints on one scrolling page, each section with its own add and
-// remove beneath it, the way Xcode's model editor stacks an entity's parts. The selected definition's full form is
-// in the inspector.
+// One kind of definition on its own page: the filter, a full-height grid, and add and remove beneath it. The
+// selected definition's full form is in the inspector.
 struct StructureDefinitionPage: View {
+    let section: StructureSection
     @ObservedObject var editor: StructureDefinitionEditor
     let loadState: StructureLoadState
     var isLoading = false
-    var notes: [StructureSection: [StructureSectionNote]] = [:]
-    var header: AnyView?
-    var onRetry: (StructureSection) -> Void = { _ in }
+    var notes: [StructureSectionNote] = []
+    var onRetry: @MainActor () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 0) {
-            filterBar
-            Divider()
-            if isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .gridStandInBackground()
-            } else {
-                ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let header {
-                            header
-                        }
-                        ForEach(editor.sections, id: \.self) { section in
-                            StructureSectionView(
-                                section: section,
-                                editor: editor,
-                                model: editor.adapter(for: section).model,
-                                failure: loadState.failure(StructureLoadState.Item(section)),
-                                hasData: editor.context.isCreatingTable || loadState.hasData(StructureLoadState.Item(section)),
-                                notes: notes[section] ?? [],
-                                onRetry: { onRetry(section) }
-                            )
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .gridStandInBackground()
-            }
-        }
-    }
-
-    private var filterBar: some View {
-        NativeSearchField(
-            text: $editor.searchText,
-            placeholder: String(localized: "Filter"),
-            accessibilityIdentifier: "structure-filter"
+        StructureSectionPage(
+            section: section,
+            editor: editor,
+            model: editor.adapter(for: section).model,
+            failure: loadState.failure(StructureLoadState.Item(section)),
+            hasData: editor.context.isCreatingTable || loadState.hasData(StructureLoadState.Item(section)),
+            isLoading: isLoading,
+            notes: notes,
+            onRetry: onRetry
         )
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .id(section)
     }
 }
 
@@ -70,103 +38,118 @@ struct StructureSectionNote: Equatable, Identifiable {
     var id: String { identifier }
 }
 
-struct StructureSectionView: View {
+private struct StructureSectionPage: View {
     let section: StructureSection
     @ObservedObject var editor: StructureDefinitionEditor
     @ObservedObject var model: DataGridModel
     let failure: String?
     let hasData: Bool
+    let isLoading: Bool
     let notes: [StructureSectionNote]
-    let onRetry: () -> Void
+    let onRetry: @MainActor () -> Void
 
     private var adapter: StructureSectionAdapter { editor.adapter(for: section) }
-    private var isExpanded: Bool { editor.isExpanded(section) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader
-            if isExpanded {
-                content
-            }
+        VStack(spacing: 0) {
+            filterBar
             Divider()
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !notes.isEmpty, hasData {
+                notesView
+            }
+            if hasData || failure == nil {
+                footer
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("structure-section-\(section.rawValue)")
     }
 
-    private var sectionHeader: some View {
-        HStack(spacing: 6) {
-            DisclosureTriangle(
-                isExpanded: Binding(
-                    get: { isExpanded },
-                    set: { editor.setExpanded(section, $0) }
-                ),
-                label: section.displayName
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            NativeSearchField(
+                text: $editor.searchText,
+                placeholder: String(localized: "Filter"),
+                accessibilityIdentifier: "structure-filter"
             )
-            Text(section.displayName)
-                .font(.headline)
-            if hasData {
-                Text(editor.count(of: section), format: .number)
+            if hasData, !isLoading {
+                Text(StructureSectionWording.count(editor.count(of: section), of: section))
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
-        .contentShape(Rectangle())
-        .onTapGesture { editor.setExpanded(section, !isExpanded) }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
     }
 
     @ViewBuilder
     private var content: some View {
-        if let failure, !hasData {
-            failureRow(failure)
+        if isLoading {
+            StatePane(.loading(PaneState.Loading(title: StructureSectionWording.loading(section))))
+                .gridStandInBackground()
+        } else if let failure, !hasData {
+            StatePane(.failed(PaneState.Failure(
+                title: StructureSectionWording.failed(section),
+                message: failure,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "structure-retry", perform: onRetry)
+            )))
+            .gridStandInBackground()
         } else {
-            if let failure {
-                failureRow(failure)
-            }
-            if adapter.visibleRowCount > 0 {
-                DataGridView(model: model)
-            } else {
-                emptyRow
-            }
-            footer
-            if !notes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(notes) { note in
-                        Label(note.text, systemImage: note.systemImage)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier(note.identifier)
-                    }
+            VStack(spacing: 0) {
+                if let failure {
+                    failureRow(failure)
+                    Divider()
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                if adapter.visibleRowCount > 0 {
+                    DataGridView(model: model)
+                } else {
+                    StatePane(emptyState)
+                        .gridStandInBackground()
+                }
             }
         }
     }
 
-    private var emptyRow: some View {
-        Text(emptyText)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+    private var emptyState: PaneState {
+        if !editor.filterText.isEmpty {
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Matches"),
+                message: String(format: String(localized: "Nothing here matches \u{201C}%@\u{201D}."), editor.filterText),
+                systemImage: "line.3.horizontal.decrease.circle",
+                primary: PaneAction(String(localized: "Clear Filter"), identifier: "structure-clear-filter") {
+                    editor.searchText = ""
+                }
+            ))
+        }
+        let labels = StructureFooterPolicy.labels(for: section)
+        return .empty(PaneState.Empty(
+            title: StructureSectionWording.empty(section),
+            message: nil,
+            systemImage: StructureSectionWording.symbol(section),
+            primary: editor.canAdd(section)
+                ? PaneAction(labels.add, identifier: "structure-\(section.rawValue)-add-first") { editor.add(section) }
+                : nil
+        ))
     }
 
-    private var emptyText: String {
-        guard editor.filterText.isEmpty else { return String(localized: "No Matches") }
-        switch section {
-        case .columns: return String(localized: "No Columns")
-        case .indexes: return String(localized: "No Indexes")
-        case .foreignKeys: return String(localized: "No Foreign Keys")
-        case .checkConstraints: return String(localized: "No Check Constraints")
+    private var notesView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(notes) { note in
+                Label(note.text, systemImage: note.systemImage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(note.identifier)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 
     private func failureRow(_ message: String) -> some View {
@@ -206,40 +189,55 @@ struct StructureSectionView: View {
     }
 }
 
-// The stock disclosure triangle, the control the HIG names for showing and hiding a section's details.
-struct DisclosureTriangle: NSViewRepresentable {
-    @Binding var isExpanded: Bool
-    let label: String
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.toggle(_:)))
-        button.bezelStyle = .disclosure
-        button.setButtonType(.pushOnPushOff)
-        button.imagePosition = .imageOnly
-        button.setContentHuggingPriority(.required, for: .horizontal)
-        return button
-    }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.parent = self
-        button.state = isExpanded ? .on : .off
-        button.setAccessibilityLabel(label)
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var parent: DisclosureTriangle
-
-        init(parent: DisclosureTriangle) {
-            self.parent = parent
+// What each section's page says, kept apart so the wording is testable.
+enum StructureSectionWording {
+    static func empty(_ section: StructureSection) -> String {
+        switch section {
+        case .columns: String(localized: "No Columns")
+        case .indexes: String(localized: "No Indexes")
+        case .foreignKeys: String(localized: "No Foreign Keys")
+        case .checkConstraints: String(localized: "No Check Constraints")
         }
+    }
 
-        @objc func toggle(_ sender: NSButton) {
-            parent.isExpanded = sender.state == .on
+    static func loading(_ section: StructureSection) -> String {
+        switch section {
+        case .columns: String(localized: "Loading columns")
+        case .indexes: String(localized: "Loading indexes")
+        case .foreignKeys: String(localized: "Loading foreign keys")
+        case .checkConstraints: String(localized: "Loading check constraints")
+        }
+    }
+
+    static func failed(_ section: StructureSection) -> String {
+        switch section {
+        case .columns: String(localized: "Couldn't Read the Columns")
+        case .indexes: String(localized: "Couldn't Read the Indexes")
+        case .foreignKeys: String(localized: "Couldn't Read the Foreign Keys")
+        case .checkConstraints: String(localized: "Couldn't Read the Check Constraints")
+        }
+    }
+
+    static func symbol(_ section: StructureSection) -> String {
+        switch section {
+        case .columns: "tablecells"
+        case .indexes: "list.number"
+        case .foreignKeys: "link"
+        case .checkConstraints: "checkmark.shield"
+        }
+    }
+
+    // Explicit keys: `String(localized:)` ignores inflection markup in a string built in code.
+    static func count(_ count: Int, of section: StructureSection) -> String {
+        switch (section, count) {
+        case (.columns, 1): String(localized: "1 column")
+        case (.columns, _): String(format: String(localized: "%lld columns"), Int64(count))
+        case (.indexes, 1): String(localized: "1 index")
+        case (.indexes, _): String(format: String(localized: "%lld indexes"), Int64(count))
+        case (.foreignKeys, 1): String(localized: "1 foreign key")
+        case (.foreignKeys, _): String(format: String(localized: "%lld foreign keys"), Int64(count))
+        case (.checkConstraints, 1): String(localized: "1 check constraint")
+        case (.checkConstraints, _): String(format: String(localized: "%lld check constraints"), Int64(count))
         }
     }
 }

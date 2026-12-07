@@ -35,7 +35,8 @@ struct PostgreSQLDashboardProvider: ServerDashboardQueryProvider {
                 state: value(row, at: col["state"]),
                 durationSeconds: secs,
                 duration: formatDuration(seconds: secs),
-                query: value(row, at: col["query"])
+                query: value(row, at: col["query"]),
+                activity: Self.activity(ofState: value(row, at: col["state"]))
             )
         }
     }
@@ -318,7 +319,8 @@ struct PostgreSQLActivity {
                     state: text(row, "state"),
                     durationSeconds: seconds,
                     duration: duration,
-                    query: text(row, "query")
+                    query: text(row, "query"),
+                    activity: PostgreSQLDashboardProvider.activity(ofState: text(row, "state"))
                 ))
             }
             if flag(row, "is_slow") {
@@ -436,5 +438,17 @@ private extension PostgreSQLDashboardProvider {
 
     func formatDuration(seconds: Int) -> String {
         DurationFormatting.string(seconds: seconds)
+    }
+}
+
+extension PostgreSQLDashboardProvider {
+    // pg_stat_activity.state, as the server documents its values.
+    static func activity(ofState state: String) -> DashboardSessionActivity {
+        switch state {
+        case "active": .running
+        case "idle": .idle
+        case "idle in transaction", "idle in transaction (aborted)": .idleInTransaction
+        default: .other
+        }
     }
 }

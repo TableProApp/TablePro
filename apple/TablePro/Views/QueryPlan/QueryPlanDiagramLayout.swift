@@ -173,3 +173,29 @@ struct QueryPlanDiagramLayout {
         )
     }
 }
+
+enum QueryPlanStepMove {
+    case parent
+    case firstChild
+    case previousSibling
+    case nextSibling
+}
+
+extension QueryPlanDiagramLayout {
+    // The arrow keys walk the tree as it is drawn: up to the parent, down to the first child, sideways between
+    // siblings. With nothing selected any key starts at the root; nil means there is no step that way.
+    func step(from selected: UUID?, moving move: QueryPlanStepMove) -> UUID? {
+        guard let selected, let current = nodes.first(where: { $0.id == selected }) else { return nodes.first?.id }
+        switch move {
+        case .parent:
+            return current.parentId
+        case .firstChild:
+            return nodes.first { $0.parentId == selected }?.id
+        case .previousSibling, .nextSibling:
+            let siblings = nodes.filter { $0.parentId == current.parentId }
+            guard let index = siblings.firstIndex(where: { $0.id == selected }) else { return nil }
+            let target = move == .nextSibling ? index + 1 : index - 1
+            return siblings.indices.contains(target) ? siblings[target].id : nil
+        }
+    }
+}

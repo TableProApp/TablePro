@@ -113,6 +113,8 @@ final class ERDiagramViewModel: ObservableObject {
     var tabId: UUID?
     @Published var editSheet: ERDiagramEditSheet?
     @Published private(set) var hasStagedEdits = false
+    @Published private(set) var stagedSummary = PendingChangeSummary()
+    @Published private(set) var isSavingEdits = false
     // An edit confirmed in a sheet is staged only once its table's baseline has loaded.
     @Published private(set) var stagingCount = 0
     private var stagingTasks: [UUID: Task<Void, Never>] = [:]
@@ -527,6 +529,10 @@ final class ERDiagramViewModel: ObservableObject {
             coordinator?.toolbarState.diagramEditsRevision &+= 1
             coordinator?.refreshUnsavedIndicator()
         }
+        let summary = editsStorage?.changeSummary ?? PendingChangeSummary()
+        if summary != stagedSummary {
+            stagedSummary = summary
+        }
         guard loadState == .loaded else { return }
         graph = makeVisibleGraph()
         if let selected = selectedEdgeId, graph.edges.allSatisfy({ $0.id != selected }) {
@@ -570,6 +576,14 @@ final class ERDiagramViewModel: ObservableObject {
     func track(_ task: Task<Void, Never>, id: UUID) {
         stagingTasks[id] = task
         stagingCount = stagingTasks.count
+    }
+
+    func beginSavingEdits() {
+        isSavingEdits = true
+    }
+
+    func endSavingEdits() {
+        isSavingEdits = false
     }
 
     func finishStaging(_ id: UUID) {

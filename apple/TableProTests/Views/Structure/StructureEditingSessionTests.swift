@@ -162,7 +162,7 @@ struct StructureEditingSessionTests {
         #expect(model.dataSource === adapter)
     }
 
-    @Test("The session answers the grid holding the selection, and no grid on a pane that draws none")
+    @Test("The session answers the shown item's grid, and no grid on a pane that draws none")
     func activeGridModelFollowsThePane() {
         let session = Self.makeSession(connection: TestFixtures.makeConnection())
         session.changeManager.loadSchema(
@@ -178,7 +178,7 @@ struct StructureEditingSessionTests {
 
         #expect(session.activeGridModel === session.editor.adapter(for: .columns).model)
 
-        indexes.select(entity: session.changeManager.workingIndexes[0].id)
+        session.pane = .indexes
         #expect(session.activeGridModel === indexes.model)
 
         for pane in [StructurePane.triggers, .ddl, .parts] {
@@ -197,7 +197,7 @@ struct StructureEditingSessionTests {
         first.pane = .ddl
         first.editor.searchText = "created"
 
-        #expect(second.pane == .definition)
+        #expect(second.pane == .columns)
         #expect(second.editor.searchText.isEmpty)
     }
 
@@ -592,15 +592,15 @@ struct StructureEditingSessionTests {
     }
 
     // A pane no segment matches cannot stay selected.
-    @Test("A pane the engine does not offer falls back to Definition when the server's support settles")
-    func unofferedPaneFallsBackToDefinition() {
+    @Test("A pane the engine does not offer falls back to Columns when the server's support settles")
+    func unofferedPaneFallsBackToColumns() {
         let session = Self.makeSession(connection: DatabaseConnection(name: "MySQL", type: .mysql))
         session.pane = .parts
         #expect(!session.availablePanes.contains(.parts))
 
         session.serverSupport = StructureServerSupport(unsupportedColumnFields: [.generated], unsupportedIndexTypes: [])
 
-        #expect(session.pane == .definition)
+        #expect(session.pane == .columns)
     }
 
     @Test("A server change that withdraws nothing leaves the pane and the sections alone")
@@ -629,7 +629,8 @@ struct StructureEditingSessionTests {
         )
         #expect(!session.editor.offers(.checkConstraints))
         #expect(session.editor.sections == [.columns, .indexes, .foreignKeys])
-        #expect(session.pane == .definition)
+        #expect(session.pane == .columns)
+        #expect(!session.availablePanes.contains(.checkConstraints))
     }
 
     // A stale session left on DDL or Triggers mounts without a pane change, so nothing else fetches that pane.

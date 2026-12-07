@@ -136,6 +136,25 @@ struct QueryPlanDiagramLayoutTests {
         #expect(layout.nodes.filter { $0.parentId == nil }.count == 1)
     }
 
+    @Test("The arrow keys walk the tree as drawn, and stop at its edges")
+    func arrowKeysWalkTheTree() {
+        let plan = makeMixedHeightPlan()
+        let layout = QueryPlanDiagramLayout(root: plan)
+        let hash = plan.children[0]
+        let scan = plan.children[1]
+
+        #expect(layout.step(from: nil, moving: .nextSibling) == plan.id)
+        #expect(layout.step(from: plan.id, moving: .firstChild) == hash.id)
+        #expect(layout.step(from: hash.id, moving: .nextSibling) == scan.id)
+        #expect(layout.step(from: scan.id, moving: .previousSibling) == hash.id)
+        #expect(layout.step(from: scan.id, moving: .firstChild) == scan.children[0].id)
+        #expect(layout.step(from: scan.children[0].id, moving: .parent) == scan.id)
+
+        #expect(layout.step(from: plan.id, moving: .parent) == nil)
+        #expect(layout.step(from: scan.id, moving: .nextSibling) == nil)
+        #expect(layout.step(from: hash.children[0].id, moving: .firstChild) == nil)
+    }
+
     private func depthByNodeId(_ node: QueryPlanNode, depth: Int) -> [UUID: Int] {
         var result = [node.id: depth]
         for child in node.children {

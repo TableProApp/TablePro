@@ -1,5 +1,7 @@
 import SwiftUI
 
+// The diagram's floating group: zoom, Reset Layout, Export, and the display options and the rarer commands in one
+// menu. Refresh is also the toolbar's and the canvas menu's; Discard is the pending changes bar's.
 struct ERDiagramToolbar: View {
     @ObservedObject var viewModel: ERDiagramViewModel
     @ObservedObject var viewport: DiagramViewportController
@@ -11,91 +13,19 @@ struct ERDiagramToolbar: View {
         DiagramZoomToolbar(viewport: viewport) {
             Divider().frame(height: 16)
 
-            Toggle(isOn: $viewModel.isCompactMode) {
-                Image(systemName: "rectangle.compress.vertical")
-            }
-            .toggleStyle(.button)
-            .help(String(localized: "Compact Mode"))
-            .accessibilityLabel(String(localized: "Compact Mode"))
-
-            Toggle(isOn: $viewModel.connectsColumns) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-            }
-            .toggleStyle(.button)
-            .help(String(localized: "Connect relationship lines to their columns instead of the table edges"))
-            .accessibilityLabel(String(localized: "Connect to Columns"))
-            .accessibilityIdentifier("er-diagram-connect-columns")
-
-            if viewModel.hasJunctionTables {
-                Toggle(isOn: $viewModel.collapseJunctions) {
-                    Image(systemName: "arrow.left.arrow.right")
-                }
-                .toggleStyle(.button)
-                .help(String(localized: "Collapse junction tables into many-to-many relationships"))
-                .accessibilityLabel(String(localized: "Collapse Junction Tables"))
-            }
-
-            Divider().frame(height: 16)
-
             Button {
                 viewModel.resetLayout()
             } label: {
-                Image(systemName: "arrow.counterclockwise")
+                Label(String(localized: "Reset Layout"), systemImage: "arrow.counterclockwise")
+                    .labelStyle(.iconOnly)
             }
             .help(String(localized: "Reset Layout"))
-            .accessibilityLabel(String(localized: "Reset Layout"))
-
-            Button {
-                Task { await viewModel.refresh() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .disabled(viewModel.isRefreshing)
-            .help(String(localized: "Refresh"))
-            .accessibilityLabel(String(localized: "Refresh"))
-            .accessibilityIdentifier("er-diagram-refresh")
-
-            if let onBuildJoinQuery {
-                Button(action: onBuildJoinQuery) {
-                    Image(systemName: "arrow.triangle.merge")
-                }
-                .help(String(localized: "Build a join query from the selected tables"))
-                .accessibilityLabel(String(localized: "Build Join Query"))
-                .accessibilityIdentifier("er-diagram-build-join")
-            }
+            .accessibilityIdentifier("er-diagram-reset-layout")
 
             exportMenu
-
-            if viewModel.hasStagedEdits {
-                Divider().frame(height: 16)
-
-                Button {
-                    confirmDiscard()
-                } label: {
-                    Image(systemName: "arrow.uturn.backward.circle")
-                }
-                .help(String(localized: "Discard Changes"))
-                .accessibilityLabel(String(localized: "Discard Changes"))
-                .accessibilityIdentifier("er-diagram-discard")
-            }
+            optionsMenu
         }
         .padding(12)
-    }
-
-    private func confirmDiscard() {
-        let viewModel = viewModel
-        Task { @MainActor in
-            let confirmed = await AlertHelper.confirmDestructive(
-                title: String(localized: "Discard Changes?"),
-                message: String(localized: "The schema changes staged in this diagram will be lost."),
-                confirmButton: String(localized: "Discard"),
-                cancelButton: String(localized: "Cancel"),
-                window: viewModel.coordinator?.contentWindow
-            )
-            if confirmed {
-                viewModel.discardStagedEdits()
-            }
-        }
     }
 
     // Only `.contain` names an icon-only menu without hiding its items.
@@ -120,5 +50,35 @@ struct ERDiagramToolbar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Export"))
         .accessibilityIdentifier("er-diagram-export")
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            Toggle(String(localized: "Compact Mode"), isOn: $viewModel.isCompactMode)
+            Toggle(String(localized: "Connect to Columns"), isOn: $viewModel.connectsColumns)
+                .accessibilityIdentifier("er-diagram-connect-columns")
+            if viewModel.hasJunctionTables {
+                Toggle(String(localized: "Collapse Junction Tables"), isOn: $viewModel.collapseJunctions)
+            }
+            Divider()
+            if let onBuildJoinQuery {
+                Button(String(localized: "Build Join Query…"), action: onBuildJoinQuery)
+                    .accessibilityIdentifier("er-diagram-build-join")
+            }
+            Button(String(localized: "Refresh")) {
+                Task { await viewModel.refresh() }
+            }
+            .disabled(viewModel.isRefreshing)
+            .accessibilityIdentifier("er-diagram-refresh")
+        } label: {
+            Label(String(localized: "Diagram Options"), systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(String(localized: "Diagram Options"))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Diagram Options"))
+        .accessibilityIdentifier("er-diagram-options")
     }
 }

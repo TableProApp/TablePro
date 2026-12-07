@@ -74,7 +74,8 @@ extension MainContentView {
             tableMetadata: tableMetadataForCurrentTab,
             tableInfoFailure: tableInfoFailureForCurrentTab,
             jsonRow: jsonRowSnapshotForSidebar,
-            structure: structureInspectorSource
+            structure: structureInspectorSource,
+            queryPlan: coordinator.activeQueryPlanSource
         )
         updateAssistantContext()
     }

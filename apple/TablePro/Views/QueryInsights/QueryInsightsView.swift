@@ -13,60 +13,65 @@ struct QueryInsightsView: View {
     }
 
     var body: some View {
-        content
-            .safeAreaInset(edge: .top, spacing: 0) {
-                QueryInsightsToolbar(viewModel: viewModel)
+        ToolScaffold(
+            state: state,
+            refresh: ToolRefresh(
+                isRefreshing: viewModel.isRefreshing,
+                lastUpdated: viewModel.lastRefreshDate,
+                identifier: "query-insights-refresh-button"
+            ) {
+                Task { await viewModel.reload() }
             }
-            .requiresPro(.queryInsights)
-            .task(id: isUnlocked) {
-                guard isUnlocked else { return }
-                await viewModel.activate()
+        ) {
+            QueryInsightsFilterControls(viewModel: viewModel)
+        } content: {
+            if isUnlocked {
+                panels
+            } else {
+                Color.clear
             }
-            .onDisappear {
-                viewModel.deactivate()
-            }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if !isUnlocked {
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if !viewModel.hasLoadedContent {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if viewModel.isStoreUnavailable {
-            UnavailableStateView(
-                String(localized: "History Unavailable"),
-                systemImage: "exclamationmark.triangle",
-                description: Text("The query history database could not be opened, so there is nothing to summarize.")
-            )
-        } else if viewModel.snapshot.isEmpty {
-            emptyState
-        } else {
-            panels
+        }
+        .requiresPro(.queryInsights)
+        .task(id: isUnlocked) {
+            guard isUnlocked else { return }
+            await viewModel.activate()
+        }
+        .onDisappear {
+            viewModel.deactivate()
         }
     }
 
-    @ViewBuilder
-    private var emptyState: some View {
+    // Locked, the Pro gate covers the pane, so no state shows under it.
+    private var state: PaneState? {
+        guard isUnlocked else { return nil }
+        guard viewModel.hasLoadedContent else {
+            return .loading(PaneState.Loading(title: String(localized: "Reading query history")))
+        }
+        if viewModel.isStoreUnavailable {
+            return .failed(PaneState.Failure(
+                title: String(localized: "History Unavailable"),
+                message: String(localized: "The query history database could not be opened, so there is nothing to summarize."),
+                primary: PaneAction(String(localized: "Retry"), identifier: "query-insights-retry") {
+                    Task { await viewModel.reload() }
+                }
+            ))
+        }
+        guard viewModel.snapshot.isEmpty else { return nil }
         if viewModel.hasNarrowingFilter {
-            UnavailableStateView {
-                Label(String(localized: "No Queries Match"), systemImage: "line.3.horizontal.decrease.circle")
-            } description: {
-                Text("No queries ran in this range, from the sources you selected.")
-            } actions: {
-                Button(String(localized: "Reset Filters")) {
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Queries Match"),
+                message: String(localized: "No queries ran in this range, from the sources you selected."),
+                systemImage: "line.3.horizontal.decrease.circle",
+                primary: PaneAction(String(localized: "Reset Filters"), identifier: "query-insights-reset-filters") {
                     viewModel.resetFilters()
                 }
-            }
-        } else {
-            UnavailableStateView(
-                String(localized: "No Queries Yet"),
-                systemImage: "chart.bar.xaxis",
-                description: Text("Run some queries and this tab will show which you run most, which run slowest, and which got slower.")
-            )
+            ))
         }
+        return .empty(PaneState.Empty(
+            title: String(localized: "No Queries Yet"),
+            message: String(localized: "Run some queries and this tab will show which you run most, which run slowest, and which got slower."),
+            systemImage: "chart.bar.xaxis"
+        ))
     }
 
     private var panels: some View {

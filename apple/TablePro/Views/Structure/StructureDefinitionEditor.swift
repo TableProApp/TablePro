@@ -7,9 +7,9 @@ import Combine
 import Foundation
 import TableProPluginKit
 
-// The Definition page's model, shared by the Structure tab and Create Table: one grid per section over one change
-// manager, one filter, and what the inspector shows. A row selected in one section clears the others, so the
-// inspector always names one thing.
+// The definitions' model, shared by the Structure tab and Create Table: one grid per section over one change
+// manager, one filter, and what the inspector shows. One section is on screen at a time; switching clears the
+// selection of the others, so the inspector always names something the reader can see.
 @MainActor
 final class StructureDefinitionEditor: ObservableObject {
     enum InspectorTarget: Equatable {
@@ -30,12 +30,12 @@ final class StructureDefinitionEditor: ObservableObject {
         }
     }
 
-    // What the filter applies: a blank field filters nothing and opens no collapsed section.
+    // What the filter applies: a blank field filters nothing.
     var filterText: String {
         searchText.trimmingCharacters(in: .whitespaces)
     }
     @Published private(set) var inspectorTarget: InspectorTarget = .table
-    @Published private(set) var collapsedSections: Set<StructureSection>
+    @Published private(set) var shownSection: StructureSection? = .columns
     @Published var serverSupport = StructureServerSupport.unrestricted {
         didSet {
             guard serverSupport != oldValue else { return }
@@ -64,6 +64,8 @@ final class StructureDefinitionEditor: ObservableObject {
     var readOnlyReason: String?
 
     weak var coordinator: MainContentCoordinator?
+    // The owner's switcher, so revealing a definition brings its section on screen.
+    var showSection: ((StructureSection) -> Void)?
     var moveColumnHandler: ((Int, Int) -> Void)?
     var characterSetContextProvider: () -> ColumnCharacterSetMenus.Context = {
         ColumnCharacterSetMenus.Context(catalog: .idle, tableCharacterSet: nil)
@@ -85,8 +87,6 @@ final class StructureDefinitionEditor: ObservableObject {
         let menus = ForeignKeyReferenceMenus(connectionId: context.connection.id, databaseType: context.databaseType)
         menus.schemaName = context.schemaName
         referenceMenus = menus
-        let stored = defaults.stringArray(forKey: Self.collapsedSectionsKey) ?? []
-        collapsedSections = Set(stored.compactMap(StructureSection.init(rawValue:)))
         for section in StructureSection.allCases {
             let adapter = StructureSectionAdapter(
                 section: section, manager: manager, context: context, referenceMenus: menus, defaults: defaults
@@ -114,8 +114,6 @@ final class StructureDefinitionEditor: ObservableObject {
             .store(in: &cancellables)
     }
 
-    static let collapsedSectionsKey = "structure.collapsedSections"
-
     // MARK: - Sections
 
     var sections: [StructureSection] {
@@ -142,18 +140,14 @@ final class StructureDefinitionEditor: ObservableObject {
         return adapter
     }
 
-    func isExpanded(_ section: StructureSection) -> Bool {
-        !collapsedSections.contains(section) || !filterText.isEmpty
-    }
-
-    func setExpanded(_ section: StructureSection, _ isExpanded: Bool) {
-        if isExpanded {
-            collapsedSections.remove(section)
-        } else {
-            collapsedSections.insert(section)
-            adapter(for: section).model.clearSelection()
+    // Called by the owner's switcher. A read-only pane shows no section, which leaves the table's properties in
+    // the inspector.
+    func show(_ section: StructureSection?) {
+        guard section != shownSection else { return }
+        shownSection = section
+        for other in StructureSection.allCases where other != section {
+            adapter(for: other).model.clearSelection()
         }
-        defaults.set(collapsedSections.map(\.rawValue).sorted(), forKey: Self.collapsedSectionsKey)
     }
 
     func count(of section: StructureSection) -> Int {
@@ -240,16 +234,15 @@ final class StructureDefinitionEditor: ObservableObject {
     // A filter that hides a definition is cleared first, or the selection would land on nothing.
     func reveal(section: StructureSection, entities ids: [UUID]) {
         guard let last = ids.last else { return }
-        if collapsedSections.contains(section) {
-            setExpanded(section, true)
-        }
+        showSection?(section)
+        show(section)
         let adapter = adapter(for: section)
         if ids.contains(where: { adapter.model.displayIndex(of: adapter.rowID(forEntity: $0)) == nil }) {
             if !searchText.isEmpty { searchText = "" }
             if adapter.store.valueFilter.isActive { adapter.model.setValueFilter(GridValueFilterState()) }
         }
         adapter.select(entities: ids)
-        // The section may have just expanded, so its grid scrolls the page once it is on screen.
+        // The section may have just come on screen, so its grid scrolls once it is mounted.
         let rowID = adapter.rowID(forEntity: last)
         DispatchQueue.main.async { adapter.model.reveal(rowID: rowID) }
     }
@@ -282,8 +275,8 @@ final class StructureDefinitionEditor: ObservableObject {
         return context.refusal(context.addOperation(for: section))
     }
 
-    // The section the menu bar's row commands act on: the one holding the selection, else Columns.
-    var commandSection: StructureSection { focusedSection ?? .columns }
+    // The section the menu bar's row commands act on: the one on screen.
+    var commandSection: StructureSection { focusedSection ?? shownSection ?? .columns }
 
     func selectedRowIDs(in section: StructureSection) -> [RowID] {
         let model = adapter(for: section).model

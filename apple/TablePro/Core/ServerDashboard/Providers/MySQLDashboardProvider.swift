@@ -75,7 +75,8 @@ struct MySQLDashboardProvider: ServerDashboardQueryProvider {
                 state: process.state,
                 durationSeconds: process.seconds,
                 duration: formatDuration(seconds: process.seconds),
-                query: process.query
+                query: process.query,
+                activity: Self.activity(command: process.command, state: process.state)
             )
         }
     }
@@ -281,5 +282,17 @@ private extension MySQLDashboardProvider {
 
     func formatBytes(_ string: String) -> String {
         ByteSizeFormatting.string(byteString: string)
+    }
+}
+
+extension MySQLDashboardProvider {
+    // A thread waits whenever its state says so, whatever command it runs; Sleep is a connection with no statement.
+    static func activity(command: String, state: String) -> DashboardSessionActivity {
+        if state.hasPrefix("Waiting for") || state == "Locked" { return .waiting }
+        switch command {
+        case "Sleep": return .idle
+        case "Query", "Execute": return .running
+        default: return .other
+        }
     }
 }

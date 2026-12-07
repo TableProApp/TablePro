@@ -12,6 +12,7 @@ internal struct ResultsJsonView: View {
     let dataRevision: Int
     let displayRevision: Int
     let columnLayout: ColumnLayoutState
+    let onShowData: (@MainActor () -> Void)?
 
     @State private var viewMode: JSONViewMode
     @State private var treeSearchText = ""
@@ -34,7 +35,8 @@ internal struct ResultsJsonView: View {
         valueFilter: GridValueFilterState,
         dataRevision: Int,
         displayRevision: Int,
-        columnLayout: ColumnLayoutState
+        columnLayout: ColumnLayoutState,
+        onShowData: (@MainActor () -> Void)? = nil
     ) {
         self.tableRows = tableRows
         self.selectedRowRuns = selectedRowRuns
@@ -46,6 +48,7 @@ internal struct ResultsJsonView: View {
         self.dataRevision = dataRevision
         self.displayRevision = displayRevision
         self.columnLayout = columnLayout
+        self.onShowData = onShowData
         self._viewMode = State(initialValue: AppSettingsManager.shared.editor.jsonViewerPreferredMode)
         self._resolvedRowCount = State(
             initialValue: min(
@@ -153,12 +156,8 @@ internal struct ResultsJsonView: View {
     @ViewBuilder
     private var content: some View {
         if tableRows.rows.isEmpty {
-            UnavailableStateView(
-                String(localized: "No Data"),
-                systemImage: "curlybraces",
-                description: Text(String(localized: "Execute a query to view results as JSON"))
-            )
-            .valueStandInBackground()
+            StatePane(ResultViewState.noRows(.json).paneState(showData: onShowData.map(ResultViewState.showData)))
+                .valueStandInBackground()
         } else if !hasRendered {
             ProgressView()
                 .controlSize(.small)

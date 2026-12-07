@@ -22,13 +22,15 @@ struct DDLTextView: View {
     }
 
     var body: some View {
-        SourceEditor(
-            $text,
-            language: resolvedLanguage,
-            configuration: editorConfiguration,
-            state: $editorState,
-            foldProvider: foldProvider
-        )
+        CodeTextZoomContainer(size: $fontSize) {
+            SourceEditor(
+                $text,
+                language: resolvedLanguage,
+                configuration: editorConfiguration,
+                state: $editorState,
+                foldProvider: foldProvider
+            )
+        }
         .onChange(of: ddl) { newDDL in
             text = newDDL
         }

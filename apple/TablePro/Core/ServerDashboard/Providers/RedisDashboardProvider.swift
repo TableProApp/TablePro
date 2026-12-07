@@ -40,7 +40,8 @@ struct RedisDashboardProvider: ServerDashboardQueryProvider {
                 durationSeconds: idle,
                 duration: DurationFormatting.string(seconds: idle),
                 query: client["cmd"] ?? "",
-                canCancel: hasClientUnblock && state == Self.blockedState
+                canCancel: hasClientUnblock && state == Self.blockedState,
+                activity: Self.activity(flags: client["flags"] ?? "", idleSeconds: idle)
             )
         }
     }
@@ -190,5 +191,16 @@ private extension RedisDashboardProvider {
     func value(_ row: [PluginCellValue], at index: Int?) -> String {
         guard let index, index < row.count else { return "" }
         return row[index].asText ?? ""
+    }
+}
+
+extension RedisDashboardProvider {
+    static func activity(flags: String, idleSeconds: Int) -> DashboardSessionActivity {
+        switch state(flags: flags, idleSeconds: idleSeconds) {
+        case blockedState: .waiting
+        case "idle": .idle
+        case "active": .running
+        default: .other
+        }
     }
 }

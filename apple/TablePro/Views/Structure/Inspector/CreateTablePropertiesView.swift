@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-// The drafted table's comment and engine options, when nothing on the Definition page is selected. The lists come
+// The drafted table's comment and engine options, when no definition is selected. The lists come
 // from the server's catalog and start from the target database's defaults; nil writes no clause.
 struct CreateTablePropertiesView: View {
     @ObservedObject var draft: CreateTableDraft

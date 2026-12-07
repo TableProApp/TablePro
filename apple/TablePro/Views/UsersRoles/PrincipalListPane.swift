@@ -3,6 +3,7 @@ import TableProPluginKit
 
 struct PrincipalListPane: View {
     @ObservedObject var viewModel: UsersRolesViewModel
+    let onDrop: (Set<PluginPrincipalRef>) -> Void
 
     @State private var sortOrder = [KeyPathComparator(\PrincipalRow.sortName)]
 
@@ -37,7 +38,7 @@ struct PrincipalListPane: View {
                     addIdentifier: "usersroles-add",
                     removeIdentifier: "usersroles-remove",
                     onAdd: { viewModel.activeSheet = .create },
-                    onRemove: { Task { await viewModel.requestDrop(viewModel.selectedRefs) } }
+                    onRemove: { onDrop(viewModel.selectedRefs) }
                 )
             }
             .paneBarBackground(Color(nsColor: .controlBackgroundColor))
@@ -79,9 +80,6 @@ struct PrincipalListPane: View {
             .accessibilityIdentifier("usersroles-principal-list")
             .contextMenu(forSelectionType: PluginPrincipalRef.self) { refs in
                 rowMenu(refs)
-            }
-            .onDeleteCommand {
-                Task { await viewModel.requestDrop(viewModel.selectedRefs) }
             }
             .onChange(of: viewModel.selectedRefs) { refs in
                 viewModel.selection = refs.count == 1 ? refs.first : nil
@@ -165,7 +163,7 @@ struct PrincipalListPane: View {
                 }
             }
             Button(String(localized: "Drop…"), role: .destructive) {
-                Task { await viewModel.requestDrop(refs) }
+                onDrop(refs)
             }
         }
     }

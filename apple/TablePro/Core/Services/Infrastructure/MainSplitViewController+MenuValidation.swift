@@ -86,8 +86,11 @@ struct MenuValidationContext: Equatable {
     var canTruncateSelectedTables = false
     // An engine with no drop DDL for the object must not offer Delete, or the app invents SQL it cannot run.
     var canDropSelectedTables = false
+    // Command-Delete on a Users & Roles tab opens the Drop confirm for the selected principals.
+    var canDropSelectedPrincipals = false
     // Without the row check Delete stayed lit with no selection and fell through to the sidebar's drop path, doing nothing.
     var canDeleteSelectedRows: Bool { canDeleteRows && hasRowSelection }
+    var canDeleteOrDropSelection: Bool { canDeleteSelectedRows || canDropSelectedTables || canDropSelectedPrincipals }
     // AppKit sends the key equivalent anyway, so enabling over a handler that bails at its first guard swallows Cmd+V silently.
     var canPasteRows = false
     var canCloseOtherTabs = false
@@ -301,7 +304,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(paste(_:)):
             return context.isConnected && context.canPasteRows
         case #selector(delete(_:)):
-            return context.isConnected && (context.canDeleteSelectedRows || context.canDropSelectedTables)
+            return context.isConnected && context.canDeleteOrDropSelection
 
         case #selector(copyObjectsToDatabase(_:)):
             return context.canCopyObjects
@@ -808,6 +811,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             hasTableSelection: actions.hasTableSelection,
             canTruncateSelectedTables: actions.canTruncateSelectedTables,
             canDropSelectedTables: actions.canDropSelectedTables,
+            canDropSelectedPrincipals: actions.canDropSelectedPrincipals,
             canPasteRows: actions.canPasteRows,
             canCloseOtherTabs: actions.canCloseOtherTabs,
             canCloseTabsForOtherDatabases: actions.canCloseTabsForOtherDatabases,

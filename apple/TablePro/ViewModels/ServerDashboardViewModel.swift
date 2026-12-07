@@ -24,7 +24,7 @@ final class ServerDashboardViewModel: ObservableObject {
 
     // MARK: - Refresh State
 
-    @Published var refreshInterval: DashboardRefreshInterval = .fiveSeconds {
+    @Published var refreshInterval: ToolAutoRefreshInterval = .fiveSeconds {
         didSet {
             guard oldValue != refreshInterval else { return }
             restartRefreshLoop()
@@ -320,6 +320,7 @@ final class ServerDashboardViewModel: ObservableObject {
         case .success(var fetched):
             fetched.sort(using: sessionSortOrder)
             board.sessions = fetched
+            board.loadedPanels.insert(.activeSessions)
         case .failure(let error):
             Self.logger.warning("Failed to fetch sessions: \(error.localizedDescription)")
             board.panelErrors[.activeSessions] = error.localizedDescription
@@ -329,6 +330,7 @@ final class ServerDashboardViewModel: ObservableObject {
         switch snapshot.metrics {
         case .success(let fetched):
             board.metrics = fetched
+            board.loadedPanels.insert(.serverMetrics)
         case .failure(let error):
             Self.logger.warning("Failed to fetch metrics: \(error.localizedDescription)")
             board.panelErrors[.serverMetrics] = error.localizedDescription
@@ -338,6 +340,7 @@ final class ServerDashboardViewModel: ObservableObject {
         switch snapshot.slowQueries {
         case .success(let fetched):
             board.slowQueries = fetched
+            board.loadedPanels.insert(.slowQueries)
         case .failure(let error):
             Self.logger.warning("Failed to fetch slow queries: \(error.localizedDescription)")
             board.panelErrors[.slowQueries] = error.localizedDescription

@@ -38,7 +38,6 @@ struct MainEditorContentView: View {
     let onShowAll: () -> Void
     let onGoToPage: (Int) -> Void
 
-    @State private var queryPlanViewStates = QueryPlanViewStateStore()
     @State private var serverDashboardViewModels: [UUID: ServerDashboardViewModel] = [:]
     @State private var usersRolesViewModels: [UUID: UsersRolesViewModel] = [:]
     @State private var queryInsightsViewModels: [UUID: QueryInsightsViewModel] = [:]
@@ -134,7 +133,7 @@ struct MainEditorContentView: View {
         .onChange(of: tabManager.tabStructureVersion) { _ in
             let openTabIds = Set(tabManager.tabIds)
             coordinator.cleanupTabCaches(openTabIds: openTabIds)
-            queryPlanViewStates.retainTabs(openTabIds)
+            coordinator.queryPlanViewStates.retainTabs(openTabIds)
             serverDashboardViewModels = serverDashboardViewModels.filter { openTabIds.contains($0.key) }
             usersRolesViewModels = usersRolesViewModels.filter { openTabIds.contains($0.key) }
             queryInsightsViewModels = queryInsightsViewModels.filter { openTabIds.contains($0.key) }
@@ -655,7 +654,8 @@ struct MainEditorContentView: View {
                     tabId: tab.id,
                     resultSetId: resultSet.id,
                     dataRevision: coordinator.tabSessionRegistry.session(for: tab.id)?.dataRevision ?? 0,
-                    isUnlocked: featureAccess.isAvailable(.resultCharts)
+                    isUnlocked: featureAccess.isAvailable(.resultCharts),
+                    onShowData: showData
                 )
             }
         case .map:
@@ -677,7 +677,8 @@ struct MainEditorContentView: View {
                             } else {
                                 model.clearSelection()
                             }
-                        }
+                        },
+                        onShowData: showData
                     )
                 }
                 .id(tab.id)
@@ -694,7 +695,8 @@ struct MainEditorContentView: View {
                     valueFilter: tab.valueFilter,
                     dataRevision: coordinator.tabSessionRegistry.session(for: tab.id)?.dataRevision ?? 0,
                     displayRevision: coordinator.gridDisplayRevision,
-                    columnLayout: tab.columnLayout
+                    columnLayout: tab.columnLayout,
+                    onShowData: showData
                 )
             }
             .id(tab.id)
@@ -726,13 +728,12 @@ struct MainEditorContentView: View {
     }
 
     private func unavailableModeView(_ mode: ResultsViewMode) -> some View {
-        UnavailableStateView(
-            String(localized: "No Data"),
-            systemImage: mode == .map ? "map" : "chart.bar.xaxis",
-            description: Text(mode == .map
-                ? String(localized: "Execute a query to map its loaded rows.")
-                : String(localized: "Execute a query to chart its loaded rows."))
-        )
+        StatePane(ResultViewState.noResult(mode).paneState(showData: nil))
+    }
+
+    // Every view of a result that cannot draw it offers the grid instead.
+    private func showData() {
+        coordinator.commandActions?.setResultsViewMode(.data)
     }
 
     // The one place tab state is read for this decision, so the conditions cannot drift apart again.
@@ -791,8 +792,16 @@ struct MainEditorContentView: View {
             plan: resultSet.queryPlan,
             planContext: resultSet.explainPlanContext,
             serverOutput: resultSet.serverOutput,
-            tabState: queryPlanViewStates.tabState(forTab: tab.id),
-            planState: queryPlanViewStates.planState(
+            analyze: coordinator.analyzeOption(for: resultSet.explainPlanContext, onTab: tab.id),
+            onAnalyze: { [weak coordinator] _ in
+                guard let context = resultSet.explainPlanContext else { return }
+                coordinator?.analyzePlan(context, onTab: tab.id)
+            },
+            onSelectStep: { [weak coordinator] in
+                coordinator?.trailingPaneProxy?.revealInspectorForSelection()
+            },
+            tabState: coordinator.queryPlanViewStates.tabState(forTab: tab.id),
+            planState: coordinator.queryPlanViewStates.planState(
                 forResultSet: resultSet.id,
                 inTab: tab.id,
                 liveResultSetIds: Set(tab.display.resultSets.map(\.id))

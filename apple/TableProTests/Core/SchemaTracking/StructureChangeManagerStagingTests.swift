@@ -31,6 +31,25 @@ struct StructureChangeManagerStagingTests {
         manager.workingColumns.first { $0.name == name }!
     }
 
+    @Test("The pending changes bar counts definitions added, edited and dropped")
+    func changeSummaryCountsByKind() {
+        let manager = loadedManager()
+        #expect(manager.changeSummary == PendingChangeSummary())
+
+        manager.addNewColumn()
+        var email = column("email", in: manager)
+        email.comment = "Where receipts go"
+        manager.updateColumn(id: email.id, with: email)
+        manager.addNewIndex()
+
+        #expect(manager.changeSummary == PendingChangeSummary(added: 2, edited: 1, deleted: 0))
+
+        manager.deleteColumn(id: email.id)
+
+        #expect(manager.changeSummary.deleted == 1)
+        #expect(manager.changeSummary.total == manager.getChangesArray().count)
+    }
+
     @Test("Making a column part of the key stages the key change the drivers write, not a column change")
     func primaryKeyCellStagesKeyChange() {
         let manager = loadedManager()

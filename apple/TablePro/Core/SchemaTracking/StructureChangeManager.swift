@@ -841,6 +841,21 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
         changeOrder.compactMap { pendingChanges[$0] }
     }
 
+    // What the pending changes bar counts: a definition added, changed or dropped, and a table property changed.
+    var changeSummary: PendingChangeSummary {
+        getChangesArray().reduce(into: PendingChangeSummary()) { summary, change in
+            switch change {
+            case .addColumn, .addIndex, .addForeignKey, .addCheckConstraint:
+                summary.added += 1
+            case .deleteColumn, .deleteIndex, .deleteForeignKey, .deleteCheckConstraint:
+                summary.deleted += 1
+            case .modifyColumn, .modifyIndex, .modifyForeignKey, .modifyCheckConstraint, .modifyPrimaryKey,
+                 .modifyTableComment, .modifyTableCharacterSet, .modifyAutoIncrement:
+                summary.edited += 1
+            }
+        }
+    }
+
     // MARK: - Save Hold
 
     /// Takes the staged edits for a save, or nil when there are none or a save already holds them.

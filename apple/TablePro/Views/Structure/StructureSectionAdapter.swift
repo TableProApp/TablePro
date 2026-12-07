@@ -184,7 +184,6 @@ final class StructureSectionAdapter {
         configuration.lockedColumns = lockedColumns(provider: provider)
         configuration.editRefusalMessage = editRefusal
         configuration.isEditable = canEdit
-        configuration.fitsRows = true
         configuration.traits = DataGridEngineTraits(
             databaseType: context.databaseType,
             connectionScope: DatabaseScope(
