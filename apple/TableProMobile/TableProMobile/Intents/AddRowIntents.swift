@@ -41,11 +41,13 @@ nonisolated extension RowInsertingIntent {
                 actionName: .add,
                 dialog: dialog
             )
+            // Another device can change the level while the confirmation or the proof is up, so each is followed by a
+            // fresh read: the proof follows the level after the confirmation, and Read-Only after either refuses.
+            savedConnection = try loadConnection()
             if savedConnection.safeModeLevel.asksForProof {
                 try await proveOwner(under: savedConnection.safeModeLevel)
+                savedConnection = try loadConnection()
             }
-            // Another device can make the connection Read-Only while the confirmation or the proof is up.
-            savedConnection = try loadConnection()
             guard !savedConnection.safeModeLevel.blocksWrites else { throw Self.readOnlyError(savedConnection) }
         case .proceed:
             break
