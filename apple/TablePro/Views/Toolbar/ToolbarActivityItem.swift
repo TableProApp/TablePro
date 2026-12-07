@@ -22,9 +22,9 @@ internal final class ToolbarActivityItem: NSToolbarItem {
         safeModeMenuDelegate: any NSMenuDelegate
     ) {
         activityView = ToolbarActivityView(
-            databaseMenu: Self.menu(delegate: databaseMenuDelegate),
-            schemaMenu: Self.menu(delegate: schemaMenuDelegate),
-            safeModeMenu: Self.menu(delegate: safeModeMenuDelegate)
+            databaseMenuDelegate: databaseMenuDelegate,
+            schemaMenuDelegate: schemaMenuDelegate,
+            safeModeMenuDelegate: safeModeMenuDelegate
         )
         databaseEntry = Self.submenuEntry(String(localized: "Database"), delegate: databaseMenuDelegate)
         schemaEntry = Self.submenuEntry(String(localized: "Schema"), delegate: schemaMenuDelegate)
@@ -59,47 +59,76 @@ internal final class ToolbarActivityItem: NSToolbarItem {
         entry.title = scope.entityName
     }
 
-    private static func menu(delegate: any NSMenuDelegate) -> NSMenu {
-        let menu = NSMenu()
-        menu.delegate = delegate
-        return menu
-    }
-
     private static func submenuEntry(_ title: String, delegate: any NSMenuDelegate) -> NSMenuItem {
         let entry = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        entry.submenu = menu(delegate: delegate)
+        let menu = NSMenu()
+        menu.delegate = delegate
+        entry.submenu = menu
         return entry
+    }
+}
+
+// A pull-down button shows its menu from the second item on, the first being its title, so each fill keeps a blank item
+// first. The same delegates fill the overflow menu, which has no title item.
+@MainActor
+private final class PullDownMenuFiller: NSObject, NSMenuDelegate {
+    private let filler: any NSMenuDelegate
+
+    init(_ filler: any NSMenuDelegate) {
+        self.filler = filler
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        filler.menuNeedsUpdate?(menu)
+        menu.insertItem(NSMenuItem(title: "", action: nil, keyEquivalent: ""), at: 0)
+    }
+
+    // Filled on open only, never on a key event.
+    func menuHasKeyEquivalent(
+        _ menu: NSMenu,
+        for event: NSEvent,
+        target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+        action: UnsafeMutablePointer<Selector?>
+    ) -> Bool {
+        false
     }
 }
 
 @MainActor
 internal final class ToolbarActivityView: NSView {
-    private let databaseButton = ToolbarActivityView.menuButton(symbol: "cylinder")
+    private let databaseButton: NSPopUpButton
     private let scopeSeparator = NSImageView()
-    private let schemaButton = ToolbarActivityView.menuButton(symbol: "square.stack.3d.up")
+    private let schemaButton: NSPopUpButton
     private let spinner = NSProgressIndicator()
     private let statusLabel = NSTextField(labelWithString: "")
-    private let safeModeButton = ToolbarActivityView.menuButton(symbol: SafeModeLevel.silent.iconName)
+    private let safeModeButton: NSPopUpButton
     private let stack = NSStackView()
-    private let databaseMenu: NSMenu
-    private let schemaMenu: NSMenu
-    private let safeModeMenu: NSMenu
+    // NSMenu holds its delegate weakly.
+    private let menuFillers: [PullDownMenuFiller]
     private var activity = ToolbarActivity.empty
     private var elapsedTicker: Task<Void, Never>?
     private var idealWidth = ToolbarActivityView.restingWidth
+    private var scopeFit = ToolbarScopeFit.empty
 
     // Room for a database, a schema and the status at rest, and more for long names up to the cap.
     private static let restingWidth: CGFloat = 380
     private static let maximumWidth: CGFloat = 520
+    private static let scopeFloor: CGFloat = 64
 
     // Measured on macOS 27: NSToolbar sizes a view item within what its constraints allow at about priority 200. What
     // gives way in a short titlebar sits below that, so the area shrinks before it overflows; the status sits above it.
     private static let yieldsToToolbar = NSLayoutConstraint.Priority(100)
 
-    internal init(databaseMenu: NSMenu, schemaMenu: NSMenu, safeModeMenu: NSMenu) {
-        self.databaseMenu = databaseMenu
-        self.schemaMenu = schemaMenu
-        self.safeModeMenu = safeModeMenu
+    internal init(
+        databaseMenuDelegate: any NSMenuDelegate,
+        schemaMenuDelegate: any NSMenuDelegate,
+        safeModeMenuDelegate: any NSMenuDelegate
+    ) {
+        let fillers = [databaseMenuDelegate, schemaMenuDelegate, safeModeMenuDelegate].map(PullDownMenuFiller.init)
+        menuFillers = fillers
+        databaseButton = Self.pullDownButton(symbol: "cylinder", filler: fillers[0])
+        schemaButton = Self.pullDownButton(symbol: "square.stack.3d.up", filler: fillers[1])
+        safeModeButton = Self.pullDownButton(symbol: SafeModeLevel.silent.iconName, filler: fillers[2])
         super.init(frame: .zero)
         configure()
         apply(.empty, force: true)
@@ -111,19 +140,11 @@ internal final class ToolbarActivityView: NSView {
     }
 
     private func configure() {
-        databaseButton.target = self
-        databaseButton.action = #selector(showDatabaseMenu(_:))
-        schemaButton.target = self
-        schemaButton.action = #selector(showSchemaMenu(_:))
-        safeModeButton.target = self
-        safeModeButton.action = #selector(showSafeModeMenu(_:))
         safeModeButton.imagePosition = .imageOnly
 
         scopeSeparator.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil)
         scopeSeparator.symbolConfiguration = NSImage.SymbolConfiguration(scale: .small)
         scopeSeparator.contentTintColor = .tertiaryLabelColor
-        // Scaled, not clipped, so the chevron is gone by the time the schema it points at starts to go.
-        scopeSeparator.imageScaling = .scaleProportionallyDown
         scopeSeparator.setAccessibilityElement(false)
 
         spinner.style = .spinning
@@ -134,14 +155,14 @@ internal final class ToolbarActivityView: NSView {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
-        // Narrowing, both names truncate to their floor, then the schema leaves with its chevron, then the database. A
-        // button squeezed past its floor dropped its title and kept its symbol; past it the stack detaches instead.
+        // Both names truncate before a scope leaves (`ToolbarScopeFit`). The stack never detaches a scope itself: one
+        // allowed to clip its views makes NSToolbar measure the whole area as empty.
         schemaButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 20, for: .horizontal)
         databaseButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 25, for: .horizontal)
         scopeSeparator.setContentCompressionResistancePriority(Self.yieldsToToolbar + 30, for: .horizontal)
-        let schemaFloor = schemaButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+        let schemaFloor = schemaButton.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.scopeFloor)
         schemaFloor.priority = Self.yieldsToToolbar + 45
-        let databaseFloor = databaseButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+        let databaseFloor = databaseButton.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.scopeFloor)
         databaseFloor.priority = Self.yieldsToToolbar + 46
 
         let spacer = NSView()
@@ -156,13 +177,6 @@ internal final class ToolbarActivityView: NSView {
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 8)
         stack.setHuggingPriority(.defaultLow, for: .horizontal)
-        stack.setClippingResistancePriority(Self.yieldsToToolbar + 40, for: .horizontal)
-        let schemaLeavesFirst = NSStackView.VisibilityPriority(
-            rawValue: NSStackView.VisibilityPriority.detachOnlyIfNecessary.rawValue - 1
-        )
-        stack.setVisibilityPriority(schemaLeavesFirst, for: scopeSeparator)
-        stack.setVisibilityPriority(schemaLeavesFirst, for: schemaButton)
-        stack.setVisibilityPriority(.detachOnlyIfNecessary, for: databaseButton)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
@@ -188,7 +202,6 @@ internal final class ToolbarActivityView: NSView {
         activity = next
         apply(next.database, to: databaseButton)
         apply(next.schema, to: schemaButton)
-        scopeSeparator.isHidden = next.database == nil || next.schema == nil
 
         let isLive: Bool
         switch next.status {
@@ -201,7 +214,8 @@ internal final class ToolbarActivityView: NSView {
 
         if let safeMode = next.safeMode {
             safeModeButton.isHidden = false
-            safeModeButton.image = NSImage(
+            // A pull-down that keeps its own title draws its cell's item; `image` on the button changes nothing.
+            (safeModeButton.cell as? NSPopUpButtonCell)?.menuItem?.image = NSImage(
                 systemSymbolName: safeMode.level.iconName,
                 accessibilityDescription: safeMode.level.displayName
             )
@@ -221,25 +235,66 @@ internal final class ToolbarActivityView: NSView {
         }
         updateStatusText()
         updateElapsedTimer()
-        updateIdealWidth()
+        measureWidths()
+        fitScopes()
     }
 
     override internal var intrinsicContentSize: NSSize {
         NSSize(width: idealWidth, height: NSView.noIntrinsicMetric)
     }
 
-    // Not on the elapsed-time tick, so a running query never resizes the titlebar's centre. With no database or schema
-    // to name (a SQLite file), the area hugs its status rather than leaving the resting room empty.
-    private func updateIdealWidth() {
+    override internal func layout() {
+        fitScopes()
+        super.layout()
+    }
+
+    // Measured with every scope shown, and not on the elapsed-time tick, so a running query never resizes the
+    // titlebar's centre. With no database or schema to name (a SQLite file), the area hugs its status rather than
+    // leaving the resting room empty.
+    private func measureWidths() {
+        showScopes(ToolbarScopeFit.Shown(database: activity.database != nil, schema: activity.schema != nil))
+        let natural = stack.fittingSize.width
+        scopeFit = ToolbarScopeFit(
+            natural: natural,
+            spacing: stack.spacing,
+            floor: Self.scopeFloor,
+            database: Self.shownWidth(of: databaseButton),
+            schema: Self.shownWidth(of: schemaButton),
+            separator: Self.shownWidth(of: scopeSeparator)
+        )
+
         let floor = activity.database == nil && activity.schema == nil ? 0 : Self.restingWidth
-        let ideal = min(Self.maximumWidth, max(floor, stack.fittingSize.width))
+        let ideal = min(Self.maximumWidth, max(floor, natural))
         guard ideal != idealWidth else { return }
         idealWidth = ideal
         invalidateIntrinsicContentSize()
     }
 
-    private func apply(_ scope: ToolbarActivity.Scope?, to button: NSButton) {
-        button.isHidden = scope == nil
+    private func fitScopes() {
+        // Before the toolbar first sizes the area there is no width to fit.
+        guard bounds.width > 0 else { return }
+        showScopes(scopeFit.shown(at: bounds.width))
+    }
+
+    private func showScopes(_ shown: ToolbarScopeFit.Shown) {
+        setHidden(!shown.database, databaseButton)
+        setHidden(!shown.schema, schemaButton)
+        setHidden(!(shown.database && shown.schema), scopeSeparator)
+    }
+
+    // Only on a change: hiding an arranged view re-plans the stack's constraints, and `layout()` calls this every pass.
+    private func setHidden(_ hidden: Bool, _ view: NSView) {
+        guard view.isHidden != hidden else { return }
+        view.isHidden = hidden
+    }
+
+    // The stack lays out alignment rects, and a pop-up button's frame is wider than its alignment rect.
+    private static func shownWidth(of view: NSView) -> CGFloat? {
+        guard !view.isHidden else { return nil }
+        return view.alignmentRect(forFrame: NSRect(origin: .zero, size: view.fittingSize)).width
+    }
+
+    private func apply(_ scope: ToolbarActivity.Scope?, to button: NSPopUpButton) {
         guard let scope else { return }
         button.title = scope.name
         button.toolTip = String(format: String(localized: "Switch %@"), scope.entityName)
@@ -292,34 +347,19 @@ internal final class ToolbarActivityView: NSView {
         updateElapsedTimer()
     }
 
-    @objc private func showDatabaseMenu(_ sender: NSButton) {
-        show(databaseMenu, from: sender)
-    }
-
-    @objc private func showSchemaMenu(_ sender: NSButton) {
-        show(schemaMenu, from: sender)
-    }
-
-    @objc private func showSafeModeMenu(_ sender: NSButton) {
-        show(safeModeMenu, from: sender)
-    }
-
-    private func show(_ menu: NSMenu, from button: NSButton) {
-        let below = NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY + 4 : -4)
-        menu.popUp(positioning: nil, at: below, in: button)
-    }
-
-    private static func menuButton(symbol: String) -> NSButton {
-        let button = NSButton(title: "", target: nil, action: nil)
+    // No bezel or arrow: the toolbar's glass draws one capsule around the whole area.
+    private static func pullDownButton(symbol: String, filler: PullDownMenuFiller) -> NSPopUpButton {
+        let menu = NSMenu()
+        menu.delegate = filler
+        let button = NSPopUpButton(
+            title: "",
+            image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil),
+            pullDownMenu: menu
+        )
         button.isBordered = false
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         button.imagePosition = .imageLeading
-        button.imageHugsTitle = true
         button.font = NSFont.preferredFont(forTextStyle: .body)
-        button.lineBreakMode = .byTruncatingTail
-        // Opens on press, the way a pop-up button does.
-        button.sendAction(on: .leftMouseDown)
-        button.setAccessibilityRole(.menuButton)
         return button
     }
 }

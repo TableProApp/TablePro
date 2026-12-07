@@ -159,7 +159,7 @@ struct ToolbarActivityTests {
     @MainActor
     @Test("With no database or schema the area hugs its status; with both it keeps its resting room")
     func idealWidthFollowsTheScopes() {
-        let view = ToolbarActivityView(databaseMenu: NSMenu(), schemaMenu: NSMenu(), safeModeMenu: NSMenu())
+        let view = Self.makeView()
 
         view.apply(Self.resolve(switchable: [.database], isFileBased: true), force: true)
         let statusOnly = view.intrinsicContentSize.width
@@ -175,7 +175,7 @@ struct ToolbarActivityTests {
     @MainActor
     @Test("Narrowing, a scope keeps a readable name or leaves, and the schema leaves before the database")
     func scopesLeaveRatherThanShrinkToTheirSymbol() throws {
-        let view = ToolbarActivityView(databaseMenu: NSMenu(), schemaMenu: NSMenu(), safeModeMenu: NSMenu())
+        let view = Self.makeView()
         let activity = ToolbarActivity.resolve(
             phase: .connected,
             connectionState: .connected,
@@ -224,6 +224,132 @@ struct ToolbarActivityTests {
         }
         #expect(sawSchemaLeave)
         #expect(sawDatabaseLeave)
+    }
+
+    @MainActor
+    private final class StubMenu: NSObject, NSMenuDelegate {
+        private let titles: [String]
+
+        init(_ titles: [String] = []) {
+            self.titles = titles
+        }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.removeAllItems()
+            for title in titles {
+                menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            }
+        }
+    }
+
+    @MainActor
+    private static func makeView(databases: [String] = []) -> ToolbarActivityView {
+        ToolbarActivityView(
+            databaseMenuDelegate: StubMenu(databases),
+            schemaMenuDelegate: StubMenu(),
+            safeModeMenuDelegate: StubMenu()
+        )
+    }
+
+    // A pull-down shows its menu from the second item, so a delegate's fill alone lost its first entry.
+    @MainActor
+    @Test("A scope's pull-down keeps a title item above every entry its delegate fills, on each open")
+    func pullDownKeepsItsTitleItem() throws {
+        let view = Self.makeView(databases: ["main", "analytics"])
+        view.apply(Self.resolve(), force: true)
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+        let database = try #require(Self.scopeButton("Database", in: stack) as? NSPopUpButton)
+        let menu = try #require(database.menu)
+
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.delegate?.menuNeedsUpdate?(menu)
+
+        #expect(database.pullsDown)
+        #expect(database.title == "main")
+        #expect(menu.items.map { $0.title } == ["", "main", "analytics"])
+    }
+
+    // A pull-down that keeps its own title draws its cell's item, so setting the button's image left the old symbol.
+    @MainActor
+    @Test("Safe Mode shows the symbol of the level in force")
+    func safeModeSymbolFollowsTheLevel() throws {
+        let view = Self.makeView()
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+        for level in [SafeModeLevel.allCases.first, SafeModeLevel.allCases.last].compactMap({ $0 }) {
+            view.apply(Self.resolve(safeMode: SafeModeStatus(level: level, floor: nil)), force: true)
+            let button = try #require(stack.views.compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityLabel()?.hasPrefix("Safe Mode") == true })
+            let drawn = (button.cell as? NSPopUpButtonCell)?.menuItem?.image
+            #expect(drawn?.accessibilityDescription == level.displayName)
+        }
+    }
+
+    @MainActor
+    private final class ToolbarHost: NSObject, NSToolbarDelegate, NSMenuDelegate {
+        static let identifier = NSToolbarItem.Identifier("com.TablePro.tests.activity")
+        var item: ToolbarActivityItem?
+
+        func toolbar(
+            _ toolbar: NSToolbar,
+            itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+            willBeInsertedIntoToolbar flag: Bool
+        ) -> NSToolbarItem? {
+            item
+        }
+
+        func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+            [.flexibleSpace, Self.identifier, .flexibleSpace]
+        }
+
+        func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+            [.flexibleSpace, Self.identifier]
+        }
+    }
+
+    // A stack allowed to clip its views made NSToolbar measure the whole area as empty and draw only the lock.
+    @MainActor
+    @Test("In a real toolbar the area takes its ideal width and shows its status", arguments: [false, true])
+    func toolbarGivesTheAreaItsWidth(scoped: Bool) throws {
+        let host = ToolbarHost()
+        let item = ToolbarActivityItem(
+            itemIdentifier: ToolbarHost.identifier,
+            databaseMenuDelegate: host,
+            schemaMenuDelegate: host,
+            safeModeMenuDelegate: host
+        )
+        let safeMode = SafeModeStatus(level: .silent, floor: nil)
+        let activity = scoped
+            ? Self.resolve(safeMode: safeMode)
+            : Self.resolve(switchable: [.database], isFileBased: true, schema: nil, safeMode: safeMode)
+        item.activityProvider = { activity }
+        host.item = item
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 400),
+            styleMask: [.titled, .fullSizeContentView],
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        let toolbar = NSToolbar(identifier: "com.TablePro.tests.activity.\(scoped)")
+        toolbar.delegate = host
+        window.toolbarStyle = .unified
+        window.toolbar = toolbar
+        toolbar.isVisible = true
+        // What AppKit's validation pass calls; a window never ordered front gets no pass of its own.
+        item.validate()
+        window.layoutIfNeeded()
+
+        try withExtendedLifetime(host) {
+            let view = try #require(item.view)
+            let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+            let status = try #require(stack.views.compactMap { $0 as? NSTextField }.first)
+            let tolerance = 1 / window.backingScaleFactor
+            #expect(abs(view.frame.width - view.intrinsicContentSize.width) <= tolerance, "the area is \(view.frame)")
+            #expect(status.frame.width > 0 && status.frame.height > 0, "the status is \(status.frame)")
+            #expect((Self.scopeButton("Database", in: stack)?.isHidden == false) == scoped)
+            #expect((Self.scopeButton("Schema", in: stack)?.isHidden == false) == scoped)
+        }
+        window.orderOut(nil)
     }
 
     @MainActor
