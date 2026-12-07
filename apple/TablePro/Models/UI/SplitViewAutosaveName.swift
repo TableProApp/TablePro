@@ -10,8 +10,9 @@ internal enum SplitViewAutosaveName {
     /// Never version this: `NSSplitView` clamps a restored frame to the current minimums, and a new key discards every saved width.
     internal static let base = "com.TablePro.mainSplit"
 
-    /// One width for the connections strip in every window, as the main split keeps one sidebar width.
-    internal static let workspaceRail = "com.TablePro.workspaceRail"
+    // One width for the connections strip in every window, as the main split keeps one sidebar width. Widths saved
+    // under the old name were picked when every width showed tiles, so the strip opens once at its list width.
+    internal static let workspaceRail = "com.TablePro.workspaceRail.list"
 
     internal static let historyDrawerPrefix = "HistoryDrawer-"
 

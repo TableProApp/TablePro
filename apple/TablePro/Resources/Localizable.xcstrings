@@ -12516,6 +12516,9 @@
         }
       }
     },
+    "%lld databases open" : {
+
+    },
     "%lld dims" : {
 
     },
@@ -13669,6 +13672,9 @@
       }
     },
     "%lld rows submitted in completed writes." : {
+
+    },
+    "%lld schemas open" : {
 
     },
     "%lld seconds" : {
@@ -96345,6 +96351,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Focus Connections" : {
+
+    },
     "Focus Editor" : {
       "localizations" : {
         "fr" : {
@@ -146743,6 +146752,9 @@
           }
         }
       }
+    },
+    "Open Connection…" : {
+
     },
     "Open Connections" : {
       "comment" : "Accessibility label for the open connections list.",

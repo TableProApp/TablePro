@@ -84,6 +84,7 @@ struct MenuValidationCoverageTests {
     @Test("Each Focus command follows its own pane's readiness")
     func focusCommandsFollowTheirPane() {
         let commands: [(selector: Selector, keyPath: WritableKeyPath<MenuValidationContext, Bool>)] = [
+            (#selector(MainSplitViewController.focusConnections(_:)), \.canFocusConnections),
             (#selector(MainSplitViewController.focusObjectList(_:)), \.canFocusObjectList),
             (#selector(MainSplitViewController.focusEditor(_:)), \.canFocusEditor),
             (#selector(MainSplitViewController.focusResults(_:)), \.canFocusResults),

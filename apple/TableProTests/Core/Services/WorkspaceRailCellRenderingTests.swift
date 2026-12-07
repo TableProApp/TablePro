@@ -7,8 +7,8 @@
 //  and read pixels back.
 //
 //  A free-standing cell is not enough either. A source list restyles a cell's `textField` and pads
-//  its rows on layout, so the container line shipped clipped while every free-standing assertion
-//  passed (#3244). Geometry is read from cells hosted in the strip's own table.
+//  its rows on layout, so a label line shipped clipped while every free-standing assertion passed
+//  (#3244). Geometry is read from cells hosted in the strip's own outline.
 //
 
 import AppKit
@@ -160,31 +160,16 @@ struct WorkspaceRailCellRenderingTests {
         #expect(pixelCount(rep, matching: isRedish) > 0, "identity vanished on the selected row")
     }
 
-    @Test("Both identity lines adapt to the selected-row foreground")
-    func labelLinesAdaptToSelection() throws {
+    @Test("The label adapts to the selected-row foreground")
+    func labelAdaptsToSelection() throws {
         let view = cell(color: .none)
         view.backgroundStyle = .emphasized
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let rep = try #require(render(view))
         let label = try #require(view.renderedLabel)
-        let primaryInView = NSRect(
-            x: label.frame.minX,
-            y: label.frame.midY,
-            width: label.frame.width,
-            height: label.frame.height / 2
-        )
-        let secondaryInView = NSRect(
-            x: label.frame.minX,
-            y: label.frame.minY,
-            width: label.frame.width,
-            height: label.frame.height / 2
-        )
-        let primary = bitmapRect(primaryInView, in: view, rep: rep)
-        let secondary = bitmapRect(secondaryInView, in: view, rep: rep)
 
-        #expect(pixelCount(rep, in: primary, matching: isSelectedText) > 0)
-        #expect(pixelCount(rep, in: secondary, matching: isSelectedText) > 0)
+        #expect(pixelCount(rep, in: bitmapRect(label.frame, in: view, rep: rep), matching: isSelectedText) > 0)
     }
 
     @Test("A connection with no colour paints no identity")
@@ -195,19 +180,18 @@ struct WorkspaceRailCellRenderingTests {
         #expect(pixelCount(rep, matching: isRedish) == 0)
     }
 
-    @Test("Connections with one container keep visibly different identities")
-    func duplicateContainersKeepVisibleConnectionIdentity() throws {
-        let production = try #require(render(cell(
-            name: "podo-prod", container: "gwatop", color: .none
-        )))
-        let staging = try #require(render(cell(
-            name: "podo-stage", container: "gwatop", color: .none
-        )))
+    /// A tile names only its database, as the spec's tiles-only width does, so two connections with one database
+    /// name differ by their tile and their stack, and help and VoiceOver name the connection.
+    @Test("Connections with one container still name their connection in help and VoiceOver")
+    func duplicateContainersNameTheirConnection() throws {
+        let production = cell(name: "podo-prod", container: "gwatop", color: .none)
+        let staging = cell(name: "podo-stage", container: "gwatop", color: .none)
 
-        #expect(
-            differingPixelCount(production, staging) > 100,
-            "different connections rendered as the same rail entry"
-        )
+        #expect(production.renderedLabel?.stringValue == staging.renderedLabel?.stringValue)
+        #expect(production.toolTip?.contains("podo-prod") == true)
+        #expect(staging.toolTip?.contains("podo-stage") == true)
+        #expect(production.accessibilityLabel()?.contains("podo-prod") == true)
+        #expect(staging.accessibilityLabel()?.contains("podo-stage") == true)
     }
 
     @Test("The tile and the status mark never touch the label, at every rail size")
@@ -250,10 +234,10 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// The defect behind "1…": the table rewrote both lines to one 13pt run, which needs more height
-    /// than the row had, so the container line was compressed away.
-    @Test("The strip's table leaves each label line its own font and colour")
-    func hostedLabelKeepsItsOwnRuns() throws {
+    /// The defect behind "1…": a source list rewrote the label to its own 13pt run, which needs more
+    /// height than the row had, so the line was compressed away.
+    @Test("The strip's outline leaves a tile's label in its own text style")
+    func hostedLabelKeepsItsStyle() throws {
         for layout in Self.layouts {
             for selectedRow in [nil, 0] as [Int?] {
                 let rail = HostedRail(
@@ -262,23 +246,15 @@ struct WorkspaceRailCellRenderingTests {
                     selectedRow: selectedRow
                 )
                 let value = try #require(try rail.cell(atRow: 0).renderedLabel).attributedStringValue
-                let last = value.length - 1
-                let primary = value.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-                let secondary = value.attribute(.font, at: last, effectiveRange: nil) as? NSFont
-                let secondaryColor = value.attribute(.foregroundColor, at: last, effectiveRange: nil) as? NSColor
+                let font = value.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
 
-                #expect(value.string == "podo-stage\ngwatop")
-                #expect(primary?.pointSize == layout.fontSize, "primary line restyled in \(layout)")
-                #expect(
-                    secondary?.pointSize == WorkspaceRailCellView.secondaryFontSize(for: layout.fontSize),
-                    "container line restyled in \(layout)"
-                )
-                #expect(secondaryColor == .secondaryLabelColor, "container line lost its colour in \(layout)")
+                #expect(value.string == "gwatop")
+                #expect(font?.pointSize == layout.tileFont.pointSize, "label restyled in \(layout)")
             }
         }
     }
 
-    @Test("Two label lines are laid out at their full height in the strip's table")
+    @Test("A tile's label is laid out at its full height in the strip's outline")
     func hostedLabelIsNeverSqueezed() throws {
         for layout in Self.layouts {
             for selectedRow in [nil, 0] as [Int?] {
@@ -300,10 +276,10 @@ struct WorkspaceRailCellRenderingTests {
     }
 
     /// What #3522 asked for: a name the narrowest strip cuts short reads in full once the strip is
-    /// dragged wide, still on two lines at their full height.
+    /// dragged wide, at its full height.
     @Test("A strip dragged wide shows a long name in full")
     func wideStripShowsTheWholeName() throws {
-        let tile = entry(name: "vladimir-production.ru", container: "vladimir_group")
+        let tile = entry(name: "vladimir-production.ru", container: "vladimir_group_ledger")
         for layout in Self.layouts {
             let narrow = try #require(HostedRail(entries: [tile], layout: layout).cell(atRow: 0).renderedLabel)
             let wide = try #require(
@@ -341,9 +317,7 @@ struct WorkspaceRailCellRenderingTests {
                     abs(margins.top - margins.bottom) <= rail.pixel + 0.001,
                     "\(margins.top)pt above the glyph, \(margins.bottom)pt below the label in \(layout)"
                 )
-                if !container.isEmpty {
-                    #expect(abs(margins.top - layout.padding) <= rail.pixel + 0.001, "two-line tile padding in \(layout)")
-                }
+                #expect(abs(margins.top - layout.padding) <= rail.pixel + 0.001, "tile padding in \(layout)")
             }
         }
     }
@@ -410,60 +384,48 @@ struct WorkspaceRailCellRenderingTests {
             for row in 0 ..< 12 {
                 let rect = rail.table.rect(ofRow: row)
                 #expect(abs(geometry.top(ofRow: row) - rect.minY) < 0.001, "row \(row) top in \(layout)")
-                #expect(abs(geometry.top(ofRow: row) + geometry.rowHeight - rect.maxY) < 0.001)
+                #expect(abs(geometry.top(ofRow: row + 1) - rect.maxY) < 0.001)
             }
         }
     }
 
-    /// The lowest row of the cell any text reaches. Read against the same cell carrying one line,
-    /// it is the only evidence that the second line was drawn rather than laid out and clipped.
-    ///
-    /// The alpha floor is deliberately low: the container line is `secondaryLabelColor`, which is
-    /// half-transparent by definition, so the 0.5 gate the colour counters use would read the whole
-    /// second line as empty background.
-    private func lowestInkRow(_ rep: NSBitmapImageRep) -> Int? {
-        for y in stride(from: rep.pixelsHigh - 1, through: 0, by: -1) {
-            for x in 0 ..< rep.pixelsWide {
-                guard let raw = rep.colorAt(x: x, y: y),
-                      let color = raw.usingColorSpace(.sRGB),
-                      color.alphaComponent > 0.1, isInk(color) else { continue }
-                return y
-            }
-        }
-        return nil
-    }
-
-    /// A frame inside the row proves nothing about the text inside the frame. The way this fails is
-    /// the second line laying out and never being drawn. The one-line cell is the control: it is
-    /// centred, so the container line has to reach below where the connection name on its own stops.
-    @Test("The container line is painted below the connection line at every rail size")
-    func containerLinePaintsBelowConnectionLine() throws {
+    /// A connection's stack reads as one group only while its tiles sit closer to each other than to
+    /// the next connection's.
+    @Test("Tiles of one connection sit closer together than tiles of different connections")
+    func stackedTilesSitCloser() throws {
         for layout in Self.layouts {
-            let oneLineRail = HostedRail(entries: [entry(name: "podo-stage", container: "")], layout: layout)
-            let twoLineRail = HostedRail(entries: [entry(name: "podo-stage", container: "gwatop")], layout: layout)
-            let oneLine = try #require(render(try oneLineRail.cell(atRow: 0)))
-            let twoLines = try #require(render(try twoLineRail.cell(atRow: 0)))
-
-            let connectionOnly = try #require(lowestInkRow(oneLine))
-            let withContainer = try #require(lowestInkRow(twoLines))
-
-            #expect(
-                withContainer > connectionOnly,
-                "the container line was clipped away in the \(layout) row"
+            let first = entry(name: "billing", container: "billing")
+            let second = WorkspaceRailEntry(
+                workspace: WorkspaceID(connectionId: first.workspace.connectionId, container: "reporting"),
+                connection: first.connection,
+                status: .connected,
+                containerTarget: .database
             )
+            let other = entry(name: "orders", container: "orders")
+            let rail = HostedRail(entries: [first, second, other], layout: layout)
+            let glyphs = try (0 ..< 3).map { row -> NSRect in
+                let cell = try rail.cell(atRow: row)
+                return cell.convert(try glyphRect(in: cell), to: rail.table)
+            }
+            let flipped = rail.table.isFlipped
+            func gap(_ upper: NSRect, _ lower: NSRect) -> CGFloat {
+                flipped ? lower.minY - upper.maxY : upper.minY - lower.maxY
+            }
+
+            #expect(gap(glyphs[0], glyphs[1]) < gap(glyphs[1], glyphs[2]), "the stack does not read as one in \(layout)")
         }
     }
 }
 
-/// The strip's own table in a window, holding real cells. Never closed, only released: closing a
-/// window inside the test host can take the host down.
+/// The strip's own outline in a window, holding real tiles, each entry its own connection's stack
+/// unless two share a connection. Never closed, only released: closing a window inside the test
+/// host can take the host down.
 @MainActor
-private final class HostedRail: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    let table = WorkspaceRailTableView()
+private final class HostedRail: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    let table = WorkspaceRailOutlineView()
     private let window: NSWindow
-    private let entries: [WorkspaceRailEntry]
+    private let items: [WorkspaceRailItem]
     private let layout: WorkspaceRailMetrics.Layout
-    private let rowHeight: CGFloat
 
     init(
         entries: [WorkspaceRailEntry],
@@ -471,9 +433,15 @@ private final class HostedRail: NSObject, NSTableViewDataSource, NSTableViewDele
         selectedRow: Int? = nil,
         width: CGFloat? = nil
     ) {
-        self.entries = entries
+        let byWorkspace = Dictionary(entries.map { ($0.workspace, $0) }, uniquingKeysWith: { first, _ in first })
+        items = WorkspaceRailGrouping.nodes(entries.map(\.workspace), presentation: .tiles).compactMap { node in
+            guard case .entry(let workspace) = node.row, let entry = byWorkspace[workspace] else { return nil }
+            let item = WorkspaceRailItem(row: node.row, entries: [entry])
+            item.opensGroup = node.opensGroup
+            item.closesGroup = node.closesGroup
+            return item
+        }
         self.layout = layout
-        rowHeight = WorkspaceRailCellView.rowHeight(for: layout)
         let frame = NSRect(x: 0, y: 0, width: width ?? layout.minimumWidth, height: 600)
         window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -503,17 +471,27 @@ private final class HostedRail: NSObject, NSTableViewDataSource, NSTableViewDele
         try #require(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? WorkspaceRailCellView)
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        entries.count
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        item == nil ? items.count : 0
     }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        rowHeight
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        items[index]
     }
 
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        false
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        guard let item = item as? WorkspaceRailItem else { return 0 }
+        return WorkspaceRailCellView.rowHeight(for: layout, opensGroup: item.opensGroup, closesGroup: item.closesGroup)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let item = item as? WorkspaceRailItem, let entry = item.lead else { return nil }
         let cell = WorkspaceRailCellView(frame: .zero)
-        cell.configure(entry: entries[row], layout: layout)
+        cell.configure(entry: entry, layout: layout, opensGroup: item.opensGroup)
         return cell
     }
 }

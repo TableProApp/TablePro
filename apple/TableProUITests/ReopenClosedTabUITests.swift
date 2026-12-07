@@ -15,9 +15,9 @@ final class ReopenClosedTabUITests: UITestCase {
         let app = launch.app
         let window = launch.window
 
-        let rail = window.tables.matching(identifier: "workspace-rail").firstMatch
+        let rail = window.outlines.matching(identifier: "workspace-rail").firstMatch
         XCTAssertTrue(
-            waitForPredicate(timeout: 30) { rail.exists && rail.tableRows.count == 2 },
+            waitForPredicate(timeout: 30) { rail.exists && rail.outlineRows.count == 2 },
             "Both restored connections must be listed in the rail"
         )
         XCTAssertTrue(
@@ -31,7 +31,7 @@ final class ReopenClosedTabUITests: UITestCase {
             waitForPredicate(timeout: 20) { self.editorTabTitles(in: window) == Self.tables.filter { $0 != closed } },
             "Cmd+W must close the selected tab, got \(editorTabTitles(in: window))"
         )
-        XCTAssertEqual(rail.tableRows.count, 2, "Neither connection may close with the tab")
+        XCTAssertEqual(rail.outlineRows.count, 2, "Neither connection may close with the tab")
 
         app.typeShortcut(.reopenClosedTab)
         XCTAssertTrue(

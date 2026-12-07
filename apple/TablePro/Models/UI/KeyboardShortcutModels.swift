@@ -148,6 +148,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case nextResultTab
     case pinResultTab
     case closeResultTab
+    case focusConnections
     case focusSidebarSearch
     case focusObjectList
     case focusEditor
@@ -200,7 +201,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
              .toggleInspector, .toggleAssistant, .toggleAgentMode, .toggleFilters, .toggleHistory, .toggleResults,
              .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
              .previousResultTab,
-             .nextResultTab, .pinResultTab, .closeResultTab, .focusSidebarSearch,
+             .nextResultTab, .pinResultTab, .closeResultTab, .focusConnections, .focusSidebarSearch,
              .focusObjectList, .focusEditor, .focusResults, .focusInspector, .focusAssistant,
              .showPreviousTab, .showNextTab, .switchToRecentTab, .switchToLeastRecentTab,
              .showPreviousWindowTab, .showNextWindowTab,
@@ -393,6 +394,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
         case .nextResultTab: return String(localized: "Next Result")
         case .pinResultTab: return String(localized: "Pin Result")
         case .closeResultTab: return String(localized: "Close Result Tab")
+        case .focusConnections: return String(localized: "Focus Connections")
         case .focusSidebarSearch: return String(localized: "Focus Sidebar Filter")
         case .focusObjectList: return String(localized: "Focus Object List")
         case .focusEditor: return String(localized: "Focus Editor")
@@ -811,6 +813,8 @@ struct KeyboardSettings: Codable, Equatable {
         .nextResultTab: .character("]", command: true, option: true),
         .pinResultTab: .character("p", command: true, option: true),
         .closeResultTab: .character("w", command: true, shift: true),
+        // Control added to Show Connections, as Focus Inspector adds it to Show Inspector.
+        .focusConnections: .character("0", command: true, option: true, control: true),
         .focusSidebarSearch: .character("f", command: true, option: true, control: true),
         .focusObjectList: .character("l", command: true, option: true, control: true),
         .focusEditor: .character("e", command: true, option: true, control: true),

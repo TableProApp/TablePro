@@ -1291,6 +1291,18 @@ internal final class MainSplitViewController: NSSplitViewController {
         navigationSidebar.objectBrowser.hasObjectList
     }
 
+    @discardableResult
+    func focusConnectionsRail() -> Bool {
+        guard canFocusConnections, let window = view.window else { return false }
+        expandSidebarIfCollapsed()
+        return window.makeFirstResponder(navigationSidebar.railController.keyboardTarget)
+    }
+
+    // Shown by the window's own rule; a strip that rule keeps hidden has nothing to focus.
+    var canFocusConnections: Bool {
+        navigationSidebar?.isRailVisible ?? false
+    }
+
     @objc func createTableFolder(_ sender: Any?) {
         expandSidebarIfCollapsed()
         navigationSidebar.objectBrowser.createBrowsedTableFolder()
