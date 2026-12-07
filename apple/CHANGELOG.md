@@ -9,6 +9,53 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
+## [0.90.0](https://github.com/TableProApp/TablePro/releases/tag/v0.90.0) - 2026-12-07
+
+Large query results take much less memory, and results you are not viewing move to disk past a set budget and come back without a re-run.
+Opening and switching table tabs is faster, and a window with many tabs stays responsive.
+The connections rail lists each connection once with its open databases under it, and a + button under it opens another connection.
+Connection windows no longer join window tabs.
+
+### Added
+
+- The Raw SQL filter field closes brackets and quotes as you type. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- A + button under the connections rail opens another connection. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+- View > Focus > Focus Connections (Control-Option-Command-0) moves focus to the connections rail. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+
+### Changed
+
+- A change in one tab no longer refreshes every other tab in the window, so a window with many tabs stays responsive. ([#4865](https://github.com/TableProApp/TablePro/pull/4865))
+- The PostgreSQL Server Dashboard refreshes in fewer queries and keeps a pending Commit or Rollback confirmation valid. ([#4868](https://github.com/TableProApp/TablePro/pull/4868))
+- Tab in a filter field accepts the first completion when none is highlighted. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- Switching between table tabs no longer rebuilds the table view each time, so a window with many tabs stays responsive. ([#4873](https://github.com/TableProApp/TablePro/pull/4873))
+- Large query results take much less memory in the grid. ([#4877](https://github.com/TableProApp/TablePro/pull/4877))
+- Find keeps up while you type in a large document, and showing many matches no longer slows scrolling. ([#4879](https://github.com/TableProApp/TablePro/pull/4879))
+- Query results you are not viewing now use less memory, moved to disk and read back with no re-run. ([#4881](https://github.com/TableProApp/TablePro/pull/4881))
+- Copying a large row selection no longer blocks the window or stops at 50,000 rows. ([#4882](https://github.com/TableProApp/TablePro/pull/4882))
+- Opening and switching table tabs is faster, since the tab no longer rebuilds around the grid on each update. ([#4888](https://github.com/TableProApp/TablePro/pull/4888))
+- Opening a PostgreSQL, MySQL, SQLite, SQL Server or DuckDB table takes less memory to load its rows. ([#4890](https://github.com/TableProApp/TablePro/pull/4890))
+- Connection windows no longer join window tabs. ([#4894](https://github.com/TableProApp/TablePro/pull/4894))
+- A hidden connections strip no longer reappears on its own when a connection goes down. ([#4895](https://github.com/TableProApp/TablePro/pull/4895))
+- The connections rail lists each connection once, with its open databases under it, and shows tiles only when narrow. ([#4896](https://github.com/TableProApp/TablePro/pull/4896))
+
+### Fixed
+
+- Create Team Keys failed with "This Mac can't do that right now" for a team made on the web a moment before. ([#4853](https://github.com/TableProApp/TablePro/pull/4853))
+- Undo of a pasted connection URL brought back a password that no longer applied after sync moved the connection. ([#4856](https://github.com/TableProApp/TablePro/pull/4856))
+- Pasting a connection URL skipped a password field that sync had cleared, so the password had to be typed again. ([#4856](https://github.com/TableProApp/TablePro/pull/4856))
+- TablePro Sync said it could not be reached while the server only asked this Mac to wait. ([#4857](https://github.com/TableProApp/TablePro/pull/4857))
+- A Mac waiting for its approval ran into TablePro Sync's request limit, which held its sync for a minute. ([#4857](https://github.com/TableProApp/TablePro/pull/4857))
+- A password you cleared on a connection another device had moved came back once you pointed the connection back. ([#4859](https://github.com/TableProApp/TablePro/pull/4859))
+- Moving to or from iCloud gave the wrong reason when iCloud asked this Mac to wait, was not ready or had no space left. ([#4862](https://github.com/TableProApp/TablePro/pull/4862))
+- Undo and redo did nothing in the Filters bar text fields. ([#4871](https://github.com/TableProApp/TablePro/pull/4871))
+- The first Run on a restored query tab with saved parameter values reopened the parameter panel instead of running. ([#4878](https://github.com/TableProApp/TablePro/pull/4878))
+
+### Security
+
+- Approval prompts for a synced or team connection showed a password or token typed into its URL or host. ([#4854](https://github.com/TableProApp/TablePro/pull/4854))
+- The Team Library conflict sheet showed a password or token typed into a URL, host or driver field. ([#4860](https://github.com/TableProApp/TablePro/pull/4860))
+
+
 ## [0.89.0](https://github.com/TableProApp/TablePro/releases/tag/v0.89.0) - 2026-12-04
 
 TablePro Sync syncs your connections, passwords, settings and query history through your TablePro account, end-to-end encrypted.
