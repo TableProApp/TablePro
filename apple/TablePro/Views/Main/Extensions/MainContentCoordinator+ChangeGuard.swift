@@ -42,7 +42,7 @@ extension MainContentCoordinator {
         }
 
         Task {
-            let outcome = await resolveUnsavedChanges(forTab: tabId)
+            let outcome = await resolveUnsavedChanges(forTab: tabId, action: action)
             guard outcome.proceeds else {
                 completion(false)
                 return

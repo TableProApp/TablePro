@@ -59,6 +59,8 @@ struct DiscardPrompt: Equatable {
     let subject: String
     let changeCount: Int
     var blockingIssue: String?
+    // What goes ahead after Save or Don't Save, as "Sorting reloads the rows."
+    var consequence: String?
 
     var canSave: Bool { blockingIssue == nil }
 
@@ -73,7 +75,8 @@ struct DiscardPrompt: Equatable {
         let unsaved = changeCount == 1
             ? String(localized: "1 change has not been saved.")
             : String(format: String(localized: "%lld changes have not been saved."), Int64(changeCount))
-        guard let blockingIssue else { return unsaved }
-        return "\(blockingIssue)\n\n\(unsaved) \(String(localized: "Don't Save discards them."))"
+        let lead = [consequence, unsaved].compactMap { $0 }.joined(separator: " ")
+        guard let blockingIssue else { return lead }
+        return "\(blockingIssue)\n\n\(lead) \(String(localized: "Don't Save discards them."))"
     }
 }

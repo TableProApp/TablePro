@@ -161,6 +161,22 @@ extension MainContentCommandActions {
     }
 
     // The grid's edits and the sidebar's staged table operations, the part an unsaved-changes prompt asks to save first.
+    // Only the grid's rows, for a prompt that counted and would discard only them: the sidebar's staged drops wait.
+    func saveRowEditsAwaiting(onTab tabId: UUID?) async -> Bool {
+        guard let coordinator, isShowing(tabId) else { return false }
+        guard coordinator.changeManager.hasChanges else { return true }
+        guard coordinator.admitsSheetCommand() else { return false }
+        let saved = await withCheckedContinuation { continuation in
+            coordinator.saveCompletionContinuation = continuation
+            var truncates: Set<DatabaseTreeTableRef> = []
+            var deletes: Set<DatabaseTreeTableRef> = []
+            var options: [DatabaseTreeTableRef: TableOperationOptions] = [:]
+            coordinator.saveChanges(pendingTruncates: &truncates, pendingDeletes: &deletes, tableOperationOptions: &options)
+            coordinator.takeSaveCompletion()?.resume(returning: false)
+        }
+        return saved && isShowing(tabId)
+    }
+
     // Rows and tables first, then the staged object changes, so a failed row save leaves every drop staged.
     func saveDataWorkAwaiting(onTab tabId: UUID?) async -> Bool {
         guard let coordinator, isShowing(tabId) else { return false }

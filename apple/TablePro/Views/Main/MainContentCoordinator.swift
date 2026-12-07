@@ -27,6 +27,24 @@ enum DiscardAction {
     case columnVisibility
     case run
     case containerChange
+
+    var consequence: String {
+        switch self {
+        case .refresh: String(localized: "Refresh reloads the rows.")
+        case .sort: String(localized: "Sorting reloads the rows.")
+        case .pagination: String(localized: "Another page replaces these rows.")
+        case .filter: String(localized: "Filtering reloads the rows.")
+        case .resultSwitch: String(localized: "Another result replaces this one.")
+        case .resultClose: String(localized: "Closing this result removes its rows.")
+        case .clearResults: String(localized: "Clearing removes the results.")
+        // Back and Forward both reach this guard, so it names neither.
+        case .navigation: String(localized: "Moving through this tab's history replaces what it shows.")
+        case .displayOrder: String(localized: "Changing which rows show replaces them.")
+        case .columnVisibility: String(localized: "Showing or hiding columns reloads the rows.")
+        case .run: String(localized: "Running the query replaces this result.")
+        case .containerChange: String(localized: "Moving this tab to another database or schema reloads it.")
+        }
+    }
 }
 
 struct DisplayFormatsCacheEntry {

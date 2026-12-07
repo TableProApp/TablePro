@@ -88,7 +88,7 @@ extension MainContentCoordinator {
         }
 
         Task {
-            let outcome = await resolveUnsavedChanges(forTab: tabId, includingTableOperations: true)
+            let outcome = await resolveUnsavedChanges(forTab: tabId, action: .refresh, includingTableOperations: true)
             guard outcome.proceeds, tabManager.tabs.contains(where: { $0.id == tabId }) else { return }
             if outcome == .discard {
                 onDiscard()

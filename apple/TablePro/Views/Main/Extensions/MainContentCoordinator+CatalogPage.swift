@@ -215,7 +215,7 @@ extension MainContentCoordinator {
         let task = Task { [weak self] in
             guard let self else { return }
             defer { if catalogPageReloads[tabId]?.token == token { catalogPageReloads[tabId] = nil } }
-            let outcome = await resolveUnsavedChanges(forTab: tabId)
+            let outcome = await resolveUnsavedChanges(forTab: tabId, action: .refresh)
             guard outcome.proceeds, stillShows(page, onTab: tabId, since: epoch) else { return }
             if outcome == .discard {
                 rowEditingCoordinator.restoreRowBufferToOriginals(forTab: tabId)

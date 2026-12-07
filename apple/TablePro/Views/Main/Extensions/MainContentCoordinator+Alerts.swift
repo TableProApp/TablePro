@@ -13,9 +13,14 @@ extension MainContentCoordinator {
     // MARK: - Unsaved Changes
 
     // Save runs the window's Save and continues only once nothing is left unsaved; Don't Save leaves the discard to the caller.
-    func resolveUnsavedChanges(forTab tabId: UUID?, includingTableOperations: Bool = false) async -> UnsavedChangesOutcome {
+    func resolveUnsavedChanges(
+        forTab tabId: UUID?,
+        action: DiscardAction,
+        includingTableOperations: Bool = false
+    ) async -> UnsavedChangesOutcome {
         guard !isShowingConfirmAlert else { return .keep }
-        let prompt = discardPrompt(forTab: tabId, includingTableOperations: includingTableOperations)
+        var prompt = discardPrompt(forTab: tabId, includingTableOperations: includingTableOperations)
+        prompt.consequence = action.consequence
         isShowingConfirmAlert = true
         let decision = await answerDiscardPrompt(prompt, contentWindow)
         isShowingConfirmAlert = false
@@ -29,8 +34,10 @@ extension MainContentCoordinator {
             let saved: Bool
             if let saveBeforeDiscardableAction {
                 saved = await saveBeforeDiscardableAction(tabId)
-            } else {
+            } else if includingTableOperations {
                 saved = await commandActions?.saveDataWorkAwaiting(onTab: tabId) ?? false
+            } else {
+                saved = await commandActions?.saveRowEditsAwaiting(onTab: tabId) ?? false
             }
             guard saved else { return .keep }
             let manager = tabId.map { changeManager(forTab: $0) } ?? changeManager
@@ -52,12 +59,12 @@ extension MainContentCoordinator {
         return DiscardPrompt(
             subject: subject,
             changeCount: manager.pending.summary.total + tableOperations,
-            blockingIssue: saveBlockingIssue(forTab: tabId)
+            blockingIssue: saveBlockingIssue(forTab: tabId, includingTableOperations: includingTableOperations)
         )
     }
 
     // Why Save could not write these changes now, nil when it can; a prompt then offers only Cancel and Don't Save.
-    func saveBlockingIssue(forTab tabId: UUID?) -> String? {
+    func saveBlockingIssue(forTab tabId: UUID?, includingTableOperations: Bool = true) -> String? {
         if safeModeLevel.blocksAllWrites {
             return String(localized: "This connection is read-only.")
         }
@@ -67,7 +74,7 @@ extension MainContentCoordinator {
         guard tabId == nil || tabManager.selectedTabId == tabId else {
             return String(localized: "Show the tab to save its changes.")
         }
-        let session = services.databaseManager.session(for: connectionId)
+        let session = includingTableOperations ? services.databaseManager.session(for: connectionId) : nil
         do {
             _ = try buildDataWritePlan(
                 pendingTruncates: session?.pendingTruncates ?? [],
