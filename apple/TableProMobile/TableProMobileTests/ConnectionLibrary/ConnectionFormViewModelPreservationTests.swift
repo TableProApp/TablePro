@@ -56,7 +56,7 @@ struct ConnectionFormViewModelPreservationTests {
         #expect(!viewModel.buildConnection().isReadOnly)
     }
 
-    @Test("Tag edits keep the record's order, drop what was removed and add the rest at the end")
+    @Test("Tag edits keep the record's order, drop what was removed, add what is new, and never bring back a tag removed elsewhere")
     func tagSelection() {
         let first = UUID()
         let second = UUID()
@@ -68,5 +68,6 @@ struct ConnectionFormViewModelPreservationTests {
         #expect(ConnectionFormEdits.tagIds([first], from: [first], over: [elsewhere, first]) == [elsewhere, first])
         #expect(ConnectionFormEdits.tagIds([picked, first], from: [first], over: [first]) == [first, picked])
         #expect(ConnectionFormEdits.tagIds([first], from: [], over: [first, first]) == [first])
+        #expect(ConnectionFormEdits.tagIds([first, second, picked], from: [first, second], over: [second]) == [second, picked])
     }
 }

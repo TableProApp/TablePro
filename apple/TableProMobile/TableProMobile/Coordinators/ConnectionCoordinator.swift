@@ -64,6 +64,7 @@ final class ConnectionCoordinator {
         didSet { persistPlace() }
     }
     var pendingQuery: String?
+    let queryEditorRun = QueryEditorRun()
     var pendingTableName: String?
 
     var selectedTable: TableInfo? {

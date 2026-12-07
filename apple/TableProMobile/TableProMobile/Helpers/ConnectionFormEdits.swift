@@ -77,13 +77,14 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     var iam: IAMOptions?
     var cloudflareD1: CloudflareD1Options?
 
-    // What the form added and removed lands on the tags the record holds now, in their order, so a tag the Mac added
-    // while the form was open stays.
+    // What the form added and removed lands on the tags the record holds now, in their order: a tag another device
+    // added while the form was open stays, and one it removed stays removed.
     static func tagIds(_ edited: [UUID], from opening: [UUID], over existing: [UUID]) -> [UUID] {
         let removed = Set(opening).subtracting(edited)
+        let opened = Set(opening)
         var seen: Set<UUID> = []
         let kept = existing.filter { !removed.contains($0) && seen.insert($0).inserted }
-        let added = edited.filter { seen.insert($0).inserted }
+        let added = edited.filter { !opened.contains($0) && seen.insert($0).inserted }
         return kept + added
     }
 

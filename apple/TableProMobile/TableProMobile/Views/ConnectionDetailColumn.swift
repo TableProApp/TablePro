@@ -33,7 +33,7 @@ private struct ConnectionDetailContent: View {
                 .connectionStatusToolbar(for: coordinator)
                 .transactionBar(for: coordinator)
         }
-        .id(identity)
+        .id(DetailKey(connectionId: coordinator.connection.id, detail: identity))
         .environment(coordinator)
     }
 
@@ -68,6 +68,12 @@ private struct ConnectionDetailContent: View {
             .empty
         }
     }
+}
+
+// Keyed by the connection too, so switching connections never hands one connection's editor state to another.
+nonisolated private struct DetailKey: Hashable {
+    let connectionId: UUID
+    let detail: DetailIdentity
 }
 
 nonisolated private enum DetailIdentity: Hashable {

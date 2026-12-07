@@ -27,6 +27,8 @@ private struct OpenConnectionHost: ViewModifier {
     @State private var showDeletedAlert = false
     @State private var dataImport: IdentifiableURL?
     @State private var dataImportMove: PendingDataImport?
+    // Stands in while no connection is open, so the prompt modifier never comes and goes with the split view under it.
+    @State private var idlePrompts = ConnectionPromptQueue()
 
     private var connectionId: UUID? { connection?.id }
 
@@ -133,6 +135,9 @@ private struct OpenConnectionHost: ViewModifier {
                         .environment(coordinator)
                 }
             }
+            // Here, not on the content column: a collapsed split view takes that column off screen whenever the
+            // detail is pushed, and a prompt with no screen is turned down.
+            .connectionPrompts(coordinator?.prompts ?? idlePrompts)
             .sensoryFeedback(.success, trigger: hapticSuccess)
             .sensoryFeedback(.error, trigger: hapticError)
     }

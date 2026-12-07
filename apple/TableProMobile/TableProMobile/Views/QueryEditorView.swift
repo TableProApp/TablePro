@@ -24,12 +24,26 @@ struct QueryEditorView: View {
     @State private var query = ""
     @State private var editorFocused = false
     @State private var editorHandle = SQLEditorHandle()
-    @State private var viewModel = QueryEditorViewModel()
     @State private var completion = QueryCompletionController()
     @State private var appError: AppError?
-    @State private var isExecuting = false
-    @State private var executionTime: TimeInterval?
-    @State private var executeTask: Task<Void, Never>?
+    private var run: QueryEditorRun { coordinator.queryEditorRun }
+    private var viewModel: QueryEditorViewModel { run.viewModel }
+    private var isExecuting: Bool {
+        get { run.isExecuting }
+        nonmutating set { run.isExecuting = newValue }
+    }
+    private var executionTime: TimeInterval? {
+        get { run.executionTime }
+        nonmutating set { run.executionTime = newValue }
+    }
+    private var executeTask: Task<Void, Never>? {
+        get { run.executeTask }
+        nonmutating set { run.executeTask = newValue }
+    }
+    private var executionStartTime: Date? {
+        get { run.executionStartTime }
+        nonmutating set { run.executionStartTime = newValue }
+    }
 
     private var resultRowCount: Int {
         viewModel.window.count
@@ -44,7 +58,6 @@ struct QueryEditorView: View {
     init(connectionId: UUID) {
         _sceneQuery = SceneStorage("queryEditor.text.\(connectionId.uuidString)")
     }
-    @State private var executionStartTime: Date?
     @State private var showQueryConfirmation = false
     @State private var showWriteBlockedAlert = false
     @State private var showFunctionBlockedAlert = false

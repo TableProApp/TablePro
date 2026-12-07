@@ -28,7 +28,6 @@ struct ConnectedView: View {
     var body: some View {
         if let coordinator = coordinatorStore.existing(connection.id) {
             screen(for: coordinator)
-                .connectionPrompts(coordinator.prompts)
                 .environment(coordinator)
         } else {
             statusScreen(connectingView(nil))
@@ -111,8 +110,9 @@ struct ConnectedView: View {
         @Bindable var coordinator = coordinator
         // Side by side, the detail column already shows the status and the transaction bar.
         let isCollapsed = horizontalSizeClass == .compact
+        // An unsaved row edit in the detail column would be thrown away by anything here that replaces it.
         return navigatorList(coordinator)
-            .disabled(coordinator.isSwitching)
+            .disabled(coordinator.isSwitching || presenter.isHeldByEditor)
             .topSafeAreaBar {
                 Picker("Navigator", selection: $coordinator.navigator) {
                     Text("Objects").tag(ConnectionNavigator.objects)
@@ -212,6 +212,7 @@ struct ConnectedView: View {
                 Label("Query Editor", systemImage: "square.and.pencil")
             }
             .keyboardShortcut("t", modifiers: .command)
+            .disabled(presenter.isHeldByEditor)
         }
     }
 
