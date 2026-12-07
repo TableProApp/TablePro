@@ -9,7 +9,7 @@ internal struct SetupGuideFirstConnectionStep: View {
     private static let choices: [SetupGuideFirstConnection?] = [nil, .newConnection, .sample]
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             ForEach(Self.choices, id: \.self) { choice in
                 card(choice)
             }
@@ -24,12 +24,13 @@ internal struct SetupGuideFirstConnectionStep: View {
         let isSelected = model.recorded == choice
         let title = title(for: choice)
         let detail = detail(for: choice)
-        return Button {
-            select(choice)
-        } label: {
-            SetupGuideCardLabel(symbol: symbol(for: choice), title: title, detail: detail)
-        }
-        .buttonStyle(SetupGuideChoiceButtonStyle(isSelected: isSelected))
+        return SetupGuideChoiceTile(
+            symbol: symbol(for: choice),
+            title: title,
+            detail: detail,
+            isSelected: isSelected,
+            select: { select(choice) }
+        )
         .simultaneousGesture(TapGesture(count: 2).onEnded { model.primary() })
         .focused($focused, equals: .some(choice))
         .accessibilityLabel(title)

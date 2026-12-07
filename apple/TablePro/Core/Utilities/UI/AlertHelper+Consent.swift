@@ -5,6 +5,11 @@
 
 import AppKit
 
+internal struct ConsentCode: Equatable, Sendable {
+    internal let caption: String?
+    internal let code: String
+}
+
 internal enum ConsentAnswer: Sendable, Equatable {
     case approved
     case declined
@@ -12,21 +17,24 @@ internal enum ConsentAnswer: Sendable, Equatable {
 }
 
 extension AlertHelper {
-    /// A consent prompt can be waited on by an MCP client or a script on a Mac nobody is at, so it
-    /// closes on its own rather than holding that caller for as long as it stays up.
+    // An MCP client or a script may wait on a Mac nobody is at, so the prompt withdraws itself.
     static let consentAnswerWindow: TimeInterval = 60
 
-    /// Escape cancels and Return does nothing, so approving running code takes a deliberate click.
+    // Escape cancels and Return does nothing, so approving running code takes a deliberate click.
     static func askConsent(
         title: String,
         message: String,
         confirmButton: String,
+        code: [ConsentCode] = [],
         window: NSWindow?
     ) async -> ConsentAnswer {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = .warning
+        if !code.isEmpty {
+            alert.accessoryView = codeAccessory(code)
+        }
         addConfirmAndCancel(to: alert, confirmButton: confirmButton, cancelButton: String(localized: "Cancel"))
         switch await response(to: alert, in: window, answerWithin: consentAnswerWindow) {
         case .alertFirstButtonReturn:
@@ -38,9 +46,37 @@ extension AlertHelper {
         }
     }
 
-    /// The alert reports `.abort` once `limit` passes without an answer. A run loop timer does the
-    /// withdrawing because no main-actor task runs while `runModal` holds the main queue, and it
-    /// repeats until the withdrawal lands, since a sheet queued behind another has no parent yet.
+    // `informativeText` neither scrolls nor reveals invisible characters, so line breaks or a bidi override could hide
+    // part of the code being approved. An overlay scroller stays hidden until scrolled; a legacy one shows on any overflow.
+    static func codeAccessory(_ sections: [ConsentCode]) -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        for section in sections {
+            if let caption = section.caption {
+                let label = NSTextField(labelWithString: caption)
+                label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+                stack.addArrangedSubview(label)
+            }
+            let box = scrollingTextAccessory(RevealedText(section.code).plainText)
+            box.scrollerStyle = .legacy
+            box.autohidesScrollers = true
+            box.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                box.widthAnchor.constraint(equalToConstant: box.frame.width),
+                box.heightAnchor.constraint(equalToConstant: sections.count > 1 ? 96 : box.frame.height),
+            ])
+            stack.addArrangedSubview(box)
+            if section.caption != nil, section != sections.last {
+                stack.setCustomSpacing(12, after: box)
+            }
+        }
+        stack.frame = NSRect(origin: .zero, size: stack.fittingSize)
+        return stack
+    }
+
+    // A repeating run loop timer withdraws it: no main-actor task runs under runModal, and a queued sheet has no parent yet.
     static func response(
         to alert: NSAlert,
         in window: NSWindow?,
@@ -60,8 +96,7 @@ extension AlertHelper {
             return
         }
         guard NSApp.modalWindow === alert.window else { return }
-        /// A stop asked for outside the modal loop's own event handling takes effect on the next
-        /// event, so one is posted.
+        // A stop from outside the modal loop's event handling waits for the next event, so one is posted.
         NSApp.stopModal(withCode: .abort)
         if let wake = NSEvent.otherEvent(
             with: .applicationDefined,

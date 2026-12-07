@@ -338,9 +338,9 @@ enum DatabaseMenuBuilder {
         return item
     }
 
-    // "Safe Mode Level", not "Safe Mode": a level inside is called Safe Mode, and two items with one title break App Shortcuts.
+    // No choice inside is called Safe Mode, so the submenu takes the name without a second item of the same title.
     private static func safeModeSubmenu() -> NSMenuItem {
-        let container = MenuItemFactory.submenu(String(localized: "Safe Mode Level"), items: [])
+        let container = MenuItemFactory.submenu(String(localized: "Safe Mode"), items: [])
         container.submenu?.delegate = safeModeDelegate
         return container
     }

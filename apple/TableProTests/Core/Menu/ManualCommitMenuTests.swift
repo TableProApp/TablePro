@@ -22,10 +22,10 @@ struct ManualCommitMenuTests {
         MainSplitViewController.isEnabled(selector, context: context)
     }
 
-    @Test("Database > Transaction follows Safe Mode Level and holds Manual Commit, its footnotes, Commit and Roll Back")
+    @Test("Database > Transaction follows Safe Mode and holds Manual Commit, its footnotes, Commit and Roll Back")
     func itemsFollowSafeModeLevel() throws {
         let database = try databaseMenu().items
-        let safeMode = try #require(database.firstIndex { $0.title == String(localized: "Safe Mode Level") })
+        let safeMode = try #require(database.firstIndex { $0.title == String(localized: "Safe Mode") })
         #expect(database[safeMode + 1].title == String(localized: "Transaction"))
 
         let items = try transactionMenu().items

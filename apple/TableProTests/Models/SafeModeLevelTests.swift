@@ -61,25 +61,16 @@ struct SafeModeLevelTests {
 
     // MARK: - iconName
 
-    /// The fill used to mark two of the four levels that gate reads and both of the two that do
-    /// not, so it said nothing. The weakest level drew the heaviest glyph in the toolbar.
-    @Test("An icon is filled exactly when its level applies to all queries", arguments: SafeModeLevel.allCases)
-    func fillMeansTheLevelAppliesToAllQueries(level: SafeModeLevel) {
-        #expect(level.iconName.hasSuffix(".fill") == level.appliesToAllQueries)
+    @Test("A level draws its picker choice's symbol, and the two levels of one choice differ by name", arguments: SafeModeLevel.allCases)
+    func iconIsTheChoiceSymbol(level: SafeModeLevel) {
+        #expect(level.iconName == level.presentation.tile.symbolName(proof: .recent))
+        #expect(NSImage(systemSymbolName: level.iconName, accessibilityDescription: nil) != nil, "\(level.iconName)")
     }
 
-    /// The toolbar glyph is re-read only when the name changes, so two levels sharing one would
-    /// leave the previous level's glyph in place.
-    @Test("Every level draws its own symbol, and each one exists")
-    func iconNamesAreDistinctAndResolve() {
-        let names = SafeModeLevel.allCases.map(\.iconName)
+    @Test("Every level has its own name, so the tooltip and VoiceOver tell apart what the symbol does not")
+    func namesAreDistinct() {
+        let names = SafeModeLevel.allCases.map(\.displayName)
         #expect(Set(names).count == names.count)
-        for name in names {
-            #expect(
-                NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil,
-                "\(name) is not a system symbol"
-            )
-        }
     }
 
     // MARK: - Codable

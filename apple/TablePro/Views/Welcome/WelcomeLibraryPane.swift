@@ -40,12 +40,16 @@ internal struct WelcomeLibraryPane: View {
             )))
         // New Connection and Open Sample Database sit beside the list, as Xcode leaves its empty recents list bare.
         case .firstRun:
-            StatePane(.empty(PaneState.Empty(
-                title: String(localized: "Connect to a Database"),
-                message: String(localized: "Add a server or open a database file. You can also try the sample database."),
-                systemImage: "cylinder.split.1x2",
-                secondary: importFromAppAction
-            )))
+            VStack(spacing: 0) {
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "Connect to a Database"),
+                    message: String(localized: "Add a server or open a database file. You can also try the sample database."),
+                    systemImage: "cylinder.split.1x2",
+                    secondary: importFromAppAction
+                )))
+                WelcomeGetStarted(access: AccountServices.shared.access)
+                    .padding([.horizontal, .bottom], 24)
+            }
         case .emptyProject(let project):
             EmptyStateView(
                 icon: "cylinder.split.1x2",

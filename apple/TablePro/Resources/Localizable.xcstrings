@@ -9059,6 +9059,9 @@
         }
       }
     },
+    "%1$@, Safe Mode: %2$@" : {
+
+    },
     "%1$@, schema %2$@" : {
       "localizations" : {
         "fr" : {
@@ -19796,6 +19799,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "A script runs on this Mac with your permissions. Run it only if you trust it." : {
+
+    },
     "A script wants to run a query on \"%@\"" : {
       "localizations" : {
         "fr" : {
@@ -24586,6 +24592,9 @@
         }
       }
     },
+    "Add your first connection" : {
+
+    },
     "Added" : {
       "localizations" : {
         "fr" : {
@@ -25266,6 +25275,9 @@
 
     },
     "After the values already in %@" : {
+
+    },
+    "After this session ends" : {
 
     },
     "Agent" : {
@@ -30622,6 +30634,9 @@
         }
       }
     },
+    "Appearance…" : {
+
+    },
     "Apple Intelligence could not answer: %@" : {
 
     },
@@ -33348,6 +33363,9 @@
     "Ask First" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Ask for Every Statement" : {
+
     },
     "Ask for every statement, not only changes" : {
       "extractionState" : "manual",
@@ -37059,6 +37077,9 @@
       }
     },
     "Before" : {
+
+    },
+    "Before connecting" : {
 
     },
     "Before Replace" : {
@@ -45291,6 +45312,9 @@
           }
         }
       }
+    },
+    "Choose a theme" : {
+
     },
     "Choose a Type" : {
 
@@ -56010,6 +56034,12 @@
           }
         }
       }
+    },
+    "Connection “%@” runs the first script below before connecting, and the second after this session ends." : {
+
+    },
+    "Connection “%@” runs the script below before connecting." : {
+
     },
     "Connection “%1$@” opens the database file %2$@ on this Mac, and uses these from this Mac:" : {
 
@@ -77654,6 +77684,9 @@
           }
         }
       }
+    },
+    "Don't Share" : {
+
     },
     "Don't Sort" : {
       "localizations" : {
@@ -99723,6 +99756,9 @@
         }
       }
     },
+    "Get Started" : {
+
+    },
     "Get Table DDL" : {
       "localizations" : {
         "fr" : {
@@ -102133,6 +102169,9 @@
           }
         }
       }
+    },
+    "Help decide what to improve next. You can change this later in Settings." : {
+
     },
     "Help improve TablePro by sharing anonymous usage statistics (no personal data or queries)." : {
       "extractionState" : "stale",
@@ -122797,6 +122836,9 @@
           }
         }
       }
+    },
+    "Lost connection to %@" : {
+
     },
     "Lost connection to the SAP HANA server." : {
       "extractionState" : "manual",
@@ -148539,6 +148581,9 @@
       }
     },
     "Open the Imported Connection" : {
+
+    },
+    "Open the Welcome window with every saved connection" : {
 
     },
     "Open this query in a new tab and run it" : {
@@ -186913,6 +186958,9 @@
     "Sending this Mac's environment variables to the server was not approved." : {
 
     },
+    "Sends no usage events." : {
+
+    },
     "Sends one short request with this key and Base URL." : {
       "localizations" : {
         "fr" : {
@@ -186992,6 +187040,9 @@
           }
         }
       }
+    },
+    "Sends the details listed below." : {
+
     },
     "Sent" : {
       "localizations" : {
@@ -189918,6 +189969,12 @@
           }
         }
       }
+    },
+    "Share Usage Data" : {
+
+    },
+    "Share Usage Data?" : {
+
     },
     "Share Used" : {
 
@@ -193718,6 +193775,9 @@
     "Sign in again to sync the team library." : {
 
     },
+    "Sign in for your plan and sync" : {
+
+    },
     "Sign in to %@" : {
 
     },
@@ -193904,6 +193964,9 @@
           }
         }
       }
+    },
+    "Sign In to TablePro" : {
+
     },
     "Sign in to TablePro again, then try again." : {
 
@@ -251912,6 +251975,12 @@
           }
         }
       }
+    },
+    "You can sign in later in Settings > Account." : {
+
+    },
+    "You can turn it on later in Settings." : {
+
     },
     "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
 

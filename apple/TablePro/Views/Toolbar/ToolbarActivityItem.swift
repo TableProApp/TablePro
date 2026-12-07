@@ -40,7 +40,7 @@ internal final class ToolbarActivityItem: NSToolbarItem {
         overflow.delegate = self
         overflow.addItem(databaseEntry)
         overflow.addItem(schemaEntry)
-        overflow.addItem(Self.submenuEntry(String(localized: "Safe Mode Level"), delegate: safeModeMenuDelegate))
+        overflow.addItem(Self.submenuEntry(String(localized: "Safe Mode"), delegate: safeModeMenuDelegate))
         let entry = NSMenuItem(title: label, action: nil, keyEquivalent: "")
         entry.submenu = overflow
         menuFormRepresentation = entry

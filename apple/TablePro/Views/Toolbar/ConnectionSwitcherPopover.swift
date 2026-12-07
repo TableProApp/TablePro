@@ -405,7 +405,10 @@ struct ConnectionSwitcherPopover: View {
                     Text(connection.name)
                         .font(.body.weight(entry.isActive ? .semibold : .regular))
                         .lineLimit(1)
-                    ConnectionEnvironmentLabel(environment: ConnectionEnvironment.stored(in: connection.additionalFields))
+                    ConnectionEnvironmentLabel(
+                        environment: ConnectionEnvironment.stored(in: connection.additionalFields),
+                        safeMode: connection.safeModeLevel
+                    )
                 }
 
                 HStack(spacing: 6) {

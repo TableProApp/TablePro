@@ -42,7 +42,7 @@ internal struct SetupGuideView: View {
             ZStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        SetupGuideHero(step: shownStep, headingFocused: $headingFocused)
+                        SetupGuideHero(step: shownStep, stepCount: model.stepCount, headingFocused: $headingFocused)
                         stepContent
                     }
                     .padding(.horizontal, 40)
@@ -88,6 +88,14 @@ internal struct SetupGuideView: View {
             SetupGuideOptionsStep(model: model)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("setup-guide-step-options")
+        case .signIn:
+            SetupGuideSignInStep(model: model)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("setup-guide-step-sign-in")
+        case .usageData:
+            SetupGuideUsageDataStep(model: model)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("setup-guide-step-usage-data")
         }
     }
 
@@ -120,7 +128,7 @@ internal struct SetupGuideView: View {
             }
             headingFocused = true
             if #unavailable(macOS 14) {
-                AccessibilityAnnouncement.post(SetupGuideHero.announcement(of: model.step))
+                AccessibilityAnnouncement.post(SetupGuideHero.announcement(of: model.step, count: model.stepCount))
             }
         }
     }

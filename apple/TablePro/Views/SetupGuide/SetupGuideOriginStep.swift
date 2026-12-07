@@ -11,48 +11,46 @@ internal struct SetupGuideOriginStep: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 8) {
                 ForEach(Self.main, id: \.self) { origin in
-                    card(origin, size: .row)
+                    tile(origin)
                 }
             }
-            Text(verbatim: String(localized: "Other Ways to Import"))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.top, 20)
-                .padding(.bottom, 8)
-                .accessibilityAddTraits(.isHeader)
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                GridRow {
-                    card(Self.compact[0], size: .compact)
-                    card(Self.compact[1], size: .compact)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(String(localized: "How to start"))
+            .modifier(SetupGuideArrowKeys(move: move))
+
+            Menu {
+                ForEach(Self.compact, id: \.self) { origin in
+                    Button {
+                        model.choose(origin)
+                        model.primary()
+                    } label: {
+                        Label(Self.title(for: origin), systemImage: Self.symbol(for: origin))
+                    }
+                    .help(Self.detail(for: origin))
+                    .accessibilityIdentifier("setup-guide-origin-\(Self.identifier(for: origin))")
                 }
-                GridRow {
-                    card(Self.compact[2], size: .compact)
-                    card(Self.compact[3], size: .compact)
-                }
+            } label: {
+                Text(String(localized: "Other Ways to Import"))
             }
+            .fixedSize()
+            .accessibilityIdentifier("setup-guide-other-ways")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "How to start"))
-        .modifier(SetupGuideArrowKeys(move: move))
     }
 
-    private func card(_ origin: SetupGuideOrigin, size: SetupGuideCardSize) -> some View {
+    private func tile(_ origin: SetupGuideOrigin) -> some View {
         let isSelected = model.origin == origin
         let title = Self.title(for: origin)
         let detail = Self.detail(for: origin, foundApps: model.foundApps)
-        return Button {
-            select(origin)
-        } label: {
-            switch size {
-            case .row: SetupGuideCardLabel(symbol: Self.symbol(for: origin), title: title, detail: detail)
-            case .compact: SetupGuideCompactCardLabel(symbol: Self.symbol(for: origin), title: title)
-            }
-        }
-        .buttonStyle(SetupGuideChoiceButtonStyle(isSelected: isSelected, size: size))
-        .modifier(CompactCardHelp(text: size == .compact ? detail : nil))
+        return SetupGuideChoiceTile(
+            symbol: Self.symbol(for: origin),
+            title: title,
+            detail: detail,
+            isSelected: isSelected,
+            select: { select(origin) }
+        )
         .simultaneousGesture(TapGesture(count: 2).onEnded { model.primary() })
         .focused($focused, equals: origin)
         .accessibilityLabel(title)
@@ -67,14 +65,12 @@ internal struct SetupGuideOriginStep: View {
         model.choose(origin)
     }
 
-    // Up and down walk the main cards, left and right the compact grid.
+    // Up and down walk the tiles; the other ways to import are a menu, with its own keys.
     private func move(_ direction: SetupGuideArrowKeys.Direction) -> Bool {
+        guard direction == .up || direction == .down else { return false }
         let current = focused ?? model.origin
-        let tier = Self.main.contains(current) ? Self.main : Self.compact
-        let isVertical = direction == .up || direction == .down
-        guard isVertical == (tier == Self.main), let index = tier.firstIndex(of: current) else { return false }
-        let step = direction == .up || direction == .left ? -1 : 1
-        let next = tier[min(max(index + step, 0), tier.count - 1)]
+        guard let index = Self.main.firstIndex(of: current) else { return false }
+        let next = Self.main[min(max(index + (direction == .up ? -1 : 1), 0), Self.main.count - 1)]
         select(next)
         focused = next
         return true
@@ -127,19 +123,6 @@ internal struct SetupGuideOriginStep: View {
         case .command(.projectFolder): "project-folder"
         case .newConnection: "new-connection"
         case .sample: "sample"
-        }
-    }
-}
-
-// A compact card has no room for its detail, so it moves to the tooltip.
-private struct CompactCardHelp: ViewModifier {
-    let text: String?
-
-    func body(content: Content) -> some View {
-        if let text {
-            content.help(text)
-        } else {
-            content
         }
     }
 }

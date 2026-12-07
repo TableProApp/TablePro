@@ -891,7 +891,7 @@ struct ExecutionGateTests {
             Issue.record("Read-Only must refuse a call it cannot tell from a write")
             return
         }
-        #expect(reason.contains("Alert"))
+        #expect(reason.contains(SafeModeLevel.alert.displayName))
         #expect(cause == .readOnly)
         #expect(confirm.callCount == 0)
     }
@@ -929,7 +929,7 @@ struct ExecutionGateTests {
             return
         }
         #expect(reason.contains("held at Read-Only"))
-        #expect(!reason.contains("Alert"))
+        #expect(!reason.contains(SafeModeLevel.alert.displayName))
         #expect(cause == .readOnly)
         #expect(confirm.callCount == 0)
     }
@@ -1019,7 +1019,7 @@ struct ExecutionGateTests {
             makeRequest(sql: "SELECT purge_orders()", kind: .readQuery, capabilities: [.cannotPrompt])
         )
 
-        #expect(decision.deniedReason?.contains("Alert") == true)
+        #expect(decision.deniedReason?.contains(SafeModeLevel.alert.displayName) == true)
         #expect(confirm.callCount == 0)
     }
 
