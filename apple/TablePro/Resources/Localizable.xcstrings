@@ -18416,6 +18416,9 @@
         }
       }
     },
+    "A filter in this database's own language" : {
+
+    },
     "A filter is a single condition and cannot contain a semicolon." : {
       "localizations" : {
         "fr" : {
@@ -20843,6 +20846,9 @@
           }
         }
       }
+    },
+    "A value with a comma can be matched only on its own." : {
+
     },
     "A Vault database role signs in with a username too, so it cannot stand in for a password alone." : {
 
@@ -26243,6 +26249,9 @@
         }
       }
     },
+    "all" : {
+
+    },
     "All" : {
       "localizations" : {
         "fr" : {
@@ -28602,6 +28611,9 @@
     "An earlier change from this Mac just reached the server, so nothing new started. Check your keys, then try again if you still need to." : {
 
     },
+    "An empty value, or one with spaces at either end, can't be matched exactly." : {
+
+    },
     "An enum is never closed." : {
 
     },
@@ -29770,6 +29782,9 @@
           }
         }
       }
+    },
+    "any" : {
+
     },
     "Any Column" : {
       "localizations" : {
@@ -31426,6 +31441,9 @@
           }
         }
       }
+    },
+    "Apply the filter (⌘↩)" : {
+
     },
     "Apply this rule" : {
       "localizations" : {
@@ -43687,6 +43705,9 @@
         }
       }
     },
+    "Check or uncheck all conditions" : {
+
+    },
     "Check or uncheck all filters" : {
 
     },
@@ -45388,6 +45409,9 @@
       }
     },
     "Choose at least one table to search." : {
+
+    },
+    "Choose at least one value." : {
 
     },
     "Choose Backup Folder" : {
@@ -54212,6 +54236,9 @@
         }
       }
     },
+    "Conditions" : {
+
+    },
     "Config File" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -62878,6 +62905,9 @@
           }
         }
       }
+    },
+    "Could Not Save Filters" : {
+
     },
     "Could Not Save Presets" : {
 
@@ -73740,6 +73770,9 @@
         }
       }
     },
+    "Delete Saved Filter" : {
+
+    },
     "Delete Selected" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -80343,6 +80376,9 @@
           }
         }
       }
+    },
+    "e.g. id = 1" : {
+
     },
     "e.g., Claude Code on VPS" : {
       "localizations" : {
@@ -94386,6 +94422,9 @@
         }
       }
     },
+    "Filter by conditions, or by a clause you write" : {
+
+    },
     "Filter by name" : {
       "localizations" : {
         "fr" : {
@@ -94445,6 +94484,9 @@
           }
         }
       }
+    },
+    "Filter by Value…" : {
+
     },
     "Filter column" : {
       "localizations" : {
@@ -94655,6 +94697,12 @@
           }
         }
       }
+    },
+    "Filter mode" : {
+
+    },
+    "Filter Name" : {
+
     },
     "Filter objects" : {
       "localizations" : {
@@ -96056,6 +96104,9 @@
           }
         }
       }
+    },
+    "First Column" : {
+
     },
     "First Connection" : {
 
@@ -106473,6 +106524,9 @@
       }
     },
     "Imports from an export file you choose" : {
+
+    },
+    "In a text column, choose NULL on its own or only values." : {
 
     },
     "In Agent mode, use confirm_destructive_operation with the explicit confirmation phrase." : {
@@ -124253,6 +124307,9 @@
           }
         }
       }
+    },
+    "Match all or any conditions" : {
+
     },
     "Match any" : {
       "localizations" : {
@@ -144319,6 +144376,9 @@
         }
       }
     },
+    "of the following are true" : {
+
+    },
     "Off" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -145888,6 +145948,9 @@
       }
     },
     "Only Left" : {
+
+    },
+    "Only one condition applied" : {
 
     },
     "Only one filter applied" : {
@@ -168577,6 +168640,9 @@
         }
       }
     },
+    "Remove every condition and show all rows" : {
+
+    },
     "Remove Extension" : {
       "localizations" : {
         "fr" : {
@@ -180633,6 +180699,9 @@
         }
       }
     },
+    "Save Filter" : {
+
+    },
     "Save Filter Preset" : {
       "localizations" : {
         "fr" : {
@@ -180672,6 +180741,9 @@
           }
         }
       }
+    },
+    "Save Filter…" : {
+
     },
     "Save Fix Script…" : {
 
@@ -181347,6 +181419,9 @@
           }
         }
       }
+    },
+    "Saved filters appear in this menu for every table." : {
+
     },
     "Saved in Keychain" : {
       "localizations" : {
@@ -191842,6 +191917,12 @@
     "Show rows in %@" : {
 
     },
+    "Show rows that match all conditions, or any of them" : {
+
+    },
+    "Show rows where" : {
+
+    },
     "Show secret" : {
       "localizations" : {
         "fr" : {
@@ -192105,6 +192186,9 @@
 
     },
     "Show the Key Again" : {
+
+    },
+    "Show the keys that match (⌘↩)" : {
 
     },
     "Show the messages that arrived while paused" : {
@@ -196012,6 +196096,9 @@
       "generatesSymbol" : false
     },
     "Some Checks Failed" : {
+
+    },
+    "Some columns in this filter don't exist in the current table" : {
 
     },
     "Some columns in this preset don't exist in the current table" : {
@@ -226328,6 +226415,9 @@
         }
       }
     },
+    "This column's values can't be compared exactly." : {
+
+    },
     "This command needs some text." : {
       "localizations" : {
         "fr" : {
@@ -237413,6 +237503,9 @@
       }
     },
     "Turn Off" : {
+
+    },
+    "Turn Off Filter" : {
 
     },
     "Turn Off iCloud Sync" : {
