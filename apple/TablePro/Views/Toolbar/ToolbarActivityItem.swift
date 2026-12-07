@@ -220,9 +220,11 @@ internal final class ToolbarActivityView: NSView {
         NSSize(width: idealWidth, height: NSView.noIntrinsicMetric)
     }
 
-    // Not on the elapsed-time tick, so a running query never resizes the titlebar's centre.
+    // Not on the elapsed-time tick, so a running query never resizes the titlebar's centre. With no database or schema
+    // to name (a SQLite file), the area hugs its status rather than leaving the resting room empty.
     private func updateIdealWidth() {
-        let ideal = min(Self.maximumWidth, max(Self.restingWidth, stack.fittingSize.width))
+        let floor = activity.database == nil && activity.schema == nil ? 0 : Self.restingWidth
+        let ideal = min(Self.maximumWidth, max(floor, stack.fittingSize.width))
         guard ideal != idealWidth else { return }
         idealWidth = ideal
         invalidateIntrinsicContentSize()

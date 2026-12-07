@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
 @testable import TablePro
 import Testing
@@ -153,5 +154,20 @@ struct ToolbarActivityTests {
     func accessibilityLabelWithoutScopes() {
         let activity = Self.resolve(switchable: [])
         #expect(activity.accessibilityLabel() == String(localized: "Connected"))
+    }
+
+    @MainActor
+    @Test("With no database or schema the area hugs its status; with both it keeps its resting room")
+    func idealWidthFollowsTheScopes() {
+        let view = ToolbarActivityView(databaseMenu: NSMenu(), schemaMenu: NSMenu(), safeModeMenu: NSMenu())
+
+        view.apply(Self.resolve(switchable: [.database], isFileBased: true), force: true)
+        let statusOnly = view.intrinsicContentSize.width
+        view.apply(Self.resolve(), force: true)
+        let scoped = view.intrinsicContentSize.width
+
+        #expect(statusOnly < 200)
+        #expect(statusOnly > 0)
+        #expect(scoped >= 380)
     }
 }
