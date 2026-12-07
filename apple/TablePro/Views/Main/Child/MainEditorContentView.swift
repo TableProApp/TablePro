@@ -1223,6 +1223,7 @@ extension MainEditorContentView {
             outdatedNotice: outdatedNotice,
             filterChrome: filterChrome,
             content: content,
+            pendingChanges: showsPendingChangesBar(tab: tab) ? AnyView(pendingChangesBar) : nil,
             statusBar: statusBarView
         )
     }
