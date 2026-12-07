@@ -25,7 +25,6 @@ struct QueryEditorView: View {
     @State private var editorFocused = false
     @State private var editorHandle = SQLEditorHandle()
     @State private var completion = QueryCompletionController()
-    @State private var appError: AppError?
     private var run: QueryEditorRun { coordinator.queryEditorRun }
     private var viewModel: QueryEditorViewModel { run.viewModel }
     private var isExecuting: Bool {
@@ -39,6 +38,10 @@ struct QueryEditorView: View {
     private var executeTask: Task<Void, Never>? {
         get { run.executeTask }
         nonmutating set { run.executeTask = newValue }
+    }
+    private var appError: AppError? {
+        get { run.appError }
+        nonmutating set { run.appError = newValue }
     }
     private var executionStartTime: Date? {
         get { run.executionStartTime }

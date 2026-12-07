@@ -77,6 +77,8 @@ final class ScenePresenter {
     var sheet: SceneSheet?
     // The column a collapsed split view shows; the split view writes it back as the person navigates.
     var compactColumn: NavigationSplitViewColumn = .sidebar
+    // Side by side, the library stays out until a connection opens; after that the split view fits the columns to its width.
+    var columnVisibility: NavigationSplitViewVisibility = .all
     // Bumped by Connect and Try Again, so the open runs again for the connection on screen.
     private(set) var connectAttempts = 0
     private(set) var pendingIntent: SceneIntent?
@@ -192,6 +194,16 @@ final class ScenePresenter {
     // A collapsed split view pushes the detail column only when asked; side by side it is already there.
     func showDetail() {
         compactColumn = .detail
+    }
+
+    func showLibrary() {
+        compactColumn = .sidebar
+        columnVisibility = .all
+    }
+
+    func showConnection() {
+        compactColumn = .content
+        columnVisibility = .automatic
     }
 
     func retryConnect() {

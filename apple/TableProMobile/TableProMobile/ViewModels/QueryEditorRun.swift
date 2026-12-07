@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class QueryEditorRun {
     let viewModel = QueryEditorViewModel()
+    var appError: AppError?
     var isExecuting = false
     var executionTime: TimeInterval?
     var executeTask: Task<Void, Never>?

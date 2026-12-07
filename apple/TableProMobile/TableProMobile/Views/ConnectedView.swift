@@ -246,7 +246,7 @@ struct ConnectedView: View {
                 Label("Schema", systemImage: "square.3.layers.3d")
             }
             .pickerStyle(.menu)
-            .disabled(coordinator.isSwitching)
+            .disabled(coordinator.isSwitching || presenter.isHeldByEditor)
         }
         Section {
             Button {

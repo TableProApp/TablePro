@@ -339,6 +339,20 @@ struct ScenePresenterTests {
         #expect(presenter.compactColumn == .detail)
     }
 
+    @Test("Side by side, the library shows in full until a connection opens and again once it closes")
+    func libraryColumnShowsUntilAConnectionOpens() {
+        let presenter = ScenePresenter()
+        #expect(presenter.columnVisibility == .all)
+
+        presenter.showConnection()
+        #expect(presenter.compactColumn == .content)
+        #expect(presenter.columnVisibility == .automatic)
+
+        presenter.showLibrary()
+        #expect(presenter.compactColumn == .sidebar)
+        #expect(presenter.columnVisibility == .all)
+    }
+
     @Test("Connect and Try Again each ask for one more open")
     func retryConnectCountsAttempts() {
         let presenter = ScenePresenter()

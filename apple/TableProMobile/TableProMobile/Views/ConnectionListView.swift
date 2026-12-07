@@ -169,7 +169,7 @@ struct ConnectionListView: View {
 
     var body: some View {
         @Bindable var presenter = presenter
-        NavigationSplitView(preferredCompactColumn: $presenter.compactColumn) {
+        NavigationSplitView(columnVisibility: $presenter.columnVisibility, preferredCompactColumn: $presenter.compactColumn) {
             content
                 .modifier(ProjectTitleModifier(
                     activeProject: appState.activeProject,
@@ -1073,12 +1073,12 @@ struct ConnectionListView: View {
         ConnectionListTips.connectionOpened()
         hasPlacedFirstConnection = true
         selectedConnectionIdString = connectionId.uuidString
-        presenter.compactColumn = .content
+        presenter.showConnection()
     }
 
     private func closeConnection() {
         selectedConnectionIdString = nil
-        presenter.compactColumn = .sidebar
+        presenter.showLibrary()
     }
 
     private func openInNewWindow(_ connectionId: UUID) {
@@ -1120,7 +1120,7 @@ struct ConnectionListView: View {
         shownConnectionId = id
         if id != nil, !hasPlacedFirstConnection {
             hasPlacedFirstConnection = true
-            presenter.compactColumn = .content
+            presenter.showConnection()
         }
         presenter.discardDataImport(unlessFor: selectedConnectionUUID)
         coordinatorStore.discardRemovedRecords()
@@ -1146,7 +1146,7 @@ struct ConnectionListView: View {
     }
 
     private func reveal(_ connectionIds: [UUID]) {
-        presenter.compactColumn = .sidebar
+        presenter.showLibrary()
         guard let plan = ConnectionListReveal.plan(
             revealing: connectionIds,
             in: outlineRequest,
@@ -1259,7 +1259,7 @@ struct ConnectionListView: View {
             }
             open(connectionId)
         case .importConnections(let url):
-            presenter.compactColumn = .sidebar
+            presenter.showLibrary()
             presenter.present(.importFile(url))
         case .importData(let url):
             // The connection on screen, or the one about to be restored, keeps its session and takes the file.
