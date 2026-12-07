@@ -169,4 +169,17 @@ extension View {
             framed
         }
     }
+
+    // A tall sheet hangs below the tab bar, so in a short window its footer fell under the Dock. `.page` caps the height
+    // it proposes by the presenting window: measured on macOS 27, a 640 pt sheet in a 640 pt window came out 498 pt.
+    @ViewBuilder
+    func windowBoundSheet(width: CGFloat, minHeight: CGFloat, idealHeight: CGFloat) -> some View {
+        if #available(macOS 15.0, *) {
+            frame(width: width)
+                .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: idealHeight)
+                .presentationSizing(.page.fitted(horizontal: true, vertical: false))
+        } else {
+            frame(width: width, height: idealHeight)
+        }
+    }
 }

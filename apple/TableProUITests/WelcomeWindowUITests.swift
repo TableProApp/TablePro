@@ -33,7 +33,11 @@ final class WelcomeWindowUITests: UITestCase {
         XCTAssertTrue(waitForObjectBrowser(in: window), "Open Sample Database must open a connected window")
         XCTAssertTrue(objectBrowserRow("Track", in: window).waitToExist(timeout: 10), "The sidebar must list Chinook's tables")
         XCTAssertTrue(waitForClickableRows(in: dataGrid(in: window)), "The sample must open Track with its rows")
-        XCTAssertTrue(waitForPredicate(timeout: 10) { window.title == "Track" }, "The window must name the open table")
+        // The accessibility title joins the subtitle, which names the connection.
+        XCTAssertTrue(
+            waitForPredicate(timeout: 10) { window.title.hasPrefix("Track – Chinook (Sample)") },
+            "The window must name the open table, then the sample connection, it reads '\(window.title)'"
+        )
         XCTAssertFalse(welcome.exists, "Opening the sample takes the place of the welcome window")
     }
 

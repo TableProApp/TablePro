@@ -300,6 +300,7 @@ struct StatePaneLayout<Label: View, Description: View, Actions: View>: View {
         self.actions = actions()
     }
 
+    // The system view hugs its content; a state fills its pane so the background behind it reaches every edge.
     var body: some View {
         if #available(macOS 14.0, *) {
             ContentUnavailableView {
@@ -309,6 +310,7 @@ struct StatePaneLayout<Label: View, Description: View, Actions: View>: View {
             } actions: {
                 actions
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             StatePaneFallbackLayout(label: label, description: description, actions: actions)
         }

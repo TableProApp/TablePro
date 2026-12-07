@@ -23,7 +23,7 @@ internal struct GenerateRowsSheet: View {
             Divider()
             footer
         }
-        .frame(width: 820, height: 640)
+        .windowBoundSheet(width: 820, minHeight: 480, idealHeight: 640)
         .interactiveDismissDisabled(session.phase == .running)
         .task { await session.loadIfNeeded() }
         .alert(
