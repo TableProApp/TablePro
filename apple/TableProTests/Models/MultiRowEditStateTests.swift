@@ -1183,7 +1183,7 @@ struct MultiRowEditStateTests {
         func binaryGeometryResolvesToTheHexGeometryField() {
             let sut = makeSUT(cells: [[.bytes(Self.wkbPoint)]], columnTypes: [.spatial(rawType: "POINT")])
             #expect(sut.fields[0].resolvedEditor == Self.geometryHex)
-            #expect(FieldEditorResolver.resolve(field: sut.fields[0]) == Self.geometryHex)
+            #expect(EditorKindResolver.resolve(field: sut.fields[0]) == Self.geometryHex)
         }
 
         @Test("Bytes in a spatial column that are not WKB resolve to the hex editor")

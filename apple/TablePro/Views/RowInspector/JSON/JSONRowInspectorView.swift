@@ -42,19 +42,22 @@ struct JSONRowInspectorView: View {
 
     // MARK: - Toolbar
 
-    /// The filter field alone. Copy Visible, the expansion commands and Always Expand Foreign Keys
-    /// are in the pane header's menu, which is where every surface keeps its commands.
+    // The filter alone: Copy Visible, the expansion commands and Always Expand Foreign Keys are in the header's menu.
     private var toolbar: some View {
-        filterField
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+        VStack(alignment: .leading, spacing: 4) {
+            filterField
+            if viewModel.isFilterInvalid {
+                Label(String(localized: "Not a valid regular expression"), systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("json-row-filter-issue")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
     }
 
-    /// The same `NSSearchField` the Details tab beside it uses.
-    ///
-    /// A plain `TextField` implements none of what a search field is: `Escape` clears the term and
-    /// only then falls through to the window, the cancel button and the magnifier are drawn by
-    /// AppKit, and assistive software reads the control as a search field rather than as text.
     private var filterField: some View {
         NativeSearchField(
             text: $viewModel.filterText,
@@ -62,14 +65,7 @@ struct JSONRowInspectorView: View {
             controlSize: .small,
             accessibilityIdentifier: "json-row-filter"
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(Color.red.opacity(0.6))
-                .opacity(viewModel.isFilterInvalid ? 1 : 0)
-        )
-        .help(viewModel.isFilterInvalid
-            ? String(localized: "Not a valid regular expression")
-            : String(localized: "Filter keys and values. Wrap in slashes for a regular expression."))
+        .help(String(localized: "Filter keys and values. Wrap in slashes for a regular expression."))
     }
 
     // MARK: - Tree
@@ -78,8 +74,7 @@ struct JSONRowInspectorView: View {
     private var tree: some View {
         let rows = viewModel.displayRows
         if rows.isEmpty {
-            /// Only a filter can empty a row that has columns, so anything else that empties the
-            /// tree is the absence of a row, not the absence of a match.
+            // Only a filter can empty a row that has columns, so anything else is the absence of a row.
             if viewModel.isFiltering { noMatches } else { emptyState }
         } else {
             ScrollView(.vertical) {

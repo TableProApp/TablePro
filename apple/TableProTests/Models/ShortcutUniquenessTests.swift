@@ -51,7 +51,7 @@ struct ShortcutUniquenessTests {
     func unboundActionsAreListed() {
         let listed: Set<ShortcutAction> = [
             .manageConnections,
-            .copyRelativePath, .removeInvisibleCharacters,
+            .copyRelativePath, .removeInvisibleCharacters, .toggleQueryParameters,
             .copyCellValue, .copyAsCsv, .copyAsCsvWithHeaders, .copyAsMarkdown, .copyAsInClause, .copyAsInsert, .copyAsUpdate,
             .clearSelection, .setValueEmpty, .setValueNull, .setValueDefault, .generateUUIDv4, .generateUUIDv7,
             .setCellsToValue, .restorePreviousValues,
@@ -79,7 +79,7 @@ struct ShortcutUniquenessTests {
         .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
         .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab,
         .showServerDashboard, .showQueryInsights, .exportResults,
-        .fetchAllRows, .countRowsExactly,
+        .fetchAllRows, .countRowsExactly, .toggleQueryParameters,
     ])
     func newlyRebindableCommandsAreListable(action: ShortcutAction) {
         #expect(!action.displayName.isEmpty)

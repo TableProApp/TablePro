@@ -6,6 +6,7 @@
 import Foundation
 @testable import TablePro
 import TableProPluginKit
+import TableProUIModels
 import Testing
 
 @MainActor
@@ -107,6 +108,7 @@ private final class BlobAnsweringDriver: DatabaseDriver, @unchecked Sendable {
 
     private let lock = NSLock()
     private var received: [String] = []
+    private var refusal: Error?
     private let rows: [[PluginCellValue]]
 
     init(connection: DatabaseConnection, rows: [[PluginCellValue]]) {
@@ -116,8 +118,14 @@ private final class BlobAnsweringDriver: DatabaseDriver, @unchecked Sendable {
 
     var queries: [String] { lock.withLock { received } }
 
+    var failure: Error? {
+        get { lock.withLock { refusal } }
+        set { lock.withLock { refusal = newValue } }
+    }
+
     func executeUserQuery(query: String, rowCap: Int?, parameters: [Any?]?) async throws -> QueryResult {
         lock.withLock { received.append(query) }
+        if let failure { throw failure }
         return QueryResult(
             columns: ["id", "data"],
             columnTypes: [.integer(rawType: "INT"), .blob(rawType: "LONGBLOB")],
@@ -237,6 +245,67 @@ struct UnloadedValueLoadTests {
 
         #expect(!loaded)
         #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id).unloadedByteCount(row: 0, column: 1) == 10)
+    }
+
+    @Test("A value the inspector could not read stays in the inspector with Try Again, and a later read clears it")
+    func inspectorReadFailureStaysInThePane() async throws {
+        let connection = TestFixtures.makeConnection(type: .mysql)
+        let driver = BlobAnsweringDriver(connection: connection, rows: [["1", .bytes(Data([7, 7]))]])
+        driver.failure = DatabaseError.queryFailed("permission denied for table files")
+        let fixture = CoordinatorFixture(connection: connection, driver: driver)
+        let paneState = TrailingPaneState()
+        fixture.coordinator.trailingPaneState = paneState
+        var tab = QueryTab(title: "files", query: "", tabType: .table, tableName: "files")
+        tab.tableContext.primaryKeyColumns = ["id"]
+        fixture.addTab(tab, rows: TableRows.from(
+            queryRows: [["1", .null]],
+            columns: ["id", "data"],
+            columnTypes: [.integer(rawType: "INT"), .blob(rawType: "LONGBLOB")],
+            unloadedCells: [0: [1: 10]]
+        ))
+
+        await fixture.coordinator.loadInspectorRowValues(tabId: tab.id, rowID: .existing(0))
+
+        let failure = try #require(paneState.inspector.valueReadFailure)
+        #expect(failure.tabId == tab.id)
+        #expect(failure.rowID == .existing(0))
+        #expect(failure.presentation.title == String(localized: "Could Not Load Value"))
+        #expect(failure.presentation.message == "permission denied for table files")
+        #expect(failure.presentation.actions.contains(.retry))
+
+        driver.failure = nil
+        await fixture.coordinator.loadInspectorRowValues(tabId: tab.id, rowID: .existing(0))
+
+        #expect(paneState.inspector.valueReadFailure == nil)
+        #expect(fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id).value(at: 0, column: 1) == .bytes(Data([7, 7])))
+    }
+
+    // Row IDs are positional: the failure stayed on a new first row whose values were all loaded.
+    @Test("A read failure leaves once the rows are replaced and the row has nothing to load")
+    func readFailureLeavesWithItsRows() async throws {
+        let connection = TestFixtures.makeConnection(type: .mysql)
+        let driver = BlobAnsweringDriver(connection: connection, rows: [])
+        driver.failure = DatabaseError.queryFailed("permission denied for table files")
+        let fixture = CoordinatorFixture(connection: connection, driver: driver)
+        let paneState = TrailingPaneState()
+        fixture.coordinator.trailingPaneState = paneState
+        var tab = QueryTab(title: "files", query: "", tabType: .table, tableName: "files")
+        tab.tableContext.primaryKeyColumns = ["id"]
+        let columns = ["id", "data"]
+        let columnTypes: [ColumnType] = [.integer(rawType: "INT"), .blob(rawType: "LONGBLOB")]
+        fixture.addTab(tab, rows: TableRows.from(
+            queryRows: [["1", .null]], columns: columns, columnTypes: columnTypes, unloadedCells: [0: [1: 10]]
+        ))
+        await fixture.coordinator.loadInspectorRowValues(tabId: tab.id, rowID: .existing(0))
+        #expect(paneState.inspector.valueReadFailure != nil)
+
+        fixture.coordinator.setActiveTableRows(
+            TableRows.from(queryRows: [["9", .bytes(Data([1]))]], columns: columns, columnTypes: columnTypes),
+            for: tab.id
+        )
+        await fixture.coordinator.loadInspectorRowValues(tabId: tab.id, rowID: .existing(0))
+
+        #expect(paneState.inspector.valueReadFailure == nil)
     }
 }
 

@@ -6,37 +6,32 @@
 import Combine
 import Foundation
 import os
+import TableProUIModels
 
-/// One tab's Table Info numbers, stamped with the table and the execution they were read against.
+// Stamped with the table and the run it was read against.
 struct TableMetadataCacheEntry {
     var table: TableTabIdentity
     let lastExecutedAt: Date?
-    /// The coordinator's `tableMetadataGeneration` when the read started.
+    // The coordinator's `tableMetadataGeneration` when the read started.
     let generation: Int
     let metadata: TableMetadata
-    /// Set when the object changed without the tab running again, as a comment edit does. The
-    /// numbers stay on screen until a refetch replaces them, rather than the panel going empty while
-    /// it runs and staying empty if it fails.
+    // Changed without a run, as a comment edit: the numbers stay on screen until a refetch replaces them.
     var isStale = false
 }
 
+// A read that failed, kept for the table it was read for, so the inspector says why and offers Try Again.
+struct TableMetadataFailure: Equatable {
+    let table: TableTabIdentity
+    let presentation: ErrorPresentation
+}
+
 extension MainContentCoordinator {
-    /// Whether the connection is far enough along for the object list to load.
-    ///
-    /// A session is registered with a `.connecting` status before its driver connects, so a browse
-    /// scope exists well before the connection does. The driver is the first thing that only exists
-    /// once the connect succeeded, and every schema load and every failure decision here reads this
-    /// one predicate: the two disagreeing is what turned a failed load into an endless retry (#2294).
+    // The driver exists only once the connect succeeded; every load and failure decision reads this one predicate (#2294).
     private var hasLiveDriver: Bool {
         services.databaseManager.driver(for: connectionId) != nil
     }
 
-    /// Reload the schema once the connection lands.
-    ///
-    /// The window is created before `ensureConnected` runs, so the first schema load can
-    /// reach `loadSchema` before a session exists. A local file connects fast enough that
-    /// `databaseDidConnect` can also fire before this is armed, so arming is idempotent and
-    /// loads immediately when the session is already there.
+    // The window exists before `ensureConnected`, and a local file can connect before this is armed, so arming is idempotent.
     internal func armPostConnectSchemaLoad() {
         guard !hasLiveDriver else {
             postConnectCancellable = nil
@@ -58,9 +53,7 @@ extension MainContentCoordinator {
         startSchemaLoad()
     }
 
-    /// The schema half of an activation, which runs on every appearance of this connection's
-    /// content, a connection switch included. A catalog and an autocomplete provider that are
-    /// already loaded are left alone, so coming back to a connection queries nothing.
+    // Runs on every appearance, so a loaded catalog and autocomplete provider are left alone.
     func loadSchemaOnActivation() {
         let scope = services.databaseManager.browseScope(for: connectionId)
         let action = SchemaLoadPolicy.activationAction(
@@ -82,9 +75,7 @@ extension MainContentCoordinator {
         }
     }
 
-    /// Starts the schema load, or joins the one already running, and returns it. Every caller
-    /// shares one load, so opening a connection no longer fetches every column twice, once for the
-    /// view restoring its tabs and once for the view appearing.
+    // One shared load, so restoring tabs and appearing do not fetch every column twice.
     @discardableResult
     func startSchemaLoad() -> Task<Void, Never> {
         if let schemaLoadTask { return schemaLoadTask }
@@ -105,8 +96,7 @@ extension MainContentCoordinator {
             armPostConnectSchemaLoad()
             return
         }
-        /// A live driver means a live session, so a missing scope here cannot happen. Arming on it
-        /// anyway would re-enter this method immediately, which is the loop this method exists without.
+        // Cannot happen with a live driver; arming here would re-enter this method.
         guard let scope = services.databaseManager.browseScope(for: connectionId) else {
             Self.logger.error(
                 "[schema] no browse scope for a connected session connId=\(self.connectionId, privacy: .public)"
@@ -151,8 +141,7 @@ extension MainContentCoordinator {
         pruneStaleSidebarState()
     }
 
-    /// `.bulk` keeps the read off the connection the table's own metadata uses. The capability is
-    /// read from the session driver: a pooled lease would connect a new driver only to learn the engine declines.
+    // `.bulk` keeps the read off the metadata connection; the session driver says whether the engine takes it.
     func prefetchForeignKeys(scope: DatabaseScope) {
         guard services.databaseManager.driver(for: connectionId)?.providesBulkForeignKeyFetch == true else { return }
         SchemaForeignKeyStore.shared.prefetch(scope: scope) { [services] in
@@ -254,35 +243,29 @@ extension MainContentCoordinator {
         }
     }
 
-    /// The table a tab's Table Info describes, or nil on a tab with no table of its own, such as a
-    /// query. The load's task key, the load and the read all ask this one question, so they agree on
-    /// which tabs have Table Info and on when a retarget makes the cached numbers another table's.
+    // The task key, the load and the read all ask this, so they agree on which tabs have Table Info.
     func tableInfoIdentity(of tab: QueryTab) -> TableTabIdentity? {
         tab.tableIdentity(browsing: browseDatabaseName)
     }
 
-    /// Whether the cache already holds this tab's numbers.
-    ///
-    /// The panel used to be backed by one latest-wins slot, so alternating between two tabs missed
-    /// it on every switch and ran a statistics command (`collStats` on MongoDB) each time. The entry
-    /// is keyed by tab and stamped with the tab's last execution, so the next load after a reload, a
-    /// page or a filter reads the numbers again, while a plain switch does not. (#2424)
+    // Keyed by tab and stamped with its last run, so a switch reads nothing and a reload reads again (#2424).
     func hasCurrentTableMetadata(for tab: QueryTab) -> Bool {
         guard let entry = tableMetadataCache[tab.id], !entry.isStale else { return false }
         return entry.table == tableInfoIdentity(of: tab) && entry.lastExecutedAt == tab.execution.lastExecutedAt
     }
 
-    /// The numbers loaded for this tab's table, or nil. Matched on the whole identity, so a table of
-    /// the same name in another database or schema never shows them. A refresh keeps showing them
-    /// until new ones arrive.
+    // Matched on the whole identity, so a same-named table elsewhere never shows these.
     func currentTableMetadata(for tab: QueryTab) -> TableMetadata? {
         guard let entry = tableMetadataCache[tab.id], entry.table == tableInfoIdentity(of: tab) else { return nil }
         return entry.metadata
     }
 
-    /// Reads the tab's numbers once its rows have arrived, and only while the inspector, the one
-    /// view that draws them, is on screen. A read before the rows would be stamped with no execution
-    /// and read again the moment they land.
+    func currentTableMetadataFailure(for tab: QueryTab) -> ErrorPresentation? {
+        guard let failure = tableMetadataFailures[tab.id], failure.table == tableInfoIdentity(of: tab) else { return nil }
+        return failure.presentation
+    }
+
+    // Only once the rows arrived and while the inspector is on screen: an earlier read would carry no run stamp.
     func loadTableMetadata(for tab: QueryTab) async {
         guard let table = tableInfoIdentity(of: tab),
               let executedAt = tab.execution.lastExecutedAt,
@@ -298,12 +281,7 @@ extension MainContentCoordinator {
             let metadata = try await services.databaseManager.withMetadataDriver(scope: scope) { driver in
                 try await driver.fetchTableMetadata(tableName: table.table, schema: scope.schema)
             }
-            /// The fetch cannot be cancelled, so it can land after its tab moved onto another table on
-            /// the same id, or closed, and stored then it would show the numbers of what the tab used
-            /// to show. A tab that only ran again keeps them, stamped with the run they were read for,
-            /// so they show and the next load reads again; the load key does not move on a page, and
-            /// dropping them would leave the panel empty. A read that started later and landed first,
-            /// after another run or after an invalidation, is kept.
+            // The read cannot be cancelled: one landing after a retarget or close is dropped, one after a rerun is kept, stamped.
             guard let live = tabManager.tabs.first(where: { $0.id == tab.id }),
                   tableInfoIdentity(of: live) == table
             else { return }
@@ -319,15 +297,21 @@ extension MainContentCoordinator {
                 metadata: metadata,
                 isStale: generation != tableMetadataGeneration
             )
-        } catch is CancellationError {
-            return
+            tableMetadataFailures.removeValue(forKey: tab.id)
         } catch {
+            guard let presentation = ErrorPresentationMapper.presentation(
+                for: error,
+                title: String(localized: "Couldn't Load Table Info")
+            ) else { return }
             Self.logger.error("Failed to load table metadata: \(error.publicLogShape, privacy: .public)")
+            guard let live = tabManager.tabs.first(where: { $0.id == tab.id }),
+                  tableInfoIdentity(of: live) == table
+            else { return }
+            tableMetadataFailures[tab.id] = TableMetadataFailure(table: table, presentation: presentation.offeringRetry())
         }
     }
 
-    /// The object changed under the numbers without the tab running again, so the next load reads
-    /// them afresh while the panel goes on showing the ones it has.
+    // The next load reads again while the panel keeps showing these.
     func markTableMetadataStale(forTabs tabIds: some Sequence<UUID>) {
         tableMetadataGeneration &+= 1
         for tabId in tabIds {
@@ -335,9 +319,7 @@ extension MainContentCoordinator {
         }
     }
 
-    /// A rename leaves the tab on the same table under another name, so its numbers still describe
-    /// it, and the panel draws none of them from the name. Moved onto the tab's new identity, they
-    /// stay on screen with no read at all.
+    // A rename keeps the same table, so the numbers move to the new identity with no read.
     func followRename(ofTableMetadataFor tab: QueryTab) {
         guard var entry = tableMetadataCache[tab.id], let table = tableInfoIdentity(of: tab) else { return }
         entry.table = table

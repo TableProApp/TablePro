@@ -1,5 +1,5 @@
 //
-//  FieldEditorResolverTests.swift
+//  EditorKindResolverTests.swift
 //  TableProTests
 //
 
@@ -32,10 +32,10 @@ private enum GeometrySample {
 }
 
 @MainActor
-struct FieldEditorResolverTests {
+struct EditorKindResolverTests {
     @Test("JSON column resolves to .json")
     func jsonColumnReturnsJson() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .json(rawType: "JSON"),
             isLongText: false,
             originalValue: "{}"
@@ -45,7 +45,7 @@ struct FieldEditorResolverTests {
 
     @Test("text column with JSON-shaped value resolves to .json")
     func jsonShapedTextReturnsJson() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: #"{"k":1}"#
@@ -55,7 +55,7 @@ struct FieldEditorResolverTests {
 
     @Test("text column with PHP-shaped value resolves to .phpSerialized")
     func phpShapedTextReturnsPhpSerialized() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: "a:0:{}"
@@ -66,7 +66,7 @@ struct FieldEditorResolverTests {
     @Test("text that only starts like a token, such as a Windows path, is not PHP")
     func tokenPrefixedTextIsNotPhp() {
         for value in [#"C:\Users\me\file.txt"#, "a:b", "i:love"] {
-            let kind = FieldEditorResolver.resolve(
+            let kind = EditorKindResolver.resolve(
                 for: .text(rawType: "TEXT"),
                 isLongText: false,
                 originalValue: value
@@ -83,7 +83,7 @@ struct FieldEditorResolverTests {
             (.avro(schemaID: schemaID), .avro(schemaID: schemaID)),
         ]
         for (format, expected) in formats {
-            let kind = FieldEditorResolver.resolve(
+            let kind = EditorKindResolver.resolve(
                 for: .blob(rawType: "BLOB"),
                 isLongText: false,
                 originalValue: "\u{82}",
@@ -92,7 +92,7 @@ struct FieldEditorResolverTests {
             )
             #expect(kind == .binaryValue(expected), "\(format)")
         }
-        let null = FieldEditorResolver.resolve(
+        let null = EditorKindResolver.resolve(
             for: .blob(rawType: "BLOB"),
             isLongText: false,
             originalValue: nil,
@@ -100,7 +100,7 @@ struct FieldEditorResolverTests {
             isBinaryValue: true
         )
         #expect(null == .blobHex)
-        let onText = FieldEditorResolver.resolve(
+        let onText = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: "plain",
@@ -108,7 +108,7 @@ struct FieldEditorResolverTests {
         )
         #expect(onText == .singleLine)
         let connectionID = UUID()
-        let registryOnText = FieldEditorResolver.resolve(
+        let registryOnText = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: "\u{0}\u{0}\u{0}\u{0}\u{1}{}",
@@ -128,7 +128,7 @@ struct FieldEditorResolverTests {
 
     @Test("override .phpSerialized forces .phpSerialized")
     func overridePhpSerializedWins() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: "not php",
@@ -139,7 +139,7 @@ struct FieldEditorResolverTests {
 
     @Test("a stored value with a newline needs the multi-line editor whatever the column type says")
     func newlineInVarcharReturnsMultiLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "VARCHAR(255)"),
             isLongText: false,
             originalValue: "first line\nsecond line"
@@ -149,7 +149,7 @@ struct FieldEditorResolverTests {
 
     @Test("a long single-line value needs the multi-line editor")
     func longVarcharValueReturnsMultiLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "VARCHAR(10000)"),
             isLongText: false,
             originalValue: String(repeating: "a", count: 5_000)
@@ -165,13 +165,13 @@ struct FieldEditorResolverTests {
         #expect(ColumnType.text(rawType: "Nullable(String)").isLongText == false)
         for raw in ["NCLOB", "nvarchar(max)", "Nullable(String)"] {
             let type = ColumnType.text(rawType: raw)
-            #expect(FieldEditorResolver.resolve(for: type, isLongText: type.isLongText, originalValue: long) == .multiLine)
+            #expect(EditorKindResolver.resolve(for: type, isLongText: type.isLongText, originalValue: long) == .multiLine)
         }
     }
 
     @Test("a short scalar keeps the single-line field AppKit intends for it")
     func shortVarcharStaysSingleLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "VARCHAR(255)"),
             isLongText: false,
             originalValue: "hello"
@@ -184,21 +184,21 @@ struct FieldEditorResolverTests {
         let type = ColumnType.text(rawType: "VARCHAR(255)")
         for value in ["abc\u{200B}", "1\u{00A0}000", "\u{FEFF}id", "a\u{202E}b"] {
             #expect(
-                FieldEditorResolver.resolve(for: type, isLongText: false, originalValue: value, revealsInvisibleCharacters: true)
+                EditorKindResolver.resolve(for: type, isLongText: false, originalValue: value, revealsInvisibleCharacters: true)
                     == .multiLine,
                 "\(value.unicodeScalars.map { String($0.value, radix: 16) })"
             )
-            #expect(FieldEditorResolver.resolve(for: type, isLongText: false, originalValue: value) == .singleLine)
+            #expect(EditorKindResolver.resolve(for: type, isLongText: false, originalValue: value) == .singleLine)
         }
         #expect(
-            FieldEditorResolver.resolve(for: type, isLongText: false, originalValue: "hello", revealsInvisibleCharacters: true)
+            EditorKindResolver.resolve(for: type, isLongText: false, originalValue: "hello", revealsInvisibleCharacters: true)
                 == .singleLine
         )
     }
 
     @Test("an empty long-text column still opens the multi-line editor")
     func emptyLongTextColumnStaysMultiLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: true,
             originalValue: ""
@@ -208,7 +208,7 @@ struct FieldEditorResolverTests {
 
     @Test("a NULL value in a short column stays single-line")
     func nullShortValueStaysSingleLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "VARCHAR(255)"),
             isLongText: false,
             originalValue: nil
@@ -219,16 +219,16 @@ struct FieldEditorResolverTests {
     @Test("a value right at the threshold stays single-line and one past it does not")
     func thresholdBoundary() {
         let type = ColumnType.text(rawType: "VARCHAR(255)")
-        let atLimit = String(repeating: "a", count: FieldEditorResolver.multiLineValueThreshold)
-        let overLimit = String(repeating: "a", count: FieldEditorResolver.multiLineValueThreshold + 1)
-        #expect(FieldEditorResolver.resolve(for: type, isLongText: false, originalValue: atLimit) == .singleLine)
-        #expect(FieldEditorResolver.resolve(for: type, isLongText: false, originalValue: overLimit) == .multiLine)
+        let atLimit = String(repeating: "a", count: EditorKindResolver.multiLineValueThreshold)
+        let overLimit = String(repeating: "a", count: EditorKindResolver.multiLineValueThreshold + 1)
+        #expect(EditorKindResolver.resolve(for: type, isLongText: false, originalValue: atLimit) == .singleLine)
+        #expect(EditorKindResolver.resolve(for: type, isLongText: false, originalValue: overLimit) == .multiLine)
     }
 
     @Test("a long JSON value still opens the JSON editor rather than the plain text one")
     func longJsonValueStillResolvesJson() {
         let json = "{\"k\":\"" + String(repeating: "a", count: 5_000) + "\"}"
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: true,
             originalValue: json
@@ -238,7 +238,7 @@ struct FieldEditorResolverTests {
 
     @Test("a long value in a boolean column still opens the picker")
     func longValueInBooleanColumnStillResolvesPicker() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .boolean(rawType: "TINYINT(1)"),
             isLongText: false,
             originalValue: String(repeating: "1", count: 5_000)
@@ -248,7 +248,7 @@ struct FieldEditorResolverTests {
 
     @Test("override .json forces .json on non-JSON text")
     func overrideJsonWins() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: "plain text",
@@ -259,7 +259,7 @@ struct FieldEditorResolverTests {
 
     @Test("override .raw skips structured detection for PHP")
     func overrideRawSkipsPhp() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: "a:0:{}",
@@ -270,7 +270,7 @@ struct FieldEditorResolverTests {
 
     @Test("boolean column resolves to .boolean")
     func booleanColumn() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .boolean(rawType: "BOOL"),
             isLongText: false,
             originalValue: "1"
@@ -280,7 +280,7 @@ struct FieldEditorResolverTests {
 
     @Test("long text resolves to .multiLine")
     func longTextMultiLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: true,
             originalValue: "long content"
@@ -290,7 +290,7 @@ struct FieldEditorResolverTests {
 
     @Test("short plain text resolves to .singleLine")
     func plainSingleLine() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "VARCHAR"),
             isLongText: false,
             originalValue: "short"
@@ -305,7 +305,7 @@ struct FieldEditorResolverTests {
     }
 
     private func resolveSpatial(_ value: String?, isBinaryValue: Bool = false) -> FieldEditorKind {
-        FieldEditorResolver.resolve(
+        EditorKindResolver.resolve(
             for: .spatial(rawType: "GEOMETRY"),
             isLongText: false,
             originalValue: value,
@@ -314,7 +314,7 @@ struct FieldEditorResolverTests {
     }
 
     private func resolveJson(_ value: String?) -> FieldEditorKind {
-        FieldEditorResolver.resolve(for: .json(rawType: "JSON"), isLongText: false, originalValue: value)
+        EditorKindResolver.resolve(for: .json(rawType: "JSON"), isLongText: false, originalValue: value)
     }
 
     @Test("WKT in a spatial column resolves to the geometry field over the text editor")
@@ -436,7 +436,7 @@ struct FieldEditorResolverTests {
     func binaryFlagIsScopedToSpatialColumns() {
         let bytes = binaryText(hex: GeometrySample.wkbPoint)
         #expect(
-            FieldEditorResolver.resolve(
+            EditorKindResolver.resolve(
                 for: .blob(rawType: "BLOB"),
                 isLongText: false,
                 originalValue: bytes,
@@ -480,19 +480,19 @@ struct FieldEditorResolverTests {
         let text = ColumnType.text(rawType: "TEXT")
         for value in ["test", "POINT(1 2)", "12.5,45.25", GeometrySample.ewkbPoint] {
             #expect(
-                FieldEditorResolver.resolve(for: text, isLongText: false, originalValue: value) == .singleLine,
+                EditorKindResolver.resolve(for: text, isLongText: false, originalValue: value) == .singleLine,
                 "\(value)"
             )
         }
         #expect(
-            FieldEditorResolver.resolve(for: text, isLongText: false, originalValue: GeometrySample.geoJsonPoint)
+            EditorKindResolver.resolve(for: text, isLongText: false, originalValue: GeometrySample.geoJsonPoint)
                 == .json
         )
     }
 
     @Test("Raw Value suppresses the geometry field the way it suppresses JSON")
     func rawOverrideSkipsGeometry() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .spatial(rawType: "GEOMETRY"),
             isLongText: false,
             originalValue: "POINT(1 2)",
@@ -515,10 +515,10 @@ struct FieldEditorResolverTests {
             isPendingNull: false,
             isPendingDefault: false
         )
-        #expect(FieldEditorResolver.resolve(field: field) != geometry(.hex, .binary))
+        #expect(EditorKindResolver.resolve(field: field) != geometry(.hex, .binary))
 
         field.isBinaryValue = true
-        #expect(FieldEditorResolver.resolve(field: field) == geometry(.hex, .binary))
+        #expect(EditorKindResolver.resolve(field: field) == geometry(.hex, .binary))
     }
 
     // MARK: - Large geometry values
@@ -602,7 +602,7 @@ struct FieldEditorResolverTests {
 }
 
 @MainActor
-struct FieldEditorResolverImageTests {
+struct EditorKindResolverImageTests {
     private func encodedPng() -> Data {
         guard let representation = NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -626,7 +626,7 @@ struct FieldEditorResolverImageTests {
 
     @Test("SVG markup in a text column resolves to the image editor")
     func svgTextResolvesToImage() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: true,
             originalValue: "<svg><rect/></svg>"
@@ -639,7 +639,7 @@ struct FieldEditorResolverImageTests {
     @Test("PNG bytes in a blob column resolve to the image editor")
     func pngBlobResolvesToImage() throws {
         let value = try #require(String(data: encodedPng(), encoding: .isoLatin1))
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .blob(rawType: "BLOB"),
             isLongText: false,
             originalValue: value
@@ -649,7 +649,7 @@ struct FieldEditorResolverImageTests {
 
     @Test("binary that is not an image still resolves to the hex editor")
     func nonImageBlobStaysHex() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .blob(rawType: "BLOB"),
             isLongText: false,
             originalValue: "\u{0}\u{1}\u{2}\u{3}"
@@ -659,7 +659,7 @@ struct FieldEditorResolverImageTests {
 
     @Test("Raw Value suppresses image detection the way it suppresses JSON")
     func rawOverrideSuppressesImage() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: true,
             originalValue: "<svg><rect/></svg>",
@@ -670,7 +670,7 @@ struct FieldEditorResolverImageTests {
 
     @Test("JSON still wins over image detection")
     func jsonWinsOverImage() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .text(rawType: "TEXT"),
             isLongText: false,
             originalValue: #"{"a":1}"#
@@ -688,7 +688,7 @@ struct FieldEditorResolverImageTests {
 
     @Test("A jsonb[] value resolves to the element editor, not the JSON editor")
     func jsonArrayResolvesToElements() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: jsonArrayType,
             isLongText: false,
             originalValue: #"{"{\"id\": 1}","{\"id\": 2}"}"#
@@ -698,7 +698,7 @@ struct FieldEditorResolverImageTests {
 
     @Test("A scalar array resolves to the element editor too")
     func scalarArrayResolvesToElements() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: textArrayType,
             isLongText: false,
             originalValue: "{a,b}"
@@ -714,14 +714,14 @@ struct FieldEditorResolverImageTests {
     @Test("A literal the element list cannot represent falls back to the text editor")
     func unrepresentableArrayFallsBackToText() {
         #expect(
-            FieldEditorResolver.resolve(
+            EditorKindResolver.resolve(
                 for: jsonArrayType,
                 isLongText: false,
                 originalValue: #"{{"{\"id\": 1}"},{"{\"id\": 2}"}}"#
             ) == .singleLine
         )
         #expect(
-            FieldEditorResolver.resolve(
+            EditorKindResolver.resolve(
                 for: textArrayType,
                 isLongText: false,
                 originalValue: "[0:2]={a,b,c}"
@@ -733,7 +733,7 @@ struct FieldEditorResolverImageTests {
     // classifier's engine-blind `[]` rule cannot hand another driver's value to this editor.
     @Test("A list literal from another engine does not reach the element editor")
     func foreignListLiteralFallsBackToText() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: textArrayType,
             isLongText: false,
             originalValue: "[a, b]"
@@ -747,11 +747,11 @@ struct FieldEditorResolverImageTests {
     @Test("An array column with no value keeps the plain editor")
     func absentArrayValueKeepsPlainEditor() {
         #expect(
-            FieldEditorResolver.resolve(for: jsonArrayType, isLongText: false, originalValue: nil)
+            EditorKindResolver.resolve(for: jsonArrayType, isLongText: false, originalValue: nil)
                 == .singleLine
         )
         #expect(
-            FieldEditorResolver.resolve(for: textArrayType, isLongText: false, originalValue: "")
+            EditorKindResolver.resolve(for: textArrayType, isLongText: false, originalValue: "")
                 == .singleLine
         )
     }
@@ -765,7 +765,7 @@ struct FieldEditorResolverImageTests {
             .array(rawType: "ENUM[]", element: .enumType(rawType: "ENUM", values: nil))
             .withAllowedValues(labels)
         #expect(
-            FieldEditorResolver.resolve(for: type, isLongText: false, originalValue: "{happy}")
+            EditorKindResolver.resolve(for: type, isLongText: false, originalValue: "{happy}")
                 == .arrayElements(element: .scalar, values: labels)
         )
     }
@@ -774,7 +774,7 @@ struct FieldEditorResolverImageTests {
     // is what keeps `{}` out of the JSON editor.
     @Test("An empty array opens the element editor rather than the JSON editor")
     func emptyArrayResolvesToElements() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: jsonArrayType,
             isLongText: false,
             originalValue: "{}"
@@ -784,10 +784,10 @@ struct FieldEditorResolverImageTests {
 }
 
 @MainActor
-struct FieldEditorResolverVectorTests {
+struct EditorKindResolverVectorTests {
     @Test("A vector the viewer can read gets the vector field ahead of the JSON rule its brackets match")
     func vectorField() {
-        let kind = FieldEditorResolver.resolve(
+        let kind = EditorKindResolver.resolve(
             for: .vector(rawType: "vector(3)"),
             isLongText: false,
             originalValue: "[1,2,3]"
@@ -798,10 +798,10 @@ struct FieldEditorResolverVectorTests {
     @Test("NULL and unreadable text keep the text editor, and a format left from the text days is ignored")
     func otherwiseText() {
         let vector = ColumnType.vector(rawType: "vector(3)")
-        #expect(FieldEditorResolver.resolve(for: vector, isLongText: false, originalValue: nil) == .singleLine)
-        #expect(FieldEditorResolver.resolve(for: vector, isLongText: false, originalValue: "oops") == .singleLine)
+        #expect(EditorKindResolver.resolve(for: vector, isLongText: false, originalValue: nil) == .singleLine)
+        #expect(EditorKindResolver.resolve(for: vector, isLongText: false, originalValue: "oops") == .singleLine)
         #expect(
-            FieldEditorResolver.resolve(
+            EditorKindResolver.resolve(
                 for: vector, isLongText: false, originalValue: "[1,2,3]", displayFormatOverride: .json
             ) == .vector
         )

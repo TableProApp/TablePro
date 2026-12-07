@@ -261,13 +261,13 @@ extension MainSplitViewController {
     @objc func switchToSchema(_ sender: Any?) {
         guard let schema = (sender as? NSMenuItem)?.representedObject as? String,
               let coordinator = commandActions?.coordinator else { return }
-        Task { await coordinator.switchSchema(to: schema) }
+        Task { await coordinator.pickContainer(schema, target: .schema) }
     }
 
     @objc func switchToDatabase(_ sender: Any?) {
         guard let database = (sender as? NSMenuItem)?.representedObject as? String,
               let coordinator = commandActions?.coordinator else { return }
-        Task { await coordinator.switchContainer(to: database, target: .database) }
+        Task { await coordinator.pickContainer(database, target: .database) }
     }
 
     @objc func setFavoriteDatabaseEnvironment(_ sender: Any?) {

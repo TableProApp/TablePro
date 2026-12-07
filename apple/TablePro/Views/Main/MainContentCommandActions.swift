@@ -934,9 +934,19 @@ final class MainContentCommandActions: ObservableObject {
         QueryFormatterFactory.supportsFormatting(connection.type)
     }
 
+    var explainVariants: [ExplainVariant] {
+        connection.type.explainVariants
+    }
+
     func explainQuery() {
         guard let coordinator, let tabId = coordinator.tabManager.selectedTab?.id else { return }
         coordinator.runExplain(onTab: tabId)
+    }
+
+    func explainQuery(variantId: String) {
+        guard let coordinator, let tabId = coordinator.tabManager.selectedTab?.id,
+              let variant = explainVariants.first(where: { $0.id == variantId }) else { return }
+        coordinator.runExplain(onTab: tabId, variant: variant)
     }
 
     var aiQueryActionAvailability: AIQueryActionAvailability {
@@ -953,6 +963,20 @@ final class MainContentCommandActions: ObservableObject {
 
     func openForeignKeyTable(reference: JSONForeignKeyRef, value: String) {
         coordinator?.navigateToFKReference(reference: reference, value: value)
+    }
+
+    func followForeignKey(value: String, info: ForeignKeyInfo) {
+        coordinator?.navigateToFKReference(value: value, fkInfo: info, intent: .follow)
+    }
+
+    func retryTableInfo() {
+        guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
+        Task { await coordinator.loadTableMetadata(for: tab) }
+    }
+
+    func retryInspectorValues(_ failure: InspectorValueReadFailure) {
+        guard let coordinator else { return }
+        Task { await coordinator.loadInspectorRowValues(tabId: failure.tabId, rowID: failure.rowID) }
     }
 
     func exportTables() {

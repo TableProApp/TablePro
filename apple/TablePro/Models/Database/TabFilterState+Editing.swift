@@ -5,6 +5,7 @@
 
 import Foundation
 import SwiftUI
+import TableProUIModels
 
 internal extension TabFilterState {
     enum FilterMoveDirection {
@@ -17,24 +18,39 @@ internal extension TabFilterState {
         let destination: Int
     }
 
+    // A condition row always names a column: the clause has a mode of its own.
     static func newFilter(
         settings: FilterSettings,
         columns: [String],
-        primaryKeyColumn: String?,
-        offersRawFilter: Bool
+        primaryKeyColumn: String?
     ) -> TableFilter {
-        let filterOperator = settings.defaultOperator.toFilterOperator()
-        if settings.defaultColumn == .rawSQL, offersRawFilter {
-            return .rawCondition("", filterOperator: filterOperator)
-        }
-        return TableFilter(
-            columnName: settings.defaultColumn.columnName(
-                columns: columns,
-                primaryKeyColumn: primaryKeyColumn,
-                offersRawFilter: offersRawFilter
-            ),
-            filterOperator: filterOperator
+        TableFilter(
+            columnName: settings.defaultColumn.columnName(columns: columns, primaryKeyColumn: primaryKeyColumn),
+            filterOperator: settings.defaultOperator.toFilterOperator()
         )
+    }
+
+    // The mode an empty bar opens in: Default Column set to the clause opens it on the clause.
+    static func openingMode(settings: FilterSettings, modes: FilterBarModes) -> FilterBarMode {
+        modes.resolving(settings.defaultColumn == .rawSQL ? .raw : .conditions)
+    }
+
+    // An empty bar opens on the mode Default Column names, unless the user just picked one, and Conditions starts with a
+    // row to type in.
+    mutating func prepareForEditing(
+        settings: FilterSettings,
+        modes: FilterBarModes,
+        columns: [String],
+        primaryKeyColumn: String?,
+        keepingMode: Bool
+    ) {
+        if !keepingMode, filters.isEmpty, applied == nil, revertPoint == nil {
+            mode = Self.openingMode(settings: settings, modes: modes)
+        } else {
+            resolveMode(modes)
+        }
+        guard mode == .conditions, conditionRows.isEmpty, !columns.isEmpty else { return }
+        addFilter(settings: settings, columns: columns, primaryKeyColumn: primaryKeyColumn)
     }
 
     // A row's add button puts the new row right under it, as NSRuleEditor does; without one it goes last.
@@ -43,29 +59,33 @@ internal extension TabFilterState {
         settings: FilterSettings,
         columns: [String],
         primaryKeyColumn: String?,
-        offersRawFilter: Bool,
         after anchorID: UUID? = nil
     ) -> UUID {
         let filter = Self.newFilter(
             settings: settings,
             columns: columns,
-            primaryKeyColumn: primaryKeyColumn,
-            offersRawFilter: offersRawFilter
+            primaryKeyColumn: primaryKeyColumn
         )
         if let anchorID, let index = filters.firstIndex(where: { $0.id == anchorID }) {
             filters.insert(filter, at: index + 1)
         } else {
-            filters.append(filter)
+            appendCondition(filter)
         }
         return filter.id
     }
 
     mutating func addFilter(forColumn columnName: String, settings: FilterSettings) {
-        filters.append(TableFilter(
+        appendCondition(TableFilter(
             columnName: columnName,
             filterOperator: settings.defaultOperator.toFilterOperator()
         ))
+        mode = .conditions
         isVisible = true
+    }
+
+    // Before the clause, so the clause stays last and moving a condition never trades places with it.
+    private mutating func appendCondition(_ filter: TableFilter) {
+        filters.insert(filter, at: filters.firstIndex(where: \.isRawSQL) ?? filters.endIndex)
     }
 
     static func crossColumnSearchFilters(term: String, columns: [String]) -> [TableFilter] {
@@ -79,6 +99,7 @@ internal extension TabFilterState {
         var next = self
         next.filters = Self.crossColumnSearchFilters(term: term, columns: columns)
         next.filterLogicMode = .or
+        next.mode = .conditions
         next.applied = .checkedRows(of: next.filters, logicMode: .or)
         next.isVisible = true
         return next
@@ -87,6 +108,7 @@ internal extension TabFilterState {
     mutating func setReferenceFilter(_ filter: TableFilter) {
         filters = [filter]
         filterLogicMode = .and
+        mode = .conditions
         applied = .checkedRows(of: filters, logicMode: .and)
         isVisible = true
     }
@@ -109,7 +131,7 @@ internal extension TabFilterState {
 
     func applyingCheckedRows() -> TabFilterState {
         var next = self
-        next.applied = .checkedRows(of: filters, logicMode: filterLogicMode)
+        next.applied = checkedApplication
         return next
     }
 
@@ -134,28 +156,22 @@ internal extension TabFilterState {
     }
 
     // Removing a row stops only that row: the rest keep running as they ran, unapplied edits stay drafts.
-    // The bar closes with its last row, as it does after Remove All.
+    // The bar closes with its last condition.
     func removingFilter(_ filterID: UUID) -> TabFilterState {
         var next = self
         next.filters.removeAll { $0.id == filterID }
         next.applied = applied?.removing(filterID)
-        if next.filters.isEmpty {
+        if next.conditionRows.isEmpty {
             next.isVisible = false
         }
-        return next
-    }
-
-    func removingAllFilters() -> TabFilterState {
-        var next = self
-        next.filters = []
-        next.applied = nil
-        next.isVisible = false
         return next
     }
 
     mutating func clearFilters() {
         filters = []
         applied = nil
+        mode = .conditions
+        revertPoint = nil
     }
 
     func filtersOnAnyColumn(in names: Set<String>) -> Bool {
@@ -176,11 +192,14 @@ internal extension TabFilterState {
     mutating func remapColumns(_ newName: (String) -> String?) {
         filters = Self.remapping(filters, newName)
         applied = applied?.mapFilters { Self.remapping($0, newName) }
+        if let snapshot = revertPoint?.filters {
+            revertPoint?.filters = Self.remapping(snapshot, newName)
+        }
     }
 
     private static func remapping(_ rows: [TableFilter], _ newName: (String) -> String?) -> [TableFilter] {
         rows.compactMap { row in
-            guard !row.isRawSQL else { return row }
+            guard !row.isRawSQL, !row.matchesAnyColumn else { return row }
             guard let name = newName(row.columnName) else { return nil }
             var moved = row
             moved.columnName = name
@@ -189,16 +208,23 @@ internal extension TabFilterState {
     }
 
     mutating func setAllFiltersEnabled(_ isEnabled: Bool) {
-        for index in filters.indices {
+        for index in filters.indices where !filters[index].isRawSQL {
             filters[index].isEnabled = isEnabled
         }
     }
 
-    mutating func loadPreset(_ preset: FilterPreset) {
-        filters = preset.filters
+    // A row this bar cannot run stays out: a clause where the engine takes none, a search over every
+    // column outside a data file.
+    mutating func loadPreset(_ preset: FilterPreset, modes: FilterBarModes, offersAnyColumn: Bool) {
+        let offersRaw = modes.available.contains(.raw)
+        filters = preset.filters.filter { row in
+            (offersRaw || !row.isRawSQL) && (offersAnyColumn || !row.matchesAnyColumn)
+        }
         if let logicMode = preset.logicMode {
             filterLogicMode = logicMode
         }
+        mergeClauses()
+        mode = modes.resolving(Self.mode(ranBy: nil, draft: filters) ?? mode)
     }
 
     static func filterMove(
@@ -252,8 +278,9 @@ internal extension TabFilterState {
     // What the grid showed, narrowed by `filter` too. A row stays checked only when it is running, so
     // the checked rows are exactly what runs, which is also what the saved state restores. Under
     // Match any, a condition can join one running row or none; with two or more it runs alone.
+    // A condition never joins the clause: the bar shows one or the other, so the clause stops.
     static func cellFilterState(_ state: TabFilterState, adding filter: TableFilter) -> TabFilterState {
-        let applied = state.applied
+        let applied = state.applied?.filters.contains(where: \.isRawSQL) == true ? nil : state.applied
         let runningIDs = Set(applied?.filters.map(\.id) ?? []).intersection(state.filters.map(\.id))
         let keepsRunningRows = applied.map { $0.logicMode == .and || $0.filters.count <= 1 } ?? true
         let keptIDs = keepsRunningRows ? runningIDs : []
@@ -268,12 +295,13 @@ internal extension TabFilterState {
         if existingID == nil {
             var added = filter
             added.isEnabled = true
-            next.filters.append(added)
+            next.appendCondition(added)
         }
         if keepsRunningRows {
             next.filterLogicMode = .and
         }
-        next.applied = .checkedRows(of: next.filters, logicMode: next.filterLogicMode)
+        next.mode = .conditions
+        next.applied = .checkedRows(of: next.conditionRows, logicMode: next.filterLogicMode)
         next.isVisible = true
         return next
     }

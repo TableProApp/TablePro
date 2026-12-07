@@ -35,6 +35,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case nextStatement
     case runStatementAndAdvance
     case previewSQL
+    case toggleQueryParameters
     case find
     case findAndReplace
     case findNext

@@ -66,6 +66,7 @@ struct MenuValidationContext: Equatable {
     // A batch whose COMMIT is on the wire is executing yet unstoppable, and Cmd+. must dim rather than fire into it.
     var isQueryStoppable = false
     var hasQueryText = false
+    var hasQueryParameters = false
     // A Create Table tab runs its statement with Execute (Cmd+Return), as its old Create Table button did.
     var canCreateDraftTable = false
     var canRunAIQueryActions = false
@@ -149,9 +150,9 @@ struct MenuValidationContext: Equatable {
     var hasDatabase = false
     var supportsSchemaSwitching = false
     var supportsDatabaseSwitching = false
-    // Same rule as the editor bar, so the menu cannot run a statement the bar's button refuses.
+    // The dimensions a running query tab holds; the activity area's buttons dim on the same value.
+    var runLockedContainers: [ContainerSwitchTarget] = []
     var supportsExplain = false
-    // Same rule as the editor bar's Format button.
     var supportsFormatting = false
     var hasSessionContexts = false
     var canFilterDatabases = false
@@ -372,11 +373,13 @@ extension MainSplitViewController: NSMenuItemValidation {
     ) -> Bool? {
         switch selector {
         case #selector(openContainerSwitcher(_:)):
-            return context.isConnected && context.supportsContainerSwitching
+            return context.isConnected && context.supportsContainerSwitching && context.runLockedContainers.isEmpty
         case #selector(switchToDatabase(_:)):
             return context.isConnected && context.supportsDatabaseSwitching
+                && !context.runLockedContainers.contains(.database)
         case #selector(switchToSchema(_:)), #selector(openSchemaSwitcher(_:)):
             return context.isConnected && context.supportsSchemaSwitching
+                && !context.runLockedContainers.contains(.schema)
         case #selector(switchSessionContext(_:)):
             return context.isConnected && context.hasSessionContexts
         case #selector(setFavoriteDatabaseEnvironment(_:)), #selector(removeFavoriteDatabase(_:)):
@@ -666,9 +669,10 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(executeAllStatements(_:)),
              #selector(executeQueryWithoutLimit(_:)):
             return context.isConnected && context.hasQueryText
+        // Formatting rewrites text already on screen, so a dropped session does not stop it.
         case #selector(formatQuery(_:)):
-            return context.isConnected && context.hasQueryText && context.supportsFormatting
-        case #selector(explainQuery(_:)):
+            return context.hasQueryText && context.supportsFormatting
+        case #selector(explainQuery(_:)), #selector(explainQueryVariant(_:)):
             return QueryCommandAvailability.canExplain(
                 isConnected: context.isConnected,
                 hasQueryText: context.hasQueryText,
@@ -689,6 +693,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isQueryTab && context.isConnected && context.hasQueryText && !context.isQueryExecuting
         case #selector(cancelQuery(_:)):
             return context.isQueryExecuting && context.isQueryStoppable
+        case #selector(toggleQueryParameters(_:)):
+            return context.hasQueryParameters
         case #selector(clearQuery(_:)):
             return context.canClearQuery
         case #selector(clearResults(_:)):
@@ -788,6 +794,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             isQueryExecuting: actions.isQueryExecuting,
             isQueryStoppable: actions.isQueryStoppable,
             hasQueryText: actions.hasQueryText,
+            hasQueryParameters: actions.hasQueryParameters,
             canCreateDraftTable: actions.canCreateDraftTable,
             canRunAIQueryActions: actions.aiQueryActionAvailability.isEnabled,
             canClearQuery: actions.canClearQuery,
@@ -856,6 +863,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             hasDatabase: actions.hasDatabase,
             supportsSchemaSwitching: actions.supportsSchemaSwitching,
             supportsDatabaseSwitching: actions.supportsDatabaseSwitching,
+            runLockedContainers: actions.coordinator?.runLockedContainers ?? [],
             supportsExplain: actions.supportsExplain,
             supportsFormatting: actions.supportsFormatting,
             hasSessionContexts: actions.hasSessionContexts,
@@ -992,6 +1000,10 @@ extension MainSplitViewController: NSMenuItemValidation {
             )
         case #selector(toggleResults(_:)):
             setTitle(commandActions?.isResultsVisible == true ? "Hide Results" : "Show Results", on: menuItem)
+        case #selector(toggleQueryParameters(_:)):
+            setTitle(commandActions?.isQueryParameterPaneVisible == true ? "Hide Parameters" : "Show Parameters", on: menuItem)
+        case #selector(explainQuery(_:)):
+            Self.showExplainVariants(commandActions?.explainVariants.count ?? 0, among: menuItem.menu?.items ?? [])
         case #selector(pinResult(_:)):
             setTitle(commandActions?.isResultTabPinned == true ? "Unpin Result" : "Pin Result", on: menuItem)
         case #selector(togglePinnedEditorTab(_:)):
@@ -1057,6 +1069,14 @@ extension MainSplitViewController: NSMenuItemValidation {
             let hidden = identifier != shown
             if !hidden { MenuFootnote.wrap(footnote) }
             if footnote.isHidden != hidden { footnote.isHidden = hidden }
+        }
+    }
+
+    // A submenu container validates nothing itself, so its sibling Explain Query decides whether it shows.
+    static func showExplainVariants(_ count: Int, among items: [NSMenuItem]) {
+        let hidden = count < 2
+        for item in items where item.identifier == QueryMenuBuilder.explainVariantsIdentifier && item.isHidden != hidden {
+            item.isHidden = hidden
         }
     }
 

@@ -21,7 +21,8 @@ struct ToolbarActivityTests {
         switchable: [ContainerSwitchTarget] = [.database, .schema],
         isFileBased: Bool = false,
         schema: ToolbarActivity.Scope? = ToolbarActivityTests.schema,
-        safeMode: SafeModeStatus? = nil
+        safeMode: SafeModeStatus? = nil,
+        runLocked: [ContainerSwitchTarget] = []
     ) -> ToolbarActivity {
         ToolbarActivity.resolve(
             phase: phase,
@@ -32,7 +33,8 @@ struct ToolbarActivityTests {
             isFileBased: isFileBased,
             database: Self.database,
             schema: schema,
-            safeMode: safeMode
+            safeMode: safeMode,
+            runLocked: runLocked
         )
     }
 
@@ -322,6 +324,39 @@ struct ToolbarActivityTests {
         #expect(menu.items.map { $0.title } == ["", "main", "analytics"])
     }
 
+    @Test("A running query tab locks the dimensions it holds, each saying why")
+    func runLockNamesEachDimension() {
+        let open = Self.resolve()
+        #expect(open.database?.lockReason == nil)
+        #expect(open.schema?.lockReason == nil)
+
+        let both = Self.resolve(isExecuting: true, runLocked: [.database, .schema])
+        #expect(both.database?.lockReason?.contains("Database") == true)
+        #expect(both.schema?.lockReason?.contains("Schema") == true)
+
+        let database = Self.resolve(isExecuting: true, runLocked: [.database])
+        #expect(database.database?.lockReason != nil)
+        #expect(database.schema?.lockReason == nil)
+    }
+
+    @MainActor
+    @Test("A locked scope's button is dimmed and its tooltip gives the reason")
+    func lockedScopeButtonIsDimmed() throws {
+        let view = Self.makeView()
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+
+        view.apply(Self.resolve(isExecuting: true, runLocked: [.database]), force: true)
+        let database = try #require(Self.scopeButton("Database", in: stack) as? NSPopUpButton)
+        let schema = try #require(Self.scopeButton("Schema", in: stack) as? NSPopUpButton)
+        #expect(!database.isEnabled)
+        #expect(database.toolTip == Self.resolve(runLocked: [.database]).database?.lockReason)
+        #expect(schema.isEnabled)
+
+        view.apply(Self.resolve(), force: true)
+        #expect(database.isEnabled)
+        #expect(database.toolTip == "Switch Database")
+    }
+
     @MainActor
     @Test("The chevron between the scopes is decoration VoiceOver skips")
     func chevronIsHiddenFromAccessibility() throws {
@@ -368,6 +403,29 @@ struct ToolbarActivityTests {
         func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
             [.flexibleSpace, Self.identifier]
         }
+    }
+
+    // NSToolbar validates only visible items, so an overflowed area kept the scopes of the workspace it last saw.
+    @MainActor
+    @Test("Opening the overflow menu shows the scopes of the workspace the window shows now")
+    func overflowMenuReadsTheWorkspace() throws {
+        let stub = StubMenu()
+        let item = ToolbarActivityItem(
+            itemIdentifier: NSToolbarItem.Identifier("com.TablePro.tests.activity.overflow"),
+            databaseMenuDelegate: stub,
+            schemaMenuDelegate: stub,
+            safeModeMenuDelegate: stub
+        )
+        var activity = Self.resolve(switchable: [.database], isFileBased: true, schema: nil)
+        item.activityProvider = { activity }
+        item.validate()
+        let menu = try #require(item.menuFormRepresentation?.submenu)
+        #expect(menu.items.map { $0.isHidden } == [true, true, false])
+
+        activity = Self.resolve()
+        menu.delegate?.menuNeedsUpdate?(menu)
+
+        #expect(menu.items.map { $0.isHidden } == [false, false, false])
     }
 
     // A stack allowed to clip its views made NSToolbar measure the whole area as empty and draw only the lock.

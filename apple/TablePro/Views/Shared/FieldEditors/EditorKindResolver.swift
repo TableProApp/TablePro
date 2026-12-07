@@ -1,5 +1,5 @@
 //
-//  FieldEditorResolver.swift
+//  EditorKindResolver.swift
 //  TablePro
 
 import Foundation
@@ -7,10 +7,18 @@ import TableProGeometry
 import TableProPluginKit
 import TableProTextEngine
 
+// Which editor a value opens, for an inspector field and for a grid cell, so the two read a value the same way.
 @MainActor
-internal enum FieldEditorResolver {
-    // Answers from the field's own resolution when it has one. Only a field built before
-    // `MultiRowEditState` filled it in pays the detectors here.
+internal enum EditorKindResolver {
+    nonisolated static let inlineLengthLimit = 256
+
+    nonisolated static func editsInPopover(_ text: String) -> Bool {
+        (text as NSString).length > inlineLengthLimit || text.containsLineBreak
+    }
+
+    // MARK: - Inspector fields
+
+    // A field built before `MultiRowEditState` resolved it pays the detectors here.
     static func resolve(field: FieldEditState) -> FieldEditorKind {
         if let resolved = field.resolvedEditor { return resolved }
         return resolve(
@@ -38,8 +46,8 @@ internal enum FieldEditorResolver {
         isBinaryValue: Bool = false,
         revealsInvisibleCharacters: Bool = false
     ) -> FieldEditorKind {
-        // Ahead of the display format, as in the grid: a vector column offers none to choose.
-        if type.isVectorType, let originalValue, VectorLiteral.isVectorText(originalValue) {
+        // Ahead of the display format: a vector column offers none to choose.
+        if opensVectorEditor(columnType: type, value: originalValue) {
             return .vector
         }
         let structuredAllowed: Bool
@@ -52,9 +60,12 @@ internal enum FieldEditorResolver {
             case .json:
                 return .json
             case .messagePack, .protobuf, .igbinary, .avro, .protobufSchema, .schemaRegistry:
-                // A NULL keeps the hex editor, the way bytes get into it.
-                if type.isBlobType || isBinaryValue || override.isApplicable(to: type), originalValue != nil,
-                   let format = override.binaryValueFormat {
+                if let format = binaryValueFormat(
+                    override,
+                    columnType: type,
+                    hasValue: originalValue != nil,
+                    holdsBytes: type.isBlobType || isBinaryValue
+                ) {
                     return .binaryValue(format)
                 }
                 structuredAllowed = true
@@ -105,6 +116,92 @@ internal enum FieldEditorResolver {
         }
         return .singleLine
     }
+
+    // MARK: - Grid cells
+
+    nonisolated static func interaction(for context: CellContext) -> CellInteractionMode {
+        guard !context.isRowDeleted else { return .blocked }
+
+        let isReadOnly = !context.isTableEditable || context.isImmutableColumn
+        let holdsBytes = context.columnType?.isBlobType == true || context.isBinaryValue
+
+        if let format = binaryValueFormat(
+            context.displayFormatOverride,
+            columnType: context.columnType,
+            hasValue: context.isBinaryValue || context.value != nil,
+            holdsBytes: holdsBytes
+        ) {
+            return .viewBinaryValue(format)
+        }
+
+        if holdsBytes {
+            return isReadOnly ? .viewBlob : .editBlob
+        }
+
+        // Ahead of the display format: a vector column offers none, so an override is one left from its text days.
+        if opensVectorEditor(columnType: context.columnType, value: context.value) {
+            return isReadOnly ? .viewVector : .editVector
+        }
+
+        // An explicit structured format wins over content detection, as it does for a field; Raw opts out of detection.
+        switch context.displayFormatOverride {
+        case .json:
+            return isReadOnly ? .viewJson : .editJson
+        case .phpSerialized:
+            return .viewPhpSerialized
+        case .raw:
+            return plainText(for: context, isReadOnly: isReadOnly)
+        case .text, .uuid, .uuidSwappedTime, .unixTimestamp, .unixTimestampMillis, .messagePack, .protobuf,
+             .igbinary, .avro, .protobufSchema, .schemaRegistry, .none:
+            break
+        }
+
+        // The PHP viewer is read-only and detection can misfire, so it opens on its own only where the cell is read-only
+        // already. Display As > PHP Serialized still opts an editable column in. JSON keeps its inline edit and viewer.
+        switch context.detectedContent {
+        case .image(.svg):
+            return isReadOnly ? .viewSvg : .editSvg
+        case .phpSerialized where isReadOnly:
+            return .viewPhpSerialized
+        case .phpSerialized, .json, .image, .plain:
+            break
+        }
+
+        return plainText(for: context, isReadOnly: isReadOnly)
+    }
+
+    // Last, so a foreign key holding a blob or JSON keeps the editor its content needs.
+    nonisolated private static func plainText(for context: CellContext, isReadOnly: Bool) -> CellInteractionMode {
+        if isReadOnly {
+            return .viewText(value: context.value ?? "NULL")
+        }
+        if context.isForeignKey { return .editForeignKey }
+        let value = context.value ?? ""
+        if editsInPopover(value) { return .editText(value: value) }
+        return .editInline(value: value)
+    }
+
+    // MARK: - Rules both share
+
+    // Read-only, since nothing writes a decoded tree back. A NULL keeps the hex editor, the way bytes get into it.
+    nonisolated static func binaryValueFormat(
+        _ override: ValueDisplayFormat?,
+        columnType: ColumnType?,
+        hasValue: Bool,
+        holdsBytes: Bool
+    ) -> BinaryValueFormat? {
+        guard hasValue, let override, let format = override.binaryValueFormat,
+              holdsBytes || override.isApplicable(to: columnType) else { return nil }
+        return format
+    }
+
+    // The value decides, as it does for an array: NULL and text the viewer cannot list keep the text editor.
+    nonisolated static func opensVectorEditor(columnType: ColumnType?, value: String?) -> Bool {
+        guard columnType?.isVectorType == true, let value else { return false }
+        return VectorLiteral.isVectorText(value)
+    }
+
+    // MARK: - Field detectors
 
     // The element editor an array column's value opens on, or nil where the list cannot represent
     // it and the plain text editor stays.

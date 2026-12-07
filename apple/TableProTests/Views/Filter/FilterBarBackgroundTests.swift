@@ -1,27 +1,27 @@
 //
-//  FilterPanelBackgroundTests.swift
+//  FilterBarBackgroundTests.swift
 //  TableProTests
 //
-//  The filter bar is chrome: it keeps its system fills until the window backdrop is themed, then
-//  draws nothing and shows the themed pane behind it. It used to paint `window.background` itself,
-//  which read the theme from a chrome file.
+//  The filter bar is chrome: it keeps its system fill until the window backdrop is themed, then
+//  draws nothing and shows the themed pane behind it. Its header shares the rows' fill, one surface.
 //
 
 import AppKit
 import SwiftUI
 @testable import TablePro
 import TableProTheme
+import TableProUIModels
 import Testing
 
 @MainActor
-struct FilterPanelBackgroundTests {
+struct FilterBarBackgroundTests {
     private var panel: some View {
-        FilterPanelView(
+        FilterBar(
             state: .constant(TabFilterState()),
-            configuration: FilterPanelConfiguration(
+            configuration: FilterBarConfiguration(
                 columns: [],
                 primaryKeyColumn: nil,
-                offersRawFilter: false,
+                modes: FilterBarModes(offersRawClause: false, usesKeyPattern: false),
                 caseMatching: .inMemory,
                 sqlPreview: nil,
                 presetStore: nil
@@ -33,11 +33,11 @@ struct FilterPanelBackgroundTests {
 
     private static let headerPoint = CGPoint(x: 0.004, y: 0.1)
 
-    @Test("Under the default pair the header keeps its control background")
+    @Test("Under the default pair the header keeps the window's system fill")
     func defaultIsNative() throws {
         try ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
             let drawn = try ThemeTestFixture.color(of: panel, at: Self.headerPoint, colorScheme: .dark)
-            let native = try ThemeTestFixture.filled(.controlBackgroundColor, colorScheme: .dark)
+            let native = try ThemeTestFixture.filled(.windowBackgroundColor, colorScheme: .dark)
             #expect(ThemeTestFixture.matches(drawn, native), "drew \(drawn), native \(native)")
         }
     }
@@ -57,7 +57,7 @@ struct FilterPanelBackgroundTests {
             appearance: .dark
         ) {
             let drawn = try ThemeTestFixture.color(of: panel, at: Self.headerPoint, colorScheme: .dark)
-            let native = try ThemeTestFixture.filled(.controlBackgroundColor, colorScheme: .dark)
+            let native = try ThemeTestFixture.filled(.windowBackgroundColor, colorScheme: .dark)
             #expect(ThemeTestFixture.matches(drawn, native), "drew \(drawn), native \(native)")
         }
     }

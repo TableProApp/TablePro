@@ -4818,6 +4818,9 @@
     "%@ is read-only, so rows cannot be added." : {
 
     },
+    "%@ is read-only. The statement was not run." : {
+
+    },
     "%@ is required" : {
       "localizations" : {
         "fr" : {
@@ -9917,6 +9920,9 @@
         }
       }
     },
+    "%1$lld rows changed in %2$@." : {
+
+    },
     "%1$lld rows from %2$lld files in %3$@ seconds." : {
 
     },
@@ -13671,6 +13677,9 @@
     "%lld rows before it were rolled back." : {
 
     },
+    "%lld rows changed." : {
+
+    },
     "%lld rows do not match the foreign keys this change asks for, so nothing was changed. Correct or remove those rows, then try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -16012,6 +16021,12 @@
 
     },
     "1 row before it was rolled back." : {
+
+    },
+    "1 row changed in %@." : {
+
+    },
+    "1 row changed." : {
 
     },
     "1 row does not fit a %1$@ INSERT on its own, so its statement passes that size." : {
@@ -18416,6 +18431,9 @@
         }
       }
     },
+    "A filter in this database's own language" : {
+
+    },
     "A filter is a single condition and cannot contain a semicolon." : {
       "localizations" : {
         "fr" : {
@@ -18705,6 +18723,9 @@
 
     },
     "A larger text, JSON or binary value stays on the server until you open, copy or export it. The grid shows the start of a text value. Applies to tables with a primary key." : {
+
+    },
+    "A link wants to open this query on \"%@\". It opens in the editor and does not run." : {
 
     },
     "A link you chose Always Allow for connects without asking again. Only connections on this Mac can be trusted." : {
@@ -20843,6 +20864,9 @@
           }
         }
       }
+    },
+    "A value with a comma can be matched only on its own." : {
+
     },
     "A Vault database role signs in with a username too, so it cannot stand in for a password alone." : {
 
@@ -26243,6 +26267,9 @@
         }
       }
     },
+    "all" : {
+
+    },
     "All" : {
       "localizations" : {
         "fr" : {
@@ -28602,6 +28629,9 @@
     "An earlier change from this Mac just reached the server, so nothing new started. Check your keys, then try again if you still need to." : {
 
     },
+    "An empty value, or one with spaces at either end, can't be matched exactly." : {
+
+    },
     "An enum is never closed." : {
 
     },
@@ -29770,6 +29800,9 @@
           }
         }
       }
+    },
+    "any" : {
+
     },
     "Any Column" : {
       "localizations" : {
@@ -31426,6 +31459,9 @@
           }
         }
       }
+    },
+    "Apply the filter (⌘↩)" : {
+
     },
     "Apply this rule" : {
       "localizations" : {
@@ -42087,6 +42123,9 @@
         }
       }
     },
+    "Change Safe Mode…" : {
+
+    },
     "Change the filter to see the other rows." : {
       "localizations" : {
         "fr" : {
@@ -43686,6 +43725,9 @@
           }
         }
       }
+    },
+    "Check or uncheck all conditions" : {
+
     },
     "Check or uncheck all filters" : {
 
@@ -45388,6 +45430,9 @@
       }
     },
     "Choose at least one table to search." : {
+
+    },
+    "Choose at least one value." : {
 
     },
     "Choose Backup Folder" : {
@@ -54212,6 +54257,9 @@
         }
       }
     },
+    "Conditions" : {
+
+    },
     "Config File" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -60237,6 +60285,9 @@
         }
       }
     },
+    "Copy Statement" : {
+
+    },
     "Copy stopped" : {
       "localizations" : {
         "fr" : {
@@ -62879,6 +62930,9 @@
         }
       }
     },
+    "Could Not Save Filters" : {
+
+    },
     "Could Not Save Presets" : {
 
     },
@@ -63813,6 +63867,9 @@
           }
         }
       }
+    },
+    "Couldn't Load Table Info" : {
+
     },
     "Couldn't load the key change." : {
 
@@ -73740,6 +73797,9 @@
         }
       }
     },
+    "Delete Saved Filter" : {
+
+    },
     "Delete Selected" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -80344,6 +80404,9 @@
         }
       }
     },
+    "e.g. id = 1" : {
+
+    },
     "e.g., Claude Code on VPS" : {
       "localizations" : {
         "fr" : {
@@ -85270,6 +85333,9 @@
         }
       }
     },
+    "Error code: %@" : {
+
+    },
     "Error:" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -88945,6 +89011,9 @@
           }
         }
       }
+    },
+    "Explain With" : {
+
     },
     "Explain with AI" : {
       "localizations" : {
@@ -94386,6 +94455,9 @@
         }
       }
     },
+    "Filter by conditions, or by a clause you write" : {
+
+    },
     "Filter by name" : {
       "localizations" : {
         "fr" : {
@@ -94445,6 +94517,9 @@
           }
         }
       }
+    },
+    "Filter by Value…" : {
+
     },
     "Filter column" : {
       "localizations" : {
@@ -94655,6 +94730,12 @@
           }
         }
       }
+    },
+    "Filter mode" : {
+
+    },
+    "Filter Name" : {
+
     },
     "Filter objects" : {
       "localizations" : {
@@ -96056,6 +96137,9 @@
           }
         }
       }
+    },
+    "First Column" : {
+
     },
     "First Connection" : {
 
@@ -100191,6 +100275,9 @@
         }
       }
     },
+    "Go to %1$@ %2$@" : {
+
+    },
     "Go to page" : {
       "localizations" : {
         "fr" : {
@@ -102120,6 +102207,9 @@
         }
       }
     },
+    "Hide Details" : {
+
+    },
     "Hide Filter Bar" : {
       "localizations" : {
         "fr" : {
@@ -102249,6 +102339,9 @@
           }
         }
       }
+    },
+    "Hide Parameters" : {
+
     },
     "Hide passphrase" : {
 
@@ -106473,6 +106566,9 @@
       }
     },
     "Imports from an export file you choose" : {
+
+    },
+    "In a text column, choose NULL on its own or only values." : {
 
     },
     "In Agent mode, use confirm_destructive_operation with the explicit confirmation phrase." : {
@@ -124253,6 +124349,9 @@
           }
         }
       }
+    },
+    "Match all or any conditions" : {
+
     },
     "Match any" : {
       "localizations" : {
@@ -144319,6 +144418,9 @@
         }
       }
     },
+    "of the following are true" : {
+
+    },
     "Off" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -145890,6 +145992,9 @@
     "Only Left" : {
 
     },
+    "Only one condition applied" : {
+
+    },
     "Only one filter applied" : {
 
     },
@@ -146480,6 +146585,9 @@
           }
         }
       }
+    },
+    "Open a Query from a Link?" : {
+
     },
     "Open a session for a saved connection. Returns only after the driver is connected." : {
       "localizations" : {
@@ -163555,6 +163663,9 @@
         }
       }
     },
+    "Ran in %@." : {
+
+    },
     "Range" : {
       "localizations" : {
         "fr" : {
@@ -168576,6 +168687,9 @@
           }
         }
       }
+    },
+    "Remove every condition and show all rows" : {
+
     },
     "Remove Extension" : {
       "localizations" : {
@@ -174342,6 +174456,9 @@
     "Results kept per run:" : {
 
     },
+    "Results show here." : {
+
+    },
     "Resume" : {
       "localizations" : {
         "fr" : {
@@ -178268,7 +178385,19 @@
         }
       }
     },
+    "Run %lld Statements That Change Data?" : {
+
+    },
+    "Run %lld Statements?" : {
+
+    },
     "Run ${query} on ${connection}" : {
+
+    },
+    "Run 1 Statement That Changes Data?" : {
+
+    },
+    "Run 1 Statement?" : {
 
     },
     "Run a maintenance operation the engine supports, on one table or on the whole database. TablePro generates the statements; the user approves them. Needs tools:write." : {
@@ -178310,6 +178439,9 @@
           }
         }
       }
+    },
+    "Run a Query to See Results" : {
+
     },
     "Run a saved query on the Server Dashboard" : {
 
@@ -178714,6 +178846,9 @@
         }
       }
     },
+    "Run Selection" : {
+
+    },
     "Run some queries and this tab will show which you run most, which run slowest, and which got slower." : {
       "localizations" : {
         "fr" : {
@@ -178803,6 +178938,9 @@
           }
         }
       }
+    },
+    "Run Statement" : {
+
     },
     "Run Statement and Advance" : {
       "localizations" : {
@@ -180633,6 +180771,9 @@
         }
       }
     },
+    "Save Filter" : {
+
+    },
     "Save Filter Preset" : {
       "localizations" : {
         "fr" : {
@@ -180672,6 +180813,9 @@
           }
         }
       }
+    },
+    "Save Filter…" : {
+
     },
     "Save Fix Script…" : {
 
@@ -181347,6 +181491,9 @@
           }
         }
       }
+    },
+    "Saved filters appear in this menu for every table." : {
+
     },
     "Saved in Keychain" : {
       "localizations" : {
@@ -190580,6 +190727,9 @@
         }
       }
     },
+    "Show Details" : {
+
+    },
     "Show Devices" : {
       "localizations" : {
         "fr" : {
@@ -191374,6 +191524,9 @@
     "Show or hide the query's parameters" : {
 
     },
+    "Show Parameters" : {
+
+    },
     "Show partitions" : {
       "localizations" : {
         "fr" : {
@@ -191842,6 +191995,12 @@
     "Show rows in %@" : {
 
     },
+    "Show rows that match all conditions, or any of them" : {
+
+    },
+    "Show rows where" : {
+
+    },
     "Show secret" : {
       "localizations" : {
         "fr" : {
@@ -192105,6 +192264,9 @@
 
     },
     "Show the Key Again" : {
+
+    },
+    "Show the keys that match (⌘↩)" : {
 
     },
     "Show the messages that arrived while paused" : {
@@ -196012,6 +196174,9 @@
       "generatesSymbol" : false
     },
     "Some Checks Failed" : {
+
+    },
+    "Some columns in this filter don't exist in the current table" : {
 
     },
     "Some columns in this preset don't exist in the current table" : {
@@ -200507,6 +200672,9 @@
         }
       }
     },
+    "Statement Ran" : {
+
+    },
     "Statement text" : {
       "localizations" : {
         "fr" : {
@@ -202056,6 +202224,9 @@
     "Stop Sign" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Stop the query in this tab to switch %@" : {
+
     },
     "Stop Transfer" : {
 
@@ -226328,6 +226499,9 @@
         }
       }
     },
+    "This column's values can't be compared exactly." : {
+
+    },
     "This command needs some text." : {
       "localizations" : {
         "fr" : {
@@ -237413,6 +237587,9 @@
       }
     },
     "Turn Off" : {
+
+    },
+    "Turn Off Filter" : {
 
     },
     "Turn Off iCloud Sync" : {

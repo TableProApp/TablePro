@@ -27,9 +27,9 @@ extension DataFileController {
         addFilter(filter)
     }
 
+    // Through the commit, so Escape reverts to what this ran rather than to the filter before it.
     func addFilter(_ filter: TableFilter) {
-        filterState = TabFilterState.cellFilterState(filterState, adding: filter)
-        runQuery()
+        commitFilterState(TabFilterState.cellFilterState(filterState, adding: filter))
     }
 
     func removeDuplicateRows(comparing columns: [TabularColumnID], options: TabularDuplicateOptions) {

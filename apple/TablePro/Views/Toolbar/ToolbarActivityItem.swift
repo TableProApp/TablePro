@@ -37,6 +37,7 @@ internal final class ToolbarActivityItem: NSToolbarItem {
 
         // A view-backed item overflows as an inert entry unless it brings its own.
         let overflow = NSMenu(title: label)
+        overflow.delegate = self
         overflow.addItem(databaseEntry)
         overflow.addItem(schemaEntry)
         overflow.addItem(Self.submenuEntry(String(localized: "Safe Mode Level"), delegate: safeModeMenuDelegate))
@@ -65,6 +66,13 @@ internal final class ToolbarActivityItem: NSToolbarItem {
         menu.delegate = delegate
         entry.submenu = menu
         return entry
+    }
+}
+
+// NSToolbar validates only visible items, so an overflowed area kept the scopes of the workspace it last saw.
+extension ToolbarActivityItem: NSMenuDelegate {
+    internal func menuNeedsUpdate(_ menu: NSMenu) {
+        validate()
     }
 }
 
@@ -209,8 +217,8 @@ internal final class ToolbarActivityView: NSView {
         case .connected, .running, .reconnecting: isLive = true
         case .connecting, .disconnected: isLive = false
         }
-        databaseButton.isEnabled = isLive
-        schemaButton.isEnabled = isLive
+        databaseButton.isEnabled = isLive && next.database?.lockReason == nil
+        schemaButton.isEnabled = isLive && next.schema?.lockReason == nil
         safeModeButton.isEnabled = isLive
 
         if let safeMode = next.safeMode {
@@ -312,7 +320,7 @@ internal final class ToolbarActivityView: NSView {
     private func apply(_ scope: ToolbarActivity.Scope?, to button: NSPopUpButton) {
         guard let scope else { return }
         button.title = scope.name
-        button.toolTip = String(format: String(localized: "Switch %@"), scope.entityName)
+        button.toolTip = scope.lockReason ?? String(format: String(localized: "Switch %@"), scope.entityName)
         button.setAccessibilityLabel(String(
             format: String(localized: "%1$@ %2$@", comment: "A container kind and its name, as in Database main"),
             scope.entityName,

@@ -25,6 +25,7 @@ let package = Package(
         .library(name: "TableProDatabase", targets: ["TableProDatabase"]),
         .library(name: "TableProQuery", targets: ["TableProQuery"]),
         .library(name: "TableProSyncTransport", targets: ["TableProSyncTransport"]),
+        .library(name: "TableProUIModels", targets: ["TableProUIModels"]),
         .library(name: "TableProSync", targets: ["TableProSync"]),
         .library(name: "TableProMSSQLCore", targets: ["TableProMSSQLCore"]),
         .library(name: "TableProKerberos", targets: ["TableProKerberos"]),
@@ -148,6 +149,11 @@ let package = Package(
             name: "TableProSyncTransport",
             dependencies: [],
             path: "Sources/TableProSyncTransport"
+        ),
+        .target(
+            name: "TableProUIModels",
+            dependencies: [],
+            path: "Sources/TableProUIModels"
         ),
         .target(
             name: "TableProSync",
@@ -503,6 +509,11 @@ let package = Package(
             name: "TableProThemeTests",
             dependencies: ["TableProTheme"],
             path: "Tests/TableProThemeTests"
+        ),
+        .testTarget(
+            name: "TableProUIModelsTests",
+            dependencies: ["TableProUIModels"],
+            path: "Tests/TableProUIModelsTests"
         ),
         .testTarget(
             name: "TableProNumberFormattingTests",

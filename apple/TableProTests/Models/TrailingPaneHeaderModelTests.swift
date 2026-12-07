@@ -22,8 +22,6 @@ extension GlobalStateSuites {
             }
         }
 
-        /// A single segment is a control with nothing to choose, which is what the AI setting being off
-        /// leaves, so the header names the surface instead.
         @Test("With AI off the header names the inspector rather than drawing a one-segment picker")
         func aiOffDrawsATitle() {
             let model = TrailingPaneHeaderModel(surface: .inspector, contentMode: .browse, isAIEnabled: false)
@@ -40,8 +38,7 @@ extension GlobalStateSuites {
             #expect(model.title == String(localized: "Result"))
         }
 
-        /// The picker draws the surface it sits over as selected, so a surface outside the segments would
-        /// be a picker with nothing selected.
+        // The picker draws its surface as selected, so a surface outside the segments would select nothing.
         @Test("A surface the picker does not offer never draws the picker")
         func unofferedSurfaceDrawsATitle() {
             let model = TrailingPaneHeaderModel(surface: .agentResult, contentMode: .browse, isAIEnabled: true)
@@ -50,7 +47,8 @@ extension GlobalStateSuites {
 
         // MARK: - The menu
 
-        @Test("The inspector's menu offers its renderings, and the JSON commands only over JSON")
+        // The Fields and JSON switcher sits on top of the inspector's content, so the menu keeps only what acts on JSON.
+        @Test("The inspector's menu offers the JSON commands over JSON, and nothing over fields")
         func inspectorMenu() {
             let fields = TrailingPaneHeaderModel(
                 surface: .inspector,
@@ -58,7 +56,7 @@ extension GlobalStateSuites {
                 isAIEnabled: true,
                 inspectorRendering: .fields
             )
-            #expect(fields.menuSections == [.inspectorRendering])
+            #expect(fields.menuSections.isEmpty)
 
             let json = TrailingPaneHeaderModel(
                 surface: .inspector,
@@ -66,25 +64,21 @@ extension GlobalStateSuites {
                 isAIEnabled: true,
                 inspectorRendering: .json
             )
-            #expect(json.menuSections == [.inspectorRendering, .jsonReading])
+            #expect(json.menuSections == [.jsonReading])
         }
 
-        /// A schema grid's column definition has no JSON form, and a pane with no row draws table info or
-        /// nothing. A dimmed choice there still checked the stored rendering, which after JSON was picked
-        /// elsewhere on the connection read JSON over a pane drawing fields.
-        @Test("A selection with one rendering offers no choice between two")
-        func singleRenderingOffersNoChoice() {
+        // A schema grid's column definition has no JSON form, and a pane with no row draws table info or nothing.
+        @Test("A selection with one rendering offers no JSON commands")
+        func singleRenderingOffersNoJSONCommands() {
             let model = TrailingPaneHeaderModel(
                 surface: .inspector,
                 contentMode: .browse,
                 isAIEnabled: true,
                 inspectorRendering: nil
             )
-            #expect(!model.menuSections.contains(.inspectorRendering))
-            #expect(!model.menuSections.contains(.jsonReading))
+            #expect(model.menuSections.isEmpty)
         }
 
-        /// Clear Recents is its own section because it deletes, and its confirmation stays with it.
         @Test("The assistant's menu offers its conversations, with Clear Recents apart")
         func assistantMenu() {
             let model = TrailingPaneHeaderModel(surface: .assistant, contentMode: .browse, isAIEnabled: true)
@@ -97,8 +91,6 @@ extension GlobalStateSuites {
             #expect(model.menuSections == [.resultView])
         }
 
-        /// Every command in the menu acts on a row, a conversation or a session a window without a live
-        /// connection does not have.
         @Test("A pane with nothing behind it offers no menu")
         func noContentNoMenu() {
             for surface in TrailingPaneSurface.allCases {
@@ -112,7 +104,6 @@ extension GlobalStateSuites {
             }
         }
 
-        /// The ellipsis carries no text, so its label is the only name VoiceOver and the tooltip have.
         @Test("Each surface's menu has a name of its own")
         func menuLabelsAreDistinct() {
             let labels = TrailingPaneSurface.allCases.map {
@@ -122,8 +113,6 @@ extension GlobalStateSuites {
             #expect(!labels.contains { $0.isEmpty })
         }
 
-        /// Two unrelated histories in one window stopped sharing `clock`; the surfaces cannot share a
-        /// glyph either, or the picker's segments are told apart by their tooltips alone.
         @Test("Each surface has a glyph of its own, none of them the pane's")
         func surfaceGlyphsAreDistinct() {
             let symbols = TrailingPaneSurface.allCases.map(\.symbolName)
@@ -133,9 +122,7 @@ extension GlobalStateSuites {
 
         // MARK: - The view
 
-        /// The complaint the shared header answers: switching surface changed the height of the pane's
-        /// top edge, so everything under it jumped. A picker, a plain title, and no menu at all must all
-        /// come out the same height.
+        // Switching surface used to change the header's height, so everything under it jumped.
         @Test("The header is the same height on every surface", .appSettings { $0.ai.enabled = true })
         func headerHeightIsConstant() {
             let paneState = TrailingPaneState()
@@ -171,9 +158,7 @@ extension GlobalStateSuites {
     }
 }
 
-/// The result column's answer to what it can draw. A connection that is down is the reason no
-/// session can run, so it is named as such rather than reported as an empty session list, and a
-/// session that exists is drawn only over a connection that is up.
+// A down connection is the reason no session can run, so it is named rather than shown as no sessions.
 struct TrailingPaneUnavailableReasonTests {
     @Test("A live connection with no session says no session is open")
     func liveConnectionHasNoSession() {
@@ -185,9 +170,7 @@ struct TrailingPaneUnavailableReasonTests {
         #expect(TrailingPaneUnavailableView.Reason.agentResult(pane: .content, hasSession: true) == nil)
     }
 
-    /// The column used to keep a session's SQL and Results over a dropped connection, statements and
-    /// rows that could no longer run or be refreshed, beside a detail column already showing the
-    /// unavailable screen.
+    // The column used to keep a session's SQL and results over a dropped connection.
     @Test("A connection that is dialing says Connecting, with or without a session", arguments: [false, true])
     func dialingConnectionSaysConnecting(hasSession: Bool) {
         #expect(TrailingPaneUnavailableView.Reason.agentResult(pane: .connecting, hasSession: hasSession) == .connecting)

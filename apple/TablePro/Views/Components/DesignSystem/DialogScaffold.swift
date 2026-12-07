@@ -38,9 +38,13 @@ struct DialogFooterKeys: Equatable {
     let primary: Key
     let cancel: Key
 
-    init(primaryIsDestructive: Bool) {
-        primary = primaryIsDestructive ? .none : .defaultAction
+    init(primaryTakesReturn: Bool) {
+        primary = primaryTakesReturn ? .defaultAction : .none
         cancel = .cancelAction
+    }
+
+    init(primaryIsDestructive: Bool) {
+        self.init(primaryTakesReturn: !primaryIsDestructive)
     }
 }
 

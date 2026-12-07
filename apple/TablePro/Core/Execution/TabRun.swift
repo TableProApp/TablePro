@@ -34,6 +34,7 @@ struct TabRun {
         coordinator.tabManager.mutate(tabId: tabId) { tab in
             tab.execution.executionTime = nil
             tab.execution.errorMessage = nil
+            tab.execution.readOnlyRefusal = nil
         }
         guard let scope = coordinator.scope(for: tab) else {
             guard coordinator.tabExecution.settle(claim) else { return nil }

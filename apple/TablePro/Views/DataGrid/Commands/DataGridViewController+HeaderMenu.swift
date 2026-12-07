@@ -45,7 +45,7 @@ extension DataGridViewController {
         }
         if offersValueFilter {
             let filter = model.store.valueFilter
-            columnItems.append(menuItem(String(localized: "Filter Values…"), #selector(filterValuesFromMenu(_:)), columnID))
+            columnItems.append(menuItem(String(localized: "Filter by Value…"), #selector(filterValuesFromMenu(_:)), columnID))
             if filter.isActive(column: column.dataIndex) {
                 columnItems.append(menuItem(String(localized: "Clear Value Filter"), #selector(clearValueFilterFromMenu(_:)), columnID))
             }

@@ -7,6 +7,7 @@ import Combine
 import os
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 struct MainContentView: View {
     nonisolated static let lifecycleLogger = Logger(subsystem: "com.TablePro", category: "NativeTabLifecycle")
@@ -418,6 +419,9 @@ struct MainContentView: View {
             }
             // Only the snapshot: rebuilding the edit state would end a typed undo run.
             .onChange(of: tableMetadataForCurrentTab) { _ in
+                updateInspectorContext()
+            }
+            .onChange(of: tableInfoFailureForCurrentTab) { _ in
                 updateInspectorContext()
             }
             // An edit in the fields rendering moves nothing InspectorTrigger watches; the two renderings are never on screen together.

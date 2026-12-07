@@ -777,7 +777,7 @@ struct DataGridHeaderMenuTests {
     @Test("Value filter items follow the command, and Clear Value Filter clears that column")
     func valueFilterItems() throws {
         let plain = CommandGrid(CommandRows.people)
-        #expect(!CommandRows.titles(plain.headerMenu("name")).contains(String(localized: "Filter Values…")))
+        #expect(!CommandRows.titles(plain.headerMenu("name")).contains(String(localized: "Filter by Value…")))
 
         var configuration = CommandGrid.editable()
         configuration.commands.insert(.valueFilter)
@@ -786,7 +786,7 @@ struct DataGridHeaderMenuTests {
         filter.set(ColumnValueFilter(selectedValues: ["Bob"], includesNull: false), columnName: "name", forColumn: 1)
         grid.model.setValueFilter(filter)
         let titles = CommandRows.titles(grid.headerMenu("name"))
-        #expect(titles.contains(String(localized: "Filter Values…")))
+        #expect(titles.contains(String(localized: "Filter by Value…")))
         #expect(titles.contains(String(localized: "Clear All Value Filters")))
 
         grid.perform(try #require(CommandRows.item(String(localized: "Clear Value Filter"), in: grid.headerMenu("name"))))

@@ -8,6 +8,8 @@ import SwiftUI
 struct ColumnValueFilterPopover: View {
     let columnName: String
     let loadedRowCount: Int
+    // Why the picks can't be applied, where only some can; nil applies any pick.
+    let refusal: ((ColumnValueFilter?) -> String?)?
     let onApply: (ColumnValueFilter?) -> Void
     let onCancel: () -> Void
 
@@ -18,11 +20,13 @@ struct ColumnValueFilterPopover: View {
         values: [ColumnDistinctValue],
         loadedRowCount: Int,
         initialFilter: ColumnValueFilter?,
+        refusal: ((ColumnValueFilter?) -> String?)? = nil,
         onApply: @escaping (ColumnValueFilter?) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.columnName = columnName
         self.loadedRowCount = loadedRowCount
+        self.refusal = refusal
         self.onApply = onApply
         self.onCancel = onCancel
         _selection = State(initialValue: ColumnValueFilterSelection(values: values, initialFilter: initialFilter))
@@ -116,8 +120,23 @@ struct ColumnValueFilterPopover: View {
         .frame(height: 200)
     }
 
+    private var refusalReason: String? {
+        refusal?(selection.appliedFilter)
+    }
+
+    private var canApply: Bool {
+        selection.canApply && refusalReason == nil
+    }
+
     private var footer: some View {
         HStack {
+            if let refusalReason {
+                Text(refusalReason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("value-filter-refusal")
+            }
             Spacer()
             Button(role: .cancel) {
                 onCancel()
@@ -131,7 +150,7 @@ struct ColumnValueFilterPopover: View {
                 Text("Apply")
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(!selection.canApply)
+            .disabled(!canApply)
         }
         .padding(14)
     }
@@ -147,7 +166,7 @@ struct ColumnValueFilterPopover: View {
     /// Return in the search field arrives here directly, not through the Apply button, so it has to
     /// obey the same rule that disables the button.
     private func apply() {
-        guard selection.canApply else { return }
+        guard canApply else { return }
         onApply(selection.appliedFilter)
     }
 }

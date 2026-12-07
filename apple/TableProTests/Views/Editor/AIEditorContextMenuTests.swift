@@ -71,6 +71,10 @@ struct AIEditorContextMenuTests {
             selectedRange: NSRange(location: 0, length: 0),
             contextClickWord: nil
         ),
+        canRun: Bool = true,
+        explains: Bool = true,
+        onRun: @escaping () -> Void = {},
+        onExplain: @escaping () -> Void = {},
         onFormat: @escaping (NSRange) -> Void = { _ in },
         onFavorite: @escaping (String) -> Void = { _ in },
         onShare: @escaping (String) -> Void = { _ in }
@@ -78,6 +82,10 @@ struct AIEditorContextMenuTests {
         let menu = AIEditorContextMenu(title: "")
         menu.fullText = { text }
         menu.selection = { selection }
+        menu.canRun = { canRun }
+        menu.onRun = onRun
+        menu.supportsExplain = { explains }
+        menu.onExplain = onExplain
         menu.aiAvailability = { ai }
         menu.onAIAction = { _ in }
         menu.onFormatSQL = onFormat
@@ -101,14 +109,70 @@ struct AIEditorContextMenuTests {
         return !zip(separators, separators.dropFirst()).contains { $0 && $1 }
     }
 
-    @Test("With every item available the groups are Edit, Select All, Format and Fold, Favorite and Share, and AI")
+    @Test("With every item available the groups are Run, Edit, Select All, Format and Fold, Favorite and Share, and AI")
     func fullMenuLayout() {
         let titles = editorMenu(ai: available()).items.map { $0.isSeparatorItem ? "-" : $0.title }
         let expected = [
+            "Run Statement", "Explain", "-",
             "Cut", "Copy", "Paste", "-", "Select All", "-", "Format SQL", "Fold", "-",
             "Save as Favorite…", "Share Query…", "-"
         ]
         #expect(titles == expected + aiTitles)
+    }
+
+    @Test("Run names what it runs: the statement, or the selection the user made")
+    func runIsTitledByWhatRuns() {
+        let word = NSRange(location: 10, length: 4)
+        let cases: [(EditorContextSelection, String)] = [
+            (EditorContextSelection(selectedRange: NSRange(location: 3, length: 0), contextClickWord: nil), "Run Statement"),
+            (EditorContextSelection(selectedRange: word, contextClickWord: word), "Run Statement"),
+            (EditorContextSelection(selectedRange: NSRange(location: 0, length: 9), contextClickWord: nil), "Run Selection"),
+        ]
+        for (selection, title) in cases {
+            let titles = editorMenu(selection: selection).items.map(\.title)
+            #expect(titles.first == title)
+            #expect(!titles.contains(title == "Run Statement" ? "Run Selection" : "Run Statement"))
+        }
+    }
+
+    @Test("Run and Explain dispatch their own action")
+    func runAndExplainDispatch() throws {
+        var ran = 0
+        var explained = 0
+        let menu = editorMenu(onRun: { ran += 1 }, onExplain: { explained += 1 })
+
+        try perform("Run Statement", in: menu)
+        try perform("Explain", in: menu)
+
+        #expect(ran == 1)
+        #expect(explained == 1)
+    }
+
+    @Test("Run and Explain dim, not hide, while the tab runs or the connection is down")
+    func runAndExplainDimWhenBlocked() throws {
+        for canRun in [true, false] {
+            let menu = editorMenu(canRun: canRun)
+            for title in ["Run Statement", "Explain"] {
+                let item = try #require(menu.items.first { $0.title == title })
+                #expect(menu.validateMenuItem(item) == canRun, "\(title), canRun: \(canRun)")
+            }
+            let format = try #require(menu.items.first { $0.title == "Format SQL" })
+            #expect(menu.validateMenuItem(format))
+        }
+    }
+
+    @Test("Explain is hidden on an engine that declares no plan")
+    func explainHiddenWithoutAPlan() {
+        let titles = editorMenu(explains: false).items.map(\.title)
+        #expect(!titles.contains("Explain"))
+        #expect(titles.first == "Run Statement")
+    }
+
+    @Test("Run and Explain are hidden over an empty editor")
+    func runHiddenWhenEmpty() {
+        let titles = editorMenu(text: "", foldState: nil).items.map(\.title)
+        #expect(!titles.contains("Run Statement"))
+        #expect(!titles.contains("Explain"))
     }
 
     @Test("Format SQL and Save as Favorite are hidden rather than dimmed over an empty editor")

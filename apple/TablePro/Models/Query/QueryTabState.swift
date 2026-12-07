@@ -576,6 +576,7 @@ struct TabExecutionState: Equatable {
     var errorQuery: String?
     var rowsAffected: Int = 0
     var lastExecutedAt: Date?
+    var readOnlyRefusal: ReadOnlyRefusal?
 
     // Set when work finished out of sight, cleared on select; survives missed banners, denied notifications and Focus.
     var unseenOutcome: TabUnseenOutcome?
@@ -587,6 +588,22 @@ struct TabExecutionState: Equatable {
             && lhs.errorMessage == rhs.errorMessage
             && lhs.rowsAffected == rhs.rowsAffected
             && lhs.unseenOutcome == rhs.unseenOutcome
+            && lhs.readOnlyRefusal == rhs.readOnlyRefusal
+    }
+}
+
+// A run Safe Mode's Read-Only level refused, kept so the notice can offer the statement to copy.
+struct ReadOnlyRefusal: Equatable {
+    let statement: String
+    let reason: String
+
+    static func message(connectionName: String) -> String {
+        String(format: String(localized: "%@ is read-only. The statement was not run."), connectionName)
+    }
+
+    // The plain write refusal only repeats the notice; a function call refused at Read-Only says why.
+    var detail: String? {
+        reason == DefaultExecutionGate.readOnlyWriteRefusal ? nil : reason
     }
 }
 

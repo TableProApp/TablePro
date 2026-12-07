@@ -5,6 +5,7 @@
 
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 extension MainContentView {
     // MARK: - Helper Methods
@@ -71,6 +72,7 @@ extension MainContentView {
             isEditable: isSidebarEditable,
             isRowDeleted: isSelectedRowDeleted,
             tableMetadata: tableMetadataForCurrentTab,
+            tableInfoFailure: tableInfoFailureForCurrentTab,
             jsonRow: jsonRowSnapshotForSidebar,
             structure: structureInspectorSource
         )
@@ -91,6 +93,10 @@ extension MainContentView {
     // Per-tab cache: a single latest-wins slot showed whichever table loaded last, even on a query tab or another database.
     var tableMetadataForCurrentTab: TableMetadata? {
         currentTab.flatMap { coordinator.currentTableMetadata(for: $0) }
+    }
+
+    var tableInfoFailureForCurrentTab: ErrorPresentation? {
+        currentTab.flatMap { coordinator.currentTableMetadataFailure(for: $0) }
     }
 
     private func cachedQueryResultsSummary() -> String? {

@@ -71,6 +71,7 @@ extension MainContentCoordinator {
             releaseGridModel(forTab: tabId)
         }
         prune(&tableMetadataCache, keeping: openTabIds)
+        prune(&tableMetadataFailures, keeping: openTabIds)
         prune(&createTableDrafts, keeping: openTabIds)
         prune(&userTypeEditors, keeping: openTabIds)
         prune(&erDiagramModels, keeping: openTabIds)
@@ -98,6 +99,7 @@ extension MainContentCoordinator {
     // A retarget keeps the id, so stale caches (staged ALTERs) would prompt to apply the previous table's changes.
     func releaseRetargetedTabState(for tabId: UUID) {
         tableMetadataCache.removeValue(forKey: tabId)
+        tableMetadataFailures.removeValue(forKey: tabId)
         forgetCatalogPage(ofTab: tabId)
         tabSessionRegistry.forgetFreshness(for: tabId)
         structureSessions.removeValue(forKey: tabId)?.releaseViewWiring()
@@ -125,6 +127,7 @@ extension MainContentCoordinator {
         editorUndoHistories.forget(tab.id)
         releaseGridModel(forTab: tab.id)
         tableMetadataCache.removeValue(forKey: tab.id)
+        tableMetadataFailures.removeValue(forKey: tab.id)
         releaseEdits(ofTab: tab.id)
         guard isSelectedTab(tab) else { return }
         toolbarState.hasCreateTablePending = false

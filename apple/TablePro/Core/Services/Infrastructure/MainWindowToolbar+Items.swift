@@ -71,14 +71,14 @@ extension MainWindowToolbar {
             executionStartedAt: tabId.flatMap { execution.startedAt($0) },
             switchable: PluginManager.shared.switchableContainers(for: type),
             isFileBased: PluginManager.shared.connectionMode(for: type) == .fileBased,
-            database: state.currentDatabase.isEmpty ? nil : ToolbarActivity.Scope(
-                entityName: PluginManager.shared.containerEntityName(for: type),
-                name: state.currentDatabase
-            ),
-            schema: state.currentSchema.map {
+            database: coordinator.activityContainer(.database).flatMap { $0.isEmpty ? nil : $0 }.map {
+                ToolbarActivity.Scope(entityName: PluginManager.shared.containerEntityName(for: type), name: $0)
+            },
+            schema: coordinator.activityContainer(.schema).map {
                 ToolbarActivity.Scope(entityName: PluginManager.shared.schemaEntityName(for: type), name: $0)
             },
-            safeMode: safeModeStatus
+            safeMode: safeModeStatus,
+            runLocked: coordinator.runLockedContainers
         )
     }
 

@@ -299,6 +299,7 @@ final class MainContentCoordinator: ObservableObject {
     let editorUndoHistories = EditorUndoHistories()
     // Published because the inspector rebuilds its snapshot from it (load, comment refetch, rename).
     @Published var tableMetadataCache: [UUID: TableMetadataCacheEntry] = [:]
+    @Published var tableMetadataFailures: [UUID: TableMetadataFailure] = [:]
     // Bumped per Table Info invalidation so an in-flight read can't mark the cache current; per window, as it can precede a tab entry.
     var tableMetadataGeneration = 0
     var displayStateClock = 0
@@ -917,6 +918,7 @@ final class MainContentCoordinator: ObservableObject {
         discardTableHealthModels(Array(tableHealthModels.keys))
         displayFormatsCache.removeAll()
         tableMetadataCache.removeAll()
+        tableMetadataFailures.removeAll()
         schemaColumns.removeAll()
         columnScopeRequeryTask?.cancel()
         releaseImportFile()
@@ -999,7 +1001,8 @@ final class MainContentCoordinator: ObservableObject {
     func runQuery(
         onTab tabId: UUID,
         viewport: GridReloadIntent, trigger: TableLoadTrigger = .userInitiated,
-        bypassRowLimit: Bool = false, extraCapabilities: CallerCapabilities = []
+        bypassRowLimit: Bool = false, extraCapabilities: CallerCapabilities = [],
+        target: AIQueryTarget = .selectionOrStatementAtCursor
     ) {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
         guard !tabExecution.isExecuting(tabId) else {
@@ -1019,10 +1022,10 @@ final class MainContentCoordinator: ObservableObject {
             flushEditorText(forTab: tabId)
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
             // The offset lets each result point back at its statement. Both paths pass untrimmed text and let the scanner trim.
-            let target = selectionOrStatementAtCursor(in: tab.content.query)
+            let resolved = editorText(for: target, in: tab.content.query)
             executeResolvedSQL(
-                target.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
-                sourceOffset: target.offset, extraCapabilities: extraCapabilities
+                resolved.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
+                sourceOffset: resolved.offset, extraCapabilities: extraCapabilities
             )
         }
     }
@@ -1147,7 +1150,7 @@ final class MainContentCoordinator: ObservableObject {
                     kind: .readQuery,
                     caller: .userInterface,
                     capabilities: .interactiveUser,
-                    operationDescription: String(localized: "Execute Query"),
+                    operationDescription: OperationConfirmationPrompt.runTitle(statementCount: 1, changesData: false),
                     runsIn: askedScope
                 )
             )

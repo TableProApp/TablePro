@@ -1,5 +1,5 @@
 //
-//  FilterPanelActionsTests.swift
+//  FilterBarActionsTests.swift
 //  TableProTests
 //
 
@@ -9,7 +9,7 @@ import TableProPluginKit
 import Testing
 
 @MainActor
-struct FilterPanelActionsTests {
+struct FilterBarActionsTests {
     private let undoManager = UndoManager()
     private let paris = TableFilter(columnName: "city", filterOperator: .equal, value: "Paris")
     private let nameC = TableFilter(columnName: "name", filterOperator: .equal, value: "C")
@@ -40,7 +40,7 @@ struct FilterPanelActionsTests {
     @Test("Apply Only This Filter runs one row, even an unchecked one, and Apply goes back to the checked rows")
     func applyAloneThenChecked() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         let nameB = unchecked(TableFilter(columnName: "name", filterOperator: .equal, value: "B"))
         controller.filterState.filters = [paris, nameB]
 
@@ -65,7 +65,7 @@ struct FilterPanelActionsTests {
     @Test("Return runs the checked rows, or the row applied alone with its edited value")
     func applyInCurrentModeKeepsTheMode() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         controller.filterState.filters = [paris, nameC]
 
         actions.applyFiltersInCurrentMode()
@@ -88,7 +88,7 @@ struct FilterPanelActionsTests {
     @Test("A row the file cannot evaluate refuses to run alone and leaves what runs")
     func unrunnableRowRefusesToRunAlone() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         let raw = unchecked(TableFilter.rawCondition("city = 'Paris'"))
         controller.filterState.filters = [paris, raw]
         actions.applyCheckedFilters()
@@ -106,7 +106,7 @@ struct FilterPanelActionsTests {
     @Test("Turn Off shows every row and keeps the rows and the bar")
     func turnOffKeepsTheRows() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         controller.filterState.filters = [paris]
         controller.filterState.isVisible = true
         actions.applyCheckedFilters()
@@ -126,7 +126,7 @@ struct FilterPanelActionsTests {
     @Test("Removing a running row reruns what was running without it, never the draft")
     func removingARunningRowRerunsTheRest() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         controller.filterState.filters = [paris, nameC]
         actions.applyCheckedFilters()
         await controller.waitForPendingWork()
@@ -145,7 +145,7 @@ struct FilterPanelActionsTests {
     @Test("Removing a row that is not running changes no rows and runs nothing")
     func removingARowThatIsNotRunningRunsNothing() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         let idle = unchecked(nameC)
         controller.filterState.filters = [paris, idle]
         actions.applyCheckedFilters()
@@ -168,7 +168,7 @@ struct FilterPanelActionsTests {
     @Test("Removing the row applied alone stops filtering and keeps the other rows")
     func removingTheAloneRowStopsFiltering() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         controller.filterState.filters = [paris, nameC]
         controller.filterState.isVisible = true
         actions.applyFilterAlone(paris.id)
@@ -187,7 +187,7 @@ struct FilterPanelActionsTests {
     @Test("Removing the last row shows every row and hides the bar")
     func removingTheLastRowHidesTheBar() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         controller.filterState.filters = [paris]
         controller.filterState.isVisible = true
         actions.applyCheckedFilters()
@@ -202,22 +202,89 @@ struct FilterPanelActionsTests {
         #expect(!controller.filterState.isVisible)
     }
 
-    @Test("Remove All Filters deletes every row, shows every row and hides the bar")
-    func removeAllHidesTheBar() async throws {
+    @Test("Clear deletes every row and shows every row, and the bar stays open for the next condition")
+    func clearKeepsTheBarOpen() async throws {
         let controller = try await opened()
-        let actions: any FilterPanelActions = controller
+        let actions: any FilterBarActions = controller
         controller.filterState.filters = [paris, nameC]
         controller.filterState.isVisible = true
         actions.applyCheckedFilters()
         await controller.waitForPendingWork()
         #expect(names(controller) == ["C"])
 
-        actions.removeAllFilters()
+        actions.clearFilters()
         await controller.waitForPendingWork()
 
         #expect(names(controller) == ["A", "B", "C"])
         #expect(controller.filterState.filters.isEmpty)
         #expect(!controller.filterState.isFiltering)
+        #expect(controller.filterState.isVisible)
+    }
+
+    @Test("The search field is the bar's search over every column: typing narrows, emptying it shows every row")
+    func quickSearchIsAnAnyColumnRow() async throws {
+        let controller = try await opened()
+
+        controller.setQuickSearch("paris")
+        controller.runQuery()
+        await controller.waitForPendingWork()
+        #expect(names(controller) == ["A", "C"])
+        let row = try #require(controller.filterState.filters.first)
+        #expect(row.matchesAnyColumn)
+        #expect(controller.searchText == "paris")
+        #expect(controller.filterState.status == .applied)
         #expect(!controller.filterState.isVisible)
+
+        controller.setQuickSearch("par")
+        controller.runQuery()
+        await controller.waitForPendingWork()
+        #expect(controller.filterState.filters.count == 1)
+        #expect(controller.filterState.applied?.filters.first?.value == "par")
+
+        controller.setQuickSearch("")
+        controller.runQuery()
+        await controller.waitForPendingWork()
+        #expect(names(controller) == ["A", "B", "C"])
+        #expect(controller.filterState.filters.isEmpty)
+        #expect(controller.searchText.isEmpty)
+    }
+
+    @Test("A search joins the running conditions, and editing its row in the bar changes the field")
+    func quickSearchJoinsRunningConditions() async throws {
+        let controller = try await opened()
+        let actions: any FilterBarActions = controller
+        controller.filterState.filters = [paris]
+        actions.applyCheckedFilters()
+        await controller.waitForPendingWork()
+
+        controller.setQuickSearch("C")
+        controller.runQuery()
+        await controller.waitForPendingWork()
+        #expect(names(controller) == ["C"])
+
+        let searchRow = try #require(controller.filterState.filters.first { $0.matchesAnyColumn })
+        var edited = searchRow
+        edited.value = "A"
+        controller.filterState.updateFilter(edited)
+        #expect(controller.searchText == "A")
+    }
+
+    @Test("Escape takes an edit back to what last ran, then has nothing left to take back")
+    func escapeRevertsTheEdit() async throws {
+        let controller = try await opened()
+        let actions: any FilterBarActions = controller
+        controller.filterState.filters = [paris]
+        actions.applyCheckedFilters()
+        await controller.waitForPendingWork()
+
+        var edited = paris
+        edited.value = "London"
+        controller.filterState.updateFilter(edited)
+        #expect(controller.filterState.status == .changesNotApplied)
+
+        let reverted = try #require(controller.filterState.revertingEdit())
+        #expect(reverted.filters == [paris])
+        #expect(reverted.status == .applied)
+        #expect(reverted.revertingEdit() == nil)
     }
 }

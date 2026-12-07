@@ -11,11 +11,8 @@ import TableProPluginKit
 
 struct SQLReviewSheet: View {
     struct PrimaryAction {
-        /// Answering a confirmation is instant and must not wait on a task being scheduled. The
-        /// windowless path holds the main actor inside `NSApp.runModal` until this button resolves
-        /// its gate, and the loop only unwinds once it does, so work deferred to a `Task` would be
-        /// waiting on the loop that is waiting on it. Applying a plan is the other shape: it takes
-        /// as long as the server does and wants the progress the task form gives it.
+        // A confirmation answers at once: deferred to a `Task`, the answer waits on a modal loop that waits on it.
+        // Applying a plan takes as long as the server does and wants the progress the task form gives it.
         enum Work {
             case immediate(@MainActor () -> Void)
             case asynchronous(@MainActor () async -> Void)
@@ -23,12 +20,14 @@ struct SQLReviewSheet: View {
 
         let title: String
         let isDestructive: Bool
-        /// Return belongs to the confirming button only when the user asked for this dialog. A
-        /// confirmation something else raised steals focus to do it, so a Return already on its way
-        /// to the user's editor would answer it. `AlertHelper.addConfirmAndCancel` takes Return off
-        /// the confirming button for the same reason.
+        // Only a review the user opened gives Return to its button: a confirmation raised for a run takes focus, and
+        // a Return on its way to the editor would answer it. `AlertHelper.addConfirmAndCancel` does the same.
         let takesDefaultAction: Bool
         let work: Work
+
+        var keys: DialogFooterKeys {
+            DialogFooterKeys(primaryTakesReturn: takesDefaultAction && !isDestructive)
+        }
 
         init(
             title: String,
@@ -57,21 +56,15 @@ struct SQLReviewSheet: View {
         }
     }
 
-    /// The one way out. `@Environment(\.dismiss)` cannot serve alongside it, because it is inert
-    /// once the sheet is hosted in an `NSWindow` rather than presented by SwiftUI, which is how a
-    /// statement confirmation reaches a Mac with no window open.
+    // `@Environment(\.dismiss)` is inert once the sheet is hosted in an `NSWindow`, as a windowless confirmation is.
     @Binding var isPresented: Bool
 
     let statements: [String]
     let databaseType: DatabaseType
 
-    /// Replaces the default "<Language> Preview" heading. A confirmation names the operation.
     var title: String?
-    /// The sentence under the heading: who is asking, and which connection.
     var subtitle: String?
-    /// Show the statements exactly as they will be sent. A preview may make MQL easier to read by
-    /// rewriting `{"$oid": "…"}` as `ObjectId("…")` and by ending each statement with a semicolon;
-    /// a confirmation may not, because the user is agreeing to the text in front of them.
+    // A preview may rewrite `{"$oid": "…"}` and add semicolons; a confirmation shows the text the user agrees to.
     var showsStatementsVerbatim = false
     var warning: String?
     var failure: String?
@@ -93,10 +86,14 @@ struct SQLReviewSheet: View {
         let mode: DisplayMode
     }
 
-    /// Past this many characters the display is truncated; the full text stays available via Copy All.
+    // Past this the display is truncated; Copy All still has the whole text.
     nonisolated static let maxDisplayChars = 20_000
-    /// Past this many characters tree-sitter is skipped in favour of a plain monospaced view.
     nonisolated static let treeSitterCutoff = 8_000
+
+    static let width: CGFloat = 560
+    static let contentPadding: CGFloat = 16
+    // The statement area grows with the text up to the top of this range, then scrolls.
+    static let shownRows = 3...24
 
     var body: some View {
         VStack(spacing: 0) {
@@ -107,6 +104,9 @@ struct SQLReviewSheet: View {
             Divider()
 
             content
+                .statementPreviewHeight(
+                    for: statements, width: Self.width - 2 * Self.contentPadding, padding: Self.contentPadding
+                )
 
             Divider()
 
@@ -114,7 +114,7 @@ struct SQLReviewSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
         }
-        .frame(width: 560, height: 460)
+        .frame(width: Self.width)
         .background(Color(nsColor: .windowBackgroundColor))
         .onExitCommand { isPresented = false }
         .task { await prepare() }
@@ -126,7 +126,7 @@ struct SQLReviewSheet: View {
             emptyState
         } else if let prepared {
             editor(for: prepared)
-                .padding(16)
+                .padding(Self.contentPadding)
         } else {
             ProgressView()
                 .controlSize(.small)
@@ -144,6 +144,38 @@ struct SQLReviewSheet: View {
         prepared = result
     }
 
+    // Measured from the statements, not the prepared text: a hosted confirmation is sized before `prepare` runs.
+    static func statementHeight(for statements: [String], width: CGFloat) -> CGFloat {
+        let configuration = SQLStatementPreview.makeConfiguration()
+        let font = configuration.appearance.font
+        let insets = configuration.layout.contentInsets ?? NSEdgeInsets()
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: font) * configuration.appearance.lineHeightMultiple
+        let characterWidth = max(("M" as NSString).size(withAttributes: [.font: font]).width, 1)
+        let columns = max(Int((width - insets.left - insets.right) / characterWidth), 1)
+        let counted = shownRowCount(of: statements, columns: columns, limit: shownRows.upperBound)
+        let rows = min(max(counted, shownRows.lowerBound), shownRows.upperBound)
+        return (CGFloat(rows) * lineHeight + insets.top + insets.bottom).rounded(.up)
+    }
+
+    // The fewest rows a statement area gives way to on a short screen before it scrolls.
+    static func minimumStatementHeight(width: CGFloat) -> CGFloat {
+        statementHeight(for: [], width: width)
+    }
+
+    // Wrapped rows, with the blank line between statements; it stops counting at `limit`, so a long script costs nothing.
+    nonisolated static func shownRowCount(of statements: [String], columns: Int, limit: Int) -> Int {
+        var rows = 0
+        for (index, statement) in statements.enumerated() {
+            if index > 0 { rows += 1 }
+            statement.enumerateLines { line, stop in
+                rows += max((line.utf16.count + columns - 1) / columns, 1)
+                stop = rows >= limit
+            }
+            if rows >= limit { return limit }
+        }
+        return rows
+    }
+
     static func build(statements: [String], databaseType: DatabaseType, verbatim: Bool = false) -> Prepared {
         build(
             statements: statements,
@@ -152,8 +184,7 @@ struct SQLReviewSheet: View {
         )
     }
 
-    /// `ObjectId("…")` is MongoDB shell syntax. An Elasticsearch, Typesense or Weaviate body is JSON,
-    /// where the same rewrite of a stored `{"$oid": "…"}` leaves a request that no longer parses.
+    // `ObjectId("…")` is MongoDB shell syntax; in an Elasticsearch, Typesense or Weaviate JSON body it would not parse.
     private static func writesShellSyntax(for databaseType: DatabaseType, verbatim: Bool) -> Bool {
         !verbatim && QueryStatementModel.forDatabaseType(databaseType) == .javascript
     }
@@ -168,10 +199,8 @@ struct SQLReviewSheet: View {
 
         let nsFull = full as NSString
         let fullCount = nsFull.length
-        /// A preview may stop early and leave the rest to Copy All. A confirmation may not: the
-        /// statement's `WHERE` clause can sit past any cut, and approving what you cannot see is
-        /// the whole of what this dialog exists to prevent. `execute_query` accepts 102,400 units,
-        /// which the text view below renders and a SwiftUI `Text` does not.
+        // A confirmation is never cut: the `WHERE` clause can sit past any cut. `execute_query` takes 102,400 units,
+        // which the text view renders and a SwiftUI `Text` does not.
         if verbatim {
             return Prepared(
                 display: full,
@@ -298,9 +327,11 @@ struct SQLReviewSheet: View {
                 }
                 if let primaryAction {
                     Button(String(localized: "Cancel"), role: .cancel) { isPresented = false }
-                        .keyboardShortcut(.cancelAction)
+                        .keyboardShortcut(for: primaryAction.keys.cancel)
+                        .secondaryActionStyle()
                         .disabled(isExecuting)
                     executeButton(primaryAction)
+                        .keyboardShortcut(for: primaryAction.keys.primary)
                 } else {
                     Button(String(localized: "Done")) { isPresented = false }
                         .keyboardShortcut(.cancelAction)
@@ -309,27 +340,32 @@ struct SQLReviewSheet: View {
         }
     }
 
+    // Prominent without being the default button, as `DialogButtons` draws a primary; a destructive one is not filled.
     @ViewBuilder
     private func executeButton(_ action: PrimaryAction) -> some View {
-        let button = Button(action.title, role: action.isDestructive ? .destructive : nil) {
-            switch action.work {
-            case .immediate(let perform):
-                perform()
-            case .asynchronous(let perform):
-                isExecuting = true
-                Task {
-                    await perform()
-                    isExecuting = false
-                }
-            }
-        }
-        .disabled(statements.isEmpty || isExecuting || prepared == nil)
-        .accessibilityIdentifier("sql-review-execute")
-
-        if action.isDestructive || !action.takesDefaultAction {
-            button
+        if action.isDestructive {
+            Button(action.title, role: .destructive) { perform(action) }
+                .secondaryActionStyle()
+                .disabled(statements.isEmpty || isExecuting || prepared == nil)
+                .accessibilityIdentifier("sql-review-execute")
         } else {
-            button.keyboardShortcut(.defaultAction)
+            Button(action.title) { perform(action) }
+                .primaryActionStyle()
+                .disabled(statements.isEmpty || isExecuting || prepared == nil)
+                .accessibilityIdentifier("sql-review-execute")
+        }
+    }
+
+    private func perform(_ action: PrimaryAction) {
+        switch action.work {
+        case .immediate(let perform):
+            perform()
+        case .asynchronous(let perform):
+            isExecuting = true
+            Task {
+                await perform()
+                isExecuting = false
+            }
         }
     }
 
@@ -337,5 +373,17 @@ struct SQLReviewSheet: View {
         guard let prepared else { return }
         ClipboardService.shared.writeText(prepared.full)
         AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
+    }
+}
+
+extension View {
+    // Measured from the statements, but a short screen takes rows off it rather than push the buttons out of the window.
+    func statementPreviewHeight(for statements: [String], width: CGFloat, padding: CGFloat = 0) -> some View {
+        let ideal = SQLReviewSheet.statementHeight(for: statements, width: width) + 2 * padding
+        return frame(
+            minHeight: SQLReviewSheet.minimumStatementHeight(width: width) + 2 * padding,
+            idealHeight: ideal,
+            maxHeight: ideal
+        )
     }
 }

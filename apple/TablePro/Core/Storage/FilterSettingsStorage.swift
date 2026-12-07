@@ -18,15 +18,14 @@ enum FilterDefaultColumn: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .rawSQL: return String(localized: "Raw SQL")
         case .primaryKey: return String(localized: "Primary Key")
-        case .anyColumn: return String(localized: "Any Column")
+        case .anyColumn: return String(localized: "First Column")
         }
     }
 
-    func columnName(columns: [String], primaryKeyColumn: String?, offersRawFilter: Bool) -> String {
+    // The clause opens a mode of its own, so a new condition row under it takes the primary key.
+    func columnName(columns: [String], primaryKeyColumn: String?) -> String {
         switch self {
-        case .rawSQL:
-            return offersRawFilter ? TableFilter.rawSQLColumn : columns.first ?? ""
-        case .primaryKey:
+        case .rawSQL, .primaryKey:
             return primaryKeyColumn ?? columns.first ?? ""
         case .anyColumn:
             return columns.first ?? ""

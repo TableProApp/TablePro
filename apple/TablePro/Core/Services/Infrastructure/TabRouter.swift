@@ -293,15 +293,8 @@ internal final class TabRouter {
             throw TabRouterError.connectionNotFound(connectionId)
         }
 
-        let preview = previewForSQL(sql)
-        let confirmed = await AlertHelper.runCrossProcessApproval(
-            title: String(localized: "Open Query from Link"),
-            message: String(
-                format: String(localized: "An external link wants to open a query on \"%@\":\n\n%@"),
-                connection.name, preview
-            ),
-            confirm: String(localized: "Open Query"),
-            cancel: String(localized: "Cancel")
+        let confirmed = await AlertHelper.runQueryLinkApproval(
+            connectionName: connection.name, sql: sql, databaseType: connection.type
         )
         guard confirmed else { throw TabRouterError.userCancelled }
 
@@ -326,22 +319,13 @@ internal final class TabRouter {
         try await DatabaseManager.shared.ensureConnected(connection)
     }
 
-    /// Through the reveal, which selects the tab's connection workspace too. Selecting the tab
-    /// alone left the window showing another connection while reporting the tab found.
+    // Through the reveal, which selects the connection's workspace too; selecting the tab alone left another showing.
     internal static func revealExistingQueryTab(
         connectionId: UUID, sql: String, routing: HostedTabRouting
     ) -> Bool {
         routing.revealFirstTab(of: connectionId) { tab in
             tab.tabType == .query && tab.content.query == sql
         }
-    }
-
-    private func previewForSQL(_ sql: String) -> String {
-        let nsSQL = sql as NSString
-        guard nsSQL.length > 300 else { return sql }
-        let head = nsSQL.substring(to: 300)
-        let hidden = nsSQL.length - 300
-        return head + String(format: String(localized: "\n\n… (%d more characters not shown)"), hidden)
     }
 
     // MARK: - Database URL

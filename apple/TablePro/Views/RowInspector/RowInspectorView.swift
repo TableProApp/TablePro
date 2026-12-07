@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProUIModels
 
 // The window's inspector: the selected row in one of two renderings, or a structure definition's form while a
 // Structure view or a Create Table tab is on screen. No navigation: a structured value grows in place and the
@@ -48,6 +49,14 @@ internal struct RowInspectorView: View {
                 StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
             } else {
                 InspectorSubjectView(subject: context.subject)
+                if offeredRendering != nil {
+                    renderingSwitcher
+                }
+                if let failure = state.valueReadFailure, let presentation = state.shownValueReadFailure {
+                    ErrorNoticeBar(presentation: presentation) { action in
+                        perform(action) { commandActions?.retryInspectorValues(failure) }
+                    }
+                }
                 content
             }
         }
@@ -57,8 +66,6 @@ internal struct RowInspectorView: View {
     @ViewBuilder
     private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
         switch section {
-        case .inspectorRendering:
-            renderingPicker
         case .jsonReading:
             JSONReadingCommands(viewModel: state.jsonViewModel)
         case .conversations, .clearRecents, .resultView:
@@ -66,15 +73,27 @@ internal struct RowInspectorView: View {
         }
     }
 
-    // Offered only while `offeredRendering` has a value, so the item it checks is the rendering on screen.
-    private var renderingPicker: some View {
-        Picker(String(localized: "Inspector View"), selection: $state.viewMode) {
-            ForEach(InspectorViewMode.allCases, id: \.self) { mode in
-                Text(mode.localizedTitle).tag(mode)
+    // Shown only while `offeredRendering` has a value, so the selected segment is the rendering on screen.
+    private var renderingSwitcher: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Picker(String(localized: "Inspector View"), selection: $state.viewMode) {
+                ForEach(InspectorViewMode.allCases, id: \.self) { mode in
+                    Text(mode.localizedTitle).tag(mode)
+                }
             }
+            .labelsHidden()
+            .viewSwitcherStyle()
+            .fixedSize()
+            .accessibilityIdentifier("inspector-rendering")
+            Spacer(minLength: 0)
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
+        .padding(.horizontal, InspectorMetrics.horizontalInset)
+        .padding(.vertical, 6)
+    }
+
+    private func perform(_ action: RecoveryAction, retry: @escaping @MainActor () -> Void) {
+        RecoveryActionPerformer.perform(action, connection: connection, retry: retry)
     }
 
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
@@ -103,6 +122,10 @@ internal struct RowInspectorView: View {
             }
         } else if let metadata = context.tableMetadata {
             TableInfoView(metadata: metadata, server: server)
+        } else if let failure = context.tableInfoFailure {
+            StatePane(PaneState.failed(failure) { action in
+                perform(action) { commandActions?.retryTableInfo() }
+            })
         } else if let server {
             VStack(spacing: 0) {
                 InspectorServerSection(server: server)
@@ -125,7 +148,10 @@ internal struct RowInspectorView: View {
             editState: state.editState,
             isEditable: context.isEditable && !context.isRowDeleted,
             databaseType: connection.type,
-            onPopOut: popOut
+            onPopOut: popOut,
+            onFollowForeignKey: { value, info in
+                commandActions?.followForeignKey(value: value, info: info)
+            }
         )
     }
 

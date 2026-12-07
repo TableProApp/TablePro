@@ -136,12 +136,12 @@ struct DataFileControllerTests {
         #expect(column(controller, 1) == ["Rome"])
     }
 
-    @Test("A raw row or a column the file lacks refuses the apply instead of showing every row as filtered")
+    @Test("A column the file lacks refuses the apply instead of showing every row as filtered")
     func unrunnableRowRefusesApply() async throws {
         let (controller, _) = try await loaded("name,city\nA,Paris\nB,London\n")
         controller.filterState.filters = [
             TableFilter(columnName: "city", value: "London"),
-            TableFilter.rawCondition("id > 5"),
+            TableFilter(columnName: "country", value: "VN"),
         ]
 
         controller.applyCheckedFilters()
@@ -150,10 +150,20 @@ struct DataFileControllerTests {
         #expect(controller.filterState.applied == nil)
         #expect(controller.statusMessage == String(localized: "This file cannot filter rows with these conditions."))
         #expect(column(controller, 0) == ["A", "B"])
+    }
 
-        controller.filterState.filters = [TableFilter(columnName: "country", value: "VN")]
+    @Test("A clause is not one of the file's conditions: the checked conditions run without it")
+    func clauseStaysOutOfTheConditions() async throws {
+        let (controller, _) = try await loaded("name,city\nA,Paris\nB,London\n")
+        let london = TableFilter(columnName: "city", value: "London")
+        controller.filterState.filters = [london, TableFilter.rawCondition("id > 5")]
+
         controller.applyCheckedFilters()
-        #expect(controller.filterState.applied == nil)
+        await controller.waitForPendingWork()
+
+        let ran = controller.filterState.applied?.filters.map(\.id)
+        #expect(ran == [london.id])
+        #expect(column(controller, 0) == ["B"])
     }
 
     // Compared as text, "9" sorts after "50" and would be kept too.
@@ -165,6 +175,22 @@ struct DataFileControllerTests {
         await controller.waitForPendingWork()
 
         #expect(column(controller, 0) == ["100"])
+    }
+
+    // A cell filter skipped the commit, so Escape went back past it and the bar dropped a condition still running.
+    @Test("Escape after a cell filter keeps the condition it added")
+    func cellFilterMovesTheRevertPoint() async throws {
+        let (controller, _) = try await loaded("amount,name\n9,nine\n50,fifty\n100,hundred\n")
+        var applied = controller.filterState
+        applied.filters = [TableFilter(columnName: "amount", filterOperator: .greaterThan, value: "9")]
+        controller.commitFilterState(applied.applyingCheckedRows())
+        await controller.waitForPendingWork()
+
+        controller.addFilter(TableFilter(columnName: "amount", filterOperator: .lessThan, value: "100"))
+        await controller.waitForPendingWork()
+
+        #expect(controller.filterState.revertingEdit() == nil)
+        #expect(column(controller, 0) == ["50"])
     }
 
     @Test("Picking a value from the column statistics filters the file to its rows")
@@ -315,7 +341,7 @@ struct DataFileControllerTests {
         controller.pageSize = 10
         controller.goToPage(offsetBy: 2)
         #expect(controller.pageOffset == 20)
-        controller.searchText = "row1"
+        controller.setQuickSearch("row1")
         controller.runQuery()
         await controller.waitForPendingWork()
         #expect(controller.pageOffset == 0)

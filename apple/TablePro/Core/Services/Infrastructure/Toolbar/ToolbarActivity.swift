@@ -19,6 +19,8 @@ internal struct ToolbarActivity: Equatable {
     internal struct Scope: Equatable {
         internal let entityName: String
         internal let name: String
+        // Why the switch is off; nil while it can be picked.
+        internal var lockReason: String?
     }
 
     internal let database: Scope?
@@ -58,7 +60,8 @@ internal struct ToolbarActivity: Equatable {
         isFileBased: Bool,
         database: Scope?,
         schema: Scope?,
-        safeMode: SafeModeStatus?
+        safeMode: SafeModeStatus?,
+        runLocked: [ContainerSwitchTarget] = []
     ) -> ToolbarActivity {
         let status: Status
         var failureMessage: String?
@@ -78,12 +81,21 @@ internal struct ToolbarActivity: Equatable {
         let showsDatabase = !isFileBased && switchable.contains(.database)
         let showsSchema = switchable.contains(.schema) && !(schema?.name.isEmpty ?? true)
         return ToolbarActivity(
-            database: showsDatabase ? database : nil,
-            schema: showsSchema ? schema : nil,
+            database: showsDatabase ? locking(database, when: runLocked.contains(.database)) : nil,
+            schema: showsSchema ? locking(schema, when: runLocked.contains(.schema)) : nil,
             status: status,
             safeMode: safeMode,
             failureMessage: failureMessage
         )
+    }
+
+    private static func locking(_ scope: Scope?, when isLocked: Bool) -> Scope? {
+        guard var scope, isLocked else { return scope }
+        scope.lockReason = String(
+            format: String(localized: "Stop the query in this tab to switch %@"),
+            scope.entityName
+        )
+        return scope
     }
 
     internal func statusText(at now: ContinuousClock.Instant = .now) -> String {

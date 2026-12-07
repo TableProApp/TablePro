@@ -22,6 +22,21 @@ extension MainContentCommandActions {
         guard let coordinator, let index = coordinator.tabManager.selectedTabIndex else { return false }
         return !coordinator.tabManager.tabs[index].display.isResultsCollapsed
     }
+
+    // Parameters exist once a run found them in the SQL; until then there is no pane to show.
+    var hasQueryParameters: Bool {
+        guard let tab = coordinator?.tabManager.selectedTab, tab.tabType == .query else { return false }
+        return !tab.content.queryParameters.isEmpty
+    }
+
+    var isQueryParameterPaneVisible: Bool {
+        hasQueryParameters && coordinator?.tabManager.selectedTab?.content.isParameterPanelVisible == true
+    }
+
+    func toggleQueryParameters() {
+        guard hasQueryParameters, let coordinator, let tabId = coordinator.tabManager.selectedTabId else { return }
+        coordinator.tabManager.mutate(tabId: tabId) { $0.content.isParameterPanelVisible.toggle() }
+    }
 }
 
 // The switcher was the only route to JSON and Chart; the HIG wants a menu command for any control not in the menu bar.

@@ -100,6 +100,7 @@ protocol DataGridActions: AnyObject {
     func gridShareResult()
     func gridClearResults()
     func gridSearchAllRows(term: String)
+    func gridValueConditionTarget(for column: DataGridColumn) -> GridValueConditionTarget?
     func gridSetCheckbox(_ isOn: Bool, rowIDs: [RowID], column: DataGridColumn)
     func gridLoadUnloadedValues(rowIDs: [RowID], columns: IndexSet?, completion: @escaping @MainActor (Bool) -> Void)
     var gridSQLExporter: (any DataGridSQLExporting)? { get }
@@ -133,6 +134,7 @@ extension DataGridActions {
     func gridShareResult() {}
     func gridClearResults() {}
     func gridSearchAllRows(term: String) {}
+    func gridValueConditionTarget(for column: DataGridColumn) -> GridValueConditionTarget? { nil }
     func gridSetCheckbox(_ isOn: Bool, rowIDs: [RowID], column: DataGridColumn) {}
     func gridLoadUnloadedValues(rowIDs: [RowID], columns: IndexSet?, completion: @escaping @MainActor (Bool) -> Void) {
         completion(false)
@@ -181,4 +183,13 @@ final class InMemoryDataGridStateStore: DataGridStateStore {
         self.columnLayout = columnLayout
         self.sortState = sortState
     }
+}
+
+// A grid under a filter bar: Filter by Value writes the column's condition there instead of hiding loaded rows.
+struct GridValueConditionTarget {
+    let current: TableFilter?
+    let columnType: ColumnType?
+    let family: SQLTypeFamily?
+    // False when the pick changes nothing, so nothing reloads and closes the popover.
+    let apply: @MainActor (TableFilter?) -> Bool
 }

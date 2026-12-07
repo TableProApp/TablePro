@@ -43,39 +43,6 @@ struct PaneBarThemeTests {
         try assertBar(panel, at: CGPoint(x: 0.004, y: 0.95), native: Color(nsColor: .windowBackgroundColor))
     }
 
-    @Test("The query editor bar keeps its material until the theme colors the window")
-    func queryEditorBar() throws {
-        let bar = QueryEditorBar(
-            scope: QueryScopeBarModel(
-                containers: [],
-                selectedName: "shop",
-                entityName: String(localized: "Database"),
-                isReadOnly: false,
-                schemaName: nil
-            ),
-            commands: QueryCommandAvailability(
-                isConnected: true,
-                hasQueryText: true,
-                isExecuting: false,
-                explainVariants: [],
-                shortcutHint: { label, _ in label }
-            ),
-            isExecuting: false,
-            vimMode: nil,
-            showsHistoryTip: false,
-            hasParameters: false,
-            parametersVisible: false,
-            onAIAction: { _ in },
-            onToggleParameters: {},
-            onExplain: { _ in },
-            onFormat: {},
-            onSaveAsFavorite: {},
-            onContainerChanged: { _ in }
-        )
-        .frame(width: 900)
-        try assertBar(bar, at: CGPoint(x: 0.5, y: 0.5), native: .bar)
-    }
-
     @Test("The object source bar keeps its material until the theme colors the window")
     func objectSourceBar() throws {
         let view = ObjectSourceTabView(

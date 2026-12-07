@@ -573,9 +573,12 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.explainQuery(_:)), context))
     }
 
-    @Test("Explain Query answers exactly what the editor bar's Explain answers")
-    func explainAgreesWithTheEditorBar() {
-        let variant = ExplainVariant(id: "plain", label: "Explain", sqlPrefix: "EXPLAIN")
+    @Test("Explain Query and each Explain With variant answer the shared rule")
+    func explainAgreesWithTheSharedRule() {
+        let selectors = [
+            #selector(MainSplitViewController.explainQuery(_:)),
+            #selector(MainSplitViewController.explainQueryVariant(_:)),
+        ]
         for isConnected in [true, false] {
             for hasQueryText in [true, false] {
                 for isExecuting in [true, false] {
@@ -585,18 +588,62 @@ struct MainMenuValidationTests {
                         context.hasQueryText = hasQueryText
                         context.isQueryExecuting = isExecuting
                         context.supportsExplain = supportsExplain
-                        let bar = QueryCommandAvailability(
+                        let shared = QueryCommandAvailability.canExplain(
                             isConnected: isConnected,
                             hasQueryText: hasQueryText,
                             isExecuting: isExecuting,
-                            explainVariants: supportsExplain ? [variant] : [],
-                            shortcutHint: { label, _ in label }
+                            supportsExplain: supportsExplain
                         )
-                        #expect(enabled(#selector(MainSplitViewController.explainQuery(_:)), context) == bar.canExplain)
+                        for selector in selectors {
+                            #expect(enabled(selector, context) == shared)
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Formatting rewrites text the reader already has; the editor bar's Format never waited for a session.
+    @Test("Format Query does not wait for a session")
+    func formatIgnoresTheSession() {
+        var context = MenuValidationContext()
+        context.hasQueryText = true
+        context.supportsFormatting = true
+        #expect(enabled(#selector(MainSplitViewController.formatQuery(_:)), context))
+    }
+
+    @Test("Show Parameters needs parameters a run found in the query")
+    func showParametersNeedsParameters() {
+        var context = MenuValidationContext()
+        context.isConnected = true
+        context.isQueryTab = true
+        context.hasQueryText = true
+        #expect(!enabled(#selector(MainSplitViewController.toggleQueryParameters(_:)), context))
+        context.hasQueryParameters = true
+        #expect(enabled(#selector(MainSplitViewController.toggleQueryParameters(_:)), context))
+    }
+
+    @Test("Explain With shows only for an engine with several plans")
+    func explainWithShowsForSeveralPlans() {
+        let container = NSMenuItem(title: "Explain With", action: nil, keyEquivalent: "")
+        container.identifier = QueryMenuBuilder.explainVariantsIdentifier
+        let other = NSMenuItem(title: "Format Query", action: nil, keyEquivalent: "")
+        for (count, hidden) in [(0, true), (1, true), (2, false), (3, false)] {
+            MainSplitViewController.showExplainVariants(count, among: [other, container])
+            #expect(container.isHidden == hidden, "\(count) variants")
+            #expect(!other.isHidden)
+        }
+    }
+
+    @Test("The Query menu carries Show Parameters and Explain With")
+    func queryMenuCarriesTheBarCommands() throws {
+        let bar = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
+        let query = try #require(bar.items.first { $0.title == String(localized: "Query") }?.submenu)
+        #expect(query.items.contains { $0.action == #selector(MainSplitViewController.toggleQueryParameters(_:)) })
+        let explainWith = query.items.first { $0.identifier == QueryMenuBuilder.explainVariantsIdentifier }
+        #expect(explainWith?.submenu?.delegate is ExplainVariantMenuDelegate)
+        let explainIndex = try #require(query.items.firstIndex { $0.action == #selector(MainSplitViewController.explainQuery(_:)) })
+        #expect(query.items[explainIndex + 1] === explainWith)
     }
 
     // #2172: a disabled Paste still owns Cmd+V and swallowed it window-wide; isEnabled's default: true would light it forever.

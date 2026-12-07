@@ -327,6 +327,8 @@ enum CommandRegistry {
                 action, String(localized: "Preview SQL"), .editor, context: .editor,
                 key: .character("p", command: true, shift: true)
             )
+        case .toggleQueryParameters:
+            Command(action, String(localized: "Show Parameters"), .editor, context: .editor)
         // A command that dispatches to whichever surface has focus is .global, or AppKit blanks one of the two menu items that end up sharing its combo.
         case .find:
             Command(action, String(localized: "Find…"), .editor, key: .character("f", command: true))
