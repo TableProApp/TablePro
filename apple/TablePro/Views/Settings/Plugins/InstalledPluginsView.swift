@@ -86,6 +86,18 @@ struct InstalledPluginsView: View {
                 }
             }
 
+            if !content.available.isEmpty {
+                Section {
+                    ForEach(content.available) { row in
+                        ExtensionsAvailableRowView(row: row, context: context, tracker: model.manager.installTracker)
+                    }
+                } header: {
+                    Text("Available")
+                } footer: {
+                    Text("Plugins from the TablePro plugin registry.")
+                }
+            }
+
             // System Settings puts Add below its list.
             if !content.isFiltering {
                 Section {
@@ -181,6 +193,77 @@ private struct ExtensionsAttentionSection: View {
             }
         case .completed:
             EmptyView()
+        }
+    }
+}
+
+private struct ExtensionsAvailableRowView: View {
+    let row: ExtensionsAvailableRow
+    let context: SettingsPaneContext
+    @ObservedObject var tracker: PluginInstallTracker
+    @EnvironmentObject private var model: ExtensionsPaneModel
+
+    var body: some View {
+        let phase = tracker.entries[row.id]?.phase
+        LabeledContent {
+            action(phase)
+        } label: {
+            HStack(spacing: 10) {
+                PluginIconView(name: row.iconName, size: 20)
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: row.name)
+                        .lineLimit(1)
+                    caption(phase)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("extensions-available-row-\(row.id)")
+    }
+
+    @ViewBuilder
+    private func caption(_ phase: PluginInstallTracker.Phase?) -> some View {
+        switch phase {
+        case .downloading?, .installing?:
+            if let phase {
+                ExtensionsInstallProgress(phase: phase)
+                    .accessibilityLabel(String(format: String(localized: "Installing %@…"), row.name))
+            }
+        case .failed(let reason)?:
+            NoticeLabel(reason, severity: .warning)
+                .font(.subheadline)
+                .lineLimit(2)
+        case .completed?, nil:
+            Text(verbatim: row.caption)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func action(_ phase: PluginInstallTracker.Phase?) -> some View {
+        switch phase {
+        case .downloading?, .installing?:
+            Button(String(localized: "Cancel")) {
+                tracker.cancel(pluginId: row.id)
+            }
+            .disabled(phase == .installing)
+            .accessibilityLabel(String(format: String(localized: "Cancel installing %@"), row.name))
+        case .failed?:
+            Button(String(localized: "Try Again")) {
+                model.installAvailable(row)
+            }
+            .accessibilityLabel(String(format: String(localized: "Try installing %@ again"), row.name))
+        case .completed?, nil:
+            if case .installable = row.availability {
+                Button(String(localized: "Install")) {
+                    model.installAvailable(row)
+                }
+                .accessibilityLabel(String(format: String(localized: "Install %@"), row.name))
+                .accessibilityIdentifier("extensions-install-\(row.id)")
+            }
         }
     }
 }

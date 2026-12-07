@@ -354,4 +354,103 @@ struct ExtensionsPaneModelTests {
             #expect(declared == principal.pluginName, "\(url.lastPathComponent)")
         }
     }
+
+    private func registryPlugin(_ id: String, name: String? = nil, typeIds: [String] = [], formatIds: [String] = []) -> RegistryPlugin {
+        RegistryPlugin(id: id, name: name ?? id, databaseTypeIds: typeIds, exportFormatIds: formatIds, releases: [])
+    }
+
+    private func release(_ version: String) -> RegistryRelease {
+        RegistryRelease(
+            version: version,
+            build: 1,
+            channel: "stable",
+            pluginKit: 1,
+            minimumSystemVersion: "13.0",
+            url: "https://example.invalid/p.zip",
+            sha256: ""
+        )
+    }
+
+    private func available(
+        _ plugins: [RegistryPlugin],
+        installed: Set<String> = [],
+        rejected: [RejectedPlugin] = [],
+        newestRelease: (RegistryPlugin) throws -> RegistryRelease
+    ) -> [ExtensionsAvailableRow] {
+        ExtensionsPaneModel.availableRows(
+            manifest: RegistryManifest(schemaVersion: RegistryManifest.supportedSchemaVersion, plugins: plugins),
+            installedIds: installed,
+            rejected: rejected,
+            newestRelease: newestRelease
+        )
+    }
+
+    @Test("The catalog lists registry plugins this Mac does not have, sorted by name, with their newest version")
+    func catalogListsMissingPlugins() {
+        let rows = available(
+            [
+                registryPlugin("com.tablepro.oracle", name: "Oracle", typeIds: ["Oracle"]),
+                registryPlugin("com.tablepro.duckdb", name: "DuckDB", typeIds: ["DuckDB"]),
+                registryPlugin("com.tablepro.xlsx", name: "Excel", formatIds: ["xlsx"]),
+            ],
+            installed: ["com.tablepro.oracle"]
+        ) { _ in release("2.1.0") }
+
+        #expect(rows.map(\.id) == ["com.tablepro.duckdb", "com.tablepro.xlsx"])
+        #expect(rows.map(\.group) == [.drivers, .exports])
+        #expect(rows.allSatisfy { row in row.availability == .installable(version: "2.1.0") })
+    }
+
+    @Test("A plugin that failed to load keeps its own row and is not offered again")
+    func rejectedPluginIsNotOffered() {
+        let failed = RejectedPlugin(
+            url: URL(fileURLWithPath: "/tmp/old.tableplugin"),
+            bundleId: "com.tablepro.old",
+            registryId: nil,
+            name: "Old",
+            reason: "Built for an older PluginKit",
+            isOutdated: true,
+            providedDatabaseTypeIds: []
+        )
+        let rows = available([registryPlugin("com.tablepro.old")], rejected: [failed]) { _ in release("1.0") }
+
+        #expect(rows.isEmpty)
+    }
+
+    @Test("A plugin only a newer app can run is listed without Install; one with no release here is left out")
+    func compatibility() {
+        let rows = available([registryPlugin("newer"), registryPlugin("none")]) { plugin in
+            if plugin.id == "newer" { throw PluginError.appTooOldForPlugin(oldestPublishedKit: 9, appKit: 8) }
+            throw PluginError.noCompatibleRelease
+        }
+
+        #expect(rows.map(\.id) == ["newer"])
+        #expect(rows.first?.availability == .needsNewerApp)
+    }
+
+    @Test("No manifest, as under a policy that turns the registry off, lists nothing")
+    func noManifestListsNothing() {
+        let rows = ExtensionsPaneModel.availableRows(
+            manifest: nil,
+            installedIds: [],
+            rejected: [],
+            newestRelease: { _ in throw PluginError.noCompatibleRelease }
+        )
+
+        #expect(rows.isEmpty)
+    }
+
+    @Test("The search filter narrows the catalog by name and type id, and its ids count as tracked")
+    func filterNarrowsCatalog() {
+        var snapshot = ExtensionsSnapshot()
+        snapshot.available = available([
+            registryPlugin("duck", name: "DuckDB", typeIds: ["DuckDB"]),
+            registryPlugin("ora", name: "Oracle Database", typeIds: ["Oracle"]),
+        ]) { _ in release("1.0") }
+
+        #expect(snapshot.filtered("oracle").available.map(\.id) == ["ora"])
+        #expect(snapshot.filtered("DuckDB").available.map(\.id) == ["duck"])
+        #expect(snapshot.filtered("").available.count == 2)
+        #expect(snapshot.trackedIds.isSuperset(of: ["duck", "ora"]))
+    }
 }

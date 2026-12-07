@@ -133,7 +133,7 @@ extension SettingsPage {
     var gateRow: SettingsRow? {
         switch self {
         case .slashCommands: .aiEnabled
-        case .mcpApprovals, .mcpTokens: .mcpServer
+        case .mcpApprovals: .mcpServer
         default: nil
         }
     }
