@@ -8,6 +8,7 @@
 import AppKit
 import SwiftUI
 @testable import TablePro
+import TableProTestSupport
 import TableProUIModels
 import Testing
 
@@ -18,8 +19,12 @@ struct FilterBarTests {
         "status = 'active' AND created_at >= '2024-01-01' AND (owner_id IN (1, 2, 3) OR team = 'core')"
 
     private func bar(_ state: TabFilterState) -> some View {
+        bar(.constant(state))
+    }
+
+    private func bar(_ state: Binding<TabFilterState>) -> some View {
         FilterBar(
-            state: .constant(state),
+            state: state,
             configuration: FilterBarConfiguration(
                 columns: ["id", "name"],
                 primaryKeyColumn: "id",
@@ -58,6 +63,44 @@ struct FilterBarTests {
         let field = try #require(editableFields(in: bar(state(mode: .raw, clause: Self.longClause)), width: 640).first)
         let height = field.frame.height
         #expect(height > FilterValueTextField.singleLineHeight(for: .small) + 1, "clause field is \(height)pt tall")
+    }
+
+    // The pick wrote the mode, then read the bar back for its first row and got the value from before the write.
+    @Test("Picking Conditions on a bar holding only its clause gives it a row to type in")
+    func pickingConditionsAddsARow() async throws {
+        let store = StateStore(state(mode: .raw, clause: "id > 1"))
+        store.state.filters.removeAll { !$0.isRawSQL }
+        let host = NSHostingView(rootView: AnyView(bar(store.binding).frame(width: 700)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 160), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        defer { window.orderOut(nil) }
+
+        let picker = try #require(segmentedControls(in: host).first { $0.label(forSegment: 0) == "Conditions" })
+        picker.selectedSegment = 0
+        picker.sendAction(picker.action, to: picker.target)
+
+        try await waitUntil { store.state.mode == .conditions && store.state.conditionRows.count == 1 }
+        #expect(store.state.rawClause?.value == "id > 1")
+    }
+
+    private final class StateStore {
+        var state: TabFilterState
+
+        init(_ state: TabFilterState) {
+            self.state = state
+        }
+
+        var binding: Binding<TabFilterState> {
+            Binding(get: { self.state }, set: { self.state = $0 })
+        }
+    }
+
+    private func segmentedControls(in view: NSView) -> [NSSegmentedControl] {
+        let own = (view as? NSSegmentedControl).map { [$0] } ?? []
+        return own + view.subviews.flatMap(segmentedControls(in:))
     }
 
     private func editableFields(in content: some View, width: CGFloat) -> [NSTextField] {

@@ -400,8 +400,7 @@ struct FilterBar: View {
             get: { mode },
             set: { newMode in
                 guard newMode != mode else { return }
-                state.mode = newMode
-                prepareForEditing(keepingMode: true)
+                prepareForEditing(keepingMode: true) { $0.mode = newMode }
             }
         )
     }
@@ -538,9 +537,17 @@ struct FilterBar: View {
         )
     }
 
-    private func prepareForEditing(keepingMode: Bool = false) {
-        guard mode != .pattern else { return }
+    // One write: the binding reads back what it held before a write in the same action, so a second write built on
+    // that read undid the first, and a picked Conditions mode opened with no row to type in.
+    private func prepareForEditing(keepingMode: Bool = false, after change: (inout TabFilterState) -> Void = { _ in }) {
         var next = state
+        change(&next)
+        guard configuration.modes.resolving(next.mode) != .pattern else {
+            if next != state {
+                state = next
+            }
+            return
+        }
         next.prepareForEditing(
             settings: filterSettings.settings,
             modes: configuration.modes,
@@ -621,8 +628,9 @@ struct FilterBar: View {
     }
 
     private func loadPreset(_ preset: FilterPreset) {
-        state.loadPreset(preset, modes: configuration.modes, offersAnyColumn: configuration.offersAnyColumn)
-        prepareForEditing()
+        prepareForEditing {
+            $0.loadPreset(preset, modes: configuration.modes, offersAnyColumn: configuration.offersAnyColumn)
+        }
     }
 
     private func savePreset(named name: String) {
