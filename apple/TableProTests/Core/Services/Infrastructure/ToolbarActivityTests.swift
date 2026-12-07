@@ -170,4 +170,66 @@ struct ToolbarActivityTests {
         #expect(statusOnly > 0)
         #expect(scoped >= 380)
     }
+
+    // A scope squeezed past its floor once showed its symbol with no name.
+    @MainActor
+    @Test("Narrowing, a scope keeps a readable name or leaves, and the schema leaves before the database")
+    func scopesLeaveRatherThanShrinkToTheirSymbol() throws {
+        let view = ToolbarActivityView(databaseMenu: NSMenu(), schemaMenu: NSMenu(), safeModeMenu: NSMenu())
+        let activity = ToolbarActivity.resolve(
+            phase: .connected,
+            connectionState: .connected,
+            isExecuting: false,
+            executionStartedAt: nil,
+            switchable: [.database, .schema],
+            isFileBased: false,
+            database: ToolbarActivity.Scope(entityName: "Database", name: "analytics_warehouse"),
+            schema: ToolbarActivity.Scope(entityName: "Schema", name: "reporting_snapshots"),
+            safeMode: SafeModeStatus(level: .silent, floor: nil)
+        )
+        view.apply(activity, force: true)
+
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 52))
+        view.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(view)
+        let width = view.widthAnchor.constraint(equalToConstant: 520)
+        // NSToolbar sizes a view item at about this priority.
+        width.priority = NSLayoutConstraint.Priority(200)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            view.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            width,
+        ])
+
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+        let database = try #require(Self.scopeButton("Database", in: stack))
+        let schema = try #require(Self.scopeButton("Schema", in: stack))
+        var sawSchemaLeave = false
+        var sawDatabaseLeave = false
+
+        for candidate in stride(from: 520, through: 110, by: -10) {
+            width.constant = CGFloat(candidate)
+            root.layoutSubtreeIfNeeded()
+            let databaseShows = database.superview != nil && !database.isHidden
+            let schemaShows = schema.superview != nil && !schema.isHidden
+            if databaseShows {
+                #expect(database.frame.width >= 60, "at \(candidate) pt the database button is \(database.frame.width) pt")
+            }
+            if schemaShows {
+                #expect(schema.frame.width >= 60, "at \(candidate) pt the schema button is \(schema.frame.width) pt")
+            }
+            #expect(!(schemaShows && !databaseShows), "at \(candidate) pt the schema outlasted the database")
+            sawSchemaLeave = sawSchemaLeave || !schemaShows
+            sawDatabaseLeave = sawDatabaseLeave || !databaseShows
+        }
+        #expect(sawSchemaLeave)
+        #expect(sawDatabaseLeave)
+    }
+
+    @MainActor
+    private static func scopeButton(_ entityName: String, in stack: NSStackView) -> NSButton? {
+        stack.views
+            .compactMap { $0 as? NSButton }
+            .first { $0.accessibilityLabel()?.hasPrefix(entityName + " ") == true }
+    }
 }

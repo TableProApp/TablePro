@@ -134,7 +134,8 @@ internal final class ToolbarActivityView: NSView {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
-        // Narrowing, both names truncate to a few letters, then the chevron goes, then the schema, then the database.
+        // Narrowing, both names truncate to their floor, then the schema leaves with its chevron, then the database. A
+        // button squeezed past its floor dropped its title and kept its symbol; past it the stack detaches instead.
         schemaButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 20, for: .horizontal)
         databaseButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 25, for: .horizontal)
         scopeSeparator.setContentCompressionResistancePriority(Self.yieldsToToolbar + 30, for: .horizontal)
@@ -155,6 +156,13 @@ internal final class ToolbarActivityView: NSView {
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 8)
         stack.setHuggingPriority(.defaultLow, for: .horizontal)
+        stack.setClippingResistancePriority(Self.yieldsToToolbar + 40, for: .horizontal)
+        let schemaLeavesFirst = NSStackView.VisibilityPriority(
+            rawValue: NSStackView.VisibilityPriority.detachOnlyIfNecessary.rawValue - 1
+        )
+        stack.setVisibilityPriority(schemaLeavesFirst, for: scopeSeparator)
+        stack.setVisibilityPriority(schemaLeavesFirst, for: schemaButton)
+        stack.setVisibilityPriority(.detachOnlyIfNecessary, for: databaseButton)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
