@@ -145,6 +145,73 @@ struct ResultCommandHomesTests {
         #expect(enabled(hideAll, context))
     }
 
+    @Test("Opening View > Columns builds the column list once, however many columns it lists")
+    func columnsSubmenuBuildsTheCatalogOnce() {
+        let builds = ResultFactBuilds()
+        let names = (1...200).map { "c\($0)" }
+        let delegate = ResultColumnsMenuDelegate {
+            builds.columns += 1
+            return ResultColumnMenuState(columns: names, hidden: ["c1"])
+        }
+        let menu = NSMenu()
+        menu.delegate = delegate
+        delegate.menuNeedsUpdate(menu)
+
+        let validated = menu.items.filter { !$0.isSeparatorItem }.map { item in
+            var context = MenuValidationContext()
+            MainSplitViewController.addResultCommandFacts(
+                to: &context,
+                for: item,
+                columns: {
+                    builds.columns += 1
+                    return nil
+                },
+                readoutActions: { [] }
+            )
+            return context
+        }
+        #expect(validated.count == 203)
+        #expect(builds.columns == 1)
+        #expect(validated.allSatisfy { $0.canChooseColumns && $0.hasHiddenColumns && $0.hasVisibleColumns })
+    }
+
+    @Test("Only the result commands pay for the column catalog and the readout")
+    func otherItemsSkipTheCatalogAndTheReadout() {
+        let builds = ResultFactBuilds()
+        func facts(_ selector: Selector) -> MenuValidationContext {
+            var context = MenuValidationContext()
+            MainSplitViewController.addResultCommandFacts(
+                to: &context,
+                for: NSMenuItem(title: "", action: selector, keyEquivalent: ""),
+                columns: {
+                    builds.columns += 1
+                    return ResultColumnMenuState(columns: ["id"], hidden: [])
+                },
+                readoutActions: {
+                    builds.readouts += 1
+                    return [.fetchAll]
+                }
+            )
+            return context
+        }
+
+        _ = facts(#selector(MainSplitViewController.toggleFilterBar(_:)))
+        #expect(builds.columns == 0)
+        #expect(builds.readouts == 0)
+
+        let fetch = facts(#selector(MainSplitViewController.fetchAllRows(_:)))
+        #expect(fetch.canFetchAllRows)
+        #expect(!fetch.canCountRowsExactly)
+        #expect(builds.readouts == 1)
+        #expect(builds.columns == 0)
+
+        let hideAll = facts(#selector(MainSplitViewController.hideAllResultColumns(_:)))
+        #expect(hideAll.canChooseColumns)
+        #expect(hideAll.hasVisibleColumns)
+        #expect(!hideAll.hasHiddenColumns)
+        #expect(builds.columns == 1)
+    }
+
     @Test("Agent mode dims every command that left the status bar")
     func agentModeDimsTheMovedCommands() {
         var context = MenuValidationContext()
@@ -261,4 +328,10 @@ struct ResultCommandHomesTests {
         fixture.tabManager.mutate(tabId: tab.id) { $0.display.resultsViewMode = .chart }
         #expect(fixture.coordinator.resultColumnMenuState == nil)
     }
+}
+
+@MainActor
+private final class ResultFactBuilds {
+    var columns = 0
+    var readouts = 0
 }

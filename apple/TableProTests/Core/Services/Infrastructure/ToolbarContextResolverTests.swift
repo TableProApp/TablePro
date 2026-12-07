@@ -89,15 +89,17 @@ struct ToolbarContextResolverTests {
         #expect(clickable == Self.defaultItems)
     }
 
-    @Test("A query tab shows the whole set but Filter")
+    @Test("A query tab shows the whole set but Filter, and Save only with something to save")
     func queryTabShowsEverything() {
-        #expect(Self.visibleCount(Self.context(tabKind: .query)) == 8)
+        #expect(Self.visibleCount(Self.context(tabKind: .query)) == 7)
+        #expect(Self.visibleCount(Self.context(tabKind: .query, pendingChange: .file)) == 8)
         #expect(Self.hidden(Self.context(tabKind: .query)).contains(MainWindowToolbar.filter))
     }
 
-    @Test("A table tab has Filter and no Run and Stop")
+    @Test("A table tab has Filter and no Run and Stop, and Save only with something to save")
     func tableTabShowsSeven() {
-        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 7)
+        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 6)
+        #expect(Self.visibleCount(Self.context(tabKind: .table, pendingChange: .data)) == 7)
         #expect(!Self.hidden(Self.context(tabKind: .table)).contains(MainWindowToolbar.filter))
     }
 
@@ -189,10 +191,10 @@ struct ToolbarContextResolverTests {
 
     // MARK: - The anti-reflow rule
 
-    // A keystroke, a run starting or a change staged builds the key, compares it and moves nothing.
-    @Test("Visibility ignores everything transient")
+    // A keystroke or a run starting builds the key, compares it and moves nothing.
+    @Test("Visibility ignores everything transient but whether a change is staged")
     func visibilityIgnoresTransientState() {
-        let quiet = Self.context(tabKind: .query)
+        let quiet = Self.context(tabKind: .query, pendingChange: .file)
         let busy = ToolbarContext(
             tabKind: .query,
             resultsMode: .data,
@@ -216,13 +218,31 @@ struct ToolbarContextResolverTests {
         #expect(Self.hidden(quiet) == Self.hidden(busy))
     }
 
+    @Test("A staged change brings in the commit control and moves nothing else", arguments: [TabType.query, .table, .usersRoles])
+    func stagedChangeShowsOnlySave(tabKind: TabType) {
+        let idle = Self.hidden(Self.context(tabKind: tabKind))
+        let staged = Self.hidden(Self.context(tabKind: tabKind, pendingChange: .data))
+        #expect(idle.subtracting(staged) == [MainWindowToolbar.saveChanges])
+        #expect(staged.isSubset(of: idle))
+    }
+
+    // Its pending change rises and falls with every keystroke, which would move the toolbar as the user typed.
+    @Test("Create Table keeps its commit control whether or not it can commit yet")
+    func createTableNeverMovesSave() {
+        let draft = Self.context(tabKind: .createTable)
+        let ready = Self.context(tabKind: .createTable, pendingChange: .createTable)
+        #expect(Self.hidden(draft) == Self.hidden(ready))
+        #expect(!Self.hidden(draft).contains(MainWindowToolbar.saveChanges))
+    }
+
     @Test("A context built over a key carries that key back")
     func contextOverAKeyRoundTrips() {
         let key = ToolbarContext.VisibilityKey(
             tabKind: .createTable,
             resultsMode: .structure,
             contentMode: .agent,
-            supportsImport: true
+            supportsImport: true,
+            hasPendingChange: true
         )
         let context = ToolbarContext(
             key: key,
@@ -314,24 +334,34 @@ struct ToolbarContextResolverTests {
             resultsMode: nil,
             isConnected: true,
             hasSelectedWorkspace: true,
+            pendingChange: .structure,
             stagesObjectChanges: true
         )
         #expect(Self.hidden(typeTab).contains(MainWindowToolbar.saveChanges) == false)
         #expect(typeTab.visibilityKey.stagesObjectChanges)
     }
 
-    @Test("The kinds that can stage a change keep the commit control", arguments: [
+    @Test("The kinds that can stage a change show the commit control while one is staged", arguments: [
         TabType.query, .table, .createTable, .usersRoles, .erDiagram,
     ])
     func editableKindsKeepSaveChanges(tabKind: TabType) {
-        #expect(Self.hidden(Self.context(tabKind: tabKind)).contains(MainWindowToolbar.saveChanges) == false)
+        let staged = Self.context(tabKind: tabKind, pendingChange: .data)
+        #expect(Self.hidden(staged).contains(MainWindowToolbar.saveChanges) == false)
+    }
+
+    @Test("With nothing staged the commit control leaves every kind but Create Table", arguments: tabKinds + [nil])
+    func nothingStagedHidesSaveChanges(tabKind: TabType?) {
+        let hidden = Self.hidden(Self.context(tabKind: tabKind))
+        #expect(hidden.contains(MainWindowToolbar.saveChanges) == (tabKind != .createTable))
     }
 
     @Test("A window with no selected tab keeps only the items that need none")
     func noSelectedTabHidesTheTabCommands() {
         #expect(
-            Self.hidden(Self.context(tabKind: nil))
-                == [MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop, MainWindowToolbar.filter]
+            Self.hidden(Self.context(tabKind: nil)) == [
+                MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop, MainWindowToolbar.filter,
+                MainWindowToolbar.saveChanges,
+            ]
         )
     }
 

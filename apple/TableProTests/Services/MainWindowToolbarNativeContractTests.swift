@@ -84,8 +84,9 @@ struct MainWindowToolbarNativeContractTests {
         let spaces: Set<NSToolbarItem.Identifier> = [
             .flexibleSpace, .space, .sidebarTrackingSeparator, .inspectorTrackingSeparator,
         ]
+        // With a change staged, the most this tab ever shows.
         let hidden = ToolbarContextResolver.visibility(
-            for: ToolbarContext(tabKind: tabKind, resultsMode: .data).visibilityKey
+            for: ToolbarContext(tabKind: tabKind, resultsMode: .data, pendingChange: .data).visibilityKey
         ).hidden
         let targets = MainWindowToolbar.defaultItemIdentifiers
             .filter { !spaces.contains($0) && !hidden.contains($0) }
@@ -273,9 +274,12 @@ struct MainWindowToolbarNativeContractTests {
     }
 
     // Measured on macOS 27: an autosaved display mode is restored after `init`, so this default never overrules a reader.
+    // A private identifier, switched off after: the test host shares the app's real defaults domain.
     @Test("A new toolbar is icon-only, and the user can still change it")
     func displayModeDefaultsToIconOnly() {
-        let owner = MainWindowToolbar()
+        let toolbar = ContextValidatedToolbar(identifier: "com.TablePro.tests.displayMode.\(UUID().uuidString)")
+        let owner = MainWindowToolbar(managedToolbar: toolbar, autosaves: true)
+        defer { toolbar.autosavesConfiguration = false }
         #expect(owner.managedToolbar.displayMode == .iconOnly)
         #expect(owner.managedToolbar.autosavesConfiguration)
         #expect(owner.managedToolbar.allowsUserCustomization)

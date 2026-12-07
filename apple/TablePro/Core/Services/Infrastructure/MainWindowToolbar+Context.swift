@@ -12,7 +12,7 @@ internal extension MainWindowToolbar {
         windowController ?? coordinator?.splitViewController
     }
 
-    // Keep transient state out of the key so typing cannot reshape the toolbar.
+    // Typing never reshapes the toolbar: of the transient state, only a change being staged or saved reaches the key.
     func currentVisibilityKey() -> ToolbarContext.VisibilityKey {
         let tab = coordinator?.tabManager.selectedTab
         // The workspace's own type, so a dropped session does not change what the engine can do.
@@ -23,7 +23,8 @@ internal extension MainWindowToolbar {
             contentMode: host?.contentMode ?? .browse,
             supportsImport: databaseType.map { PluginManager.shared.supportsImport(for: $0) } ?? false,
             stagesObjectChanges: tab?.tabType == .objectSource && tab?.display.objectRef?.kind == .userType,
-            showsDebugItems: debugItemsEnabled()
+            showsDebugItems: debugItemsEnabled(),
+            hasPendingChange: coordinator?.toolbarState.pendingChange != nil
         )
     }
 

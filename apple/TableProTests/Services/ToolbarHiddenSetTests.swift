@@ -200,6 +200,25 @@ struct ToolbarHiddenSetTests {
         }
     }
 
+    @available(macOS 15.0, *)
+    @Test("The live commit control shows while a change is staged and leaves once it is saved")
+    func commitControlFollowsTheStagedChange() async throws {
+        let (owner, toolbar) = makeOwner()
+        let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(database: "db_a"))
+        fixture.tabManager.addTab()
+        owner.repoint(to: fixture.coordinator)
+        try await settle(toolbar)
+        let commit = try #require(item(MainWindowToolbar.saveChanges, in: toolbar))
+        try await waitUntil { commit.isHidden }
+
+        fixture.coordinator.toolbarState.pendingChange = .file
+        try await waitUntil { !commit.isHidden }
+        #expect(owner.visibility.hides(MainWindowToolbar.saveChanges) == false)
+
+        fixture.coordinator.toolbarState.pendingChange = nil
+        try await waitUntil { commit.isHidden }
+    }
+
     @Test("Switching to another kind of tab relabels the live commit control")
     func tabSwitchRelabelsTheCommitControl() async throws {
         let (owner, toolbar) = makeOwner()

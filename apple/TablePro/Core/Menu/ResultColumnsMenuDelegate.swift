@@ -16,7 +16,29 @@ struct ResultColumnMenuState: Equatable {
 // View > Columns. Filled when it opens, so each check names the selected result's columns; validation dims it elsewhere.
 @MainActor
 final class ResultColumnsMenuDelegate: NSObject, NSMenuDelegate {
+    struct Resolution {
+        let state: ResultColumnMenuState?
+    }
+
     static let toggleAction = #selector(MainSplitViewController.toggleResultColumn(_:))
+
+    private let resolveState: @MainActor () -> ResultColumnMenuState?
+    // What the menu was last filled from. Its items validate against this, so opening it builds the catalog once, not per column.
+    private(set) var resolution: Resolution?
+
+    // Explicit, so `ResultColumnsMenuDelegate()` cannot resolve to NSObject's own `init()`.
+    override convenience init() {
+        self.init(resolveState: ResultColumnsMenuDelegate.keyWindowState)
+    }
+
+    init(resolveState: @escaping @MainActor () -> ResultColumnMenuState?) {
+        self.resolveState = resolveState
+    }
+
+    static func keyWindowState() -> ResultColumnMenuState? {
+        let controller = NSApp.target(forAction: toggleAction, to: nil, from: nil) as? MainSplitViewController
+        return controller?.resultColumnMenuState
+    }
 
     static var title: String {
         String(localized: "Columns")
@@ -40,8 +62,9 @@ final class ResultColumnsMenuDelegate: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let controller = NSApp.target(forAction: Self.toggleAction, to: nil, from: nil) as? MainSplitViewController
-        Self.populate(menu, state: controller?.resultColumnMenuState)
+        let state = resolveState()
+        resolution = Resolution(state: state)
+        Self.populate(menu, state: state)
     }
 
     static func populate(_ menu: NSMenu, state: ResultColumnMenuState?) {

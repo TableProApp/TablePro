@@ -756,8 +756,6 @@ extension MainSplitViewController: NSMenuItemValidation {
                 isPresentingSheet: isViewLoaded && view.window?.attachedSheet != nil
             )
         }
-        let readoutActions = actions.readoutActions
-        let columns = actions.resultColumnMenuState
         return MenuValidationContext(
             hasSelectedWorkspace: workspaces.selectedConnectionId != nil,
             isConnected: isConnected,
@@ -776,11 +774,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             canFocusInspector: canFocusInspector,
             canFocusAssistant: canFocusAssistant,
             canPresentHighlightRules: actions.canPresentHighlightRules,
-            canCountRowsExactly: readoutActions.contains(.countExactly),
-            canFetchAllRows: readoutActions.contains(.fetchAll),
-            canChooseColumns: columns != nil,
-            hasHiddenColumns: columns?.hasHiddenColumns ?? false,
-            hasVisibleColumns: columns?.hasVisibleColumns ?? false,
             canToggleWrapText: actions.canToggleWrapText,
             isQueryTab: actions.isQueryTab,
             hasResultRows: actions.hasResultRows,
@@ -910,10 +903,53 @@ extension MainSplitViewController: NSMenuItemValidation {
         if Self.transactionSelectors.contains(action) {
             context.transaction = transactionMenuState
         }
+        Self.addResultCommandFacts(
+            to: &context,
+            for: menuItem,
+            columns: { resultColumnMenuState },
+            readoutActions: { commandActions?.readoutActions ?? [] }
+        )
         guard Self.agentSessionSelectors.contains(action) else { return context }
         context.agentSessionTarget = agentSessionTarget(for: menuItem)?.status
         return context
     }
+
+    // Only these items pay for the catalog and the readout. An item of View > Columns reads the state its menu was filled from.
+    static func addResultCommandFacts(
+        to context: inout MenuValidationContext,
+        for menuItem: NSMenuItem,
+        columns: () -> ResultColumnMenuState?,
+        readoutActions: () -> [ResultReadoutAction]
+    ) {
+        guard let action = menuItem.action else { return }
+        if readoutSelectors.contains(action) {
+            let offered = readoutActions()
+            context.canCountRowsExactly = offered.contains(.countExactly)
+            context.canFetchAllRows = offered.contains(.fetchAll)
+        }
+        guard columnSelectors.contains(action) else { return }
+        let state: ResultColumnMenuState?
+        if let resolution = (menuItem.menu?.delegate as? ResultColumnsMenuDelegate)?.resolution {
+            state = resolution.state
+        } else {
+            state = columns()
+        }
+        context.canChooseColumns = state != nil
+        context.hasHiddenColumns = state?.hasHiddenColumns ?? false
+        context.hasVisibleColumns = state?.hasVisibleColumns ?? false
+    }
+
+    private static let readoutSelectors: Set<Selector> = [
+        #selector(countRowsExactly(_:)),
+        #selector(fetchAllRows(_:)),
+    ]
+
+    private static let columnSelectors: Set<Selector> = [
+        #selector(toggleResultColumn(_:)),
+        #selector(showAllResultColumns(_:)),
+        #selector(hideAllResultColumns(_:)),
+        #selector(resetResultColumns(_:)),
+    ]
 
     // The only selectors that may read a session id out of a menu item.
     private static let agentSessionSelectors: Set<Selector> = [

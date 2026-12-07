@@ -422,15 +422,17 @@ struct MainWindowToolbarValidationTests {
         #expect(toolbar.validationCount == invalidationBaseline)
     }
 
-    @Test("Toolbar is configured for user customization and autosave")
-    func toolbarConfigurationEnablesAutosave() {
+    // AppKit files the arrangement in the real standard domain, which the unit host and the sandbox must not touch.
+    @Test("Toolbar is configured for user customization, and autosaves only outside the test host and sandbox")
+    func toolbarConfigurationAutosavesOnlyInProduction() {
         let coordinatorFixture = makeFixture()
         let coordinator = coordinatorFixture.coordinator
         let owner = MainWindowToolbar()
         owner.repoint(to: coordinator)
         #expect(owner.managedToolbar.identifier == MainWindowToolbar.toolbarIdentifier)
         #expect(owner.managedToolbar.allowsUserCustomization == true)
-        #expect(owner.managedToolbar.autosavesConfiguration == true)
+        #expect(!SplitViewAutosaveName.allowsAutosave)
+        #expect(owner.managedToolbar.autosavesConfiguration == false)
     }
 
     @Test("Allowed item identifiers are a superset of defaults so restored items survive autosave")

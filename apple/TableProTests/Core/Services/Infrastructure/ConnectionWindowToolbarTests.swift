@@ -12,9 +12,9 @@ import Testing
 internal struct ConnectionWindowToolbarTests {
     private static let pinnedWindowSize = CGSize(width: 1_512, height: 861)
 
+    // Save is not here: with nothing staged it leaves the titlebar.
     private static let buttonActions: [(NSToolbarItem.Identifier, String)] = [
         (.toggleSidebar, "toggleSidebar:"),
-        (MainWindowToolbar.saveChanges, "performSaveChanges:"),
         (MainWindowToolbar.inspector, "toggleInspector:"),
     ]
 
@@ -41,7 +41,29 @@ internal struct ConnectionWindowToolbarTests {
             let hidden = Set(toolbar.items.filter { $0.isHidden }.map(\.itemIdentifier))
             #expect(hidden == expected)
             #expect(hidden.isDisjoint(with: drawn))
+            #expect(hidden.contains(MainWindowToolbar.saveChanges), "Save stood with nothing to save")
         }
+    }
+
+    @available(macOS 15.0, *)
+    @Test("A staged change draws the commit control in the titlebar, and saving it takes the control away")
+    func stagedChangeDrawsTheCommitControl() async throws {
+        let fixture = try makeFixture(named: "Staged change")
+        defer { fixture.tearDown() }
+        let coordinator = try #require(fixture.workspace.sessionState?.coordinator)
+        #expect(drawnControl(sending: "performSaveChanges:", in: fixture) == nil)
+
+        coordinator.toolbarState.pendingChange = .data
+        #expect(
+            await settle(fixture) { drawnControl(sending: "performSaveChanges:", in: fixture) != nil },
+            "A staged change never brought Save into the titlebar"
+        )
+
+        coordinator.toolbarState.pendingChange = nil
+        #expect(
+            await settle(fixture) { drawnControl(sending: "performSaveChanges:", in: fixture) == nil },
+            "Save stayed after the change was saved"
+        )
     }
 
     @available(macOS 15.0, *)

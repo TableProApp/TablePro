@@ -53,6 +53,7 @@ struct ResultReadoutPopover: View {
         }
         .padding(14)
         .frame(maxWidth: 260, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("result-readout-popover")
     }
 }

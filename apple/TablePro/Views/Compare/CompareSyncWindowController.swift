@@ -160,31 +160,30 @@ internal final class CompareSyncWindowController: NSWindowController,
     // MARK: - Toolbar
 
     private func installToolbar(on window: NSWindow) {
-        let toolbar = NSToolbar(identifier: "com.TablePro.CompareSyncToolbar")
-        toolbar.delegate = self
-        /// Icon only, the default every other TablePro window and the system apps ship. The source
-        /// and target items still read as words, since an item's title draws in this mode, and a
-        /// user who wants labels sets Icon and Text from Customize Toolbar, which is autosaved and
-        /// restored over this default.
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = true
-        toolbar.autosavesConfiguration = true
+        let toolbar = Self.makeToolbar(delegate: self)
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         insertSavedComparisonsItemOnce(into: toolbar)
     }
 
-    /// `autosavesConfiguration` restores the identifiers a configuration was saved with, so an item
-    /// added to the defaults afterwards never appears for anyone who already has one. Inserted once,
-    /// recorded once, and never again, so a user who then removes it keeps it removed.
+    internal static func makeToolbar(delegate: NSToolbarDelegate?) -> NSToolbar {
+        let toolbar = NSToolbar(identifier: "com.TablePro.CompareSyncToolbar")
+        toolbar.delegate = delegate
+        // The source and target items still read as words in this mode; an autosaved Icon and Text is restored over it.
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = true
+        toolbar.autosavesConfiguration = SplitViewAutosaveName.allowsAutosave
+        return toolbar
+    }
+
+    // A saved configuration restores only its own identifiers, so the item is inserted once; a user who removes it keeps it out.
     private func insertSavedComparisonsItemOnce(into toolbar: NSToolbar) {
         let defaults = AppStorageEnvironment.shared.defaults
         guard !defaults.bool(forKey: Self.savedComparisonsInsertedKey) else { return }
         if !toolbar.items.contains(where: { $0.itemIdentifier == .compareSaved }) {
             toolbar.insertItem(withItemIdentifier: .compareSaved, at: 0)
         }
-        /// Recorded once the item is in the toolbar, not before. Burning the flag ahead of the
-        /// insert left a window that had not placed the item with no second chance at it.
+        // Recorded only once the item is placed, so a window that failed to place it gets another chance.
         guard toolbar.items.contains(where: { $0.itemIdentifier == .compareSaved }) else { return }
         defaults.set(true, forKey: Self.savedComparisonsInsertedKey)
     }

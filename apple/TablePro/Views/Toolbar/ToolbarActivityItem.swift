@@ -80,11 +80,21 @@ internal final class ToolbarActivityView: NSView {
     private let spinner = NSProgressIndicator()
     private let statusLabel = NSTextField(labelWithString: "")
     private let safeModeButton = ToolbarActivityView.menuButton(symbol: SafeModeLevel.silent.iconName)
+    private let stack = NSStackView()
     private let databaseMenu: NSMenu
     private let schemaMenu: NSMenu
     private let safeModeMenu: NSMenu
     private var activity = ToolbarActivity.empty
     private var elapsedTicker: Task<Void, Never>?
+    private var idealWidth = ToolbarActivityView.restingWidth
+
+    // Room for a database, a schema and the status at rest, and more for long names up to the cap.
+    private static let restingWidth: CGFloat = 380
+    private static let maximumWidth: CGFloat = 520
+
+    // Measured on macOS 27: NSToolbar sizes a view item within what its constraints allow at about priority 200. What
+    // gives way in a short titlebar sits below that, so the area shrinks before it overflows; the status sits above it.
+    private static let yieldsToToolbar = NSLayoutConstraint.Priority(100)
 
     internal init(databaseMenu: NSMenu, schemaMenu: NSMenu, safeModeMenu: NSMenu) {
         self.databaseMenu = databaseMenu
@@ -112,6 +122,8 @@ internal final class ToolbarActivityView: NSView {
         scopeSeparator.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil)
         scopeSeparator.symbolConfiguration = NSImage.SymbolConfiguration(scale: .small)
         scopeSeparator.contentTintColor = .tertiaryLabelColor
+        // Scaled, not clipped, so the chevron is gone by the time the schema it points at starts to go.
+        scopeSeparator.imageScaling = .scaleProportionallyDown
         scopeSeparator.setAccessibilityElement(false)
 
         spinner.style = .spinning
@@ -122,16 +134,22 @@ internal final class ToolbarActivityView: NSView {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
-        databaseButton.setContentCompressionResistancePriority(.defaultLow + 50, for: .horizontal)
-        schemaButton.setContentCompressionResistancePriority(.defaultLow + 40, for: .horizontal)
+        // Narrowing, both names truncate to a few letters, then the chevron goes, then the schema, then the database.
+        schemaButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 20, for: .horizontal)
+        databaseButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 25, for: .horizontal)
+        scopeSeparator.setContentCompressionResistancePriority(Self.yieldsToToolbar + 30, for: .horizontal)
+        let schemaFloor = schemaButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+        schemaFloor.priority = Self.yieldsToToolbar + 45
+        let databaseFloor = databaseButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+        databaseFloor.priority = Self.yieldsToToolbar + 46
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let stack = NSStackView(views: [
-            databaseButton, scopeSeparator, schemaButton, spacer, spinner, statusLabel, safeModeButton,
-        ])
+        for view in [databaseButton, scopeSeparator, schemaButton, spacer, spinner, statusLabel, safeModeButton] {
+            stack.addArrangedSubview(view)
+        }
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 6
@@ -140,17 +158,17 @@ internal final class ToolbarActivityView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
-        // Room for a database, a schema and the status at rest; long names truncate before the status does.
-        let preferredWidth = widthAnchor.constraint(equalToConstant: 380)
-        preferredWidth.priority = .defaultLow
+        // The ideal width is the intrinsic one: the toolbar grows the area to it and no further, and may shrink it.
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(Self.yieldsToToolbar, for: .horizontal)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
-            widthAnchor.constraint(lessThanOrEqualToConstant: 520),
-            preferredWidth,
+            widthAnchor.constraint(lessThanOrEqualToConstant: Self.maximumWidth),
+            schemaFloor,
+            databaseFloor,
         ])
 
         setAccessibilityElement(true)
@@ -186,6 +204,8 @@ internal final class ToolbarActivityView: NSView {
         }
 
         statusLabel.toolTip = next.failureMessage
+        // Hidden at rest, so the stack gives its width to the names.
+        spinner.isHidden = !next.isBusy
         if next.isBusy {
             spinner.startAnimation(nil)
         } else {
@@ -193,6 +213,19 @@ internal final class ToolbarActivityView: NSView {
         }
         updateStatusText()
         updateElapsedTimer()
+        updateIdealWidth()
+    }
+
+    override internal var intrinsicContentSize: NSSize {
+        NSSize(width: idealWidth, height: NSView.noIntrinsicMetric)
+    }
+
+    // Not on the elapsed-time tick, so a running query never resizes the titlebar's centre.
+    private func updateIdealWidth() {
+        let ideal = min(Self.maximumWidth, max(Self.restingWidth, stack.fittingSize.width))
+        guard ideal != idealWidth else { return }
+        idealWidth = ideal
+        invalidateIntrinsicContentSize()
     }
 
     private func apply(_ scope: ToolbarActivity.Scope?, to button: NSButton) {

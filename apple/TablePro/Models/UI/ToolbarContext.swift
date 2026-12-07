@@ -46,8 +46,8 @@ internal struct ToolbarContext: Equatable {
     internal let canStopDebugging: Bool
     internal let isPresentingSheet: Bool
 
-    // Only these stable facts may change the toolbar layout or labels. The results mode is here so a switch re-reads
-    // the view switcher at once.
+    // Only these facts may change the toolbar layout or labels. The results mode is here so a switch re-reads the view
+    // switcher at once. Whether anything is staged is the one transient fact: the commit control shows only then.
     internal struct VisibilityKey: Equatable {
         internal let tabKind: TabType?
         internal let resultsMode: ResultsViewMode?
@@ -55,6 +55,7 @@ internal struct ToolbarContext: Equatable {
         internal let supportsImport: Bool
         internal var stagesObjectChanges = false
         internal var showsDebugItems = false
+        internal var hasPendingChange = false
     }
 
     internal var visibilityKey: VisibilityKey {
@@ -64,7 +65,8 @@ internal struct ToolbarContext: Equatable {
             contentMode: contentMode,
             supportsImport: supportsImport,
             stagesObjectChanges: stagesObjectChanges,
-            showsDebugItems: showsDebugItems
+            showsDebugItems: showsDebugItems,
+            hasPendingChange: pendingChange != nil
         )
     }
 

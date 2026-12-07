@@ -65,14 +65,14 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         self.init(managedToolbar: ContextValidatedToolbar(identifier: Self.toolbarIdentifier))
     }
 
-    internal init(managedToolbar: NSToolbar) {
+    internal init(managedToolbar: NSToolbar, autosaves: Bool = SplitViewAutosaveName.allowsAutosave) {
         self.managedToolbar = managedToolbar
         super.init()
         self.managedToolbar.delegate = self
         // Finder's default, and one titlebar row. An autosaved display mode is restored after this, so a user's choice wins.
         self.managedToolbar.displayMode = .iconOnly
         self.managedToolbar.allowsUserCustomization = true
-        self.managedToolbar.autosavesConfiguration = true
+        self.managedToolbar.autosavesConfiguration = autosaves
         self.managedToolbar.centeredItemIdentifiers = [Self.activity]
         // The hop matters: without it the items are mutated part way through the settings write that triggered them.
         AppEvents.shared.keyboardSettingsChanged

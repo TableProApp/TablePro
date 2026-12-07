@@ -6,7 +6,7 @@
 import AppKit
 import TableProPluginKit
 
-// Transient state only dims controls; it never changes the toolbar layout.
+// Transient state only dims controls. The one exception is a change being staged, which brings in the commit control.
 internal enum ToolbarContextResolver {
     // Only the default items hide; one the user added from the palette (Refresh among them) stays and dims.
     internal static let hideableIdentifiers = Set(MainWindowToolbar.defaultItemIdentifiers)
@@ -95,6 +95,10 @@ internal enum ToolbarContextResolver {
         // Only a table tab has a filter bar; a mode without rows dims the item rather than moving the toolbar.
         if key.tabKind != .table {
             hidden.insert(MainWindowToolbar.filter)
+        }
+        // With nothing to save there is no primary action. Create Table keeps it: its change comes and goes per keystroke.
+        if !key.hasPendingChange, key.tabKind != .createTable {
+            hidden.insert(MainWindowToolbar.saveChanges)
         }
         guard let tabKind = key.tabKind else { return hidden }
         switch tabKind {
