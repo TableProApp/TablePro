@@ -55,7 +55,7 @@ struct AIChatQueryResultView: View {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(cell)
                                 .font(themeEngine.valueFontSwiftUI)
-                                .themeForeground(.editorText, native: .primary)
+                                .themeForeground(.gridText, native: .primary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                                 .frame(maxWidth: 220, alignment: .leading)

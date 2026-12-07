@@ -9,6 +9,8 @@ import TableProMCP
 struct AIChatToolUseBlockView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let block: ToolUseBlock
+    // The reply that answered this call. Its turn is hidden from the transcript, so the call card shows it.
+    var result: ToolResultBlock?
 
     @State private var isExpanded: Bool = false
 
@@ -89,6 +91,11 @@ struct AIChatToolUseBlockView: View {
                 CodeWell(prettyInput, font: Self.inputFont)
             }
 
+            if let queryResult {
+                AIChatQueryResultView(result: queryResult, statement: proposedStatement)
+                    .padding(.horizontal, -8)
+            }
+
             if isAwaitingAnswer {
                 ToolApprovalActionsRow(
                     toolUseId: block.id,
@@ -99,6 +106,14 @@ struct AIChatToolUseBlockView: View {
             }
         }
         .padding(.horizontal, 8)
+    }
+
+    private static let queryTools: Set<String> = ["execute_query", "confirm_destructive_operation"]
+
+    private var queryResult: ChatQueryResult? {
+        guard let result, !result.isError, Self.queryTools.contains(block.name) else { return nil }
+        let decoded = ChatQueryResult.decode(result.content)
+        return decoded == .unreadable ? nil : decoded
     }
 
     private var allowsStandingGrant: Bool {

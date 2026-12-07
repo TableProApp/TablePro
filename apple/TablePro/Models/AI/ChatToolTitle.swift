@@ -45,7 +45,7 @@ internal enum ChatToolTitle {
         }
     }
 
-    internal static func stringArgument(_ key: String, in input: JsonValue) -> String? {
+    private static func stringArgument(_ key: String, in input: JsonValue) -> String? {
         guard case .object(let fields) = input, case .string(let value)? = fields[key] else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

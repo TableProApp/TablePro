@@ -224,9 +224,9 @@ private struct AIChatBlockView: View, Equatable {
             MarkdownView(source: text, isStreaming: block.isStreaming)
                 .padding(.horizontal, 8)
         case .toolUse(let useBlock):
-            AIChatToolUseBlockView(block: useBlock)
+            AIChatToolUseBlockView(block: useBlock, result: toolCalls.result(answering: block.id))
         case .toolResult(let resultBlock):
-            AIChatToolResultBlockView(block: resultBlock, call: toolCalls.call(answeredBy: block.id))
+            AIChatToolResultBlockView(block: resultBlock)
         case .attachment:
             EmptyView()
         case .reasoning(let reasoning):
