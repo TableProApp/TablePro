@@ -1257,7 +1257,12 @@ struct ConnectionListView: View {
         openConnectionForDataImport()
         switch handoff {
         case .open(let connectionId):
-            open(connectionId)
+            // A new or imported connection opens over a row with unsaved edits only after the discard question.
+            if presenter.isHeldByEditor, selectedConnectionUUID != connectionId, !isMacOnly(connectionId) {
+                connectionAwaitingDiscard = connectionId
+            } else {
+                open(connectionId)
+            }
         case .reveal(let connectionIds):
             reveal(connectionIds)
         case nil:
