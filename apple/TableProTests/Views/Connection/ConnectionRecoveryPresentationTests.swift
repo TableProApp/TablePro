@@ -49,6 +49,39 @@ struct ConnectionRecoveryPresentationTests {
         )
     }
 
+    @Test("A lost session says it was lost and offers Reconnect; one the user ended says Disconnected")
+    func lostAndDisconnectedRead() {
+        #expect(
+            ConnectionUnavailableView.headline(for: .disconnected(nil), connectionName: "Prod")
+                == String(format: String(localized: "Lost connection to %@"), "Prod")
+        )
+        #expect(
+            ConnectionUnavailableView.headline(for: .disconnectedByUser, connectionName: "Prod")
+                == String(format: String(localized: "Disconnected from %@"), "Prod")
+        )
+        #expect(ConnectionUnavailableView.primaryActionTitle(for: .disconnected(nil)) == String(localized: "Reconnect"))
+    }
+
+    @Test("Details carry the headline, the endpoint and the driver's own words; a pane with no failure has none")
+    func detailsCarryTheDriverText() throws {
+        let connection = TestFixtures.makeConnection()
+        let failure = ConnectionFailureInfo(
+            message: "The server refused the connection.",
+            recoverySuggestion: "Check that it is running.",
+            details: "connection to server at \"127.0.0.1\", port 55999 failed: Connection refused"
+        )
+
+        let details = try #require(ConnectionUnavailableView.copyableDetails(for: .failed(failure), connection: connection))
+        let lines = details.components(separatedBy: "\n")
+
+        #expect(lines.first == ConnectionUnavailableView.headline(for: .failed(failure), connectionName: connection.name))
+        #expect(lines.contains(failure.message))
+        #expect(lines.contains("Check that it is running."))
+        #expect(lines.last == failure.details)
+        #expect(ConnectionUnavailableView.copyableDetails(for: .notConnected, connection: connection) == nil)
+        #expect(ConnectionUnavailableView.copyableDetails(for: .disconnectedByUser, connection: connection) == nil)
+    }
+
     @Test("Opening plugin settings asks Settings to reveal the plugin the failure names, or the first one to update")
     func openPluginSettingsRevealsThePlugin() {
         let opener = WindowOpener()

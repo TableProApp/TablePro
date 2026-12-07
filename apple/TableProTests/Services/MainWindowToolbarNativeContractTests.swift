@@ -5,6 +5,7 @@
 
 import AppKit
 @testable import TablePro
+import TableProUIModels
 import Testing
 
 // Each rule is pinned because breaking it produced the toolbar this one replaced.
@@ -317,19 +318,19 @@ struct MainWindowToolbarNativeContractTests {
         #expect(importMenu.index(of: list) == importMenu.index(of: leaf) + 1)
     }
 
-    // A short list would strip a level from the only menu-bar route to it.
-    @Test("The Safe Mode submenu offers every level")
+    // A short list would strip a level from the only menu-bar route to it: the four choices and the switch reach all six.
+    @Test("The Safe Mode submenu offers every choice and the every-statement switch")
     func safeModeSubmenuOffersEveryLevel() throws {
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
         let database = try #require(menu.items.first { $0.submenu?.title == String(localized: "Database") }?.submenu)
         let safeMode = try #require(
-            database.items.first { $0.title == String(localized: "Safe Mode Level") }?.submenu
+            database.items.first { $0.title == String(localized: "Safe Mode") }?.submenu
         )
 
         safeMode.delegate?.menuNeedsUpdate?(safeMode)
 
         let action = #selector(MainSplitViewController.setSafeModeLevel(_:))
-        #expect(safeMode.items.filter { $0.action == action }.count == SafeModeLevel.allCases.count)
+        #expect(safeMode.items.filter { $0.action == action }.count == SafeModeTile.allCases.count + 1)
     }
 
     // A delegate that clears the menu on open destroys what was added at build time; a check of the built menu missed it.
@@ -355,7 +356,7 @@ struct MainWindowToolbarNativeContractTests {
         let database = try #require(menu.items.first { $0.submenu?.title == String(localized: "Database") }?.submenu)
 
         let server = try #require(database.items.first { $0.title == String(localized: "Server") }?.submenu)
-        for (title, parent) in [(String(localized: "Safe Mode Level"), database), (String(localized: "Session Context"), server)] {
+        for (title, parent) in [(String(localized: "Safe Mode"), database), (String(localized: "Session Context"), server)] {
             let submenu = try #require(parent.items.first { $0.title == title }?.submenu, "\(title)")
             #expect(submenu.delegate != nil, "\(title) needs a delegate to fill it")
         }

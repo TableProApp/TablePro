@@ -347,6 +347,7 @@ struct WelcomeRowPresentationTests {
             iconName: nil,
             identityColor: nil,
             environment: .production,
+            safeModeLevel: .alert,
             tags: [],
             hiddenTagCount: 0,
             groupLabel: nil,

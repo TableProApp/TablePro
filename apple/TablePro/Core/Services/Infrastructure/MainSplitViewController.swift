@@ -1002,7 +1002,7 @@ internal final class MainSplitViewController: NSSplitViewController {
                     self?.performUnavailablePrimaryAction(reason, for: connectionId)
                 },
                 onRetry: { [weak self] in self?.reconnectWorkspace(connectionId) },
-                onManageConnections: { [weak self] in self?.openConnectionList() }
+                onShowConnections: { [weak self] in self?.openConnectionList() }
             )
         } else if pane == .content,
                   let session = workspace.session,

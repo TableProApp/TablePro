@@ -3,9 +3,8 @@ import SwiftUI
 
 internal struct SetupGuideHero: View {
     let step: SetupGuideStep
+    let stepCount: Int
     let headingFocused: AccessibilityFocusState<Bool>.Binding
-
-    static let stepCount = 4
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -13,7 +12,7 @@ internal struct SetupGuideHero: View {
                 .accessibilityHidden(true)
                 .padding(.bottom, 12)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: Self.stepLabel(of: step))
+                Text(verbatim: Self.stepLabel(of: step, count: stepCount))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
@@ -58,15 +57,17 @@ internal struct SetupGuideHero: View {
         case .import: 2
         case .firstConnection: 3
         case .options: 4
+        case .signIn: 5
+        case .usageData: 6
         }
     }
 
-    static func stepLabel(of step: SetupGuideStep) -> String {
-        String(format: String(localized: "Step %lld of %lld"), index(of: step), stepCount)
+    static func stepLabel(of step: SetupGuideStep, count: Int) -> String {
+        String(format: String(localized: "Step %lld of %lld"), index(of: step), count)
     }
 
-    static func announcement(of step: SetupGuideStep) -> String {
-        String(format: String(localized: "Step %1$lld of %2$lld, %3$@"), index(of: step), stepCount, title(of: step))
+    static func announcement(of step: SetupGuideStep, count: Int) -> String {
+        String(format: String(localized: "Step %1$lld of %2$lld, %3$@"), index(of: step), count, title(of: step))
     }
 
     static func title(of step: SetupGuideStep) -> String {
@@ -75,6 +76,8 @@ internal struct SetupGuideHero: View {
         case .import: String(localized: "Import from Other Apps")
         case .firstConnection: String(localized: "First Connection")
         case .options: String(localized: "Appearance and Keys")
+        case .signIn: String(localized: "Sign In to TablePro")
+        case .usageData: String(localized: "Share Usage Data?")
         }
     }
 
@@ -88,6 +91,10 @@ internal struct SetupGuideHero: View {
             String(localized: "Choose what opens when you finish.")
         case .options:
             String(localized: "Changes apply now. You can change them later in Settings.")
+        case .signIn:
+            String(localized: "Your account unlocks the features your plan includes, on up to 3 devices. Everything else works without an account.")
+        case .usageData:
+            String(localized: "Help decide what to improve next. You can change this later in Settings.")
         }
     }
 
@@ -97,6 +104,8 @@ internal struct SetupGuideHero: View {
         case .import: "square.and.arrow.down.on.square"
         case .firstConnection: "externaldrive.connected.to.line.below"
         case .options: "slider.horizontal.3"
+        case .signIn: "person.crop.circle"
+        case .usageData: "chart.bar.xaxis"
         }
     }
 }

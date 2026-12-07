@@ -7,6 +7,8 @@ internal enum SetupGuideStep: Hashable, Sendable {
     case `import`
     case firstConnection
     case options
+    case signIn
+    case usageData
 }
 
 internal enum SetupGuideOrigin: Hashable, Sendable {
@@ -73,6 +75,13 @@ internal final class SetupGuideModel: ObservableObject {
         var presetCatalog: KeyboardPresetCatalog?
         var clock: any Clock<Duration>
         var probeLimit: Duration
+        // The pages after options: Sign In only while signed out, usage data only while the organization allows it.
+        var isSignedIn: @MainActor () -> Bool = { true }
+        var offersUsageData: @MainActor () -> Bool = { false }
+        var sharesUsageData: @MainActor () -> Bool = { false }
+        var setSharesUsageData: @MainActor (Bool) -> Void = { _ in }
+        var signIn: @MainActor () -> Void = {}
+        var didOfferSignIn: @MainActor () -> Void = {}
 
         @MainActor internal static var live: Dependencies {
             Dependencies(
@@ -83,7 +92,16 @@ internal final class SetupGuideModel: ObservableObject {
                 keyboard: { AppSettingsManager.shared.keyboard },
                 presetCatalog: KeyboardPresetCatalog.bundled(),
                 clock: ContinuousClock(),
-                probeLimit: .seconds(2)
+                probeLimit: .seconds(2),
+                isSignedIn: { AccountServices.shared.isSignedIn || AccountServices.shared.hasLicenseKeyToExchange },
+                offersUsageData: { ManagedPolicyCenter.shared.snapshot.allowsUsageData },
+                sharesUsageData: { AppSettingsManager.shared.general.shareAnalytics },
+                setSharesUsageData: { AppSettingsManager.shared.general.shareAnalytics = $0 },
+                signIn: { SignInWindowController.present(purpose: .firstLaunch) },
+                // The guide asked, so the one-time sign-in window after it does not ask again.
+                didOfferSignIn: {
+                    AppStorageEnvironment.shared.defaults.set(true, forKey: PreferenceKeys.signInPromptShown.name)
+                }
             )
         }
     }
@@ -109,6 +127,10 @@ internal final class SetupGuideModel: ObservableObject {
     @Published internal private(set) var importedIds: [UUID] = []
     @Published private var importOrigin: ImportOrigin = .ownMachineOrAccount
     @Published internal private(set) var shortcuts: SetupGuideShortcuts?
+    // Seeded from the setting the first time the page opens, so Back and Continue keep the choice; written back only
+    // on finishing there, only if it changed, and only while the organization still allows usage data.
+    @Published internal var sharesUsageData = false
+    private var sharedUsageDataBefore: Bool?
     internal private(set) var importedAppId: String?
     internal private(set) var isWaitingForProbe = false
     internal private(set) var hasScanned = false
@@ -152,7 +174,9 @@ internal final class SetupGuideModel: ObservableObject {
             String(localized: "Continue")
         case .import:
             importTitle
-        case .options:
+        case .options, .signIn:
+            optionalPage(after: step) == nil ? finishTitle : String(localized: "Continue")
+        case .usageData:
             finishTitle
         }
     }
@@ -234,9 +258,36 @@ internal final class SetupGuideModel: ObservableObject {
             continueFromImport()
         case .firstConnection:
             go(to: .options)
-        case .options:
+        case .options, .signIn:
+            if let next = optionalPage(after: step) {
+                go(to: next)
+            } else {
+                end(ending)
+            }
+        case .usageData:
+            if dependencies.offersUsageData(), let before = sharedUsageDataBefore, sharesUsageData != before {
+                dependencies.setSharesUsageData(sharesUsageData)
+            }
             end(ending)
         }
+    }
+
+    // Skip ends the guide from these pages too, and changes neither the sign-in nor the setting.
+    private func optionalPage(after step: SetupGuideStep) -> SetupGuideStep? {
+        if step == .options, !dependencies.isSignedIn() { return .signIn }
+        if step == .options || step == .signIn, dependencies.offersUsageData() { return .usageData }
+        return nil
+    }
+
+    internal func signIn() {
+        dependencies.signIn()
+    }
+
+    // The last page this run can reach numbers the total, so a signed-in Mac does not finish on "Step 4 of 6".
+    internal var stepCount: Int {
+        if dependencies.offersUsageData() { return SetupGuideHero.index(of: .usageData) }
+        if !dependencies.isSignedIn() { return SetupGuideHero.index(of: .signIn) }
+        return SetupGuideHero.index(of: .options)
     }
 
     internal func skip() {
@@ -245,7 +296,11 @@ internal final class SetupGuideModel: ObservableObject {
     }
 
     internal func back() {
-        guard canGoBack, let previous = history.popLast() else { return }
+        guard canGoBack, var previous = history.popLast() else { return }
+        // A sign-in made from its page retires the page, so Back goes past it.
+        if previous == .signIn, dependencies.isSignedIn(), let earlier = history.popLast() {
+            previous = earlier
+        }
         // Origin's Continue recorded the choice; going back to it takes that back.
         if previous == .origin {
             recorded = nil
@@ -298,6 +353,13 @@ internal final class SetupGuideModel: ObservableObject {
         switch next {
         case .import: beginScan()
         case .options: prepareShortcuts()
+        case .signIn: dependencies.didOfferSignIn()
+        case .usageData:
+            if sharedUsageDataBefore == nil {
+                let current = dependencies.sharesUsageData()
+                sharedUsageDataBefore = current
+                sharesUsageData = current
+            }
         case .origin, .firstConnection: break
         }
     }

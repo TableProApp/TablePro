@@ -38,6 +38,7 @@ internal struct WelcomeConnectionRowModel: Equatable {
     internal let iconName: String?
     internal let identityColor: ConnectionColor?
     internal let environment: ConnectionEnvironment
+    internal let safeModeLevel: SafeModeLevel
     internal let tags: [WelcomeTagLabel]
     internal let hiddenTagCount: Int
     internal let groupLabel: WelcomeTagLabel?
@@ -177,6 +178,7 @@ internal enum WelcomeRowPresentation {
             iconName: connection.iconName,
             identityColor: connection.identityColor,
             environment: ConnectionEnvironment.stored(in: connection.additionalFields),
+            safeModeLevel: connection.safeModeLevel,
             tags: Array(labels.prefix(visibleTagLimit)),
             hiddenTagCount: max(0, labels.count - visibleTagLimit),
             groupLabel: section == .connections ? nil : group.map { groupLabel($0) },
@@ -204,6 +206,7 @@ internal enum WelcomeRowPresentation {
             iconName: row.iconName,
             identityColor: row.identityColor,
             environment: row.environment,
+            safeModeLevel: row.safeModeLevel,
             tags: row.tags,
             hiddenTagCount: row.hiddenTagCount,
             groupLabel: row.groupLabel,
@@ -238,6 +241,7 @@ internal enum WelcomeRowPresentation {
             iconName: LibrarySymbolCatalog.normalizedName(exportable.iconName),
             identityColor: exportable.color.flatMap { ConnectionColor(rawValue: $0) }.flatMap { $0.isDefault ? nil : $0 },
             environment: ConnectionEnvironment.stored(in: exportable.additionalFields),
+            safeModeLevel: database.safeModeLevel,
             tags: [],
             hiddenTagCount: 0,
             groupLabel: nil,

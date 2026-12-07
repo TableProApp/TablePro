@@ -765,15 +765,15 @@ struct WorkspaceRailCellTextTests {
         #expect(label.frame == plain.renderedLabel?.frame)
     }
 
-    /// The rail now draws the tile Welcome and the switcher draw, filled with the identity colour,
-    /// in place of the dot it used to put on a state-tinted glyph.
-    @Test("The tile carries the identity colour and the engine glyph keeps its shape")
+    // The identity color tints the engine symbol on the neutral tile Welcome and the switcher draw too.
+    @Test("The engine symbol carries the identity color and the tile stays neutral")
     func tileCarriesTheIdentity() throws {
         let coloured = try #require(configuredCell(for: makeEntry(color: .red)).renderedTile)
         let plain = try #require(configuredCell(for: makeEntry()).renderedTile)
 
-        #expect(coloured.fillsWithIdentity)
-        #expect(!plain.fillsWithIdentity)
+        #expect(coloured.tintsGlyphWithIdentity)
+        #expect(!plain.tintsGlyphWithIdentity)
+        #expect(resolved(coloured.glyphTint, in: .aqua) == resolved(NSColor(ConnectionColor.red.color), in: .aqua))
         let brand = NSColor(makeEntry().connection.brandColor)
         #expect(resolved(plain.glyphTint, in: .aqua) == resolved(brand, in: .aqua))
         #expect(resolved(plain.glyphTint, in: .darkAqua) == resolved(ConnectionTileMetrics.glyphColor(brand: brand), in: .darkAqua))

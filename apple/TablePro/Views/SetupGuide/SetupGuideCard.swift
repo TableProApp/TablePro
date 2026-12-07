@@ -103,40 +103,38 @@ private struct SymbolReplaceTransition: ViewModifier {
     }
 }
 
-internal struct SetupGuideChoiceButtonStyle: ButtonStyle {
+// One of a few choices: a system toggle button that turns on only, as a radio group does, with the detail in the
+// label color so it stays legible on the selected fill.
+internal struct SetupGuideChoiceTile: View {
+    let symbol: String
+    let title: String
+    let detail: String
     let isSelected: Bool
-    var size: SetupGuideCardSize = .row
-
-    func makeBody(configuration: Configuration) -> some View {
-        SetupGuideChoiceCard(configuration: configuration, isSelected: isSelected, size: size)
-    }
-}
-
-private struct SetupGuideChoiceCard: View {
-    let configuration: ButtonStyleConfiguration
-    let isSelected: Bool
-    let size: SetupGuideCardSize
-
-    @State private var isHovered = false
-    @Environment(\.isEnabled) private var isEnabled
+    let select: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            configuration.label
-            Spacer(minLength: 0)
-            SetupGuideCardIndicator(kind: .single, isOn: isSelected, size: size)
+        Toggle(isOn: Binding(
+            get: { isSelected },
+            set: { isOn in
+                guard isOn else { return }
+                select()
+            }
+        )) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                    Text(verbatim: detail)
+                        .font(.subheadline)
+                }
+            } icon: {
+                Image(systemName: symbol)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, size == .row ? 16 : 12)
-        .padding(.vertical, size == .row ? 12 : 10)
-        .frame(maxWidth: .infinity, minHeight: size == .row ? 60 : 40, alignment: .leading)
-        .opacity(isEnabled ? 1 : 0.5)
-        .modifier(SetupGuideCardBackground(
-            size: size,
-            isSelected: isSelected,
-            isHovered: isHovered,
-            isPressed: configuration.isPressed
-        ))
-        .onHover { isHovered = $0 }
+        .toggleStyle(.button)
+        .buttonBorderShape(.roundedRectangle)
+        .flexibleButtonSizing()
+        .heroControlSize()
     }
 }
 
@@ -193,51 +191,6 @@ private struct PressReportingButtonStyle: ButtonStyle {
             .onValueChange(of: configuration.isPressed) { _, pressed in
                 isPressed = pressed
             }
-    }
-}
-
-internal struct SetupGuideCardLabel: View {
-    let symbol: String
-    let title: String
-    let detail: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 22))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.tint)
-                .frame(width: 36, height: 36)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .font(.headline)
-                Text(verbatim: detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-internal struct SetupGuideCompactCardLabel: View {
-    let symbol: String
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.body)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.tint)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            Text(verbatim: title)
-                .font(.body)
-                .lineLimit(1)
-        }
     }
 }
 

@@ -41,7 +41,7 @@ internal struct ConnectionTile: View {
             .frame(width: size, height: size)
             .background {
                 RoundedRectangle(cornerRadius: ConnectionTileMetrics.cornerRadius(for: size), style: .continuous)
-                    .fill(fill)
+                    .fill(.quaternary)
             }
             .accessibilityHidden(true)
     }
@@ -56,16 +56,13 @@ internal struct ConnectionTile: View {
                 width: ConnectionTileMetrics.glyphSide(for: size),
                 height: ConnectionTileMetrics.glyphSide(for: size)
             )
-        if let identityColor {
-            image.foregroundStyle(Color.legibleForeground(on: identityColor.color))
-        } else {
-            image.selectionAwareTint(Color(nsColor: ConnectionTileMetrics.glyphColor(brand: NSColor(type.themeColor))))
-        }
+        image.selectionAwareTint(glyphColor)
     }
 
-    private var fill: AnyShapeStyle {
-        guard let identityColor else { return AnyShapeStyle(.quaternary) }
-        return AnyShapeStyle(identityColor.color)
+    // A connection's color tints its engine symbol on the neutral tile, never the tile itself.
+    private var glyphColor: Color {
+        if let identityColor { return identityColor.color }
+        return Color(nsColor: ConnectionTileMetrics.glyphColor(brand: NSColor(type.themeColor)))
     }
 }
 
@@ -144,7 +141,7 @@ private struct WelcomeConnectionAccessories: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ConnectionEnvironmentLabel(environment: model.environment)
+            ConnectionEnvironmentLabel(environment: model.environment, safeMode: model.safeModeLevel)
 
             if model.isDriverRejected {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -169,23 +166,26 @@ private struct WelcomeConnectionAccessories: View {
 }
 
 internal struct ConnectionEnvironmentLabel: View {
-    let environment: ConnectionEnvironment
+    let badge: ConnectionEnvironmentBadge?
+
+    init(environment: ConnectionEnvironment, safeMode: SafeModeLevel) {
+        badge = ConnectionEnvironmentBadge(environment: environment, safeMode: safeMode)
+    }
 
     var body: some View {
-        if let symbolName = environment.symbolName, let spokenName = environment.accessibilityName {
+        if let badge {
             HStack(spacing: 3) {
-                Image(systemName: symbolName)
+                Image(systemName: badge.safeModeSymbol)
                     .imageScale(.small)
-                    .selectionAwareTint(environment.tint)
                     .accessibilityHidden(true)
-                Text(environment.displayName)
+                Text(badge.title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .foregroundStyle(.secondary)
             .fixedSize()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(spokenName))
+            .accessibilityLabel(Text(badge.accessibilityLabel))
         }
     }
 }
