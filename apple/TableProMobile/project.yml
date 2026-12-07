@@ -299,6 +299,7 @@ targets:
           - TableProSyncTransport
           - TableProTabularIO
           - TableProTLSClientIdentity
+          - TableProUIModels
           - TableProWireIO
       - package: TableProOracle
         product: TableProOracleCore
