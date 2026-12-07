@@ -21,7 +21,7 @@ struct LicenseNoticeActionButton: View {
                 .countsUpgradeClicks(from: referrer)
         case .openAccountSettings(let page):
             Button(action.title) {
-                WindowOpener.shared.openSettings(page.map(SettingsLocation.init(page:)) ?? .root(.account))
+                WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
             }
         case .retryValidation:
             HStack(spacing: 6) {
@@ -171,7 +171,7 @@ extension LicenseNoticeAction {
             Telemetry.shared.upgradeClicked(from: referrer)
             WebPageOpener.open(SupportLinks.pricing(referrer), scope: .https)
         case .openAccountSettings(let page):
-            WindowOpener.shared.openSettings(page.map(SettingsLocation.init(page:)) ?? .root(.account))
+            WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
         case .retryValidation:
             WindowOpener.shared.openSettings(tab: .account)
             Task { await AccountServices.shared.checkNow() }

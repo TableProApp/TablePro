@@ -35,6 +35,8 @@ struct SSHProfileEditorView: View {
     var initialTOTPSecret: String?
     var onSave: ((SSHProfile) -> Void)?
     var onDelete: (() -> Void)?
+    // Settings lists remove a profile themselves, so their sheet offers Cancel and Save only.
+    var allowsDeletion = true
 
     @State private var draft = SSHProfileDraft()
     @State private var baseline = SSHProfileDraft()
@@ -61,7 +63,7 @@ struct SSHProfileEditorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        DialogScaffold(isStored ? String(localized: "Edit SSH Profile") : String(localized: "New SSH Profile")) {
             Form {
                 Section(String(localized: "Profile")) {
                     TextField(String(localized: "Name"), text: $draft.name, prompt: Text("My Server"))
@@ -82,9 +84,21 @@ struct SSHProfileEditorView: View {
                 )
             }
             .formStyle(.grouped)
-
-            Divider()
-            bottomBar
+        } auxiliary: {
+            footerStatus
+        } actions: {
+            Button(String(localized: "Test Connection"), action: testConnection)
+                .disabled(test == .running || !draft.server.validationIssues.isEmpty)
+                .accessibilityIdentifier("ssh-profile-test")
+            DialogButtons(
+                primary: DialogAction(
+                    isStored ? String(localized: "Save") : String(localized: "Add"),
+                    isEnabled: draft.validationIssues.isEmpty,
+                    identifier: "ssh-profile-save",
+                    perform: saveProfile
+                ),
+                cancel: DialogAction(String(localized: "Cancel"), identifier: "ssh-profile-cancel") { dismiss() }
+            )
         }
         .frame(minWidth: 520, idealWidth: 520, minHeight: 440, idealHeight: 560)
         .onAppear(perform: load)
@@ -99,30 +113,16 @@ struct SSHProfileEditorView: View {
         }
     }
 
-    private var bottomBar: some View {
-        DialogFooter {
-            if isStored {
-                Button(String(localized: "Delete Profile"), role: .destructive) {
-                    pendingDeletion = PendingProfileDeletion.make(kind: .ssh, id: profileId, name: baseline.trimmedName)
-                }
-                .disabled(usageUnknown)
-                .accessibilityIdentifier("ssh-profile-delete")
-                .profileDeletionAlert($pendingDeletion) { _ in deleteProfile() }
+    @ViewBuilder private var footerStatus: some View {
+        if isStored, allowsDeletion {
+            Button(String(localized: "Delete Profile"), role: .destructive) {
+                pendingDeletion = PendingProfileDeletion.make(kind: .ssh, id: profileId, name: baseline.trimmedName)
             }
-            statusLabel
-        } actions: {
-            Button(String(localized: "Test Connection"), action: testConnection)
-                .disabled(test == .running || !draft.server.validationIssues.isEmpty)
-                .accessibilityIdentifier("ssh-profile-test")
-            Button(String(localized: "Cancel")) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("ssh-profile-cancel")
-            Button(isStored ? String(localized: "Save") : String(localized: "Create")) { saveProfile() }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!draft.validationIssues.isEmpty)
-                .accessibilityIdentifier("ssh-profile-save")
+            .disabled(usageUnknown)
+            .accessibilityIdentifier("ssh-profile-delete")
+            .profileDeletionAlert($pendingDeletion) { _ in deleteProfile() }
         }
-        .padding()
+        statusLabel
     }
 
     @ViewBuilder private var statusLabel: some View {

@@ -187,9 +187,9 @@ struct WindowOpenerTests {
 
     @Test("A Settings link routes its pane to the presenter")
     func aSettingsLinkRoutesItsPane() async {
-        await LaunchIntentRouter.shared.route(.openSettings(.root(.mcp)))
+        await LaunchIntentRouter.shared.route(.openSettings(.root(.ai)))
 
-        #expect(opened.settings == [.open(.root(.mcp))])
+        #expect(opened.settings == [.open(.root(.ai))])
     }
 
     @Test("A bare Settings link asks for no pane")

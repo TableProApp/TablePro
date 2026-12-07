@@ -31,7 +31,7 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
         controller.showAndActivate()
     }
 
-    // A loaded plugin opens its page; anything else asks the Extensions pane to find it once its list loads.
+    // A loaded plugin opens its page; anything else asks the Plugins pane to find it once its list loads.
     internal static func presentPlugin(revealing pluginId: String?) {
         let location = pluginId.map { SettingsLocation(route: .plugin(id: $0)) } ?? .root(.plugins)
         let controller = sharedController(opening: location)

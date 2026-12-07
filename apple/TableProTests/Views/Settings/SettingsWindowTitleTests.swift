@@ -171,21 +171,22 @@ extension GlobalStateSuites {
             await host.tearDown()
         }
 
-        @Test("A stored MCP pane restores the window titled MCP")
-        func storedMCPPaneRestoresTheMCPTitle() async throws {
+        @Test("A stored MCP pane of an earlier build restores the window on AI, where MCP now lives")
+        func storedMCPPaneRestoresTheAIPane() async throws {
             let host = try Host()
             AppStorageEnvironment.shared.defaults.set("mcp", forKey: PreferenceKeys.selectedSettingsPane.name)
             let (_, window) = host.makeSplit()
-            #expect(window.title == "MCP")
+            #expect(window.title == SettingsPane.ai.title)
             await host.tearDown()
         }
 
         // The rawValue is the persisted pane and the deep-link id, so it outlives any title.
         @Test("Pane identifiers survive title changes")
         func paneIdentifiersSurviveTitleChanges() {
-            #expect(SettingsPane.mcp.rawValue == "mcp")
+            #expect(SettingsPane.ai.rawValue == "ai")
+            #expect(SettingsPane.plugins.rawValue == "plugins")
             #expect(SettingsPane.account.rawValue == "account")
-            #expect(SettingsPane.account.urlIdentifier == "license")
+            #expect(SettingsPane.account.urlIdentifier == "account")
         }
 
         // Replaces "Navigating with no pane reads the stored pane": Cmd-, on an open window only brings it forward.
@@ -244,8 +245,8 @@ extension GlobalStateSuites {
             #expect(host.persistedPane == SettingsPane.editor.rawValue)
 
             // A pick in the sidebar, by contrast, persists.
-            split.model.select(.mcp)
-            #expect(host.persistedPane == SettingsPane.mcp.rawValue)
+            split.model.select(.connections)
+            #expect(host.persistedPane == SettingsPane.connections.rawValue)
             await host.tearDown()
         }
 

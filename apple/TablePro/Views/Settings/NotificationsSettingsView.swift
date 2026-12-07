@@ -9,7 +9,7 @@ struct NotificationsSettingsView: View {
     @StateObject private var permission = NotificationPermissionMonitor()
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: "settings-pane-notifications") {
             if settings.isEnabled, permission.status == .denied {
                 Section {
                     permissionRow
@@ -18,31 +18,23 @@ struct NotificationsSettingsView: View {
 
             Section {
                 Toggle(isOn: $settings.isEnabled) {
-                    Text("Show notifications")
-                    Text("""
-                        When long-running work finishes out of sight, an agent needs your answer or its reply fails, an \
-                        extension can't load or update, or another device asks for your account's keys.
-                        """)
+                    SettingsRowLabel(.showNotifications)
                 }
                 .accessibilityIdentifier("notifications-enabled-toggle")
+                .settingsRow(.showNotifications)
 
                 Picker(selection: threshold) {
                     ForEach(settings.thresholdOptions, id: \.self) { seconds in
                         Text(verbatim: SettingsFormat.duration(seconds: seconds)).tag(seconds)
                     }
                 } label: {
-                    Text("Treat work as long-running after")
-                    Text(
-                        "When work this long finishes out of sight, its tab is marked and, with notifications on, a notification shows."
-                    )
+                    SettingsRowLabel(.longRunningThreshold)
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("notifications-threshold-picker")
+                .settingsRow(.longRunningThreshold)
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-pane-notifications")
         .task(id: visit.count) {
             await permission.refresh()
         }

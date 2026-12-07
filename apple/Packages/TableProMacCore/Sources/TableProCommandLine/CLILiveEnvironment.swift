@@ -54,12 +54,12 @@ enum CLILive {
         case .serverTurnedOff?:
             return CLIFailure(
                 .refused,
-                "TablePro's MCP server is turned off, and the tablepro command reaches TablePro through it. Turn it on under Settings > MCP."
+                "TablePro's MCP server is turned off, and the tablepro command reaches TablePro through it. Turn it on under Settings > AI."
             )
         case .serverFailedToStart?:
             return CLIFailure(
                 .failure,
-                "TablePro's MCP server is on but could not start. Open Settings > MCP in TablePro to see why, then run the command again."
+                "TablePro's MCP server is on but could not start. Open Settings > AI in TablePro to see why, then run the command again."
             )
         case .launchFailed?, .timeout?, nil:
             return CLIFailure(.failure, "TablePro did not start its MCP server: \(error.localizedDescription)")

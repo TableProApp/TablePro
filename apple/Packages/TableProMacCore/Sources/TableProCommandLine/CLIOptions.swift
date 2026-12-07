@@ -63,7 +63,7 @@ struct SchemaOption: ParsableArguments {
 }
 
 struct LimitOption: ParsableArguments {
-    @Option(help: ArgumentHelp("Rows to return, up to Maximum row limit in Settings > MCP.", valueName: "rows"))
+    @Option(help: ArgumentHelp("Rows to return, up to Maximum row limit in Settings > AI.", valueName: "rows"))
     var limit: Int?
 
     func validate() throws {

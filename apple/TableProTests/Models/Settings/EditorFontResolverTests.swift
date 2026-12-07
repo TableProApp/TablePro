@@ -81,26 +81,26 @@ struct MonospacedFontFamiliesTests {
 }
 
 @MainActor
-struct TypographyRowsTests {
+struct TypographyRowTests {
     private let families = EditorFontResolver.familyOptions(from: ["Menlo", "Monaco"])
 
     @Test("An installed family adds no extra item")
     func installedFamilyIsListed() {
-        #expect(TypographyRows.missingFamily("Menlo", in: families) == nil)
-        #expect(TypographyRows.missingFamily(EditorFontResolver.systemMonoId, in: families) == nil)
+        #expect(TypographyRow.missingFamily("Menlo", in: families) == nil)
+        #expect(TypographyRow.missingFamily(EditorFontResolver.systemMonoId, in: families) == nil)
     }
 
     @Test("A saved family that is gone stays selectable under its own name")
     func missingFamilyIsKept() {
-        #expect(TypographyRows.missingFamily("Fira Code", in: families) == "Fira Code")
-        #expect(TypographyRows.notInstalledTitle("Fira Code").contains("Fira Code"))
+        #expect(TypographyRow.missingFamily("Fira Code", in: families) == "Fira Code")
+        #expect(TypographyRow.notInstalledTitle("Fira Code").contains("Fira Code"))
     }
 
     @Test("The size pop-up shows the drawn size and a pick writes the stored field")
     func sizeBindingClamps() {
         let slice = SettingsSlice(TypographySettings(editorFontSize: 40, dataGridFontSize: 5))
-        let editor = TypographyRows.sizeBinding(.editor, of: sliceBinding(slice))
-        let grid = TypographyRows.sizeBinding(.dataGrid, of: sliceBinding(slice))
+        let editor = TypographyRow.sizeBinding(.editor, of: sliceBinding(slice))
+        let grid = TypographyRow.sizeBinding(.dataGrid, of: sliceBinding(slice))
         #expect(editor.wrappedValue == TypographySettings.sizeRange.upperBound)
         #expect(grid.wrappedValue == TypographySettings.sizeRange.lowerBound)
 
@@ -112,8 +112,8 @@ struct TypographyRowsTests {
     @Test("Each domain reads and writes its own family")
     func familyBindingPerDomain() {
         let slice = SettingsSlice(TypographySettings(editorFontFamily: "Menlo", dataGridFontFamily: "Monaco"))
-        let editor = TypographyRows.familyBinding(.editor, of: sliceBinding(slice))
-        let grid = TypographyRows.familyBinding(.dataGrid, of: sliceBinding(slice))
+        let editor = TypographyRow.familyBinding(.editor, of: sliceBinding(slice))
+        let grid = TypographyRow.familyBinding(.dataGrid, of: sliceBinding(slice))
         #expect(editor.wrappedValue == "Menlo")
         #expect(grid.wrappedValue == "Monaco")
 

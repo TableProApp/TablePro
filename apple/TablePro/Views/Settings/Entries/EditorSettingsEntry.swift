@@ -5,7 +5,7 @@ internal struct EditorSettingsEntry: View {
     internal let context: SettingsPaneContext
 
     internal var body: some View {
-        EditorSettingsView(editor: context.settings.editorSlice, typography: context.settings.typographySlice)
+        EditorSettingsView(editor: context.settings.editorSlice)
     }
 }
 

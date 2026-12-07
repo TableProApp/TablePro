@@ -17,9 +17,14 @@ internal struct ConnectionsSettingsEntry: View {
 internal struct ConnectionsSettingsPageEntry: View {
     internal let route: SettingsRoute
     internal let context: SettingsPaneContext
+    @EnvironmentObject private var profiles: ProfilesSettingsModel
 
     internal var body: some View {
         switch route {
+        case .page(.credentialProfiles):
+            CredentialProfilesPage(model: profiles, presentError: context.presentError)
+        case .page(.sshProfiles):
+            SSHProfilesPage(model: profiles, presentError: context.presentError)
         case .page(.linkedFolders):
             LinkedFoldersPage()
         case .page(.trustedLinks):
@@ -31,10 +36,11 @@ internal struct ConnectionsSettingsPageEntry: View {
     }
 }
 
-// The root's counts and both pages read one pair of models, alive as long as the pane host.
+// The root's counts and the pages read one set of models, alive as long as the pane host.
 internal struct ConnectionsStackPresentations: ViewModifier {
     internal let context: SettingsPaneContext
     @ObservedObject private var visit: SettingsPaneVisit
+    @StateObject private var profiles = ProfilesSettingsModel()
     @StateObject private var linkedFolders = LinkedFoldersModel()
     @StateObject private var trustedLinks = TrustedLinksModel()
 
@@ -45,9 +51,11 @@ internal struct ConnectionsStackPresentations: ViewModifier {
 
     internal func body(content: Content) -> some View {
         content
+            .environmentObject(profiles)
             .environmentObject(linkedFolders)
             .environmentObject(trustedLinks)
             .task(id: visit.count) {
+                profiles.refresh()
                 linkedFolders.reload()
                 trustedLinks.refresh()
             }

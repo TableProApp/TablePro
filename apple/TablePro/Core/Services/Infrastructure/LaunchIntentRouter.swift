@@ -178,7 +178,7 @@ internal final class LaunchIntentRouter {
                 recoveryTitle: String(localized: "Open MCP Settings"),
                 window: NSApp.keyWindow
             ) {
-                WindowOpener.shared.openSettings(tab: .mcp)
+                WindowOpener.shared.openSettings(SettingsLocation(row: .mcpServer))
             }
             return
         }

@@ -5,7 +5,7 @@ internal struct GeneralSettingsEntry: View {
 
     internal var body: some View {
         let settings = context.settings
-        GeneralSettingsView(settings: settings.generalSlice, onResetAll: { settings.resetToDefaults() })
+        GeneralSettingsView(settings: settings.generalSlice, tabs: settings.tabsSlice, onResetAll: { settings.resetToDefaults() })
     }
 }
 

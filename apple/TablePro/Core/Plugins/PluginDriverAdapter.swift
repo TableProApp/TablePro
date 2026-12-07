@@ -1429,7 +1429,7 @@ extension PluginDriverAdapter {
         else { return }
         throw ExternalStatementGateError.denied(
             String(
-                format: String(localized: "Update the %@ driver in Settings > Extensions to run this from an external client."),
+                format: String(localized: "Update the %@ driver in Settings > Plugins to run this from an external client."),
                 connection.type.rawValue
             )
         )

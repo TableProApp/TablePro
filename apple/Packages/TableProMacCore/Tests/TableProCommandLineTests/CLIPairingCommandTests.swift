@@ -125,7 +125,7 @@ struct CLIUnpairTests {
             #expect(await rig.run(["unpair"]) == .failure)
             #expect(rig.tokens.current == nil)
             #expect(rig.console.errors.contains("unsupported_token_type"))
-            #expect(rig.console.errors.contains("Settings > MCP"))
+            #expect(rig.console.errors.contains("Settings > AI"))
         }
     }
 
@@ -138,7 +138,7 @@ struct CLIUnpairTests {
             #expect(rig.console.output.isEmpty)
             #expect(rig.console.errors.contains("did not save the revocation"))
             #expect(rig.console.errors.contains("tablepro unpair again"))
-            #expect(rig.console.errors.contains("Settings > MCP"))
+            #expect(rig.console.errors.contains("Settings > AI"))
         }
     }
 
@@ -148,7 +148,7 @@ struct CLIUnpairTests {
             #expect(await rig.run(["unpair"], probe: .notRunning) == .failure)
             #expect(rig.tokens.current == nil)
             #expect(await rig.server.requests.isEmpty)
-            #expect(rig.console.errors.contains("stays listed under Settings > MCP"))
+            #expect(rig.console.errors.contains("stays listed under Settings > AI"))
             #expect(!rig.log.calls.contains("openServer"))
         }
     }
@@ -187,7 +187,7 @@ struct CLIPairTests {
             #expect(rig.console.output == "Paired with TablePro.\n")
             #expect(rig.console.errors == """
             tablepro: approve the tablepro command in TablePro to pair it.
-            tablepro: The previous token is still active. Revoke it under Settings > MCP.
+            tablepro: The previous token is still active. Revoke it under Settings > AI.
 
             """)
         }
@@ -202,7 +202,7 @@ struct CLIPairTests {
             #expect(rig.console.output == "Paired with TablePro.\n")
             #expect(rig.console.errors == """
             tablepro: approve the tablepro command in TablePro to pair it.
-            tablepro: The previous token is still active. Revoke it under Settings > MCP.
+            tablepro: The previous token is still active. Revoke it under Settings > AI.
 
             """)
         }

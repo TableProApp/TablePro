@@ -17,7 +17,7 @@ struct ConnectionsSettingsView: View {
     }
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: "settings-pane-connections") {
             Section {
                 Picker(selection: $settings.connectionHealthCheck) {
                     ForEach(ConnectionHealthCheck.allCases.filter { $0.interval != nil }) { option in
@@ -26,15 +26,10 @@ struct ConnectionsSettingsView: View {
                     Divider()
                     Text(ConnectionHealthCheck.onDemand.title).tag(ConnectionHealthCheck.onDemand)
                 } label: {
-                    Text("Check open connections")
-                    Text(
-                        """
-                        A small query on each open connection catches a drop early. For a database that sleeps \
-                        when idle or bills per query, pick Only when used: it checks when you next use the connection.
-                        """
-                    )
+                    SettingsRowLabel(.healthCheck)
                 }
                 .accessibilityIdentifier("connection-health-check-picker")
+                .settingsRow(.healthCheck)
 
                 Picker(selection: $settings.queryTimeoutSeconds) {
                     ForEach(GeneralSettings.queryTimeoutChoices(including: settings.queryTimeoutSeconds), id: \.self) { seconds in
@@ -43,21 +38,16 @@ struct ConnectionsSettingsView: View {
                     Divider()
                     Text("No limit").tag(0)
                 } label: {
-                    Text("Query timeout")
-                    Text(
-                        "Stops longer queries on drivers that support it. A connection's own timeout overrides this. Applies to connections opened after a change."
-                    )
+                    SettingsRowLabel(.connectionQueryTimeout)
                 }
                 .accessibilityIdentifier("query-timeout-picker")
+                .settingsRow(.connectionQueryTimeout)
             }
 
             RecentConnectionsSection(listPreferences: listPreferences, recentConnections: recentConnections)
 
             ConnectionsPagesSection()
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-pane-connections")
     }
 }
 
@@ -68,10 +58,10 @@ private struct RecentConnectionsSection: View {
     var body: some View {
         Section {
             Toggle(isOn: Binding(get: { listPreferences.showsRecent }, set: { listPreferences.setShowsRecent($0) })) {
-                Text("Show recent connections")
-                Text("Adds a Recent section to the welcome window and the connection switcher.")
+                SettingsRowLabel(.showRecentConnections)
             }
             .accessibilityIdentifier("show-recent-connections-toggle")
+            .settingsRow(.showRecentConnections)
 
             // Stays enabled while Recent is hidden: the history also drives the Last Connected sort.
             LabeledContent {
@@ -82,9 +72,9 @@ private struct RecentConnectionsSection: View {
                 .accessibilityLabel(Text("Clear Recent Connections"))
                 .accessibilityIdentifier("clear-recent-connections-button")
             } label: {
-                Text("Connection history")
-                Text("When you last opened each connection, used by Recent and the Last Connected sort. Stays on this Mac.")
+                SettingsRowLabel(.connectionHistory)
             }
+            .settingsRow(.connectionHistory)
         } header: {
             Text("Recent Connections")
         }
@@ -92,21 +82,39 @@ private struct RecentConnectionsSection: View {
 }
 
 private struct ConnectionsPagesSection: View {
+    @EnvironmentObject private var profiles: ProfilesSettingsModel
     @EnvironmentObject private var linkedFolders: LinkedFoldersModel
     @EnvironmentObject private var trustedLinks: TrustedLinksModel
 
     var body: some View {
         Section {
             SettingsDrillRow(
+                route: SettingsRoute.page(.credentialProfiles),
+                title: SettingsPage.credentialProfiles.title,
+                value: profiles.isLoaded ? SettingsFormat.count(profiles.credentialProfiles.count) : nil
+            )
+            .settingsRow(.drill(.credentialProfiles))
+            SettingsDrillRow(
+                route: SettingsRoute.page(.sshProfiles),
+                title: SettingsPage.sshProfiles.title,
+                value: profiles.isLoaded ? SettingsFormat.count(profiles.sshProfiles.count) : nil
+            )
+            .settingsRow(.drill(.sshProfiles))
+        }
+
+        Section {
+            SettingsDrillRow(
                 route: SettingsRoute.page(.linkedFolders),
                 title: SettingsPage.linkedFolders.title,
                 value: SettingsFormat.count(linkedFolders.folders.count)
             )
+            .settingsRow(.drill(.linkedFolders))
             SettingsDrillRow(
                 route: SettingsRoute.page(.trustedLinks),
                 title: SettingsPage.trustedLinks.title,
                 value: SettingsFormat.count(trustedLinks.entries.count)
             )
+            .settingsRow(.drill(.trustedLinks))
         }
     }
 }

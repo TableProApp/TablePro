@@ -32,7 +32,7 @@ struct SoftwareUpdatePage: View {
     }
 
     var body: some View {
-        Form {
+        SettingsFormPage(identifier: SettingsPage.softwareUpdate.pageIdentifier) {
             Section {
                 LabeledContent {
                     Button(summary.actionTitle) {
@@ -56,15 +56,14 @@ struct SoftwareUpdatePage: View {
             }
 
             Section {
-                Toggle("Automatically check for updates", isOn: automaticallyChecksForUpdates)
+                Toggle(isOn: automaticallyChecksForUpdates) { SettingsRowLabel(.automaticUpdateChecks) }
                     .accessibilityIdentifier("automatic-update-check-toggle")
+                    .settingsRow(.automaticUpdateChecks)
 
-                Toggle(isOn: automaticallyDownloadsUpdates) {
-                    Text("Download and install updates automatically")
-                    Text("A new version downloads in the background and installs the next time you quit TablePro.")
-                }
-                .disabled(!updater.allowsAutomaticUpdates || !updater.automaticallyChecksForUpdates)
-                .accessibilityIdentifier("automatic-update-install-toggle")
+                Toggle(isOn: automaticallyDownloadsUpdates) { SettingsRowLabel(.automaticUpdateDownloads) }
+                    .disabled(!updater.allowsAutomaticUpdates || !updater.automaticallyChecksForUpdates)
+                    .accessibilityIdentifier("automatic-update-install-toggle")
+                    .settingsRow(.automaticUpdateDownloads)
             } header: {
                 Text("Automatic Updates")
             }
@@ -74,14 +73,11 @@ struct SoftwareUpdatePage: View {
                     Text("Stable").tag(UpdateChannel.stable)
                     Text("Beta").tag(UpdateChannel.beta)
                 } label: {
-                    Text("Update channel")
-                    Text("Betas get new features first. Switching back to Stable keeps the beta you have until a newer release ships.")
+                    SettingsRowLabel(.updateChannel)
                 }
                 .accessibilityIdentifier("update-channel-picker")
+                .settingsRow(.updateChannel)
             }
         }
-        .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(SettingsPage.softwareUpdate.pageIdentifier)
     }
 }

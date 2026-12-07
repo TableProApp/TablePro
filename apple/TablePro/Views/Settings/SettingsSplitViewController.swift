@@ -44,6 +44,7 @@ internal final class SettingsSplitViewController: NSSplitViewController, Setting
         model.onLocationChange = { [weak self] _ in self?.syncChrome() }
         model.onUserPick = { Self.persist($0) }
         sidebar.searchEntries = { titles.searchEntries }
+        sidebar.hiddenRows = { titles.hiddenRows }
         sidebar.onSelectPane = { [weak self] pane in
             self?.endEditing()
             self?.model.select(pane)
@@ -65,7 +66,7 @@ internal final class SettingsSplitViewController: NSSplitViewController, Setting
 
     internal static var persistedPane: SettingsPane {
         let stored = AppStorageEnvironment.shared.defaults.string(forKey: PreferenceKeys.selectedSettingsPane.name)
-        return stored.flatMap(SettingsPane.init(rawValue:)) ?? SettingsNavigation.defaultPane
+        return stored.flatMap(SettingsPane.init(storedValue:)) ?? SettingsNavigation.defaultPane
     }
 
     private static func persist(_ pane: SettingsPane) {

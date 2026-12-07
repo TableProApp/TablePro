@@ -9,6 +9,7 @@ struct SettingsTitleResolverTests {
         var isAIEnabled = true
         var isMCPEnabled = true
         var isSignedIn = true
+        var offersAppleIntelligence = true
     }
 
     private let provider = AIProviderConfig(name: "Work Claude")
@@ -21,7 +22,8 @@ struct SettingsTitleResolverTests {
             isSignedIn: { switches.isSignedIn },
             isAIEnabled: { switches.isAIEnabled },
             isMCPEnabled: { switches.isMCPEnabled },
-            changes: { [] }
+            changes: { [] },
+            offersAppleIntelligence: { switches.offersAppleIntelligence }
         ))
     }
 
@@ -103,18 +105,18 @@ struct SettingsTitleResolverTests {
         #expect(!titles.isAvailable(route))
     }
 
-    @Test("Back skips a Tokens entry while the MCP server is off and lands on the MCP root")
+    @Test("Back skips a Tokens entry while the MCP server is off and lands on the AI root")
     func backSkipsMCPPagesWhileTheServerIsOff() {
         let switches = Switches()
         let titles = resolver(switches)
-        let model = SettingsNavigationModel(initial: .root(.mcp), isRouteAvailable: { titles.isAvailable($0) })
-        #expect(model.push(.page(.mcpTokens), in: .mcp))
+        let model = SettingsNavigationModel(initial: .root(.ai), isRouteAvailable: { titles.isAvailable($0) })
+        #expect(model.push(.page(.mcpTokens), in: .ai))
         model.select(.general)
 
         switches.isMCPEnabled = false
         model.goBack()
 
-        #expect(model.location == .root(.mcp))
+        #expect(model.location == .root(.ai))
     }
 
     @Test("A link to a provider page while AI is off opens the AI root")
@@ -127,5 +129,61 @@ struct SettingsTitleResolverTests {
         model.open(SettingsLocation(route: .aiProvider(provider.id)), recordsHistory: true)
 
         #expect(model.location == .root(.ai))
+    }
+
+    @Test("Rows the AI pane hides while AI or the MCP server is off are hidden from search, and only those")
+    func hiddenRowsFollowTheSwitches() {
+        let switches = Switches()
+        let titles = resolver(switches)
+        #expect(titles.hiddenRows.isEmpty)
+
+        switches.isMCPEnabled = false
+        #expect(titles.hiddenRows == SettingsRow.mcpGated)
+        #expect(!titles.hiddenRows.contains(SettingsRow.mcpServer.id))
+
+        switches.isAIEnabled = false
+        #expect(titles.hiddenRows == SettingsRow.mcpGated.union(SettingsRow.aiGated))
+        #expect(!titles.hiddenRows.contains(SettingsRow.defaultAIPolicy.id))
+        #expect(!titles.hiddenRows.contains(SettingsRow.aiEnabled.id))
+    }
+
+    @Test("The Apple Intelligence switch is hidden from search on a Mac the pane does not offer it on")
+    func appleIntelligenceRowFollowsItsOffer() {
+        let switches = Switches()
+        let titles = resolver(switches)
+        switches.offersAppleIntelligence = false
+        #expect(titles.hiddenRows == [SettingsRow.appleIntelligence.id])
+    }
+
+    @Test("Apple Intelligence is offered while it is in use or once this Mac could run it")
+    func appleIntelligenceOffer() {
+        #expect(!AppleIntelligenceAvailability.isOffered(nil, inUse: false))
+        #expect(!AppleIntelligenceAvailability.isOffered(.unavailable(.requiresNewerMacOS), inUse: false))
+        #expect(!AppleIntelligenceAvailability.isOffered(.unavailable(.deviceNotEligible), inUse: false))
+        #expect(AppleIntelligenceAvailability.isOffered(.unavailable(.deviceNotEligible), inUse: true))
+        #expect(AppleIntelligenceAvailability.isOffered(.unavailable(.appleIntelligenceNotEnabled), inUse: false))
+        #expect(AppleIntelligenceAvailability.isOffered(.unavailable(.modelNotReady), inUse: false))
+        #expect(AppleIntelligenceAvailability.isOffered(.available, inUse: false))
+    }
+
+    @Test("A link to Tokens while the MCP server is off opens the AI pane on the MCP server switch")
+    func unavailableGatedPageLandsOnItsSwitch() throws {
+        let switches = Switches()
+        switches.isMCPEnabled = false
+        let titles = resolver(switches)
+        let model = SettingsNavigationModel(initial: .root(.general), isRouteAvailable: { titles.isAvailable($0) })
+
+        model.open(SettingsLocation(page: .mcpTokens), recordsHistory: true)
+        #expect(model.location == .root(.ai))
+        #expect(model.rowReveal.pending?.row == SettingsRow.mcpServer.id)
+
+        let legacy = SettingsLocation(urlPathSegments: ["mcp", "approvals"])
+        model.open(try #require(legacy), recordsHistory: true)
+        #expect(model.location == .root(.ai))
+        #expect(model.rowReveal.pending?.row == SettingsRow.mcpServer.id)
+
+        switches.isAIEnabled = false
+        model.open(SettingsLocation(page: .slashCommands), recordsHistory: true)
+        #expect(model.rowReveal.pending?.row == SettingsRow.aiEnabled.id)
     }
 }

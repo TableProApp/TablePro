@@ -286,7 +286,7 @@ struct SSHAndProxiesProfileRows: View {
                     store.presentSSHProfileCreation()
                 case .manageProfiles:
                     pickerGeneration += 1
-                    WindowOpener.shared.openSettings(tab: .profiles)
+                    WindowOpener.shared.openSettings(SettingsLocation(page: .sshProfiles))
                 }
             }
         )

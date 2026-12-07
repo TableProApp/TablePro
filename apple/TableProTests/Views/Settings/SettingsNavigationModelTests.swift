@@ -308,8 +308,8 @@ struct SettingsNavigationModelTests {
         model.resetHistory()
         #expect(recorder.picks.isEmpty)
 
-        model.select(.mcp)
-        #expect(recorder.picks == [.mcp])
+        model.select(.ai)
+        #expect(recorder.picks == [.ai])
     }
 
     @Test("Removing a route pops the page shown and drops it from history")
@@ -446,5 +446,55 @@ struct SettingsNavigationModelTests {
         #expect(SettingsLocation(pane: .ai, routes: [.page(.manageThemes)]).isRoot)
         #expect(SettingsLocation(route: .aiProvider(UUID())).pane == .ai)
         #expect(SettingsLocation(route: .rejectedPlugin(URL(fileURLWithPath: "/tmp/x.tableplugin"))).pane == .plugins)
+    }
+
+    @Test("An anchored location opens its page, asks to reveal the row and keeps the anchor out of history")
+    func anchoredOpenRequestsAReveal() {
+        let model = SettingsNavigationModel(initial: .root(.editor))
+        let recorder = Recorder()
+        recorder.attach(to: model)
+
+        model.open(SettingsLocation(row: .showConnections), recordsHistory: true)
+
+        #expect(model.location == .root(.general))
+        #expect(model.location.anchor == nil)
+        #expect(recorder.locations == [.root(.general)])
+        #expect(model.rowReveal.pending?.row == SettingsRow.showConnections.id)
+
+        model.goBack()
+        #expect(model.location == .root(.editor))
+    }
+
+    @Test("Opening an anchored location already shown reveals the row again without a history entry")
+    func anchoredOpenOfTheShownLocationRevealsAgain() {
+        let model = SettingsNavigationModel(initial: .root(.general))
+        model.open(SettingsLocation(row: .showConnections), recordsHistory: true)
+        let first = model.rowReveal.pending
+        model.open(SettingsLocation(row: .showConnections), recordsHistory: true)
+
+        #expect(model.rowReveal.pending != nil)
+        #expect(model.rowReveal.pending != first)
+        #expect(!model.canGoBack)
+    }
+
+    @Test("A later open without an anchor drops a reveal nothing landed on")
+    func plainOpenClearsAPendingReveal() {
+        let model = SettingsNavigationModel(initial: .root(.general))
+        model.open(SettingsLocation(row: .keyBindings), recordsHistory: true)
+        model.open(.root(.data), recordsHistory: true)
+        #expect(model.rowReveal.pending == nil)
+    }
+
+    @Test("A reveal is consumed once by the page that lands on it")
+    func revealIsConsumedOnce() throws {
+        let reveal = SettingsRowReveal()
+        reveal.request(SettingsRow.keyBindings.id)
+        let request = try #require(reveal.pending)
+        reveal.consume(request)
+        #expect(reveal.pending == nil)
+
+        reveal.request(SettingsRow.keyBindings.id)
+        reveal.consume(request)
+        #expect(reveal.pending != nil)
     }
 }

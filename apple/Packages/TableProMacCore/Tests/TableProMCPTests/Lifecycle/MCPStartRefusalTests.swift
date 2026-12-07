@@ -63,7 +63,7 @@ struct MCPStartRefusalTests {
         }
         #expect(ContinuousClock().now - started < .seconds(5))
         let message = MCPHandshakeAcquisitionError.serverFailedToStart.localizedDescription
-        #expect(message.contains("Settings > MCP"))
+        #expect(message.contains("Settings > AI"))
         #expect(!message.contains("not running"))
     }
 }

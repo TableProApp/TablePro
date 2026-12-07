@@ -2,7 +2,7 @@ import XCTest
 
 final class AccountSettingsUITests: UITestCase {
     func testUseLicenseKeyCancelsAndBackReturnsToAccount() throws {
-        let app = try launchOpeningURL("tablepro://settings/license")
+        let app = try launchOpeningURL("tablepro://settings/account")
 
         let settings = settingsWindow(in: app)
         XCTAssertTrue(settings.waitToExist(timeout: 10), "A settings link must open the settings window")

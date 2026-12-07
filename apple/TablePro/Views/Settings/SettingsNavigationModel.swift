@@ -45,6 +45,7 @@ final class SettingsNavigationModel {
     private var panePaths: [SettingsPane: SettingsPanePath] = [:]
 
     let pluginReveal = SettingsPluginReveal()
+    let rowReveal = SettingsRowReveal()
 
     var isRouteAvailable: (SettingsRoute) -> Bool
     var titleResolver: (SettingsRoute) -> String?
@@ -125,9 +126,16 @@ final class SettingsNavigationModel {
         apply(current, back: back, forward: forward)
     }
 
-    // Never persists. A page gets its pane root before it in history, so Back returns there.
+    // Never persists. A page gets its pane root before it in history, so Back returns there. The anchor never enters
+    // history; the page that holds the row lands on it, even when the location is already shown.
     func open(_ requested: SettingsLocation, recordsHistory: Bool) {
-        let target = availablePrefix(of: requested)
+        let target = availablePrefix(of: requested.withoutAnchor)
+        let anchor = target == requested.withoutAnchor ? requested.anchor : Self.gateAnchor(of: requested, shown: target)
+        if let anchor {
+            rowReveal.request(anchor)
+        } else {
+            rowReveal.clear()
+        }
         let root = target.root
         guard recordsHistory else {
             apply(target, back: target.isRoot ? [] : [root], forward: [])
@@ -178,7 +186,15 @@ final class SettingsNavigationModel {
         apply(target, back: backStack + [location], forward: [])
     }
 
-    // An unloaded plugin becomes a pending reveal the Extensions pane resolves after its list loads.
+    // An unloaded plugin becomes a pending reveal the Plugins pane resolves after its list loads.
+    // A page that is off right now lands on the switch that turns it on, when that switch is on the page shown instead.
+    private static func gateAnchor(of requested: SettingsLocation, shown target: SettingsLocation) -> SettingsRowID? {
+        guard requested.routes.count > target.routes.count,
+              case .page(let page) = requested.routes[target.routes.count],
+              let gate = page.gateRow, gate.location == target else { return nil }
+        return gate.id
+    }
+
     private func availablePrefix(of requested: SettingsLocation) -> SettingsLocation {
         guard let index = requested.routes.firstIndex(where: { !isRouteAvailable($0) }) else { return requested }
         if case .plugin(let id) = requested.routes[index] {
