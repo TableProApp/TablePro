@@ -19,7 +19,7 @@ paths:
 - **Glass is the controls and navigation layer:** toolbars, sidebars, inspectors, floating bars and the buttons in them. Content (the grid, the editor, values, lists, forms, progress) sits on the window's own background, which `ThemeWindowBackdrop` and `DetailColumnBackdrop` own.
 - **Glass comes from the system:** `.buttonStyle(.glass)` and `.glassProminent`, `glassEffect` on a custom control inside a `GlassEffectContainer` with the controls beside it, so they blend and morph together, and in AppKit `NSButton.BezelStyle.glass`, `NSGlassEffectView` with the content in its `contentView`, and `NSGlassEffectContainerView`. All are macOS 26.
 - **No glass on content, no glass cards, no glass on glass.** A list filling a glass sidebar or inspector takes `.splitItemGlassBackground()`, never a material of its own.
-- **A floating bar has no divider and no background of its own.** It is a `safeAreaBar`, and the automatic scroll edge effect separates it from content (AppKit `NSScrollEdgeEffectStyle`, 26.1). At rest no content sits under it.
+- **A floating bar draws no divider and no background of its own.** It is `.floatingBar(edge:)`: a `safeAreaBar` whose hard scroll edge effect hides what scrolls under it (AppKit `NSScrollEdgeEffectStyle`, 26.1). At rest no content sits under it.
 - **Status that isn't a control isn't glass:** plain text and a system progress indicator. A toolbar item that only reports is unbordered (`isBordered = false`, SwiftUI `.sharedBackgroundVisibility(.hidden)`).
 
 ## Hierarchy and layout
@@ -53,7 +53,7 @@ paths:
   - `.glassProminent` and `.glass`: `.borderedProminent` and `.bordered`.
   - `.controlSize(.extraLarge)`: `.large` on macOS 13, where it doesn't exist.
   - `glassEffect` on a custom control: the system material in the same shape through `themeMaterial(_:_:in:)`, as `DiagramZoomToolbar` does. `GlassEffectContainer`: its content alone.
-  - `safeAreaBar`: `safeAreaInset`.
+  - `safeAreaBar`: `safeAreaInset` on the bar material, both in `.floatingBar(edge:)`.
   - A concentric shape: `RoundedRectangle(cornerRadius:style: .continuous)`, the one place a fixed radius stays.
   - `.buttonSizing(.flexible)`: the label at `.frame(maxWidth: .infinity)`.
   - `.presentationSizing(.fitted)`: the hosting controller's preferred content size.

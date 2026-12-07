@@ -16,7 +16,6 @@ final class ConnectionEditorDetailViewController: NSViewController {
         case recordMissing
     }
 
-    private let store: ConnectionEditorStore
     private let onCloseMissingRecord: () -> Void
     private let makePage: @MainActor (ConnectionEditorPane) -> AnyView
     private var paneHosts: [ConnectionEditorPane: NSHostingController<AnyView>] = [:]
@@ -24,13 +23,11 @@ final class ConnectionEditorDetailViewController: NSViewController {
     private(set) var shownContent: Content?
 
     init(
-        store: ConnectionEditorStore,
         onCloseMissingRecord: @escaping () -> Void,
-        makePage: (@MainActor (ConnectionEditorPane) -> AnyView)? = nil
+        makePage: @escaping @MainActor (ConnectionEditorPane) -> AnyView
     ) {
-        self.store = store
         self.onCloseMissingRecord = onCloseMissingRecord
-        self.makePage = makePage ?? { AnyView(ConnectionEditorPaneView(store: store, pane: $0)) }
+        self.makePage = makePage
         super.init(nibName: nil, bundle: nil)
     }
 
