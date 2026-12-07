@@ -41,7 +41,17 @@ extension MainContentCoordinator {
             }
             guard saved else { return .keep }
             let manager = tabId.map { changeManager(forTab: $0) } ?? changeManager
-            return manager.hasChanges ? .keep : .saved
+            guard !manager.hasChanges else { return .keep }
+            // The save reloads the tab it wrote; the action that asked would find the tab busy and do nothing.
+            if let tabId { await untilIdle(tabId) }
+            return .saved
+        }
+    }
+
+    private func untilIdle(_ tabId: UUID) async {
+        guard tabExecution.isExecuting(tabId) else { return }
+        for await registry in $tabExecution.values where !registry.isExecuting(tabId) {
+            return
         }
     }
 

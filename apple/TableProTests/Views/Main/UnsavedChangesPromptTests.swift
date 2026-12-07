@@ -155,7 +155,7 @@ struct UnsavedChangesPromptTests {
         ])
         #expect(performed().isEmpty)
 
-        #expect(await coordinator.saveStagedObjectOperations())
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
         #expect(performed().count == 2)
         #expect(coordinator.stagedObjectOperations.isEmpty)
     }
@@ -169,7 +169,7 @@ struct UnsavedChangesPromptTests {
         ))
         #expect(performed().isEmpty)
 
-        #expect(await coordinator.saveStagedObjectOperations())
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
         #expect(performed() == [.dropContainer(schema, dropsDependentObjects: true)])
     }
 
@@ -180,7 +180,7 @@ struct UnsavedChangesPromptTests {
         #expect(performed().isEmpty)
         #expect(coordinator.stagedObjectOperations.count == 1)
 
-        #expect(await coordinator.saveStagedObjectOperations())
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
         #expect(performed() == [.dropType(userType, cascade: false)])
     }
 
@@ -195,12 +195,47 @@ struct UnsavedChangesPromptTests {
         coordinator.stageObjectOperation(.dropContainer(.database("archive"), dropsDependentObjects: false))
         coordinator.stageObjectOperation(.dropContainer(.database("sales"), dropsDependentObjects: false))
 
-        #expect(await coordinator.saveStagedObjectOperations() == false)
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations) == false)
         #expect(performed == [.dropType(userType, cascade: false)])
         #expect(coordinator.stagedObjectOperations == [
             .dropContainer(.database("archive"), dropsDependentObjects: false),
             .dropContainer(.database("sales"), dropsDependentObjects: false)
         ])
+    }
+
+    @Test("A drop discarded while Save runs is skipped, and one staged meanwhile waits for the next Save")
+    func saveRunsOnlyWhatIsStillStaged() async {
+        let archive = StagedObjectOperation.dropContainer(.database("archive"), dropsDependentObjects: false)
+        let sales = StagedObjectOperation.dropContainer(.database("sales"), dropsDependentObjects: false)
+        let late = StagedObjectOperation.dropType(userType, cascade: false)
+        var performed: [StagedObjectOperation] = []
+        coordinator.stagedObjectOperationPerformer = { [coordinator] operation in
+            performed.append(operation)
+            guard operation == archive else { return }
+            coordinator.services.databaseManager.updateSession(coordinator.connectionId) { session in
+                session.pendingObjectOperations.removeAll { $0 == sales }
+            }
+            coordinator.stageObjectOperation(late)
+        }
+        coordinator.stageObjectOperation(archive)
+        coordinator.stageObjectOperation(sales)
+
+        #expect(await coordinator.saveStagedObjectOperations(coordinator.stagedObjectOperations))
+        #expect(performed == [archive])
+        #expect(coordinator.stagedObjectOperations == [late])
+    }
+
+    @Test("A second Save of the same connection's queue runs nothing while the first is running")
+    func oneRunnerPerConnection() async {
+        let archive = StagedObjectOperation.dropContainer(.database("archive"), dropsDependentObjects: false)
+        var nested: Bool?
+        coordinator.stagedObjectOperationPerformer = { [coordinator] _ in
+            nested = await coordinator.saveStagedObjectOperations([archive])
+        }
+        coordinator.stageObjectOperation(archive)
+
+        #expect(await coordinator.saveStagedObjectOperations([archive]))
+        #expect(nested == false)
     }
 
     @Test("Discarding clears staged drops and comments without running them")

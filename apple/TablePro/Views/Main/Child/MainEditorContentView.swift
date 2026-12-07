@@ -638,11 +638,7 @@ struct MainEditorContentView: View {
     private var pendingChangesBar: some View {
         let summary = changeManager.pending.summary
         return PendingChangesBar(
-            summary: PendingChangeSummary(
-                added: summary.added,
-                edited: summary.edited,
-                deleted: summary.deleted + stagedObjects.count
-            ),
+            summary: summary,
             message: PendingChangesDescription.message(rows: summary, objects: stagedObjects),
             isCommitting: coordinator.isSavingSelectedTab,
             onReview: { coordinator.commandActions?.previewSQL() },

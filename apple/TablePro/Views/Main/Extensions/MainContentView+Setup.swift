@@ -79,7 +79,9 @@ extension MainContentView {
     // One resolution of what is staged, so commit, its verb and Preview SQL agree; staged principals once left Cmd+S dim.
     func updateToolbarPendingState() {
         let selectedTab = tabManager.selectedTab
+        let stagedObjectCount = coordinator.stagedObjectOperations.count
         let hasDataChanges = changeManager.hasChanges || !pendingTruncates.isEmpty || !pendingDeletes.isEmpty
+            || stagedObjectCount > 0
         // The session, not the mounted view: leaving Structure for Data used to dim Save over staged edits.
         let hasStagedStructure = selectedStructureSession?.hasChanges ?? false
         let previewsSchemaChanges = toolbarState.hasTypeChanges || coordinator.selectedDiagramHasStagedEdits
@@ -102,7 +104,7 @@ extension MainContentView {
         let count = PendingChangeKind.commitCount(
             of: kind,
             rowChanges: changeManager.changes.count,
-            tableOperations: pendingTruncates.count + pendingDeletes.count,
+            tableOperations: pendingTruncates.count + pendingDeletes.count + stagedObjectCount,
             structureChanges: hasStagedStructure ? selectedStructureSession?.pendingChangeCount ?? 0 : 0,
             showsStructure: selectedTab?.display.resultsViewMode == .structure,
             hasUncountedSchemaEdits: toolbarState.hasTypeChanges || coordinator.selectedDiagramHasStagedEdits

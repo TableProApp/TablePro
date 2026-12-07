@@ -219,6 +219,7 @@ struct PendingChangeTrigger: Equatable {
     var showsStructure = false
     let pendingTruncates: Set<DatabaseTreeTableRef>
     let pendingDeletes: Set<DatabaseTreeTableRef>
+    var stagedObjectCount = 0
     let hasStructureChanges: Bool
     // A diagram's edits are read from the selected tab's model, so a tab switch has to recompute too.
     var diagramEditsRevision = 0

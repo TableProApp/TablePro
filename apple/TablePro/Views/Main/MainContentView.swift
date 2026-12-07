@@ -88,9 +88,13 @@ struct MainContentView: View {
 
     var body: some View {
         bodyContent
-            .sheet(item: $coordinator.activeSheet) { sheet in
+            .sheet(item: $coordinator.activeSheet, onDismiss: {
+                let action = coordinator.afterSheetDismissal
+                coordinator.afterSheetDismissal = nil
+                action?()
+            }, content: { sheet in
                 sheetContent(for: sheet)
-            }
+            })
             .confirmationDialog(
                 coordinator.containerDropRequest?.title ?? "",
                 isPresented: dropConfirmationBinding,
@@ -350,8 +354,8 @@ struct MainContentView: View {
             title: String(localized: "Save Changes"),
             isDestructive: false,
             work: .immediate {
+                coordinator.afterSheetDismissal = { commandActions.saveChanges() }
                 coordinator.activeSheet = nil
-                commandActions.saveChanges()
             }
         )
     }
@@ -364,6 +368,7 @@ struct MainContentView: View {
             showsStructure: tabManager.selectedTab?.display.resultsViewMode == .structure,
             pendingTruncates: pendingTruncates,
             pendingDeletes: pendingDeletes,
+            stagedObjectCount: coordinator.stagedObjectOperations.count,
             hasStructureChanges: selectedStructureSession?.hasChanges ?? false,
             diagramEditsRevision: toolbarState.diagramEditsRevision,
             selectedTabId: tabManager.selectedTabId,

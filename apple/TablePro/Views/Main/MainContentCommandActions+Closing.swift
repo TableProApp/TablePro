@@ -178,10 +178,12 @@ extension MainContentCommandActions {
     }
 
     // Rows and tables first, then the staged object changes, so a failed row save leaves every drop staged.
+    // False while anything is left staged, so a close that asked to save stops rather than drop a late change.
     func saveDataWorkAwaiting(onTab tabId: UUID?) async -> Bool {
         guard let coordinator, isShowing(tabId) else { return false }
         guard hasDataWork else { return true }
         guard coordinator.admitsSheetCommand() else { return false }
+        let objectBatch = coordinator.stagedObjectOperations
         if hasRowOrTableWork {
             let saved = await withCheckedContinuation { continuation in
                 coordinator.saveCompletionContinuation = continuation
@@ -191,6 +193,7 @@ extension MainContentCommandActions {
             }
             guard saved, isShowing(tabId) else { return false }
         }
-        return await coordinator.saveStagedObjectOperations() && isShowing(tabId)
+        guard await coordinator.saveStagedObjectOperations(objectBatch) else { return false }
+        return coordinator.stagedObjectOperations.isEmpty && isShowing(tabId)
     }
 }

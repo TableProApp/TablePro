@@ -9,6 +9,9 @@ import os
 private let stagedObjectsLogger = Logger(subsystem: "com.TablePro", category: "StagedObjects")
 
 extension MainContentCoordinator {
+    // The queue is the connection's, shared by its windows, so only one of them runs it at a time.
+    private static var connectionsSavingStagedObjects: Set<UUID> = []
+
     var stagedObjectOperations: [StagedObjectOperation] {
         services.databaseManager.session(for: connectionId)?.pendingObjectOperations ?? []
     }
@@ -41,14 +44,14 @@ extension MainContentCoordinator {
         services.databaseManager.updateSession(connectionId) { $0.pendingObjectOperations.removeAll() }
     }
 
-    // In the order staged; the first failure stops the run and stays staged with everything after it.
-    func saveStagedObjectOperations() async -> Bool {
-        let operations = stagedObjectOperations
-        guard !operations.isEmpty else { return true }
-        guard !isSavingStagedObjects else { return false }
-        isSavingStagedObjects = true
-        defer { isSavingStagedObjects = false }
-        for operation in operations {
+    // The batch Save was pressed for, in the order staged. One discarded meanwhile is skipped, one staged meanwhile
+    // waits for the next Save, and the first failure stops the run and stays staged with everything after it.
+    func saveStagedObjectOperations(_ batch: [StagedObjectOperation]) async -> Bool {
+        guard !batch.isEmpty else { return true }
+        guard Self.connectionsSavingStagedObjects.insert(connectionId).inserted else { return false }
+        defer { Self.connectionsSavingStagedObjects.remove(connectionId) }
+        for operation in batch {
+            guard stagedObjectOperations.contains(operation) else { continue }
             do {
                 if let stagedObjectOperationPerformer {
                     try await stagedObjectOperationPerformer(operation)
