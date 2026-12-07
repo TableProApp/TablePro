@@ -7,6 +7,7 @@ struct ExecutionIndicatorView: View {
     // Held back as a whole, Stop included, so a query too fast to report leaves the previous duration standing.
     let report: ExecutionSlot.Report
     let isExecuting: Bool
+    var startedAt: ContinuousClock.Instant?
     // False while a batch's commit is on the wire: a cancel then cannot reach the server.
     var canStop = true
     var onCancel: (() -> Void)?
@@ -31,25 +32,18 @@ struct ExecutionIndicatorView: View {
         HStack(spacing: 4) {
             switch report {
             case .running:
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(String(localized: "Query executing"))
-                    .accessibilityIdentifier("execution-indicator")
-                Text("Executing…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button {
-                    onCancel?()
-                } label: {
-                    Image(systemName: "stop.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .controlSize(.small)
-                .disabled(!canStop)
-                .accessibilityIdentifier("execution-stop")
-                .accessibilityLabel(String(localized: "Cancel Query"))
-                .help(canStop ? cancelHint : String(localized: "The batch is committing and cannot be stopped."))
+                StatusLine(
+                    String(localized: "Running"),
+                    since: startedAt,
+                    identifier: "execution-indicator",
+                    cancel: StatusLine.Cancel(
+                        title: String(localized: "Cancel Query"),
+                        help: canStop ? cancelHint : String(localized: "The batch is committing and cannot be stopped."),
+                        isEnabled: canStop,
+                        identifier: "execution-stop",
+                        perform: { onCancel?() }
+                    )
+                )
             case let .lastRun(timing):
                 durationReadout(timing)
             }

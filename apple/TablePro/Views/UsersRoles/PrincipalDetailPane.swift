@@ -64,7 +64,7 @@ struct PrincipalDetailPane: View {
     }
 }
 
-struct PendingChangesBar: View {
+struct PrincipalPendingChangesBar: View {
     @ObservedObject var viewModel: UsersRolesViewModel
 
     var body: some View {

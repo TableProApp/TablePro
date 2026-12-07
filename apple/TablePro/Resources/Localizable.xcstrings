@@ -8891,6 +8891,9 @@
     "%1$@, %2$@" : {
       "shouldTranslate" : false
     },
+    "%1$@, %2$@ s" : {
+      "comment" : "Work in progress and its elapsed seconds, as in Running, 1.2 s"
+    },
     "%1$@, %2$@, saved %3$@. Triggers, audit rows and cascade deletes are not reversed." : {
       "localizations" : {
         "fr" : {
@@ -12190,6 +12193,9 @@
         }
       }
     },
+    "%lld added" : {
+
+    },
     "%lld additional errors are in Copy Details." : {
 
     },
@@ -12519,7 +12525,13 @@
     "%lld databases open" : {
 
     },
+    "%lld deleted" : {
+
+    },
     "%lld dims" : {
+
+    },
+    "%lld edited" : {
 
     },
     "%lld failed" : {
@@ -13233,6 +13245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已選取 %1$lld / %2$lld 列"
+          }
+        }
+      }
+    },
+    "%lld of ~%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of ~%2$lld"
           }
         }
       }
@@ -46632,6 +46654,9 @@
         }
       }
     },
+    "Clear Filter" : {
+
+    },
     "Clear Filters" : {
       "localizations" : {
         "fr" : {
@@ -64744,6 +64769,9 @@
         }
       }
     },
+    "Count Rows Exactly" : {
+
+    },
     "Count rows if estimate less than:" : {
       "localizations" : {
         "fr" : {
@@ -81160,6 +81188,9 @@
       }
     },
     "Edit Field" : {
+
+    },
+    "Edit Filter" : {
 
     },
     "Edit Foreign Key" : {
@@ -100200,6 +100231,9 @@
         }
       }
     },
+    "Go to Page…" : {
+
+    },
     "Go to Settings…" : {
       "localizations" : {
         "fr" : {
@@ -101990,6 +102024,9 @@
           }
         }
       }
+    },
+    "Hide All Columns" : {
+
     },
     "Hide Assistant" : {
       "localizations" : {
@@ -136366,6 +136403,9 @@
         }
       }
     },
+    "No Matching Rows" : {
+
+    },
     "No materialized views" : {
       "localizations" : {
         "fr" : {
@@ -137951,6 +137991,9 @@
     "No rows from this run have been imported. Earlier table preparation is listed below." : {
 
     },
+    "No rows in %@ match the filter." : {
+
+    },
     "No Rows Match" : {
       "localizations" : {
         "fr" : {
@@ -137990,6 +138033,9 @@
           }
         }
       }
+    },
+    "No rows match the filter." : {
+
     },
     "No rows returned" : {
       "localizations" : {
@@ -177564,6 +177610,9 @@
         }
       }
     },
+    "Rows per page and Go to Page" : {
+
+    },
     "Rows per page. Defaults to the server's configured row limit." : {
       "localizations" : {
         "fr" : {
@@ -192859,6 +192908,9 @@
           }
         }
       }
+    },
+    "Shows how to complete the row count" : {
+
     },
     "Shows the changes from your other devices that wait for your approval" : {
 
@@ -220803,6 +220855,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The row limit stopped this result early." : {
+
+    },
     "The row no longer shows through the view, so it cannot be checked before writing." : {
 
     },
@@ -224420,6 +224475,12 @@
           }
         }
       }
+    },
+    "The total has not been counted." : {
+
+    },
+    "The total is an estimate." : {
+
     },
     "The transaction could not be committed: %@" : {
       "localizations" : {

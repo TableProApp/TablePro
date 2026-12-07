@@ -276,6 +276,8 @@ enum CommandRegistry {
                 action, String(localized: "Run Without Limit"), .editor, context: .editor,
                 key: .special(.return, command: true, option: true)
             )
+        case .fetchAllRows:
+            Command(action, String(localized: "Fetch All Rows"), .editor)
         case .cancelQuery:
             Command(action, String(localized: "Stop"), .editor, context: .editor, key: .character(".", command: true))
         case .explainQuery:
@@ -478,6 +480,8 @@ enum CommandRegistry {
             )
         case .refresh:
             Command(action, String(localized: "Refresh"), .dataGrid, key: .character("r", command: true))
+        case .countRowsExactly:
+            Command(action, String(localized: "Count Rows Exactly"), .dataGrid)
         case .export:
             Command(action, String(localized: "Export Tables…"), .dataGrid, key: .character("e", command: true, shift: true))
         case .exportResults:

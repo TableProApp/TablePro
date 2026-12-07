@@ -18,6 +18,11 @@ extension MainSplitViewController {
         return commandActions?.tableAutoRefreshInterval
     }
 
+    var tableAutoRefreshPauseNote: String? {
+        guard tableAutoRefreshInterval != nil else { return nil }
+        return commandActions?.tableAutoRefreshPauseNote
+    }
+
     var canSetTableAutoRefresh: Bool {
         tableAutoRefreshInterval != nil && !(isViewLoaded && view.window?.attachedSheet != nil)
     }

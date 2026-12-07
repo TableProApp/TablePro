@@ -1271,6 +1271,10 @@ final class MainContentCommandActions: ObservableObject {
         return tab.autoRefreshInterval
     }
 
+    var tableAutoRefreshPauseNote: String? {
+        coordinator?.tabManager.selectedTab?.autoRefreshPause?.help
+    }
+
     func setTableAutoRefreshInterval(_ interval: TableAutoRefreshInterval) {
         guard let coordinator, let tabId = coordinator.tabManager.selectedTabId else { return }
         coordinator.setAutoRefreshInterval(interval, forTab: tabId)

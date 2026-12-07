@@ -54,6 +54,11 @@ enum DataMenuBuilder {
             autoRefreshSubmenu(),
             MenuItemFactory.separator,
             pageSubmenu(keyboard: keyboard),
+            MenuItemFactory.item(
+                .countRowsExactly,
+                action: #selector(MainSplitViewController.countRowsExactly(_:)),
+                keyboard: keyboard
+            ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Highlight Rules…"),

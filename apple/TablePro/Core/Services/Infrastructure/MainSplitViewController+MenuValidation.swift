@@ -42,6 +42,13 @@ struct MenuValidationContext: Equatable {
     var canFocusInspector = false
     var canFocusAssistant = false
     var canPresentHighlightRules = false
+    // The selected result's status model decides these, the one the readout's popover reads.
+    var canCountRowsExactly = false
+    var canFetchAllRows = false
+    // View > Columns: a result whose grid lists columns.
+    var canChooseColumns = false
+    var hasHiddenColumns = false
+    var hasVisibleColumns = false
     var canToggleWrapText = false
     var isQueryTab = false
     var hasResultRows = false
@@ -180,6 +187,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         if let chooser = isContainerCommandEnabled(selector, context: context) { return chooser }
         if let creation = isCreationCommandEnabled(selector, context: context) { return creation }
         if let debug = isRoutineDebugCommandEnabled(selector, context: context) { return debug }
+        if let result = isResultCommandEnabled(selector, context: context) { return result }
 
         switch selector {
         case #selector(exportTables(_:)),
@@ -383,6 +391,27 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isConnected && context.canFilterSchemas && context.hasSchemaFilter
         default:
             return isTransactionCommandEnabled(selector, context: context)
+        }
+    }
+
+    // Outside the main switch, which is at its length limit: the commands that left the status bar.
+    private static func isResultCommandEnabled(
+        _ selector: Selector,
+        context: MenuValidationContext
+    ) -> Bool? {
+        switch selector {
+        case #selector(countRowsExactly(_:)):
+            return context.isConnected && context.canCountRowsExactly
+        case #selector(fetchAllRows(_:)):
+            return context.isConnected && context.canFetchAllRows
+        case #selector(toggleResultColumn(_:)), #selector(resetResultColumns(_:)):
+            return context.isConnected && context.canChooseColumns
+        case #selector(showAllResultColumns(_:)):
+            return context.isConnected && context.canChooseColumns && context.hasHiddenColumns
+        case #selector(hideAllResultColumns(_:)):
+            return context.isConnected && context.canChooseColumns && context.hasVisibleColumns
+        default:
+            return nil
         }
     }
 
@@ -607,6 +636,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(clearAIConversations(_:)),
         #selector(commitOpenTransaction(_:)),
         #selector(rollBackOpenTransaction(_:)),
+        #selector(showHighlightRules(_:)),
+        #selector(fetchAllRows(_:)),
     ]
 
     // A command this window does not own stays enabled, which keeps `performClose:` and the system's own items working.
@@ -725,6 +756,8 @@ extension MainSplitViewController: NSMenuItemValidation {
                 isPresentingSheet: isViewLoaded && view.window?.attachedSheet != nil
             )
         }
+        let readoutActions = actions.readoutActions
+        let columns = actions.resultColumnMenuState
         return MenuValidationContext(
             hasSelectedWorkspace: workspaces.selectedConnectionId != nil,
             isConnected: isConnected,
@@ -743,6 +776,11 @@ extension MainSplitViewController: NSMenuItemValidation {
             canFocusInspector: canFocusInspector,
             canFocusAssistant: canFocusAssistant,
             canPresentHighlightRules: actions.canPresentHighlightRules,
+            canCountRowsExactly: readoutActions.contains(.countExactly),
+            canFetchAllRows: readoutActions.contains(.fetchAll),
+            canChooseColumns: columns != nil,
+            hasHiddenColumns: columns?.hasHiddenColumns ?? false,
+            hasVisibleColumns: columns?.hasVisibleColumns ?? false,
             canToggleWrapText: actions.canToggleWrapText,
             isQueryTab: actions.isQueryTab,
             hasResultRows: actions.hasResultRows,

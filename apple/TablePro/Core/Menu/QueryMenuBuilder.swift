@@ -20,6 +20,7 @@ enum QueryMenuBuilder {
                 action: #selector(MainSplitViewController.executeQueryWithoutLimit(_:)),
                 keyboard: keyboard
             ),
+            MenuItemFactory.item(.fetchAllRows, action: #selector(MainSplitViewController.fetchAllRows(_:)), keyboard: keyboard),
             MenuItemFactory.item(.cancelQuery, action: #selector(MainSplitViewController.cancelQuery(_:)), keyboard: keyboard),
             MenuItemFactory.separator,
             // Two commands for two effects, both unbound: destructive and infrequent.

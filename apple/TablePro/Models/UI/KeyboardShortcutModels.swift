@@ -23,6 +23,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case executeQuery
     case executeAllStatements
     case executeQueryWithoutLimit
+    case fetchAllRows
     case cancelQuery
     case explainQuery
     case formatQuery
@@ -81,6 +82,7 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case firstPage
     case lastPage
     case refresh
+    case countRowsExactly
     case export
     case exportResults
     case importData

@@ -56,6 +56,10 @@ extension MainWindowToolbar {
         coordinator?.commandActions?.toggleResults()
     }
 
+    @objc func performToggleFilters(_ sender: Any?) {
+        coordinator?.commandActions?.toggleFilterPanel()
+    }
+
     @objc func performToggleHistory(_ sender: Any?) {
         coordinator?.commandActions?.toggleHistoryPanel()
     }

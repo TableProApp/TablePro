@@ -19,6 +19,7 @@ struct ToolbarContextResolverTests {
         .toggleSidebar,
         MainWindowToolbar.backForwardGroup,
         MainWindowToolbar.activity,
+        MainWindowToolbar.filter,
         MainWindowToolbar.viewSwitcher,
         MainWindowToolbar.saveChanges,
         MainWindowToolbar.stop,
@@ -77,7 +78,7 @@ struct ToolbarContextResolverTests {
 
     // MARK: - The item set
 
-    // Sidebar, Back and Forward, the activity area, the view switcher, Save, Stop, Run and the inspector (ia.md 3.1).
+    // Sidebar, Back and Forward, the activity area, Filter, the view switcher, Save, Stop, Run and the inspector.
     @Test("The default set is the IA's, in order, with no Actions pull-down")
     func defaultSetIsTheIAs() {
         var unclickable: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
@@ -88,14 +89,33 @@ struct ToolbarContextResolverTests {
         #expect(clickable == Self.defaultItems)
     }
 
-    @Test("A query tab shows the whole set")
+    @Test("A query tab shows the whole set but Filter")
     func queryTabShowsEverything() {
         #expect(Self.visibleCount(Self.context(tabKind: .query)) == 8)
+        #expect(Self.hidden(Self.context(tabKind: .query)).contains(MainWindowToolbar.filter))
     }
 
-    @Test("A table tab has no Run and Stop")
-    func tableTabShowsSix() {
-        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 6)
+    @Test("A table tab has Filter and no Run and Stop")
+    func tableTabShowsSeven() {
+        #expect(Self.visibleCount(Self.context(tabKind: .table)) == 7)
+        #expect(!Self.hidden(Self.context(tabKind: .table)).contains(MainWindowToolbar.filter))
+    }
+
+    @Test("Filter stands on a table tab and nowhere else", arguments: tabKinds + [nil])
+    func filterFollowsTheTableTab(tabKind: TabType?) {
+        #expect(Self.hidden(Self.context(tabKind: tabKind)).contains(MainWindowToolbar.filter) == (tabKind != .table))
+    }
+
+    // The View menu's rule for Show Filter Bar: a mode without rows dims the item rather than moving the toolbar.
+    @Test("Filter is live only where the table's rows can be filtered")
+    func filterEnablementFollowsTheRowModes() {
+        #expect(Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .data)))
+        #expect(Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .json)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .structure)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .chart)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, isConnected: false)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .query)))
+        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, contentMode: .agent)))
     }
 
     @Test("Agent mode keeps the window's own items and drops the browse commands")
@@ -104,6 +124,7 @@ struct ToolbarContextResolverTests {
         #expect(Self.visibleCount(Self.context(tabKind: .query, contentMode: .agent)) == 4)
         for identifier in [
             MainWindowToolbar.saveChanges, MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop,
+            MainWindowToolbar.filter,
         ] {
             #expect(hidden.contains(identifier), "\(identifier.rawValue) stayed in Agent mode")
         }
@@ -310,7 +331,7 @@ struct ToolbarContextResolverTests {
     func noSelectedTabHidesTheTabCommands() {
         #expect(
             Self.hidden(Self.context(tabKind: nil))
-                == [MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop]
+                == [MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop, MainWindowToolbar.filter]
         )
     }
 

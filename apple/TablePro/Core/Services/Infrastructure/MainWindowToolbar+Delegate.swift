@@ -86,6 +86,20 @@ extension MainWindowToolbar {
                         : "rectangle.bottomhalf.inset.filled"
                 }
             )
+        case Self.filter:
+            return menuOnlyItem(
+                id: itemIdentifier,
+                label: String(localized: "Filter"),
+                symbol: "line.3.horizontal.decrease.circle",
+                action: #selector(performToggleFilters(_:)),
+                shortcut: .toggleFilters,
+                description: String(localized: "Toggle Filters"),
+                symbolProvider: { [weak self] in
+                    self?.coordinator?.tabManager.selectedTab?.filterState.isFiltering == true
+                        ? "line.3.horizontal.decrease.circle.fill"
+                        : "line.3.horizontal.decrease.circle"
+                }
+            )
         case Self.history:
             return menuOnlyItem(
                 id: itemIdentifier,

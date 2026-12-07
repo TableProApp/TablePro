@@ -16,10 +16,7 @@ extension MainSplitViewController {
         toggleTabBar()
     }
 
-    /// Switching which connection the window shows is the window's own business, so it acts on the
-    /// registry directly the way `toggleWorkspaceRail(_:)` already does. Routing it through the
-    /// selected connection's `commandActions` made it a no-op exactly when it was needed: that
-    /// connection losing its session is what leaves the others unreachable.
+    // Acts on the registry, not `commandActions`: the selected connection losing its session is when this is needed.
     @objc func showPreviousWorkspace(_ sender: Any?) {
         activateWorkspace(offsetBy: -1)
     }
@@ -45,9 +42,7 @@ extension MainSplitViewController {
         commandActions?.setResultsViewMode(mode)
     }
 
-    /// The sidebar belongs to the window, so these act on it directly rather than through the
-    /// selected connection's actions, matching `toggleWorkspaceRail(_:)`. They reveal rather than
-    /// toggle: Show Tables invoked while tables are showing has to leave them showing.
+    // The sidebar is the window's, so these act on it directly; they reveal rather than toggle.
     @objc func showTablesSidebarTab(_ sender: Any?) {
         revealSidebarTab(.tables)
     }
@@ -166,5 +161,30 @@ extension MainSplitViewController: ZoomCommandResponding {
 
     @objc func zoomOut(_ sender: Any?) {
         FontSizeZoom.editor.zoom(by: -1)
+    }
+}
+
+extension MainSplitViewController {
+    // Nil off a browsing, connected window, so View > Columns never lists another result's columns.
+    var resultColumnMenuState: ResultColumnMenuState? {
+        guard contentMode == .browse, isConnected else { return nil }
+        return commandActions?.resultColumnMenuState
+    }
+
+    @objc func toggleResultColumn(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        commandActions?.toggleResultColumn(name)
+    }
+
+    @objc func showAllResultColumns(_ sender: Any?) {
+        commandActions?.showAllResultColumns()
+    }
+
+    @objc func hideAllResultColumns(_ sender: Any?) {
+        commandActions?.hideAllResultColumns()
+    }
+
+    @objc func resetResultColumns(_ sender: Any?) {
+        commandActions?.resetResultColumns()
     }
 }

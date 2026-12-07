@@ -9,6 +9,9 @@ import TableProConnectionLibrary
 // A two-state toggle is built with its "Show" title; `validateMenuItem(_:)` flips it, where AppKit documents a title swap.
 @MainActor
 enum ViewMenuBuilder {
+    // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
+    private static let columnsDelegate = ResultColumnsMenuDelegate()
+
     // A key of its own: "View" is also a database view, which French calls "Vue", while the menu is "Présentation".
     static var title: String {
         String(localized: "menu.view", defaultValue: "View", comment: "The View menu in the menu bar")
@@ -68,6 +71,7 @@ enum ViewMenuBuilder {
                 action: #selector(MainSplitViewController.toggleFilterBar(_:)),
                 keyboard: keyboard
             ),
+            columnsSubmenu(),
             // `toggleTabBar:` is the selector NSWindow's own item uses, so AppKit adds no second one.
             MenuItemFactory.item(
                 .toggleTabBar,
@@ -78,6 +82,12 @@ enum ViewMenuBuilder {
             MenuItemFactory.item(String(localized: "Wrap Text"), action: #selector(MainSplitViewController.toggleWrapText(_:)))
         ]
         return MenuItemFactory.menu(title, items: panes + content + sidebarItems() + windowItems())
+    }
+
+    private static func columnsSubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(ResultColumnsMenuDelegate.title, items: ResultColumnsMenuDelegate.fixedItems())
+        container.submenu?.delegate = columnsDelegate
+        return container
     }
 
     private static func sidebarItems() -> [NSMenuItem] {

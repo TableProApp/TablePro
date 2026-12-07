@@ -62,6 +62,7 @@ struct ToolbarHiddenSetTests {
         let visibility = ToolbarContextResolver.visibility(for: context.visibilityKey)
         #expect(visibility.hidden == [
             MainWindowToolbar.viewSwitcher, MainWindowToolbar.saveChanges, MainWindowToolbar.run, MainWindowToolbar.stop,
+            MainWindowToolbar.filter,
         ])
 
         let baseline = toolbar.validationCount

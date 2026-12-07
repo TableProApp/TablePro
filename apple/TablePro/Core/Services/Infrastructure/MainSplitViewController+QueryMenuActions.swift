@@ -116,3 +116,13 @@ extension MainSplitViewController {
         commandActions?.selectLastTab()
     }
 }
+
+extension MainSplitViewController {
+    @objc func fetchAllRows(_ sender: Any?) {
+        commandActions?.fetchAllRows()
+    }
+
+    @objc func countRowsExactly(_ sender: Any?) {
+        commandActions?.countRowsExactly()
+    }
+}

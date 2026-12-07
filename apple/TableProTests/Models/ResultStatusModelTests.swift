@@ -210,8 +210,7 @@ struct ResultStatusModelTests {
         #expect(model(snapshot, selected: 2).readout == .selection(selected: 2, of: 5))
     }
 
-    /// Selection indices are display positions, so a value filter makes the loaded buffer the wrong
-    /// denominator: selecting all three visible rows of a hundred loaded used to read "3 of 100".
+    // Selection indices are display positions: all three visible rows of a hundred loaded read "3 of 100".
     @Test("A value filter is the denominator for a selection, not the loaded page")
     func selectionCountsDisplayedRows() {
         let snapshot = makeSnapshot(rowCount: 100, displayRowCount: 3, isValueFiltered: true)
@@ -263,51 +262,21 @@ struct ResultStatusModelTests {
         #expect(!result.controls.showsExactCountAction)
     }
 
-    @Test("Grid controls follow the mode, and pagination outlives them")
-    func controlsByMode() {
+    @Test("Paging follows the modes that show a page of the result")
+    func paginationByMode() {
         let pagination = PaginationState(totalRowCount: 5_000, pageSize: 1_000)
         let snapshot = makeSnapshot(rowCount: 1_000, pagination: pagination)
 
         for mode in [ResultsViewMode.data, .json] {
-            let result = model(snapshot, viewMode: mode)
-            #expect(result.controls.showsColumns)
-            #expect(result.controls.showsFilters)
-            #expect(result.controls.showsPagination)
+            #expect(model(snapshot, viewMode: mode).controls.showsPagination)
         }
 
         let chart = model(snapshot, viewMode: .chart)
-        #expect(!chart.controls.showsColumns)
-        #expect(!chart.controls.showsFilters)
         #expect(chart.controls.showsPagination, "a chart draws a page, so it needs the control that turns it")
 
         let structure = model(snapshot, viewMode: .structure)
         #expect(!structure.controls.showsReadout)
         #expect(!structure.controls.showsPagination)
-    }
-
-    @Test("Auto Refresh is offered on a table tab's data grid only")
-    func autoRefreshFollowsTheTableGrid() {
-        let table = makeSnapshot(rowCount: 10)
-        #expect(model(table, viewMode: .data).controls.showsAutoRefresh)
-        #expect(!model(table, viewMode: .json).controls.showsAutoRefresh)
-        #expect(!model(table, viewMode: .structure).controls.showsAutoRefresh)
-        #expect(!model(makeSnapshot(tabType: .query, rowCount: 10, hasTableName: false)).controls.showsAutoRefresh)
-        #expect(!model(makeSnapshot(rowCount: 10, hasTableName: false)).controls.showsAutoRefresh)
-    }
-
-    @Test("Highlight rules are offered only where the data grid draws the result")
-    func highlightRulesFollowTheDataGrid() {
-        let table = makeSnapshot(rowCount: 10)
-        #expect(model(table, viewMode: .data).controls.showsHighlightRules)
-        #expect(!model(table, viewMode: .json).controls.showsHighlightRules)
-        #expect(!model(table, viewMode: .chart).controls.showsHighlightRules)
-        #expect(!model(table, viewMode: .structure).controls.showsHighlightRules)
-
-        let query = makeSnapshot(tabType: .query, rowCount: 3, hasTableName: false)
-        #expect(model(query, viewMode: .data).controls.showsHighlightRules)
-
-        let noResult = makeSnapshot(tabType: .query, rowCount: 0, hasColumns: false, hasTableName: false)
-        #expect(!model(noResult, viewMode: .data).controls.showsHighlightRules)
     }
 
     // MARK: - Selection summary
@@ -352,8 +321,7 @@ struct ResultStatusModelTests {
         #expect(!model(shortPageOfUnknownTotal).selectionSummaryCoversLoadedRowsOnly)
     }
 
-    /// MySQL's `TABLE_ROWS` under-reports InnoDB, so an estimate below a full page says nothing about
-    /// the rows past it.
+    // MySQL's `TABLE_ROWS` under-reports InnoDB, so an estimate below a full page says nothing about the rest.
     @Test("An estimated total is not trusted to say every row is loaded")
     func summaryScopeIgnoresAnEstimate() {
         var underReported = PaginationState(totalRowCount: 900, pageSize: 1_000)
@@ -393,10 +361,9 @@ struct ResultStatusModelTests {
         pagination.hasMoreRows = true
         let snapshot = makeSnapshot(tabType: .query, rowCount: 1_000, hasTableName: false, pagination: pagination)
         let result = model(snapshot)
-        #expect(!result.controls.showsFilters)
         #expect(!result.controls.showsPagination)
         #expect(!result.controls.showsExactCountAction)
-        #expect(result.controls.showsColumns)
+        #expect(!result.readoutActions.contains(.countExactly))
     }
 
     @Test("A status message rides with the readout")
@@ -408,14 +375,100 @@ struct ResultStatusModelTests {
         #expect(structure.statusMessage == nil)
     }
 
+    // MARK: - Readout text
+
+    private static let english = Locale(identifier: "en_US")
+
+    @Test("Each readout case reads as its sentence", arguments: [
+        (ResultStatusReadout.noRows, "No rows"),
+        (.rowCount(1), "1 row"),
+        (.rowCount(1_250), "1,250 rows"),
+        (.partialLoad(1_000), "Showing 1,000 rows"),
+        (.range(start: 1, end: 1_000, total: 5_000, isEstimate: false), "1-1,000 of 5,000 rows"),
+        (.range(start: 1, end: 1_000, total: 5_000, isEstimate: true), "1-1,000 of ~5,000 rows"),
+        (.rangeOfUnknownTotal(start: 51, end: 100), "Rows 51-100"),
+        (.valueFiltered(shown: 3, loaded: 100), "Filtered to 3 of 100 rows"),
+        (.selection(selected: 2, of: 5), "2 of 5 rows selected"),
+        (.allSelected(3), "All 3 rows selected"),
+    ])
+    func readoutText(readout: ResultStatusReadout, expected: String) {
+        #expect(readout.text(locale: Self.english) == expected)
+    }
+
+    @Test("A loading readout has no sentence, so the spinner stands alone")
+    func loadingReadoutHasNoText() {
+        #expect(ResultStatusReadout.loading.text(locale: Self.english) == nil)
+    }
+
+    // MARK: - Readout offers
+
+    @Test("An estimated total offers Count Exactly and says it is an estimate")
+    func estimateOffersCountExactly() {
+        var pagination = PaginationState(totalRowCount: 900_000, pageSize: 1_000)
+        pagination.isApproximateRowCount = true
+        let result = model(makeSnapshot(rowCount: 1_000, pagination: pagination))
+        #expect(result.readoutOffers == [
+            ResultReadoutOffer(action: .countExactly, note: String(localized: "The total is an estimate."))
+        ])
+        #expect(result.readoutActions == [.countExactly])
+    }
+
+    @Test("A table with no total offers Count Exactly and says it is uncounted")
+    func uncountedTableOffersCountExactly() {
+        let result = model(makeSnapshot(rowCount: 12, pagination: PaginationState(pageSize: 1_000)))
+        #expect(result.readoutOffers == [
+            ResultReadoutOffer(action: .countExactly, note: String(localized: "The total has not been counted."))
+        ])
+    }
+
+    @Test("An exact total offers nothing, and neither does a running count")
+    func settledOrCountingOffersNothing() {
+        let exact = model(makeSnapshot(rowCount: 1_000, pagination: PaginationState(totalRowCount: 5_000, pageSize: 1_000)))
+        #expect(exact.readoutOffers.isEmpty)
+
+        var counting = PaginationState(totalRowCount: 900_000, pageSize: 1_000)
+        counting.isApproximateRowCount = true
+        counting.isCountingExact = true
+        #expect(model(makeSnapshot(rowCount: 1_000, pagination: counting)).readoutOffers.isEmpty)
+    }
+
+    @Test("Fetch All is offered only when the row cap left rows behind and the query can run again")
+    func fetchAllFollowsTheRowCap() {
+        var capped = PaginationState(pageSize: 1_000)
+        capped.hasMoreRows = true
+        capped.setBaseQueryForMore("SELECT * FROM orders", parameterValues: nil)
+        let truncated = model(makeSnapshot(tabType: .query, rowCount: 1_000, hasTableName: false, pagination: capped))
+        #expect(truncated.readoutOffers == [
+            ResultReadoutOffer(action: .fetchAll, note: String(localized: "The row limit stopped this result early."))
+        ])
+
+        let complete = model(makeSnapshot(tabType: .query, rowCount: 10, hasTableName: false))
+        #expect(complete.readoutOffers.isEmpty)
+
+        var loadingMore = capped
+        loadingMore.isLoadingMore = true
+        #expect(model(makeSnapshot(tabType: .query, rowCount: 1_000, hasTableName: false, pagination: loadingMore))
+            .readoutOffers.isEmpty)
+    }
+
+    @Test("Structure mode offers nothing from the readout")
+    func structureModeOffersNothing() {
+        var pagination = PaginationState(totalRowCount: 900_000, pageSize: 1_000)
+        pagination.isApproximateRowCount = true
+        #expect(model(makeSnapshot(rowCount: 1_000, pagination: pagination), viewMode: .structure).readoutOffers.isEmpty)
+    }
+
+    @Test("Each readout action names its command and identifier")
+    func readoutActionTitles() {
+        #expect(ResultReadoutAction.countExactly.title == String(localized: "Count Rows Exactly"))
+        #expect(ResultReadoutAction.fetchAll.title == String(localized: "Fetch All Rows"))
+        #expect(ResultReadoutAction.countExactly.identifier == "result-status-count-exactly")
+        #expect(ResultReadoutAction.fetchAll.identifier == "result-status-fetch-all")
+    }
+
     // MARK: - Stability across a reload
 
-    /// The instants one sidebar click on another table passes through, in order.
-    ///
-    /// Retargeting empties the tab's row buffer and nulls its total synchronously, before the
-    /// replacing fetch starts, so every one of these is a state the bar can actually be asked to
-    /// render. They are listed here as data because the defect was never one bad state: it was that
-    /// consecutive states disagreed about which controls exist.
+    // The instants one sidebar click on another table passes through; a retarget empties the buffer and total first.
     private func makeReloadTimeline() -> [(name: String, snapshot: StatusBarSnapshot)] {
         var loading = PaginationState(pageSize: 1_000)
         loading.isLoading = true
@@ -450,14 +503,10 @@ struct ResultStatusModelTests {
         return timeline
     }
 
-    /// Everything that frames the bar. The exact-count affordance is deliberately absent: it is
-    /// meant to appear exactly once, at the end, and only when the total settles on an estimate,
-    /// which `exactCountAppearsOnceAtTheEndOfAReload` pins separately.
+    // Count Exactly is left out: `exactCountAppearsOnceAtTheEndOfAReload` pins it.
     private func framingControls(_ controls: ResultStatusControls) -> [Bool] {
         [
             controls.showsReadout,
-            controls.showsColumns,
-            controls.showsFilters,
             controls.showsPagination,
             controls.showsFetchAll,
             controls.showsSelectionSummary,
@@ -478,24 +527,19 @@ struct ResultStatusModelTests {
         }
     }
 
-    /// The reported blink: the button used to show up the moment the rows landed, because the
-    /// retarget had nulled the total, and disappear again when the count arrived.
+    // The offer showed the moment the rows landed, with the total nulled, and left when the count arrived.
     @Test("Count Exactly appears once, at the end of a reload")
     func exactCountAppearsOnceAtTheEndOfAReload() {
         let offered = makeReloadTimeline().map { model($0.snapshot).controls.showsExactCountAction }
         #expect(offered == [false, false, false, true, false])
     }
 
-    /// The bar used to collapse to the mode switcher and Filters mid-fetch. Naming the four controls
-    /// explicitly means a future change that quietly drops one fails here rather than passing the
-    /// invariance test above by removing the same control from every step.
+    // Named, so a change that drops one from every step fails here rather than passing the invariance test.
     @Test("The controls a table tab keeps through a reload are the ones worth keeping")
     func reloadKeepsTheControlsThatMatter() {
         for step in makeReloadTimeline() {
             let controls = model(step.snapshot).controls
             #expect(controls.showsReadout, "readout missing at: \(step.name)")
-            #expect(controls.showsColumns, "columns missing at: \(step.name)")
-            #expect(controls.showsFilters, "filters missing at: \(step.name)")
             #expect(controls.showsPagination, "pagination missing at: \(step.name)")
         }
     }
@@ -514,8 +558,7 @@ struct ResultStatusModelTests {
         #expect(model(snapshot).readout == .noRows)
     }
 
-    /// Offered while the total is still being resolved, the button appears the moment the rows land
-    /// and disappears again when the count arrives.
+    // Offered while the total still resolves, it appears as the rows land and leaves when the count arrives.
     @Test("Count Exactly waits for the total to stop moving")
     func exactCountIsWithheldWhileTheTotalIsUnsettled() {
         var loading = PaginationState(pageSize: 1_000)
@@ -531,8 +574,7 @@ struct ResultStatusModelTests {
         #expect(model(makeSnapshot(rowCount: 1_000, pagination: settledEstimate)).controls.showsExactCountAction)
     }
 
-    /// The reported sequence was spinner, then "1,000 rows" with Count Exactly, then a jump to
-    /// "1-1,000 of 1,000 rows" with the button gone. Every step has to add to the one before it.
+    // The reported sequence went spinner, "1,000 rows", then "1-1,000 of 1,000 rows": each step adds to the last.
     @Test("A reload's readout only ever gains information")
     func readoutOnlyGainsInformationAcrossAReload() {
         let readouts = makeReloadTimeline().map { model($0.snapshot).readout }
@@ -548,8 +590,7 @@ struct ResultStatusModelTests {
         #expect(!readouts.contains(.rowCount(1_000)), "a bare row count is the sentence that gets replaced")
     }
 
-    /// A table small enough to fit one page has no range to fall back on, so this is the case that
-    /// would regress to a bare count if the pending mark were ignored.
+    // A one-page table has no range to fall back on, so it regresses to a bare count if the pending mark is ignored.
     @Test("A single-page table reports its range while the total is pending")
     func singlePageTableReportsARangeWhilePending() {
         var pending = PaginationState(pageSize: 1_000)
@@ -560,8 +601,7 @@ struct ResultStatusModelTests {
         #expect(!model(snapshot).controls.showsExactCountAction)
     }
 
-    /// The driver never returns a total, so the count attempt finishes with nothing. The bar has to
-    /// settle rather than keep reporting a pending total.
+    // The driver never returns a total, so the bar settles rather than keep reporting a pending one.
     @Test("A settled table with no total falls back to its row count")
     func settledTableWithNoTotalReportsRowCount() {
         let snapshot = makeSnapshot(rowCount: 12, pagination: PaginationState(pageSize: 1_000))
@@ -573,7 +613,6 @@ struct ResultStatusModelTests {
         let snapshot = makeSnapshot(tabType: .query, rowCount: 0, hasColumns: false, hasTableName: false)
         let controls = model(snapshot).controls
         #expect(!controls.showsReadout)
-        #expect(!controls.showsColumns)
         #expect(!controls.showsPagination)
     }
 }
@@ -613,8 +652,7 @@ struct ResultsModeAvailabilityTests {
         #expect(modes == [.data, .json, .chart])
     }
 
-    /// Map is the only mode gated on the result's contents rather than on the kind of tab, so a
-    /// result with no geometry column must not offer it at all.
+    // Map is the only mode gated on the result's contents rather than the kind of tab.
     @Test("Map is offered only when the result holds a spatial column")
     func mapFollowsTheSpatialColumn() {
         #expect(ResultsModeAvailability.modes(
@@ -639,8 +677,7 @@ struct ResultsModeAvailabilityTests {
         ).contains(.map))
     }
 
-    /// A mode that leaves the available set takes its switcher segment and all of its View menu
-    /// items with it, and those items carry no key equivalent, so nothing would be left to press.
+    // A mode leaving the available set takes its segment and View menu items with it, so nothing is left to press.
     @Test("A mode outside the available set falls back to Data")
     func strandedModeReconcilesToData() {
         let afterNonSelect = ResultsModeAvailability.modes(

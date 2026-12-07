@@ -13,15 +13,14 @@ import Testing
 
 @MainActor
 struct UnavailableStateViewLayoutTests {
-    @Test("A row of actions wider than the text column keeps its own width")
-    func actionsAreNotCappedByTheTextWidth() {
-        let view = UnavailableStateView {
-            Text("Local Network Access Required")
-        } description: {
-            Text("A description long enough to wrap at the text column's width, the way a driver error does.")
-        } actions: {
-            Color.clear.frame(width: 560, height: 20)
-        }
+    // macOS 14 and later draw the system view, which sets its own action column; this is the macOS 13 layout.
+    @Test("On macOS 13 a row of actions wider than the text column keeps its own width")
+    func fallbackActionsAreNotCappedByTheTextWidth() {
+        let view = StatePaneFallbackLayout(
+            label: Text("Local Network Access Required"),
+            description: Text("A description long enough to wrap at the text column's width, the way a driver error does."),
+            actions: Color.clear.frame(width: 560, height: 20)
+        )
 
         #expect(NSHostingView(rootView: view).fittingSize.width >= 560)
     }

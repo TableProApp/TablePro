@@ -71,6 +71,7 @@ internal enum ToolbarContextResolver {
         case .agent:
             // Agent mode mounts no browse views to update these controls.
             hidden.formUnion([
+                MainWindowToolbar.filter,
                 MainWindowToolbar.saveChanges,
                 MainWindowToolbar.viewSwitcher,
                 MainWindowToolbar.run,
@@ -90,6 +91,10 @@ internal enum ToolbarContextResolver {
         }
         if key.tabKind != .query {
             hidden.formUnion([MainWindowToolbar.run, MainWindowToolbar.stop])
+        }
+        // Only a table tab has a filter bar; a mode without rows dims the item rather than moving the toolbar.
+        if key.tabKind != .table {
+            hidden.insert(MainWindowToolbar.filter)
         }
         guard let tabKind = key.tabKind else { return hidden }
         switch tabKind {
@@ -115,6 +120,7 @@ internal enum ToolbarContextResolver {
         MainWindowToolbar.restorePreviousValues,
         MainWindowToolbar.previewSQL,
         MainWindowToolbar.results,
+        MainWindowToolbar.filter,
         MainWindowToolbar.history,
         MainWindowToolbar.newTab,
         MainWindowToolbar.quickSwitcher,
@@ -169,6 +175,9 @@ internal enum ToolbarContextResolver {
         case MainWindowToolbar.results:
             // Only query tabs have a results pane to toggle.
             return context.isConnected && context.tabKind == .query
+        case MainWindowToolbar.filter:
+            // The View menu's rule for Show Filter Bar.
+            return context.isConnected && context.tabKind == .table && context.resultsMode?.showsRowFilters == true
         case MainWindowToolbar.history:
             return context.isConnected
         case MainWindowToolbar.exportTables, MainWindowToolbar.newTab, MainWindowToolbar.quickSwitcher:

@@ -307,6 +307,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     nonisolated static let newTab = NSToolbarItem.Identifier("com.TablePro.toolbar.newTab")
     nonisolated static let previewSQL = NSToolbarItem.Identifier("com.TablePro.toolbar.previewSQL")
     nonisolated static let results = NSToolbarItem.Identifier("com.TablePro.toolbar.results")
+    nonisolated static let filter = NSToolbarItem.Identifier("com.TablePro.toolbar.filter")
     // `.toggleInspector` is macOS 14, so 13 gets an app-owned identifier.
     nonisolated static let inspector: NSToolbarItem.Identifier = {
         if #available(macOS 14.0, *) {
@@ -350,6 +351,8 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
             .flexibleSpace,
             activity,
             .flexibleSpace,
+            // On by default: filtering is how rows are narrowed, and the status bar no longer carries the toggle.
+            filter,
         ]
         items.append(contentsOf: trailingCommandIdentifiers)
         if #available(macOS 14.0, *) {

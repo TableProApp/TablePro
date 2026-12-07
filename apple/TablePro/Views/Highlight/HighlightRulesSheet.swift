@@ -1,21 +1,18 @@
 //
-//  HighlightRulesPopover.swift
+//  HighlightRulesSheet.swift
 //  TablePro
 //
 
 import SwiftUI
 
-struct HighlightRulesPopover: View {
+// Every edit applies as it is made, so the grid behind the sheet recolors live and Done only closes.
+struct HighlightRulesSheet: View {
     let columns: [String]
     let isPersisted: Bool
     let onChange: ([HighlightRule]) -> Void
+    let onDismiss: () -> Void
 
-    /// The rules being edited, held here rather than read back out of the store. Measured: SwiftUI
-    /// does not re-evaluate `.popover` content when the presenting view re-renders, so a control
-    /// whose only effect was a write to the store left this view showing what it drew first and the
-    /// pull-downs snapped back. Add Rule looked fine because it also writes `focusedRuleID`, which
-    /// invalidates this view. `@State` is the store every control writes through, so an edit both
-    /// shows and composes with the next one; `onChange` carries it out.
+    // The store every control writes through, seeded once: a presented view does not re-read its presenter's state.
     @State private var rules: [HighlightRule]
     @State private var focusedRuleID: UUID?
     @Environment(\.dismiss) private var dismiss
@@ -27,11 +24,13 @@ struct HighlightRulesPopover: View {
         columns: [String],
         rules: [HighlightRule],
         isPersisted: Bool,
-        onChange: @escaping ([HighlightRule]) -> Void
+        onChange: @escaping ([HighlightRule]) -> Void,
+        onDismiss: @escaping () -> Void
     ) {
         self.columns = columns
         self.isPersisted = isPersisted
         self.onChange = onChange
+        self.onDismiss = onDismiss
         _rules = State(initialValue: rules)
     }
 
@@ -40,40 +39,39 @@ struct HighlightRulesPopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(
+            String(localized: "Highlight Rules"),
+            lead: String(localized: "Rules are checked in order. The first match sets the color.")
+        ) {
             if rules.isEmpty {
-                emptyState
+                StatePane(.empty(PaneState.Empty(
+                    title: String(localized: "No Highlight Rules"),
+                    message: String(localized: "Right-click a cell and choose Highlight to color rows by value."),
+                    systemImage: "highlighter"
+                )))
+                .frame(minHeight: 160)
             } else {
                 ruleList
             }
-            Divider()
-            footer
+        } auxiliary: {
+            Button(String(localized: "Add Rule"), systemImage: "plus", action: addRule)
+                .disabled(columns.isEmpty)
+                .accessibilityIdentifier("highlight-rules-add")
+            if !isPersisted {
+                Text("Rules for this query result are not saved.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        } actions: {
+            Button(String(localized: "Done"), action: close)
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .accessibilityIdentifier("highlight-rules-done")
         }
-        .frame(width: 540)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Highlight Rules")
-                .font(.headline)
-            Text("Rules are checked in order. The first match sets the color.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-
-    private var emptyState: some View {
-        UnavailableStateView {
-            Label(String(localized: "No Highlight Rules"), systemImage: "highlighter")
-        } description: {
-            Text("Right-click a cell and choose Highlight to color rows by value.")
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .fittedSheet(minWidth: 540, idealWidth: 600)
+        .onExitCommand(perform: close)
+        .onDisappear(perform: onDismiss)
     }
 
     private var ruleList: some View {
@@ -93,28 +91,8 @@ struct HighlightRulesPopover: View {
             }
             .onMove(perform: move)
         }
-        .listStyle(.plain)
+        .listStyle(.bordered(alternatesRowBackgrounds: false))
         .frame(height: min(CGFloat(rules.count) * Self.rowHeight + 8, Self.maximumListHeight))
-    }
-
-    private var footer: some View {
-        HStack(spacing: 8) {
-            Button(String(localized: "Add Rule"), systemImage: "plus", action: addRule)
-                .controlSize(.small)
-                .disabled(columns.isEmpty)
-                .accessibilityIdentifier("highlight-rules-add")
-
-            Spacer(minLength: 8)
-
-            if !isPersisted {
-                Text("Rules for this query result are not saved.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     private func binding(for rule: HighlightRule) -> Binding<HighlightRule> {

@@ -5,34 +5,80 @@
 
 import Foundation
 
-/// What the status bar says about the rows on screen.
-///
-/// Cases rather than strings, so the view owns every localization decision. The seven flat catalog
-/// keys this replaces were assembled into one sentence by `String(format:)`, which rendered "1 rows"
-/// in English and translated "row" as two different Vietnamese nouns depending on which branch of the
-/// sentence fired.
+// Cases, not strings: `String(format:)` over flat keys rendered "1 rows" and could not pick a plural.
 enum ResultStatusReadout: Equatable {
-    /// A fetch is running and there is nothing loaded to describe yet.
-    ///
-    /// Distinct from `noRows`, which is a result: retargeting a tab empties its buffer before the
-    /// replacing fetch starts, and without this case the bar spends every table switch stating that
-    /// the table the user just opened is empty.
+    // A fetch with nothing loaded yet; a retarget empties the buffer first, and "No rows" would claim a result.
     case loading
     case noRows
     case rowCount(Int)
-    /// A query result the row cap trimmed; `Fetch All` completes it.
+    // A query result the row cap trimmed; Fetch All Rows completes it.
     case partialLoad(Int)
     case range(start: Int, end: Int, total: Int, isEstimate: Bool)
-    /// A paged table whose driver could not produce any total.
+    // A paged table whose driver could not produce any total.
     case rangeOfUnknownTotal(start: Int, end: Int)
-    /// A per-column value filter narrows the loaded page without re-querying, so the server-side
-    /// range stops describing what the grid shows.
+    // A per-column value filter narrows the loaded page without re-querying, so the server range no longer applies.
     case valueFiltered(shown: Int, loaded: Int)
     case selection(selected: Int, of: Int)
     case allSelected(Int)
+
+    // The count the noun agrees with sits inside the inflect span; agreement reads only the number it encloses.
+    func text(locale: Locale = .current) -> String? {
+        let attributed: AttributedString
+        switch self {
+        case .loading:
+            return nil
+        case .noRows:
+            return String(localized: "No rows")
+        case let .rowCount(count):
+            attributed = AttributedString(localized: "^[\(count) row](inflect: true)", locale: locale)
+        case let .partialLoad(count):
+            attributed = AttributedString(localized: "Showing ^[\(count) row](inflect: true)", locale: locale)
+        case let .range(start, end, total, isEstimate):
+            attributed = isEstimate
+                ? AttributedString(localized: "\(start)-\(end) of ~^[\(total) row](inflect: true)", locale: locale)
+                : AttributedString(localized: "\(start)-\(end) of ^[\(total) row](inflect: true)", locale: locale)
+        case let .rangeOfUnknownTotal(start, end):
+            attributed = AttributedString(localized: "Rows \(start)-\(end)", locale: locale)
+        case let .valueFiltered(shown, loaded):
+            attributed = AttributedString(localized: "Filtered to \(shown) of ^[\(loaded) row](inflect: true)", locale: locale)
+        case let .selection(selected, total):
+            attributed = AttributedString(localized: "\(selected) of ^[\(total) row](inflect: true) selected", locale: locale)
+        case let .allSelected(count):
+            attributed = AttributedString(localized: "All ^[\(count) row](inflect: true) selected", locale: locale)
+        }
+        return String(attributed.characters)
+    }
 }
 
-/// Which controls the bar offers for a given result.
+// What the readout offers to settle a count it cannot state exactly; Data and Query carry the same two commands.
+enum ResultReadoutAction: Equatable, CaseIterable, Identifiable {
+    case countExactly
+    case fetchAll
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .countExactly: String(localized: "Count Rows Exactly")
+        case .fetchAll: String(localized: "Fetch All Rows")
+        }
+    }
+
+    var identifier: String {
+        switch self {
+        case .countExactly: "result-status-count-exactly"
+        case .fetchAll: "result-status-fetch-all"
+        }
+    }
+}
+
+struct ResultReadoutOffer: Equatable, Identifiable {
+    let action: ResultReadoutAction
+    let note: String
+
+    var id: ResultReadoutAction { action }
+}
+
 struct ResultStatusControls: Equatable {
     var showsReadout = false
     var showsExecution = false
@@ -40,28 +86,19 @@ struct ResultStatusControls: Equatable {
     var showsExactCountAction = false
     var showsCountInProgress = false
     var showsFetchAll = false
-    var showsColumns = false
-    var showsHighlightRules = false
-    var showsFilters = false
-    var showsAutoRefresh = false
     var showsPagination = false
-    /// First, Previous, Next, Last and the page number, which an engine that cannot skip rows has
-    /// no use for. The rows-per-page menu stays, because it still sets how many leading rows load.
+    // Previous, Next and the page number, which an engine that cannot skip rows has no use for. Rows per page stays.
     var showsPageNavigation = false
-    /// Only the data grid has cells to sum. JSON and Map report the row selection, not cells.
+    // Only the data grid has cells to sum. JSON and Map report the row selection, not cells.
     var showsSelectionSummary = false
 }
 
-/// The whole status bar, resolved from tab state before any view exists.
-///
-/// Pure by design: every branch the bar can take is decidable from these inputs alone, which is what
-/// makes the state matrix testable without mounting SwiftUI.
+// Pure, so every branch the bar can take is decidable from these inputs without mounting a view.
 struct ResultStatusModel: Equatable {
     let readout: ResultStatusReadout
     let controls: ResultStatusControls
     let statusMessage: String?
-    /// A picked column reaches only the rows the grid holds, so its summary is not the column's
-    /// total while the server has more.
+    // A picked column reaches only the rows the grid holds, so its summary is not the column's total while the server has more.
     let selectionSummaryCoversLoadedRowsOnly: Bool
 
     init(snapshot: StatusBarSnapshot, viewMode: ResultsViewMode, selectedRowCount: Int) {
@@ -72,11 +109,32 @@ struct ResultStatusModel: Equatable {
         selectionSummaryCoversLoadedRowsOnly = controls.showsSelectionSummary && Self.hasUnloadedRows(snapshot)
     }
 
-    /// A mode that cannot show the selection has none to report.
-    ///
-    /// Nothing clears the grid's selection when the mode changes, so a carried-over count would
-    /// replace the row range with a selection the user cannot see. Map is included because it both
-    /// shows the selection and sets it.
+    var readoutOffers: [ResultReadoutOffer] {
+        var offers: [ResultReadoutOffer] = []
+        if controls.showsExactCountAction {
+            offers.append(ResultReadoutOffer(action: .countExactly, note: countNote))
+        }
+        if controls.showsFetchAll {
+            offers.append(ResultReadoutOffer(
+                action: .fetchAll,
+                note: String(localized: "The row limit stopped this result early.")
+            ))
+        }
+        return offers
+    }
+
+    var readoutActions: [ResultReadoutAction] {
+        readoutOffers.map(\.action)
+    }
+
+    private var countNote: String {
+        if case .range(_, _, _, true) = readout {
+            return String(localized: "The total is an estimate.")
+        }
+        return String(localized: "The total has not been counted.")
+    }
+
+    // Nothing clears the grid's selection when the mode changes, so a carried-over count would describe rows nobody sees.
     private static func reportedSelection(count: Int, viewMode: ResultsViewMode) -> Int {
         viewMode.reportsRowSelection ? count : 0
     }
@@ -93,25 +151,16 @@ struct ResultStatusModel: Equatable {
 
         controls.showsExecution = viewMode.reportsExecution
 
-        /// A plan keeps the bar so it stays choosable and pinnable, and gives up everything the bar
-        /// says about rows. It has none, and reporting "No rows" under a plan states something
-        /// false about the statement that produced it.
+        // A plan keeps the bar so it stays choosable, and says nothing about rows: it has none.
         guard !snapshot.isQueryPlan else { return controls }
 
-        /// A table tab describes a table whether or not its rows have arrived, so its controls are
-        /// decided by what the tab IS, never by what its buffer currently holds. Retargeting empties
-        /// that buffer before the replacing fetch starts, and deriving presence from it made the
-        /// readout, the Columns button and the whole pagination cluster leave the layout and come
-        /// back on every table switch. A query tab has no identity until it produces columns, so it
-        /// keeps the content gate.
+        // A table tab is decided by what it is, never by its buffer, which a retarget empties before the refetch.
         let describesAResult = isTable ? snapshot.hasTableName : snapshot.hasColumns
 
         controls.showsReadout = viewMode.showsResultScope && describesAResult
         controls.showsLoadingMore = controls.showsReadout && pagination.isLoadingMore
 
-        /// Withheld until nothing is still resolving the total. Offered against a total that is
-        /// about to be replaced, it appears the moment the rows land and disappears again when the
-        /// count arrives, which is the same blink one layer down from the one above.
+        // Withheld while anything still resolves the total, or it appears and vanishes again as the count lands.
         if controls.showsReadout, isTable, !pagination.isLoadingMore, !pagination.hasExactRowCount {
             controls.showsCountInProgress = pagination.isCountingExact
             controls.showsExactCountAction = !pagination.isCountingExact
@@ -125,20 +174,14 @@ struct ResultStatusModel: Equatable {
             && pagination.baseQueryForMore != nil
             && !pagination.isLoadingMore
 
-        controls.showsColumns = viewMode.showsColumnControls && describesAResult
-        controls.showsHighlightRules = viewMode == .data && describesAResult
         controls.showsSelectionSummary = viewMode == .data && describesAResult
-        controls.showsFilters = viewMode.showsRowFilters && isTable && snapshot.hasTableName
-        // Data only, the one mode a tick runs in; a query tab's SQL may write, so it never re-runs on a timer.
-        controls.showsAutoRefresh = viewMode == .data && isTable && snapshot.hasTableName
         controls.showsPagination = viewMode.showsResultScope && isTable && snapshot.hasTableName
         controls.showsPageNavigation = controls.showsPagination && snapshot.paginationCapability.allowsSeeking
 
         return controls
     }
 
-    /// An estimate under-reports, so only an exact total is trusted. Without one this is the rule
-    /// pagination uses to offer Next.
+    // An estimate under-reports, so only an exact total is trusted; without one this is the rule Next uses.
     private static func hasUnloadedRows(_ snapshot: StatusBarSnapshot) -> Bool {
         let pagination = snapshot.pagination
         if snapshot.tabType == .query {
@@ -159,9 +202,7 @@ struct ResultStatusModel: Equatable {
             return .selection(selected: selectedRowCount, of: displayed)
         }
 
-        /// Ordered ahead of the empty case on purpose. An in-flight fetch with an emptied buffer is
-        /// indistinguishable from a table that returned nothing, and calling it "No rows" states a
-        /// result the app does not have yet.
+        // Ahead of the empty case: an in-flight fetch with an emptied buffer looks like a table that returned nothing.
         guard !snapshot.pagination.isLoading || displayed > 0 else { return .loading }
 
         guard displayed > 0 else { return .noRows }
@@ -185,10 +226,7 @@ struct ResultStatusModel: Equatable {
                     isEstimate: pagination.isApproximateRowCount
                 )
             }
-            /// A total that is still being worked out is reported as the range we do know, not as a
-            /// bare row count. Both sentences describe the same rows, but "1,000 rows" reads as the
-            /// whole answer and is then replaced by "1-1,000 of 5,000 rows", which is the blink. The
-            /// range only ever gains its total, so each step adds to the last instead of retracting.
+            // The range we know, not a bare count: "1,000 rows" reads as the whole answer and then blinks to a range.
             if snapshot.isPagedWithUnknownTotal || pagination.isCountPending {
                 return .rangeOfUnknownTotal(
                     start: pagination.rangeStart,

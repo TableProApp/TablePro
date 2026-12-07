@@ -153,6 +153,20 @@ struct MainContentView: View {
         )
     }
 
+    // Live: each edit reaches the grid behind the sheet. A rule left without a value is dropped when the sheet closes.
+    @ViewBuilder
+    func highlightRulesSheet(tabId: UUID) -> some View {
+        if let tab = coordinator.tabManager.tabs.first(where: { $0.id == tabId }) {
+            HighlightRulesSheet(
+                columns: coordinator.tabSessionRegistry.existingTableRows(for: tabId)?.columns ?? [],
+                rules: coordinator.highlightRules(for: tab),
+                isPersisted: coordinator.highlightRuleScope(for: tab) != nil,
+                onChange: { [coordinator] rules in coordinator.setHighlightRules(rules, forTab: tabId) },
+                onDismiss: { [coordinator] in coordinator.discardIncompleteHighlightRules(forTab: tabId) }
+            )
+        }
+    }
+
     @ViewBuilder
     private func sheetContent(for sheet: ActiveSheet) -> some View {
         let dismissBinding = Binding<Bool>(
@@ -239,6 +253,8 @@ struct MainContentView: View {
             GenerateRowsSheet(session: session)
         case .share(let request):
             ShareSheet(model: .live(request))
+        case .highlightRules(let tabId):
+            highlightRulesSheet(tabId: tabId)
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
              .transferTables, .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
@@ -553,17 +569,11 @@ struct MainContentView: View {
             connection: connection,
             windowId: windowId,
             connectionId: connection.id,
-            onFirstPage: {
-                coordinator.goToFirstPage()
-            },
             onPreviousPage: {
                 coordinator.goToPreviousPage()
             },
             onNextPage: {
                 coordinator.goToNextPage()
-            },
-            onLastPage: {
-                coordinator.goToLastPage()
             },
             onPageSizeChange: { newSize in
                 coordinator.updatePageSize(newSize)

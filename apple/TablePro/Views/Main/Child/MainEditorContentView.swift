@@ -32,10 +32,8 @@ struct MainEditorContentView: View {
     let windowId: UUID
     let connectionId: UUID
 
-    let onFirstPage: () -> Void
     let onPreviousPage: () -> Void
     let onNextPage: () -> Void
-    let onLastPage: () -> Void
     let onPageSizeChange: (Int) -> Void
     let onShowAll: () -> Void
     let onGoToPage: (Int) -> Void
@@ -877,17 +875,7 @@ struct MainEditorContentView: View {
     }
 
     private func statusBar(tab: QueryTab, selectedRowCount: Int) -> some View {
-        let resolvedRows = resolvedTableRows(for: tab)
-        let isExecuting = coordinator.tabExecution.isBusy(tab.id)
-        let snapshot = StatusBarSnapshot(
-            tab: tab,
-            tableRows: resolvedRows,
-            displayRowCount: coordinator.displayIDs(forTab: tab.id)?.count,
-            isFetching: isExecuting,
-            isQueryPlan: tab.display.activeExplainResult != nil,
-            paginationCapability: coordinator.paginationCapability,
-            activeResultStatusMessage: tab.display.activeResultSet?.statusMessage
-        )
+        let snapshot = coordinator.statusBarSnapshot(for: tab)
         return ResultStatusBar(
             model: ResultStatusModel(
                 snapshot: snapshot,
@@ -895,40 +883,16 @@ struct MainEditorContentView: View {
                 selectedRowCount: selectedRowCount
             ),
             snapshot: snapshot,
-            filterState: tab.filterState,
-            columnState: StatusBarColumnState(
-                hidden: tab.columnLayout.hiddenColumns,
-                columns: coordinator.columnCatalog(for: tab, resultRows: resolvedRows),
-                onToggle: { coordinator.toggleColumnVisibility($0) },
-                onShowAll: { coordinator.showAllColumns() },
-                onHideAll: { coordinator.hideAllColumns($0) },
-                onReset: { coordinator.resetColumns() },
-                onJumpToColumn: !tab.display.isResultsCollapsed
-                    && showsGrid(tab: tab, rows: resolvedRows)
-                    ? { coordinator.showColumnJump(seededWith: $0) }
-                    : nil
-            ),
-            highlightState: StatusBarHighlightState(
-                rules: coordinator.highlightRules(for: tab),
-                columns: resolvedRows.columns,
-                isPersisted: coordinator.highlightRuleScope(for: tab) != nil,
-                presentationRequest: tab.display.highlightRulesPresentationRequest,
-                onChange: { [coordinator, tabId = tab.id] rules in
-                    coordinator.setHighlightRules(rules, forTab: tabId)
-                },
-                onDismiss: { [coordinator] tabId in
-                    coordinator.discardIncompleteHighlightRules(forTab: tabId)
-                }
-            ),
             paginationCallbacks: PaginationCallbacks(
-                onFirst: onFirstPage,
                 onPrevious: onPreviousPage,
                 onNext: onNextPage,
-                onLast: onLastPage,
                 onPageSizeChange: onPageSizeChange,
                 onShowAll: onShowAll,
-                onGoToPage: onGoToPage,
-                onRequestExactCount: { coordinator.paginationCoordinator.requestExactRowCount() }
+                onGoToPage: onGoToPage
+            ),
+            readoutCallbacks: ResultReadoutCallbacks(
+                onCountExactly: { coordinator.paginationCoordinator.requestExactRowCount() },
+                onFetchAll: { coordinator.fetchAllRows() }
             ),
             execution: ExecutionReadout(
                 tabId: tab.id,
@@ -939,16 +903,7 @@ struct MainEditorContentView: View {
             selectionSummary: coordinator.selectionSummary,
             isRefreshingSchema: catalogSnapshot.isRefreshing,
             resultSetMenu: resultSetMenuModel(for: tab, placedIn: .statusBar),
-            resultSetActions: resultSetActions(for: tab),
-            onToggleFilters: { coordinator.toggleFilterPanel() },
-            onFetchAll: { coordinator.fetchAllRows() },
-            autoRefresh: StatusBarAutoRefreshState(
-                interval: tab.autoRefreshInterval,
-                pause: tab.autoRefreshPause,
-                onChange: { [coordinator, tabId = tab.id] interval in
-                    coordinator.setAutoRefreshInterval(interval, forTab: tabId)
-                }
-            )
+            resultSetActions: resultSetActions(for: tab)
         )
     }
 
