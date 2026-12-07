@@ -99,9 +99,18 @@ extension MainContentView {
             hasDataChanges: hasDataChanges,
             previewsSchemaChanges: previewsSchemaChanges
         )
+        let count = PendingChangeKind.commitCount(
+            of: kind,
+            rowChanges: changeManager.changes.count,
+            tableOperations: pendingTruncates.count + pendingDeletes.count,
+            structureChanges: hasStagedStructure ? selectedStructureSession?.pendingChangeCount ?? 0 : 0,
+            showsStructure: selectedTab?.display.resultsViewMode == .structure,
+            hasUncountedSchemaEdits: toolbarState.hasTypeChanges || coordinator.selectedDiagramHasStagedEdits
+        )
         // Compared before writing: this runs on every selection and edit, and three unconditional
         // `@Published` writes woke the toolbar even when the pending state had not moved.
         if toolbarState.pendingChange != kind { toolbarState.pendingChange = kind }
+        if toolbarState.pendingChangeCount != count { toolbarState.pendingChangeCount = count }
         if toolbarState.hasPendingChanges != hasPending { toolbarState.hasPendingChanges = hasPending }
         if toolbarState.hasDataPendingChanges != hasDataPending {
             toolbarState.hasDataPendingChanges = hasDataPending
@@ -120,6 +129,7 @@ extension MainContentView {
             contentMode: .browse,
             agentSessionTitle: nil,
             connection: connection,
+            databaseName: toolbarState.currentDatabase.isEmpty ? connection.database : toolbarState.currentDatabase,
             tab: selectedTab,
             hasTabs: !tabManager.visibleTabs.isEmpty,
             queryLanguageName: PluginManager.shared.queryLanguageName(for: connection.type)

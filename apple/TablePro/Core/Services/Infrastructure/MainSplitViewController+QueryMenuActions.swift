@@ -111,4 +111,18 @@ extension MainSplitViewController {
         guard let item = sender as? NSMenuItem else { return }
         commandActions?.selectTab(number: item.tag)
     }
+
+    @objc func selectLastEditorTab(_ sender: Any?) {
+        commandActions?.selectLastTab()
+    }
+}
+
+extension MainSplitViewController {
+    @objc func fetchAllRows(_ sender: Any?) {
+        commandActions?.fetchAllRows()
+    }
+
+    @objc func countRowsExactly(_ sender: Any?) {
+        commandActions?.countRowsExactly()
+    }
 }

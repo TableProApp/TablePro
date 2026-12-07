@@ -16,7 +16,7 @@ extension MainSplitViewController {
     func openConnectionSwitcher() {
         switcherPresenter.present(
             from: view.window,
-            anchoredTo: MainWindowToolbar.connection,
+            anchoredTo: nil,
             hiddenBy: toolbarOwner?.visibility,
             subject: .connection,
             contentSize: ConnectionSwitcherPopover.contentSize
@@ -51,7 +51,7 @@ extension MainSplitViewController {
         let title = tab.title
         switcherPresenter.present(
             from: view.window,
-            anchoredTo: MainWindowToolbar.connection,
+            anchoredTo: nil,
             hiddenBy: toolbarOwner?.visibility,
             subject: .moveTab(tabId),
             contentSize: ConnectionSwitcherPopover.contentSize
@@ -262,6 +262,12 @@ extension MainSplitViewController {
         guard let schema = (sender as? NSMenuItem)?.representedObject as? String,
               let coordinator = commandActions?.coordinator else { return }
         Task { await coordinator.switchSchema(to: schema) }
+    }
+
+    @objc func switchToDatabase(_ sender: Any?) {
+        guard let database = (sender as? NSMenuItem)?.representedObject as? String,
+              let coordinator = commandActions?.coordinator else { return }
+        Task { await coordinator.switchContainer(to: database, target: .database) }
     }
 
     @objc func setFavoriteDatabaseEnvironment(_ sender: Any?) {

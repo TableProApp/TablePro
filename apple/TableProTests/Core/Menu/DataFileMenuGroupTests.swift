@@ -1,5 +1,5 @@
 //
-//  EditDataMenuGroupTests.swift
+//  DataFileMenuGroupTests.swift
 //  TableProTests
 //
 
@@ -14,21 +14,22 @@ private final class FiringTarget: NSObject {
 }
 
 @MainActor
-struct EditDataMenuGroupTests {
-    private func editMenu() throws -> NSMenu {
-        try #require(EditMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+struct DataFileMenuGroupTests {
+    private func dataMenu() throws -> NSMenu {
+        try #require(DataMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
     }
 
     private func flatten(_ items: [NSMenuItem]) -> [NSMenuItem] {
         items.flatMap { [$0] + flatten($0.submenu?.items ?? []) }
     }
 
-    private func isGroupRoot(_ item: NSMenuItem) -> Bool {
-        item.identifier == EditDataMenuGroup.separatorIdentifier || item.identifier == EditDataMenuGroup.submenuIdentifier
+    private func group(in menu: NSMenu) -> [NSMenuItem] {
+        flatten(Array(DataFileMenuGroup.items(in: menu)))
     }
 
-    private func group(in menu: NSMenu) -> [NSMenuItem] {
-        flatten(menu.items.filter(isGroupRoot))
+    private func others(in menu: NSMenu) -> [NSMenuItem] {
+        let start = menu.items.firstIndex { $0.identifier == DataFileMenuGroup.separatorIdentifier } ?? menu.items.count
+        return flatten(Array(menu.items[..<start]))
     }
 
     private func headerRowItem(in menu: NSMenu) throws -> NSMenuItem {
@@ -42,41 +43,41 @@ struct EditDataMenuGroupTests {
         return try #require(NSEvent(cgEvent: event))
     }
 
-    @Test("Edit > Data and the separator above it are built hidden, down to every leaf")
+    @Test("The data file section closes the Data menu and is built hidden, down to every leaf")
     func builtHidden() throws {
-        let menu = try editMenu()
-        let roots = menu.items.filter(isGroupRoot)
-        #expect(roots.count == 2)
-        #expect(roots.last?.title == String(localized: "Data"))
+        let menu = try dataMenu()
+        let section = DataFileMenuGroup.items(in: menu)
+        #expect(section.first?.isSeparatorItem == true)
+        #expect(section.last === menu.items.last)
         #expect(group(in: menu).count > 20)
         #expect(group(in: menu).allSatisfy { $0.isHidden })
     }
 
-    @Test("Showing and hiding the group leaves every other Edit item visible")
+    @Test("Showing and hiding the section leaves every other Data item visible")
     func togglesOnlyTheGroup() throws {
-        let menu = try editMenu()
-        let others = flatten(menu.items.filter { !isGroupRoot($0) })
+        let menu = try dataMenu()
+        let others = others(in: menu)
         #expect(!others.isEmpty)
 
-        EditDataMenuGroup.setShown(true, in: menu)
+        DataFileMenuGroup.setShown(true, in: menu)
         #expect(group(in: menu).allSatisfy { !$0.isHidden })
         #expect(others.allSatisfy { !$0.isHidden })
 
-        EditDataMenuGroup.setShown(false, in: menu)
+        DataFileMenuGroup.setShown(false, in: menu)
         #expect(group(in: menu).allSatisfy { $0.isHidden })
         #expect(others.allSatisfy { !$0.isHidden })
     }
 
-    @Test("Only a data file window's controller shows the group")
+    @Test("Only a data file window's controller shows the section")
     func onlyADataFileReceiverShowsTheGroup() {
-        #expect(EditDataMenuGroup.isShown(forReceiver: DataFileSplitViewController(document: DataFileDocument())))
-        #expect(!EditDataMenuGroup.isShown(forReceiver: nil))
-        #expect(!EditDataMenuGroup.isShown(forReceiver: NSObject()))
+        #expect(DataFileMenuGroup.isShown(forReceiver: DataFileSplitViewController(document: DataFileDocument())))
+        #expect(!DataFileMenuGroup.isShown(forReceiver: nil))
+        #expect(!DataFileMenuGroup.isShown(forReceiver: NSObject()))
     }
 
-    @Test("A hidden group's shortcut does not match and a shown one does")
+    @Test("A hidden section's shortcut does not match and a shown one does")
     func hiddenShortcutDoesNotMatch() throws {
-        let menu = try editMenu()
+        let menu = try dataMenu()
         menu.delegate = nil
         let target = FiringTarget()
         let item = try headerRowItem(in: menu)
@@ -86,22 +87,21 @@ struct EditDataMenuGroupTests {
         #expect(!menu.performKeyEquivalent(with: try commandShiftH()))
         #expect(target.fired == 0)
 
-        EditDataMenuGroup.setShown(true, in: menu)
+        DataFileMenuGroup.setShown(true, in: menu)
         #expect(menu.performKeyEquivalent(with: try commandShiftH()))
         #expect(target.fired == 1)
     }
 
-    /// The test host has no data file window, so the delegate must hide a group left shown, and it
-    /// has to do so before AppKit matches the chord.
-    @Test("The Edit menu's delegate updates the group before a shortcut is matched")
+    // The test host has no data file window, so the delegate must hide a section left shown before AppKit matches the chord.
+    @Test("The Data menu's delegate updates the section before a shortcut is matched")
     func delegateRunsBeforeKeyEquivalentMatching() throws {
-        let menu = try editMenu()
-        #expect(menu.delegate is EditMenuDelegate)
+        let menu = try dataMenu()
+        #expect(menu.delegate is DataMenuDelegate)
         let target = FiringTarget()
         let item = try headerRowItem(in: menu)
         item.target = target
         item.action = #selector(FiringTarget.fire(_:))
-        EditDataMenuGroup.setShown(true, in: menu)
+        DataFileMenuGroup.setShown(true, in: menu)
 
         #expect(!menu.performKeyEquivalent(with: try commandShiftH()))
         #expect(target.fired == 0)

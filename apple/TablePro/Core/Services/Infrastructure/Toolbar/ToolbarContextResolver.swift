@@ -6,9 +6,9 @@
 import AppKit
 import TableProPluginKit
 
-// Transient state only dims controls; it never changes the toolbar layout.
+// Transient state only dims controls. The one exception is a change being staged, which brings in the commit control.
 internal enum ToolbarContextResolver {
-    // Keep items the user added from the customization palette visible.
+    // Only the default items hide; one the user added from the palette (Refresh among them) stays and dims.
     internal static let hideableIdentifiers = Set(MainWindowToolbar.defaultItemIdentifiers)
 
     // The debug controls belong to their module, so all of them, the palette's steps included, may leave the titlebar
@@ -37,13 +37,30 @@ internal enum ToolbarContextResolver {
         }
     }
 
+    // The prominent control's title. Only Save counts: Create Table and Apply Changes each commit one thing. Two keys
+    // rather than inflection markup, which reads verbatim when a catalog lacks it.
+    internal static func commitTitle(for tabKind: TabType?, changeCount: Int?) -> String {
+        guard let changeCount, changeCount > 0, tabKind != .createTable, tabKind != .usersRoles else {
+            return commitVerb(for: tabKind)
+        }
+        return changeCount == 1
+            ? String(localized: "Save 1 Change")
+            : String(format: String(localized: "Save %lld Changes"), Int64(changeCount))
+    }
+
+    // The one prominent action. A dirty query file does not take Run's place: Save is on Command-S either way, and Run is
+    // what that tab is for. Create Table keeps its commit verb prominent throughout, since its pending change rises and
+    // falls with every keystroke.
+    internal static func prominentItem(for context: ToolbarContext) -> NSToolbarItem.Identifier? {
+        guard context.contentMode == .browse, let tabKind = context.tabKind else { return nil }
+        if tabKind == .createTable { return MainWindowToolbar.saveChanges }
+        if let pendingChange = context.pendingChange, pendingChange != .file { return MainWindowToolbar.saveChanges }
+        if tabKind == .query { return MainWindowToolbar.run }
+        return context.pendingChange == nil ? nil : MainWindowToolbar.saveChanges
+    }
+
     private static func contextualHidden(_ key: ToolbarContext.VisibilityKey) -> Set<NSToolbarItem.Identifier> {
         var hidden: Set<NSToolbarItem.Identifier> = []
-
-        // File engines already name their sole database in the connection control.
-        if key.isFileBased || !key.supportsContainerSwitching {
-            hidden.insert(MainWindowToolbar.database)
-        }
 
         // The debug controls exist only while the module is on, and mean something only over a debug tab.
         if key.contentMode == .agent || (key.tabKind != nil && key.tabKind != .routineDebug) {
@@ -53,8 +70,13 @@ internal enum ToolbarContextResolver {
         switch key.contentMode {
         case .agent:
             // Agent mode mounts no browse views to update these controls.
-            hidden.insert(MainWindowToolbar.refresh)
-            hidden.insert(MainWindowToolbar.saveChanges)
+            hidden.formUnion([
+                MainWindowToolbar.filter,
+                MainWindowToolbar.saveChanges,
+                MainWindowToolbar.viewSwitcher,
+                MainWindowToolbar.run,
+                MainWindowToolbar.stop,
+            ])
             return hidden
         case .browse:
             hidden.formUnion(browseHidden(key))
@@ -63,32 +85,46 @@ internal enum ToolbarContextResolver {
     }
 
     private static func browseHidden(_ key: ToolbarContext.VisibilityKey) -> Set<NSToolbarItem.Identifier> {
-        guard let tabKind = key.tabKind else { return [] }
-        switch tabKind {
-        case .createTable:
-            // A definition that is not on the server yet has nothing to reload.
-            return [MainWindowToolbar.refresh]
-        case .objectSource where key.stagesObjectChanges:
-            return []
-        case .serverDashboard, .insights, .tableHealth, .objectSource, .versionHistory, .tableListing:
-            // None of these can stage a change, so the commit control could only ever be dim.
-            return [MainWindowToolbar.saveChanges]
-        case .routineDebug, .liveMessages:
-            // A debug run or a live subscription has nothing to reload or commit; its own controls take that place.
-            return [MainWindowToolbar.refresh, MainWindowToolbar.saveChanges]
-        case .query, .table, .usersRoles, .erDiagram:
-            return []
+        var hidden: Set<NSToolbarItem.Identifier> = []
+        if ToolbarViewSwitcherState.baseModes(for: key.tabKind) == nil {
+            hidden.insert(MainWindowToolbar.viewSwitcher)
         }
+        if key.tabKind != .query {
+            hidden.formUnion([MainWindowToolbar.run, MainWindowToolbar.stop])
+        }
+        // Only a table tab has a filter bar; a mode without rows dims the item rather than moving the toolbar.
+        if key.tabKind != .table {
+            hidden.insert(MainWindowToolbar.filter)
+        }
+        // With nothing to save there is no primary action. Create Table keeps it: its change comes and goes per keystroke.
+        if !key.hasPendingChange, key.tabKind != .createTable {
+            hidden.insert(MainWindowToolbar.saveChanges)
+        }
+        guard let tabKind = key.tabKind else { return hidden }
+        switch tabKind {
+        case .objectSource where key.stagesObjectChanges:
+            break
+        case .serverDashboard, .insights, .tableHealth, .objectSource, .versionHistory, .tableListing, .routineDebug,
+             .liveMessages:
+            // None of these can stage a change, so the commit control could only ever be dim.
+            hidden.insert(MainWindowToolbar.saveChanges)
+        case .query, .table, .createTable, .usersRoles, .erDiagram:
+            break
+        }
+        return hidden
     }
 
     // Agent mode mounts no browse content. `MenuContentModeParityTests` holds these to the menu bar's `agentModeSelectors`.
     private static let browseContentIdentifiers: Set<NSToolbarItem.Identifier> = [
         MainWindowToolbar.refresh,
         MainWindowToolbar.saveChanges,
+        MainWindowToolbar.run,
+        MainWindowToolbar.stop,
         MainWindowToolbar.addRow,
         MainWindowToolbar.restorePreviousValues,
         MainWindowToolbar.previewSQL,
         MainWindowToolbar.results,
+        MainWindowToolbar.filter,
         MainWindowToolbar.history,
         MainWindowToolbar.newTab,
         MainWindowToolbar.quickSwitcher,
@@ -115,21 +151,18 @@ internal enum ToolbarContextResolver {
         if context.contentMode == .agent, browseContentIdentifiers.contains(identifier) { return false }
         if context.isPresentingSheet, sheetCommandIdentifiers.contains(identifier) { return false }
         switch identifier {
-        case MainWindowToolbar.connection:
-            // Switch Connection is the window's command, so it answers before a session exists.
-            return true
-        case MainWindowToolbar.database:
-            return context.isConnected && !context.isFileBased && context.supportsContainerSwitching
-        case MainWindowToolbar.actions:
-            // Each Actions menu entry validates itself through the responder chain.
-            return context.hasSelectedWorkspace && context.pane != .empty
+        case MainWindowToolbar.activity, MainWindowToolbar.viewSwitcher:
+            // Each control inside answers for itself as the item validates.
+            return context.hasSelectedWorkspace
+        case MainWindowToolbar.run:
+            // The editor bar's rule it replaces: one run at a time, from a tab with something to run.
+            return context.isConnected && context.tabKind == .query && context.hasQueryText && !context.isQueryExecuting
+        case MainWindowToolbar.stop:
+            return context.isQueryExecuting && context.isQueryStoppable
         case MainWindowToolbar.refresh:
             return context.isConnected
         case MainWindowToolbar.saveChanges:
             return context.pendingChange != nil && context.isConnected && !context.blocksAllWrites
-        case MainWindowToolbar.safeMode:
-            // Safe Mode stays available for as long as the session does.
-            return context.isConnected
         case MainWindowToolbar.inspector:
             // A disconnected window must still let the user close its inspector.
             return context.canToggleTrailingPane
@@ -146,6 +179,9 @@ internal enum ToolbarContextResolver {
         case MainWindowToolbar.results:
             // Only query tabs have a results pane to toggle.
             return context.isConnected && context.tabKind == .query
+        case MainWindowToolbar.filter:
+            // The View menu's rule for Show Filter Bar.
+            return context.isConnected && context.tabKind == .table && context.resultsMode?.showsRowFilters == true
         case MainWindowToolbar.history:
             return context.isConnected
         case MainWindowToolbar.exportTables, MainWindowToolbar.newTab, MainWindowToolbar.quickSwitcher:

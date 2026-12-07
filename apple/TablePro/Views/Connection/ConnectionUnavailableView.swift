@@ -32,35 +32,42 @@ internal struct ConnectionUnavailableView: View {
             }
             .frame(maxWidth: 420)
         } actions: {
-            HStack(spacing: 12) {
-                Button(action: onPrimaryAction) {
-                    Text(Self.primaryActionTitle(for: reason))
-                        .frame(minWidth: 80)
-                }
-                .keyboardShortcut(.defaultAction)
-
-                if Self.offersRetry(for: reason) {
-                    Button(action: onRetry) {
-                        Text(String(localized: "Try Again"))
-                    }
-                }
-
-                Button(action: onManageConnections) {
-                    Text(String(localized: "Manage Connections…"))
-                }
-
-                if let copyableDetails {
-                    Button {
-                        ClipboardService.shared.writeText(copyableDetails)
-                    } label: {
-                        Text(String(localized: "Copy Details"))
-                    }
-                    .help(String(localized: "Copy the full error to the clipboard"))
-                }
+            // The system unavailable view gives its actions a column about 360pt wide on macOS 27, narrower than four buttons.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { actionButtons }
+                VStack(spacing: 8) { actionButtons }
             }
             .controlSize(.large)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        Button(action: onPrimaryAction) {
+            Text(Self.primaryActionTitle(for: reason))
+                .frame(minWidth: 80)
+        }
+        .keyboardShortcut(.defaultAction)
+
+        if Self.offersRetry(for: reason) {
+            Button(action: onRetry) {
+                Text(String(localized: "Try Again"))
+            }
+        }
+
+        Button(action: onManageConnections) {
+            Text(String(localized: "Manage Connections…"))
+        }
+
+        if let copyableDetails {
+            Button {
+                ClipboardService.shared.writeText(copyableDetails)
+            } label: {
+                Text(String(localized: "Copy Details"))
+            }
+            .help(String(localized: "Copy the full error to the clipboard"))
+        }
     }
 
     @ViewBuilder
@@ -113,8 +120,7 @@ internal struct ConnectionUnavailableView: View {
         }
     }
 
-    /// The driver's own words are the part worth pasting into a bug report, so they go to the
-    /// clipboard verbatim alongside enough context to identify the connection.
+    // The driver's words go verbatim, with enough context to name the connection in a bug report.
     private var copyableDetails: String? {
         guard let failureInfo else { return nil }
         return ([headline, connection.connectionSubtitle] + failureInfo.lines + [failureInfo.details ?? ""])

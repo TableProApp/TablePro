@@ -134,6 +134,9 @@ final class ConnectionToolbarState: ObservableObject {
     /// the same question answered with the kind attached, written by the same one function.
     @Published var pendingChange: PendingChangeKind?
 
+    // How many changes Save writes, when that is one number; nil keeps the plain verb.
+    @Published var pendingChangeCount: Int?
+
     /// Whether there are pending data grid changes (for SQL preview button)
     @Published var hasDataPendingChanges: Bool = false
 

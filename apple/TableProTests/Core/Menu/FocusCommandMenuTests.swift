@@ -9,20 +9,18 @@ import Testing
 
 @MainActor
 private func focusSubmenu() throws -> NSMenu {
-    let view = try #require(
+    let navigate = try #require(
         MainMenuBuilder.build(keyboard: KeyboardSettings()).bar
             .items
-            .first { $0.title == ViewMenuBuilder.title }?
+            .first { $0.title == NavigateMenuBuilder.title }?
             .submenu
     )
-    return try #require(view.items.first { $0.title == String(localized: "Focus") }?.submenu)
+    return try #require(navigate.items.first { $0.title == String(localized: "Focus") }?.submenu)
 }
 
 @MainActor
 struct FocusCommandMenuTests {
-    /// The HIG asks that every function be reachable from the menu bar, and a focus command that
-    /// exists only as a key combination is one a keyboard-driven user cannot discover. #2904 was
-    /// filed because the sidebar list could already be reached and nothing said so.
+    // A focus command with only a key combination is one a keyboard user cannot discover (#2904).
     @Test("Every pane a keyboard user works in has a Focus command")
     func everyPaneHasAFocusCommand() throws {
         let titles = try focusSubmenu().items.map(\.title)
@@ -51,8 +49,7 @@ struct FocusCommandMenuTests {
         }
     }
 
-    /// The family shares one modifier so a user who learns any of it has learned the rest, and the
-    /// combination is the one the app already chose for Focus Sidebar Filter.
+    // Learn one and you have learned the rest; Focus Sidebar Filter had the combination first.
     @Test("The Focus family shares the modifier the app already uses for it")
     func theFamilySharesOneModifier() throws {
         let expected: [ShortcutAction: Character] = [

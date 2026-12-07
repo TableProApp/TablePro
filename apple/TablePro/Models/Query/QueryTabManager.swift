@@ -319,11 +319,8 @@ final class QueryTabManager: ObservableObject {
         Self.nextQueryTitle(existingTabs: globalTabsProvider() + tabs)
     }
 
-    // The strip is hidden with one tab, so there is nowhere to type the name.
     func canRenameTab(id: UUID) -> Bool {
-        let strip = visibleTabs
-        guard strip.count >= 2, let tab = strip.first(where: { $0.id == id }) else { return false }
-        return tab.canBeRenamed
+        visibleTabs.first(where: { $0.id == id })?.canBeRenamed ?? false
     }
 
     func renameTab(id: UUID, to text: String) {

@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -15,12 +16,21 @@ struct InspectorToolbarPlacementTests {
     private static let paneTravel: CGFloat = 100
 
     @Test("The inspector toggle holds the window's trailing edge as the inspector opens and closes")
-    func toggleHoldsTheTrailingEdgeThroughBothTransitions() throws {
+    func toggleHoldsTheTrailingEdgeThroughBothTransitions() async throws {
         let fixture = try OffscreenConnectionWindow(
             size: Self.pinnedWindowSize,
             connectedTo: TestFixtures.makeConnection(name: "Inspector toggle", type: .mysql)
         )
         defer { fixture.tearDown() }
+        // Run is the trailing command that stands by default, and only over a query tab.
+        let coordinator = try #require(fixture.workspace.sessionState?.coordinator)
+        let tab = QueryTab(title: "Query", tabType: .query)
+        coordinator.tabManager.tabs.append(tab)
+        coordinator.tabManager.selectedTabId = tab.id
+        try await waitUntil(timeout: .seconds(3)) {
+            fixture.window.layoutIfNeeded()
+            return control(sending: "performRun:", in: fixture) != nil
+        }
 
         #expect(fixture.window.frame.size == Self.pinnedWindowSize)
         let initialGap = try toggleGapFromTrailingEdge(in: fixture)
@@ -28,7 +38,7 @@ struct InspectorToolbarPlacementTests {
 
         for transition in 1 ... 2 {
             let detailWidthBefore = detailWidth(in: fixture)
-            let refreshBefore = try refreshMaxX(in: fixture)
+            let runBefore = try runMaxX(in: fixture)
 
             fixture.setInspectorOpen(!fixture.split.isTrailingPaneOpen)
 
@@ -37,7 +47,7 @@ struct InspectorToolbarPlacementTests {
                 "Transition \(transition): the inspector did not move"
             )
             #expect(
-                abs(try refreshMaxX(in: fixture) - refreshBefore) > Self.paneTravel,
+                abs(try runMaxX(in: fixture) - runBefore) > Self.paneTravel,
                 "Transition \(transition): the toolbar did not lay out again for the new pane width"
             )
             let gap = try toggleGapFromTrailingEdge(in: fixture)
@@ -58,9 +68,9 @@ struct InspectorToolbarPlacementTests {
         return fixture.window.frame.width - toggle.convert(toggle.bounds, to: nil).maxX
     }
 
-    private func refreshMaxX(in fixture: OffscreenConnectionWindow) throws -> CGFloat {
-        let refresh = try #require(control(sending: "performRefresh:", in: fixture), "No Refresh item in the toolbar")
-        return refresh.convert(refresh.bounds, to: nil).maxX
+    private func runMaxX(in fixture: OffscreenConnectionWindow) throws -> CGFloat {
+        let run = try #require(control(sending: "performRun:", in: fixture), "No Run item in the toolbar")
+        return run.convert(run.bounds, to: nil).maxX
     }
 
     private func control(sending action: String, in fixture: OffscreenConnectionWindow) -> NSControl? {

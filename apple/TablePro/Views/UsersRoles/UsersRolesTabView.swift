@@ -25,7 +25,7 @@ struct UsersRolesTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Divider()
-            PendingChangesBar(viewModel: viewModel)
+            PrincipalPendingChangesBar(viewModel: viewModel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await viewModel.load() }
@@ -128,10 +128,7 @@ struct UsersRolesTabView: View {
         publishChangeState()
     }
 
-    /// The toolbar flag describes the tab on screen, so deselecting clears it. The per-tab record
-    /// must not follow it down: this view goes away on deselect but `UsersRolesViewModel` is cached
-    /// by tab id and keeps the staged principals, so clearing here would report a tab that still
-    /// holds real work as clean and let it close without asking.
+    // Clears only the toolbar flag: the cached view model keeps staged principals, so the tab record must not read clean.
     private func publishChangeState() {
         guard let coordinator else { return }
         coordinator.toolbarState.hasPrincipalChanges = viewModel.hasChanges

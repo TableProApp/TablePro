@@ -8,15 +8,12 @@ import Combine
 import TableProPluginKit
 
 extension MainWindowToolbar {
-    /// Straight to the window, because the switcher is the window's. Every other item here needs
-    /// the connection on screen; this one is the way off it, so it cannot be reached through that
-    /// connection's coordinator, which a disconnect nils.
-    @objc func performOpenConnectionSwitcher(_ sender: Any?) {
-        windowController?.openConnectionSwitcher()
+    @objc func performRun(_ sender: Any?) {
+        coordinator?.commandActions?.runQuery()
     }
 
-    @objc func performOpenDatabaseSwitcher(_ sender: Any?) {
-        coordinator?.commandActions?.openDatabaseSwitcher()
+    @objc func performStop(_ sender: Any?) {
+        coordinator?.commandActions?.cancelCurrentQuery()
     }
 
     @objc func performNavigateBack(_ sender: Any?) {
@@ -59,6 +56,10 @@ extension MainWindowToolbar {
         coordinator?.commandActions?.toggleResults()
     }
 
+    @objc func performToggleFilters(_ sender: Any?) {
+        coordinator?.commandActions?.toggleFilterPanel()
+    }
+
     @objc func performToggleHistory(_ sender: Any?) {
         coordinator?.commandActions?.toggleHistoryPanel()
     }
@@ -87,8 +88,7 @@ extension MainWindowToolbar {
         coordinator?.frontRoutineDebugController?.stop()
     }
 
-    /// The Inspector item on macOS 13, forwarded because the action belongs to the split controller
-    /// and a toolbar item's explicit target has to respond to its own selector to validate.
+    // macOS 13 only; a toolbar item's explicit target has to respond to its own selector to validate.
     @objc func forwardToggleInspector(_ sender: Any?) {
         host?.toggleInspector(sender)
     }

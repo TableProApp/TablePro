@@ -4,7 +4,6 @@
 //
 
 import AppKit
-import Combine
 
 internal extension MainSplitViewController {
     // At construction, because a window that joins a tab group without activating never runs its appearance lifecycle.
@@ -34,40 +33,25 @@ internal extension MainSplitViewController {
         applyTabStripVisibility()
     }
 
-    // Re-arms on every call: the first arm runs from `TabWindowController.init`, before the connection has a session.
     func applyTabStripVisibility() {
-        let tabCount = workspaces.selected?.sessionState?.tabManager.visibleTabs.count ?? 0
-        tabStripAccessory.setBandVisible(
-            ConnectionWindowPaneResolver.showsTabStrip(
-                for: currentPane,
-                tabCount: tabCount,
-                contentMode: contentMode
-            )
-        )
-        armTabStripObservation()
+        tabStripAccessory.setBandVisible(showsEditorTabStrip)
     }
 
-    // The generation is carried because an arm that already fired cannot be recalled and must fail its own guard.
-    private func armTabStripObservation() {
-        let manager = workspaces.selected?.sessionState?.tabManager
-        let identity = manager.map(ObjectIdentifier.init)
-        guard !tabStripObservationIsArmed || identity != tabStripObservedManager else { return }
+    // The menu title names what the command flips, the setting, as Show Connections does.
+    var isTabBarEnabled: Bool {
+        AppSettingsManager.shared.tabs.showTabBar
+    }
 
-        tabStripObservationGeneration += 1
-        tabStripObservationIsArmed = true
-        tabStripObservedManager = identity
-        let generation = tabStripObservationGeneration
+    var showsEditorTabStrip: Bool {
+        ConnectionWindowPaneResolver.showsTabStrip(
+            preferenceEnabled: isTabBarEnabled,
+            pane: currentPane,
+            contentMode: contentMode
+        )
+    }
 
-        guard let manager = workspaces.selected?.sessionState?.tabManager else { return }
-        var lastCount = manager.visibleTabs.count
-        tabStripObservation = manager.onMainActorChange { [weak self] in
-            guard let self, generation == self.tabStripObservationGeneration else { return }
-            let current = manager.visibleTabs.count
-            guard current != lastCount else { return }
-            lastCount = current
-            self.tabStripObservationIsArmed = false
-            self.applyTabStripVisibility()
-        }
+    func toggleTabBar() {
+        AppSettingsManager.shared.tabs.showTabBar.toggle()
     }
 
     // The strip holds the field, so the command edits the selected tab where it is drawn.

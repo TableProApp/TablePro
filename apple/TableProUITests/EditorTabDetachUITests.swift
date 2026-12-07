@@ -54,9 +54,12 @@ final class EditorTabDetachUITests: UITestCase {
         // `mainWindow(in:)` re-resolves to either window once there are two, so each is found by what it holds.
         let windows = app.children(matching: .window)
         XCTAssertTrue(waitForPredicate(timeout: 20) { windows.count == 2 }, "The move must open a second window")
-        // A window holding one tab hides its strip, so the detached one is known by its title.
         let detached = windows.matching(NSPredicate(format: "title CONTAINS %@", "genre")).firstMatch
         XCTAssertTrue(detached.waitToExist(timeout: 20), "A window must be titled for the moved tab")
+        XCTAssertTrue(
+            waitForPredicate(timeout: 20) { self.editorTabTitles(in: detached) == ["genre"] },
+            "A window holding one tab still shows its strip, got \(editorTabTitles(in: detached))"
+        )
         XCTAssertTrue(
             waitForPredicate(timeout: 20) {
                 windows.allElementsBoundByIndex.contains { self.editorTabTitles(in: $0) == ["album", "artist"] }

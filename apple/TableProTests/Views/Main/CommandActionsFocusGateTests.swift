@@ -99,7 +99,7 @@ struct CommandActionsFocusGateTests {
 
     private func makeMenuBar(keyboard: KeyboardSettings) -> NSMenu {
         let items = Self.syncedActions.map {
-            MenuItemFactory.item($0.rawValue, action: nil, shortcut: $0, keyboard: keyboard)
+            MenuItemFactory.item($0, action: nil, keyboard: keyboard)
         }
         let menu = NSMenu()
         menu.addItem(MenuItemFactory.menu("Database", items: items))

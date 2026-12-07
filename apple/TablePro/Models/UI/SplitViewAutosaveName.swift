@@ -7,7 +7,7 @@ import Foundation
 import TableProUtilities
 
 internal enum SplitViewAutosaveName {
-    /// Never version this: `NSSplitView` clamps a restored frame to the current minimums, and a new key discards every saved width.
+    // Never version this: `NSSplitView` clamps a restored frame to the current minimums, and a new key discards every saved width.
     internal static let base = "com.TablePro.mainSplit"
 
     // One width for the connections strip in every window, as the main split keeps one sidebar width. Widths saved
@@ -16,7 +16,7 @@ internal enum SplitViewAutosaveName {
 
     internal static let historyDrawerPrefix = "HistoryDrawer-"
 
-    /// Per connection, not per tab: the query tab branch has no `.id(tab.id)`, so its split view keeps the name it was born with.
+    // Per connection, not per tab: the query tab branch has no `.id(tab.id)`, so its split view keeps the name it was born with.
     internal static let querySplitPrefix = "QuerySplit-"
 
     internal static func historyDrawer(connectionId: UUID) -> String {
@@ -27,8 +27,7 @@ internal enum SplitViewAutosaveName {
         "\(querySplitPrefix)\(connectionId.uuidString)"
     }
 
-    /// AppKit's records for a connection's history drawer and query split, which it never removes
-    /// itself. None exist in the unit test host or the storage sandbox, where `current` gives no name.
+    // AppKit never removes these records itself; none exist where `current` gives no name.
     @MainActor
     internal static func removeRecords(connectionId: UUID) {
         guard current(base) != nil else { return }
@@ -41,8 +40,7 @@ internal enum SplitViewAutosaveName {
         }
     }
 
-    /// Nil in the unit test host, the storage sandbox and a device profile, because AppKit files the record in the real
-    /// standard domain.
+    // Nil in the unit test host, the storage sandbox and a device profile: AppKit files the record in the real standard domain.
     @MainActor
     internal static func current(_ name: String) -> String? {
         let environment = AppStorageEnvironment.shared
@@ -51,5 +49,15 @@ internal enum SplitViewAutosaveName {
 
     internal static func autosaveName(_ name: String, isUnitTestHost: Bool, isIsolated: Bool) -> String? {
         isUnitTestHost || isIsolated ? nil : name
+    }
+
+    // The same rule for a toolbar, whose arrangement AppKit files as `NSToolbar Configuration <identifier>` in that domain.
+    @MainActor
+    internal static var allowsAutosave: Bool {
+        current(base) != nil
+    }
+
+    internal static func allowsAutosave(isUnitTestHost: Bool, isIsolated: Bool) -> Bool {
+        autosaveName(base, isUnitTestHost: isUnitTestHost, isIsolated: isIsolated) != nil
     }
 }

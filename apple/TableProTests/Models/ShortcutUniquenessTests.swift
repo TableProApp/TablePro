@@ -58,9 +58,10 @@ struct ShortcutUniquenessTests {
             .closeOtherTabs, .closeTabsForOtherDatabases, .closeAllTabs, .pinTab, .renameTab,
             .showTablesList, .showFavoritesList,
             .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
-            .showPreviousWindowTab, .showNextWindowTab,
+            .showPreviousWindowTab, .showNextWindowTab, .toggleTabBar,
             .toggleBreakpoint,
             .commitTransaction, .rollbackTransaction,
+            .fetchAllRows, .countRowsExactly,
         ]
         let unbound = Set(ShortcutAction.allCases.filter { KeyboardSettings.defaultShortcuts[$0] == nil })
         let unlisted = unbound.subtracting(listed).map(\.rawValue).sorted()
@@ -78,6 +79,7 @@ struct ShortcutUniquenessTests {
         .newAgentSession, .openAgentSession, .closeAgentSession, .deleteAgentSession, .newAIConversation,
         .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab,
         .showServerDashboard, .showQueryInsights, .exportResults,
+        .fetchAllRows, .countRowsExactly,
     ])
     func newlyRebindableCommandsAreListable(action: ShortcutAction) {
         #expect(!action.displayName.isEmpty)
@@ -89,8 +91,8 @@ struct ShortcutUniquenessTests {
     @Test("Export Tables and Export Results are separate rows, each on its own key")
     func exportCommandsAreSeparateRows() {
         #expect(ShortcutAction.export.rawValue == "export")
-        #expect(ShortcutAction.export.displayName == String(localized: "Export Tables"))
-        #expect(ShortcutAction.exportResults.displayName == String(localized: "Export Results"))
+        #expect(ShortcutAction.export.displayName == String(localized: "Export Tables…"))
+        #expect(ShortcutAction.exportResults.displayName == String(localized: "Export Results…"))
         #expect(ShortcutAction.exportResults.category == ShortcutAction.export.category)
         #expect(ShortcutAction.exportResults.context == .global)
         #expect(

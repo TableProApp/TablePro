@@ -16,6 +16,15 @@ extension MainContentCoordinator {
         return tab.columnLayout.hiddenColumns
     }
 
+    // What View > Columns lists: one entry per name, since hiding is by name. Nil where no grid shows columns.
+    var resultColumnMenuState: ResultColumnMenuState? {
+        guard let tab = tabManager.selectedTab, tab.display.resultsViewMode.showsColumnControls else { return nil }
+        let rows = tabSessionRegistry.existingTableRows(for: tab.id) ?? TableRows()
+        let names = GridColumnCatalog.uniqueByName(columnCatalog(for: tab, resultRows: rows)).map(\.name)
+        guard !names.isEmpty else { return nil }
+        return ResultColumnMenuState(columns: names, hidden: tab.columnLayout.hiddenColumns)
+    }
+
     func hideColumn(_ columnName: String) {
         changeColumnScope { $0.insert(columnName) }
     }

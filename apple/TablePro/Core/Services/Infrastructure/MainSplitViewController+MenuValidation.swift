@@ -42,6 +42,13 @@ struct MenuValidationContext: Equatable {
     var canFocusInspector = false
     var canFocusAssistant = false
     var canPresentHighlightRules = false
+    // The selected result's status model decides these, the one the readout's popover reads.
+    var canCountRowsExactly = false
+    var canFetchAllRows = false
+    // View > Columns: a result whose grid lists columns.
+    var canChooseColumns = false
+    var hasHiddenColumns = false
+    var hasVisibleColumns = false
     var canToggleWrapText = false
     var isQueryTab = false
     var hasResultRows = false
@@ -87,6 +94,7 @@ struct MenuValidationContext: Equatable {
     var canCloseAllTabs = false
     var canPinEditorTab = false
     var canRenameEditorTab = false
+    var showsEditorTabStrip = false
     var canMoveTabToConnection = false
     var editorTabCount = 0
     // Read off the Select Tab item being validated; nil for any other item.
@@ -140,6 +148,7 @@ struct MenuValidationContext: Equatable {
     var supportsTableHealth = false
     var hasDatabase = false
     var supportsSchemaSwitching = false
+    var supportsDatabaseSwitching = false
     // Same rule as the editor bar, so the menu cannot run a statement the bar's button refuses.
     var supportsExplain = false
     // Same rule as the editor bar's Format button.
@@ -178,6 +187,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         if let chooser = isContainerCommandEnabled(selector, context: context) { return chooser }
         if let creation = isCreationCommandEnabled(selector, context: context) { return creation }
         if let debug = isRoutineDebugCommandEnabled(selector, context: context) { return debug }
+        if let result = isResultCommandEnabled(selector, context: context) { return result }
 
         switch selector {
         case #selector(exportTables(_:)),
@@ -193,7 +203,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             return false
 
         // Agent mode hides the tab strip; on `isConnected` alone these switched tabs behind the conversation or did nothing.
-        case #selector(selectNumberedTab(_:)):
+        // Only Select Tab N sets `requestedTabNumber`; Select Last Tab needs just the second tab.
+        case #selector(selectNumberedTab(_:)), #selector(selectLastEditorTab(_:)):
             guard context.isConnected, !context.isAgentMode, context.editorTabCount > 1 else { return false }
             guard let number = context.requestedTabNumber else { return true }
             return number >= 1 && number <= context.editorTabCount
@@ -362,6 +373,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         switch selector {
         case #selector(openContainerSwitcher(_:)):
             return context.isConnected && context.supportsContainerSwitching
+        case #selector(switchToDatabase(_:)):
+            return context.isConnected && context.supportsDatabaseSwitching
         case #selector(switchToSchema(_:)), #selector(openSchemaSwitcher(_:)):
             return context.isConnected && context.supportsSchemaSwitching
         case #selector(switchSessionContext(_:)):
@@ -378,6 +391,27 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isConnected && context.canFilterSchemas && context.hasSchemaFilter
         default:
             return isTransactionCommandEnabled(selector, context: context)
+        }
+    }
+
+    // Outside the main switch, which is at its length limit: the commands that left the status bar.
+    private static func isResultCommandEnabled(
+        _ selector: Selector,
+        context: MenuValidationContext
+    ) -> Bool? {
+        switch selector {
+        case #selector(countRowsExactly(_:)):
+            return context.isConnected && context.canCountRowsExactly
+        case #selector(fetchAllRows(_:)):
+            return context.isConnected && context.canFetchAllRows
+        case #selector(toggleResultColumn(_:)), #selector(resetResultColumns(_:)):
+            return context.isConnected && context.canChooseColumns
+        case #selector(showAllResultColumns(_:)):
+            return context.isConnected && context.canChooseColumns && context.hasHiddenColumns
+        case #selector(hideAllResultColumns(_:)):
+            return context.isConnected && context.canChooseColumns && context.hasVisibleColumns
+        default:
+            return nil
         }
     }
 
@@ -473,10 +507,12 @@ extension MainSplitViewController: NSMenuItemValidation {
         // Not `isConnected`: the SQL text is what moves, so a source that lost its connection can still hand it over.
         case #selector(moveTabToConnection(_:)): return context.canMoveTabToConnection
 
-        // The name is typed into the strip, which shows only with a second tab and never in Agent mode.
+        // The name is typed into the strip, so a hidden strip leaves nowhere to type it.
         case #selector(renameEditorTab(_:)):
-            return context.isConnected && !context.isAgentMode && context.editorTabCount > 1
-                && context.canRenameEditorTab
+            return context.isConnected && context.showsEditorTabStrip && context.canRenameEditorTab
+
+        // Only content shows the strip, so elsewhere the toggle would change nothing on screen.
+        case #selector(toggleTabBar(_:)): return context.isConnected
 
         // Needs a connection on screen, which is what can hold a selection, not merely a window.
         case #selector(clearSelection(_:)): return context.isConnected
@@ -530,6 +566,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(openContainerSwitcher(_:)),
         #selector(openSchemaSwitcher(_:)),
         #selector(switchToSchema(_:)),
+        #selector(switchToDatabase(_:)),
         #selector(switchSessionContext(_:)),
         #selector(setFavoriteDatabaseEnvironment(_:)),
         #selector(removeFavoriteDatabase(_:)),
@@ -599,6 +636,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(clearAIConversations(_:)),
         #selector(commitOpenTransaction(_:)),
         #selector(rollBackOpenTransaction(_:)),
+        #selector(showHighlightRules(_:)),
+        #selector(fetchAllRows(_:)),
     ]
 
     // A command this window does not own stays enabled, which keeps `performClose:` and the system's own items working.
@@ -768,6 +807,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canCloseAllTabs: actions.canCloseAllTabs,
             canPinEditorTab: actions.canTogglePinnedTab,
             canRenameEditorTab: canRenameSelectedEditorTab,
+            showsEditorTabStrip: showsEditorTabStrip,
             canMoveTabToConnection: canMoveSelectedTabToConnection,
             editorTabCount: actions.openTabCount,
             hasRecentTabToSwitchTo: hasRecentTabToSwitchTo,
@@ -815,6 +855,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             supportsTableHealth: actions.supportsTableHealth,
             hasDatabase: actions.hasDatabase,
             supportsSchemaSwitching: actions.supportsSchemaSwitching,
+            supportsDatabaseSwitching: actions.supportsDatabaseSwitching,
             supportsExplain: actions.supportsExplain,
             supportsFormatting: actions.supportsFormatting,
             hasSessionContexts: actions.hasSessionContexts,
@@ -862,10 +903,53 @@ extension MainSplitViewController: NSMenuItemValidation {
         if Self.transactionSelectors.contains(action) {
             context.transaction = transactionMenuState
         }
+        Self.addResultCommandFacts(
+            to: &context,
+            for: menuItem,
+            columns: { resultColumnMenuState },
+            readoutActions: { commandActions?.readoutActions ?? [] }
+        )
         guard Self.agentSessionSelectors.contains(action) else { return context }
         context.agentSessionTarget = agentSessionTarget(for: menuItem)?.status
         return context
     }
+
+    // Only these items pay for the catalog and the readout. An item of View > Columns reads the state its menu was filled from.
+    static func addResultCommandFacts(
+        to context: inout MenuValidationContext,
+        for menuItem: NSMenuItem,
+        columns: () -> ResultColumnMenuState?,
+        readoutActions: () -> [ResultReadoutAction]
+    ) {
+        guard let action = menuItem.action else { return }
+        if readoutSelectors.contains(action) {
+            let offered = readoutActions()
+            context.canCountRowsExactly = offered.contains(.countExactly)
+            context.canFetchAllRows = offered.contains(.fetchAll)
+        }
+        guard columnSelectors.contains(action) else { return }
+        let state: ResultColumnMenuState?
+        if let resolution = (menuItem.menu?.delegate as? ResultColumnsMenuDelegate)?.resolution {
+            state = resolution.state
+        } else {
+            state = columns()
+        }
+        context.canChooseColumns = state != nil
+        context.hasHiddenColumns = state?.hasHiddenColumns ?? false
+        context.hasVisibleColumns = state?.hasVisibleColumns ?? false
+    }
+
+    private static let readoutSelectors: Set<Selector> = [
+        #selector(countRowsExactly(_:)),
+        #selector(fetchAllRows(_:)),
+    ]
+
+    private static let columnSelectors: Set<Selector> = [
+        #selector(toggleResultColumn(_:)),
+        #selector(showAllResultColumns(_:)),
+        #selector(hideAllResultColumns(_:)),
+        #selector(resetResultColumns(_:)),
+    ]
 
     // The only selectors that may read a session id out of a menu item.
     private static let agentSessionSelectors: Set<Selector> = [
@@ -893,6 +977,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             setResolvedTitle(TrailingPaneCommandResolver.assistantToggleTitle(trailingPaneCommandContext), on: menuItem)
         case #selector(toggleWorkspaceRail(_:)):
             setTitle(isWorkspaceRailEnabled ? "Hide Connections" : "Show Connections", on: menuItem)
+        case #selector(toggleTabBar(_:)):
+            setTitle(isTabBarEnabled ? "Hide Tab Bar" : "Show Tab Bar", on: menuItem)
         case #selector(undo(_:)):
             setResolvedTitle(undoTitle, on: menuItem)
         case #selector(redo(_:)):

@@ -31,8 +31,6 @@ enum QueryEditorPaneFixture {
                             isConnected: true,
                             hasQueryText: true,
                             isExecuting: false,
-                            isStoppable: true,
-                            hasResults: false,
                             explainVariants: [],
                             shortcutHint: { label, _ in label }
                         ),
@@ -43,15 +41,9 @@ enum QueryEditorPaneFixture {
                         parametersVisible: false,
                         onAIAction: { _ in },
                         onToggleParameters: {},
-                        onRun: {},
-                        onRunAllStatements: {},
-                        onRunWithoutLimit: {},
-                        onStop: {},
                         onExplain: { _ in },
                         onFormat: {},
                         onSaveAsFavorite: {},
-                        onClearQuery: {},
-                        onClearResults: {},
                         onContainerChanged: { _ in }
                     )
                     Divider()

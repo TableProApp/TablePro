@@ -1,0 +1,111 @@
+//
+//  ActivityScopeMenuDelegates.swift
+//  TablePro
+//
+
+import AppKit
+
+// The toolbar activity area's database and schema menus: the loaded list with the current one checked, then Other…
+// for the full chooser. Filled on open from the window the responder chain resolves, the one the pick acts on.
+@MainActor
+final class ActivityDatabaseMenuDelegate: NSObject, NSMenuDelegate {
+    static let action = #selector(MainSplitViewController.switchToDatabase(_:))
+    static let otherAction = #selector(MainSplitViewController.openContainerSwitcher(_:))
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let controller = NSApp.target(forAction: Self.action, to: nil, from: nil) as? MainSplitViewController
+        if let coordinator = controller?.commandActions?.coordinator {
+            let connectionId = coordinator.connection.id
+            let databases = DatabaseTreeMetadataService.shared.databases(for: connectionId)
+            if databases.isEmpty {
+                // Loaded here so the next open lists them; Other… reads the same list meanwhile.
+                let databaseType = coordinator.connection.type
+                Task {
+                    await DatabaseTreeMetadataService.shared.loadDatabases(
+                        connectionId: connectionId,
+                        databaseType: databaseType
+                    )
+                }
+            }
+            let current = coordinator.toolbarState.currentDatabase
+            let sections = DatabaseSwitchList.sections(
+                databases: databases,
+                selected: SharedSidebarState.forConnection(connectionId).databaseFilterSelected,
+                activeDatabase: current
+            )
+            ActivityScopeMenu.add(names: sections.user.map(\.name), current: current, action: Self.action, to: menu)
+            ActivityScopeMenu.add(names: sections.system.map(\.name), current: current, action: Self.action, to: menu)
+        }
+        ActivityScopeMenu.addOther(action: Self.otherAction, to: menu)
+    }
+
+    func menuHasKeyEquivalent(
+        _ menu: NSMenu,
+        for event: NSEvent,
+        target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+        action: UnsafeMutablePointer<Selector?>
+    ) -> Bool {
+        false
+    }
+}
+
+@MainActor
+final class ActivitySchemaMenuDelegate: NSObject, NSMenuDelegate {
+    static let action = #selector(MainSplitViewController.switchToSchema(_:))
+    static let otherAction = #selector(MainSplitViewController.openSchemaSwitcher(_:))
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let controller = NSApp.target(forAction: Self.action, to: nil, from: nil) as? MainSplitViewController
+        if let coordinator = controller?.commandActions?.coordinator {
+            let connectionId = coordinator.connection.id
+            let current = DatabaseManager.shared.session(for: connectionId)?.browseSchema
+            let sections = SchemaMenuModel.sections(
+                all: SchemaService.shared.schemas(for: connectionId),
+                system: Set(PluginManager.shared.systemSchemaNames(for: coordinator.connection.type)),
+                selected: SharedSidebarState.forConnection(connectionId)
+                    .schemaFilter(for: coordinator.browseDatabaseName),
+                active: current
+            )
+            ActivityScopeMenu.add(names: sections.user, current: current, action: Self.action, to: menu)
+            ActivityScopeMenu.add(names: sections.system, current: current, action: Self.action, to: menu)
+        }
+        ActivityScopeMenu.addOther(action: Self.otherAction, to: menu)
+    }
+
+    func menuHasKeyEquivalent(
+        _ menu: NSMenu,
+        for event: NSEvent,
+        target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+        action: UnsafeMutablePointer<Selector?>
+    ) -> Bool {
+        false
+    }
+}
+
+@MainActor
+enum ActivityScopeMenu {
+    static func add(names: [String], current: String?, action: Selector, to menu: NSMenu) {
+        guard !names.isEmpty else { return }
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
+        for name in names {
+            let item = NSMenuItem(title: name, action: action, keyEquivalent: "")
+            item.target = nil
+            item.representedObject = name
+            item.state = name == current ? .on : .off
+            menu.addItem(item)
+        }
+    }
+
+    static func addOther(action: Selector, to menu: NSMenu) {
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
+        let item = NSMenuItem(title: String(localized: "Other…"), action: action, keyEquivalent: "")
+        item.target = nil
+        menu.addItem(item)
+    }
+}

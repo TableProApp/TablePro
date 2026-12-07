@@ -38,6 +38,10 @@ struct MenuContentModeParityTests {
             identifier: MainWindowToolbar.saveChanges
         ),
         CommandPair(
+            selector: #selector(MainSplitViewController.executeQuery(_:)),
+            identifier: MainWindowToolbar.run
+        ),
+        CommandPair(
             selector: #selector(MainSplitViewController.addRow(_:)),
             identifier: MainWindowToolbar.addRow
         ),
@@ -91,7 +95,6 @@ struct MenuContentModeParityTests {
             tabKind: .query,
             resultsMode: .data,
             contentMode: contentMode,
-            pane: .content,
             isConnected: true,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: true,
@@ -101,9 +104,8 @@ struct MenuContentModeParityTests {
             canRestorePreviousValues: true,
             canNavigateBack: true,
             canNavigateForward: true,
-            supportsContainerSwitching: true,
-            supportsImport: true,
-            isAIEnabled: true
+            hasQueryText: true,
+            supportsImport: true
         )
     }
 
@@ -117,6 +119,7 @@ struct MenuContentModeParityTests {
         context.isConnected = true
         context.isAgentMode = contentMode == .agent
         context.isQueryTab = true
+        context.hasQueryText = true
         context.hasPendingChanges = true
         context.hasDataPendingChanges = true
         context.canInsertRows = true
@@ -242,6 +245,7 @@ struct MenuContentModeParityTests {
         #selector(MainSplitViewController.createNewDatabase(_:)),
         #selector(MainSplitViewController.editCurrentSchema(_:)),
         #selector(MainSplitViewController.showQueryInsights(_:)),
+        #selector(MainSplitViewController.toggleTabBar(_:)),
     ])
     func agentModeDimsHiddenContentCommands(command: Selector) {
         var browse = Self.capableMenuContext(.browse)

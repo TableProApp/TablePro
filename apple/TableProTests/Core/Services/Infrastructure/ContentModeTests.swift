@@ -72,8 +72,8 @@ struct ContentModeTests {
     /// the key the toolbar compares before it writes anything.
     @Test("A mode switch changes the titlebar's visibility key")
     func modeSwitchChangesTheVisibilityKey() {
-        let browse = ToolbarContext(tabKind: .table, contentMode: .browse, isAIEnabled: true)
-        let agent = ToolbarContext(tabKind: .table, contentMode: .agent, isAIEnabled: true)
+        let browse = ToolbarContext(tabKind: .table, contentMode: .browse)
+        let agent = ToolbarContext(tabKind: .table, contentMode: .agent)
         #expect(browse.visibilityKey != agent.visibilityKey)
     }
 

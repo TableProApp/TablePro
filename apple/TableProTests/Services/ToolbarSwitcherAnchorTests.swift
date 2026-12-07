@@ -133,7 +133,7 @@ struct ToolbarSwitcherAnchorTests {
         }
     }
 
-    /// Hiding one of the centred pair is the file-based case, and the other has to keep its anchor.
+    // The record hides by identifier, never the item beside it.
     @Test("An item the context did not hide still anchors beside one it did")
     func siblingOfAHiddenItemAnchors() {
         let (window, delegate) = makeWindow(containing: [Self.identifier, Self.sibling])

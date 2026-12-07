@@ -348,6 +348,11 @@ final class MainContentCommandActions: ObservableObject {
         PluginManager.shared.supportsSchemaSwitching(for: connection.type)
     }
 
+    var supportsDatabaseSwitching: Bool {
+        PluginManager.shared.connectionMode(for: connection.type) != .fileBased
+            && PluginManager.shared.switchableContainers(for: connection.type).contains(.database)
+    }
+
     // Same rule the tree layout is gated on.
     var canFilterDatabases: Bool {
         PluginManager.shared.supportsDatabaseTree(for: connection.type)
@@ -1264,6 +1269,10 @@ final class MainContentCommandActions: ObservableObject {
               tab.tabType == .table,
               tab.tableContext.tableName != nil else { return nil }
         return tab.autoRefreshInterval
+    }
+
+    var tableAutoRefreshPauseNote: String? {
+        coordinator?.tabManager.selectedTab?.autoRefreshPause?.help
     }
 
     func setTableAutoRefreshInterval(_ interval: TableAutoRefreshInterval) {

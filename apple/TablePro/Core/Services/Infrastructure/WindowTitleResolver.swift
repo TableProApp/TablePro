@@ -2,19 +2,12 @@
 //  WindowTitleResolver.swift
 //  TablePro
 //
-//  Single source of truth for window and native tab titles.
 //
 
 import Foundation
 
-/// Title and subtitle decided together. Resolving them apart is how a window ended up
-/// announcing "TablePro - TablePro": two callers each picked the connection name without
-/// knowing the other had.
-///
-/// The proxy icon is decided with them, because it is the rest of what the titlebar says. It
-/// used to be written by the browse content alone, which named its own tab's file whatever the
-/// window was showing, so a conversation in Agent mode sat under a query file's icon and its
-/// Command-click path menu.
+// Title, subtitle and proxy icon are decided together: two callers each picking the connection name once titled a window
+// "TablePro - TablePro".
 struct ResolvedWindowTitle: Equatable {
     let title: String
     let subtitle: String
@@ -33,29 +26,25 @@ enum WindowTitleResolver {
         String(localized: "SQL Query")
     }
 
-    /// The window's name is a function of the pane it is showing, exactly like its content and
-    /// its chrome. A window that is not showing content is not showing a document, so naming it
-    /// after a tab is naming something that is not there: that is how a connecting window came
-    /// to be called "SQL Query", and how a window that lost its session kept the name of the
-    /// table it had stopped displaying.
-    ///
-    /// The same holds for the mode. Agent mode puts a conversation in the detail column and the
-    /// editor tabs behind it, so the window names the session it is showing rather than whichever
-    /// tab was selected when the mode came on. `agentSessionTitle` is read only then.
+    // A window that is not showing content names its connection, never a tab it stopped showing. Agent mode names the
+    // conversation over the tabs. Wherever the title is not the connection, the subtitle names it and its database, so
+    // the connection stays named with the rail hidden.
     static func resolveWindow(
         pane: ConnectionWindowPane,
         contentMode: ConnectionWorkspaceContentMode,
         agentSessionTitle: String?,
         connection: DatabaseConnection?,
+        databaseName: String?,
         tab: QueryTab?,
         hasTabs: Bool,
         queryLanguageName: String?
     ) -> ResolvedWindowTitle {
         let connectionName = connection?.name ?? ""
+        let location = subtitle(connectionName: connectionName, databaseName: databaseName)
 
         switch ConnectionWindowPaneResolver.detailMode(for: pane, contentMode: contentMode) {
         case .agent:
-            return agentTitle(agentSessionTitle)
+            return agentTitle(agentSessionTitle, subtitle: location)
         case .browse:
             break
         }
@@ -67,28 +56,31 @@ enum WindowTitleResolver {
             return connectionTitle(connectionName)
         }
 
-        /// No subtitle. The container the window is browsing is the toolbar's centred item, which
-        /// is a control that switches it; a subtitle saying the same words is the second copy the
-        /// HIG's principal item "takes precedent over". The title names the tab, which is a
-        /// different fact and the one a window tab label needs.
         let title = resolveTitle(tab: tab, connection: connection, queryLanguageName: queryLanguageName)
-        return ResolvedWindowTitle(title: title, subtitle: "", representedURL: tab?.content.sourceFileURL)
+        return ResolvedWindowTitle(title: title, subtitle: location, representedURL: tab?.content.sourceFileURL)
+    }
+
+    // "Shop (local), main"; the connection alone where the engine has no database to name.
+    static func subtitle(connectionName: String, databaseName: String?) -> String {
+        guard !connectionName.isBlank else { return "" }
+        guard let databaseName, !databaseName.isBlank else { return connectionName }
+        return String(
+            format: String(localized: "%1$@, %2$@", comment: "Window subtitle: a connection and its database"),
+            connectionName,
+            databaseName
+        )
     }
 
     private static func connectionTitle(_ name: String) -> ResolvedWindowTitle {
         ResolvedWindowTitle(title: name.isBlank ? fallbackTitle : name, subtitle: "")
     }
 
-    /// A session has no name until its first reply or its first question gives it one, and the
-    /// window still needs one from the moment the mode comes on, so the mode's own name stands in.
-    /// No subtitle, for the reason the tab title carries none: the connection is the toolbar's
-    /// centred item. No proxy icon either, since a conversation is not a file, whatever file the
-    /// tab behind it was opened from.
-    private static func agentTitle(_ sessionTitle: String?) -> ResolvedWindowTitle {
+    // A conversation is not a file, so no proxy icon, whatever file the tab behind it was opened from.
+    private static func agentTitle(_ sessionTitle: String?, subtitle: String) -> ResolvedWindowTitle {
         guard let sessionTitle, !sessionTitle.isBlank else {
-            return ResolvedWindowTitle(title: ConnectionWorkspaceContentMode.agent.localizedTitle, subtitle: "")
+            return ResolvedWindowTitle(title: ConnectionWorkspaceContentMode.agent.localizedTitle, subtitle: subtitle)
         }
-        return ResolvedWindowTitle(title: sessionTitle, subtitle: "")
+        return ResolvedWindowTitle(title: sessionTitle, subtitle: subtitle)
     }
 
     static func title(for tabType: TabType) -> String {
@@ -154,8 +146,7 @@ enum WindowTitleResolver {
         }
         switch tabType {
         case .objectSource:
-            /// The tab already carries the object's identity as its title. Falling through would
-            /// title the window "SQL Query" while its tab reads "Procedure: public.f(date)".
+            // Falling through titled the window "SQL Query" under a tab reading "Procedure: public.f(date)".
             if let explicitTitle, !explicitTitle.isBlank {
                 return explicitTitle
             }

@@ -9,26 +9,22 @@ import TableProPluginKit
 import Testing
 
 struct QueryCommandAvailabilityTests {
-    @Test("A connected tab with text can run, explain, format and favorite")
+    @Test("A connected tab with text can explain, format and favorite")
     func liveTab() {
         let commands = Self.make()
 
-        #expect(commands.canRun)
         #expect(commands.canExplain)
         #expect(commands.canFormat)
         #expect(commands.canSaveAsFavorite)
-        #expect(commands.canStop == false)
     }
 
-    @Test("An empty editor offers nothing to run, explain, format or favorite")
+    @Test("An empty editor offers nothing to explain, format or favorite")
     func emptyEditor() {
         let commands = Self.make(hasQueryText: false)
 
-        #expect(commands.canRun == false)
         #expect(commands.canExplain == false)
         #expect(commands.canFormat == false)
         #expect(commands.canSaveAsFavorite == false)
-        #expect(commands.canClearQuery == false)
     }
 
     /// Formatting rewrites text the reader already has. Gating it on the session made the one
@@ -39,29 +35,7 @@ struct QueryCommandAvailabilityTests {
 
         #expect(commands.canFormat)
         #expect(commands.canSaveAsFavorite)
-        #expect(commands.canRun == false)
         #expect(commands.canExplain == false)
-    }
-
-    /// Run and Stop are one control, so they must never both be actionable or both be dead.
-    @Test("Run and Stop are exactly one actionable control in every state")
-    func runAndStopAreExclusive() {
-        for isConnected in [true, false] {
-            for hasText in [true, false] {
-                for isExecuting in [true, false] {
-                    let commands = Self.make(
-                        isConnected: isConnected,
-                        hasQueryText: hasText,
-                        isExecuting: isExecuting
-                    )
-                    #expect(!(commands.canRun && commands.canStop))
-                    if isExecuting {
-                        #expect(commands.canStop)
-                        #expect(commands.canRun == false)
-                    }
-                }
-            }
-        }
     }
 
     @Test("An engine that cannot explain does not offer Explain")
@@ -78,7 +52,7 @@ struct QueryCommandAvailabilityTests {
 
         #expect(commands.canFormat == false)
         #expect(commands.formatHint.contains("no formatter"))
-        #expect(commands.canRun)
+        #expect(commands.canExplain)
     }
 
     /// Redis has no planner. It used to answer Explain with `DEBUG OBJECT`, which describes a stored
@@ -140,71 +114,70 @@ struct QueryCommandAvailabilityTests {
     /// A dimmed control that does not say why is the one thing a reader cannot act on.
     @Test("A blocked command says why in its hint")
     func hintsExplainWhyBlocked() {
-        #expect(Self.make(hasQueryText: false).runHint.contains("nothing to run"))
-        #expect(Self.make(isExecuting: true).runHint.contains("already running"))
-        #expect(Self.make(isConnected: false).runHint.contains("not available"))
+        #expect(Self.make(hasQueryText: false).explainHint.contains("nothing to run"))
+        #expect(Self.make(isExecuting: true).explainHint.contains("already running"))
+        #expect(Self.make(isConnected: false).explainHint.contains("not available"))
         #expect(Self.make(hasQueryText: false).formatHint.contains("nothing to format"))
     }
 
-    /// Clear Query leaves the results standing and takes `canRun` with it. Gating the whole Run
-    /// menu on `canRun` then hid Clear Results at exactly the moment it was the live command.
-    @Test("The Run menu stays reachable while a clear command is still valid")
-    func runMenuOutlivesRun() {
-        let clearedQueryWithResults = Self.make(hasQueryText: false, hasResults: true)
-        #expect(clearedQueryWithResults.canRun == false)
-        #expect(clearedQueryWithResults.canClearResults)
-        #expect(clearedQueryWithResults.canOpenRunMenu)
-
-        let offlineWithText = Self.make(isConnected: false, hasQueryText: true)
-        #expect(offlineWithText.canRun == false)
-        #expect(offlineWithText.canOpenRunMenu)
-
-        let nothingAtAll = Self.make(hasQueryText: false, hasResults: false)
-        #expect(nothingAtAll.canOpenRunMenu == false)
+    struct RunHintCase: Sendable, CustomTestStringConvertible {
+        let isConnected: Bool
+        let hasQueryText: Bool
+        let isExecuting: Bool
+        let expected: String
+        var testDescription: String { expected }
     }
 
-    @Test("Clear Results follows the results, not the query text")
-    func clearResultsFollowsResults() {
-        #expect(Self.make(hasResults: true).canClearResults)
-        #expect(Self.make(hasResults: false).canClearResults == false)
-        #expect(Self.make(hasQueryText: false, hasResults: true).canClearResults)
+    // A running query outranks an empty editor, and an empty editor outranks a dropped connection.
+    @Test("Run's tooltip says why it is dim, one reason at a time", arguments: [
+        RunHintCase(isConnected: true, hasQueryText: true, isExecuting: false, expected: "Run Query"),
+        RunHintCase(
+            isConnected: true, hasQueryText: true, isExecuting: true,
+            expected: "Run Query\nA query is already running."
+        ),
+        RunHintCase(
+            isConnected: false, hasQueryText: false, isExecuting: true,
+            expected: "Run Query\nA query is already running."
+        ),
+        RunHintCase(
+            isConnected: true, hasQueryText: false, isExecuting: false,
+            expected: "Run Query\nThere is nothing to run yet."
+        ),
+        RunHintCase(
+            isConnected: false, hasQueryText: false, isExecuting: false,
+            expected: "Run Query\nThere is nothing to run yet."
+        ),
+        RunHintCase(
+            isConnected: false, hasQueryText: true, isExecuting: false,
+            expected: "Run Query\nThis connection is not available."
+        ),
+    ])
+    func runHint(_ hintCase: RunHintCase) {
+        let hint = QueryCommandAvailability.runHint(
+            base: "Run Query",
+            isConnected: hintCase.isConnected,
+            hasQueryText: hintCase.hasQueryText,
+            isExecuting: hintCase.isExecuting
+        )
+        #expect(hint == hintCase.expected)
     }
 
-    /// A batch whose `COMMIT` is on the wire is running and cannot be stopped by anything. The HIG
-    /// asks not to offer a cancel that cannot act, so Stop dims and says why.
-    @Test("A batch that is committing offers no Stop, and the hint says why")
-    func committingBatchOffersNoStop() {
-        let commands = Self.make(isExecuting: true, isStoppable: false)
+    // A batch whose COMMIT is on the wire cannot be stopped, so Stop dims and says why; idle or stoppable, it does not.
+    @Test("Stop's tooltip names the committing batch and nothing else")
+    func stopHint() {
+        let committing = QueryCommandAvailability.stopHint(base: "Stop Query", isExecuting: true, isStoppable: false)
+        let running = QueryCommandAvailability.stopHint(base: "Stop Query", isExecuting: true, isStoppable: true)
+        let idle = QueryCommandAvailability.stopHint(base: "Stop Query", isExecuting: false, isStoppable: false)
 
-        #expect(commands.canStop == false)
-        #expect(commands.canRun == false)
-        #expect(commands.stopHint.contains("The batch is committing and cannot be stopped."))
-    }
-
-    @Test("An ordinary running query offers Stop with no reason attached")
-    func runningQueryOffersStop() {
-        let commands = Self.make(isExecuting: true)
-
-        #expect(commands.canStop)
-        #expect(commands.stopHint.contains("committing") == false)
-    }
-
-    /// Nothing is running, so there is nothing to explain and nothing to dim: the hint must not
-    /// carry the committing reason around an idle bar.
-    @Test("An idle bar carries no stop reason")
-    func idleBarCarriesNoStopReason() {
-        let commands = Self.make(isExecuting: false, isStoppable: false)
-
-        #expect(commands.canStop == false)
-        #expect(commands.stopHint.contains("committing") == false)
+        #expect(committing == "Stop Query\nThe batch is committing and cannot be stopped.")
+        #expect(running == "Stop Query")
+        #expect(idle == "Stop Query")
     }
 
     private static func make(
         isConnected: Bool = true,
         hasQueryText: Bool = true,
         isExecuting: Bool = false,
-        isStoppable: Bool = true,
-        hasResults: Bool = true,
         explainVariants: [ExplainVariant] = [ExplainVariant(id: "plain", label: "Explain", sqlPrefix: "EXPLAIN")],
         supportsFormatting: Bool = true
     ) -> QueryCommandAvailability {
@@ -212,8 +185,6 @@ struct QueryCommandAvailabilityTests {
             isConnected: isConnected,
             hasQueryText: hasQueryText,
             isExecuting: isExecuting,
-            isStoppable: isStoppable,
-            hasResults: hasResults,
             explainVariants: explainVariants,
             supportsFormatting: supportsFormatting,
             shortcutHint: { label, _ in label }

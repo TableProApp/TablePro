@@ -248,7 +248,7 @@ final class AppSettingsManager {
         dataGridSlice.attach { [weak self] old, new in self?.commitDataGrid(from: old, to: new) }
         valueColorsSlice.attach { [weak self] _, new in self?.commitValueColors(new) }
         historySlice.attach { [weak self] old, new in self?.commitHistory(from: old, to: new) }
-        tabsSlice.attach { [weak self] _, new in self?.commitTabs(new) }
+        tabsSlice.attach { [weak self] old, new in self?.commitTabs(from: old, to: new) }
         keyboardSlice.attach { [weak self] _, new in self?.commitKeyboard(new) }
         aiSlice.attach { [weak self] _, new in self?.commitAI(new) }
         syncSlice.attach { [weak self] old, new in self?.commitSync(from: old, to: new) }
@@ -339,8 +339,11 @@ final class AppSettingsManager {
         recordWritten(AppSettingsCategory.history)
     }
 
-    private func commitTabs(_ new: TabSettings) {
+    private func commitTabs(from old: TabSettings, to new: TabSettings) {
         storage.saveTabs(new)
+        if old.showTabBar != new.showTabBar {
+            appEvents.editorTabBarVisibilityChanged.send(())
+        }
         recordWritten(AppSettingsCategory.tabs)
     }
 

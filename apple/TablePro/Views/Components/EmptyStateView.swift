@@ -2,9 +2,6 @@
 //  EmptyStateView.swift
 //  TablePro
 //
-//  Reusable empty state component for professional, clean empty states.
-//  Used throughout the app when lists or sections have no content.
-//
 
 import SwiftUI
 
@@ -44,61 +41,29 @@ struct EmptyStateView: View {
         self.footerText = footerText
     }
 
+    var state: PaneState {
+        let primary = actionTitle.flatMap { title in
+            action.map { perform in PaneAction(title, systemImage: actionSystemImage) { perform() } }
+        }
+        let secondary = secondaryActionTitle.flatMap { title in
+            secondaryAction.map { perform in PaneAction(title, systemImage: secondaryActionSystemImage) { perform() } }
+        }
+        return .empty(PaneState.Empty(
+            title: title,
+            message: description,
+            systemImage: icon,
+            primary: primary,
+            secondary: secondary.map { [$0] } ?? [],
+            footnote: footerText
+        ))
+    }
+
     var body: some View {
-        UnavailableStateView {
-            Label(title, systemImage: icon)
-        } description: {
-            if let description {
-                Text(description)
-            }
-        } actions: {
-            VStack(spacing: 6) {
-                if let actionTitle, let action {
-                    Button(action: action) {
-                        primaryButtonLabel(title: actionTitle)
-                    }
-                }
-                if let secondaryActionTitle, let secondaryAction {
-                    Button(action: secondaryAction) {
-                        secondaryButtonLabel(title: secondaryActionTitle)
-                    }
-                    .buttonStyle(.borderless)
-                }
-                if let footerText {
-                    Text(footerText)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 6)
-                        .frame(maxWidth: 320)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func primaryButtonLabel(title: String) -> some View {
-        if let actionSystemImage {
-            Label(title, systemImage: actionSystemImage)
-        } else {
-            Text(title)
-        }
-    }
-
-    @ViewBuilder
-    private func secondaryButtonLabel(title: String) -> some View {
-        if let secondaryActionSystemImage {
-            Label(title, systemImage: secondaryActionSystemImage)
-        } else {
-            Text(title)
-        }
+        StatePane(state)
     }
 }
 
-// MARK: - Convenience Initializers
-
 extension EmptyStateView {
-    /// Empty state for foreign keys
     static func foreignKeys(onAdd: @escaping () -> Void) -> EmptyStateView {
         EmptyStateView(
             icon: "link",
@@ -109,7 +74,6 @@ extension EmptyStateView {
         )
     }
 
-    /// Empty state for indexes
     static func indexes(onAdd: @escaping () -> Void) -> EmptyStateView {
         EmptyStateView(
             icon: "list.bullet",
@@ -120,7 +84,6 @@ extension EmptyStateView {
         )
     }
 
-    /// Empty state for triggers
     static func triggers() -> EmptyStateView {
         EmptyStateView(
             icon: "bolt",
@@ -129,7 +92,6 @@ extension EmptyStateView {
         )
     }
 
-    /// Empty state for check constraints
     static func checkConstraints(onAdd: @escaping () -> Void) -> EmptyStateView {
         EmptyStateView(
             icon: "checkmark.shield",
@@ -140,7 +102,6 @@ extension EmptyStateView {
         )
     }
 
-    /// Empty state for columns
     static func columns(onAdd: @escaping () -> Void) -> EmptyStateView {
         EmptyStateView(
             icon: "tablecells",

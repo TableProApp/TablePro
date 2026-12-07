@@ -96,10 +96,12 @@ internal final class MainSplitViewController: NSSplitViewController {
     var trailingSurfaceCancellable: AnyCancellable?
     var inspectorCollapseCancellable: AnyCancellable?
 
-    /// The agent session whose name the window carries, and the subscription that follows it. Only
-    /// ever the selected connection's displayed session in Agent mode, re-armed by `applyWindowTitle`.
+    // The agent session whose name the window carries, and the subscription that follows it. Only ever the selected
+    // connection's displayed session in Agent mode, re-armed by `applyWindowTitle`.
     weak var observedAgentSession: AgentSession?
     var agentTitleCancellable: AnyCancellable?
+    private weak var observedDatabaseState: ConnectionToolbarState?
+    private var databaseTitleCancellable: AnyCancellable?
 
     /// How a session command asks before it runs: a sheet on this window. Replaced under test, where
     /// a modal alert holds the whole run with nobody there to answer it.
@@ -122,29 +124,15 @@ internal final class MainSplitViewController: NSSplitViewController {
     // Read when the strip shows or hides. Replaced under test, so both paths run on any Mac.
     var reducesMotion: () -> Bool = { MotionAccessibility.systemReduceMotion }
 
-    /// The editor tab strip's band. It is a titlebar accessory rather than a split item, so it is
-    /// owned here but installed on the window, and it follows the selected workspace the same way
-    /// the two hosts above do.
+    // A titlebar accessory rather than a split item, so it is owned here but installed on the window.
     let tabStripAccessory = EditorTabStripAccessoryController()
 
-    /// Re-armed each time it fires, and stale arms are dropped by comparing this against the
-    /// generation captured when they registered.
-    var tabStripObservationGeneration = 0
-
-    /// `withObservationTracking` has no way to cancel a registration, so re-registering blindly
-    /// leaves one live arm per call behind until the next change wakes them all. These two say
-    /// whether the live arm still watches the right tab manager, so a repeated call is free and
-    /// only a workspace switch or a fired arm registers again.
     /// Set on the window built to hold a tab moved out of another one, and never on the window it
     /// came from. With exactly two tabs open, tearing one off leaves both windows holding one
     /// workspace and one tab with the connection hosted twice, so a test on that state alone is
     /// true of the source as well and Cmd+W there closed the window instead of leaving the
     /// connection's own window standing.
     var hostsDetachedTab = false
-
-    var tabStripObservationIsArmed = false
-    var tabStripObservedManager: ObjectIdentifier?
-    var tabStripObservation: AnyCancellable?
 
     // MARK: - Panel Layout State
 
@@ -193,6 +181,7 @@ internal final class MainSplitViewController: NSSplitViewController {
 
     private var connectionStatusCancellable: AnyCancellable?
     private var railVisibilityCancellable: AnyCancellable?
+    private var tabBarVisibilityCancellable: AnyCancellable?
     private var connectionUpdatedCancellable: AnyCancellable?
     private var aiAvailabilityCancellable: AnyCancellable?
 
@@ -447,6 +436,11 @@ internal final class MainSplitViewController: NSSplitViewController {
             .sink { [weak self] _ in
                 self?.applyRailVisibility(workspaceCount: WorkspaceRailStore.entries.count)
             }
+        tabBarVisibilityCancellable = AppEvents.shared.editorTabBarVisibilityChanged
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.applyTabStripVisibility()
+            }
         connectionUpdatedCancellable = AppEvents.shared.connectionUpdated
             .receive(on: RunLoop.main)
             .sink { [weak self] changedId in
@@ -469,6 +463,7 @@ internal final class MainSplitViewController: NSSplitViewController {
     private func removeObservers() {
         connectionStatusCancellable = nil
         railVisibilityCancellable = nil
+        tabBarVisibilityCancellable = nil
         connectionUpdatedCancellable = nil
     }
 
@@ -733,20 +728,19 @@ internal final class MainSplitViewController: NSSplitViewController {
         SessionRecoveryTracker.sync()
     }
 
-    /// Repainted on every phase change for the same reason the panes are. Leaving it out is
-    /// what let a window keep the name of a table it had stopped showing after the session
-    /// underneath it went away.
-    ///
-    /// In Agent mode the name is the session's, and a session names itself only once its first
-    /// question or reply arrives, so the title it is read from is followed rather than read once.
+    // Repainted on every phase change, or a window kept the name of a table it stopped showing when its session went.
+    // The agent session's name and the database are followed: a session names itself after its first turn, and in
+    // Agent mode no browse content is mounted to retitle the window after a database switch.
     internal func applyWindowTitle() {
         let agentSession = workspaces.selected?.displayedAgentSession
         followTitle(of: agentSession)
+        followDatabase(of: sessionState?.coordinator.toolbarState)
         let resolved = WindowTitleResolver.resolveWindow(
             pane: currentPane,
             contentMode: contentMode,
             agentSessionTitle: agentSession?.title,
             connection: paneConnection,
+            databaseName: displayedDatabaseName,
             tab: sessionState?.tabManager.selectedTab,
             hasTabs: !(sessionState?.tabManager.visibleTabs.isEmpty ?? true),
             queryLanguageName: paneConnection.map { PluginManager.shared.queryLanguageName(for: $0.type) } ?? nil
@@ -754,6 +748,25 @@ internal final class MainSplitViewController: NSSplitViewController {
         windowTitle = resolved.title
         windowSubtitle = resolved.subtitle
         windowRepresentedURL = resolved.representedURL
+    }
+
+    // The session's database once it has one, so a switch reaches the subtitle; the record's until then.
+    private var displayedDatabaseName: String? {
+        if let current = sessionState?.coordinator.toolbarState.currentDatabase, !current.isEmpty { return current }
+        return paneConnection?.database
+    }
+
+    // `@Published` announces before it stores, so the title is read on the next turn.
+    private func followDatabase(of state: ConnectionToolbarState?) {
+        guard state !== observedDatabaseState else { return }
+        observedDatabaseState = state
+        databaseTitleCancellable = state?.$currentDatabase
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.applyWindowTitle()
+            }
     }
 
     internal func transition(to next: ConnectionWindowPhase) {

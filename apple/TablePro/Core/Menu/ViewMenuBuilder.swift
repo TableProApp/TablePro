@@ -6,19 +6,93 @@
 import AppKit
 import TableProConnectionLibrary
 
-/// Items whose title describes a two-state toggle are built with the "Show" variant.
-/// `validateMenuItem(_:)` flips them, which is where AppKit documents a title swap
-/// belongs.
+// A two-state toggle is built with its "Show" title; `validateMenuItem(_:)` flips it, where AppKit documents a title swap.
 @MainActor
 enum ViewMenuBuilder {
-    /// A key of its own: "View" is also a database view, which French calls "Vue", while the
-    /// menu is "Présentation".
+    // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
+    private static let columnsDelegate = ResultColumnsMenuDelegate()
+
+    // A key of its own: "View" is also a database view, which French calls "Vue", while the menu is "Présentation".
     static var title: String {
         String(localized: "menu.view", defaultValue: "View", comment: "The View menu in the menu bar")
     }
 
-    private static func sidebarFilterItems() -> [NSMenuItem] {
+    static func build(keyboard: KeyboardSettings) -> NSMenuItem {
+        let panes: [NSMenuItem] = [
+            MenuItemFactory.item(
+                .toggleTableBrowser,
+                action: #selector(NSSplitViewController.toggleSidebar(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .toggleWorkspaceRail,
+                action: #selector(MainSplitViewController.toggleWorkspaceRail(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .toggleInspector,
+                action: #selector(MainSplitViewController.toggleInspector(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .toggleAssistant,
+                action: #selector(MainSplitViewController.toggleAssistant(_:)),
+                keyboard: keyboard
+            ),
+            modeSubmenu(keyboard: keyboard),
+            MenuItemFactory.separator,
+            // These reveal a collapsed sidebar too, where its own scope control is off screen.
+            MenuItemFactory.item(
+                .showTablesList,
+                action: #selector(MainSplitViewController.showTablesSidebarTab(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .showFavoritesList,
+                action: #selector(MainSplitViewController.showFavoritesSidebarTab(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .toggleHistory,
+                action: #selector(MainSplitViewController.toggleQueryHistory(_:)),
+                keyboard: keyboard
+            )
+        ]
+        let content: [NSMenuItem] = [
+            MenuItemFactory.separator,
+            viewAsSubmenu(keyboard: keyboard),
+            MenuItemFactory.item(
+                .toggleResults,
+                action: #selector(MainSplitViewController.toggleResults(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .toggleFilters,
+                action: #selector(MainSplitViewController.toggleFilterBar(_:)),
+                keyboard: keyboard
+            ),
+            columnsSubmenu(),
+            // `toggleTabBar:` is the selector NSWindow's own item uses, so AppKit adds no second one.
+            MenuItemFactory.item(
+                .toggleTabBar,
+                action: #selector(MainSplitViewController.toggleTabBar(_:)),
+                keyboard: keyboard
+            ),
+            // A focused data grid answers this itself; the window answers for the selected tab's grid otherwise.
+            MenuItemFactory.item(String(localized: "Wrap Text"), action: #selector(MainSplitViewController.toggleWrapText(_:)))
+        ]
+        return MenuItemFactory.menu(title, items: panes + content + sidebarItems() + windowItems())
+    }
+
+    private static func columnsSubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(ResultColumnsMenuDelegate.title, items: ResultColumnsMenuDelegate.fixedItems())
+        container.submenu?.delegate = columnsDelegate
+        return container
+    }
+
+    private static func sidebarItems() -> [NSMenuItem] {
         [
+            MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Filter Databases…"),
                 action: #selector(MainSplitViewController.filterDatabases(_:))
@@ -34,179 +108,29 @@ enum ViewMenuBuilder {
             MenuItemFactory.item(
                 String(localized: "Show All Schemas"),
                 action: #selector(MainSplitViewController.showAllSchemas(_:))
-            )
+            ),
+            sidebarLayoutSubmenu(),
+            connectionSortSubmenu()
         ]
     }
 
-    static func build(keyboard: KeyboardSettings) -> NSMenuItem {
-        let leading: [NSMenuItem] = [
-            MenuItemFactory.item(
-                String(localized: "Show Sidebar"),
-                action: #selector(NSSplitViewController.toggleSidebar(_:)),
-                shortcut: .toggleTableBrowser,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Show Inspector"),
-                action: #selector(MainSplitViewController.toggleInspector(_:)),
-                shortcut: .toggleInspector,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Show Assistant"),
-                action: #selector(MainSplitViewController.toggleAssistant(_:)),
-                shortcut: .toggleAssistant,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Show Connections"),
-                action: #selector(MainSplitViewController.toggleWorkspaceRail(_:)),
-                shortcut: .toggleWorkspaceRail,
-                keyboard: keyboard
-            ),
-            modeSubmenu(keyboard: keyboard),
+    private static func windowItems() -> [NSMenuItem] {
+        [
             MenuItemFactory.separator,
-            /// The sidebar's own scope control is the pointer route to these, and it is on screen
-            /// only while the sidebar is. These reveal a collapsed sidebar and switch its list in
-            /// one step, and they write the state the control reads, so the two move together.
-            MenuItemFactory.item(
-                String(localized: "Show Tables"),
-                action: #selector(MainSplitViewController.showTablesSidebarTab(_:)),
-                shortcut: .showTablesList,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Show Favorites"),
-                action: #selector(MainSplitViewController.showFavoritesSidebarTab(_:)),
-                shortcut: .showFavoritesList,
-                keyboard: keyboard
-            ),
-            connectionSortSubmenu(),
+            MenuItemFactory.item(.zoomIn, action: #selector(ZoomCommandResponding.zoomIn(_:))),
+            MenuItemFactory.item(.zoomOut, action: #selector(ZoomCommandResponding.zoomOut(_:))),
             MenuItemFactory.separator,
-            sidebarLayoutSubmenu(),
-            focusSubmenu(keyboard: keyboard)
-        ]
-        let trailing: [NSMenuItem] = [
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Show Filter Bar"),
-                action: #selector(MainSplitViewController.toggleFilterBar(_:)),
-                shortcut: .toggleFilters,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Highlight Rules…"),
-                action: #selector(MainSplitViewController.showHighlightRules(_:))
-            ),
-            // A focused data grid answers this itself; the window answers for the selected tab's grid otherwise.
-            MenuItemFactory.item(String(localized: "Wrap Text"), action: #selector(MainSplitViewController.toggleWrapText(_:))),
-            MenuItemFactory.item(
-                String(localized: "Show Query History"),
-                action: #selector(MainSplitViewController.toggleQueryHistory(_:)),
-                shortcut: .toggleHistory,
-                keyboard: keyboard
-            ),
-            resultViewSubmenu(),
-            MenuItemFactory.item(
-                String(localized: "Show Results"),
-                action: #selector(MainSplitViewController.toggleResults(_:)),
-                shortcut: .toggleResults,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Previous Result"),
-                action: #selector(MainSplitViewController.showPreviousResult(_:)),
-                shortcut: .previousResultTab,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Next Result"),
-                action: #selector(MainSplitViewController.showNextResult(_:)),
-                shortcut: .nextResultTab,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Pin Result"),
-                action: #selector(MainSplitViewController.pinResult(_:)),
-                shortcut: .pinResultTab,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Compare Result With…"),
-                action: #selector(MainSplitViewController.compareResult(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Close Result Tab"),
-                action: #selector(MainSplitViewController.closeResultTab(_:)),
-                shortcut: .closeResultTab,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Back"),
-                action: #selector(MainSplitViewController.navigateBack(_:)),
-                shortcut: .navigateBack,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Forward"),
-                action: #selector(MainSplitViewController.navigateForward(_:)),
-                shortcut: .navigateForward,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Show Previous Connection"),
-                action: #selector(MainSplitViewController.showPreviousWorkspace(_:)),
-                shortcut: .showPreviousWorkspace,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Show Next Connection"),
-                action: #selector(MainSplitViewController.showNextWorkspace(_:)),
-                shortcut: .showNextWorkspace,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Zoom In"),
-                action: #selector(ZoomCommandResponding.zoomIn(_:)),
-                keyEquivalent: "=",
-                modifiers: .command
-            ),
-            MenuItemFactory.item(
-                String(localized: "Zoom Out"),
-                action: #selector(ZoomCommandResponding.zoomOut(_:)),
-                keyEquivalent: "-",
-                modifiers: .command
-            ),
-            MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Show Toolbar"),
-                action: #selector(NSWindow.toggleToolbarShown(_:)),
-                keyEquivalent: "t",
-                modifiers: [.command, .option]
-            ),
+            MenuItemFactory.item(.showToolbar, action: #selector(NSWindow.toggleToolbarShown(_:))),
             MenuItemFactory.item(
                 String(localized: "Customize Toolbar…"),
                 action: #selector(NSWindow.runToolbarCustomizationPalette(_:))
             ),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Enter Full Screen"),
-                action: #selector(NSWindow.toggleFullScreen(_:)),
-                keyEquivalent: "f",
-                modifiers: [.command, .control]
-            )
+            MenuItemFactory.item(.enterFullScreen, action: #selector(NSWindow.toggleFullScreen(_:)))
         ]
-        return MenuItemFactory.menu(title, items: leading + sidebarFilterItems() + trailing)
     }
 
-    /// Browse and Agent as a checked pair sharing one selector, the shape the Result View submenu
-    /// already uses. The toolbar's Actions pull-down offers the same pair, built by
-    /// `ContentModeMenuDelegate` with the same selector and the same `representedObject`, so the
-    /// checkmark and the action cannot differ between the two.
+    // Browse and Agent as a checked pair sharing one selector, the shape the View As submenu uses.
     private static func modeSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         let items = ConnectionWorkspaceContentMode.allCases.map { mode -> NSMenuItem in
             let item = MenuItemFactory.item(
@@ -216,13 +140,11 @@ enum ViewMenuBuilder {
             item.representedObject = mode.rawValue
             return item
         }
-        /// The shortcut lives on the container so one chord toggles rather than naming one arm of a
-        /// radio pair, which would leave the other arm unreachable from the keyboard.
+        // One chord toggles; a key on one arm of the radio pair would leave the other unreachable from the keyboard.
         let container = MenuItemFactory.submenu(String(localized: "Mode"), items: items)
         let toggle = MenuItemFactory.item(
-            String(localized: "Toggle Agent Mode"),
+            .toggleAgentMode,
             action: #selector(MainSplitViewController.toggleContentModeFromMenu(_:)),
-            shortcut: .toggleAgentMode,
             keyboard: keyboard
         )
         container.submenu?.addItem(.separator())
@@ -230,20 +152,18 @@ enum ViewMenuBuilder {
         return container
     }
 
-    private static func resultViewSubmenu() -> NSMenuItem {
-        MenuItemFactory.submenu(String(localized: "Result View"), items: allModes.map { mode in
+    // From the enum, so a mode cannot reach the toolbar switcher without a menu item and a key.
+    private static func viewAsSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "View As"), items: ResultsViewMode.allCases.map { mode in
             let item = MenuItemFactory.item(
-                mode.displayName,
-                action: #selector(MainSplitViewController.setResultView(_:))
+                mode.shortcutAction,
+                action: #selector(MainSplitViewController.setResultView(_:)),
+                keyboard: keyboard
             )
             item.representedObject = mode.rawValue
             return item
         })
     }
-
-    /// Driven from the enum rather than from a hand copy of its cases, so a mode cannot reach the
-    /// status-bar switcher while having no menu item and therefore no keyboard route.
-    private static let allModes: [ResultsViewMode] = ResultsViewMode.allCases
 
     private static func connectionSortSubmenu() -> NSMenuItem {
         MenuItemFactory.submenu(
@@ -257,57 +177,6 @@ enum ViewMenuBuilder {
                 return item
             }
         )
-    }
-
-    /// Where the keyboard goes, as opposed to what is on screen, which is what the rest of this menu
-    /// settles. Tab walks the window's panes in reading order and is the macOS mechanism for this;
-    /// these name a pane directly, for the jump Tab makes long, and for the SQL editor, which keeps
-    /// Tab for itself the way every code editor does and so cannot be left with it.
-    private static func focusSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
-        MenuItemFactory.submenu(String(localized: "Focus"), items: [
-            MenuItemFactory.item(
-                String(localized: "Focus Connections"),
-                action: #selector(MainSplitViewController.focusConnections(_:)),
-                shortcut: .focusConnections,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Focus Sidebar Filter"),
-                action: #selector(MainSplitViewController.focusSidebarFilter(_:)),
-                shortcut: .focusSidebarSearch,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Focus Object List"),
-                action: #selector(MainSplitViewController.focusObjectList(_:)),
-                shortcut: .focusObjectList,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Focus Editor"),
-                action: #selector(MainSplitViewController.focusEditor(_:)),
-                shortcut: .focusEditor,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Focus Results"),
-                action: #selector(MainSplitViewController.focusResults(_:)),
-                shortcut: .focusResults,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Focus Inspector"),
-                action: #selector(MainSplitViewController.focusInspector(_:)),
-                shortcut: .focusInspector,
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                String(localized: "Focus Assistant"),
-                action: #selector(MainSplitViewController.focusAssistant(_:)),
-                shortcut: .focusAssistant,
-                keyboard: keyboard
-            )
-        ])
     }
 
     private static func sidebarLayoutSubmenu() -> NSMenuItem {

@@ -40,13 +40,10 @@ extension UITestCase {
         XCTAssertTrue(windowItem.waitToExist(timeout: 10), "The Window menu must list \(dataFileTitle)")
         windowItem.click()
 
-        let edit = menuBar.menuBarItems["Edit"]
-        edit.click()
-        let data = edit.menus.menuItems["Data"].firstMatch
-        XCTAssertTrue(data.waitToExist(timeout: 5), "Edit must carry the Data submenu")
-        data.hover()
+        let data = menuBar.menuBarItems["Data"]
+        data.click()
         let importItem = data.menus.menuItems["Import into Table…"].firstMatch
-        XCTAssertTrue(importItem.waitToExist(timeout: 5), "Data must offer Import into Table")
+        XCTAssertTrue(importItem.waitToExist(timeout: 5), "Data must offer Import into Table for a data file window")
         importItem.click()
 
         let proceed = dataWindow.sheets.buttons["Continue"].firstMatch

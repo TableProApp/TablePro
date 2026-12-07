@@ -153,6 +153,20 @@ struct MainContentView: View {
         )
     }
 
+    // Live: each edit reaches the grid behind the sheet. A rule left without a value is dropped when the sheet closes.
+    @ViewBuilder
+    func highlightRulesSheet(tabId: UUID) -> some View {
+        if let tab = coordinator.tabManager.tabs.first(where: { $0.id == tabId }) {
+            HighlightRulesSheet(
+                columns: coordinator.tabSessionRegistry.existingTableRows(for: tabId)?.columns ?? [],
+                rules: coordinator.highlightRules(for: tab),
+                isPersisted: coordinator.highlightRuleScope(for: tab) != nil,
+                onChange: { [coordinator] rules in coordinator.setHighlightRules(rules, forTab: tabId) },
+                onDismiss: { [coordinator] in coordinator.discardIncompleteHighlightRules(forTab: tabId) }
+            )
+        }
+    }
+
     @ViewBuilder
     private func sheetContent(for sheet: ActiveSheet) -> some View {
         let dismissBinding = Binding<Bool>(
@@ -239,6 +253,8 @@ struct MainContentView: View {
             GenerateRowsSheet(session: session)
         case .share(let request):
             ShareSheet(model: .live(request))
+        case .highlightRules(let tabId):
+            highlightRulesSheet(tabId: tabId)
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
              .transferTables, .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
@@ -326,6 +342,9 @@ struct MainContentView: View {
     private var pendingChangeTrigger: PendingChangeTrigger {
         PendingChangeTrigger(
             hasDataChanges: changeManager.hasChanges,
+            rowChangeCount: changeManager.changes.count,
+            structureChangeCount: selectedStructureSession?.pendingChangeCount ?? 0,
+            showsStructure: tabManager.selectedTab?.display.resultsViewMode == .structure,
             pendingTruncates: pendingTruncates,
             pendingDeletes: pendingDeletes,
             hasStructureChanges: selectedStructureSession?.hasChanges ?? false,
@@ -534,6 +553,9 @@ struct MainContentView: View {
         .onChange(of: toolbarState.connectionWarning) { warning in
             announceConnectionWarning(warning)
         }
+        .onChange(of: toolbarState.currentDatabase) { _ in
+            updateWindowTitleAndFileState()
+        }
     }
 
     @ViewBuilder
@@ -547,17 +569,11 @@ struct MainContentView: View {
             connection: connection,
             windowId: windowId,
             connectionId: connection.id,
-            onFirstPage: {
-                coordinator.goToFirstPage()
-            },
             onPreviousPage: {
                 coordinator.goToPreviousPage()
             },
             onNextPage: {
                 coordinator.goToNextPage()
-            },
-            onLastPage: {
-                coordinator.goToLastPage()
             },
             onPageSizeChange: { newSize in
                 coordinator.updatePageSize(newSize)
@@ -600,7 +616,15 @@ private struct StructureChangeWatcher: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .onChange(of: session.hasChanges) { _ in onChange() }
+            .onChange(of: StagedStructure(hasChanges: session.hasChanges, count: session.pendingChangeCount)) { _ in
+                onChange()
+            }
+    }
+
+    // The count too, so the commit title follows a second staged column; `hasChanges` alone flips only at the first.
+    private struct StagedStructure: Equatable {
+        let hasChanges: Bool
+        let count: Int
     }
 }
 

@@ -310,15 +310,18 @@ struct HistorySettings: Codable, Equatable {
 
 struct TabSettings: Codable, Equatable {
     var enablePreviewTabs: Bool = true
+    var showTabBar: Bool = true
     static let `default` = TabSettings()
 
-    init(enablePreviewTabs: Bool = true) {
+    init(enablePreviewTabs: Bool = true, showTabBar: Bool = true) {
         self.enablePreviewTabs = enablePreviewTabs
+        self.showTabBar = showTabBar
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = Self.default
         enablePreviewTabs = container.decodeSetting(.enablePreviewTabs, default: fallback.enablePreviewTabs)
+        showTabBar = container.decodeSetting(.showTabBar, default: fallback.showTabBar)
     }
 }

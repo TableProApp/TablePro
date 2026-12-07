@@ -18,7 +18,7 @@ enum TableAutoRefreshPause: Equatable, Sendable {
     case safeModePrompt
     case unkeyedSelection
 
-    // Nil where nobody can read the bar's help anyway, or the pause lasts only as long as a gesture.
+    // The note under Data > Auto Refresh. Nil where nobody can open the menu then, or the pause lasts only as long as a gesture.
     var help: String? {
         switch self {
         case .disconnected:

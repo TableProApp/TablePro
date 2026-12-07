@@ -8891,6 +8891,9 @@
     "%1$@, %2$@" : {
       "shouldTranslate" : false
     },
+    "%1$@, %2$@ s" : {
+      "comment" : "Work in progress and its elapsed seconds, as in Running, 1.2 s"
+    },
     "%1$@, %2$@, saved %3$@. Triggers, audit rows and cascade deletes are not reversed." : {
       "localizations" : {
         "fr" : {
@@ -12190,6 +12193,9 @@
         }
       }
     },
+    "%lld added" : {
+
+    },
     "%lld additional errors are in Copy Details." : {
 
     },
@@ -12519,7 +12525,13 @@
     "%lld databases open" : {
 
     },
+    "%lld deleted" : {
+
+    },
     "%lld dims" : {
+
+    },
+    "%lld edited" : {
 
     },
     "%lld failed" : {
@@ -13233,6 +13245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已選取 %1$lld / %2$lld 列"
+          }
+        }
+      }
+    },
+    "%lld of ~%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of ~%2$lld"
           }
         }
       }
@@ -43032,6 +43054,9 @@
         }
       }
     },
+    "Chart View" : {
+
+    },
     "Charting the first %1$@ of %2$@ loaded rows" : {
       "localizations" : {
         "fr" : {
@@ -46628,6 +46653,9 @@
           }
         }
       }
+    },
+    "Clear Filter" : {
+
     },
     "Clear Filters" : {
       "localizations" : {
@@ -64741,6 +64769,9 @@
         }
       }
     },
+    "Count Rows Exactly" : {
+
+    },
     "Count rows if estimate less than:" : {
       "localizations" : {
         "fr" : {
@@ -68315,6 +68346,9 @@
           }
         }
       }
+    },
+    "Data View" : {
+
     },
     "database" : {
 
@@ -81156,6 +81190,9 @@
     "Edit Field" : {
 
     },
+    "Edit Filter" : {
+
+    },
     "Edit Foreign Key" : {
       "localizations" : {
         "fr" : {
@@ -81480,6 +81517,9 @@
           }
         }
       }
+    },
+    "Edit Value" : {
+
     },
     "Edit Values…" : {
       "localizations" : {
@@ -100191,6 +100231,9 @@
         }
       }
     },
+    "Go to Page…" : {
+
+    },
     "Go to Settings…" : {
       "localizations" : {
         "fr" : {
@@ -101982,6 +102025,9 @@
         }
       }
     },
+    "Hide All Columns" : {
+
+    },
     "Hide Assistant" : {
       "localizations" : {
         "fr" : {
@@ -102382,6 +102428,9 @@
           }
         }
       }
+    },
+    "Hide Tab Bar" : {
+
     },
     "Hide TablePro" : {
       "localizations" : {
@@ -112760,6 +112809,9 @@
       }
     },
     "JSON tree database that syncs in real time" : {
+
+    },
+    "JSON View" : {
 
     },
     "JSON Viewer" : {
@@ -123743,6 +123795,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Map View" : {
+
+    },
     "Mark zero-width, control and special space characters in cells and value fields" : {
 
     },
@@ -126482,6 +126537,18 @@
     "Menu and editor keys. Pick the app you used before to keep its keys." : {
 
     },
+    "menu.data" : {
+      "comment" : "The Data menu in the menu bar",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Data"
+          }
+        }
+      }
+    },
     "menu.edit" : {
       "comment" : "The Edit menu in the menu bar",
       "extractionState" : "extracted_with_value",
@@ -126526,6 +126593,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯"
+          }
+        }
+      }
+    },
+    "menu.navigate" : {
+      "comment" : "The Navigate menu in the menu bar",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Navigate"
           }
         }
       }
@@ -136324,6 +136403,9 @@
         }
       }
     },
+    "No Matching Rows" : {
+
+    },
     "No materialized views" : {
       "localizations" : {
         "fr" : {
@@ -137909,6 +137991,9 @@
     "No rows from this run have been imported. Earlier table preparation is listed below." : {
 
     },
+    "No rows in %@ match the filter." : {
+
+    },
     "No Rows Match" : {
       "localizations" : {
         "fr" : {
@@ -137948,6 +138033,9 @@
           }
         }
       }
+    },
+    "No rows match the filter." : {
+
     },
     "No rows returned" : {
       "localizations" : {
@@ -150048,6 +150136,9 @@
           }
         }
       }
+    },
+    "Output View" : {
+
     },
     "output_path must end in .%@ for this format." : {
       "localizations" : {
@@ -177519,6 +177610,9 @@
         }
       }
     },
+    "Rows per page and Go to Page" : {
+
+    },
     "Rows per page. Defaults to the server's configured row limit." : {
       "localizations" : {
         "fr" : {
@@ -178223,6 +178317,9 @@
     "Run a SQL statement on a saved connection and pass the result to the next action." : {
 
     },
+    "Run All" : {
+
+    },
     "Run All Statements" : {
       "localizations" : {
         "fr" : {
@@ -178232,6 +178329,9 @@
           }
         }
       }
+    },
+    "Run and Advance" : {
+
     },
     "Run another query in this tab, or pin a result in another tab." : {
 
@@ -179040,6 +179140,9 @@
         }
       }
     },
+    "Running" : {
+
+    },
     "Running on port %d" : {
       "localizations" : {
         "fr" : {
@@ -179125,6 +179228,9 @@
           }
         }
       }
+    },
+    "Running, %@ s" : {
+
     },
     "Running…" : {
 
@@ -180098,6 +180204,12 @@
           }
         }
       }
+    },
+    "Save %lld Changes" : {
+
+    },
+    "Save 1 Change" : {
+
     },
     "Save Anyway" : {
       "localizations" : {
@@ -185682,6 +185794,9 @@
           }
         }
       }
+    },
+    "Select Last Tab" : {
+
     },
     "Select Model" : {
       "localizations" : {
@@ -191930,6 +192045,9 @@
         }
       }
     },
+    "Show Tab Bar" : {
+
+    },
     "Show Table Structure" : {
       "localizations" : {
         "fr" : {
@@ -192790,6 +192908,9 @@
           }
         }
       }
+    },
+    "Shows how to complete the row count" : {
+
     },
     "Shows the changes from your other devices that wait for your approval" : {
 
@@ -201840,6 +201961,9 @@
         }
       }
     },
+    "Stop Query" : {
+
+    },
     "Stop Reconnecting" : {
 
     },
@@ -202784,6 +202908,9 @@
           }
         }
       }
+    },
+    "Structure View" : {
+
     },
     "Structure, Drop, and Data options are configured per table in the table list." : {
       "extractionState" : "stale",
@@ -220728,6 +220855,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The row limit stopped this result early." : {
+
+    },
     "The row no longer shows through the view, so it cannot be checked before writing." : {
 
     },
@@ -224345,6 +224475,12 @@
           }
         }
       }
+    },
+    "The total has not been counted." : {
+
+    },
+    "The total is an estimate." : {
+
     },
     "The transaction could not be committed: %@" : {
       "localizations" : {
@@ -234522,6 +234658,9 @@
         }
       }
     },
+    "Toggle Tab Bar" : {
+
+    },
     "Toggle Table Browser" : {
       "localizations" : {
         "fr" : {
@@ -235758,6 +235897,9 @@
           }
         }
       }
+    },
+    "Transaction" : {
+
     },
     "transaction %@" : {
       "localizations" : {
@@ -246151,6 +246293,9 @@
           }
         }
       }
+    },
+    "View As" : {
+
     },
     "View as Text" : {
 

@@ -91,6 +91,8 @@ enum ActiveSheet: Identifiable {
     case joinBuilder(JoinBuilderLaunchRequest)
     case generateRows(RowGenerationSession)
     case share(ShareRequest)
+    // Carries the tab: the rules apply to the result it was opened over, whichever tab is selected later.
+    case highlightRules(tabId: UUID)
 
     var id: String {
         switch self {
@@ -125,6 +127,7 @@ enum ActiveSheet: Identifiable {
         case .joinBuilder(let launch): "joinBuilder-\(launch.id.uuidString)"
         case .generateRows(let session): "generateRows-\(session.id.uuidString)"
         case .share(let request): "share-\(request.id.uuidString)"
+        case .highlightRules(let tabId): "highlightRules-\(tabId.uuidString)"
         }
     }
 }

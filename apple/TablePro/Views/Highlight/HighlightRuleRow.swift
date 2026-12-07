@@ -16,7 +16,7 @@ struct HighlightRuleRow: View {
     let onRemove: () -> Void
     let onCancel: () -> Void
 
-    // Narrower than the filter bar's 160: a row gets 523pt inside this popover's list.
+    // Narrower than the filter bar's 160, so a row fits the Highlight Rules sheet at its minimum width.
     private static let columnPickerMaximumWidth: CGFloat = 140
 
     private var isColumnMissing: Bool {

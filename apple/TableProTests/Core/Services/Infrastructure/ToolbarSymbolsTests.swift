@@ -41,12 +41,6 @@ struct ToolbarSymbolsTests {
         )
     }
 
-    @Test("Only a More control without a container draws the menu indicator")
-    func moreIndicatorFollowsTheContainer() {
-        #expect(!ToolbarSymbols.moreShowsIndicator(itemsHaveContainer: true))
-        #expect(ToolbarSymbols.moreShowsIndicator(itemsHaveContainer: false))
-    }
-
     @Test("Commit is the bare check")
     func commitIsTheBareCheck() {
         #expect(ToolbarSymbols.commit == "checkmark")

@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
 @testable import TablePro
 import Testing
@@ -20,6 +21,22 @@ struct SplitViewAutosaveNameTests {
     func sandboxNamesNoRecord() {
         #expect(SplitViewAutosaveName.autosaveName("MainEditorWindow", isUnitTestHost: false, isIsolated: true) == nil)
         #expect(SplitViewAutosaveName.autosaveName("MainEditorWindow", isUnitTestHost: true, isIsolated: true) == nil)
+    }
+
+    @Test("A toolbar autosaves only in production, the same rule as an autosave name")
+    func toolbarAutosaveFollowsTheNameRule() {
+        #expect(SplitViewAutosaveName.allowsAutosave(isUnitTestHost: false, isIsolated: false))
+        #expect(!SplitViewAutosaveName.allowsAutosave(isUnitTestHost: false, isIsolated: true))
+        #expect(!SplitViewAutosaveName.allowsAutosave(isUnitTestHost: true, isIsolated: false))
+        #expect(!SplitViewAutosaveName.allowsAutosave(isUnitTestHost: true, isIsolated: true))
+    }
+
+    @Test("No toolbar the unit test host builds autosaves its arrangement")
+    @MainActor
+    func unitTestHostToolbarsDoNotAutosave() {
+        #expect(!SplitViewAutosaveName.allowsAutosave)
+        #expect(!MainWindowToolbar().managedToolbar.autosavesConfiguration)
+        #expect(!CompareSyncWindowController.makeToolbar(delegate: nil).autosavesConfiguration)
     }
 
     @Test("The unit test host names no autosave record, so no window it builds writes one")

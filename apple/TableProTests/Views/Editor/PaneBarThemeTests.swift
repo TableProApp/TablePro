@@ -57,8 +57,6 @@ struct PaneBarThemeTests {
                 isConnected: true,
                 hasQueryText: true,
                 isExecuting: false,
-                isStoppable: true,
-                hasResults: false,
                 explainVariants: [],
                 shortcutHint: { label, _ in label }
             ),
@@ -69,15 +67,9 @@ struct PaneBarThemeTests {
             parametersVisible: false,
             onAIAction: { _ in },
             onToggleParameters: {},
-            onRun: {},
-            onRunAllStatements: {},
-            onRunWithoutLimit: {},
-            onStop: {},
             onExplain: { _ in },
             onFormat: {},
             onSaveAsFavorite: {},
-            onClearQuery: {},
-            onClearResults: {},
             onContainerChanged: { _ in }
         )
         .frame(width: 900)
