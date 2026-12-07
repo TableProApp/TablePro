@@ -28974,6 +28974,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "This driver cannot restore an exported folder. Update it in Settings > Plugins." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "This driver cannot send rows to COPY FROM STDIN." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

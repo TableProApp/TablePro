@@ -68,10 +68,9 @@ final class ConnectionEditorIssueJumpUITests: UITestCase {
         )
     }
 
-    // A segment of the pane tabs is a radio button named by its title.
     private func showPane(_ title: String, in editor: XCUIElement) {
         let tabs = editor.descendants(matching: .any)["connection-editor-panes"]
-        let segment = tabs.radioButtons[title]
+        let segment = switcherSegment(title, in: tabs)
         XCTAssertTrue(waitUntilHittable(segment, timeout: 10), "The editor must offer the \(title) tab")
         segment.click()
     }

@@ -1,5 +1,6 @@
 import Foundation
 @testable import TableProProcess
+import TableProTestSupport
 import Testing
 
 // Seeded, so a failure names an input that reproduces.
@@ -52,7 +53,7 @@ private func printed(_ value: String, shell: String) throws -> [UInt8] {
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
-    try process.run()
+    try ChildSpawn.run(process)
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return Array(data)

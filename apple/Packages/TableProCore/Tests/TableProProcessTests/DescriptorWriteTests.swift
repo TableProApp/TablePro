@@ -44,12 +44,16 @@ struct DescriptorWriteTests {
 
     @Test("A write to a pipe nobody reads is a thrown EPIPE, not a wait", .timeLimit(.minutes(1)))
     func writeWithNoReaderThrows() async throws {
-        let pipe = Pipe()
+        // A child spawned between the pipe and the close would keep a reader, and the write would land.
+        let pipe = try ChildSpawn.exclusively {
+            let pipe = Pipe()
+            try pipe.fileHandleForReading.close()
+            return pipe
+        }
         defer { withExtendedLifetime(pipe) {} }
         let descriptor = pipe.fileHandleForWriting.fileDescriptor
         #expect(fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK) != -1)
         #expect(fcntl(descriptor, F_SETNOSIGPIPE, 1) != -1)
-        try pipe.fileHandleForReading.close()
 
         let outcome = await BoundedCall.resultOnItsOwnThread {
             Result { try DescriptorWrite.allBytes(Data("lost".utf8), to: descriptor) }
