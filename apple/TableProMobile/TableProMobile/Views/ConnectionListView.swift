@@ -3,6 +3,7 @@ import os
 import SwiftUI
 import TableProConnectionLibrary
 import TableProImport
+import TableProLogRedaction
 import TableProModels
 import TableProSyncTransport
 import TipKit
@@ -1085,7 +1086,7 @@ struct ConnectionListView: View {
         activity.userInfo = ["connectionId": connectionId.uuidString]
         let request = UISceneSessionActivationRequest(role: .windowApplication, userActivity: activity, options: nil)
         UIApplication.shared.activateSceneSession(for: request) { error in
-            Self.logger.error("Open in New Window failed: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Open in New Window failed: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
         }
     }
 
