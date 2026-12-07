@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 
 struct ToolbarActivityTests {
@@ -213,10 +214,10 @@ struct ToolbarActivityTests {
             let databaseShows = database.superview != nil && !database.isHidden
             let schemaShows = schema.superview != nil && !schema.isHidden
             if databaseShows {
-                #expect(database.frame.width >= 60, "at \(candidate) pt the database button is \(database.frame.width) pt")
+                Self.expectAtFloor(database, at: candidate)
             }
             if schemaShows {
-                #expect(schema.frame.width >= 60, "at \(candidate) pt the schema button is \(schema.frame.width) pt")
+                Self.expectAtFloor(schema, at: candidate)
             }
             #expect(!(schemaShows && !databaseShows), "at \(candidate) pt the schema outlasted the database")
             sawSchemaLeave = sawSchemaLeave || !schemaShows
@@ -224,6 +225,58 @@ struct ToolbarActivityTests {
         }
         #expect(sawSchemaLeave)
         #expect(sawDatabaseLeave)
+    }
+
+    // The elapsed time widened the status without new thresholds, so a scope squeezed under its floor while a query ran.
+    @MainActor
+    @Test("While a query runs, a scope leaves rather than shrink as the elapsed time grows")
+    func elapsedTimeKeepsScopesAboveTheirFloor() async throws {
+        let view = Self.makeView()
+        view.apply(ToolbarActivity.resolve(
+            phase: .connected,
+            connectionState: .connected,
+            isExecuting: true,
+            executionStartedAt: .now - .milliseconds(999_850),
+            switchable: [.database, .schema],
+            isFileBased: false,
+            database: ToolbarActivity.Scope(entityName: "Database", name: "analytics_warehouse"),
+            schema: ToolbarActivity.Scope(entityName: "Schema", name: "reporting_snapshots"),
+            safeMode: nil
+        ), force: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 52),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        let root = try #require(window.contentView)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(view)
+        let width = view.widthAnchor.constraint(equalToConstant: 520)
+        width.priority = NSLayoutConstraint.Priority(200)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            view.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            width,
+        ])
+        root.layoutSubtreeIfNeeded()
+
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+        let status = try #require(stack.views.compactMap { $0 as? NSTextField }.first)
+        let before = status.stringValue.count
+        // The ticker crosses 1,000 s, which adds a digit and a separator.
+        try await waitUntil { status.stringValue.count > before }
+
+        let database = try #require(Self.scopeButton("Database", in: stack))
+        let schema = try #require(Self.scopeButton("Schema", in: stack))
+        for candidate in stride(from: 520, through: 110, by: -2) {
+            width.constant = CGFloat(candidate)
+            root.layoutSubtreeIfNeeded()
+            for button in [database, schema] where button.superview != nil && !button.isHidden {
+                Self.expectAtFloor(button, at: candidate)
+            }
+        }
     }
 
     @MainActor
@@ -267,6 +320,18 @@ struct ToolbarActivityTests {
         #expect(database.pullsDown)
         #expect(database.title == "main")
         #expect(menu.items.map { $0.title } == ["", "main", "analytics"])
+    }
+
+    @MainActor
+    @Test("The chevron between the scopes is decoration VoiceOver skips")
+    func chevronIsHiddenFromAccessibility() throws {
+        let view = Self.makeView()
+        view.apply(Self.resolve(), force: true)
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+        let roles = (stack.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityProtocol)?.accessibilityRole() }
+
+        #expect(!roles.isEmpty)
+        #expect(!roles.contains(.image))
     }
 
     // A pull-down that keeps its own title draws its cell's item, so setting the button's image left the old symbol.
@@ -350,6 +415,17 @@ struct ToolbarActivityTests {
             #expect((Self.scopeButton("Schema", in: stack)?.isHidden == false) == scoped)
         }
         window.orderOut(nil)
+    }
+
+    // Measured as the stack lays it out; a frame lands on whole points on a 1x screen.
+    @MainActor
+    private static func expectAtFloor(_ button: NSButton, at candidate: Int, sourceLocation: SourceLocation = #_sourceLocation) {
+        let width = button.alignmentRect(forFrame: button.frame).width
+        #expect(
+            width >= ToolbarActivityView.scopeFloor - 1,
+            "at \(candidate) pt the \(button.accessibilityLabel() ?? "scope") button is \(width) pt",
+            sourceLocation: sourceLocation
+        )
     }
 
     @MainActor

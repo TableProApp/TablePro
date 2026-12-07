@@ -113,7 +113,7 @@ internal final class ToolbarActivityView: NSView {
     // Room for a database, a schema and the status at rest, and more for long names up to the cap.
     private static let restingWidth: CGFloat = 380
     private static let maximumWidth: CGFloat = 520
-    private static let scopeFloor: CGFloat = 64
+    internal static let scopeFloor: CGFloat = 64
 
     // Measured on macOS 27: NSToolbar sizes a view item within what its constraints allow at about priority 200. What
     // gives way in a short titlebar sits below that, so the area shrinks before it overflows; the status sits above it.
@@ -145,7 +145,8 @@ internal final class ToolbarActivityView: NSView {
         scopeSeparator.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil)
         scopeSeparator.symbolConfiguration = NSImage.SymbolConfiguration(scale: .small)
         scopeSeparator.contentTintColor = .tertiaryLabelColor
-        scopeSeparator.setAccessibilityElement(false)
+        // An image view reads through its cell; hiding only the view left VoiceOver reading "Forward".
+        scopeSeparator.cell?.setAccessibilityElement(false)
 
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -235,7 +236,7 @@ internal final class ToolbarActivityView: NSView {
         }
         updateStatusText()
         updateElapsedTimer()
-        measureWidths()
+        updateIdealWidth(natural: measureScopeFit())
         fitScopes()
     }
 
@@ -248,21 +249,36 @@ internal final class ToolbarActivityView: NSView {
         super.layout()
     }
 
-    // Measured with every scope shown, and not on the elapsed-time tick, so a running query never resizes the
-    // titlebar's centre. With no database or schema to name (a SQLite file), the area hugs its status rather than
-    // leaving the resting room empty.
-    private func measureWidths() {
-        showScopes(ToolbarScopeFit.Shown(database: activity.database != nil, schema: activity.schema != nil))
-        let natural = stack.fittingSize.width
+    // Returns the width with every scope the activity names shown. A scope hidden for room still counts, so the
+    // thresholds hold while it is out; one the activity no longer names leaves now.
+    @discardableResult
+    private func measureScopeFit() -> CGFloat {
+        showScopes(ToolbarScopeFit.Shown(
+            database: activity.database != nil && !databaseButton.isHidden,
+            schema: activity.schema != nil && !schemaButton.isHidden
+        ))
+        let database = activity.database == nil ? nil : Self.alignmentWidth(of: databaseButton)
+        let schema = activity.schema == nil ? nil : Self.alignmentWidth(of: schemaButton)
+        let separator = database != nil && schema != nil ? Self.alignmentWidth(of: scopeSeparator) : nil
+        let hiddenForRoom = [(databaseButton, database), (schemaButton, schema), (scopeSeparator, separator)]
+            .filter { view, _ in view.isHidden }
+            .compactMap { _, width in width }
+            .reduce(CGFloat(0)) { $0 + $1 + stack.spacing }
+        let natural = stack.fittingSize.width + hiddenForRoom
         scopeFit = ToolbarScopeFit(
             natural: natural,
             spacing: stack.spacing,
             floor: Self.scopeFloor,
-            database: Self.shownWidth(of: databaseButton),
-            schema: Self.shownWidth(of: schemaButton),
-            separator: Self.shownWidth(of: scopeSeparator)
+            database: database,
+            schema: schema,
+            separator: separator
         )
+        return natural
+    }
 
+    // Not on the elapsed-time tick, so a running query never resizes the titlebar's centre. With no database or schema
+    // to name (a SQLite file), the area hugs its status rather than leaving the resting room empty.
+    private func updateIdealWidth(natural: CGFloat) {
         let floor = activity.database == nil && activity.schema == nil ? 0 : Self.restingWidth
         let ideal = min(Self.maximumWidth, max(floor, natural))
         guard ideal != idealWidth else { return }
@@ -289,9 +305,8 @@ internal final class ToolbarActivityView: NSView {
     }
 
     // The stack lays out alignment rects, and a pop-up button's frame is wider than its alignment rect.
-    private static func shownWidth(of view: NSView) -> CGFloat? {
-        guard !view.isHidden else { return nil }
-        return view.alignmentRect(forFrame: NSRect(origin: .zero, size: view.fittingSize)).width
+    private static func alignmentWidth(of view: NSView) -> CGFloat {
+        view.alignmentRect(forFrame: NSRect(origin: .zero, size: view.fittingSize)).width
     }
 
     private func apply(_ scope: ToolbarActivity.Scope?, to button: NSPopUpButton) {
@@ -308,10 +323,14 @@ internal final class ToolbarActivityView: NSView {
     private func updateStatusText() {
         let now = ContinuousClock.now
         let text = activity.statusText(at: now)
-        if statusLabel.stringValue != text {
-            statusLabel.stringValue = text
-        }
         setAccessibilityLabel(activity.accessibilityLabel(at: now))
+        guard statusLabel.stringValue != text else { return }
+        let previousWidth = statusLabel.intrinsicContentSize.width
+        statusLabel.stringValue = text
+        // A run's elapsed time widens the status and leaves the scopes less room.
+        guard statusLabel.intrinsicContentSize.width != previousWidth else { return }
+        measureScopeFit()
+        needsLayout = true
     }
 
     // Only while a run on screen reports its elapsed time; a tenth of a second is the precision it shows.
