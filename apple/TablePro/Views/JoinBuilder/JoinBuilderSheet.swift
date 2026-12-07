@@ -19,7 +19,7 @@ internal struct JoinBuilderSheet: View {
             Divider()
             footer
         }
-        .windowBoundSheet(width: 860, minHeight: 460, idealHeight: 620)
+        .fittedSheet(minWidth: 860, idealWidth: 860, minHeight: 460, idealHeight: 620)
         .task { await model.loadIfNeeded() }
     }
 

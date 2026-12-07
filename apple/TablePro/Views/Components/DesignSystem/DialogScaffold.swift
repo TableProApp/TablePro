@@ -159,27 +159,21 @@ extension View {
         }
     }
 
-    // A sheet takes its content's size: fitted from macOS 15, the hosting controller's preferred size before it.
+    // A sheet takes its content's ideal size, and a tall one stops at its window: it hangs below the tab bar, so in a
+    // short window its footer fell under the Dock. Measured on macOS 27 in a 480 pt window, a sheet wanting 555 pt came
+    // out 440 pt under `.page.fitted` and 555 pt under `.fitted`. Before macOS 15 the hosting controller sizes it.
     @ViewBuilder
-    func fittedSheet(minWidth: CGFloat, idealWidth: CGFloat) -> some View {
-        let framed = frame(minWidth: minWidth, idealWidth: idealWidth)
+    func fittedSheet(
+        minWidth: CGFloat,
+        idealWidth: CGFloat,
+        minHeight: CGFloat? = nil,
+        idealHeight: CGFloat? = nil
+    ) -> some View {
+        let framed = frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight)
         if #available(macOS 15.0, *) {
-            framed.presentationSizing(.fitted)
+            framed.presentationSizing(.page.fitted(horizontal: true, vertical: true))
         } else {
             framed
-        }
-    }
-
-    // A tall sheet hangs below the tab bar, so in a short window its footer fell under the Dock. `.page` caps the height
-    // it proposes by the presenting window: measured on macOS 27, a 640 pt sheet in a 640 pt window came out 498 pt.
-    @ViewBuilder
-    func windowBoundSheet(width: CGFloat, minHeight: CGFloat, idealHeight: CGFloat) -> some View {
-        if #available(macOS 15.0, *) {
-            frame(width: width)
-                .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: idealHeight)
-                .presentationSizing(.page.fitted(horizontal: true, vertical: false))
-        } else {
-            frame(width: width, height: idealHeight)
         }
     }
 }

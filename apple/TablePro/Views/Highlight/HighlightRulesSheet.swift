@@ -92,7 +92,11 @@ struct HighlightRulesSheet: View {
             .onMove(perform: move)
         }
         .listStyle(.bordered(alternatesRowBackgrounds: false))
-        .frame(height: min(CGFloat(rules.count) * Self.rowHeight + 8, Self.maximumListHeight))
+        // Shrinks and scrolls in a short window rather than pushing Done off screen.
+        .frame(
+            minHeight: Self.rowHeight + 8,
+            idealHeight: min(CGFloat(rules.count) * Self.rowHeight + 8, Self.maximumListHeight)
+        )
     }
 
     private func binding(for rule: HighlightRule) -> Binding<HighlightRule> {
