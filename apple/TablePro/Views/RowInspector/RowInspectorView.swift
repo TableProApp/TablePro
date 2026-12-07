@@ -49,6 +49,9 @@ internal struct RowInspectorView: View {
                 StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
             } else {
                 InspectorSubjectView(subject: context.subject)
+                if offeredRendering != nil {
+                    renderingSwitcher
+                }
                 if let failure = state.valueReadFailure, let presentation = state.shownValueReadFailure {
                     ErrorNoticeBar(presentation: presentation) { action in
                         perform(action) { commandActions?.retryInspectorValues(failure) }
@@ -63,8 +66,6 @@ internal struct RowInspectorView: View {
     @ViewBuilder
     private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
         switch section {
-        case .inspectorRendering:
-            renderingPicker
         case .jsonReading:
             JSONReadingCommands(viewModel: state.jsonViewModel)
         case .conversations, .clearRecents, .resultView:
@@ -72,15 +73,23 @@ internal struct RowInspectorView: View {
         }
     }
 
-    // Offered only while `offeredRendering` has a value, so the item it checks is the rendering on screen.
-    private var renderingPicker: some View {
-        Picker(String(localized: "Inspector View"), selection: $state.viewMode) {
-            ForEach(InspectorViewMode.allCases, id: \.self) { mode in
-                Text(mode.localizedTitle).tag(mode)
+    // Shown only while `offeredRendering` has a value, so the selected segment is the rendering on screen.
+    private var renderingSwitcher: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Picker(String(localized: "Inspector View"), selection: $state.viewMode) {
+                ForEach(InspectorViewMode.allCases, id: \.self) { mode in
+                    Text(mode.localizedTitle).tag(mode)
+                }
             }
+            .labelsHidden()
+            .viewSwitcherStyle()
+            .fixedSize()
+            .accessibilityIdentifier("inspector-rendering")
+            Spacer(minLength: 0)
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
+        .padding(.horizontal, InspectorMetrics.horizontalInset)
+        .padding(.vertical, 6)
     }
 
     private func perform(_ action: RecoveryAction, retry: @escaping @MainActor () -> Void) {
