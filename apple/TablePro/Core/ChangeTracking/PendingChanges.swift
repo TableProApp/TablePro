@@ -24,6 +24,19 @@ struct PendingChanges: Equatable {
     var isEmpty: Bool { changes.isEmpty }
     var hasChanges: Bool { !isEmpty }
 
+    // One per row, as the pending changes bar counts: a new row with values is added, not also edited.
+    var summary: PendingChangeSummary {
+        var summary = PendingChangeSummary()
+        for change in changes {
+            switch change.type {
+            case .insert: summary.added += 1
+            case .update: summary.edited += 1
+            case .delete: summary.deleted += 1
+            }
+        }
+        return summary
+    }
+
     // MARK: - Read
 
     func isRowDeleted(_ rowID: RowID) -> Bool {

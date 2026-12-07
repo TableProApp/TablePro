@@ -88,11 +88,13 @@ extension MainContentCoordinator {
         }
 
         Task {
-            let confirmed = await confirmDiscardChanges(action: .refresh, window: contentWindow)
-            guard confirmed, tabManager.tabs.contains(where: { $0.id == tabId }) else { return }
-            onDiscard()
-            rowEditingCoordinator.restoreRowBufferToOriginals(forTab: tabId)
-            manager.clearChangesAndUndoHistory()
+            let outcome = await resolveUnsavedChanges(forTab: tabId, includingTableOperations: true)
+            guard outcome.proceeds, tabManager.tabs.contains(where: { $0.id == tabId }) else { return }
+            if outcome == .discard {
+                onDiscard()
+                rowEditingCoordinator.restoreRowBufferToOriginals(forTab: tabId)
+                manager.clearChangesAndUndoHistory()
+            }
             guard tabManager.tabs.first(where: { $0.id == tabId })?.tabType == .table else { return }
             reloadTableTab(tabId)
         }

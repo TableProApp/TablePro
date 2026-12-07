@@ -152,18 +152,25 @@ extension MainContentCommandActions {
         guard isShowing(tabId) else { return false }
         // The grid save writes the inspector's edits too: they are staged in the same change manager.
         if hasDataWork {
-            guard coordinator.admitsSheetCommand() else { return false }
-            let saved = await withCheckedContinuation { continuation in
-                coordinator.saveCompletionContinuation = continuation
-                saveDataWork()
-                // Still there when the grid save never started, which reports nothing back.
-                coordinator.takeSaveCompletion()?.resume(returning: false)
-            }
-            guard saved, isShowing(tabId) else { return false }
+            guard await saveDataWorkAwaiting(onTab: tabId) else { return false }
         } else if trailingPaneState.inspector.editState.hasEdits {
             guard await saveInspectorEditsAwaiting(), isShowing(tabId) else { return false }
         }
         guard coordinator.tabManager.selectedTab?.content.isFileDirty == true else { return true }
         return await saveSelectedFileAwaiting()
+    }
+
+    // The grid's edits and the sidebar's staged table operations, the part an unsaved-changes prompt asks to save first.
+    func saveDataWorkAwaiting(onTab tabId: UUID?) async -> Bool {
+        guard let coordinator, isShowing(tabId) else { return false }
+        guard hasDataWork else { return true }
+        guard coordinator.admitsSheetCommand() else { return false }
+        let saved = await withCheckedContinuation { continuation in
+            coordinator.saveCompletionContinuation = continuation
+            saveDataWork()
+            // Still there when the grid save never started, which reports nothing back.
+            coordinator.takeSaveCompletion()?.resume(returning: false)
+        }
+        return saved && isShowing(tabId)
     }
 }

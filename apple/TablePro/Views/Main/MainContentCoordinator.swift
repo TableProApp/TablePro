@@ -390,6 +390,12 @@ final class MainContentCoordinator: ObservableObject {
     // Guards re-entrant confirm dialogs (nested run loop during runModal).
     internal var isShowingConfirmAlert = false
 
+    // Tests answer the unsaved-changes prompt and the save it can start; the app shows the alert and runs the window's Save.
+    internal var answerDiscardPrompt: @MainActor (DiscardPrompt, NSWindow?) async -> DiscardDecision = { prompt, window in
+        await DiscardDecision.ask(prompt, window: window)
+    }
+    internal var saveBeforeDiscardableAction: (@MainActor (UUID?) async -> Bool)?
+
     // Lowered by whichever run raised it, so a table load it turned away is retried whatever path asked.
     internal var isShowingSafeModePrompt = false {
         didSet { safeModePromptDidChange(wasShowing: oldValue) }
