@@ -7,7 +7,8 @@ import Combine
 import Foundation
 import os
 
-// Owns every agent session, so closing a window or disconnecting never destroys a transcript.
+// Owns every Assistant engine, so closing a window or disconnecting never destroys a transcript. A connection shows
+// one; another runs only while a reply it started finishes, and a launch keeps one per connection.
 @MainActor
 internal final class AgentSessionRegistry: ObservableObject {
     internal static let shared = AgentSessionRegistry()
@@ -23,34 +24,41 @@ internal final class AgentSessionRegistry: ObservableObject {
     // One writer: unordered tasks let a stale snapshot land last.
     private var writeTask: Task<Void, Never>?
 
-    // `.nothing` is a state of its own, or a closed last session would stay drawn with a live composer.
-    private var displayed: [UUID: DisplayedSession] = [:]
+    private var displayed: [UUID: UUID] = [:]
 
-    private enum DisplayedSession: Equatable {
-        case session(UUID)
-        case nothing
-    }
-
-    // The rail observes the registry, not each session, so a session going to work is announced here.
     private var activityCancellables: [UUID: AnyCancellable] = [:]
+    private var floorCancellables: [UUID: AnyCancellable] = [:]
+
+    // Connections a conversation that runs queries holds the Safe Mode floor on, as last reported.
+    private var floorHolders: Set<UUID> = []
+    private var pendingFloorChecks: Set<UUID> = []
+    private let onFloorChange: @MainActor (UUID) -> Void
 
     // Restored synchronously, before any window exists to mint a second session beside a stored one.
     internal init(
         store: AgentSessionStore = AgentSessionStore(),
         services: AppServices = .live,
-        makeEngine: AgentSession.EngineFactory? = nil
+        makeEngine: AgentSession.EngineFactory? = nil,
+        onFloorChange: (@MainActor (UUID) -> Void)? = nil
     ) {
         self.store = store
         self.services = services
+        self.onFloorChange = onFloorChange ?? { AgentModeSafeModeFloor.reapply(for: $0) }
         self.makeEngine = makeEngine ?? { sessionId, conversationId in
             AIChatViewModel(services: services, sessionId: sessionId, restoringConversation: conversationId)
         }
         restore()
     }
 
+    // Earlier builds kept a list of sessions per connection. Their conversations stay in the connection's history;
+    // only the session records beyond the latest go, and only once.
     private func restore() {
-        let records = store.load()
-        guard !records.isEmpty else { return }
+        let stored = store.load()
+        guard !stored.isEmpty else { return }
+        let records = AgentSessionRecord.compacted(stored)
+        if records.count != stored.count {
+            store.save(records)
+        }
         sessions = records.map { AgentSession(record: $0, makeEngine: makeEngine) }
         for session in sessions {
             observeActivity(of: session)

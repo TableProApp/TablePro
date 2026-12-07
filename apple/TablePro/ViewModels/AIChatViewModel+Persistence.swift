@@ -128,6 +128,7 @@ extension AIChatViewModel {
             conversationToRestore = nil
         }
         conversation.messages = ChatToolCallRepair.settlingPendingApprovals(messages.map { $0.wireSnapshot })
+        conversation.permission = permission
         conversation.updateTitle()
 
         var summary = conversation

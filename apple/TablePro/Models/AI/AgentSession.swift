@@ -49,16 +49,10 @@ internal final class AgentSession: ObservableObject, Identifiable {
     // The rail's order. Opening a session is not work, or a row would jump from under the pointer.
     @Published internal private(set) var lastActiveAt: Date
 
-    // The result column is one hosting controller per window, so state kept there leaks between sessions.
-    @Published internal var resultSegment: AgentResultSegment = .sql
-
-    internal var pendingPrompt: String?
-
-    // A reparent re-runs the task that asks for this, so taking rather than reading sends it once.
-    internal func takePendingPrompt(isConnecting: Bool) -> String? {
-        guard !isConnecting, let prompt = pendingPrompt else { return nil }
-        pendingPrompt = nil
-        return prompt
+    // A stopped session or one never opened runs nothing, whatever level its conversation last had.
+    internal var holdsSafeModeFloor: Bool {
+        guard status != .stopped, let viewModel = viewModelIfLoaded else { return false }
+        return viewModel.permission.runsQueries
     }
 
     private var cancellables: Set<AnyCancellable> = []

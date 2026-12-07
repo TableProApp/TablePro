@@ -130,9 +130,9 @@ internal enum ExternalStatementGate {
 
     internal static let dataStatementRefusal = String(
         localized: """
-        Edit mode runs only queries and data changes, such as SELECT, INSERT, UPDATE, DELETE and MERGE. \
-        A schema, privilege, session or transaction statement, or a change to the database's own tables, \
-        needs Agent mode, or run it yourself in a query tab.
+        The Read & Write level runs only queries and data changes, such as SELECT, INSERT, UPDATE, DELETE and \
+        MERGE. A schema, privilege, session or transaction statement, or a change to the database's own tables, \
+        needs the Full Access level, or run it yourself in a query tab.
         """
     )
 

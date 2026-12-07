@@ -27,6 +27,8 @@ final class AIChatViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var conversations: [AIConversation] = []
     @Published var activeConversationID: UUID?
+    // What the open conversation may run. A new one starts at the level chosen last.
+    @Published private(set) var permission: AIChatMode
     @Published var showAIAccessConfirmation = false
     @Published var selectedProviderId: UUID?
     @Published var selectedModel: String?
@@ -186,6 +188,7 @@ final class AIChatViewModel: ObservableObject {
         self.services = services
         self.sessionId = sessionId
         self.conversationToRestore = conversationId
+        self.permission = services.appSettings.ai.chatMode
         self.queryContextMetadata = services.databaseManager
         observeSavedQueryUpdates()
         observeAISettingsChanges()
@@ -367,7 +370,16 @@ final class AIChatViewModel: ObservableObject {
         conversationToRestore = nil
         messages.removeAll()
         activeConversationID = nil
+        permission = services.appSettings.ai.chatMode
         clearError()
+    }
+
+    // Also the level the next new conversation starts at.
+    func setPermission(_ level: AIChatMode) {
+        permission = level
+        if services.appSettings.ai.chatMode != level {
+            services.appSettings.ai.chatMode = level
+        }
     }
 
     // The transcript on screen stays until the chosen one lands, and when its file is gone or a turn started.
@@ -411,6 +423,7 @@ final class AIChatViewModel: ObservableObject {
               let index = conversations.firstIndex(where: { $0.id == activeConversationID })
         else { return }
         conversations[index].messages = messages.map { $0.wireSnapshot }
+        conversations[index].permission = permission
     }
 
     // Nil when no transcript was found: the one on screen stays.
@@ -418,6 +431,7 @@ final class AIChatViewModel: ObservableObject {
         conversationToRestore = nil
         guard let conversation else { return }
         activeConversationID = conversation.id
+        permission = AIChatMode.reopened(stored: conversation.permission, current: services.appSettings.ai.chatMode)
         // A stored card can never be answered, and older builds saved some still waiting.
         messages = ChatToolCallRepair.settlingPendingApprovals(conversation.messages).map { ChatTurn(wire: $0) }
     }

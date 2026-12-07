@@ -5,7 +5,7 @@ extension SettingsRow {
         "ai.enabled",
         .root(.ai),
         String(localized: "Enable AI features"),
-        detail: String(localized: "Chat, Agent mode, inline suggestions and query actions such as Explain and Optimize."),
+        detail: String(localized: "The Assistant, inline suggestions and query actions such as Explain and Optimize."),
         aliases: ["assistant", "chat", "copilot", "llm"]
     )
     static let activeProvider = SettingsRow(
@@ -27,7 +27,7 @@ extension SettingsRow {
         "ai.tool-call-limit",
         .root(.ai),
         String(localized: "Limit tool calls per reply"),
-        detail: String(localized: "Agent mode pauses at the limit so you can continue. A higher limit uses more tokens per reply."),
+        detail: String(localized: "The Assistant pauses at the limit so you can continue. A higher limit uses more tokens per reply."),
         keywords: [String(localized: "Agent"), String(localized: "Tool call limit")],
         aliases: ["agent"]
     )

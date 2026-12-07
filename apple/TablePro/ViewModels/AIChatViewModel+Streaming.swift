@@ -170,7 +170,7 @@ extension AIChatViewModel {
         includeWalkthroughDirective: Bool = false,
         registry: ChatToolRegistry? = nil
     ) {
-        let chatMode = settings.chatMode
+        let chatMode = permission
         let scope = ChatToolScope(sessionId: sessionId, connectionId: connection?.id, mode: chatMode)
         let roundtripLimit = min(
             settings.effectiveMaxToolRoundtrips ?? Self.hardToolRoundtripCeiling,

@@ -90,7 +90,7 @@ internal struct SafeModeFloor: Equatable, Sendable {
             )
         case .agentMode:
             return String(
-                localized: "This connection is open in Agent mode, so every write the assistant proposes waits for you."
+                localized: "An Assistant conversation on this connection can run queries, so every write waits for you."
             )
         }
     }

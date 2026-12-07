@@ -209,6 +209,7 @@ enum AIConnectionPolicy: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+// The Assistant's three permission levels. The raw values are the names earlier builds stored.
 enum AIChatMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case ask
     case edit
@@ -218,47 +219,75 @@ enum AIChatMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .ask:   return String(localized: "Ask")
-        case .edit:  return String(localized: "Edit")
-        case .agent: return String(localized: "Agent")
+        case .ask:   return String(localized: "Schema Only")
+        case .edit:  return String(localized: "Read & Write")
+        case .agent: return String(localized: "Full Access")
         }
     }
 
     var symbolName: String {
         switch self {
-        case .ask:   return "questionmark.bubble"
-        case .edit:  return "pencil.and.outline"
-        case .agent: return "infinity"
+        case .ask:   return "list.bullet.rectangle"
+        case .edit:  return "square.and.pencil"
+        case .agent: return "lock.open"
         }
     }
 
     var helpText: String {
         switch self {
         case .ask:
-            return String(localized: "Ask: read-only schema lookups. AI can browse but not run queries.")
+            return String(localized: "Looks up tables and columns. Runs no queries.")
         case .edit:
-            return String(localized: "Edit: read-only tools plus queries and data changes. Schema, privilege and session commands need Agent mode.")
+            return String(localized: "Runs queries and data changes, each after you approve it. No schema, privilege or session commands.")
         case .agent:
-            return String(localized: "Agent: full tool access including destructive DDL. Safe mode still gates execution.")
+            return String(localized: "Also runs schema, privilege and session commands. A destructive statement waits for you every time.")
         }
+    }
+
+    var runsQueries: Bool {
+        self != .ask
+    }
+
+    private var rank: Int {
+        switch self {
+        case .ask: 0
+        case .edit: 1
+        case .agent: 2
+        }
+    }
+
+    // A conversation reopened from history never runs above the level chosen now: its own level may be one the
+    // user has since stepped down from.
+    static func reopened(stored: AIChatMode?, current: AIChatMode) -> AIChatMode {
+        guard let stored else { return current }
+        return stored.rank <= current.rank ? stored : current
+    }
+
+    // Safe Mode still decides what runs; only Read-Only takes away something a level offers.
+    func safeModeCap(_ level: SafeModeLevel) -> String? {
+        guard runsQueries, level.blocksAllWrites else { return nil }
+        return String(localized: "Safe Mode is Read-Only on this connection, so the Assistant can read but not change data.")
     }
 
     var systemPromptNote: String {
         switch self {
         case .ask:
-            return "You are in Ask mode. Tools are read-only: schema lookups only. You cannot run queries or modify data."
+            return """
+                Your permission level is Schema Only. Tools are read-only: schema lookups only. You cannot run \
+                queries or modify data.
+                """
         case .edit:
             return """
-                You are in Edit mode. You can read schema and run queries and data changes, such as \
+                Your permission level is Read & Write. You can read schema and run queries and data changes, such as \
                 SELECT, INSERT, UPDATE, DELETE and MERGE, via execute_query. execute_query refuses schema, privilege, \
                 session and transaction commands, such as CREATE, ALTER, GRANT, SET or BEGIN, and their counterparts in \
-                a database's own language, such as Redis ACL or MongoDB createIndex: they need Agent mode. \
+                a database's own language, such as Redis ACL or MongoDB createIndex: they need the Full Access level. \
                 Destructive statements, such as DROP, TRUNCATE or a DELETE with no WHERE, are blocked.
                 """
         case .agent:
             return """
-                You are in Agent mode. All tools are available, including destructive statements, such as DROP, \
-                TRUNCATE or a DELETE with no WHERE, via confirm_destructive_operation. Safe mode policy still \
+                Your permission level is Full Access. All tools are available, including destructive statements, such \
+                as DROP, TRUNCATE or a DELETE with no WHERE, via confirm_destructive_operation. Safe mode policy still \
                 gates execution.
                 """
         }
@@ -279,9 +308,8 @@ struct AISettings: Codable, Equatable, Sendable {
     var maxToolRoundtrips: Int
     var maxToolRoundtripsEnabled: Bool
     var defaultConnectionPolicy: AIConnectionPolicy
+    // The level a new conversation starts at: the one chosen last.
     var chatMode: AIChatMode
-    // Set from the composer's own context menu, not from Settings.
-    var composerHighlightEnabled: Bool
 
     static let defaultInlineSuggestionDebounceMs: Int = 500
     static let inlineSuggestionDebounceRange: ClosedRange<Int> = 100...3_000
@@ -303,8 +331,7 @@ struct AISettings: Codable, Equatable, Sendable {
         maxToolRoundtrips: AISettings.defaultMaxToolRoundtrips,
         maxToolRoundtripsEnabled: true,
         defaultConnectionPolicy: .askEachTime,
-        chatMode: .ask,
-        composerHighlightEnabled: true
+        chatMode: .ask
     )
 
     // A reset keeps the providers, whose keys can be iCloud Keychain items other Macs still use, and the switch that
@@ -331,8 +358,7 @@ struct AISettings: Codable, Equatable, Sendable {
         maxToolRoundtrips: Int = AISettings.defaultMaxToolRoundtrips,
         maxToolRoundtripsEnabled: Bool = true,
         defaultConnectionPolicy: AIConnectionPolicy = .askEachTime,
-        chatMode: AIChatMode = .ask,
-        composerHighlightEnabled: Bool = true
+        chatMode: AIChatMode = .ask
     ) {
         self.enabled = enabled
         self.providers = providers
@@ -348,7 +374,6 @@ struct AISettings: Codable, Equatable, Sendable {
         self.maxToolRoundtripsEnabled = maxToolRoundtripsEnabled
         self.defaultConnectionPolicy = defaultConnectionPolicy
         self.chatMode = chatMode
-        self.composerHighlightEnabled = composerHighlightEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -370,7 +395,6 @@ struct AISettings: Codable, Equatable, Sendable {
         maxToolRoundtripsEnabled = container.decodeSetting(.maxToolRoundtripsEnabled, default: fallback.maxToolRoundtripsEnabled)
         defaultConnectionPolicy = container.decodeSetting(.defaultConnectionPolicy, default: fallback.defaultConnectionPolicy)
         chatMode = container.decodeSetting(.chatMode, default: fallback.chatMode)
-        composerHighlightEnabled = container.decodeSetting(.composerHighlightEnabled, default: fallback.composerHighlightEnabled)
     }
 
     var activeProvider: AIProviderConfig? {
