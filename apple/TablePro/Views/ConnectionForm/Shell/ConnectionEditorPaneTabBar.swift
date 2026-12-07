@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import SwiftUI
 
 struct ConnectionEditorPaneTab: Equatable {
     let pane: ConnectionEditorPane
@@ -38,6 +39,7 @@ final class ConnectionEditorPaneTabBar: NSObject {
 
     private(set) var tabs: [ConnectionEditorPaneTab] = []
     private(set) var selectedPane: ConnectionEditorPane?
+    private var keyboardFocusMoves = false
 
     override init() {
         super.init()
@@ -69,6 +71,30 @@ final class ConnectionEditorPaneTabBar: NSObject {
             control.setImage(tab.hasIssues ? Self.issueMark(selected: index == selectedIndex) : nil, forSegment: index)
             control.setToolTip(tab.toolTip, forSegment: index)
         }
+        control.superview?.invalidateIntrinsicContentSize()
+    }
+
+    fileprivate func slotWillLeaveWindow(_ slot: NSView) {
+        guard control.superview === slot else { return }
+        keyboardFocusMoves = control.window?.firstResponder === control
+    }
+
+    fileprivate func place(in slot: NSView) {
+        guard control.superview !== slot else { return }
+        control.removeFromSuperview()
+        control.translatesAutoresizingMaskIntoConstraints = false
+        slot.addSubview(control)
+        NSLayoutConstraint.activate([
+            control.leadingAnchor.constraint(equalTo: slot.leadingAnchor),
+            control.trailingAnchor.constraint(equalTo: slot.trailingAnchor),
+            control.topAnchor.constraint(equalTo: slot.topAnchor),
+            control.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
+        ])
+        slot.invalidateIntrinsicContentSize()
+        if keyboardFocusMoves {
+            keyboardFocusMoves = false
+            slot.window?.makeFirstResponder(control)
+        }
     }
 
     func index(of pane: ConnectionEditorPane) -> Int? {
@@ -96,5 +122,53 @@ final class ConnectionEditorPaneTabBar: NSObject {
         let image = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemRed]))
         image?.isTemplate = false
         return image
+    }
+}
+
+// The tabs float over the shown pane's scroll view, so they sit in that pane's top bar. Every pane has a slot and one
+// control serves them all: the slot in the window holds it, and keyboard focus goes with it to the next pane.
+struct ConnectionEditorPaneTabSlot: NSViewRepresentable {
+    let tabBar: ConnectionEditorPaneTabBar
+
+    func makeNSView(context: Context) -> ConnectionEditorPaneTabSlotView {
+        ConnectionEditorPaneTabSlotView(tabBar: tabBar)
+    }
+
+    func updateNSView(_ nsView: ConnectionEditorPaneTabSlotView, context: Context) {}
+}
+
+@MainActor
+final class ConnectionEditorPaneTabSlotView: NSView {
+    private let tabBar: ConnectionEditorPaneTabBar
+
+    init(tabBar: ConnectionEditorPaneTabBar) {
+        self.tabBar = tabBar
+        super.init(frame: .zero)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("ConnectionEditorPaneTabSlotView does not support NSCoder init")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        tabBar.control.intrinsicContentSize
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            tabBar.slotWillLeaveWindow(self)
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            tabBar.place(in: self)
+        }
     }
 }

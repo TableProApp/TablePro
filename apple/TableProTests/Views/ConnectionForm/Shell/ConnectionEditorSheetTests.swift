@@ -129,6 +129,50 @@ struct ConnectionEditorSheetTests {
         #expect(controller.detail.visitedPanes == [.general, .network, .safety])
     }
 
+    @Test("The tabs sit in the shown pane's top bar and move with the pane")
+    func tabsFloatInTheShownPane() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let controller = try makeController(fixture, .new(type: .postgresql, parsedURL: nil))
+        defer { controller.close() }
+        let control = controller.tabBar.control
+        let general = try #require(controller.detail.host(for: .general))
+
+        try await waitUntil { control.isDescendant(of: general.view) }
+        #expect(control.window === controller.window)
+
+        control.selectedSegment = try #require(segment(of: .network, in: controller))
+        _ = control.sendAction(control.action, to: control.target)
+        let network = try #require(controller.detail.host(for: .network))
+
+        try await waitUntil { control.isDescendant(of: network.view) }
+        #expect(control.window === controller.window)
+        #expect(general.view.window == nil)
+    }
+
+    @Test(
+        "Keyboard focus on the tabs stays on them when they switch the pane",
+        .enabled("Full Keyboard Access lets a segmented control take focus") {
+            await MainActor.run { NSApplication.shared.isFullKeyboardAccessEnabled }
+        }
+    )
+    func tabFocusSurvivesAPaneSwitch() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let controller = try makeController(fixture, .new(type: .postgresql, parsedURL: nil))
+        defer { controller.close() }
+        let control = controller.tabBar.control
+        let window = try #require(controller.window)
+        let general = try #require(controller.detail.host(for: .general))
+        try await waitUntil { control.isDescendant(of: general.view) }
+        try #require(window.makeFirstResponder(control))
+
+        control.selectedSegment = try #require(segment(of: .safety, in: controller))
+        _ = control.sendAction(control.action, to: control.target)
+        let safety = try #require(controller.detail.host(for: .safety))
+
+        try await waitUntil { control.isDescendant(of: safety.view) }
+        #expect(window.firstResponder === control)
+    }
+
     @Test("focus(on:) opens the issue's pane without giving the tabs the keyboard")
     func focusSelectsTheIssuePane() async throws {
         let fixture = try ConnectionEditorStoreFixture()
