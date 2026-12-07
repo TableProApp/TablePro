@@ -21,7 +21,8 @@ struct ValueFilterConditionTests {
             columnName: "status",
             columnType: type,
             family: nil,
-            selection: ColumnValueFilter(selectedValues: values, includesNull: null)
+            selection: ColumnValueFilter(selectedValues: values, includesNull: null),
+            running: nil
         )
     }
 
@@ -30,10 +31,25 @@ struct ValueFilterConditionTests {
         return filter
     }
 
-    @Test("Keeping every value removes the column's condition")
-    func everyValueIsNoCondition() {
-        let result = ValueFilterCondition.outcome(columnName: "status", columnType: Self.integer, family: nil, selection: nil)
-        #expect(result == .condition(nil))
+    // The list holds only the rows the condition left, so Apply with nothing changed removed it.
+    @Test("Keeping every listed value keeps the column's running condition, or adds none")
+    func everyListedValueKeepsTheCondition() {
+        let running = TableFilter(columnName: "status", filterOperator: .equal, value: "2")
+        let kept = ValueFilterCondition.outcome(
+            columnName: "status", columnType: Self.integer, family: nil, selection: nil, running: running
+        )
+        #expect(kept == .condition(running))
+        let none = ValueFilterCondition.outcome(
+            columnName: "status", columnType: Self.integer, family: nil, selection: nil, running: nil
+        )
+        #expect(none == .condition(nil))
+    }
+
+    @Test("NULL alone is a null test on a column with no equality operator")
+    func nullAloneNeedsNoEquality() throws {
+        let null = try #require(condition(outcome([], null: true, type: .json(rawType: "JSON"))))
+        #expect(null.filterOperator == .isNull)
+        #expect(outcome(["{}"], type: .json(rawType: "JSON")).refusal != nil)
     }
 
     @Test("One value is an equality, several a list, NULL alone a null test")

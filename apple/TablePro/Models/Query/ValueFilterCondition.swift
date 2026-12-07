@@ -12,7 +12,7 @@ import TableProPluginKit
 @MainActor
 enum ValueFilterCondition {
     enum Outcome: Equatable {
-        // Nil keeps every value, so the column's condition goes.
+        // Nil removes the column's condition.
         case condition(TableFilter?)
         case refused(String)
 
@@ -28,21 +28,24 @@ enum ValueFilterCondition {
         columnName: String,
         columnType: ColumnType?,
         family: SQLTypeFamily?,
-        selection: ColumnValueFilter?
+        selection: ColumnValueFilter?,
+        running: TableFilter?
     ) -> Outcome {
-        guard let selection else { return .condition(nil) }
+        // Every listed value kept. The list holds only the rows the running condition left, so it stays.
+        guard let selection else { return .condition(running) }
+        let values = selection.selectedValues.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        // IS NULL needs no equality operator, so a JSON or CLOB column can still pick NULL alone.
+        if values.isEmpty {
+            guard selection.includesNull else { return .refused(String(localized: "Choose at least one value.")) }
+            return .condition(TableFilter(columnName: columnName, filterOperator: .isNull))
+        }
         guard let columnType, ColumnTypeSQLQuoting.hasEqualityOperator(columnType, family: family) else {
             return .refused(String(localized: "This column's values can't be compared exactly."))
         }
-        let values = selection.selectedValues.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         guard values.allSatisfy({ value in
             !value.isEmpty && CellFilterMenuBuilder.matchesExactly(value, columnType: columnType, family: family)
         }) else {
             return .refused(String(localized: "An empty value, or one with spaces at either end, can't be matched exactly."))
-        }
-        if values.isEmpty {
-            guard selection.includesNull else { return .refused(String(localized: "Choose at least one value.")) }
-            return .condition(TableFilter(columnName: columnName, filterOperator: .isNull))
         }
         if values.count == 1, !selection.includesNull {
             return .condition(TableFilter(columnName: columnName, filterOperator: .equal, value: values[0]))

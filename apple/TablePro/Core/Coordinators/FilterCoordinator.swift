@@ -461,12 +461,19 @@ final class FilterCoordinator: ObservableObject {
         change(ofTab: tabId) { TabFilterState.cellFilterState($0, adding: filter) }
     }
 
-    // Filter by Value: the column's value condition replaced; a pick that changes nothing reloads nothing.
-    func applyValueCondition(_ condition: TableFilter?, onColumn columnName: String, forTab tabId: UUID) {
-        guard canFilterRows else { return }
-        change(ofTab: tabId) { state in
-            let next = state.settingValueCondition(condition, onColumn: columnName)
-            return next.applied == state.applied ? nil : next
+    // Filter by Value: the column's value condition replaced. A pick that changes nothing asks nothing, so pending edits
+    // stay; each pick is a new row, so the test is by condition, not identity.
+    func applyValueCondition(_ condition: TableFilter?, onColumn columnName: String, forTab tabId: UUID) -> Bool {
+        guard canFilterRows, let tab = existingTab(tabId) else { return false }
+        let running = tab.filterState.valueCondition(onColumn: columnName)
+        switch (running, condition) {
+        case (nil, nil):
+            return false
+        case let (running?, condition?) where running.hasSameCondition(as: condition):
+            return false
+        default:
+            change(ofTab: tabId) { $0.settingValueCondition(condition, onColumn: columnName) }
+            return true
         }
     }
 

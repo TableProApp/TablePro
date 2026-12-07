@@ -96,6 +96,24 @@ struct TabFilterStateModesTests {
         #expect(!restored.hasUnappliedChanges)
     }
 
+    // Apply ran the first clause alone and dropped the rest.
+    @Test("Two clauses the previous stable ran restore as one clause that runs them both")
+    func previousStableClausesMerge() throws {
+        var second = TableFilter.rawCondition("city = 'Paris'")
+        second.isEnabled = true
+        let saved = PersistedFilterState(filters: [clause, second], logicMode: .and, isApplied: true)
+        let restored = FilterCoordinator.resolvedRestoredState(
+            settings: FilterSettings(restoreBehavior: .restoreAndApply),
+            saved: saved,
+            current: TabFilterState()
+        )
+        #expect(restored.mode == .raw)
+        #expect(restored.rawClauseText == "(id > 1) AND (city = 'Paris')")
+        #expect(restored.applied?.filters.map(\.value) == ["(id > 1) AND (city = 'Paris')"])
+        #expect(restored.status == .appliedAlone)
+        #expect(restored.applyingCurrentMode().applied == restored.applied)
+    }
+
     @Test("The clause saves as the one row applied alone, in the format the previous stable reads")
     func clauseSavesAsAloneRow() throws {
         let next = state([name, clause], mode: .raw).applyingCheckedRows()

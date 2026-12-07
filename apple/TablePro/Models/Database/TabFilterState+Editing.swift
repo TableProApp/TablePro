@@ -35,6 +35,24 @@ internal extension TabFilterState {
         modes.resolving(settings.defaultColumn == .rawSQL ? .raw : .conditions)
     }
 
+    // An empty bar opens on the mode Default Column names, unless the user just picked one, and Conditions starts with a
+    // row to type in.
+    mutating func prepareForEditing(
+        settings: FilterSettings,
+        modes: FilterBarModes,
+        columns: [String],
+        primaryKeyColumn: String?,
+        keepingMode: Bool
+    ) {
+        if !keepingMode, filters.isEmpty, applied == nil, revertPoint == nil {
+            mode = Self.openingMode(settings: settings, modes: modes)
+        } else {
+            resolveMode(modes)
+        }
+        guard mode == .conditions, conditionRows.isEmpty, !columns.isEmpty else { return }
+        addFilter(settings: settings, columns: columns, primaryKeyColumn: primaryKeyColumn)
+    }
+
     // A row's add button puts the new row right under it, as NSRuleEditor does; without one it goes last.
     @discardableResult
     mutating func addFilter(
@@ -174,6 +192,9 @@ internal extension TabFilterState {
     mutating func remapColumns(_ newName: (String) -> String?) {
         filters = Self.remapping(filters, newName)
         applied = applied?.mapFilters { Self.remapping($0, newName) }
+        if let snapshot = revertPoint?.filters {
+            revertPoint?.filters = Self.remapping(snapshot, newName)
+        }
     }
 
     private static func remapping(_ rows: [TableFilter], _ newName: (String) -> String?) -> [TableFilter] {
@@ -202,6 +223,7 @@ internal extension TabFilterState {
         if let logicMode = preset.logicMode {
             filterLogicMode = logicMode
         }
+        mergeClauses()
         mode = modes.resolving(Self.mode(ranBy: nil, draft: filters) ?? mode)
     }
 

@@ -166,7 +166,7 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
             columnType: column.type,
             family: SQLTypeFamily.of(coordinator.connection.type),
             apply: { [weak coordinator] condition in
-                coordinator?.applyValueCondition(condition, onColumn: columnName, forTab: tabId)
+                coordinator?.applyValueCondition(condition, onColumn: columnName, forTab: tabId) ?? false
             }
         )
     }

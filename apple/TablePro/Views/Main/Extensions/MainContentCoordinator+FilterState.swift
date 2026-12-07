@@ -28,9 +28,9 @@ extension MainContentCoordinator {
         filterCoordinator.applyCellFilter(filter, forTab: tabId)
     }
 
-    func applyValueCondition(_ condition: TableFilter?, onColumn columnName: String, forTab tabId: UUID) {
-        guard tabManager.selectedTab?.id == tabId else { return }
-        filterCoordinator.applyValueCondition(condition, onColumn: columnName, forTab: tabId)
+    func applyValueCondition(_ condition: TableFilter?, onColumn columnName: String, forTab tabId: UUID) -> Bool {
+        guard tabManager.selectedTab?.id == tabId else { return false }
+        return filterCoordinator.applyValueCondition(condition, onColumn: columnName, forTab: tabId)
     }
 
     func toggleFilterPanel() {

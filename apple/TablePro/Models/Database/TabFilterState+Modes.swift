@@ -73,10 +73,33 @@ internal extension TabFilterState {
     // What ran decides the mode. A clause the previous stable ran as its one checked row runs alone
     // here: the same rows, and the way this bar applies a clause.
     mutating func restoreMode() {
+        mergeClauses()
         mode = Self.mode(ranBy: applied, draft: filters) ?? mode
         guard mode == .raw, let ran = applied, ran.aloneFilterID == nil, ran.filters.count == 1,
               let clause = ran.filters.first, clause.isRawSQL else { return }
         applied = .alone(clause, logicMode: ran.logicMode)
+    }
+
+    // The previous stable kept each clause as a row of its own, and this bar edits one, so two or more become one,
+    // joined the way they ran. Otherwise Apply would run the first and drop the rest.
+    mutating func mergeClauses() {
+        if let merged = Self.mergedClause(filters.filter(\.isRawSQL), logicMode: filterLogicMode) {
+            filters = filters.filter { !$0.isRawSQL } + [merged]
+        }
+        guard let ran = applied, ran.filters.allSatisfy(\.isRawSQL),
+              let merged = Self.mergedClause(ran.filters, logicMode: ran.logicMode) else { return }
+        let clause = rawClause.flatMap { $0.value == merged.value ? $0 : nil } ?? merged
+        applied = .alone(clause, logicMode: ran.logicMode)
+    }
+
+    private static func mergedClause(_ clauses: [TableFilter], logicMode: FilterLogicMode) -> TableFilter? {
+        guard clauses.count > 1 else { return nil }
+        let running = clauses.filter(\.isEnabled)
+        let joiner = logicMode == .and ? " AND " : " OR "
+        let text = (running.isEmpty ? clauses : running)
+            .map { "(\($0.value.trimmingCharacters(in: .whitespacesAndNewlines)))" }
+            .joined(separator: joiner)
+        return .rawCondition(text)
     }
 
     // An engine without a clause of its own shows its rows as conditions, whatever was restored.

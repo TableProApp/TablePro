@@ -177,6 +177,22 @@ struct DataFileControllerTests {
         #expect(column(controller, 0) == ["100"])
     }
 
+    // A cell filter skipped the commit, so Escape went back past it and the bar dropped a condition still running.
+    @Test("Escape after a cell filter keeps the condition it added")
+    func cellFilterMovesTheRevertPoint() async throws {
+        let (controller, _) = try await loaded("amount,name\n9,nine\n50,fifty\n100,hundred\n")
+        var applied = controller.filterState
+        applied.filters = [TableFilter(columnName: "amount", filterOperator: .greaterThan, value: "9")]
+        controller.commitFilterState(applied.applyingCheckedRows())
+        await controller.waitForPendingWork()
+
+        controller.addFilter(TableFilter(columnName: "amount", filterOperator: .lessThan, value: "100"))
+        await controller.waitForPendingWork()
+
+        #expect(controller.filterState.revertingEdit() == nil)
+        #expect(column(controller, 0) == ["50"])
+    }
+
     @Test("Picking a value from the column statistics filters the file to its rows")
     func statisticsValueFiltersTheFile() async throws {
         let (controller, _) = try await loaded("city\nParis\nLondon\nParis\nRome\n")

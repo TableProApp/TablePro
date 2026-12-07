@@ -24,6 +24,15 @@ struct FilterBar: View {
     @State private var filterRowsHeight: CGFloat = 0
     @State private var patternDraft = BrowseSearchState()
 
+    // Seeded once: a connection switch re-adds the bar and fires onAppear again, and the field commits only on Return,
+    // so a pattern typed and not yet run survives the switch. A change to the running search arrives through onChange.
+    init(state: Binding<TabFilterState>, configuration: FilterBarConfiguration, actions: any FilterBarActions) {
+        _state = state
+        self.configuration = configuration
+        self.actions = actions
+        _patternDraft = State(initialValue: state.wrappedValue.browseSearch)
+    }
+
     private let maxFilterListHeight: CGFloat = 200
     // One identity for the clause field, so focus finds it before the clause has a row.
     private static let rawClauseFieldID = UUID()
@@ -50,10 +59,7 @@ struct FilterBar: View {
         .paneBarBackground(Color(nsColor: .windowBackgroundColor))
         .focusSection()
         .onExitCommand(perform: cancelEdit)
-        .onAppear {
-            prepareForEditing()
-            patternDraft = state.browseSearch
-        }
+        .onAppear { prepareForEditing() }
         .onChange(of: configuration.columns) { _ in
             guard state.isVisible else { return }
             prepareForEditing()
@@ -395,7 +401,7 @@ struct FilterBar: View {
             set: { newMode in
                 guard newMode != mode else { return }
                 state.mode = newMode
-                prepareForEditing()
+                prepareForEditing(keepingMode: true)
             }
         )
     }
@@ -532,31 +538,20 @@ struct FilterBar: View {
         )
     }
 
-    // An empty bar opens on the mode Default Column names, with a row or the clause field ready to type in.
-    private func prepareForEditing() {
+    private func prepareForEditing(keepingMode: Bool = false) {
         guard mode != .pattern else { return }
         var next = state
-        if next.filters.isEmpty, next.applied == nil, next.revertPoint == nil {
-            next.mode = TabFilterState.openingMode(settings: filterSettings.settings, modes: configuration.modes)
-        } else {
-            next.resolveMode(configuration.modes)
-        }
-        var focus: UUID?
-        if next.mode == .raw {
-            focus = Self.rawClauseFieldID
-        } else if next.conditionRows.isEmpty, !configuration.columns.isEmpty {
-            focus = next.addFilter(
-                settings: filterSettings.settings,
-                columns: configuration.columns,
-                primaryKeyColumn: configuration.primaryKeyColumn
-            )
-        } else {
-            focus = next.conditionRows.last?.id
-        }
+        next.prepareForEditing(
+            settings: filterSettings.settings,
+            modes: configuration.modes,
+            columns: configuration.columns,
+            primaryKeyColumn: configuration.primaryKeyColumn,
+            keepingMode: keepingMode
+        )
         if next != state {
             state = next
         }
-        focusedFilterId = focus
+        focusedFilterId = next.mode == .raw ? Self.rawClauseFieldID : next.conditionRows.last?.id
     }
 
     private func addDefaultFilter(after anchorID: UUID) -> UUID {

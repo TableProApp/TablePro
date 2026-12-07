@@ -57,6 +57,57 @@ struct TabFilterStateEditingTests {
         #expect(TabFilterState.openingMode(settings: settings(.primaryKey), modes: clauseEngine) == .conditions)
     }
 
+    // The opening default ran again on the pick and took an empty bar straight back to it.
+    @Test("Picking a mode on an empty bar keeps it; opening one takes the default", arguments: [
+        (FilterDefaultColumn.rawSQL, FilterBarMode.conditions),
+        (FilterDefaultColumn.primaryKey, FilterBarMode.raw),
+    ])
+    func pickedModeStays(defaultColumn: FilterDefaultColumn, picked: FilterBarMode) {
+        let modes = FilterBarModes(offersRawClause: true, usesKeyPattern: false)
+        let opening = TabFilterState.openingMode(settings: settings(defaultColumn), modes: modes)
+        var state = TabFilterState(isVisible: true)
+        state.prepareForEditing(
+            settings: settings(defaultColumn), modes: modes, columns: ["id"], primaryKeyColumn: "id", keepingMode: false
+        )
+        #expect(state.mode == opening)
+
+        var pickedState = TabFilterState(isVisible: true)
+        pickedState.mode = picked
+        pickedState.prepareForEditing(
+            settings: settings(defaultColumn), modes: modes, columns: ["id"], primaryKeyColumn: "id", keepingMode: true
+        )
+        #expect(pickedState.mode == picked)
+        #expect(pickedState.conditionRows.count == (picked == .conditions ? 1 : 0))
+    }
+
+    // The revert snapshot kept the old name, so Escape put back a column the table no longer has.
+    @Test("Escape after a column rename or removal reverts to the column as it is now")
+    func revertPointFollowsColumns() throws {
+        var state = state([TestFixtures.makeTableFilter(column: "city"), TestFixtures.makeTableFilter(column: "zip")])
+            .applyingCheckedRows()
+        state.markRevertPoint()
+        state.filterLogicMode = .or
+
+        state.renameFilterColumn(from: "city", to: "town")
+        state.removeFilters(onColumns: ["zip"])
+
+        let reverted = try #require(state.revertingEdit())
+        #expect(reverted.filters.map(\.columnName) == ["town"])
+    }
+
+    @Test("A preset the previous stable saved with two clauses loads as one clause joined the way they ran")
+    func presetClausesMerge() throws {
+        var state = TabFilterState(isVisible: true)
+        state.loadPreset(
+            FilterPreset(name: "Two", filters: [.rawCondition("a > 1"), .rawCondition(" b < 2 ")], logicMode: .or),
+            modes: FilterBarModes(offersRawClause: true, usesKeyPattern: false),
+            offersAnyColumn: false
+        )
+        #expect(state.mode == .raw)
+        #expect(state.filters.count == 1)
+        #expect(state.rawClauseText == "(a > 1) OR (b < 2)")
+    }
+
     @Test("With no columns a new row names none, whatever the default")
     func newFilterWithoutColumns() {
         for column in FilterDefaultColumn.allCases {

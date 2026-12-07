@@ -193,12 +193,11 @@ extension DataGridViewController {
                 // A change closes the popover once applied, in followRowChangesWithPopovers; declining the alert keeps the picks.
                 onApply: { filter in
                     if let conditionTarget {
-                        dismiss()
-                        if case .condition(let condition) = Self.valueConditionOutcome(
-                            filter, columnName: columnName, target: conditionTarget
-                        ) {
-                            conditionTarget.apply(condition)
+                        let outcome = Self.valueConditionOutcome(filter, columnName: columnName, target: conditionTarget)
+                        if case .condition(let condition) = outcome, conditionTarget.apply(condition) {
+                            return
                         }
+                        dismiss()
                         return
                     }
                     guard let self, let current = self.model.columns.column(id: columnID) else {
@@ -223,7 +222,8 @@ extension DataGridViewController {
             columnName: columnName,
             columnType: target.columnType,
             family: target.family,
-            selection: selection
+            selection: selection,
+            running: target.current
         )
     }
 

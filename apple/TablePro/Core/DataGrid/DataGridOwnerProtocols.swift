@@ -190,5 +190,6 @@ struct GridValueConditionTarget {
     let current: TableFilter?
     let columnType: ColumnType?
     let family: SQLTypeFamily?
-    let apply: @MainActor (TableFilter?) -> Void
+    // False when the pick changes nothing, so nothing reloads and closes the popover.
+    let apply: @MainActor (TableFilter?) -> Bool
 }
