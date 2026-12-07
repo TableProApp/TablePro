@@ -194,11 +194,13 @@ struct DataBrowserView: View {
                 showDeleteConfirmation = false
                 deleteTarget = nil
                 pendingSelectionDelete = nil
-                guard source.driver != nil, !holdsFirstLoad else { return }
+                guard source.driver != nil else { return }
                 viewModel.attach(
                     session: session, table: table, databaseType: connection.type,
                     host: connection.host, schema: source.schema, database: source.database, trackRead: pageReads
                 )
+                // A held first load waits for Run, which then reads the new source.
+                guard !holdsFirstLoad else { return }
                 Task { await viewModel.load(isInitial: true) }
             }
             .onChange(of: appState.sessionTransactions.rollBackCount(for: connection.id)) {
@@ -1006,12 +1008,22 @@ struct DataBrowserView: View {
         return outcome == .passed
     }
 
+    // The prompt can stay up a while, so a delete also needs the level and the browsed source unchanged once it is in.
+    private func provedDelete(raisedOn source: DataBrowserViewModel.RowSource) async -> Bool {
+        let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
+        if let error = outcome.error { viewModel.operationError = error }
+        return outcome == .passed && !viewModel.refusesDelete(raisedOn: source)
+    }
+
     private func performSelectionDelete(_ pending: PendingRowsDelete) async {
         guard !viewModel.refusesDelete(raisedOn: pending.source) else {
             hapticError.toggle()
             return
         }
-        guard await provedOwner() else { return }
+        guard await provedDelete(raisedOn: pending.source) else {
+            hapticError.toggle()
+            return
+        }
         let total = pending.locators.count
         let deleted: Int
         do {
@@ -1033,7 +1045,10 @@ struct DataBrowserView: View {
             hapticError.toggle()
             return
         }
-        guard await provedOwner() else { return }
+        guard await provedDelete(raisedOn: pending.source) else {
+            hapticError.toggle()
+            return
+        }
         let locator = pending.locator
         let success: Bool
         do {

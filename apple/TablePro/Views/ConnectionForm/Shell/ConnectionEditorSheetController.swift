@@ -16,18 +16,23 @@ enum ConnectionEditorFacetChoice: Equatable {
 }
 
 // A form row's label and value fit at the minimum width. The height stops short of a small screen's edges and, once
-// the sheet has a window to hang on, of that window's bottom: a sheet longer than its window hangs past it.
+// the sheet has a window to hang on, of that window's bottom: a sheet longer than its window hangs past it. A window
+// shorter than the minimum lowers it, since the panes scroll.
 enum ConnectionEditorSheetSize {
     static let minimum = NSSize(width: 560, height: 480)
     static let ideal = NSSize(width: 640, height: 700)
     static let screenMargin: CGFloat = 80
+
+    static func minimumContentSize(hostContentHeight: CGFloat? = nil) -> NSSize {
+        NSSize(width: minimum.width, height: min(minimum.height, hostContentHeight ?? minimum.height))
+    }
 
     static func idealContentSize(visibleHeight: CGFloat, hostContentHeight: CGFloat? = nil) -> NSSize {
         var height = min(ideal.height, visibleHeight - screenMargin)
         if let hostContentHeight {
             height = min(height, hostContentHeight)
         }
-        return NSSize(width: ideal.width, height: max(minimum.height, height))
+        return NSSize(width: ideal.width, height: max(minimumContentSize(hostContentHeight: hostContentHeight).height, height))
     }
 }
 
@@ -46,7 +51,7 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionEditorSheet")
     static var controllers: [ConnectionFormRequest: ConnectionEditorSheetController] = [:]
 
-    private let container: ConnectionEditorSheetContainer
+    let container: ConnectionEditorSheetContainer
     private let makeStore: @MainActor (ConnectionEditorStore.Request) -> ConnectionEditorStore
     private(set) var store: ConnectionEditorStore?
     private(set) var form: ConnectionEditorViewController?
@@ -55,6 +60,9 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     private var hostObservers: [NSObjectProtocol] = []
     private var storeObservation: AnyCancellable?
     private weak var formResponder: NSView?
+    // The pages before the form live until the form shows, so Back and Import from URL again find what was typed.
+    private var engineStepPage: (page: NSViewController, title: String)?
+    private var urlStepPage: NSViewController?
     // Duplicate's copy, opened on the same window once this editor has closed.
     private(set) var followUp: ConnectionFormRequest?
     private(set) var hasEnded = false
@@ -186,10 +194,12 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     private func attachWhenFree() {
         guard !hasEnded, let host, let window, window.sheetParent == nil, host.attachedSheet == nil else { return }
         // The content's preferred size, not only the window's: AppKit sizes a sheet to it when the sheet begins.
+        let hostHeight = host.contentLayoutRect.height
         let size = ConnectionEditorSheetSize.idealContentSize(
             visibleHeight: host.screen?.visibleFrame.height ?? ConnectionEditorSheetSize.ideal.height,
-            hostContentHeight: host.contentLayoutRect.height
+            hostContentHeight: hostHeight
         )
+        window.contentMinSize = ConnectionEditorSheetSize.minimumContentSize(hostContentHeight: hostHeight)
         container.preferredContentSize = size
         window.setContentSize(size)
         host.beginSheet(window)
@@ -289,30 +299,39 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
         rememberFormResponder()
         let purpose: ConnectionEngineStep.Purpose = (store?.isNew ?? true) ? .newConnection : .changeType
         step = .engine
-        container.show(Self.hosting(ConnectionEngineStep(
+        let page = Self.hosting(ConnectionEngineStep(
             purpose: purpose,
             initialType: type,
             onContinue: { [weak self] in self?.engineChosen($0) },
             onUseURL: { [weak self] in self?.useURL($0) },
             onImportFromURL: { [weak self] in self?.showURLStep() },
             onCancel: { [weak self] in self?.cancelEngineStep() }
-        )), title: purpose.title)
+        ))
+        engineStepPage = (page, purpose.title)
+        container.show(page, title: purpose.title)
     }
 
     // Import from URL is a page of this sheet, never a sheet on it: one sheet at a time.
     func showURLStep() {
         rememberFormResponder()
         step = .url
-        container.show(Self.hosting(ConnectionURLStep(
+        let page = urlStepPage ?? Self.hosting(ConnectionURLStep(
             onContinue: { [weak self] in self?.useURL($0) },
             onBack: { [weak self] in self?.backFromURLStep() },
             onCancel: { [weak self] in self?.cancelEngineStep() }
-        )), title: String(localized: "Import from URL"))
+        ))
+        urlStepPage = page
+        container.show(page, title: String(localized: "Import from URL"))
     }
 
     func backFromURLStep() {
         guard step == .url else { return }
-        showEngineStep(preselecting: store?.draft.type)
+        guard let engineStepPage else {
+            showEngineStep(preselecting: store?.draft.type)
+            return
+        }
+        step = .engine
+        container.show(engineStepPage.page, title: engineStepPage.title)
     }
 
     // The sheet sizes itself; a step fills it.
@@ -328,6 +347,8 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     private func showForm() {
         guard let form, let store else { return }
         step = .form
+        engineStepPage = nil
+        urlStepPage = nil
         container.show(form, title: store.windowTitle)
         restoreFormResponder()
     }

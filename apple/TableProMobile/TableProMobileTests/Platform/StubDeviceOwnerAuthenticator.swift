@@ -8,6 +8,8 @@ final class StubDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
     let proof: DeviceOwnerProof?
     private let answer: Bool
     private(set) var requests = 0
+    // Runs while the prompt would be up, where another window or a sync pull can change the connection.
+    var whileAsking: (() -> Void)?
 
     init(
         availability: BiometricAuthService.Availability = .faceID,
@@ -21,6 +23,7 @@ final class StubDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
 
     func authenticate(reason: String) async -> Bool {
         requests += 1
+        whileAsking?()
         return answer
     }
 }

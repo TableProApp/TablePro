@@ -6440,6 +6440,9 @@
         }
       }
     },
+    "Connection Is Read-Only" : {
+
+    },
     "Connection lost" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -20999,6 +21002,9 @@
 
     },
     "Safe Mode is set to Read-Only for this connection, and the database refused the statement." : {
+
+    },
+    "Safe Mode on this connection changed to Read-Only, so nothing was changed." : {
 
     },
     "Safe Mode on this connection changed. Start the import again." : {

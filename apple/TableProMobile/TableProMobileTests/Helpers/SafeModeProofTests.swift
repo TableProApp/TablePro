@@ -37,9 +37,30 @@ struct SafeModeProofTests {
         #expect(auth.requests == 0)
     }
 
-    @Test("Only a device that cannot ask has an error to show")
-    func onlyUnavailableCarriesAnError() {
+    @Test("A cancel has nothing to show; a device that cannot ask and a connection gone Read-Only do")
+    func errorsToShow() {
         #expect(SafeModeProof.Outcome.passed.error == nil)
         #expect(SafeModeProof.Outcome.refused.error == nil)
+        #expect(SafeModeProof.Outcome.unavailable.error != nil)
+        #expect(SafeModeProof.Outcome.readOnly.error != nil)
+    }
+
+    @Test("A write whose connection turns Read-Only while the prompt is up does not run")
+    func writeTurnedReadOnlyDuringProof() async {
+        var level = SafeModeLevel.confirmWritesWithProof
+        let auth = StubDeviceOwnerAuthenticator(answer: true)
+        auth.whileAsking = { level = .readOnly }
+
+        #expect(await SafeModeProof(authenticator: auth).checkWrite { level } == .readOnly)
+        #expect(auth.requests == 1)
+    }
+
+    @Test("A write whose level holds through the prompt runs, and a cancel stays a cancel")
+    func writeWithSteadyLevel() async {
+        let allowed = StubDeviceOwnerAuthenticator(answer: true)
+        let refused = StubDeviceOwnerAuthenticator(answer: false)
+
+        #expect(await SafeModeProof(authenticator: allowed).checkWrite { .confirmAllWithProof } == .passed)
+        #expect(await SafeModeProof(authenticator: refused).checkWrite { .confirmAllWithProof } == .refused)
     }
 }

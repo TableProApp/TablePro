@@ -36,7 +36,6 @@ struct ConnectionEngineStep: View {
     @StateObject private var model: DatabaseTypeChooserModel
     // Continue's title follows whether the selected driver is installed.
     @ObservedObject private var pluginManager = PluginManager.shared
-    @State private var hostWindow: NSWindow?
 
     init(
         purpose: Purpose = .newConnection,
@@ -68,7 +67,7 @@ struct ConnectionEngineStep: View {
         }
         .background {
             WindowAccessor { window in
-                hostWindow = window
+                model.hostWindow = window
             }
         }
     }
@@ -221,7 +220,7 @@ struct ConnectionEngineStep: View {
 
     private func startInstall(_ type: DatabaseType) {
         Task {
-            let installed = await model.install(type, window: hostWindow)
+            let installed = await model.install(type)
             if installed, model.takePendingContinue(for: type) {
                 go(with: type)
             }

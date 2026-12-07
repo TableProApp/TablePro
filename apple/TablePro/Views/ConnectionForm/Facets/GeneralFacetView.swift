@@ -157,8 +157,6 @@ struct GeneralFacetView: View {
             GeneralKerberosNote(store: store)
         case .pgpassStatus:
             GeneralPgpassStatus(status: store.pgpassStatus)
-        case .quickSSLMode:
-            SSLModeRow(store: store, row: .builtIn(.quickSSLMode))
         default:
             EmptyView()
         }

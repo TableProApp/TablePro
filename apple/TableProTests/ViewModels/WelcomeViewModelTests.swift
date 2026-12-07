@@ -198,6 +198,7 @@ final class WelcomeViewModelTests {
 
         #expect(viewModel.libraryReadFailure == .legacyFileUnreadable)
         #expect(viewModel.listState == .unreadable)
+        #expect(viewModel.libraryFileToReveal.standardizedFileURL == connectionFileURL.standardizedFileURL)
 
         try FileManager.default.removeItem(at: connectionFileURL)
         viewModel.retryLibraryRead()

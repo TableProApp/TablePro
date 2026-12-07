@@ -147,14 +147,10 @@ struct TransactionIndicatorView: View {
                 guard !level.blocksWrites else { return }
                 perform {
                     // A proof level checks it's you before the changes are saved, as every other write does.
-                    switch await SafeModeProof().check(under: level) {
-                    case .passed:
-                        try await coordinator.commitTransaction(as: target)
-                    case .refused:
-                        return
-                    case .unavailable:
-                        throw SafeModeProof.unavailableError
-                    }
+                    let outcome = await SafeModeProof().checkWrite { coordinator.connection.safeModeLevel }
+                    if let error = outcome.error { throw error }
+                    guard outcome == .passed else { return }
+                    try await coordinator.commitTransaction(as: target)
                 }
             }
         } message: { _ in

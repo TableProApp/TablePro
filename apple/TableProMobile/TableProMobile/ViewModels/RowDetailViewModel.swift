@@ -467,7 +467,7 @@ final class RowDetailViewModel {
     func executePendingSave() async -> Bool {
         pendingWriteConfirmation = false
         guard let confirmed = writeGate.confirm(under: safeModeLevel) else { return false }
-        let outcome = await proof.check(under: safeModeLevel)
+        let outcome = await proof.checkWrite(under: readSafeModeLevel)
         guard outcome == .passed else {
             if let error = outcome.error { operationError = error }
             return false

@@ -71,10 +71,6 @@ extension ConnectionEditorEngine {
         if let authentication = authenticationSection(draft, traits) {
             sections.append(authentication)
         }
-        // The mode alone, so the common choice sits with the address; certificates stay with SSL/TLS in Network.
-        if showsSSL(draft, traits) {
-            sections.append(SectionLayout(id: "quickSSL", title: nil, footer: nil, rows: [.builtIn(.quickSSLMode)]))
-        }
         return FacetLayout(facet: .general, title: ConnectionFacet.general.title, sections: sections)
     }
 

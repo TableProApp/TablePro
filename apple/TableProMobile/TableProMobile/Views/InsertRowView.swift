@@ -305,7 +305,7 @@ struct InsertRowView: View {
 
     private func executePendingInsert() async {
         guard let confirmed = writeGate.confirm(under: safeModeLevel()) else { return }
-        let proof = await SafeModeProof().check(under: safeModeLevel())
+        let proof = await SafeModeProof().checkWrite(under: safeModeLevel)
         guard proof == .passed else {
             if let error = proof.error {
                 operationError = error

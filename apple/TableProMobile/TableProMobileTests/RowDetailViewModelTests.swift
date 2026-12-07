@@ -354,6 +354,30 @@ struct RowDetailViewModelTests {
         #expect(driver.executedQueries.count == 1)
     }
 
+    @Test("A confirmed save whose connection turns Read-Only during the proof writes nothing")
+    func saveTurnedReadOnlyDuringProof() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: [], rows: [], rowsAffected: 1, executionTime: 0))
+        ]
+        var level = SafeModeLevel.confirmWritesWithProof
+        let allowed = StubDeviceOwnerAuthenticator(answer: true)
+        allowed.whileAsking = { level = .readOnly }
+        let vm = RowDetailViewModel(
+            columns: makeColumns(), rows: makeRows(), initialIndex: 0,
+            table: TableInfo(name: "users"), session: makeSession(driver: driver),
+            columnDetails: makeColumns(), safeModeLevel: { level },
+            proof: SafeModeProof(authenticator: allowed)
+        )
+        vm.startEditing()
+        vm.setEditedValue("Charlie", at: 1)
+        _ = await vm.saveChanges()
+
+        #expect(await vm.executePendingSave() == false)
+        #expect(driver.executedQueries.isEmpty)
+        #expect(vm.operationError?.title == SafeModeProof.readOnlyError.title)
+    }
+
     @Test("saveChanges under readOnly never executes")
     func saveReadOnlyBlocks() async {
         let driver = MockDatabaseDriver()

@@ -650,8 +650,14 @@ final class WelcomeViewModel: ObservableObject {
         loadConnections()
     }
 
+    // The file the failure is about. Finder selects nothing for a file that is not there, so then its folder.
+    var libraryFileToReveal: URL {
+        let file = libraryReadFailure == .legacyFileUnreadable ? storage.library.mirror.file.fileURL : storage.library.coreFileURL
+        return FileManager.default.fileExists(atPath: file.path) ? file : file.deletingLastPathComponent()
+    }
+
     func showLibraryInFinder() {
-        NSWorkspace.shared.activateFileViewerSelecting([storage.library.coreFileURL])
+        NSWorkspace.shared.activateFileViewerSelecting([libraryFileToReveal])
     }
 
     // A library that did not load, or a record this build cannot read, keeps its place.

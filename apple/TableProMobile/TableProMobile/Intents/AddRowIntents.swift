@@ -26,12 +26,10 @@ nonisolated protocol RowInsertingIntent: ForegroundContinuableIntent {
 nonisolated extension RowInsertingIntent {
     func insert(rows: [PayloadRow], lock: AppLockState) async throws -> Int {
         try await unlockApp(lock)
-        guard let savedConnection = IntentConnectionLoader.connection(id: connection.id) else {
-            throw IntentDataError.connectionNotFound
-        }
+        var savedConnection = try loadConnection()
         switch savedConnection.safeModeLevel.writePermission {
         case .blocked:
-            throw IntentDataError.readOnly(savedConnection.name.isEmpty ? savedConnection.host : savedConnection.name)
+            throw Self.readOnlyError(savedConnection)
         case .requiresConfirmation:
             let dialog: IntentDialog
             if rows.count == 1 {
@@ -46,12 +44,26 @@ nonisolated extension RowInsertingIntent {
             if savedConnection.safeModeLevel.asksForProof {
                 try await proveOwner(under: savedConnection.safeModeLevel)
             }
+            // Another device can make the connection Read-Only while the confirmation or the proof is up.
+            savedConnection = try loadConnection()
+            guard !savedConnection.safeModeLevel.blocksWrites else { throw Self.readOnlyError(savedConnection) }
         case .proceed:
             break
         }
         return try await IntentDatabaseSession.with(connection: savedConnection, lock: lock) { session in
             try await session.insertRows(namespace: database?.id, table: table.name, rows: rows)
         }
+    }
+
+    private func loadConnection() throws -> DatabaseConnection {
+        guard let saved = IntentConnectionLoader.connection(id: connection.id) else {
+            throw IntentDataError.connectionNotFound
+        }
+        return saved
+    }
+
+    private static func readOnlyError(_ connection: DatabaseConnection) -> IntentDataError {
+        .readOnly(connection.name.isEmpty ? connection.host : connection.name)
     }
 
     private func unlockApp(_ lock: AppLockState) async throws {
@@ -68,7 +80,7 @@ nonisolated extension RowInsertingIntent {
         switch await SafeModeProof.outcome(under: level) {
         case .passed:
             return
-        case .refused:
+        case .refused, .readOnly:
             throw SafeModeProofIntentError.notConfirmed
         case .unavailable:
             throw SafeModeProofIntentError.noPasscode

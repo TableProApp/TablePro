@@ -120,10 +120,8 @@ struct SSLFacetView: View {
 }
 
 // A mode the driver refuses here stays in the menu, dimmed, so the pop-up never reads blank; its issue says why.
-// General's quick copy edits and marks the same setting as the one in SSL/TLS.
 struct SSLModeRow: View {
     @ObservedObject var store: ConnectionEditorStore
-    var row: EditorRow = .builtIn(.sslMode)
 
     var body: some View {
         let offered = store.offeredSSLModes
@@ -141,8 +139,8 @@ struct SSLModeRow: View {
         } label: {
             EditorRowLabel(String(localized: "SSL Mode"), row: .builtIn(.sslMode), store: store)
         }
-        .accessibilityIdentifier(row.accessibilityIdentifier)
-        .editorRowFocus(row, store: store)
+        .accessibilityIdentifier(BuiltInRow.sslMode.accessibilityIdentifier)
+        .editorRowFocus(.builtIn(.sslMode), store: store)
     }
 }
 

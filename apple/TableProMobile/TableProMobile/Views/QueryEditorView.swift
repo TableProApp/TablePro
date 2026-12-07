@@ -10,7 +10,6 @@ import TableProUIModels
 private struct ConfirmedQuery {
     let sql: String
     let writes: Bool
-    let enforcesReadOnly: Bool
 }
 
 struct QueryEditorView: View {
@@ -1016,21 +1015,16 @@ struct QueryEditorView: View {
                 showWriteBlockedAlert = true
                 return
             case .requiresConfirmation:
-                askToRun(ConfirmedQuery(sql: trimmed, writes: true, enforcesReadOnly: false))
+                askToRun(ConfirmedQuery(sql: trimmed, writes: true))
                 return
             case .proceed:
                 break
             }
-        } else if ReadOnlyFunctionGuard.refuses(
-            trimmed, databaseType: databaseType, level: safeModeLevel, enforcesReadOnlyMode: readOnlyMode
-        ) {
-            showFunctionBlockedAlert = true
-            return
-        } else if await refusesBareFunctionName(trimmed, on: session) {
+        } else if await refusesRead(trimmed, on: session, enforcesReadOnlyMode: readOnlyMode) {
             showFunctionBlockedAlert = true
             return
         } else if safeModeLevel.confirmsReads {
-            askToRun(ConfirmedQuery(sql: trimmed, writes: false, enforcesReadOnly: readOnlyMode))
+            askToRun(ConfirmedQuery(sql: trimmed, writes: false))
             return
         }
 
@@ -1042,9 +1036,10 @@ struct QueryEditorView: View {
         showQueryConfirmation = true
     }
 
+    // Another window or a sync pull can make the connection Read-Only while the dialog or the proof is up, so the
+    // level's guards run again once both are done.
     private func runConfirmed(_ query: ConfirmedQuery) {
         executeTask = Task {
-            // Another window or a sync pull can make the connection Read-Only while the dialog is open.
             if query.writes, safeModeLevel.blocksWrites {
                 showWriteBlockedAlert = true
                 return
@@ -1054,8 +1049,34 @@ struct QueryEditorView: View {
                 if let error = proof.error { appError = error }
                 return
             }
-            await executeQueryDirect(query.sql, enforcesReadOnly: query.enforcesReadOnly)
+            guard let session else { return }
+            if query.writes {
+                guard !safeModeLevel.blocksWrites else {
+                    showWriteBlockedAlert = true
+                    return
+                }
+                await executeQueryDirect(query.sql, enforcesReadOnly: false)
+                return
+            }
+            let readOnlyMode = await ReadOnlyFunctionGuard.runsInReadOnlyMode(
+                writes: false, level: safeModeLevel, driver: session.driver
+            )
+            guard !(await refusesRead(query.sql, on: session, enforcesReadOnlyMode: readOnlyMode)) else {
+                showFunctionBlockedAlert = true
+                return
+            }
+            await executeQueryDirect(query.sql, enforcesReadOnly: readOnlyMode)
         }
+    }
+
+    // A function call can write, so Read-Only lets a read through only where the session refuses writes itself.
+    private func refusesRead(_ sql: String, on session: ConnectionSession, enforcesReadOnlyMode: Bool) async -> Bool {
+        if ReadOnlyFunctionGuard.refuses(
+            sql, databaseType: databaseType, level: safeModeLevel, enforcesReadOnlyMode: enforcesReadOnlyMode
+        ) {
+            return true
+        }
+        return await refusesBareFunctionName(sql, on: session)
     }
 
     // Read on the session itself, whose current schema the query resolves its names in.

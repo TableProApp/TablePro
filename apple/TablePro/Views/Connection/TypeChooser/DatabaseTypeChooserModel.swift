@@ -29,6 +29,8 @@ final class DatabaseTypeChooserModel: ObservableObject {
     @Published private(set) var detectedURL: ParsedConnectionURL?
     @Published private(set) var installs: [DatabaseType: PluginInstallRun] = [:]
     @Published private(set) var pendingContinue: DatabaseType?
+    // Weak: the window's content holds this model, so a strong reference would keep both alive after the sheet ends.
+    weak var hostWindow: NSWindow?
     private var searchHoldsDetectedURL = false
 
     let catalog: ConnectionEngineCatalog
@@ -138,7 +140,7 @@ final class DatabaseTypeChooserModel: ObservableObject {
     }
 
     // False when the install failed, was cancelled, or another run for the type is already going.
-    func install(_ type: DatabaseType, window: NSWindow?) async -> Bool {
+    func install(_ type: DatabaseType) async -> Bool {
         guard installs[type] == nil else { return false }
         let run = PluginInstallRun(pluginName: catalog.name(for: type))
         installs[type] = run
@@ -147,7 +149,7 @@ final class DatabaseTypeChooserModel: ObservableObject {
             installs[type] = nil
             return true
         }
-        let installed = await PluginInstallPrompt.run(run, window: window, onEnd: { installs[type] = nil }) { onBegin in
+        let installed = await PluginInstallPrompt.run(run, window: hostWindow, onEnd: { installs[type] = nil }) { onBegin in
             try await PluginManager.shared.installMissingPlugin(for: type, onBegin: onBegin)
         }
         if !installed, pendingContinue == type {

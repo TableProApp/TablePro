@@ -322,16 +322,21 @@ struct ConnectionEditorSheetTests {
         let controller = newConnection(fixture)
         defer { controller.close() }
 
+        let engineStep = controller.container.shown
         controller.showURLStep()
+        let urlStep = controller.container.shown
 
         #expect(controller.step == .url)
         #expect(controller.window?.attachedSheet == nil)
         #expect(controller.window?.title == String(localized: "Import from URL"))
 
+        // The same pages come back, holding what was typed and picked on them.
         controller.backFromURLStep()
         #expect(controller.step == .engine)
+        #expect(controller.container.shown === engineStep)
 
         controller.showURLStep()
+        #expect(controller.container.shown === urlStep)
         controller.useURL(try ConnectionURLParser.parse("mysql://app@db.example.com/shop").get())
 
         let store = try #require(controller.store)
@@ -491,11 +496,13 @@ struct ConnectionEditorSheetTests {
         #expect(ConnectionEditorSheetSize.idealContentSize(visibleHeight: 500) == NSSize(width: 640, height: 480))
     }
 
-    @Test("A sheet stays inside the window it hangs on, down to the editor's minimum")
+    @Test("A sheet stays inside the window it hangs on, lowering its minimum for a short window")
     func sheetFitsItsWindow() {
         #expect(ConnectionEditorSheetSize.idealContentSize(visibleHeight: 1_000, hostContentHeight: 548) == NSSize(width: 640, height: 548))
         #expect(ConnectionEditorSheetSize.idealContentSize(visibleHeight: 1_000, hostContentHeight: 900) == NSSize(width: 640, height: 700))
-        #expect(ConnectionEditorSheetSize.idealContentSize(visibleHeight: 1_000, hostContentHeight: 300) == NSSize(width: 640, height: 480))
+        #expect(ConnectionEditorSheetSize.idealContentSize(visibleHeight: 1_000, hostContentHeight: 408) == NSSize(width: 640, height: 408))
+        #expect(ConnectionEditorSheetSize.minimumContentSize(hostContentHeight: 408) == NSSize(width: 560, height: 408))
+        #expect(ConnectionEditorSheetSize.minimumContentSize(hostContentHeight: 900) == ConnectionEditorSheetSize.minimum)
     }
 
     @Test("The sheet resizes above the editor's minimum, has no toolbar and is never restored")

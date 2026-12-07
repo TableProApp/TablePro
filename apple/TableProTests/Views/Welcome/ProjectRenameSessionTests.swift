@@ -41,6 +41,21 @@ struct ProjectRenameSessionTests {
         #expect(model.errorMessage == nil)
     }
 
+    @Test("An untouched field keeps a name another device gave the project meanwhile")
+    func untouchedFieldKeepsRemoteRename() throws {
+        let acme = try fixture.projects.createProject(name: "Acme")
+        model.reload()
+        let session = ProjectRenameSession(project: acme)
+        try fixture.projects.renameProject(id: acme.id, to: "Globex")
+        model.reload()
+        let journalled = fixture.journal.changes.count
+
+        #expect(session.commit(in: model))
+
+        #expect(fixture.projects.loadProjects().map(\.name) == ["Globex"])
+        #expect(fixture.journal.changes.count == journalled)
+    }
+
     @Test("A new name is saved trimmed and closes the field")
     func newNameIsSaved() throws {
         let acme = try fixture.projects.createProject(name: "Acme")
