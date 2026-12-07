@@ -98,17 +98,17 @@ struct QueryContainerChangeTests {
     func runningQueryTabLocksTheSwitches() {
         let fixture = CoordinatorFixture()
         let tab = fixture.addTab(queryTab(database: "staging"))
-        #expect(!fixture.coordinator.runLocksContainerPicks)
+        #expect(fixture.coordinator.runLockedContainers.isEmpty)
 
         let running = fixture.coordinator.tabExecution.claim(tab.id)
-        #expect(fixture.coordinator.runLocksContainerPicks)
+        #expect(fixture.coordinator.runLockedContainers == [.database])
 
         _ = fixture.coordinator.tabExecution.settle(running)
-        #expect(!fixture.coordinator.runLocksContainerPicks)
+        #expect(fixture.coordinator.runLockedContainers.isEmpty)
     }
 
-    private func postgresFixture(browsing schema: String) -> CoordinatorFixture {
-        let connection = TestFixtures.makeConnection(database: "app", type: .postgresql)
+    private func makeFixture(_ type: DatabaseType, browsing schema: String) -> CoordinatorFixture {
+        let connection = TestFixtures.makeConnection(database: "app", type: type)
         let fixture = CoordinatorFixture(
             connection: connection,
             driver: ScriptAnsweringDriver(connection: connection) { _ in .empty }
@@ -125,7 +125,7 @@ struct QueryContainerChangeTests {
     // The toolbar named the browsed schema while a moved tab ran in its own, so a write landed where nothing said.
     @Test("The activity area names the focused query tab's own database and schema, and the window's for a table tab")
     func activityNamesTheQueryTabsScope() {
-        let fixture = postgresFixture(browsing: "staging")
+        let fixture = makeFixture(.postgresql, browsing: "staging")
         fixture.addTab(queryTab(database: "app", schema: "prod"))
 
         #expect(fixture.coordinator.activityContainer(.database) == "app")
@@ -135,23 +135,29 @@ struct QueryContainerChangeTests {
         #expect(fixture.coordinator.activityContainer(.schema) == "staging")
     }
 
-    // A schema pick moved the window and a reconnecting database pick did too, leaving the tab where it was.
-    @Test("On PostgreSQL a schema pick and a database pick both move the focused query tab")
-    func everyPickMovesTheQueryTab() async {
-        let fixture = postgresFixture(browsing: "staging")
+    // A schema pick moved the window, leaving the tab running in its own schema.
+    @Test("On PostgreSQL a schema pick moves the focused query tab, and a database pick brings it along with the window")
+    func postgresPicksMoveTheQueryTab() async {
+        let fixture = makeFixture(.postgresql, browsing: "staging")
         fixture.coordinator.executionGate = AlwaysDenyGate.cancelling
         let tab = fixture.addTab(queryTab(database: "app", schema: "prod"))
 
         await fixture.coordinator.pickContainer("staging", target: .schema)
         #expect(fixture.tabManager.tabs.first { $0.id == tab.id }?.tableContext.schemaName == "staging")
         #expect(fixture.coordinator.activityContainer(.schema) == "staging")
+        #expect(fixture.coordinator.containerPickRoute(for: .database) == .switchWithTab(tab.id))
+    }
 
-        await fixture.coordinator.pickContainer("reports", target: .database)
-        let moved = fixture.tabManager.tabs.first { $0.id == tab.id }
-        #expect(moved?.tableContext.databaseName == "reports")
-        #expect(moved?.tableContext.schemaName == nil)
-        #expect(fixture.coordinator.activityContainer(.database) == "reports")
-        #expect(DatabaseManager.shared.session(for: fixture.connection.id)?.browseDatabase == "app")
+    // SQL Server's schema switch leaves unqualified names in the user's default schema, so a tab bound to it ran in dbo.
+    @Test("On SQL Server a schema pick stays the window's and the activity area names the window's schema")
+    func sqlServerSchemaStaysTheWindows() {
+        let fixture = makeFixture(.mssql, browsing: "dbo")
+        let tab = fixture.addTab(queryTab(database: "app", schema: "archive"))
+
+        #expect(fixture.coordinator.containerPickRoute(for: .schema) == .browse)
+        #expect(fixture.coordinator.activityContainer(.schema) == "dbo")
+        _ = fixture.coordinator.tabExecution.claim(tab.id)
+        #expect(fixture.coordinator.runLockedContainers == [.database])
     }
 
     @Test("Showing a pinned result read in another schema leaves the tab where the picker put it, and offers no Fetch All")

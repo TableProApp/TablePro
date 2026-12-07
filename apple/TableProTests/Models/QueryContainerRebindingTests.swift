@@ -40,17 +40,34 @@ struct QueryContainerRebindingTests {
     private func route(
         _ target: ContainerSwitchTarget,
         type: TabType = .query,
-        switchable: [ContainerSwitchTarget] = [.database, .schema]
+        switchable: [ContainerSwitchTarget] = [.database, .schema],
+        scopes: Bool = true
     ) -> QueryContainerRebinding.Route {
-        QueryContainerRebinding.route(picking: target, selectedTab: (Self.tab, type), switchable: switchable)
+        QueryContainerRebinding.route(
+            picking: target, selectedTab: (Self.tab, type), switchable: switchable, schemaScopesNames: scopes
+        )
     }
 
     // The schema pick moved the window while a moved tab kept running in its own schema.
-    @Test("A pick in any dimension the engine switches moves a focused query tab")
-    func queryTabMovesWithEveryPick() {
-        #expect(route(.database) == .rebindTab(Self.tab))
+    @Test("A schema that scopes SQL moves a focused query tab, and the engine's only container always does")
+    func schemaPickMovesTheTab() {
         #expect(route(.schema) == .rebindTab(Self.tab))
         #expect(route(.schema, switchable: [.schema]) == .rebindTab(Self.tab))
+        #expect(route(.schema, switchable: [.schema], scopes: false) == .rebindTab(Self.tab))
+        #expect(route(.database, switchable: [.database]) == .rebindTab(Self.tab))
+    }
+
+    // Alone in another database, a PostgreSQL tab ran with whatever schema another tab left on that connection.
+    @Test("A database pick where schemas scope SQL switches the window and brings the tab along")
+    func databasePickBringsTheTab() {
+        #expect(route(.database) == .switchWithTab(Self.tab))
+        #expect(route(.database, scopes: false) == .rebindTab(Self.tab))
+    }
+
+    // SQL Server keeps resolving unqualified names in the user's default schema whatever schema is picked.
+    @Test("A schema that scopes nothing the tab runs stays the window's")
+    func nonScopingSchemaBrowses() {
+        #expect(route(.schema, scopes: false) == .browse)
     }
 
     @Test("Any other tab, no tab, or a dimension the engine does not switch moves the window instead")
@@ -58,6 +75,8 @@ struct QueryContainerRebindingTests {
         #expect(route(.database, type: .table) == .browse)
         #expect(route(.database, switchable: [.schema]) == .browse)
         #expect(route(.database, switchable: []) == .browse)
-        #expect(QueryContainerRebinding.route(picking: .database, selectedTab: nil, switchable: [.database]) == .browse)
+        #expect(QueryContainerRebinding.route(
+            picking: .database, selectedTab: nil, switchable: [.database], schemaScopesNames: false
+        ) == .browse)
     }
 }

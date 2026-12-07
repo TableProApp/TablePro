@@ -61,7 +61,7 @@ internal struct ToolbarActivity: Equatable {
         database: Scope?,
         schema: Scope?,
         safeMode: SafeModeStatus?,
-        runLocked: Bool = false
+        runLocked: [ContainerSwitchTarget] = []
     ) -> ToolbarActivity {
         let status: Status
         var failureMessage: String?
@@ -81,8 +81,8 @@ internal struct ToolbarActivity: Equatable {
         let showsDatabase = !isFileBased && switchable.contains(.database)
         let showsSchema = switchable.contains(.schema) && !(schema?.name.isEmpty ?? true)
         return ToolbarActivity(
-            database: showsDatabase ? locking(database, when: runLocked) : nil,
-            schema: showsSchema ? locking(schema, when: runLocked) : nil,
+            database: showsDatabase ? locking(database, when: runLocked.contains(.database)) : nil,
+            schema: showsSchema ? locking(schema, when: runLocked.contains(.schema)) : nil,
             status: status,
             safeMode: safeMode,
             failureMessage: failureMessage

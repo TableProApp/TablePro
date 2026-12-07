@@ -78,7 +78,7 @@ extension MainWindowToolbar {
                 ToolbarActivity.Scope(entityName: PluginManager.shared.schemaEntityName(for: type), name: $0)
             },
             safeMode: safeModeStatus,
-            runLocked: coordinator.runLocksContainerPicks
+            runLocked: coordinator.runLockedContainers
         )
     }
 
