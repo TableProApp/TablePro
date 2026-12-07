@@ -15,20 +15,42 @@ extension MainContentCoordinator {
     func runExplain(
         onTab tabId: UUID,
         variant: ExplainVariant? = nil,
-        target: AIQueryTarget = .selectionOrStatementAtCursor
+        target: AIQueryTarget = .selectionOrStatementAtCursor,
+        subjectSQL: String? = nil
     ) -> Task<Void, Never>? {
         guard tabManager.selectedTab?.id == tabId else { return nil }
         // Nil when the discard prompt has to ask first: the plan follows the answer.
         var started: Task<Void, Never>?
         confirmRunDiscard(onTab: tabId) { [weak self] in
-            started = self?.startExplain(variant: variant, target: target, onTab: tabId)
+            started = self?.startExplain(variant: variant, target: target, subjectSQL: subjectSQL, onTab: tabId)
         }
         return started
+    }
+
+    func analyzeOption(for context: QueryPlanContext?, onTab tabId: UUID) -> QueryPlanAnalyzeOption? {
+        QueryPlanAnalyzeOption.resolve(
+            variants: connection.type.explainVariants,
+            context: context,
+            currentScope: QueryPlanScope(
+                connectionId: connection.id,
+                databaseType: connection.type,
+                databaseName: queryExecutionCoordinator.historyDatabaseName(tabId: tabId),
+                schemaName: queryExecutionCoordinator.historySchemaName(tabId: tabId)
+            )
+        )
+    }
+
+    // Checked again at the click: the tab's database or schema can change while the plan stays on screen.
+    @discardableResult
+    func analyzePlan(_ context: QueryPlanContext, onTab tabId: UUID) -> Task<Void, Never>? {
+        guard let option = analyzeOption(for: context, onTab: tabId) else { return nil }
+        return runExplain(onTab: tabId, variant: option.counterpart, subjectSQL: context.subjectSQL)
     }
 
     private func startExplain(
         variant: ExplainVariant?,
         target statementTarget: AIQueryTarget,
+        subjectSQL: String?,
         onTab tabId: UUID
     ) -> Task<Void, Never>? {
         flushEditorText(forTab: tabId)
@@ -38,8 +60,19 @@ extension MainContentCoordinator {
             return nil
         }
         guard !isShowingSafeModePrompt else { return nil }
-        guard let statement = explainStatement(in: tab, target: statementTarget) else { return nil }
-        let anchor = tab.tabType == .table ? nil : StatementAnchor(statement)
+        // The plan bar's Analyze switch explains the plan's own statement, wherever the editor's cursor went since.
+        let statement: SQLStatementScanner.ExecutableStatement
+        let anchor: StatementAnchor?
+        if let subjectSQL {
+            guard let subject = QueryStatementScanner
+                .executableStatements(in: subjectSQL, model: statementModel, grammar: lexicalGrammar).first else { return nil }
+            statement = subject
+            anchor = nil
+        } else {
+            guard let resolved = explainStatement(in: tab, target: statementTarget) else { return nil }
+            statement = resolved
+            anchor = tab.tabType == .table ? nil : StatementAnchor(resolved)
+        }
         guard let request = ExplainRequest.make(
             variant: variant,
             declaredVariants: connection.type.explainVariants,

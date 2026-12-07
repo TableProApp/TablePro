@@ -6,23 +6,28 @@
 import SwiftUI
 import TableProPluginKit
 
-// A Create Table tab: the Structure tab's Definition page over an empty table, with the name on top, and the
-// CREATE statement it composes. Create Table runs from the toolbar and Cmd+S; the table options are in the inspector.
+// A Create Table tab: the Structure view in create mode. The name sits on top, the definitions below one item per
+// kind with the statement they compose, and Create Table in the bar under them as in the toolbar and Command-S. The
+// table options are in the inspector.
 struct CreateTableView: View {
     @ObservedObject var draft: CreateTableDraft
     let coordinator: MainContentCoordinator?
 
-    @AppStorage("structureCodeFontSize", store: AppStorageEnvironment.shared.defaults) private var ddlFontSize: Double = 13
+    @AppStorage(CodeTextSize.key, store: AppStorageEnvironment.shared.defaults) private var ddlFontSize = CodeTextSize.defaultSize
 
     private static let compositionPause: Duration = .milliseconds(150)
 
     var body: some View {
         VStack(spacing: 0) {
             if draft.hasResolvedForm {
+                CreateTableNameHeader(draft: draft)
+                Divider()
                 paneBar
                 Divider()
                 paneContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                createBar
             } else {
                 Color.clear
             }
@@ -60,7 +65,7 @@ struct CreateTableView: View {
             selection: paneSelection,
             identifier: "create-table-tabs"
         ) {
-            ForEach(CreateTablePane.allCases, id: \.self) { pane in
+            ForEach(draft.availablePanes, id: \.self) { pane in
                 Text(title(of: pane)).tag(pane)
             }
         }
@@ -79,36 +84,38 @@ struct CreateTableView: View {
 
     private func title(of pane: CreateTablePane) -> String {
         switch pane {
-        case .definition:
-            if draft.form == nil {
-                return String(localized: "Definition")
-            }
-            return String(localized: "Form")
-        case .ddl:
-            return "DDL"
+        case .section(let section): StructurePane(section).displayName
+        case .form: String(localized: "Form")
+        case .ddl: "DDL"
         }
     }
 
     @ViewBuilder
     private var paneContent: some View {
         switch draft.pane {
-        case .definition:
-            if draft.form != nil {
-                VStack(spacing: 0) {
-                    CreateTableNameHeader(draft: draft)
-                    Divider()
-                    CreateTableFormView(draft: draft)
-                }
-            } else {
-                StructureDefinitionPage(
-                    editor: draft.editor,
-                    loadState: StructureLoadState(),
-                    header: AnyView(CreateTableNameHeader(draft: draft))
-                )
-            }
+        case .section(let section):
+            StructureDefinitionPage(section: section, editor: draft.editor, loadState: StructureLoadState())
+        case .form:
+            CreateTableFormView(draft: draft)
         case .ddl:
             ddlPane
         }
+    }
+
+    // Create Table is the one commit here, so the bar carries it beside the toolbar's.
+    private var createBar: some View {
+        PendingChangesBar(
+            summary: PendingChangeSummary(),
+            message: draft.form == nil ? draft.definitionSummary : String(localized: "New table"),
+            verb: .createTable,
+            isCommitting: draft.isCreating,
+            canCommit: draft.isReadyToCreate,
+            onReview: coordinator.map { coordinator in { draft.previewSQL(coordinator: coordinator) } },
+            onCommit: {
+                guard let coordinator else { return }
+                draft.create(coordinator: coordinator)
+            }
+        )
     }
 
     @ViewBuilder
@@ -153,12 +160,24 @@ struct CreateTableNameHeader: View {
                     .frame(maxWidth: 300)
                     .focused($isNameFocused)
                     .accessibilityIdentifier("create-table-name")
+                if let destination {
+                    Text(destination)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityIdentifier("create-table-destination")
+                }
             }
             let issueRows = rows
             if !issueRows.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(issueRows) { row in
+                    ForEach(issueRows.prefix(Self.shownIssueCount)) { row in
                         issueRow(row)
+                    }
+                    if issueRows.count > Self.shownIssueCount {
+                        Text(Self.moreIssuesText(issueRows.count - Self.shownIssueCount))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -173,6 +192,25 @@ struct CreateTableNameHeader: View {
                 isNameFocused = true
             }
         }
+    }
+
+    // The header sits above the grid, so a long list would push the grid off the window; fixing one brings up the next.
+    static let shownIssueCount = 3
+
+    // Explicit keys: `String(localized:)` ignores inflection markup in a string built in code.
+    static func moreIssuesText(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 more issue")
+            : String(format: String(localized: "%lld more issues"), Int64(count))
+    }
+
+    // Where the table goes: the tab's schema, or its database where the engine has no schemas.
+    private var destination: String? {
+        if let schema = draft.scope?.schema, !schema.isEmpty {
+            return String(format: String(localized: "Schema: %@"), schema)
+        }
+        let database = draft.scope?.database ?? draft.connection.database
+        return database.isEmpty ? nil : String(format: String(localized: "Database: %@"), database)
     }
 
     private func issueRow(_ row: Row) -> some View {

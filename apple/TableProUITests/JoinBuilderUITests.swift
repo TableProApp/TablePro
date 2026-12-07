@@ -34,9 +34,8 @@ final class JoinBuilderUITests: UITestCase {
             "A Command-click must add the artist table to the selection"
         )
 
-        let build = window.buttons.matching(identifier: "er-diagram-build-join").firstMatch
-        XCTAssertTrue(build.waitToExist(timeout: 10), "The diagram must offer Build Join Query")
-        build.click()
+        // The canvas holds focus after the clicks, so the Database menu's command reaches the diagram's selection.
+        menuItem("Build Join Query\u{2026}", under: "Database", in: app).click()
 
         let sheet = window.sheets.firstMatch
         XCTAssertTrue(sheet.waitToExist(timeout: 10), "Build Join Query must open its sheet")

@@ -548,6 +548,8 @@ extension ERDiagramViewModel {
     func applyStagedEdits(coordinator: MainContentCoordinator?) async -> StructureSaveOutcome {
         await awaitPendingStaging()
         guard let edits = editsIfCreated, edits.hasChanges else { return .nothingToApply }
+        beginSavingEdits()
+        defer { endSavingEdits() }
         let result = await edits.apply(coordinator: coordinator)
         if !result.appliedTables.isEmpty {
             await refresh()

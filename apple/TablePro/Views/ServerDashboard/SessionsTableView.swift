@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProUIModels
 
 internal struct SessionsTableView: View {
     @ObservedObject internal var viewModel: ServerDashboardViewModel
@@ -14,34 +15,33 @@ internal struct SessionsTableView: View {
     }
 
     internal var body: some View {
+        let state = viewModel.board.state(of: .activeSessions)
         VStack(alignment: .leading, spacing: 0) {
-            header
-            table
+            ToolPanelHeader(
+                title: String(localized: "Active Sessions"),
+                systemImage: "person.2",
+                count: viewModel.board.sessions.count,
+                state: state,
+                retry: retry
+            ) {
+                sessionActions
+            }
+            if case .loaded = state {
+                table
+            } else {
+                ToolPanelInlineState(
+                    state: state,
+                    loading: String(localized: "Loading sessions"),
+                    empty: String(localized: "No active sessions"),
+                    retry: retry
+                )
+                .gridStandInBackground()
+            }
         }
     }
 
-    private var header: some View {
-        HStack {
-            Label(String(localized: "Active Sessions"), systemImage: "person.2")
-                .font(.headline)
-            Text("(\(viewModel.board.sessions.count))")
-                .foregroundStyle(.secondary)
-            Spacer()
-            if let error = viewModel.board.panelErrors[.activeSessions] {
-                Label {
-                    RevealedTextView(error)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: NoticeSeverity.error.symbolName)
-                        .foregroundStyle(NoticeSeverity.error.tint)
-                        .accessibilityHidden(true)
-                }
-                .font(.caption)
-            }
-            sessionActions
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+    private var retry: @MainActor () -> Void {
+        { [viewModel] in Task { await viewModel.refreshNow() } }
     }
 
     private var sessionActions: some View {
@@ -131,17 +131,17 @@ internal enum SessionGridColumns {
 
     internal static func row(for session: DashboardSession) -> StructureListRow<String> {
         var row = StructureListRow(id: session.id, values: values(for: session))
-        row.tones[stateColumn] = stateTone(session.state)
+        row.tones[stateColumn] = tone(for: session.activity)
         return row
     }
 
-    internal static func stateTone(_ state: String) -> StructureListTone? {
-        switch state.lowercased() {
-        case "active", "running": return .positive
-        case "idle": return .secondary
-        case "idle in transaction": return .caution
-        case "waiting", "locked": return .critical
-        default: return nil
+    internal static func tone(for activity: DashboardSessionActivity) -> StructureListTone? {
+        switch activity {
+        case .running: .positive
+        case .idle: .secondary
+        case .idleInTransaction: .caution
+        case .waiting: .critical
+        case .other: nil
         }
     }
 

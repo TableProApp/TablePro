@@ -81,7 +81,8 @@ struct OracleDashboardProvider: ServerDashboardQueryProvider {
                 state: value(row, at: col["status"]),
                 durationSeconds: secs,
                 duration: DurationFormatting.string(seconds: secs),
-                query: value(row, at: col["sql_text"])
+                query: value(row, at: col["sql_text"]),
+                activity: Self.activity(ofStatus: value(row, at: col["status"]))
             )
         }
     }
@@ -213,5 +214,16 @@ private extension OracleDashboardProvider {
     func value(_ row: [PluginCellValue], at index: Int?) -> String {
         guard let index, index < row.count else { return "" }
         return row[index].asText ?? ""
+    }
+}
+
+extension OracleDashboardProvider {
+    // V$SESSION.STATUS.
+    static func activity(ofStatus status: String) -> DashboardSessionActivity {
+        switch status {
+        case "ACTIVE": .running
+        case "INACTIVE": .idle
+        default: .other
+        }
     }
 }

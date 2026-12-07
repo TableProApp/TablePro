@@ -14,76 +14,79 @@ struct TableHealthView: View {
     let databaseType: DatabaseType
     let actions: TableHealthActions
 
-    // A VStack, not safeAreaInset: the inset does not reach a List hosted inside the split view.
+    // The scaffold stacks its bar in a VStack: a safeAreaInset does not reach a List hosted inside the split view.
     var body: some View {
-        VStack(spacing: 0) {
-            if viewModel.isSupported, !viewModel.needsDatabase {
-                VStack(spacing: 0) {
-                    TableHealthPaneBar(
-                        viewModel: viewModel,
-                        databaseName: databaseName,
-                        databaseType: databaseType,
-                        actions: actions
-                    )
-                    Divider()
-                }
-                .paneBarBackground()
+        ToolScaffold(
+            scope: databaseName.isEmpty ? nil : databaseName,
+            state: state,
+            refresh: ToolRefresh(
+                isRefreshing: viewModel.isRefreshing,
+                lastUpdated: viewModel.lastRefreshDate,
+                identifier: "table-health-refresh-button"
+            ) {
+                Task { await viewModel.refresh() }
             }
-            content
+        ) {
+            if viewModel.isSupported, !viewModel.needsDatabase {
+                TableHealthPaneControls(viewModel: viewModel, databaseType: databaseType, actions: actions)
+            }
+        } content: {
+            findings
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await viewModel.loadIfNeeded() }
     }
 
-    @ViewBuilder
-    private var content: some View {
+    private var state: PaneState? {
         if !viewModel.isSupported {
-            UnavailableStateView(
-                String(localized: "Table Health Not Available"),
-                systemImage: "stethoscope",
-                description: Text("Table health is available for PostgreSQL, MySQL and MariaDB.")
-            )
-        } else if viewModel.needsDatabase {
-            UnavailableStateView(
-                String(localized: "No Database Selected"),
-                systemImage: "cylinder",
-                description: Text(verbatim: TableHealthError.noDatabase.errorDescription ?? "")
-            )
-        } else if viewModel.report != nil {
-            AutosavingSplitView(
-                autosaveName: "com.TablePro.tableHealth.checksFindings",
-                primaryMinimum: TableHealthLayoutMetrics.checksListMinimumWidth,
-                primaryMaximum: TableHealthLayoutMetrics.checksListMaximumWidth,
-                secondaryMinimum: TableHealthLayoutMetrics.findingsMinimumWidth,
-                collapsesPrimaryWhenTight: true
-            ) {
-                TableHealthChecksList(viewModel: viewModel)
-            } secondary: {
-                AutosavingSplitView(
-                    autosaveName: "com.TablePro.tableHealth.findingsDetail",
-                    isVertical: false,
-                    primaryMinimum: TableHealthLayoutMetrics.findingsMinimumHeight,
-                    secondaryMinimum: TableHealthLayoutMetrics.previewMinimumHeight,
-                    primaryHoldingPriority: .splitPaneFlexible
-                ) {
-                    TableHealthFindingsPane(viewModel: viewModel, databaseType: databaseType, actions: actions)
-                } secondary: {
-                    TableHealthPreviewPane(viewModel: viewModel, databaseType: databaseType, actions: actions)
-                }
-            }
-        } else if let error = viewModel.loadError {
-            UnavailableStateView {
-                Label(String(localized: "Could Not Read Table Health"), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(verbatim: error)
-            } actions: {
-                Button(String(localized: "Try Again")) {
+            return .unavailable(PaneState.Unavailable(
+                title: String(format: String(localized: "Not Available for %@"), databaseType.rawValue),
+                message: String(localized: "Table health is available for PostgreSQL, MySQL and MariaDB."),
+                systemImage: "stethoscope"
+            ))
+        }
+        if viewModel.needsDatabase {
+            return .unavailable(PaneState.Unavailable(
+                title: String(localized: "No Database Selected"),
+                message: TableHealthError.noDatabase.errorDescription,
+                systemImage: "cylinder"
+            ))
+        }
+        guard viewModel.report == nil else { return nil }
+        if let error = viewModel.loadError {
+            return .failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read Table Health"),
+                message: RevealedText(error).plainText,
+                primary: PaneAction(String(localized: "Retry"), identifier: "table-health-retry") {
                     Task { await viewModel.refresh() }
                 }
+            ))
+        }
+        return .loading(PaneState.Loading(
+            title: String(format: String(localized: "Checking tables in %@"), databaseName)
+        ))
+    }
+
+    private var findings: some View {
+        AutosavingSplitView(
+            autosaveName: "com.TablePro.tableHealth.checksFindings",
+            primaryMinimum: TableHealthLayoutMetrics.checksListMinimumWidth,
+            primaryMaximum: TableHealthLayoutMetrics.checksListMaximumWidth,
+            secondaryMinimum: TableHealthLayoutMetrics.findingsMinimumWidth,
+            collapsesPrimaryWhenTight: true
+        ) {
+            TableHealthChecksList(viewModel: viewModel)
+        } secondary: {
+            AutosavingSplitView(
+                autosaveName: "com.TablePro.tableHealth.findingsDetail",
+                isVertical: false,
+                primaryMinimum: TableHealthLayoutMetrics.findingsMinimumHeight,
+                secondaryMinimum: TableHealthLayoutMetrics.previewMinimumHeight,
+                primaryHoldingPriority: .splitPaneFlexible
+            ) {
+                TableHealthFindingsPane(viewModel: viewModel, databaseType: databaseType, actions: actions)
+            } secondary: {
+                TableHealthPreviewPane(viewModel: viewModel, databaseType: databaseType, actions: actions)
             }
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

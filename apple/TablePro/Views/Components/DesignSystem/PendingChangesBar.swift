@@ -36,12 +36,14 @@ enum PendingChangesVerb: Equatable {
     case save
     case apply
     case create
+    case createTable
 
     var title: String {
         switch self {
         case .save: String(localized: "Save")
         case .apply: String(localized: "Apply")
         case .create: String(localized: "Create")
+        case .createTable: String(localized: "Create Table")
         }
     }
 }
@@ -49,14 +51,17 @@ enum PendingChangesVerb: Equatable {
 // The one commit surface: what is pending, then Review, Discard and the verb that commits it.
 struct PendingChangesBar: View {
     let summary: PendingChangeSummary
+    // Said instead of the change count, where what is pending is not a list of changes, such as a new table.
+    var message: String?
     var verb: PendingChangesVerb = .save
     var isCommitting = false
+    var canCommit = true
     var onReview: (() -> Void)?
-    let onDiscard: () -> Void
+    var onDiscard: (() -> Void)?
     let onCommit: () -> Void
 
     var body: some View {
-        let text = summary.text()
+        let text = message ?? summary.text()
         HStack(spacing: 8) {
             Text(text)
                 .font(.callout)
@@ -67,12 +72,14 @@ struct PendingChangesBar: View {
                 Button(String(localized: "Review"), action: onReview)
                     .accessibilityIdentifier("pending-changes-review")
             }
-            Button(String(localized: "Discard"), role: .destructive, action: onDiscard)
-                .disabled(isCommitting)
-                .accessibilityIdentifier("pending-changes-discard")
+            if let onDiscard {
+                Button(String(localized: "Discard"), role: .destructive, action: onDiscard)
+                    .disabled(isCommitting)
+                    .accessibilityIdentifier("pending-changes-discard")
+            }
             // No key equivalent here: Command-S belongs to the menu command that commits the same changes.
             Button(verb.title, action: onCommit)
-                .disabled(isCommitting || summary.total == 0)
+                .disabled(isCommitting || !canCommit || (message == nil && summary.total == 0))
                 .accessibilityIdentifier("pending-changes-commit")
         }
         .controlSize(.small)

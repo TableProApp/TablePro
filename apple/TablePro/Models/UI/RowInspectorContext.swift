@@ -29,6 +29,9 @@ internal struct RowInspectorContext: Equatable {
     // Set while a Structure view or a Create Table tab is on screen; the inspector then edits its definitions.
     internal var structure: StructureInspectorSource?
 
+    // Set while a query plan is on screen; the inspector then shows its selected step.
+    internal var queryPlan: QueryPlanInspectorSource?
+
     internal static let empty = RowInspectorContext(
         subject: .empty,
         hasRow: false,
@@ -39,6 +42,16 @@ internal struct RowInspectorContext: Equatable {
         jsonRow: nil,
         structure: nil
     )
+}
+
+// Compared by the plan's root and the state's identity: the inspector observes the state for the selected step.
+internal struct QueryPlanInspectorSource: Equatable {
+    internal let plan: QueryPlan
+    internal let state: QueryPlanViewState
+
+    internal static func == (lhs: QueryPlanInspectorSource, rhs: QueryPlanInspectorSource) -> Bool {
+        lhs.state === rhs.state && lhs.plan.rootNode.id == rhs.plan.rootNode.id
+    }
 }
 
 // The structure editor on screen, compared by identity. The inspector observes the editor itself, so a selection

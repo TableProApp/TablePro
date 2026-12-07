@@ -33,7 +33,8 @@ struct ClickHouseDashboardProvider: ServerDashboardQueryProvider {
                 durationSeconds: secs,
                 duration: formatDuration(seconds: secs),
                 query: value(row, at: col["query"]),
-                canCancel: false
+                canCancel: false,
+                activity: .running
             )
         }
     }

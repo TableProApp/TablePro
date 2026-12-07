@@ -294,11 +294,7 @@ internal struct ResultComparisonView: View {
     }
 
     private func standIn(_ title: String, systemImage: String, description: String) -> some View {
-        UnavailableStateView {
-            Label(title, systemImage: systemImage)
-        } description: {
-            Text(description)
-        }
-        .gridStandInBackground()
+        StatePane(.unavailable(PaneState.Unavailable(title: title, message: description, systemImage: systemImage)))
+            .gridStandInBackground()
     }
 }

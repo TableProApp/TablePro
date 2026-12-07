@@ -20,6 +20,45 @@ struct CreateTableDraftCommandTests {
         return draft
     }
 
+    @Test("Create mode offers the Structure view's items: one per kind of definition, then the DDL")
+    func createModePanes() {
+        let draft = makeDraft()
+
+        #expect(draft.availablePanes == draft.editor.sections.map(CreateTablePane.section) + [.ddl])
+        #expect(draft.pane == .section(.columns))
+    }
+
+    @Test("Switching items shows that section and leaves nothing selected in the one left behind")
+    func switchingItemsShowsTheSection() {
+        let draft = makeDraft()
+        draft.addRow()
+
+        draft.pane = .section(.indexes)
+
+        #expect(draft.editor.shownSection == .indexes)
+        #expect(draft.editor.inspectorTarget == .table)
+        #expect(draft.commandSection == .indexes)
+    }
+
+    @Test("The header lists three issues and counts the rest")
+    func headerCountsTheIssuesItHides() {
+        #expect(CreateTableNameHeader.shownIssueCount == 3)
+        #expect(CreateTableNameHeader.moreIssuesText(1) == "1 more issue")
+        #expect(CreateTableNameHeader.moreIssuesText(4) == "4 more issues")
+    }
+
+    @Test("The Create Table bar says what the new table will hold")
+    func definitionSummaryNamesTheDefinitions() {
+        let draft = makeDraft()
+        draft.addRow()
+        draft.editor.add(.indexes)
+
+        let summary = draft.definitionSummary
+        #expect(summary.contains(StructureSectionWording.count(2, of: .columns)))
+        #expect(summary.contains(StructureSectionWording.count(1, of: .indexes)))
+        #expect(!summary.contains(StructureSectionWording.count(0, of: .foreignKeys)))
+    }
+
     @Test("Add Row adds a column while nothing is selected")
     func addRowDefaultsToColumns() {
         let draft = makeDraft()
@@ -109,7 +148,7 @@ struct CreateTableDraftCommandTests {
         draft.reveal(issue)
 
         #expect(issue.section == .columns)
-        #expect(draft.pane == .definition)
+        #expect(draft.pane == .section(.columns))
         #expect(draft.editor.inspectorTarget == .entity(.columns, draft.changeManager.workingColumns[0].id))
     }
 

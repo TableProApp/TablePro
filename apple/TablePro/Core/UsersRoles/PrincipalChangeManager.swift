@@ -536,6 +536,15 @@ final class PrincipalChangeManager: ObservableObject {
         }
     }
 
+    // A new principal is one addition and a drop one deletion; every other staged change is an edit.
+    var changeSummary: PendingChangeSummary {
+        PendingChangeSummary(
+            added: pendingCreates.count,
+            edited: changeCount - pendingCreates.count - pendingDrops.count,
+            deleted: pendingDrops.count
+        )
+    }
+
     private func recomputeChangeCount() {
         let isLive = { (ref: PluginPrincipalRef) in self.pendingDrops[ref] == nil }
         let grantChanges = grantDeltas.reduce(0) { isLive($1.key) ? $0 + $1.value.count : $0 }

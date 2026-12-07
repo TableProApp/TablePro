@@ -209,6 +209,8 @@ final class MainContentCommandActions: ObservableObject {
         let rowIDs = selectedDataRowIDs
         if !rowIDs.isEmpty {
             coordinator?.deleteRows(rowIDs)
+        } else if canDropSelectedPrincipals {
+            coordinator?.usersRolesActions?.dropSelected()
         } else if !selectedTables.wrappedValue.isEmpty, let coordinator {
             // Through the sidebar's own path, which asks this window before it queues a drop.
             coordinator.sidebarViewModel?.batchToggleDelete(

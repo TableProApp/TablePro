@@ -40,7 +40,7 @@ internal extension StructureEditingSession {
 
     // MARK: - Rows
 
-    private var takesRowCommands: Bool { pane == .definition && hasBaseline }
+    private var takesRowCommands: Bool { pane.section != nil && hasBaseline }
 
     var canAddRow: Bool { takesRowCommands && editor.canAdd(editor.commandSection) }
     var canRemoveRows: Bool { takesRowCommands && editor.canRemoveSelection(in: editor.commandSection) }
@@ -62,7 +62,7 @@ internal extension StructureEditingSession {
     }
 
     func copySelectedRows() {
-        guard pane == .definition else { return }
+        guard pane.section != nil else { return }
         editor.copySelection()
     }
 

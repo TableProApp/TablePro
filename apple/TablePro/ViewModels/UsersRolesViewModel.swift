@@ -80,6 +80,7 @@ final class UsersRolesViewModel: ObservableObject {
     @Published private(set) var grantsError: String?
 
     @Published var isLoading = false
+    @Published private(set) var lastLoadedAt: Date?
     @Published var isResolvingDrop = false
     @Published var previewStatements: [SchemaStatement] = []
     @Published var editorScript = PrincipalStatementGenerator.EditorScript.empty
@@ -168,17 +169,10 @@ final class UsersRolesViewModel: ObservableObject {
     var hasChanges: Bool { changeManager.hasChanges }
     var changeCount: Int { changeManager.changeCount }
 
-    var pendingChangesTitle: String {
-        guard changeCount > 0 else {
-            let users = changeManager.principals.count { !$0.isRole }
-            let roles = changeManager.principals.count { $0.isRole }
-            return String(
-                format: String(localized: "%1$lld users, %2$lld roles"),
-                users,
-                roles
-            )
-        }
-        return String(format: String(localized: "%lld pending changes"), changeCount)
+    var principalCountText: String {
+        let users = changeManager.principals.count { !$0.isRole }
+        let roles = changeManager.principals.count { $0.isRole }
+        return String(format: String(localized: "%1$lld users, %2$lld roles"), users, roles)
     }
 
     var singleSelectedScope: PluginPrivilegeScope? {
@@ -252,6 +246,7 @@ final class UsersRolesViewModel: ObservableObject {
                 changeManager.load(principals: snapshot.principals, catalog: snapshot.catalog)
             }
             hasLoadedSnapshot = true
+            lastLoadedAt = Date()
 
             privilegeTree.configure(
                 databases: databases,

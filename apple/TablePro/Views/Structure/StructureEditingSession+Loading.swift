@@ -74,7 +74,7 @@ internal extension StructureEditingSession {
         case .ddl:
             guard loadState.needsFetch(.ddl) else { return }
             await fetch(.ddl)
-        case .definition, .parts:
+        case .columns, .indexes, .foreignKeys, .checkConstraints, .parts:
             return
         }
     }

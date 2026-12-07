@@ -1,31 +1,13 @@
 import SwiftUI
 
-struct QueryInsightsToolbar: View {
+// Query Insights' scope and filters in the tool's pane bar; Refresh is the scaffold's.
+struct QueryInsightsFilterControls: View {
     @ObservedObject var viewModel: QueryInsightsViewModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                scopePicker
-                sourceMenu
-                datePicker
-
-                Spacer(minLength: 8)
-
-                PaneRefreshControls(
-                    isRefreshing: viewModel.isRefreshing,
-                    lastRefreshDate: viewModel.lastRefreshDate,
-                    accessibilityIdentifier: "query-insights-refresh-button"
-                ) {
-                    Task { await viewModel.reload() }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-
-            Divider()
-        }
-        .paneBarBackground()
+        scopePicker
+        sourceMenu
+        datePicker
     }
 
     private var scopePicker: some View {

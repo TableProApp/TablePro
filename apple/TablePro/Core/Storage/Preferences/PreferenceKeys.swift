@@ -9,7 +9,6 @@ enum PreferenceKeys {
     // Text or Map, as the field's picker last left it. Device-local, like the heights beside it.
     static let rowInspectorGeometryFieldMode = DefaultsKey<String>("com.TablePro.rightSidebar.geometryFieldMode")
     static let workspaceRailOrder = JSONDefaultsKey<[WorkspaceID]>("com.TablePro.workspaceRail.order")
-    static let queryPlanRawFontSize = DefaultsKey<Double>("com.TablePro.queryPlan.rawFontSize")
     static let queryPlanBarMetric = DefaultsKey<String>("com.TablePro.queryPlan.barMetric")
     static let lastBackupDirectory = DefaultsKey<String>("com.TablePro.backup.lastDirectory")
     // Device-local: what What's New has shown on this Mac, so it never syncs.
@@ -42,7 +41,6 @@ enum PreferenceKeys {
         rowInspectorFieldHeights.name,
         rowInspectorGeometryFieldMode.name,
         workspaceRailOrder.name,
-        queryPlanRawFontSize.name,
         queryPlanBarMetric.name,
         lastBackupDirectory.name,
         lastSeenAppBuild.name,

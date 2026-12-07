@@ -463,17 +463,6 @@ extension MCPConnectionBridge {
         }
     }
 
-    private static func runsStatement(_ variant: ExplainVariant) -> Bool {
-        switch variant.step {
-        case .sqlPrefix:
-            return variant.sqlPrefix.uppercased().contains("ANALYZE")
-        case .driver(let runsStatement):
-            return runsStatement
-        @unknown default:
-            return false
-        }
-    }
-
     private static func explainVariant(
         id: String?,
         analyze: Bool,
@@ -481,7 +470,7 @@ extension MCPConnectionBridge {
         first: ExplainVariant
     ) throws -> ExplainVariant {
         let offered = variants.map(\.id).joined(separator: ", ")
-        let running = variants.filter(runsStatement)
+        let running = variants.filter(\.runsStatement)
         let chosen: ExplainVariant
         if let id {
             guard let variant = variants.first(where: { $0.id == id }) else {
@@ -521,7 +510,7 @@ extension MCPConnectionBridge {
                 "id": .string(variant.id),
                 "label": .string(variant.label),
                 "sql_prefix": .string(variant.sqlPrefix),
-                "runs_statement": .bool(runsStatement(variant))
+                "runs_statement": .bool(variant.runsStatement)
             ])
         })
     }

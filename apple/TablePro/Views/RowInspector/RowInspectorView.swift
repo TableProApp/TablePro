@@ -6,8 +6,8 @@
 import SwiftUI
 import TableProUIModels
 
-// The window's inspector: the selected row in one of two renderings, or a structure definition's form while a
-// Structure view or a Create Table tab is on screen. No navigation: a structured value grows in place and the
+// The window's inspector: the selected row in one of two renderings, a structure definition's form while a
+// Structure view or a Create Table tab is on screen, or the selected step while a query plan is. No navigation: a structured value grows in place and the
 // pop-out windows take anything larger.
 internal struct RowInspectorView: View {
     @ObservedObject private var state: RowInspectorState
@@ -47,6 +47,8 @@ internal struct RowInspectorView: View {
             }
             if let structure = context.structure {
                 StructureInspectorView(source: structure, tableMetadata: context.tableMetadata, server: server)
+            } else if let queryPlan = context.queryPlan {
+                QueryPlanInspectorView(source: queryPlan)
             } else {
                 InspectorSubjectView(subject: context.subject)
                 if offeredRendering != nil {
@@ -98,7 +100,7 @@ internal struct RowInspectorView: View {
 
     // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
     private var offeredRendering: InspectorViewMode? {
-        guard context.structure == nil, context.hasRow, context.jsonRow != nil else { return nil }
+        guard context.structure == nil, context.queryPlan == nil, context.hasRow, context.jsonRow != nil else { return nil }
         return showsFields ? .fields : .json
     }
 

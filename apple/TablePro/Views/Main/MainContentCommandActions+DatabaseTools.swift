@@ -61,4 +61,8 @@ extension MainContentCommandActions {
         else { return false }
         return plugin.capabilities.contains(.userManagement)
     }
+
+    var canDropSelectedPrincipals: Bool {
+        isUsersRolesTab && coordinator?.usersRolesActions?.canDropSelection() == true
+    }
 }

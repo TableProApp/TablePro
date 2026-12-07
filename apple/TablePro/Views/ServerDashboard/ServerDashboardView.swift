@@ -3,22 +3,21 @@ import SwiftUI
 struct ServerDashboardView: View {
     @ObservedObject var viewModel: ServerDashboardViewModel
 
-    var body: some View {
-        VStack(spacing: 0) {
-            DashboardToolbarView(viewModel: viewModel)
-            Divider()
+    private var unavailableState: PaneState? {
+        guard viewModel.supportedPanels.isEmpty else { return nil }
+        return .unavailable(PaneState.Unavailable(
+            title: String(format: String(localized: "Not Available for %@"), viewModel.databaseType.rawValue),
+            message: String(localized: "Server monitoring is not available for this database type."),
+            systemImage: "gauge.low"
+        ))
+    }
 
-            if viewModel.supportedPanels.isEmpty {
-                UnavailableStateView(
-                    String(localized: "Dashboard Not Available"),
-                    systemImage: "gauge.low",
-                    description: Text("Server monitoring is not available for this database type.")
-                )
-            } else {
-                ServerDashboardSplitView(viewModel: viewModel)
-            }
+    var body: some View {
+        ToolScaffold(state: unavailableState) {
+            DashboardPaneBar(viewModel: viewModel)
+        } content: {
+            ServerDashboardSplitView(viewModel: viewModel)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { WindowVisibilityReader { viewModel.windowVisibilityChanged($0) } }
         .onAppear { viewModel.startAutoRefresh() }
         .onDisappear { viewModel.stopAutoRefresh() }

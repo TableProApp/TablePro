@@ -10,14 +10,24 @@ import AppKit
 import Foundation
 import SwiftUI
 @testable import TablePro
+import TableProUIModels
 import Testing
 
 @MainActor
 struct ServerDashboardGridTests {
     private let sessions = [
-        DashboardSession(id: "10", user: "app", database: "shop", state: "active", durationSeconds: 5, duration: "5s", query: "SELECT 1"),
-        DashboardSession(id: "2", user: "admin", database: "shop", state: "idle", durationSeconds: 90, duration: "1m 30s", query: ""),
-        DashboardSession(id: "7", user: "app", database: "logs", state: "active", durationSeconds: 5, duration: "5s", query: "SELECT 2"),
+        DashboardSession(
+            id: "10", user: "app", database: "shop", state: "active", durationSeconds: 5, duration: "5s", query: "SELECT 1",
+            activity: .running
+        ),
+        DashboardSession(
+            id: "2", user: "admin", database: "shop", state: "idle", durationSeconds: 90, duration: "1m 30s", query: "",
+            activity: .idle
+        ),
+        DashboardSession(
+            id: "7", user: "app", database: "logs", state: "active", durationSeconds: 5, duration: "5s", query: "SELECT 2",
+            activity: .running
+        ),
     ]
 
     private func ids(_ list: [DashboardSession]) -> [String] {
@@ -82,16 +92,21 @@ struct ServerDashboardGridTests {
         #expect(row.values.count == SessionGridColumns.titles.count)
     }
 
-    @Test("The State column keeps the system status hue each session state has always had")
-    func stateTones() {
-        #expect(SessionGridColumns.stateTone("active") == .positive)
-        #expect(SessionGridColumns.stateTone("Running") == .positive)
-        #expect(SessionGridColumns.stateTone("idle") == .secondary)
-        #expect(SessionGridColumns.stateTone("idle in transaction") == .caution)
-        #expect(SessionGridColumns.stateTone("waiting") == .critical)
-        #expect(SessionGridColumns.stateTone("LOCKED") == .critical)
-        #expect(SessionGridColumns.stateTone("executing") == nil)
-        #expect(SessionGridColumns.stateTone("") == nil)
+    @Test("The State column's hue comes from the activity the provider read, never from the state's words")
+    func activityTones() {
+        #expect(SessionGridColumns.tone(for: .running) == .positive)
+        #expect(SessionGridColumns.tone(for: .idle) == .secondary)
+        #expect(SessionGridColumns.tone(for: .idleInTransaction) == .caution)
+        #expect(SessionGridColumns.tone(for: .waiting) == .critical)
+        #expect(SessionGridColumns.tone(for: .other) == nil)
+    }
+
+    @Test("A state the provider could not classify draws no hue, whatever it says")
+    func unclassifiedStateHasNoTone() {
+        let session = DashboardSession(
+            id: "1", user: "app", database: "shop", state: "active", durationSeconds: 1, duration: "1s", query: ""
+        )
+        #expect(SessionGridColumns.row(for: session).tones.isEmpty)
     }
 
     @Test("A session row tones only its State cell")
@@ -244,7 +259,7 @@ struct ServerDashboardGridTests {
     @Test("The slow query pane draws its records in the data grid")
     func slowQueriesMountTheDataGrid() async throws {
         let queries = [DashboardSlowQuery(duration: "4s", query: "SELECT SLEEP(4)", user: "app", database: "shop")]
-        let window = await host(SlowQueryListView(queries: queries, error: nil, databaseType: .mysql))
+        let window = await host(SlowQueryListView(queries: queries, state: .loaded(staleFailure: nil), databaseType: .mysql, retry: {}))
         defer { window.contentView = nil }
         let table = try #require(gridTable(in: window.contentView))
         #expect(table.numberOfRows == 1)

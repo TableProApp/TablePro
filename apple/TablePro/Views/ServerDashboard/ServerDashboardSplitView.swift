@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TableProUIModels
 
 struct ServerDashboardSplitView: NSViewControllerRepresentable {
     /// Observed, not just held. As a plain reference the representable compared equal to itself on
@@ -50,22 +51,18 @@ struct ServerDashboardSplitView: NSViewControllerRepresentable {
     func updateNSViewController(_ splitViewController: NSSplitViewController, context: Context) {
         let board = viewModel.board
         let coordinator = context.coordinator
-        let metricsError = board.panelErrors[.serverMetrics]
-        if board.metrics != coordinator.metrics || metricsError != coordinator.metricsError {
+        let metricsState = board.state(of: .serverMetrics)
+        if board.metrics != coordinator.metrics || metricsState != coordinator.metricsState {
             coordinator.metrics = board.metrics
-            coordinator.metricsError = metricsError
-            coordinator.metricsController?.rootView = MetricsBarView(metrics: board.metrics, error: metricsError)
+            coordinator.metricsState = metricsState
+            coordinator.metricsController?.rootView = metricsView()
         }
-        let slowError = board.panelErrors[.slowQueries]
+        let slowState = board.state(of: .slowQueries)
         let slowChanged = !board.slowQueries.elementsEqual(coordinator.slowQueries, by: { $0.hasSameContent(as: $1) })
-        if slowChanged || slowError != coordinator.slowQueriesError {
+        if slowChanged || slowState != coordinator.slowQueriesState {
             coordinator.slowQueries = board.slowQueries
-            coordinator.slowQueriesError = slowError
-            coordinator.slowQueriesController?.rootView = SlowQueryListView(
-                queries: board.slowQueries,
-                error: slowError,
-                databaseType: viewModel.databaseType
-            )
+            coordinator.slowQueriesState = slowState
+            coordinator.slowQueriesController?.rootView = slowQueriesView()
         }
     }
 
@@ -106,12 +103,7 @@ struct ServerDashboardSplitView: NSViewControllerRepresentable {
             return item
 
         case .serverMetrics:
-            let controller = NSHostingController(
-                rootView: MetricsBarView(
-                    metrics: viewModel.board.metrics,
-                    error: viewModel.board.panelErrors[.serverMetrics]
-                )
-            )
+            let controller = NSHostingController(rootView: metricsView())
             controller.sizingOptions = []
             let item = NSSplitViewItem(viewController: controller)
             item.minimumThickness = 76
@@ -121,13 +113,7 @@ struct ServerDashboardSplitView: NSViewControllerRepresentable {
             return item
 
         case .slowQueries:
-            let controller = NSHostingController(
-                rootView: SlowQueryListView(
-                    queries: viewModel.board.slowQueries,
-                    error: viewModel.board.panelErrors[.slowQueries],
-                    databaseType: viewModel.databaseType
-                )
-            )
+            let controller = NSHostingController(rootView: slowQueriesView())
             controller.sizingOptions = []
             let item = NSSplitViewItem(viewController: controller)
             item.minimumThickness = 100
@@ -137,14 +123,31 @@ struct ServerDashboardSplitView: NSViewControllerRepresentable {
         }
     }
 
+    private var retry: @MainActor () -> Void {
+        { [viewModel] in Task { await viewModel.refreshNow() } }
+    }
+
+    private func metricsView() -> MetricsBarView {
+        MetricsBarView(metrics: viewModel.board.metrics, state: viewModel.board.state(of: .serverMetrics), retry: retry)
+    }
+
+    private func slowQueriesView() -> SlowQueryListView {
+        SlowQueryListView(
+            queries: viewModel.board.slowQueries,
+            state: viewModel.board.state(of: .slowQueries),
+            databaseType: viewModel.databaseType,
+            retry: retry
+        )
+    }
+
     final class Coordinator {
         var sessionsController: NSHostingController<SessionsTableView>?
         var metricsController: NSHostingController<MetricsBarView>?
         var slowQueriesController: NSHostingController<SlowQueryListView>?
         var metrics: [DashboardMetric] = []
-        var metricsError: String?
+        var metricsState: ToolPanelState = .loading
         var slowQueries: [DashboardSlowQuery] = []
-        var slowQueriesError: String?
+        var slowQueriesState: ToolPanelState = .loading
     }
 }
 

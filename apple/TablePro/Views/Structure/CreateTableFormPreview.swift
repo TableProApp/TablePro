@@ -9,11 +9,13 @@ internal struct CreateTableFormPreview: View {
     internal let preview: CreateTableFormState.Preview
     internal let databaseType: DatabaseType
 
+    @AppStorage(CodeTextSize.key, store: AppStorageEnvironment.shared.defaults) private var fontSize = CodeTextSize.defaultSize
+
     internal var body: some View {
         Group {
             switch preview {
             case .statements(let text):
-                DDLTextView(ddl: text, fontSize: .constant(13), databaseType: databaseType)
+                DDLTextView(ddl: text, fontSize: $fontSize, databaseType: databaseType)
             case .message(let message):
                 VStack(spacing: 8) {
                     Image(systemName: "doc.plaintext")

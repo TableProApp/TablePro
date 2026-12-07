@@ -165,19 +165,19 @@ struct QueryPlanThemeTests {
 
     // MARK: - Detail pane
 
-    @Test("The detail pane fills with the grid background, and its system color by default")
-    func detailPaneTakesTheGridBackground() throws {
+    // The details moved into the window's inspector, which is chrome, so a theme no longer fills them.
+    @Test("The step details sit on the inspector, so neither a theme nor the system fills them")
+    func detailPaneDrawsNoFill() throws {
         try Fixture.preservingEngine {
-            try Fixture.adopt([:], appearance: .light)
             let pane = QueryPlanDetailPane(node: nil).frame(width: 240, height: 160)
+
+            try Fixture.adopt([:], appearance: .light)
             let native = try #require(Fixture.render(pane, colorScheme: .light))
-            let nativeReference = try Fixture.filled(.controlBackgroundColor, colorScheme: .light)
-            #expect(Fixture.matches(try #require(Fixture.pixel(native, x: 4, y: 4)), nativeReference))
+            #expect(try #require(Fixture.pixel(native, x: 4, y: 4)).alphaComponent < 0.1)
 
             try Fixture.adopt([.gridBackground: "#2A6F4E"], appearance: .light)
             let themed = try #require(Fixture.render(pane, colorScheme: .light))
-            let themedReference = try Fixture.filled(hex: "#2A6F4E", colorScheme: .light)
-            #expect(Fixture.matches(try #require(Fixture.pixel(themed, x: 4, y: 4)), themedReference))
+            #expect(try #require(Fixture.pixel(themed, x: 4, y: 4)).alphaComponent < 0.1)
         }
     }
 

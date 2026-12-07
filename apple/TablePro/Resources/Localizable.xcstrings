@@ -12281,6 +12281,12 @@
     "%lld changes need your approval" : {
 
     },
+    "%lld check constraints" : {
+
+    },
+    "%lld columns" : {
+
+    },
     "%lld connection" : {
       "localizations" : {
         "fr" : {
@@ -12641,6 +12647,9 @@
         }
       }
     },
+    "%lld foreign keys" : {
+
+    },
     "%lld in, %lld out" : {
       "localizations" : {
         "en" : {
@@ -12664,6 +12673,9 @@
     "%lld index(es) removed" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%lld indexes" : {
+
     },
     "%lld inside" : {
       "localizations" : {
@@ -12894,6 +12906,9 @@
           }
         }
       }
+    },
+    "%lld more issues" : {
+
     },
     "%lld more result sets were not kept." : {
       "localizations" : {
@@ -15507,6 +15522,9 @@
     "1 character" : {
 
     },
+    "1 check constraint" : {
+
+    },
     "1 column" : {
 
     },
@@ -15770,6 +15788,12 @@
     "1 filter applied" : {
 
     },
+    "1 foreign key" : {
+
+    },
+    "1 index" : {
+
+    },
     "1 item" : {
       "localizations" : {
         "fr" : {
@@ -15831,6 +15855,9 @@
       }
     },
     "1 minute" : {
+
+    },
+    "1 more issue" : {
 
     },
     "1 more message." : {
@@ -29218,6 +29245,9 @@
     "Analytics" : {
 
     },
+    "Analyze" : {
+
+    },
     "ANALYZE (update statistics afterwards)" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -35067,6 +35097,12 @@
       }
     },
     "Auto Refresh" : {
+
+    },
+    "Auto Refresh Off" : {
+
+    },
+    "Auto Refresh Paused" : {
 
     },
     "Auto Refresh waits until the connection is back." : {
@@ -43338,6 +43374,9 @@
         }
       }
     },
+    "Charts need at least one numeric column." : {
+
+    },
     "Chat" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -44153,6 +44192,9 @@
         }
       }
     },
+    "Checking owned objects" : {
+
+    },
     "Checking owned objects…" : {
       "localizations" : {
         "fr" : {
@@ -44192,6 +44234,9 @@
           }
         }
       }
+    },
+    "Checking tables in %@" : {
+
     },
     "Checking the documents of %1$@ took over %2$d seconds, so nothing was changed. Raise this connection's query timeout in Options and save again." : {
       "extractionState" : "manual",
@@ -64040,6 +64085,9 @@
     "Couldn't Load Table Info" : {
 
     },
+    "Couldn't Load the Diagram" : {
+
+    },
     "Couldn't load the key change." : {
 
     },
@@ -64381,10 +64429,25 @@
         }
       }
     },
+    "Couldn't Read Table Health" : {
+
+    },
     "Couldn't read the character sets" : {
 
     },
+    "Couldn't Read the Check Constraints" : {
+
+    },
+    "Couldn't Read the Columns" : {
+
+    },
     "Couldn't Read the DDL" : {
+
+    },
+    "Couldn't Read the Foreign Keys" : {
+
+    },
+    "Couldn't Read the Indexes" : {
 
     },
     "Couldn't Read the Parts" : {
@@ -64412,6 +64475,9 @@
     "Couldn't Read the Triggers" : {
 
     },
+    "Couldn't refresh" : {
+
+    },
     "Couldn't Refresh Materialized View" : {
       "localizations" : {
         "fr" : {
@@ -64423,6 +64489,9 @@
       }
     },
     "Couldn't refresh the team library" : {
+
+    },
+    "Couldn't refresh. %@" : {
 
     },
     "Couldn't remove" : {
@@ -75821,6 +75890,9 @@
         }
       }
     },
+    "Diagram Options" : {
+
+    },
     "Diamond" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -78796,6 +78868,9 @@
         }
       }
     },
+    "Drop %lld Users and Roles?" : {
+
+    },
     "Drop a whole database or a whole schema. This deletes everything inside it and cannot be undone, so the user approves it first. Needs tools:write on a connection left writable for external clients." : {
       "localizations" : {
         "fr" : {
@@ -79313,6 +79388,9 @@
         }
       }
     },
+    "Drop Role %@?" : {
+
+    },
     "Drop selected partition" : {
       "localizations" : {
         "fr" : {
@@ -79584,6 +79662,9 @@
 
     },
     "Drop Type…" : {
+
+    },
+    "Drop User %@?" : {
 
     },
     "Drop View" : {
@@ -86316,6 +86397,9 @@
           }
         }
       }
+    },
+    "Every %@" : {
+      "comment" : "Auto refresh interval, as in Every 5 seconds"
     },
     "Every 5 minutes" : {
       "localizations" : {
@@ -121584,6 +121668,12 @@
         }
       }
     },
+    "Loading check constraints" : {
+
+    },
+    "Loading columns" : {
+
+    },
     "Loading dashboard…" : {
       "localizations" : {
         "fr" : {
@@ -121744,6 +121834,12 @@
         }
       }
     },
+    "Loading foreign keys" : {
+
+    },
+    "Loading indexes" : {
+
+    },
     "Loading insights…" : {
       "localizations" : {
         "fr" : {
@@ -121783,6 +121879,9 @@
           }
         }
       }
+    },
+    "Loading metrics" : {
+
     },
     "Loading models…" : {
       "localizations" : {
@@ -121923,6 +122022,12 @@
           }
         }
       }
+    },
+    "Loading sessions" : {
+
+    },
+    "Loading slow queries" : {
+
     },
     "Loading table health…" : {
 
@@ -132872,6 +132977,9 @@
     "New table %@" : {
 
     },
+    "New table with %@" : {
+      "comment" : "What a new table will hold, as in New table with 3 columns and 1 index"
+    },
     "New table:" : {
       "localizations" : {
         "fr" : {
@@ -133646,6 +133754,9 @@
           }
         }
       }
+    },
+    "No active sessions" : {
+
     },
     "No activity matches the current filters." : {
       "localizations" : {
@@ -136303,6 +136414,9 @@
         }
       }
     },
+    "No Locations" : {
+
+    },
     "No longer in the team library" : {
 
     },
@@ -136824,6 +136938,9 @@
       }
     },
     "No members yet." : {
+
+    },
+    "No metrics" : {
 
     },
     "No Microsoft Entra ID access token was supplied." : {
@@ -138092,6 +138209,9 @@
     "No Resolved Findings" : {
 
     },
+    "No Result" : {
+
+    },
     "No Result to Compare With" : {
 
     },
@@ -139246,6 +139366,9 @@
           }
         }
       }
+    },
+    "No Step Selected" : {
+
     },
     "No such table" : {
       "localizations" : {
@@ -140707,6 +140830,9 @@
           }
         }
       }
+    },
+    "Not Available for %@" : {
+
     },
     "Not available in skip-and-continue mode" : {
       "extractionState" : "manual",
@@ -142733,6 +142859,9 @@
     "Nothing has been imported yet." : {
 
     },
+    "Nothing here matches “%@”." : {
+
+    },
     "Nothing here matches the search." : {
       "localizations" : {
         "fr" : {
@@ -142993,6 +143122,9 @@
           }
         }
       }
+    },
+    "Nothing to Chart" : {
+
     },
     "Nothing to Copy" : {
       "localizations" : {
@@ -153539,6 +153671,9 @@
           }
         }
       }
+    },
+    "Pause Auto Refresh" : {
+
     },
     "Pause Query History" : {
       "localizations" : {
@@ -165355,6 +165490,9 @@
           }
         }
       }
+    },
+    "Reading query history" : {
+
     },
     "reading rows from '%@'" : {
 
@@ -178711,6 +178849,9 @@
         }
       }
     },
+    "Run a query to see its rows here." : {
+
+    },
     "Run a Query to See Results" : {
 
     },
@@ -179400,6 +179541,9 @@
           }
         }
       }
+    },
+    "Run the statement and show what each step measured" : {
+
     },
     "Run the statement starting on line %d" : {
       "localizations" : {
@@ -183739,6 +183883,9 @@
           }
         }
       }
+    },
+    "Scope: %@" : {
+
     },
     "Screen Time or device management does not allow iCloud on this Mac, so TablePro cannot sync." : {
 
@@ -190942,6 +191089,9 @@
     "Show connections with the selected tags" : {
 
     },
+    "Show Data" : {
+
+    },
     "Show DDL" : {
       "localizations" : {
         "fr" : {
@@ -192563,6 +192713,9 @@
       }
     },
     "Show the connection this conversation works on, with its status." : {
+
+    },
+    "Show the estimated plan without running the statement" : {
 
     },
     "Show the Imported Connections" : {
@@ -214472,6 +214625,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The chosen axes hold only null, binary or invalid values." : {
+
+    },
     "The chosen theme is not on this Mac, so %@ is used." : {
       "localizations" : {
         "fr" : {
@@ -216788,6 +216944,9 @@
 
     },
     "The driver wrote an UPDATE with no WHERE clause, which would change every row." : {
+
+    },
+    "The drop happens when you save changes." : {
 
     },
     "The dump is copied into this database, and the change cannot be undone. If an object it holds already exists, the restore stops before copying anything." : {
@@ -221310,6 +221469,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The result has no rows." : {
+
+    },
     "The result has no stored documents" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -223896,6 +224058,9 @@
           }
         }
       }
+    },
+    "The statement printed nothing on the server." : {
+
     },
     "The statement ran longer than the query timeout and was stopped." : {
       "extractionState" : "manual",
@@ -231801,6 +231966,9 @@
         }
       }
     },
+    "This result has no geometry or geography column." : {
+
+    },
     "This result is no longer open, so there are no rows to share." : {
       "localizations" : {
         "fr" : {
@@ -232109,6 +232277,9 @@
 
     },
     "This saved query was deleted or belongs to another connection." : {
+
+    },
+    "This schema has no tables to draw." : {
 
     },
     "This SELECT reads the whole table" : {
@@ -236080,6 +236251,9 @@
           }
         }
       }
+    },
+    "Total Cost %@" : {
+      "comment" : "The plan's estimated total cost, as in Total Cost 42.5"
     },
     "Total Queries" : {
       "localizations" : {
@@ -242000,6 +242174,9 @@
           }
         }
       }
+    },
+    "Updated %@" : {
+      "comment" : "When a tool last read its server, as in Updated 14:02"
     },
     "Updated %@ row" : {
       "localizations" : {
