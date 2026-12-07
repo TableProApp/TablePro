@@ -199,18 +199,18 @@ internal final class AgentSessionRegistry: ObservableObject {
         stopSessions(for: connectionId)
     }
 
-    // Ended sessions are released too: a failed one, or one stopped while on screen, still holds its transcript.
+    // A failed session is stopped too: it still holds its level, so it would keep the Safe Mode floor with no window.
     internal func stopSessions(for connectionId: UUID) {
         let owned = sessions(for: connectionId)
-        let live = owned.filter { !$0.status.isEnded }
-        for session in live {
+        let held = owned.filter { $0.status != .stopped }
+        for session in held {
             session.stop()
             detachRemoteTools(from: session.id)
         }
         for session in owned {
             session.release()
         }
-        if !live.isEmpty {
+        if !held.isEmpty {
             persist()
         }
         checkFloor(for: connectionId)

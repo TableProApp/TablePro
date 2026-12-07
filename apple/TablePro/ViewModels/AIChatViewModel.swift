@@ -374,8 +374,12 @@ final class AIChatViewModel: ObservableObject {
         clearError()
     }
 
-    // Also the level the next new conversation starts at.
+    // Also the level the next new conversation starts at. A turn keeps the level it started at, so stepping down ends
+    // it rather than leaving it to run above the new one.
     func setPermission(_ level: AIChatMode) {
+        if level.isBelow(permission), isBusy || streamingTask != nil {
+            cancelStream()
+        }
         permission = level
         if services.appSettings.ai.chatMode != level {
             services.appSettings.ai.chatMode = level
@@ -434,6 +438,12 @@ final class AIChatViewModel: ObservableObject {
         permission = AIChatMode.reopened(stored: conversation.permission, current: services.appSettings.ai.chatMode)
         // A stored card can never be answered, and older builds saved some still waiting.
         messages = ChatToolCallRepair.settlingPendingApprovals(conversation.messages).map { ChatTurn(wire: $0) }
+    }
+
+    // A conversation picked from history never runs above the level chosen now. A reply still running keeps its own.
+    func capPermissionForReopen() {
+        guard !isBusy, streamingTask == nil else { return }
+        permission = AIChatMode.reopened(stored: permission, current: services.appSettings.ai.chatMode)
     }
 
     // For a session no window shows; the next restore reads back what is written here.

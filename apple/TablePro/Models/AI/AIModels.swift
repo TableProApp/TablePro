@@ -256,6 +256,10 @@ enum AIChatMode: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    func isBelow(_ other: AIChatMode) -> Bool {
+        rank < other.rank
+    }
+
     // A conversation reopened from history never runs above the level chosen now: its own level may be one the
     // user has since stepped down from.
     static func reopened(stored: AIChatMode?, current: AIChatMode) -> AIChatMode {

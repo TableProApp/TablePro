@@ -49,6 +49,18 @@ internal final class AssistantState: ObservableObject {
         return present(registry.resolveIdleSession(for: connectionId), connection: connection)
     }
 
+    // A history pick that another session holds, shown as an activation shows one: transcript read back, level capped.
+    @discardableResult
+    internal func present(sessionId: UUID, connection: DatabaseConnection?) -> AIChatViewModel? {
+        guard let connectionId else { return nil }
+        registry.setDisplayedSession(sessionId, for: connectionId)
+        guard let session = registry.resolveSession(for: connectionId, startingIfNeeded: false),
+              session.id == sessionId else { return nil }
+        let viewModel = present(session, connection: connection)
+        viewModel.capPermissionForReopen()
+        return viewModel
+    }
+
     internal func followDisplayedSession() {
         guard isActivated else { return }
         // The pane draws the session it follows, and a stored session has no engine until something reads it.

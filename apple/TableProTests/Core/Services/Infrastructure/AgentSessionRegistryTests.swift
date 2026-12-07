@@ -263,6 +263,25 @@ struct AgentSessionRegistryTests {
         registry.removeSessions(for: connectionId)
     }
 
+    // Showing the holder without the activation path left a released one with an empty transcript.
+    @Test("A conversation picked from another session shows that session again, resumed")
+    func presentingAnotherSessionResumesIt() throws {
+        let registry = AgentSessionRegistry(store: makeStore())
+        let connectionId = UUID()
+        let held = registry.startSession(for: connectionId)
+        registry.startSession(for: connectionId)
+        held.stop()
+        let state = AssistantState(connectionId: connectionId, registry: registry)
+
+        let shown = try #require(state.present(sessionId: held.id, connection: nil))
+
+        #expect(shown === held.viewModel)
+        #expect(registry.currentSession(for: connectionId) === held)
+        #expect(held.status == .ready)
+        #expect(state.isActivated)
+        registry.removeSessions(for: connectionId)
+    }
+
     @Test("A session still working at terminate is recorded as failed")
     func terminationMarksWorkingSessionsFailed() throws {
         let store = makeStore()

@@ -59,6 +59,8 @@ extension AIChatViewModel {
 
     func deleteConversation(_ id: UUID) {
         if activeConversationID == id {
+            // A reply still running would leave a card no one can answer, or fill the cleared transcript again.
+            cancelStream()
             AIProviderFactory.resetCopilotConversation(sessionId: sessionId)
         }
         deleteStoredConversations([id])

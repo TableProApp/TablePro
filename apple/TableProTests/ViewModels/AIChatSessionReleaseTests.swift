@@ -445,4 +445,21 @@ struct AIChatSessionReleaseTests {
         await storage.delete(earlier.id)
         await storage.delete(elsewhere.id)
     }
+
+    // Clearing the transcript alone left the reply running, with a card nobody could answer.
+    @Test("Deleting the open conversation ends its reply")
+    func deletingTheOpenConversationEndsItsReply() async {
+        let viewModel = AIChatViewModel()
+        let id = UUID()
+        viewModel.activeConversationID = id
+        viewModel.messages = Self.turns("Which orders shipped late?")
+        viewModel.streamingState = .streaming(assistantID: UUID())
+
+        viewModel.deleteConversation(id)
+
+        #expect(viewModel.activeConversationID == nil)
+        #expect(viewModel.messages.isEmpty)
+        #expect(!viewModel.isBusy)
+        await storage.delete(id)
+    }
 }

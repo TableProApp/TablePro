@@ -101,6 +101,50 @@ extension GlobalStateSuites {
             viewModel.setPermission(.edit)
         }
 
+        // A turn keeps the level it started at, so a reply left running would act above the level now shown.
+        @Test("Stepping down while a reply runs ends the reply")
+        func steppingDownEndsTheRunningReply() {
+            let viewModel = AIChatViewModel()
+            viewModel.setPermission(.agent)
+            defer { viewModel.setPermission(.edit) }
+            viewModel.streamingState = .streaming(assistantID: UUID())
+
+            viewModel.setPermission(.ask)
+
+            #expect(viewModel.permission == .ask)
+            #expect(Self.isIdle(viewModel))
+        }
+
+        @Test("Stepping up while a reply runs leaves the reply alone")
+        func steppingUpKeepsTheRunningReply() {
+            let viewModel = AIChatViewModel()
+            viewModel.setPermission(.ask)
+            defer { viewModel.setPermission(.edit) }
+            viewModel.streamingState = .streaming(assistantID: UUID())
+
+            viewModel.setPermission(.edit)
+
+            #expect(!Self.isIdle(viewModel))
+            viewModel.streamingState = .idle
+        }
+
+        @Test("A conversation picked from history is capped at the level chosen now")
+        func historyPickIsCapped() {
+            let viewModel = AIChatViewModel()
+            viewModel.setPermission(.agent)
+            AppSettingsManager.shared.ai.chatMode = .edit
+            defer { viewModel.setPermission(.edit) }
+
+            viewModel.capPermissionForReopen()
+
+            #expect(viewModel.permission == .edit)
+        }
+
+        private static func isIdle(_ viewModel: AIChatViewModel) -> Bool {
+            if case .idle = viewModel.streamingState { return true }
+            return false
+        }
+
         @Test("Changing one conversation's level leaves another open conversation alone")
         func levelIsPerConversation() {
             let first = AIChatViewModel()

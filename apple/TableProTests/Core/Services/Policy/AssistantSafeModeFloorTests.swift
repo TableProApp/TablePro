@@ -85,6 +85,24 @@ extension GlobalStateSuites {
             try await waitUntil { changes.connectionIds.count == 2 }
         }
 
+        // A failed session is ended, so it used to be left holding its level after its window closed.
+        @Test("A failed conversation lets the floor go once its window closes")
+        func failedSessionReleasesTheFloor() async throws {
+            let changes = FloorChanges()
+            let registry = makeRegistry(recording: changes)
+            let connectionId = UUID()
+            let session = try #require(registry.resolveSession(for: connectionId, startingIfNeeded: true))
+            session.viewModel.setPermission(.edit)
+            defer { session.viewModel.setPermission(.ask) }
+            try await waitUntil { changes.connectionIds.count == 1 }
+            session.mark(.failed)
+
+            registry.stopSessions(for: connectionId)
+
+            #expect(session.status == .stopped)
+            #expect(!AgentModeSafeModeFloor.isActive(for: connectionId, registry: registry))
+        }
+
         @Test("A stored conversation nobody opened holds no floor, whatever level it last ran at")
         func storedSessionHoldsNoFloor() {
             let directory = FileManager.default.temporaryDirectory
