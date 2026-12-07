@@ -107,11 +107,14 @@ extension GlobalStateSuites {
             let viewModel = AIChatViewModel()
             viewModel.setPermission(.agent)
             defer { viewModel.setPermission(.edit) }
+            let reply = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+            viewModel.streamingTask = reply
             viewModel.streamingState = .streaming(assistantID: UUID())
 
             viewModel.setPermission(.ask)
 
             #expect(viewModel.permission == .ask)
+            #expect(reply.isCancelled)
             #expect(Self.isIdle(viewModel))
         }
 
@@ -120,11 +123,16 @@ extension GlobalStateSuites {
             let viewModel = AIChatViewModel()
             viewModel.setPermission(.ask)
             defer { viewModel.setPermission(.edit) }
+            let reply = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+            viewModel.streamingTask = reply
             viewModel.streamingState = .streaming(assistantID: UUID())
 
             viewModel.setPermission(.edit)
 
+            #expect(!reply.isCancelled)
             #expect(!Self.isIdle(viewModel))
+            reply.cancel()
+            viewModel.streamingTask = nil
             viewModel.streamingState = .idle
         }
 

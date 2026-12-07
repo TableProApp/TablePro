@@ -453,10 +453,13 @@ struct AIChatSessionReleaseTests {
         let id = UUID()
         viewModel.activeConversationID = id
         viewModel.messages = Self.turns("Which orders shipped late?")
+        let reply = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+        viewModel.streamingTask = reply
         viewModel.streamingState = .streaming(assistantID: UUID())
 
         viewModel.deleteConversation(id)
 
+        #expect(reply.isCancelled)
         #expect(viewModel.activeConversationID == nil)
         #expect(viewModel.messages.isEmpty)
         #expect(!viewModel.isBusy)
