@@ -41,7 +41,7 @@ struct SidebarNavigatorBarTests {
     }
 
     // A symbol segment has no label, so VoiceOver reads the image's description.
-    @Test("Each segment names its navigator for assistive clients")
+    @Test("The bar and each segment name themselves for assistive clients")
     func segmentsAreNamed() {
         let bar = SidebarNavigatorBar()
         let window = NSWindow(
@@ -68,6 +68,7 @@ struct SidebarNavigatorBarTests {
         collect(bar, depth: 0)
 
         #expect(labels == SidebarNavigator.allCases.map { $0.title })
+        #expect(bar.accessibilityLabel() == "Navigators")
     }
 
     @Test("The selected navigator reads back, and nil selects nothing")
