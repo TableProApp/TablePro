@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProConnectionLibrary
 import TableProTestSupport
 import Testing
 
@@ -14,19 +15,21 @@ struct ToolbarActivityTests {
     private static let schema = ToolbarActivity.Scope(entityName: "Schema", name: "public")
 
     private static func resolve(
-        phase: ConnectionWindowPhase? = .connected,
-        state: ToolbarConnectionState? = .connected,
+        connection: ConnectionDisplayStatus = .connected,
+        switchingTo: String? = nil,
         isExecuting: Bool = false,
         startedAt: ContinuousClock.Instant? = nil,
         switchable: [ContainerSwitchTarget] = [.database, .schema],
         isFileBased: Bool = false,
         schema: ToolbarActivity.Scope? = ToolbarActivityTests.schema,
         safeMode: SafeModeStatus? = nil,
+        environment: ConnectionEnvironment = .none,
+        action: ConnectionStatusAction? = nil,
         runLocked: [ContainerSwitchTarget] = []
     ) -> ToolbarActivity {
         ToolbarActivity.resolve(
-            phase: phase,
-            connectionState: state,
+            connection: connection,
+            switchingTo: switchingTo,
             isExecuting: isExecuting,
             executionStartedAt: startedAt,
             switchable: switchable,
@@ -34,45 +37,99 @@ struct ToolbarActivityTests {
             database: Self.database,
             schema: schema,
             safeMode: safeMode,
+            environment: environment,
+            connectionAction: action,
             runLocked: runLocked
         )
     }
 
     // MARK: - Status
 
-    @Test("A live session reads Connected, and Running while the selected tab runs")
-    func liveStatus() {
+    @Test("A live session says nothing, and a run in the selected tab shows no word")
+    func restAndRunCarryNoWord() {
         let start = ContinuousClock.now
-        #expect(Self.resolve().status == .connected)
-        #expect(Self.resolve(isExecuting: true, startedAt: start).status == .running(since: start))
-        #expect(Self.resolve(isExecuting: true).status == .running(since: nil))
+        let rest = Self.resolve()
+        #expect(rest.status == .connection(.connected))
+        #expect(rest.statusTitle == nil)
+        #expect(!rest.showsProgress)
+
+        let running = Self.resolve(isExecuting: true, startedAt: start)
+        #expect(running.status == .running(since: start))
+        #expect(running.statusTitle == nil)
+        #expect(!running.showsProgress, "a run's spinner waits for the reveal policy")
     }
 
-    // The health monitor redials under a connected window, so the session's own connecting state is a reconnect.
-    @Test("A first dial is Connecting; a redial under a connected window is Reconnecting")
-    func dialingStatus() {
-        #expect(Self.resolve(phase: .connecting, state: .connecting).status == .connecting)
-        #expect(Self.resolve(phase: .connecting, state: nil).status == .connecting)
-        #expect(Self.resolve(phase: .connected, state: .connecting).status == .reconnecting)
+    @Test("Dialing and redialing read the rail's words with progress", arguments: [
+        (ConnectionDisplayStatus.connecting, "Connecting"),
+        (.reconnecting(attempt: 1, of: 1), "Reconnecting"),
+    ])
+    func dialingStatus(connection: ConnectionDisplayStatus, key: String) {
+        let activity = Self.resolve(connection: connection)
+        #expect(activity.statusTitle == String(localized: String.LocalizationValue(key)))
+        #expect(activity.showsProgress)
+        #expect(!activity.needsConnection)
     }
 
-    @Test("A failure reads Disconnected and keeps its message for the tooltip")
-    func failureStatus() {
-        let failed = Self.resolve(state: .error("Connection refused"))
-        #expect(failed.status == .disconnected)
-        #expect(failed.failureMessage == "Connection refused")
-        #expect(Self.resolve(state: .error("")).failureMessage == nil)
-        #expect(Self.resolve(state: .disconnected).status == .disconnected)
-        #expect(Self.resolve(phase: nil, state: nil).status == .disconnected)
+    @Test("The recovery loop names its attempt")
+    func reconnectingNamesTheAttempt() {
+        let activity = Self.resolve(connection: .reconnecting(attempt: 2, of: 10))
+        #expect(activity.statusTitle == String(format: String(localized: "Reconnecting (%lld of %lld)"), 2, 10))
+        #expect(activity.isLive, "the scopes stay usable while the loop redials")
     }
 
-    @Test("Only a run or a dial shows the spinner")
-    func busyStates() {
-        #expect(ToolbarActivity(database: nil, schema: nil, status: .running(since: nil), safeMode: nil, failureMessage: nil).isBusy)
-        #expect(ToolbarActivity(database: nil, schema: nil, status: .connecting, safeMode: nil, failureMessage: nil).isBusy)
-        #expect(ToolbarActivity(database: nil, schema: nil, status: .reconnecting, safeMode: nil, failureMessage: nil).isBusy)
-        #expect(!ToolbarActivity(database: nil, schema: nil, status: .connected, safeMode: nil, failureMessage: nil).isBusy)
-        #expect(!ToolbarActivity.empty.isBusy)
+    @Test("A database switch that reconnects names its target, not a reconnect")
+    func databaseSwitchNamesItsTarget() {
+        let activity = Self.resolve(switchingTo: "analytics")
+        #expect(activity.status == .switchingDatabase("analytics"))
+        #expect(activity.statusTitle == String(format: String(localized: "Switching to %@…"), "analytics"))
+        #expect(activity.showsProgress)
+        #expect(Self.resolve(connection: .lost(cause: nil), switchingTo: "analytics").status == .connection(.lost(cause: nil)))
+    }
+
+    @Test("Lost, failed and not connected are a button that runs the Database menu's command", arguments: [
+        (ConnectionDisplayStatus.lost(cause: "timeout"), "Connection lost", "bolt.slash.fill" as String?, ConnectionStatusAction.reconnect),
+        (.failed(cause: "refused"), "Couldn't connect", "exclamationmark.triangle.fill", .connect),
+        (.notConnected, "Not Connected", nil, .connect),
+    ])
+    func unavailableStatesOfferTheMenuCommand(
+        connection: ConnectionDisplayStatus,
+        key: String,
+        symbol: String?,
+        action: ConnectionStatusAction
+    ) {
+        let activity = Self.resolve(connection: connection, action: action)
+        #expect(activity.needsConnection)
+        #expect(activity.statusTitle == String(localized: String.LocalizationValue(key)))
+        #expect(activity.statusSymbol == symbol)
+        #expect(activity.statusAction == action)
+        #expect(!activity.isLive)
+        #expect(Self.resolve(connection: connection, action: nil).statusAction == nil)
+        #expect(Self.resolve(connection: connection, action: .cancel).statusAction == nil)
+    }
+
+    @Test("The help names the cause; not connected names what the button does")
+    func statusHelp() {
+        let lost = Self.resolve(connection: .lost(cause: "server closed the connection"), action: .reconnect)
+        #expect(lost.statusHelp == ConnectionStatusPresentation(.lost(cause: "server closed the connection")).help)
+        #expect(Self.resolve(connection: .notConnected, action: .connect).statusHelp == String(localized: "Connect"))
+    }
+
+    @MainActor
+    @Test("Only this window's own switch reads as switching; a first connect still dialing does not")
+    func switchTargetNeedsTheWindowsOwnSwitch() {
+        var session = ConnectionSession(connection: TestFixtures.makeConnection(database: "analytics", type: .postgresql))
+        session.status = .connecting
+
+        #expect(MainWindowToolbar.databaseSwitchTarget(status: .connected, session: session, windowIsSwitching: true) == "analytics")
+        #expect(MainWindowToolbar.databaseSwitchTarget(status: .connected, session: session, windowIsSwitching: false) == nil)
+        #expect(MainWindowToolbar.databaseSwitchTarget(status: .connecting, session: session, windowIsSwitching: true) == nil)
+
+        session.recovery = ConnectionRecoveryProgress(attempt: 1, cause: nil)
+        #expect(MainWindowToolbar.databaseSwitchTarget(status: .connected, session: session, windowIsSwitching: true) == nil)
+
+        session.recovery = nil
+        session.status = .connected
+        #expect(MainWindowToolbar.databaseSwitchTarget(status: .connected, session: session, windowIsSwitching: true) == nil)
     }
 
     // MARK: - Scopes
@@ -95,6 +152,9 @@ struct ToolbarActivityTests {
     @Test("A file-based engine has no database to switch")
     func fileBasedHidesTheDatabase() {
         #expect(Self.resolve(isFileBased: true).database == nil)
+        #expect(!ToolbarActivity.namesDatabase(switchable: [.database], isFileBased: true))
+        #expect(ToolbarActivity.namesDatabase(switchable: [.database], isFileBased: false))
+        #expect(!ToolbarActivity.namesDatabase(switchable: [.schema], isFileBased: false))
     }
 
     @Test("An unnamed schema draws no empty segment")
@@ -105,30 +165,13 @@ struct ToolbarActivityTests {
 
     // MARK: - Text
 
-    @Test("The status text names each state", arguments: [
-        (ToolbarActivity.Status.connected, "Connected"),
-        (.running(since: nil), "Running"),
-        (.connecting, "Connecting"),
-        (.reconnecting, "Reconnecting"),
-        (.disconnected, "Disconnected"),
-    ])
-    func statusText(status: ToolbarActivity.Status, key: String) {
-        let activity = ToolbarActivity(database: nil, schema: nil, status: status, safeMode: nil, failureMessage: nil)
-        #expect(activity.statusText() == String(localized: String.LocalizationValue(key)))
-    }
-
     @Test("A run reports its elapsed time to a tenth of a second")
     func runningCarriesElapsedTime() {
         let now = ContinuousClock.now
-        let activity = ToolbarActivity(
-            database: nil,
-            schema: nil,
-            status: .running(since: now - .milliseconds(1_200)),
-            safeMode: nil,
-            failureMessage: nil
-        )
+        let activity = Self.resolve(isExecuting: true, startedAt: now - .milliseconds(1_200))
         let tenths = 1.2.formatted(.number.precision(.fractionLength(1)))
-        #expect(activity.statusText(at: now) == String(format: String(localized: "Running, %@ s"), tenths))
+        #expect(activity.runningText(at: now) == String(format: String(localized: "Running, %@ s"), tenths))
+        #expect(Self.resolve(isExecuting: true).runningText() == String(localized: "Running"))
     }
 
     @Test("Elapsed time never runs backwards")
@@ -138,40 +181,109 @@ struct ToolbarActivityTests {
         #expect(ToolbarActivity.elapsedText(since: now + .seconds(2), now: now) == zero)
     }
 
-    @Test("VoiceOver reads the whole area as one label, in drawing order")
+    @Test("VoiceOver hears connected and the environment though neither is drawn as a status")
     func accessibilityLabelReadsInOrder() {
         let safeMode = SafeModeStatus(level: .alert, floor: nil)
-        let activity = Self.resolve(safeMode: safeMode)
+        let activity = Self.resolve(safeMode: safeMode, environment: .production)
         let pair = String(localized: "%1$@ %2$@", comment: "A container kind and its name, as in Database main")
         let expected = [
             String(format: pair, "Database", "main"),
             String(format: pair, "Schema", "public"),
-            String(localized: "Connected"),
-            String(format: String(localized: "Safe Mode: %@"), SafeModeLevel.alert.displayName),
+            String(localized: "connected"),
+            String(format: String(localized: "%1$@, Safe Mode: %2$@"), String(localized: "Production environment"), SafeModeLevel.alert.displayName),
         ].joined(separator: ", ")
 
         #expect(activity.accessibilityLabel() == expected)
     }
 
-    @Test("Without scopes or Safe Mode the label is the status alone")
-    func accessibilityLabelWithoutScopes() {
-        let activity = Self.resolve(switchable: [])
-        #expect(activity.accessibilityLabel() == String(localized: "Connected"))
+    @Test("A status replaces connected in the spoken label")
+    func accessibilityLabelSpeaksTheStatus() {
+        let lost = Self.resolve(connection: .lost(cause: "timeout"), switchable: [])
+        #expect(lost.accessibilityLabel() == ConnectionStatusPresentation(.lost(cause: "timeout")).accessibilityStatus)
+
+        let now = ContinuousClock.now
+        let running = Self.resolve(isExecuting: true, startedAt: now - .seconds(2), switchable: [])
+        #expect(running.accessibilityLabel(at: now) == running.runningText(at: now))
+    }
+
+    @Test("Safe Mode carries the environment word, and only its symbol without one")
+    func safeModeTitleIsTheEnvironment() {
+        let safeMode = SafeModeStatus(level: .silent, floor: nil)
+        #expect(Self.resolve(safeMode: safeMode, environment: .staging).safeModeTitle == String(localized: "Staging"))
+        #expect(Self.resolve(safeMode: safeMode).safeModeTitle.isEmpty)
+        #expect(
+            Self.resolve(safeMode: safeMode).safeModeAccessibilityLabel
+                == String(format: String(localized: "Safe Mode: %@"), SafeModeLevel.silent.displayName)
+        )
+    }
+
+    // MARK: - Run reveal
+
+    @Test("A run that ends inside the grace never shows the spinner")
+    func fastRunNeverReveals() {
+        var reveal = ToolbarRunReveal()
+        let start = ContinuousClock.now
+        let wait = reveal.update(isRunning: true, since: start, now: start)
+        #expect(wait == LoadingRevealPolicy.grace)
+        #expect(!reveal.isRevealed)
+        #expect(reveal.update(isRunning: false, since: nil, now: start + .milliseconds(9)) == nil)
+        #expect(!reveal.isRevealed)
+    }
+
+    @Test("A slow run shows the spinner after the grace and keeps it for the dwell")
+    func slowRunRevealsAndDwells() {
+        var reveal = ToolbarRunReveal()
+        let start = ContinuousClock.now
+        _ = reveal.update(isRunning: true, since: start, now: start)
+        let revealedAt = start + LoadingRevealPolicy.grace
+        #expect(reveal.update(isRunning: true, since: start, now: revealedAt) == nil)
+        #expect(reveal.isRevealed)
+
+        let ended = revealedAt + .milliseconds(100)
+        #expect(reveal.update(isRunning: false, since: nil, now: ended) == .milliseconds(400))
+        #expect(reveal.isRevealed)
+        #expect(reveal.update(isRunning: false, since: nil, now: revealedAt + LoadingRevealPolicy.minimumDwell) == nil)
+        #expect(!reveal.isRevealed)
+    }
+
+    @Test("Switching to another running tab counts that run's grace, not the previous run's")
+    func switchedRunCountsItsOwnGrace() {
+        var reveal = ToolbarRunReveal()
+        let first = ContinuousClock.now
+        _ = reveal.update(isRunning: true, since: first, now: first)
+        let second = first + .milliseconds(400)
+
+        #expect(reveal.update(isRunning: true, since: second, now: second) == LoadingRevealPolicy.grace)
+        #expect(reveal.update(isRunning: true, since: second, now: second + .milliseconds(200)) == .milliseconds(300))
+        #expect(!reveal.isRevealed)
+    }
+
+    @Test("A run already past the grace when first seen shows at once")
+    func lateObservedRunRevealsAtOnce() {
+        var reveal = ToolbarRunReveal()
+        let now = ContinuousClock.now
+        #expect(reveal.update(isRunning: true, since: now - .seconds(3), now: now) == nil)
+        #expect(reveal.isRevealed)
     }
 
     @MainActor
-    @Test("With no database or schema the area hugs its status; with both it keeps its resting room")
-    func idealWidthFollowsTheScopes() {
+    @Test("The area hugs its content: no resting room around short names")
+    func idealWidthHugsTheContent() {
         let view = Self.makeView()
+        let safeMode = SafeModeStatus(level: .silent, floor: nil)
 
-        view.apply(Self.resolve(switchable: [.database], isFileBased: true), force: true)
-        let statusOnly = view.intrinsicContentSize.width
-        view.apply(Self.resolve(), force: true)
+        view.apply(Self.resolve(switchable: [.database], isFileBased: true, safeMode: safeMode), force: true)
+        let safeModeOnly = view.intrinsicContentSize.width
+        view.apply(Self.resolve(safeMode: safeMode), force: true)
         let scoped = view.intrinsicContentSize.width
+        view.apply(Self.resolve(safeMode: safeMode, environment: .production), force: true)
+        let withEnvironment = view.intrinsicContentSize.width
 
-        #expect(statusOnly < 200)
-        #expect(statusOnly > 0)
-        #expect(scoped >= 380)
+        #expect(safeModeOnly > 0)
+        #expect(safeModeOnly < 80)
+        #expect(scoped > safeModeOnly)
+        #expect(scoped < 380, "short names once sat in a 380 pt area")
+        #expect(withEnvironment > scoped)
     }
 
     // A scope squeezed past its floor once showed its symbol with no name.
@@ -180,15 +292,16 @@ struct ToolbarActivityTests {
     func scopesLeaveRatherThanShrinkToTheirSymbol() throws {
         let view = Self.makeView()
         let activity = ToolbarActivity.resolve(
-            phase: .connected,
-            connectionState: .connected,
+            connection: .lost(cause: nil),
             isExecuting: false,
             executionStartedAt: nil,
             switchable: [.database, .schema],
             isFileBased: false,
             database: ToolbarActivity.Scope(entityName: "Database", name: "analytics_warehouse"),
             schema: ToolbarActivity.Scope(entityName: "Schema", name: "reporting_snapshots"),
-            safeMode: SafeModeStatus(level: .silent, floor: nil)
+            safeMode: SafeModeStatus(level: .silent, floor: nil),
+            environment: .production,
+            connectionAction: .reconnect
         )
         view.apply(activity, force: true)
 
@@ -207,6 +320,7 @@ struct ToolbarActivityTests {
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
         let database = try #require(Self.scopeButton("Database", in: stack))
         let schema = try #require(Self.scopeButton("Schema", in: stack))
+        let status = try #require(Self.statusButton(in: stack))
         var sawSchemaLeave = false
         var sawDatabaseLeave = false
 
@@ -222,6 +336,7 @@ struct ToolbarActivityTests {
                 Self.expectAtFloor(schema, at: candidate)
             }
             #expect(!(schemaShows && !databaseShows), "at \(candidate) pt the schema outlasted the database")
+            #expect(!status.isHidden, "at \(candidate) pt the status left")
             sawSchemaLeave = sawSchemaLeave || !schemaShows
             sawDatabaseLeave = sawDatabaseLeave || !databaseShows
         }
@@ -229,56 +344,46 @@ struct ToolbarActivityTests {
         #expect(sawDatabaseLeave)
     }
 
-    // The elapsed time widened the status without new thresholds, so a scope squeezed under its floor while a query ran.
     @MainActor
-    @Test("While a query runs, a scope leaves rather than shrink as the elapsed time grows")
-    func elapsedTimeKeepsScopesAboveTheirFloor() async throws {
+    @Test("A lost connection's button runs the handler; with the command off it is dimmed and does nothing")
+    func statusButtonRunsTheMenuCommand() throws {
         let view = Self.makeView()
-        view.apply(ToolbarActivity.resolve(
-            phase: .connected,
-            connectionState: .connected,
-            isExecuting: true,
-            executionStartedAt: .now - .milliseconds(999_850),
-            switchable: [.database, .schema],
-            isFileBased: false,
-            database: ToolbarActivity.Scope(entityName: "Database", name: "analytics_warehouse"),
-            schema: ToolbarActivity.Scope(entityName: "Schema", name: "reporting_snapshots"),
-            safeMode: nil
-        ), force: true)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 52),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: true
-        )
-        window.isReleasedWhenClosed = false
-        let root = try #require(window.contentView)
-        view.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(view)
-        let width = view.widthAnchor.constraint(equalToConstant: 520)
-        width.priority = NSLayoutConstraint.Priority(200)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            view.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            width,
-        ])
-        root.layoutSubtreeIfNeeded()
-
+        var runs = 0
+        view.onStatusAction = { runs += 1 }
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
-        let status = try #require(stack.views.compactMap { $0 as? NSTextField }.first)
-        let before = status.stringValue.count
-        // The ticker crosses 1,000 s, which adds a digit and a separator.
-        try await waitUntil { status.stringValue.count > before }
 
-        let database = try #require(Self.scopeButton("Database", in: stack))
-        let schema = try #require(Self.scopeButton("Schema", in: stack))
-        for candidate in stride(from: 520, through: 110, by: -2) {
-            width.constant = CGFloat(candidate)
-            root.layoutSubtreeIfNeeded()
-            for button in [database, schema] where button.superview != nil && !button.isHidden {
-                Self.expectAtFloor(button, at: candidate)
-            }
-        }
+        view.apply(Self.resolve(connection: .lost(cause: "timeout"), action: .reconnect), force: true)
+        let button = try #require(Self.statusButton(in: stack))
+        #expect(!button.isHidden)
+        #expect(button.title == String(localized: "Connection lost"))
+        #expect(button.image?.accessibilityDescription == button.title, "VoiceOver hears the status, not the symbol's name")
+        #expect(button.contentTintColor == nil, "the symbol takes the title's color")
+        #expect(button.toolTip == ConnectionStatusPresentation(.lost(cause: "timeout")).help)
+        button.performClick(nil)
+        #expect(runs == 1)
+
+        view.apply(Self.resolve(connection: .lost(cause: "timeout"), action: nil), force: true)
+        #expect(!button.isEnabled)
+
+        view.apply(Self.resolve(), force: true)
+        #expect(button.isHidden)
+    }
+
+    @MainActor
+    @Test("At rest no status text or spinner is drawn")
+    func restDrawsNoStatus() throws {
+        let view = Self.makeView()
+        view.apply(Self.resolve(safeMode: SafeModeStatus(level: .silent, floor: nil)), force: true)
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+        let shown = stack.arrangedSubviews.filter { !$0.isHidden }
+        #expect(!shown.contains { $0 is NSTextField })
+        #expect(!shown.contains { $0 is NSProgressIndicator })
+        #expect(Self.statusButton(in: stack)?.isHidden != false)
+
+        view.apply(Self.resolve(connection: .connecting), force: true)
+        let dialing = stack.arrangedSubviews.filter { !$0.isHidden }
+        #expect(dialing.contains { $0 is NSProgressIndicator })
+        #expect(dialing.compactMap { $0 as? NSTextField }.first?.stringValue == String(localized: "Connecting"))
     }
 
     @MainActor
@@ -362,6 +467,9 @@ struct ToolbarActivityTests {
     func chevronIsHiddenFromAccessibility() throws {
         let view = Self.makeView()
         view.apply(Self.resolve(), force: true)
+        // At rest nothing but the scopes speaks, and they show once the area has a width to fit them in.
+        view.frame = NSRect(x: 0, y: 0, width: 520, height: 28)
+        view.layoutSubtreeIfNeeded()
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
         let roles = (stack.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityProtocol)?.accessibilityRole() }
 
@@ -379,7 +487,20 @@ struct ToolbarActivityTests {
             view.apply(Self.resolve(safeMode: SafeModeStatus(level: level, floor: nil)), force: true)
             let button = try #require(stack.views.compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityLabel()?.hasPrefix("Safe Mode") == true })
             let drawn = (button.cell as? NSPopUpButtonCell)?.menuItem?.image
-            #expect(drawn?.accessibilityDescription == level.displayName)
+            #expect(drawn?.accessibilityDescription == "Safe Mode: \(level.displayName)")
+        }
+    }
+
+    @MainActor
+    @Test("VoiceOver names each scope pull-down by what it switches, not by its symbol")
+    func scopePullDownsNameTheirKind() throws {
+        let view = Self.makeView()
+        view.apply(Self.resolve(), force: true)
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+
+        for entityName in ["Database", "Schema"] {
+            let button = try #require(Self.scopeButton(entityName, in: stack) as? NSPopUpButton)
+            #expect((button.cell as? NSPopUpButtonCell)?.menuItem?.image?.accessibilityDescription == entityName)
         }
     }
 
@@ -430,7 +551,7 @@ struct ToolbarActivityTests {
 
     // A stack allowed to clip its views made NSToolbar measure the whole area as empty and draw only the lock.
     @MainActor
-    @Test("In a real toolbar the area takes its ideal width and shows its status", arguments: [false, true])
+    @Test("In a real toolbar the area takes its ideal width and shows Safe Mode", arguments: [false, true])
     func toolbarGivesTheAreaItsWidth(scoped: Bool) throws {
         let host = ToolbarHost()
         let item = ToolbarActivityItem(
@@ -465,10 +586,10 @@ struct ToolbarActivityTests {
         try withExtendedLifetime(host) {
             let view = try #require(item.view)
             let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
-            let status = try #require(stack.views.compactMap { $0 as? NSTextField }.first)
+            let safeMode = try #require(stack.arrangedSubviews.last as? NSPopUpButton)
             let tolerance = 1 / window.backingScaleFactor
             #expect(abs(view.frame.width - view.intrinsicContentSize.width) <= tolerance, "the area is \(view.frame)")
-            #expect(status.frame.width > 0 && status.frame.height > 0, "the status is \(status.frame)")
+            #expect(safeMode.frame.width > 0 && safeMode.frame.height > 0, "Safe Mode is \(safeMode.frame)")
             #expect((Self.scopeButton("Database", in: stack)?.isHidden == false) == scoped)
             #expect((Self.scopeButton("Schema", in: stack)?.isHidden == false) == scoped)
         }
@@ -484,6 +605,11 @@ struct ToolbarActivityTests {
             "at \(candidate) pt the \(button.accessibilityLabel() ?? "scope") button is \(width) pt",
             sourceLocation: sourceLocation
         )
+    }
+
+    @MainActor
+    private static func statusButton(in stack: NSStackView) -> NSButton? {
+        stack.arrangedSubviews.first { $0 is NSButton && !($0 is NSPopUpButton) } as? NSButton
     }
 
     @MainActor

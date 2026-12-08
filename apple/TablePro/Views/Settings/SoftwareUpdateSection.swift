@@ -48,11 +48,28 @@ struct SoftwareUpdatePage: View {
                 }
                 .accessibilityElement(children: .contain)
 
+                if let url = updates.status.app.release?.releaseNotesURL {
+                    Link(String(localized: "Release Notes"), destination: url)
+                        .accessibilityIdentifier("release-notes-link")
+                }
+
                 Button(String(localized: "What's New")) {
                     NSApp.sendAction(#selector(AppDelegate.openChangelog(_:)), to: nil, from: nil)
                 }
                 .buttonStyle(.link)
                 .accessibilityIdentifier("whats-new-link")
+            }
+
+            // The plugins a relaunch installs, named, now no titlebar popover lists them.
+            if let title = updates.status.stagedPluginsTitle {
+                Section {
+                    ForEach(updates.status.stagedPlugins, id: \.self) { plugin in
+                        Text(plugin.displayName)
+                    }
+                } header: {
+                    Text(title)
+                }
+                .accessibilityIdentifier("update-ready-plugins")
             }
 
             Section {

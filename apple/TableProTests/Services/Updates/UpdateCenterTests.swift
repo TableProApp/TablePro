@@ -1,4 +1,3 @@
-import AppKit
 import Combine
 import Foundation
 @testable import TablePro
@@ -86,70 +85,5 @@ struct UpdateCenterTests {
         fixture.canCheck.send(false)
         fixture.phase.send(.readyToInstall(UpdateCenterFixture.release))
         #expect(fixture.center.isPrimaryActionEnabled)
-    }
-}
-
-@MainActor
-struct UpdateIndicatorAccessoryTests {
-    private static func makeWindow() -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 400),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.toolbar = NSToolbar(identifier: "UpdateIndicatorAccessoryTests")
-        return window
-    }
-
-    @Test("The indicator joins the titlebar only while something is pending")
-    func installsOnlyWhilePending() {
-        let fixture = UpdateCenterFixture()
-        let window = Self.makeWindow()
-        let accessory = UpdateIndicatorAccessory(window: window, center: fixture.center)
-        #expect(!accessory.isInstalled)
-
-        fixture.phase.send(.available(UpdateCenterFixture.release))
-        #expect(accessory.isInstalled)
-        #expect(accessory.controller.layoutAttribute == .trailing)
-        #expect(accessory.controller.button.title == "Update Available")
-
-        fixture.phase.send(.readyToInstall(UpdateCenterFixture.release))
-        #expect(accessory.isInstalled)
-        #expect(accessory.controller.button.title == "Relaunch to Update")
-        #expect(window.titlebarAccessoryViewControllers.count { $0 === accessory.controller } == 1)
-
-        fixture.phase.send(.idle)
-        #expect(!accessory.isInstalled)
-        window.orderOut(nil)
-    }
-
-    @Test("Staged plugins alone show the indicator, and it leaves when they are gone")
-    func removedWhenNothingIsPending() {
-        let fixture = UpdateCenterFixture()
-        let window = Self.makeWindow()
-        let accessory = UpdateIndicatorAccessory(window: window, center: fixture.center)
-
-        fixture.plugins.send([StagedPluginUpdate(name: "PostgreSQL", version: nil)])
-        #expect(accessory.isInstalled)
-
-        fixture.plugins.send([])
-        #expect(!accessory.isInstalled)
-        window.orderOut(nil)
-    }
-
-    @Test("Update Available opens Sparkle's window rather than a popover")
-    func updateAvailableClickChecks() {
-        let fixture = UpdateCenterFixture()
-        let window = Self.makeWindow()
-        let accessory = UpdateIndicatorAccessory(window: window, center: fixture.center)
-
-        fixture.phase.send(.available(UpdateCenterFixture.release))
-        accessory.controller.button.performClick(nil)
-
-        #expect(fixture.checks == 1)
-        #expect(fixture.relaunches == 0)
-        window.orderOut(nil)
     }
 }

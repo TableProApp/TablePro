@@ -45,7 +45,7 @@ final class WelcomeWindowUITests: UITestCase {
         XCTAssertFalse(welcome.exists, "Opening the sample takes the place of the welcome window")
     }
 
-    func testTheVersionShowsAndTheUpdateIndicatorWaitsForAPendingUpdate() throws {
+    func testTheVersionShowsAndSoftwareUpdateReadsOnlyTheSandbox() throws {
         let app = try launchApp()
         let welcome = welcomeWindow(in: app)
         XCTAssertTrue(welcome.waitToExist(timeout: 10))
@@ -58,7 +58,7 @@ final class WelcomeWindowUITests: UITestCase {
             "The version line must end with the build number, it reads '\(versionText)'"
         )
         let updateIndicator = welcome.descendants(matching: .any).matching(identifier: "update-indicator-button").firstMatch
-        XCTAssertFalse(updateIndicator.exists, "With nothing pending the titlebar shows no update indicator")
+        XCTAssertFalse(updateIndicator.exists, "A pending update lives in the app menu, never in the titlebar")
 
         let settings = openSettings(in: app)
         selectSettingsPane("general", page: "software-update", in: settings)
@@ -70,6 +70,11 @@ final class WelcomeWindowUITests: UITestCase {
         let headline = settings.descendants(matching: .any).matching(identifier: "software-update-headline").firstMatch
         let headlineText = (headline.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? headline.label
         XCTAssertTrue(headlineText.hasPrefix("TablePro "), "The row names the running version, it reads '\(headlineText)'")
+
+        // The owner's own last check once leaked in from the real defaults.
+        let detail = settings.descendants(matching: .any).matching(identifier: "software-update-detail").firstMatch
+        let detailText = (detail.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? detail.label
+        XCTAssertEqual(detailText, "Last checked: never", "A sandboxed run reads only its own update preferences")
 
         let retiredToggle = settings.descendants(matching: .any).matching(identifier: "welcome-version-info-toggle").firstMatch
         XCTAssertFalse(retiredToggle.exists, "The Welcome version switch is gone")

@@ -8,7 +8,8 @@ extension SettingsRow {
         detail: String(
             localized: """
             When long-running work finishes out of sight, an agent needs your answer or its reply fails, an \
-            extension can't load or update, or another device asks for your account's keys.
+            extension can't load or update, another device asks for your account's keys, or a TablePro update is \
+            ready to install.
             """
         ),
         aliases: ["alert", "notify", "banner"]

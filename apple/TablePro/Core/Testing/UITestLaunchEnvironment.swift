@@ -7,6 +7,8 @@ internal enum UITestLaunchEnvironment {
     internal static let dataFileVariable = "TABLEPRO_UI_TEST_OPEN_FILE"
     internal static let connectionShareVariable = "TABLEPRO_UI_TEST_OPEN_CONNECTION_SHARE"
     internal static let openURLVariable = "TABLEPRO_UI_TEST_OPEN_URL"
+    // "available 1.2.0" or "ready 1.2.0", with an optional release notes URL after the version.
+    internal static let updateVariable = "TABLEPRO_UI_TEST_UPDATE"
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "UITestLaunchEnvironment")
 
@@ -41,6 +43,22 @@ internal enum UITestLaunchEnvironment {
         case .none:
             logger.error("UI test URL is not one the app opens")
             return nil
+        }
+    }
+
+    // A sandboxed run builds no Sparkle, so this is the only way an update state reaches its menus and Settings.
+    internal static var updatePhase: AppUpdatePhase? {
+        value(of: updateVariable).flatMap(parseUpdatePhase)
+    }
+
+    internal static func parseUpdatePhase(_ raw: String) -> AppUpdatePhase? {
+        let words = raw.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words.count >= 2 else { return nil }
+        let release = UpdateRelease(version: words[1], releaseNotesURL: words.count > 2 ? URL(string: words[2]) : nil)
+        switch words[0] {
+        case "available": return .available(release)
+        case "ready": return .readyToInstall(release)
+        default: return nil
         }
     }
 

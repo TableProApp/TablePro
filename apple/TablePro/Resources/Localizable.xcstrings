@@ -28059,6 +28059,9 @@
         }
       }
     },
+    "Also Updating" : {
+
+    },
     "Also updating:" : {
 
     },
@@ -110630,6 +110633,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Install Update" : {
+
+    },
     "Install Update…" : {
 
     },
@@ -156476,6 +156482,9 @@
         }
       }
     },
+    "Plugin Updates" : {
+
+    },
     "Plugin updates are ready" : {
 
     },
@@ -166062,6 +166071,9 @@
           }
         }
       }
+    },
+    "Ready to Install" : {
+
     },
     "Reasoning" : {
       "localizations" : {
@@ -205640,6 +205652,9 @@
           }
         }
       }
+    },
+    "Switching to %@…" : {
+
     },
     "Switching to database '%@' timed out." : {
       "localizations" : {
@@ -249435,6 +249450,9 @@
           }
         }
       }
+    },
+    "When long-running work finishes out of sight, an agent needs your answer or its reply fails, an extension can't load or update, another device asks for your account's keys, or a TablePro update is ready to install." : {
+
     },
     "When long-running work finishes out of sight, an agent needs your answer or its reply fails, an extension can't load or update, or another device asks for your account's keys." : {
 

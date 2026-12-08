@@ -161,6 +161,22 @@ struct WindowTitleResolverWindowTests {
         #expect(resolved.subtitle == "Prod DB, orders_archive")
     }
 
+    @Test("Where the toolbar's activity area names the database, the subtitle names only the connection")
+    func toolbarDatabaseLeavesTheSubtitle() {
+        let resolved = WindowTitleResolver.resolveWindow(
+            pane: .content,
+            connection: Self.connection(),
+            databaseName: "orders_archive",
+            toolbarNamesDatabase: true,
+            tab: Self.tableTab(),
+            hasTabs: true,
+            queryLanguageName: "PostgreSQL"
+        )
+
+        #expect(resolved.title == "orders")
+        #expect(resolved.subtitle == "Prod DB")
+    }
+
     @Test("An engine with no database to name leaves the connection alone in the subtitle", arguments: [nil, "", "  "])
     func subtitleWithoutADatabase(databaseName: String?) {
         #expect(WindowTitleResolver.subtitle(connectionName: "Local file", databaseName: databaseName) == "Local file")

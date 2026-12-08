@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 @testable import TablePro
+import TableProConnectionLibrary
 import Testing
 
 /// The window a user opens is the window they end up with.
@@ -163,7 +164,7 @@ struct ConnectionWindowChromeTests {
         let selected = try #require(harness.selected.connection)
 
         let activity = owner.currentActivity
-        #expect(activity.status == .disconnected)
+        #expect(activity.status == .connection(.notConnected))
         #expect(activity.safeMode == AgentModeSafeModeFloor.status(for: selected))
         item.validate()
         #expect(item.view?.accessibilityLabel() == activity.accessibilityLabel())

@@ -4,16 +4,18 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
+import TableProPluginKit
 
 // What the toolbar's centre says about the connection on screen. The rail and the window subtitle name the connection
-// itself, so this starts at the database.
+// itself, so this starts at the database. A connection that is up says nothing: only work in flight and a connection
+// that needs the user show, in the rail's words (`ConnectionStatusPresentation`).
 internal struct ToolbarActivity: Equatable {
     internal enum Status: Equatable {
-        case connected
+        case connection(ConnectionDisplayStatus)
         case running(since: ContinuousClock.Instant?)
-        case connecting
-        case reconnecting
-        case disconnected
+        // Engines that reconnect to change database (`requiresReconnectForDatabaseSwitch`) dial again under a live window.
+        case switchingDatabase(String)
     }
 
     internal struct Scope: Equatable {
@@ -27,14 +29,15 @@ internal struct ToolbarActivity: Equatable {
     internal let schema: Scope?
     internal let status: Status
     internal let safeMode: SafeModeStatus?
-    internal let failureMessage: String?
+    internal var environment: ConnectionEnvironment = .none
+    // What the Database menu's connection command does now, so the status button never offers anything else.
+    internal var connectionAction: ConnectionStatusAction?
 
     internal static let empty = ToolbarActivity(
         database: nil,
         schema: nil,
-        status: .disconnected,
-        safeMode: nil,
-        failureMessage: nil
+        status: .connection(.notConnected),
+        safeMode: nil
     )
 
     internal var isRunning: Bool {
@@ -42,18 +45,74 @@ internal struct ToolbarActivity: Equatable {
         return false
     }
 
-    internal var isBusy: Bool {
+    internal var runStartedAt: ContinuousClock.Instant? {
+        guard case .running(let since) = status else { return nil }
+        return since
+    }
+
+    // Shown with the status text at once; a run's spinner waits for `LoadingRevealPolicy` instead.
+    internal var showsProgress: Bool {
         switch status {
-        case .running, .connecting, .reconnecting: true
-        case .connected, .disconnected: false
+        case .switchingDatabase: true
+        case .connection(let connection): ConnectionStatusPresentation(connection).isBusy
+        case .running: false
         }
     }
 
-    // A session dialing for the first time is in the window's `.connecting` phase; one the health monitor redials
-    // keeps its `.connected` phase while the session reports `.connecting`.
+    // The scopes and Safe Mode answer only while a session is there to act on.
+    internal var isLive: Bool {
+        switch status {
+        case .running, .switchingDatabase, .connection(.connected), .connection(.reconnecting): true
+        case .connection: false
+        }
+    }
+
+    // Nil at rest and during a run.
+    internal var statusTitle: String? {
+        switch status {
+        case .running, .connection(.connected):
+            return nil
+        case .switchingDatabase(let database):
+            return String(format: String(localized: "Switching to %@…"), database)
+        case .connection(.notConnected):
+            return String(localized: "Not Connected")
+        case .connection(let connection):
+            return ConnectionStatusPresentation(connection).title
+        }
+    }
+
+    internal var statusSymbol: String? {
+        guard case .connection(let connection) = status else { return nil }
+        return ConnectionStatusPresentation(connection).symbol?.systemName
+    }
+
+    // Lost, failed and not connected: the status is a button.
+    internal var needsConnection: Bool {
+        switch status {
+        case .connection(.lost), .connection(.failed), .connection(.notConnected): true
+        case .connection, .running, .switchingDatabase: false
+        }
+    }
+
+    // The Database menu's Connect or Reconnect; nil while that command is off.
+    internal var statusAction: ConnectionStatusAction? {
+        guard needsConnection else { return nil }
+        switch connectionAction {
+        case .connect?, .reconnect?: return connectionAction
+        case .cancel?, nil: return nil
+        }
+    }
+
+    internal var statusHelp: String? {
+        guard case .connection(let connection) = status else { return statusTitle }
+        let presentation = ConnectionStatusPresentation(connection)
+        guard case .notConnected = connection else { return presentation.help }
+        return presentation.primaryActionTitle
+    }
+
     internal static func resolve(
-        phase: ConnectionWindowPhase?,
-        connectionState: ToolbarConnectionState?,
+        connection: ConnectionDisplayStatus,
+        switchingTo: String? = nil,
         isExecuting: Bool,
         executionStartedAt: ContinuousClock.Instant?,
         switchable: [ContainerSwitchTarget],
@@ -61,31 +120,45 @@ internal struct ToolbarActivity: Equatable {
         database: Scope?,
         schema: Scope?,
         safeMode: SafeModeStatus?,
+        environment: ConnectionEnvironment = .none,
+        connectionAction: ConnectionStatusAction? = nil,
         runLocked: [ContainerSwitchTarget] = []
     ) -> ToolbarActivity {
         let status: Status
-        var failureMessage: String?
-        switch (phase, connectionState) {
-        case (.connecting, _):
-            status = .connecting
-        case (_, .connected?):
-            status = isExecuting ? .running(since: executionStartedAt) : .connected
-        case (_, .connecting?):
-            status = .reconnecting
-        case (_, .error(let message)?):
-            status = .disconnected
-            failureMessage = message.isEmpty ? nil : message
-        default:
-            status = .disconnected
+        if case .connected = connection {
+            if let switchingTo, !switchingTo.isEmpty {
+                status = .switchingDatabase(switchingTo)
+            } else if isExecuting {
+                status = .running(since: executionStartedAt)
+            } else {
+                status = .connection(.connected)
+            }
+        } else {
+            status = .connection(connection)
         }
-        let showsDatabase = !isFileBased && switchable.contains(.database)
         let showsSchema = switchable.contains(.schema) && !(schema?.name.isEmpty ?? true)
         return ToolbarActivity(
-            database: showsDatabase ? locking(database, when: runLocked.contains(.database)) : nil,
+            database: namesDatabase(switchable: switchable, isFileBased: isFileBased)
+                ? locking(database, when: runLocked.contains(.database))
+                : nil,
             schema: showsSchema ? locking(schema, when: runLocked.contains(.schema)) : nil,
             status: status,
             safeMode: safeMode,
-            failureMessage: failureMessage
+            environment: environment,
+            connectionAction: connectionAction
+        )
+    }
+
+    // The window subtitle leaves the database to the area wherever the area can show one.
+    internal static func namesDatabase(switchable: [ContainerSwitchTarget], isFileBased: Bool) -> Bool {
+        !isFileBased && switchable.contains(.database)
+    }
+
+    @MainActor
+    internal static func namesDatabase(for type: DatabaseType) -> Bool {
+        namesDatabase(
+            switchable: PluginManager.shared.switchableContainers(for: type),
+            isFileBased: PluginManager.shared.connectionMode(for: type) == .fileBased
         )
     }
 
@@ -98,23 +171,26 @@ internal struct ToolbarActivity: Equatable {
         return scope
     }
 
-    internal func statusText(at now: ContinuousClock.Instant = .now) -> String {
-        switch status {
-        case .connected:
-            return String(localized: "Connected")
-        case .running(let since):
-            guard let since else { return String(localized: "Running") }
-            return String(format: String(localized: "Running, %@ s"), Self.elapsedText(since: since, now: now))
-        case .connecting:
-            return String(localized: "Connecting")
-        case .reconnecting:
-            return String(localized: "Reconnecting")
-        case .disconnected:
-            return String(localized: "Disconnected")
-        }
+    // The Safe Mode pull-down names the environment, so where a connection points stays beside what may run there.
+    internal var safeModeTitle: String {
+        guard let safeMode else { return "" }
+        return ConnectionEnvironmentBadge(environment: environment, safeMode: safeMode.level)?.title ?? ""
     }
 
-    // VoiceOver reads the whole area as one sentence: "Database main, Schema public, Connected, Safe Mode: Silent".
+    internal var safeModeAccessibilityLabel: String? {
+        guard let safeMode else { return nil }
+        if let badge = ConnectionEnvironmentBadge(environment: environment, safeMode: safeMode.level) {
+            return badge.accessibilityLabel
+        }
+        return String(format: String(localized: "Safe Mode: %@"), safeMode.level.displayName)
+    }
+
+    internal func runningText(at now: ContinuousClock.Instant = .now) -> String {
+        guard let since = runStartedAt else { return String(localized: "Running") }
+        return String(format: String(localized: "Running, %@ s"), Self.elapsedText(since: since, now: now))
+    }
+
+    // VoiceOver reads the whole area as one sentence, "connected" included, though nothing on screen says it.
     internal func accessibilityLabel(at now: ContinuousClock.Instant = .now) -> String {
         var parts: [String] = []
         for scope in [database, schema].compactMap({ $0 }) {
@@ -124,16 +200,61 @@ internal struct ToolbarActivity: Equatable {
                 scope.name
             ))
         }
-        parts.append(statusText(at: now))
-        if let safeMode {
-            parts.append(String(format: String(localized: "Safe Mode: %@"), safeMode.level.displayName))
+        switch status {
+        case .running:
+            parts.append(runningText(at: now))
+        case .switchingDatabase:
+            parts.append(statusTitle ?? "")
+        case .connection(let connection):
+            parts.append(ConnectionStatusPresentation(connection).accessibilityStatus)
         }
-        return parts.joined(separator: ", ")
+        if let safeModeLabel = safeModeAccessibilityLabel {
+            parts.append(safeModeLabel)
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     internal static func elapsedText(since start: ContinuousClock.Instant, now: ContinuousClock.Instant) -> String {
         let elapsed = max(.zero, now - start)
         let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
         return seconds.formatted(.number.precision(.fractionLength(1)))
+    }
+}
+
+// When the area's run spinner shows: never for a run that ends inside the grace, and once shown for at least the dwell,
+// so a 9 ms query never flashes it.
+internal struct ToolbarRunReveal: Equatable {
+    private var activeSince: ContinuousClock.Instant?
+    private(set) var revealedAt: ContinuousClock.Instant?
+
+    internal var isRevealed: Bool {
+        revealedAt != nil
+    }
+
+    // Returns how long until the answer can change, nil when nothing is pending.
+    internal mutating func update(
+        isRunning: Bool,
+        since: ContinuousClock.Instant?,
+        now: ContinuousClock.Instant
+    ) -> Duration? {
+        guard isRunning else {
+            activeSince = nil
+            guard let revealedAt else { return nil }
+            let dwell = LoadingRevealPolicy.remainingDwell(revealedAt: revealedAt, now: now)
+            guard dwell > .zero else {
+                self.revealedAt = nil
+                return nil
+            }
+            return dwell
+        }
+        guard revealedAt == nil else { return nil }
+        // A known start wins, so a switch to another running tab counts that run's grace, not the previous one's.
+        activeSince = since.map { min($0, now) } ?? activeSince ?? now
+        let grace = LoadingRevealPolicy.remainingGrace(activeSince: activeSince, now: now)
+        guard grace > .zero else {
+            revealedAt = now
+            return nil
+        }
+        return grace
     }
 }

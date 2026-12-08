@@ -5,11 +5,17 @@
 
 import AppKit
 
-// The toolbar's centre, after Xcode's activity view: the database and schema as menus, the connection status, and the
-// Safe Mode level opening its menu. One item, so it centres, overflows and reads to VoiceOver as one thing.
+// The toolbar's centre, after Xcode's scheme and destination: the database and schema as menus, then the Safe Mode
+// level opening its menu. A connection that is up says nothing; work in flight and a connection that needs the user show
+// between them. One item, so it centres, overflows and reads to VoiceOver as one thing.
 @MainActor
 internal final class ToolbarActivityItem: NSToolbarItem {
     internal var activityProvider: (@MainActor () -> ToolbarActivity)?
+
+    internal var onStatusAction: (@MainActor () -> Void)? {
+        get { activityView.onStatusAction }
+        set { activityView.onStatusAction = newValue }
+    }
 
     private let activityView: ToolbarActivityView
     private let databaseEntry: NSMenuItem
@@ -102,25 +108,53 @@ private final class PullDownMenuFiller: NSObject, NSMenuDelegate {
     }
 }
 
+// A tooltip read as it shows, so the elapsed time is current without registering it again on every tick.
+@MainActor
+private final class RunSpinner: NSProgressIndicator, NSViewToolTipOwner {
+    var helpProvider: (@MainActor () -> String)?
+    private var toolTipTag: NSView.ToolTipTag?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if let toolTipTag {
+            removeToolTip(toolTipTag)
+        }
+        toolTipTag = addToolTip(bounds, owner: self, userData: nil)
+    }
+
+    func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        helpProvider?() ?? ""
+    }
+}
+
 @MainActor
 internal final class ToolbarActivityView: NSView {
     private let databaseButton: NSPopUpButton
     private let scopeSeparator = NSImageView()
     private let schemaButton: NSPopUpButton
-    private let spinner = NSProgressIndicator()
+    private let spinner = RunSpinner()
     private let statusLabel = NSTextField(labelWithString: "")
+    private let statusButton = NSButton(title: "", target: nil, action: nil)
     private let safeModeButton: NSPopUpButton
     private let stack = NSStackView()
     // NSMenu holds its delegate weakly.
     private let menuFillers: [PullDownMenuFiller]
     private var activity = ToolbarActivity.empty
-    private var elapsedTicker: Task<Void, Never>?
-    private var idealWidth = ToolbarActivityView.restingWidth
+    private var runReveal = ToolbarRunReveal()
+    private var revealTimer: Task<Void, Never>?
+    private var idealWidth: CGFloat = 0
     private var scopeFit = ToolbarScopeFit.empty
 
-    // Room for a database, a schema and the status at rest, and more for long names up to the cap.
-    private static let restingWidth: CGFloat = 380
+    internal var onStatusAction: (@MainActor () -> Void)?
+
     private static let maximumWidth: CGFloat = 520
+    private static let databaseSymbol = "cylinder"
+    private static let schemaSymbol = "square.stack.3d.up"
     internal static let scopeFloor: CGFloat = 64
 
     // Measured on macOS 27: NSToolbar sizes a view item within what its constraints allow at about priority 200. What
@@ -134,8 +168,8 @@ internal final class ToolbarActivityView: NSView {
     ) {
         let fillers = [databaseMenuDelegate, schemaMenuDelegate, safeModeMenuDelegate].map(PullDownMenuFiller.init)
         menuFillers = fillers
-        databaseButton = Self.pullDownButton(symbol: "cylinder", filler: fillers[0])
-        schemaButton = Self.pullDownButton(symbol: "square.stack.3d.up", filler: fillers[1])
+        databaseButton = Self.pullDownButton(symbol: Self.databaseSymbol, filler: fillers[0])
+        schemaButton = Self.pullDownButton(symbol: Self.schemaSymbol, filler: fillers[1])
         safeModeButton = Self.pullDownButton(symbol: SafeModeLevel.silent.iconName, filler: fillers[2])
         super.init(frame: .zero)
         configure()
@@ -148,8 +182,6 @@ internal final class ToolbarActivityView: NSView {
     }
 
     private func configure() {
-        safeModeButton.imagePosition = .imageOnly
-
         scopeSeparator.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil)
         scopeSeparator.symbolConfiguration = NSImage.SymbolConfiguration(scale: .small)
         scopeSeparator.contentTintColor = .tertiaryLabelColor
@@ -159,11 +191,22 @@ internal final class ToolbarActivityView: NSView {
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
+        spinner.helpProvider = { [weak self] in self?.activity.runningText() ?? "" }
 
         statusLabel.font = NSFont.preferredFont(forTextStyle: .body)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
+
+        // Borderless inside the area's one capsule; the symbol takes the title's color, never a status tint.
+        statusButton.isBordered = false
+        statusButton.imagePosition = .imageLeading
+        statusButton.font = NSFont.preferredFont(forTextStyle: .body)
+        statusButton.target = self
+        statusButton.action = #selector(statusButtonClicked(_:))
+        statusButton.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
+
+        safeModeButton.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
         // Both names truncate before a scope leaves (`ToolbarScopeFit`). The stack never detaches a scope itself: one
         // allowed to clip its views makes NSToolbar measure the whole area as empty.
         schemaButton.setContentCompressionResistancePriority(Self.yieldsToToolbar + 20, for: .horizontal)
@@ -174,18 +217,16 @@ internal final class ToolbarActivityView: NSView {
         let databaseFloor = databaseButton.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.scopeFloor)
         databaseFloor.priority = Self.yieldsToToolbar + 46
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-
-        for view in [databaseButton, scopeSeparator, schemaButton, spacer, spinner, statusLabel, safeModeButton] {
+        for view in [databaseButton, scopeSeparator, schemaButton, spinner, statusLabel, statusButton, safeModeButton] {
             stack.addArrangedSubview(view)
         }
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 8)
-        stack.setHuggingPriority(.defaultLow, for: .horizontal)
+        // The area's ideal width decides. A stack that hugged kept the area at the width it had with a scope hidden for
+        // room, so the scope never came back once the toolbar had room for it.
+        stack.setHuggingPriority(.init(1), for: .horizontal)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
@@ -209,43 +250,85 @@ internal final class ToolbarActivityView: NSView {
     internal func apply(_ next: ToolbarActivity, force: Bool = false) {
         guard force || next != activity else { return }
         activity = next
-        apply(next.database, to: databaseButton)
-        apply(next.schema, to: schemaButton)
+        apply(next.database, to: databaseButton, symbol: Self.databaseSymbol)
+        apply(next.schema, to: schemaButton, symbol: Self.schemaSymbol)
+        databaseButton.isEnabled = next.isLive && next.database?.lockReason == nil
+        schemaButton.isEnabled = next.isLive && next.schema?.lockReason == nil
+        safeModeButton.isEnabled = next.isLive
+        applySafeMode(next)
+        applyStatus(next)
+        refreshRunReveal()
+        updateIdealWidth(natural: measureScopeFit())
+        fitScopes()
+    }
 
-        let isLive: Bool
-        switch next.status {
-        case .connected, .running, .reconnecting: isLive = true
-        case .connecting, .disconnected: isLive = false
-        }
-        databaseButton.isEnabled = isLive && next.database?.lockReason == nil
-        schemaButton.isEnabled = isLive && next.schema?.lockReason == nil
-        safeModeButton.isEnabled = isLive
+    // Read as VoiceOver asks, so a run's elapsed time is current without a timer.
+    override internal func accessibilityLabel() -> String? {
+        activity.accessibilityLabel()
+    }
 
-        if let safeMode = next.safeMode {
-            safeModeButton.isHidden = false
-            // A pull-down that keeps its own title draws its cell's item; `image` on the button changes nothing.
-            (safeModeButton.cell as? NSPopUpButtonCell)?.menuItem?.image = NSImage(
-                systemSymbolName: safeMode.level.iconName,
-                accessibilityDescription: safeMode.level.displayName
-            )
-            safeModeButton.toolTip = safeMode.toolTip
-            safeModeButton.setAccessibilityLabel(String(format: String(localized: "Safe Mode: %@"), safeMode.level.displayName))
-        } else {
+    private func applySafeMode(_ next: ToolbarActivity) {
+        guard let safeMode = next.safeMode else {
             safeModeButton.isHidden = true
+            return
         }
+        safeModeButton.isHidden = false
+        // A pull-down that keeps its own title draws its cell's item; `image` on the button changes nothing.
+        (safeModeButton.cell as? NSPopUpButtonCell)?.menuItem?.image = NSImage(
+            systemSymbolName: safeMode.level.iconName,
+            accessibilityDescription: String(format: String(localized: "Safe Mode: %@"), safeMode.level.displayName)
+        )
+        safeModeButton.title = next.safeModeTitle
+        safeModeButton.imagePosition = next.safeModeTitle.isEmpty ? .imageOnly : .imageLeading
+        safeModeButton.toolTip = safeMode.toolTip
+        safeModeButton.setAccessibilityLabel(next.safeModeAccessibilityLabel)
+    }
 
-        statusLabel.toolTip = next.failureMessage
-        // Hidden at rest, so the stack gives its width to the names.
-        spinner.isHidden = !next.isBusy
-        if next.isBusy {
+    private func applyStatus(_ next: ToolbarActivity) {
+        let title = next.statusTitle ?? ""
+        if next.needsConnection {
+            statusButton.title = title
+            // VoiceOver reads the image's description, which defaults to the symbol's own name ("flash off").
+            statusButton.image = next.statusSymbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: title) }
+            statusButton.toolTip = next.statusHelp
+            statusButton.setAccessibilityHelp(next.statusHelp)
+            statusButton.isEnabled = next.statusAction != nil
+        }
+        setHidden(!next.needsConnection, statusButton)
+        statusLabel.stringValue = next.needsConnection ? "" : title
+        statusLabel.toolTip = next.needsConnection ? nil : next.statusHelp
+        setHidden(next.needsConnection || title.isEmpty, statusLabel)
+    }
+
+    @objc private func statusButtonClicked(_ sender: NSButton) {
+        guard activity.statusAction != nil else { return }
+        onStatusAction?()
+    }
+
+    // A run's spinner waits out the grace and then stays for the dwell (`ToolbarRunReveal`); a dial's shows at once.
+    private func refreshRunReveal() {
+        revealTimer?.cancel()
+        revealTimer = nil
+        let wait = runReveal.update(isRunning: activity.isRunning, since: activity.runStartedAt, now: .now)
+        showSpinner(activity.showsProgress || (runReveal.isRevealed && !activity.needsConnection))
+        guard let wait, window != nil else { return }
+        revealTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            self?.refreshRunReveal()
+        }
+    }
+
+    private func showSpinner(_ shows: Bool) {
+        guard spinner.isHidden == shows else { return }
+        spinner.isHidden = !shows
+        if shows {
             spinner.startAnimation(nil)
         } else {
             spinner.stopAnimation(nil)
         }
-        updateStatusText()
-        updateElapsedTimer()
         updateIdealWidth(natural: measureScopeFit())
-        fitScopes()
+        needsLayout = true
     }
 
     override internal var intrinsicContentSize: NSSize {
@@ -284,11 +367,9 @@ internal final class ToolbarActivityView: NSView {
         return natural
     }
 
-    // Not on the elapsed-time tick, so a running query never resizes the titlebar's centre. With no database or schema
-    // to name (a SQLite file), the area hugs its status rather than leaving the resting room empty.
+    // The area hugs what it shows, up to the cap; a long name truncates or leaves rather than widen it further.
     private func updateIdealWidth(natural: CGFloat) {
-        let floor = activity.database == nil && activity.schema == nil ? 0 : Self.restingWidth
-        let ideal = min(Self.maximumWidth, max(floor, natural))
+        let ideal = min(Self.maximumWidth, natural)
         guard ideal != idealWidth else { return }
         idealWidth = ideal
         invalidateIntrinsicContentSize()
@@ -317,8 +398,13 @@ internal final class ToolbarActivityView: NSView {
         view.alignmentRect(forFrame: NSRect(origin: .zero, size: view.fittingSize)).width
     }
 
-    private func apply(_ scope: ToolbarActivity.Scope?, to button: NSPopUpButton) {
+    private func apply(_ scope: ToolbarActivity.Scope?, to button: NSPopUpButton, symbol: String) {
         guard let scope else { return }
+        // VoiceOver names a pull-down by its item's image, which otherwise describes the symbol ("Cylinder shape").
+        (button.cell as? NSPopUpButtonCell)?.menuItem?.image = NSImage(
+            systemSymbolName: symbol,
+            accessibilityDescription: scope.entityName
+        )
         button.title = scope.name
         button.toolTip = scope.lockReason ?? String(format: String(localized: "Switch %@"), scope.entityName)
         button.setAccessibilityLabel(String(
@@ -328,50 +414,17 @@ internal final class ToolbarActivityView: NSView {
         ))
     }
 
-    private func updateStatusText() {
-        let now = ContinuousClock.now
-        let text = activity.statusText(at: now)
-        setAccessibilityLabel(activity.accessibilityLabel(at: now))
-        guard statusLabel.stringValue != text else { return }
-        let previousWidth = statusLabel.intrinsicContentSize.width
-        statusLabel.stringValue = text
-        // A run's elapsed time widens the status and leaves the scopes less room.
-        guard statusLabel.intrinsicContentSize.width != previousWidth else { return }
-        measureScopeFit()
-        needsLayout = true
-    }
-
-    // Only while a run on screen reports its elapsed time; a tenth of a second is the precision it shows.
-    private func updateElapsedTimer() {
-        guard window != nil, case .running(let since?) = activity.status, since <= .now else {
-            stopElapsedTicker()
-            return
-        }
-        guard elapsedTicker == nil else { return }
-        elapsedTicker = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(100))
-                guard let self, !Task.isCancelled else { return }
-                self.updateStatusText()
-            }
-        }
-    }
-
-    private func stopElapsedTicker() {
-        elapsedTicker?.cancel()
-        elapsedTicker = nil
-    }
-
     override internal func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         guard newWindow == nil else { return }
-        stopElapsedTicker()
+        revealTimer?.cancel()
+        revealTimer = nil
     }
 
     override internal func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
-        updateElapsedTimer()
+        refreshRunReveal()
     }
 
     // No bezel or arrow: the toolbar's glass draws one capsule around the whole area.

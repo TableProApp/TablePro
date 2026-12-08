@@ -91,7 +91,7 @@ extension PluginManager {
         try recordStagedUpdate(at: stagedURL, replacing: existing)
     }
 
-    // Otherwise Relaunch to Update would offer builds this app drops at launch.
+    // Otherwise Install Update would offer builds this app drops at launch.
     func dropStagedUpdatesThisAppCannotLoad() {
         var dropped = false
         for pluginId in stagedPluginIds.sorted() where !Self.stagedUpdateLoads(pluginId: pluginId, in: userPluginsDir) {

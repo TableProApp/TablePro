@@ -7,11 +7,16 @@ struct SoftwareUpdateSummary: Equatable {
 }
 
 extension UpdateStatus {
+    // The relaunch that installs is "Install Update" wherever it is offered: the app menu, Settings and the notification.
+    static var installActionTitle: String {
+        String(localized: "Install Update")
+    }
+
     var menuTitle: String {
         switch indicator {
         case .hidden: String(localized: "Check for Updates…")
         case .updateAvailable: String(localized: "Update Available…")
-        case .relaunchToUpdate: String(localized: "Relaunch to Update")
+        case .relaunchToUpdate: Self.installActionTitle
         }
     }
 
@@ -20,27 +25,16 @@ extension UpdateStatus {
         switch app {
         case .idle: String(localized: "Check for Updates…")
         case .available: String(localized: "Update Available…")
-        case .readyToInstall: String(localized: "Relaunch to Update")
+        case .readyToInstall: Self.installActionTitle
         }
     }
 
-    var indicatorTitle: String? {
+    // A state, not an action, for the Software Update row in General.
+    var pendingTitle: String? {
         switch indicator {
         case .hidden: nil
         case .updateAvailable: String(localized: "Update Available")
-        case .relaunchToUpdate: String(localized: "Relaunch to Update")
-        }
-    }
-
-    var indicatorHelp: String? {
-        switch indicator {
-        case .hidden:
-            return nil
-        case .updateAvailable:
-            guard let release = app.release else { return nil }
-            return String(format: String(localized: "TablePro %@ is available."), release.version)
-        case .relaunchToUpdate:
-            return String(localized: "Relaunch TablePro to finish updating.")
+        case .relaunchToUpdate: String(localized: "Ready to Install")
         }
     }
 
@@ -54,8 +48,8 @@ extension UpdateStatus {
         case .readyToInstall(let release):
             return SoftwareUpdateSummary(
                 headline: String(format: String(localized: "TablePro %@ is ready to install"), release.version),
-                detail: String(localized: "Relaunch TablePro to finish updating."),
-                actionTitle: String(localized: "Relaunch")
+                detail: readyMessage,
+                actionTitle: Self.installActionTitle
             )
         case .available(let release):
             return SoftwareUpdateSummary(
@@ -74,7 +68,7 @@ extension UpdateStatus {
             return SoftwareUpdateSummary(
                 headline: current,
                 detail: pluginsLine,
-                actionTitle: String(localized: "Relaunch")
+                actionTitle: Self.installActionTitle
             )
         }
     }
@@ -90,9 +84,9 @@ extension UpdateStatus {
             : String(localized: "TablePro relaunches to install it and reopens your connections.")
     }
 
-    var stagedPluginsHeader: String? {
-        guard !stagedPlugins.isEmpty, readyAppRelease != nil else { return nil }
-        return String(localized: "Also updating:")
+    var stagedPluginsTitle: String? {
+        guard !stagedPlugins.isEmpty else { return nil }
+        return readyAppRelease == nil ? String(localized: "Plugin Updates") : String(localized: "Also Updating")
     }
 
     private var stagedPluginsSentence: String? {
