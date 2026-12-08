@@ -97,21 +97,7 @@ internal struct AccountRecoveryKeySheet: View {
         ) {
             VStack(spacing: 16) {
                 if flow.hasKey {
-                    AccountRecoveryKeyGrid(groups: flow.groups)
-
-                    HStack(spacing: 8) {
-                        Button(String(localized: "Copy")) {
-                            copySecret(flow.keyText)
-                            AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
-                        }
-                        .accessibilityLabel(Text("Copy recovery key"))
-                        .accessibilityIdentifier("account-recovery-key-copy")
-
-                        Button(String(localized: "Print…")) {
-                            AccountRecoveryKeyPrinter.print(groups: flow.groups)
-                        }
-                        .accessibilityIdentifier("account-recovery-key-print")
-                    }
+                    AccountRecoveryKeyPanel(groups: flow.groups, copySecret: copySecret)
                 } else if flow.isWorking {
                     AccountKeysLoadingRow(label: String(localized: "Making your recovery key"))
                 } else if flow.failure != nil {
@@ -203,22 +189,8 @@ internal struct AccountRecoveryKeySheet: View {
                 : String(localized: "This Mac couldn't reach the server. Your recovery key takes effect once it does. Keep it somewhere safe."),
             identifier: "account-recovery-key-queued"
         ) {
-            VStack(spacing: 16) {
-                AccountRecoveryKeyGrid(groups: flow.groups)
-
-                HStack(spacing: 8) {
-                    Button(String(localized: "Copy")) {
-                        copySecret(flow.keyText)
-                        AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
-                    }
-                    .accessibilityLabel(Text("Copy recovery key"))
-
-                    Button(String(localized: "Print…")) {
-                        AccountRecoveryKeyPrinter.print(groups: flow.groups)
-                    }
-                }
-            }
-            .padding(.horizontal)
+            AccountRecoveryKeyPanel(groups: flow.groups, copySecret: copySecret)
+                .padding(.horizontal)
             .padding(.bottom)
         } actions: {
             Button(String(localized: "Done"), action: onClose)
@@ -291,10 +263,22 @@ internal struct AccountKeepDeviceToggle: View {
         return String(localized: "Asks for approval again")
     }
 
+    static func detail(_ reviewed: ReviewedDeviceInfo) -> String {
+        let device = reviewed.device
+        guard !device.thisDevice, let platform = AccountKeysText.platform(device.platform) else { return subtitle(reviewed) }
+        if reviewed.canKeep {
+            return String(format: String(localized: "%@, you compared words with it"), platform)
+        }
+        if device.device == nil {
+            return String(format: String(localized: "%@, removed"), platform)
+        }
+        return String(format: String(localized: "%@, asks for approval again"), platform)
+    }
+
     var body: some View {
         Toggle(isOn: isOn) {
             Text(verbatim: AccountKeysText.deviceName(device.name))
-            Text(verbatim: [AccountKeysText.platform(device.platform), Self.subtitle(reviewed)].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: Self.detail(reviewed))
         }
         .disabled(!isEnabled)
         .accessibilityIdentifier("account-keep-device-\(device.keyDevice)")

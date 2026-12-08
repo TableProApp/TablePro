@@ -10,16 +10,16 @@ extension AppDelegate: NSMenuItemValidation {
         NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: AboutPanelCredits.attributedString()])
     }
 
-    @objc func showAcknowledgements(_ sender: Any?) {
-        AcknowledgementsWindowController.present()
-    }
-
     @objc func showSupport(_ sender: Any?) {
         SupportWindowController.present(from: .support)
     }
 
     @objc func showSetupGuide(_ sender: Any?) {
         SetupGuidePresenter.shared.presentFromMenu()
+    }
+
+    @objc func showKeyboardShortcuts(_ sender: Any?) {
+        WindowOpener.shared.openSettings(tab: .keyboard)
     }
 
     @objc func checkForUpdates(_ sender: Any?) {
@@ -116,28 +116,12 @@ extension AppDelegate: NSMenuItemValidation {
         SampleDatabaseLauncher.open()
     }
 
-    @objc func resetSampleDatabase(_ sender: Any?) {
-        SampleDatabaseLauncher.reset()
-    }
-
-    @objc func openWebsite(_ sender: Any?) {
-        open(MainMenuLink.website)
-    }
-
     @objc func openDocumentation(_ sender: Any?) {
         open(MainMenuLink.documentation)
     }
 
-    @objc func openIntegrationsDirectory(_ sender: Any?) {
-        open(MainMenuLink.integrations)
-    }
-
     @objc func openChangelog(_ sender: Any?) {
         WhatsNewWindowController.present()
-    }
-
-    @objc func openGitHubRepository(_ sender: Any?) {
-        open(MainMenuLink.repository)
     }
 
     @objc func reportAnIssue(_ sender: Any?) {
@@ -182,13 +166,12 @@ enum MainMenuLink {
     static let changelog = "https://docs.tablepro.app/changelog"
     static let website = "https://tablepro.app"
     static let documentation = "https://docs.tablepro.app"
-    static let integrations = "https://tablepro.app/integrations"
     static let repository = "https://github.com/TableProApp/TablePro"
     static let issues = "https://github.com/TableProApp/TablePro/issues"
+    // The About panel opens its links through NSWorkspace, so the in-app window is reached through the URL scheme.
+    static let acknowledgements = "tablepro://acknowledgements"
 }
 
-/// The About panel's credits line, kept out of the delegate so the menu action stays
-/// a single call.
 enum AboutPanelCredits {
     static func attributedString() -> NSAttributedString {
         let style: [NSAttributedString.Key: Any] = [
@@ -196,21 +179,32 @@ enum AboutPanelCredits {
             .foregroundColor: NSColor.secondaryLabelColor
         ]
         let credits = NSMutableAttributedString()
-        let links: [(String, String)] = [
-            (String(localized: "Website"), MainMenuLink.website),
-            ("GitHub", MainMenuLink.repository),
-            (String(localized: "Documentation"), MainMenuLink.documentation),
-            (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString)
+        // Two lines, so the panel's width never wraps a separator to the start of a line.
+        let lines: [[(String, String)]] = [
+            [
+                (String(localized: "Website"), MainMenuLink.website),
+                ("GitHub", MainMenuLink.repository),
+                (String(localized: "Documentation"), MainMenuLink.documentation)
+            ],
+            [
+                (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString),
+                (String(localized: "Acknowledgements"), MainMenuLink.acknowledgements)
+            ]
         ]
-        for (index, link) in links.enumerated() {
-            if index > 0 {
-                credits.append(NSAttributedString(string: "  |  ", attributes: style))
+        for (lineIndex, links) in lines.enumerated() {
+            if lineIndex > 0 {
+                credits.append(NSAttributedString(string: "\n", attributes: style))
             }
-            let attributed = NSMutableAttributedString(string: link.0, attributes: style)
-            if let url = URL(string: link.1) {
-                attributed.addAttribute(.link, value: url, range: NSRange(location: 0, length: attributed.length))
+            for (index, link) in links.enumerated() {
+                if index > 0 {
+                    credits.append(NSAttributedString(string: "  |  ", attributes: style))
+                }
+                let attributed = NSMutableAttributedString(string: link.0, attributes: style)
+                if let url = URL(string: link.1) {
+                    attributed.addAttribute(.link, value: url, range: NSRange(location: 0, length: attributed.length))
+                }
+                credits.append(attributed)
             }
-            credits.append(attributed)
         }
         let centered = NSMutableParagraphStyle()
         centered.alignment = .center

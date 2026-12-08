@@ -60,7 +60,7 @@ internal struct DatabaseTreeMenuContext {
     internal var canGenerateRows: Bool = false
 
     /// Whether this connection has a dump tool at all. Backing up writes nothing to the database,
-    /// so safe mode does not gate it, which is the same rule File > Backup Dump follows.
+    /// so safe mode does not gate it, which is the same rule File > Back Up Database follows.
     internal var canBackUp: Bool = false
     /// Whether the driver can create a table, from `CreateTableEligibility`.
     internal var canCreateTable: Bool = false

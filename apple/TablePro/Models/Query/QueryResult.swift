@@ -194,7 +194,7 @@ struct TableInfo: Identifiable, Hashable, Sendable {
             }
         }
 
-        /// Whether the Backup Dump sheet lists this kind as an object to narrow a dump to.
+        /// Whether the Back Up sheet lists this kind as an object to narrow a dump to.
         ///
         /// Measured: `mysqldump 8.4.11` and `mariadb-dump 12.3.3` write a partitioned table's
         /// `CREATE TABLE ... PARTITION BY` and all of its rows when handed the parent by name, and

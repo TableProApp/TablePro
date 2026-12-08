@@ -24,6 +24,21 @@ internal struct SignInView: View {
     let onClose: () -> Void
 
     var body: some View {
+        if model.showsDevices {
+            DeviceLimitView(
+                model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)),
+                step: DeviceLimitView.Step(
+                    back: { model.showsDevices = false },
+                    resolved: { model.settle(showsDevices: false) },
+                    leave: onClose
+                )
+            )
+        } else {
+            summary
+        }
+    }
+
+    private var summary: some View {
         VStack(spacing: 20) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
@@ -47,9 +62,6 @@ internal struct SignInView: View {
         .padding(.top, 28)
         .padding(.bottom, 24)
         .frame(width: 440)
-        .sheet(isPresented: $model.presentsDeviceLimit, onDismiss: { model.settle(presentsSheet: false) }) {
-            DeviceLimitSheet(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
-        }
     }
 
     private var signInContent: some View {
@@ -257,7 +269,11 @@ internal struct SignInView: View {
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
 
-                Text("Your plan is in use on 3 other devices. Remove one to use it on this Mac. Until then, TablePro works on the Free plan here.")
+                Text(verbatim: AccountDeviceText.inUseElsewhere(count: model.otherDevices))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Remove one to use your plan on this Mac. Until then, TablePro works on the Free plan here.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -265,7 +281,7 @@ internal struct SignInView: View {
 
             VStack(spacing: 10) {
                 Button {
-                    model.presentsDeviceLimit = true
+                    model.showsDevices = true
                 } label: {
                     Text("Choose a Device…")
                         .frame(maxWidth: .infinity)

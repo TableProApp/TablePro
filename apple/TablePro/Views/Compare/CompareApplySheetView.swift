@@ -414,10 +414,11 @@ internal struct CompareApplySheetView: View {
                 .font(.callout)
             }
             Spacer(minLength: 0)
+            // Neither button takes Return: applying writes to the target, and HIG Alerts keeps Cancel off the default.
             Button("Cancel") {
                 callback(.cancel)
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("compare.apply.cancel")
             Button(applyTitle, role: .destructive) {
                 callback(.apply)

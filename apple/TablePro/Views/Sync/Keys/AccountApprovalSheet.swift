@@ -141,7 +141,11 @@ internal struct AccountApprovalSheet: View {
         case .starting, .waiting, .chosen, .confirmed:
             AccountKeysLoadingRow(label: waitingLabel)
         case .compare(let words):
-            AccountApprovalWords(words: words)
+            // The same numbered words a team member compares, so both checks read alike.
+            TeamFingerprintWords(words: words)
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("account-approval-words")
         case .approved, .takenElsewhere, .cancelled, .refused, .withdrawn, .expired, .failed:
             EmptyView()
         }
@@ -161,7 +165,7 @@ internal struct AccountApprovalSheet: View {
     @ViewBuilder
     private var auxiliary: some View {
         if case .compare = flow.phase {
-            Button(String(localized: "They Don't Match")) {
+            Button(String(localized: "Words Don't Match")) {
                 Task { await flow.wordsDiffer() }
             }
             .disabled(flow.isWorking)
@@ -183,7 +187,7 @@ internal struct AccountApprovalSheet: View {
         case .compare:
             Button(String(localized: "Cancel"), action: onClose)
                 .keyboardShortcut(.cancelAction)
-            Button(String(localized: "The Words Match")) {
+            Button(String(localized: "Words Match")) {
                 Task { await flow.wordsMatch() }
             }
             .keyboardShortcut(.defaultAction)
@@ -229,26 +233,6 @@ private struct AccountApprovalRequestDetails: View {
 }
 
 // The five words, large enough to read aloud and compare across two screens. They are never selectable or copied.
-private struct AccountApprovalWords: View {
-    let words: [String]
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ForEach(words.indices, id: \.self) { index in
-                Text(verbatim: words[index])
-                    .font(.title2.weight(.semibold))
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(String(format: String(localized: "The words: %@"), words.joined(separator: ", "))))
-        .accessibilityIdentifier("account-approval-words")
-    }
-}
-
 private struct AccountApprovalTimeLeft: View {
     let expiresAt: Date
 

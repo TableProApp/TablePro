@@ -24,6 +24,7 @@ struct SyncMoveSheet: View {
 
     @State private var step: Step = .loading
     @State private var plan: MovePlanInfo?
+    // Set Up Recovery Key or Approve This Mac, shown in place of the move as a step of this sheet (HIG Sheets).
     @State private var keysSheet: SyncMoveKeysStep?
     // Why the move goes on without its last iCloud pass, once the sheet said so; nil while the pass is to run.
     @State private var skipsLastICloudPass: ICloudUnavailable?
@@ -32,6 +33,25 @@ struct SyncMoveSheet: View {
     private static let logger = Logger(subsystem: "com.TablePro", category: "SyncMoveSheet")
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let keysStep = keysSheet {
+                keysSheetContent(keysStep)
+            } else {
+                moveContent
+            }
+        }
+        .task {
+            await loadPlan()
+        }
+        .onReceive(AccountServices.shared.events.receive(on: DispatchQueue.main)) { _ in
+            // The account's own sign-in over a license key's keeps the session, and the move goes on under it.
+            guard FeatureAccess.shared.state.sessionID != session || !FeatureAccess.shared.state.isSignedIn else { return }
+            keysSheet = nil
+            dismiss()
+        }
+    }
+
+    private var moveContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(fromICloud ? String(localized: "Move to TablePro Sync") : String(localized: "Upload to TablePro Sync"))
@@ -59,21 +79,9 @@ struct SyncMoveSheet: View {
         .frame(width: 480)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-sync-move-sheet")
-        .task {
-            await loadPlan()
-        }
-        .sheet(item: $keysSheet) { keysStep in
-            keysSheetContent(keysStep)
-        }
-        .onReceive(AccountServices.shared.events.receive(on: DispatchQueue.main)) { _ in
-            // The account's own sign-in over a license key's keeps the session, and the move goes on under it.
-            guard FeatureAccess.shared.state.sessionID != session || !FeatureAccess.shared.state.isSignedIn else { return }
-            keysSheet = nil
-            dismiss()
-        }
     }
 
-    // The recovery key and the approval are their own sheets (core ADR 0056); a finished one runs the move again.
+    // A finished recovery key or approval step runs the move again (core ADR 0056).
     @ViewBuilder
     private func keysSheetContent(_ keysStep: SyncMoveKeysStep) -> some View {
         switch keysStep {
@@ -86,7 +94,7 @@ struct SyncMoveSheet: View {
                 keysFinished(SyncMoveKeysNext.after(result))
             }
         case .openEncryptionSettings, .signIn, .checkAgain:
-            EmptyView()
+            moveContent
         }
     }
 

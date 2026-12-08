@@ -245,11 +245,11 @@ struct ShareSheetModelTests {
     func footer() async {
         let free = makeModel(service: FakeShareService(limits: .free(live: 3)))
         await free.load()
-        #expect(free.footer == formatted("Free · %1$lld of %2$lld links · first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
+        #expect(free.footer == formatted("Free: %1$lld of %2$lld links, first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
 
         let pro = makeModel(service: FakeShareService(limits: .pro(live: 12)))
         await pro.load()
-        #expect(pro.footer == formatted("Pro · %lld links", Int64(12)))
+        #expect(pro.footer == formatted("Pro: %lld links", Int64(12)))
     }
 
     @Test("A password over 128 characters and SQL over 262,144 characters block Create with a reason")
@@ -281,7 +281,7 @@ struct ShareSheetModelTests {
         #expect(model.teams.map(\.id) == ["team_acme", "team_closed"])
         model.target = .team("team_acme")
         #expect(try #require(model.makeDraft()).teamID == "team_acme")
-        #expect(model.footer == formatted("%1$@ · %2$lld of %3$lld links", "Acme", Int64(4), Int64(1_000)))
+        #expect(model.footer == formatted("%1$@: %2$lld of %3$lld links", "Acme", Int64(4), Int64(1_000)))
 
         model.target = .personal
         #expect(try #require(model.makeDraft()).teamID == nil)
@@ -857,7 +857,7 @@ struct ShareSheetModelTests {
     func countsAreGrouped() async {
         let free = makeModel(Self.resultRequest(rows: 1_200, total: 48_210), service: FakeShareService(limits: .free()))
         await free.load()
-        #expect(free.footer == formatted("Free · %1$lld of %2$lld links · first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
+        #expect(free.footer == formatted("Free: %1$lld of %2$lld links, first %3$lld rows", Int64(3), Int64(5), Int64(1_000)))
         #expect(free.footer?.contains(1_000.formatted()) == true)
         #expect(free.capNote?.contains(1_000.formatted()) == true)
         #expect(free.capNote?.contains(48_210.formatted()) == true)

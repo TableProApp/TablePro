@@ -11,6 +11,7 @@ import TableProPluginKit
 import TableProSQLFile
 import TableProSQLGrammar
 import TableProUtilities
+import UniformTypeIdentifiers
 
 struct ImportDialog: View {
     @ObservedObject private var pluginManager = PluginManager.shared
@@ -42,6 +43,9 @@ struct ImportDialog: View {
     @State private var hostWindow: NSWindow?
 
     @State private var hasPreviewError = false
+    @State private var isDropTargeted = false
+    // Each pick or drop takes a number, so a drop whose file arrives late cannot replace a newer choice.
+    @State private var fileChoice = 0
     @State private var loadFileTask: Task<Void, Never>?
     @State private var importTask: Task<Void, Never>?
 
@@ -154,6 +158,17 @@ struct ImportDialog: View {
             footerView
         }
         .frame(width: 600)
+        // A file dropped on the form replaces the current one, as Change File… does.
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            acceptDrop(providers)
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     // MARK: - Plugin Helpers
@@ -329,13 +344,7 @@ struct ImportDialog: View {
             return
         }
 
-        let options = availableFormats.map {
-            ImportFormatOption(
-                id: type(of: $0).formatId,
-                name: type(of: $0).formatDisplayName,
-                acceptedFileExtensions: type(of: $0).acceptedFileExtensions
-            )
-        }
+        let options = formatOptions
         guard !options.isEmpty else { return }
 
         let url = await ImportFilePanel.present(
@@ -343,13 +352,44 @@ struct ImportDialog: View {
             message: String(localized: "Select a file to import"),
             in: window
         )
-        guard let url, case .format(let formatId) = ImportFileFormatResolver.match(url, among: options) else { return }
+        guard let url else { return }
+        fileChoice += 1
+        adoptFile(url)
+    }
 
+    private var formatOptions: [ImportFormatOption] {
+        availableFormats.map {
+            ImportFormatOption(
+                id: type(of: $0).formatId,
+                name: type(of: $0).formatDisplayName,
+                acceptedFileExtensions: type(of: $0).acceptedFileExtensions
+            )
+        }
+    }
+
+    private func adoptFile(_ url: URL) {
+        guard case .format(let formatId) = ImportFileFormatResolver.match(url, among: formatOptions) else { return }
         selectedFormatId = formatId
         loadFileTask?.cancel()
-        self.loadFileTask = Task {
-            await self.loadFile(url)
+        loadFileTask = Task {
+            await loadFile(url)
         }
+    }
+
+    private func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard case .form = phase,
+              let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
+        else { return false }
+        fileChoice += 1
+        let choice = fileChoice
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+            guard let data = data as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
+            Task { @MainActor in
+                guard choice == fileChoice, isPresented, case .form = phase else { return }
+                adoptFile(url)
+            }
+        }
+        return true
     }
 
     @MainActor

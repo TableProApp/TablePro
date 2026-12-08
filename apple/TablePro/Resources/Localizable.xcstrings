@@ -6672,6 +6672,9 @@
         }
       }
     },
+    "%@, asks for approval again" : {
+
+    },
     "%@, changed in a part not shown" : {
 
     },
@@ -6863,6 +6866,12 @@
         }
       }
     },
+    "%@, removed" : {
+
+    },
+    "%@, removed, keys not changed yet" : {
+
+    },
     "%@, running" : {
       "localizations" : {
         "fr" : {
@@ -6884,6 +6893,9 @@
       }
     },
     "%@, without checking stored values" : {
+
+    },
+    "%@, you compared words with it" : {
 
     },
     "%@: %@" : {
@@ -8959,6 +8971,9 @@
         }
       }
     },
+    "%1$@, added %2$@" : {
+
+    },
     "%1$@, approved %2$@" : {
       "localizations" : {
         "fr" : {
@@ -9009,7 +9024,13 @@
         }
       }
     },
+    "%1$@, expires %2$@" : {
+
+    },
     "%1$@, from %2$@ to %3$@" : {
+
+    },
+    "%1$@, last seen %2$@" : {
 
     },
     "%1$@, line %2$d: %3$@" : {
@@ -9163,6 +9184,9 @@
       }
     },
     "%1$@: %2$@, %3$@." : {
+
+    },
+    "%1$@: %2$lld of %3$lld links" : {
 
     },
     "%1$@: %2$lld rows" : {
@@ -36245,6 +36269,9 @@
         }
       }
     },
+    "Back Up Database…" : {
+
+    },
     "Back Up…" : {
       "localizations" : {
         "fr" : {
@@ -36437,6 +36464,12 @@
           }
         }
       }
+    },
+    "Backup Cancelled" : {
+
+    },
+    "Backup Complete" : {
+
     },
     "Backup Database" : {
       "localizations" : {
@@ -36656,6 +36689,9 @@
         }
       }
     },
+    "Backup Failed" : {
+
+    },
     "Backup finished" : {
       "localizations" : {
         "fr" : {
@@ -36695,6 +36731,9 @@
           }
         }
       }
+    },
+    "Backup Finished With Problems" : {
+
     },
     "Backups" : {
       "extractionState" : "stale",
@@ -46050,6 +46089,9 @@
       }
     },
     "Choose the SQLite extension library to load in its place." : {
+
+    },
+    "Choose Two Databases to Compare" : {
 
     },
     "Choose Type" : {
@@ -64143,6 +64185,12 @@
       }
     },
     "Couldn't Load Table Info" : {
+
+    },
+    "Couldn't Load Tables" : {
+
+    },
+    "Couldn't load tables: %@" : {
 
     },
     "Couldn't Load the Diagram" : {
@@ -86589,6 +86637,9 @@
         }
       }
     },
+    "Every device your plan allows is in use. Remove one to use it on this Mac. Until then, TablePro works on the Free plan here." : {
+
+    },
     "Every difference in the included tables is switched off in Options or excluded row by row." : {
       "localizations" : {
         "fr" : {
@@ -98672,6 +98723,9 @@
           }
         }
       }
+    },
+    "Free: %1$lld of %2$lld links, first %3$lld rows" : {
+
     },
     "FreeTDS could not set up the login." : {
       "extractionState" : "manual",
@@ -115239,6 +115293,9 @@
         }
       }
     },
+    "Keyboard Shortcuts" : {
+
+    },
     "Keys" : {
       "localizations" : {
         "fr" : {
@@ -131577,6 +131634,9 @@
 
     },
     "Needs PostgreSQL 10 or later." : {
+
+    },
+    "Needs the Pro plan." : {
 
     },
     "Needs the PROCESS privilege to tell a table in its own file from one in a shared tablespace." : {
@@ -149279,6 +149339,9 @@
     "Opens the database file set in General, on this Mac. For a file on another computer, choose Remote Server over SSH." : {
 
     },
+    "Opens the plans in your browser." : {
+
+    },
     "Opens the Pro plan details in your browser." : {
       "localizations" : {
         "fr" : {
@@ -159645,6 +159708,9 @@
           }
         }
       }
+    },
+    "Pro: %lld links" : {
+
     },
     "Procedure" : {
       "extractionState" : "manual",
@@ -173677,6 +173743,12 @@
         }
       }
     },
+    "Restore Cancelled" : {
+
+    },
+    "Restore Complete" : {
+
+    },
     "Restore Database" : {
       "localizations" : {
         "fr" : {
@@ -173716,6 +173788,9 @@
           }
         }
       }
+    },
+    "Restore Database…" : {
+
     },
     "Restore default rules" : {
       "localizations" : {
@@ -182404,6 +182479,9 @@
         }
       }
     },
+    "Saved Selections" : {
+
+    },
     "Saves already committed stay committed. You will not be able to restore their previous values." : {
       "localizations" : {
         "fr" : {
@@ -185647,6 +185725,9 @@
           }
         }
       }
+    },
+    "See Plans" : {
+
     },
     "See which queries you run most, which run slowest, and which got slower." : {
       "localizations" : {
@@ -231177,6 +231258,9 @@
     "This Mac Wasn't Approved" : {
 
     },
+    "This Mac, added %@" : {
+
+    },
     "This Mac's clock is too far out of sync with the domain controller." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -248488,6 +248572,9 @@
         }
       }
     },
+    "Welcome Tour" : {
+
+    },
     "What a function returns, absent for a procedure" : {
       "localizations" : {
         "fr" : {
@@ -253438,6 +253525,9 @@
           }
         }
       }
+    },
+    "Your plan is in use on ^[%lld other device](inflect: true)" : {
+
     },
     "Your plan is in use on 3 other devices" : {
       "localizations" : {

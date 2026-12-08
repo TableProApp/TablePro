@@ -392,6 +392,18 @@ internal final class CompareSyncWindowController: NSWindowController,
         )
         save.target = self
         menu.addItem(save)
+        let profiles = session.savedProfiles
+        guard !profiles.isEmpty else { return }
+        let delete = NSMenuItem(title: String(localized: "Delete"), action: nil, keyEquivalent: "")
+        let deleteMenu = NSMenu(title: delete.title)
+        for profile in profiles {
+            let entry = NSMenuItem(title: profile.name, action: #selector(deleteProfile(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = profile.id
+            deleteMenu.addItem(entry)
+        }
+        delete.submenu = deleteMenu
+        menu.addItem(delete)
     }
 
     private func describe(_ profile: CompareSyncProfile) -> String {
@@ -406,6 +418,12 @@ internal final class CompareSyncWindowController: NSWindowController,
               let profile = session.savedProfiles.first(where: { $0.id == id }) else { return }
         guard session.apply(profile) else { return }
         refreshEndpointChrome()
+    }
+
+    @objc private func deleteProfile(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let profile = session.savedProfiles.first(where: { $0.id == id }) else { return }
+        session.deleteProfile(profile)
     }
 
     /// The name is asked for in an alert rather than in the Options popover, because a user who has
@@ -694,7 +712,7 @@ internal final class CompareSyncWindowController: NSWindowController,
 
     private func showApplySheet() {
         guard let window else { return }
-        let sheet = EscapeDismissingHostingController(
+        let sheet = NSHostingController(
             rootView: CompareApplySheetView(session: session) { [weak self] choice in
                 guard let self else { return }
                 self.dismissSheet()
@@ -768,15 +786,5 @@ internal final class CompareSyncWindowController: NSWindowController,
         // Stays listed until the run itself ends: a statement already sent can still be writing.
         session.cancelRunningWork()
         Self.controllers = Self.controllers.filter { $0.value !== self }
-    }
-}
-
-/// Cancel is the sheet's default button, per the HIG's rule for a destructive confirmation, so it
-/// carries the Return shortcut and cannot also carry Escape. A sheet still has to answer Escape,
-/// which is what `cancelOperation` is.
-@MainActor
-private final class EscapeDismissingHostingController<Content: View>: NSHostingController<Content> {
-    override func cancelOperation(_ sender: Any?) {
-        presentingViewController?.dismiss(self)
     }
 }

@@ -36,19 +36,49 @@ struct MainMenuStructureTests {
         #expect(MainMenuLink.changelog == "https://docs.tablepro.app/changelog")
     }
 
-    @Test("Help opens the integrations directory right after Documentation")
-    func integrationsDirectoryIsReachable() throws {
+    @Test("Help holds the documentation, the tour, the sample, shortcuts, the issue tracker and support, and nothing else")
+    func helpMenuContents() throws {
         let help = try #require(buildMenu().items.first { $0.title == String(localized: "Help") }?.submenu)
-        let titles = help.items.map(\.title)
-        let documentation = try #require(titles.firstIndex(of: String(localized: "Documentation")))
-        let index = try #require(titles.firstIndex(of: String(localized: "Integrations")))
-        #expect(index == documentation + 1)
-        let item = help.items[index]
-        #expect(item.action == #selector(AppDelegate.openIntegrationsDirectory(_:)))
-        #expect(item.target == nil)
-        #expect(item.keyEquivalent.isEmpty)
-        #expect(AppDelegate().validateMenuItem(item))
-        #expect(MainMenuLink.integrations == "https://tablepro.app/integrations")
+        let entries = help.items.filter { !$0.isSeparatorItem }
+        #expect(entries.map(\.title) == [
+            String(localized: "Documentation"),
+            String(localized: "What's New"),
+            String(localized: "Welcome Tour"),
+            String(localized: "Open Sample Database"),
+            String(localized: "Keyboard Shortcuts"),
+            String(localized: "Report an Issue"),
+            String(localized: "Support TablePro")
+        ])
+        #expect(entries.map(\.action) == [
+            #selector(AppDelegate.openDocumentation(_:)),
+            #selector(AppDelegate.openChangelog(_:)),
+            #selector(AppDelegate.showSetupGuide(_:)),
+            #selector(AppDelegate.openSampleDatabase(_:)),
+            #selector(AppDelegate.showKeyboardShortcuts(_:)),
+            #selector(AppDelegate.reportAnIssue(_:)),
+            #selector(AppDelegate.showSupport(_:))
+        ])
+        #expect(entries.allSatisfy { $0.target == nil && $0.keyEquivalent.isEmpty })
+    }
+
+    @Test("The About panel's credits link Website, GitHub, Documentation, Sponsor and Acknowledgements")
+    func aboutCreditsLinks() throws {
+        let credits = AboutPanelCredits.attributedString()
+        var links: [String: URL] = [:]
+        credits.enumerateAttribute(.link, in: NSRange(location: 0, length: credits.length)) { value, range, _ in
+            guard let url = value as? URL else { return }
+            links[(credits.string as NSString).substring(with: range)] = url
+        }
+        #expect(links[String(localized: "Website")]?.absoluteString == MainMenuLink.website)
+        #expect(links["GitHub"]?.absoluteString == MainMenuLink.repository)
+        #expect(links[String(localized: "Documentation")]?.absoluteString == MainMenuLink.documentation)
+        #expect(links[String(localized: "Sponsor")] != nil)
+        #expect(links[String(localized: "Acknowledgements")]?.absoluteString == MainMenuLink.acknowledgements)
+        let link = try #require(URL(string: MainMenuLink.acknowledgements))
+        guard case .success(.showAcknowledgements) = DeeplinkParser.parse(link) else {
+            Issue.record("The Acknowledgements link must open the acknowledgements window")
+            return
+        }
     }
 
     @Test("The app menu opens MCP Activity without an active connection")
@@ -99,7 +129,7 @@ struct MainMenuStructureTests {
         #expect(data.items[editIndex].action == #selector(MainSplitViewController.editDocument(_:)))
     }
 
-    @Test("File's dump group holds Backup Dump and Restore Dump and nothing else")
+    @Test("File's dump group holds Back Up Database and Restore Database and nothing else")
     func fileDumpGroupHoldsOnlyClientSideDumps() throws {
         let file = try #require(buildMenu().items.first { $0.title == String(localized: "File") }?.submenu)
         let start = try #require(file.items.firstIndex {

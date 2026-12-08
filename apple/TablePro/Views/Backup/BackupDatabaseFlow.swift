@@ -2,7 +2,7 @@
 //  BackupDatabaseFlow.swift
 //  TablePro
 //
-//  Top-level sheet for the Backup Dump menu item: one plan sheet that picks
+//  Top-level sheet for the Back Up Database menu item: one plan sheet that picks
 //  databases, objects, format and destination, then a batch that writes one
 //  file per database through `NativeDumpService`.
 //

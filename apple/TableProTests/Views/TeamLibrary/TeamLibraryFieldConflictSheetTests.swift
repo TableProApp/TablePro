@@ -366,6 +366,27 @@ struct TeamLibraryFieldConflictSheetTests {
         try await waitUntil { later == 1 }
     }
 
+    @Test("Return keeps neither version, and Escape decides later")
+    func returnKeepsNeither() async throws {
+        var kept: [ConflictChoiceTag] = []
+        var later = 0
+        let view = TeamLibraryFieldConflictContent(
+            presentation: Presentation(conflict: TeamConflictFixture.conflict(), teamName: "Acme"),
+            remaining: 1,
+            isResolving: false,
+            failure: nil,
+            decideLater: { later += 1 },
+            keep: { kept.append($0) }
+        )
+        let window = try await HostedAccessibility.host(view, showing: "team-library-conflict-keep-mine")
+        defer { window.orderOut(nil) }
+
+        #expect(!HostedAccessibility.performKeyEquivalent("\r", keyCode: 36, in: window))
+        #expect(HostedAccessibility.performKeyEquivalent("\u{1B}", keyCode: 53, in: window))
+        try await waitUntil { later == 1 }
+        #expect(kept.isEmpty)
+    }
+
     @Test("An item the team deleted shows only this Mac's column")
     func deletionShowsOneColumn() async throws {
         let view = TeamLibraryFieldConflictContent(

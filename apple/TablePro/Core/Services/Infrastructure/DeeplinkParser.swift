@@ -63,6 +63,8 @@ internal enum DeeplinkParser {
             return parseSettings(url)
         case "share":
             return parseSharedLink(url)
+        case "acknowledgements":
+            return .success(.showAcknowledgements)
         default:
             return .failure(.unknownHost(host))
         }

@@ -492,8 +492,8 @@ internal struct TeamLibraryFieldConflictContent: View {
                 Button(String(localized: "Keep Mine")) { keep(.keepMine) }
                     .accessibilityHint(Text(keepMineHint))
                     .accessibilityIdentifier("team-library-conflict-keep-mine")
+                // Both choices drop one version, so Return picks neither (HIG Buttons).
                 Button(String(localized: "Keep Theirs")) { keep(.keepTheirs) }
-                    .keyboardShortcut(.defaultAction)
                     .accessibilityHint(Text(keepTheirsHint))
                     .accessibilityIdentifier("team-library-conflict-keep-theirs")
             }

@@ -1008,7 +1008,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.activeSheet = .backupDatabase(databases: [])
     }
 
-    // Per connection: a remote libSQL (Turso) URL cannot go to sqlite3, and its Backup Dump wrote a 52-byte file.
+    // Per connection: a remote libSQL (Turso) URL cannot go to sqlite3, and its backup wrote a 52-byte file.
     var supportsBackup: Bool {
         NativeDumpRegistry.supports(
             connection,

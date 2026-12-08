@@ -15,6 +15,7 @@ internal enum WelcomeMenuCommand: Equatable {
     case editTeamConnection(UUID)
     case rename(LibraryRowID)
     case duplicate(UUID)
+    case resetSampleDatabase
     case compareAndSync(UUID)
     case setFavorite([UUID], Bool)
     case copyConnectionString(UUID)
@@ -178,6 +179,9 @@ internal enum WelcomeMenuSpec {
             .command(Titles.rename, .rename(.connection(id, section: section))),
             .command(Titles.duplicate, .duplicate(id)),
         ]
+        if connection.isSample {
+            manage.append(.command(Titles.resetSampleDatabase, .resetSampleDatabase))
+        }
         if context.isCompareSyncEnabled {
             manage.append(.command(Titles.compareAndSync, .compareAndSync(id)))
         }
@@ -490,6 +494,7 @@ internal extension WelcomeMenuSpec {
         static var deleteGroup: String { String(localized: "Delete Group…") }
 
         static let openWithAssistant = String(localized: "Open with Assistant")
+        static var resetSampleDatabase: String { String(localized: "Reset Sample Database…") }
 
         static func connect(count: Int) -> String {
             count == 1

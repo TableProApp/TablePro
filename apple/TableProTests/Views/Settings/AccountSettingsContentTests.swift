@@ -496,7 +496,7 @@ struct AccountSettingsContentTests {
     func deviceDetail() {
         let lastSeen = Date().addingTimeInterval(-3 * Self.day)
         let thisMac = AccountDeviceText.detail(system: "macOS 27.0", lastSeenAt: lastSeen, isThisDevice: true)
-        #expect(thisMac == AccountDeviceText.detail(system: "This Mac · macOS 27.0", lastSeenAt: Date()))
+        #expect(thisMac == AccountDeviceText.detail(system: "This Mac, macOS 27.0", lastSeenAt: Date()))
 
         let other = AccountDeviceText.detail(system: "macOS 15.1", lastSeenAt: lastSeen, isThisDevice: false)
         #expect(other == AccountDeviceText.detail(system: "macOS 15.1", lastSeenAt: lastSeen))

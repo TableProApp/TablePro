@@ -584,7 +584,8 @@ internal struct AccountDevicesPage: View {
     }
 }
 
-private struct AccountDeviceRow: View {
+// One device row for Settings > Account > Devices and the device-limit list.
+internal struct AccountDeviceRow: View {
     let device: AccountSettingsContent.DeviceRow
     let isRemoving: Bool
     let isDisabled: Bool
@@ -660,7 +661,7 @@ private struct AccountTeamRow: View {
     private var subtitle: String {
         let seat = team.hasSeat ? String(localized: "Seat assigned") : String(localized: "No seat")
         guard let role = team.role else { return seat }
-        return String(format: String(localized: "%@ · %@"), role, seat)
+        return String(format: String(localized: "%1$@, %2$@"), role, seat)
     }
 
     // The team's keys page holds Manage on the Web too, so the row opens it. A drill row, as the pane's own pages are, so

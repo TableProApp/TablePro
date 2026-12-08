@@ -285,7 +285,7 @@ private struct AccountKeysRequestsSection: View {
     private func subtitle(_ request: ApprovalRequestInfo) -> String {
         let asked = AccountKeysText.date(microseconds: request.requestedAtUs)
         let when = String(format: String(localized: "Asked %@"), asked.formatted(.relative(presentation: .named)))
-        return [AccountKeysText.platform(request.platform), when].compactMap { $0 }.joined(separator: " · ")
+        return [AccountKeysText.platform(request.platform), when].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -336,20 +336,21 @@ private struct AccountKeyDeviceRow: View {
     }
 
     private var subtitle: String {
-        var parts: [String] = []
+        let added = device.addedAtUs.map {
+            AccountKeysText.date(microseconds: $0).formatted(date: .abbreviated, time: .omitted)
+        }
         if device.thisDevice {
-            parts.append(String(localized: "This Mac"))
+            guard let added else { return String(localized: "This Mac") }
+            return String(format: String(localized: "This Mac, added %@"), added)
         }
-        if let platform = AccountKeysText.platform(device.platform), !device.thisDevice {
-            parts.append(platform)
-        }
+        let platform = AccountKeysText.platform(device.platform)
         if awaitsKeyChange {
-            parts.append(String(localized: "Removed, keys not changed yet"))
-        } else if let added = device.addedAtUs {
-            let date = AccountKeysText.date(microseconds: added).formatted(date: .abbreviated, time: .omitted)
-            parts.append(String(format: String(localized: "Added %@"), date))
+            guard let platform else { return String(localized: "Removed, keys not changed yet") }
+            return String(format: String(localized: "%@, removed, keys not changed yet"), platform)
         }
-        return parts.joined(separator: " · ")
+        guard let added else { return platform ?? "" }
+        guard let platform else { return String(format: String(localized: "Added %@"), added) }
+        return String(format: String(localized: "%1$@, added %2$@"), platform, added)
     }
 
     var body: some View {

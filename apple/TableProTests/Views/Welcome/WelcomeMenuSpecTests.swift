@@ -125,6 +125,23 @@ struct WelcomeMenuSpecTests {
         #expect(!all.flatMap { $0 }.contains("Exclude from iCloud Sync"))
     }
 
+    @Test("Only the sample connection offers Reset Sample Database, with the commands that manage it")
+    func sampleConnectionResets() {
+        let sample = DatabaseConnection(name: "Chinook (Sample)", type: .sqlite, isSample: true)
+        let other = DatabaseConnection(name: "Prod", type: .mysql)
+        let sampleSections = titles(WelcomeMenuSpec.sections(for: context(
+            rows: [.connection(sample.id, section: .connections)],
+            connections: [sample]
+        )))
+        let otherSections = titles(WelcomeMenuSpec.sections(for: context(
+            rows: [.connection(other.id, section: .connections)],
+            connections: [other]
+        )))
+
+        #expect(sampleSections[1].last == "Reset Sample Database…")
+        #expect(!otherSections.flatMap { $0 }.contains("Reset Sample Database…"))
+    }
+
     @Test("A lost connection offers Reconnect where Connect would be")
     func lostConnectionReconnects() {
         let connection = DatabaseConnection(name: "Prod", type: .mysql)
