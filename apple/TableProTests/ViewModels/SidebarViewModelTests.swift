@@ -595,7 +595,6 @@ struct SidebarViewModelMultiSectionTests {
     }
 }
 
-/// `$filterQuery` replays its current value to a new subscriber, which `dropFirst` discards.
 @MainActor
 private final class DebouncedFilterQueries {
     private(set) var published: [String] = []
@@ -621,7 +620,6 @@ private final class DebouncedFilterQueries {
     }
 }
 
-/// Stands in for the end of the main run loop's turn, which a case ends by hand.
 @MainActor
 private final class TurnEnds {
     private var bodies: [@MainActor () -> Void] = []
@@ -657,8 +655,6 @@ struct SidebarViewModelSearchDebounceTests {
         try await waitUntil { clock.pendingSleeperCount > 0 }
     }
 
-    /// Types `query` into an empty field and reports that the outline's rebuild for it took `cost`,
-    /// ending at the clock's new time.
     private func applyFirstKey(_ query: String, to vm: SidebarViewModel, costing cost: Duration) {
         vm.searchText = query
         vm.noteSearchRebuild(for: query)
@@ -666,7 +662,6 @@ struct SidebarViewModelSearchDebounceTests {
         turns.end()
     }
 
-    /// The shared state's sink hops one run loop turn, so this waits for writes made before it.
     private func deliverSharedStateChanges() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             RunLoop.main.perform { continuation.resume() }

@@ -3,9 +3,6 @@ import AppKit
 import TableProTestSupport
 import Testing
 
-/// The filter field belongs to the window, not to the connection under it. It used to be hidden
-/// until a session arrived, so the sidebar was a bare column for the length of every connect and
-/// the field appeared alongside the object list.
 @MainActor
 struct SidebarContainerChromeTests {
     @Test("The filter field stands before a connection is up, dimmed")
@@ -18,8 +15,6 @@ struct SidebarContainerChromeTests {
         #expect(!controller.isFilterEnabled)
     }
 
-    /// `syncFromState` is the only writer of the field's text and it cannot run without a state, so
-    /// a field left standing would keep the filter the previous connection was showing.
     @Test("Losing the session clears the filter it was showing")
     func filterTextDoesNotOutliveItsConnection() {
         let controller = SidebarContainerViewController()

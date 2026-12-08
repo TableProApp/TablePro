@@ -5,11 +5,6 @@
 
 import AppKit
 
-/// Renaming a row of the object tree in the cell's own field.
-///
-/// The `NSTextFieldDelegate` conformance itself lives on the main declaration, because the
-/// callbacks are `@objc` and reach the coordinator rather than this extension. The session is the
-/// edit; a cell only shows it (`SidebarRenameEditor`).
 extension DatabaseTreeOutlineCoordinator {
     // `row` is the clicked row, not the object: the table's own row may be collapsed out of sight.
     internal func beginRename(_ target: DatabaseTreeRenameSession.Target, row: DatabaseTreeTableRowSource = .list) {
@@ -82,15 +77,12 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// Applies any reload the edit held back once it is over, commit or not.
     internal func endRename(commit: Bool) {
         guard let session = renameSession else { return }
         renameSession = nil
         renameFocus = nil
         defer { applyDeferredReloadIfNeeded() }
 
-        /// The field is the authority while it exists. `pendingName` is the fallback for a row that
-        /// is no longer on screen, the only way there is no field left to ask.
         var typed = session.pendingName ?? session.originalName
         if let cell = renameCell(forNodeId: session.nodeId), cell.isRenaming {
             let wasEditing = cell.editor?.currentEditor() != nil
@@ -118,13 +110,6 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    /// A table has two possible rows: its own, and the partition row a PostgreSQL partition draws
-    /// under its parent. Both resolve to the same reference, so the id comes from the row that is
-    /// actually on screen rather than from whichever node the cache happens to hold.
-    ///
-    /// Presence in `nodeCache` is not enough. The cache outlives a reload, so a table attached as a
-    /// partition keeps its old `.table` node there long after the tree stopped drawing it, and
-    /// renaming through that id asks the outline for row -1 and silently does nothing.
     private func tableNodeId(for ref: DatabaseTreeTableRef) -> String {
         let tableId = DatabaseTreeNode.tableId(ref)
         let candidates = [nodeCache[tableId]].compactMap { $0 } + nodeCache.values.filter { node in

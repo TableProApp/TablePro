@@ -20,9 +20,6 @@ internal enum DatabaseTreeObjectGroupResolver {
 }
 
 internal extension DatabaseTreeNode.Status {
-    /// What a container with nothing to list says, the flat root included. Only the kinds the engine
-    /// declares take part, because a fetch the engine never runs stays idle and would hold the row on a
-    /// spinner.
     static func emptyContainer(sideStates: [MetadataLoadPhase]) -> DatabaseTreeNode.Status {
         if let failure = sideStates.compactMap(\.failureMessage).first {
             return .error(failure)
@@ -105,7 +102,6 @@ final class DatabaseTreeNode: NSObject, SidebarOutlineNode {
         case loading
         case empty
         case error(String)
-        /// Results are real but incomplete, which `empty` cannot say.
         case truncated(String)
     }
 
@@ -118,16 +114,11 @@ final class DatabaseTreeNode: NSObject, SidebarOutlineNode {
         case recentTable(DatabaseTreeTableRef)
         case temporarySection
         case temporaryTable(DatabaseTreeTableRef)
-        /// Flat shape: the section the browsed schema's folders sit in, above the object kinds.
         case foldersSection
-        /// A folder the user files tables and views into. An ordinary container row, never a group
-        /// row: it is something the user made, like a group in Xcode's navigator.
         case tableFolder(DatabaseTreeFolderRef)
         case database(DatabaseMetadata)
         case schema(database: String, schema: String)
         case table(DatabaseTreeTableRef)
-        /// A partition of a partitioned table. Separate from `.table` because on MySQL and Oracle a
-        /// partition is not a relation and cannot be opened, dropped or renamed on its own.
         case partition(DatabaseTreePartitionRef)
         case routine(DatabaseTreeRoutineRef)
         case trigger(DatabaseTreeTriggerRef)
@@ -135,12 +126,9 @@ final class DatabaseTreeNode: NSObject, SidebarOutlineNode {
         case serverObject(DatabaseTreeServerObjectRef)
         case status(Status)
 
-        /// Flat shape: one collapsible section per object kind.
         case objectKindSection(SidebarObjectKind)
         case containerObjectKindSection(DatabaseTreeObjectGroup)
-        /// Hierarchical shape: a schema with no database above it.
         case hierarchicalSchemaSection(schema: String)
-        /// Flat shape, Redis only.
         case redisKeysSection
         case redisNode(RedisKeyNode)
     }
@@ -250,7 +238,6 @@ final class DatabaseTreeNode: NSObject, SidebarOutlineNode {
 
     static let favoritesSectionId = "favorites-section"
     static let recentSectionId = "recent-section"
-    /// The flat shape's root, which has no row of its own; its status row hangs off this id.
     static let flatRootId = "flat-root"
     static let foldersSectionId = "folders-section"
     static func tableFolderId(_ folderId: UUID) -> String { "tablefolder\u{1}\(folderId.uuidString)" }

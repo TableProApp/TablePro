@@ -120,8 +120,6 @@ internal struct FavoriteNode: Identifiable, Hashable {
         FavoriteNode(id: "linked-folder-\(folder.id)", content: .linkedFolder(folder), children: children)
     }
 
-    /// A disabled folder is not watched, so it has no files to disclose. It keeps its row and its id
-    /// so the contextual menu that re-enables it stays reachable and its expansion survives the round trip.
     static func disabledLinkedFolder(_ folder: LinkedSQLFolder) -> FavoriteNode {
         FavoriteNode(id: "linked-folder-\(folder.id)", content: .linkedFolder(folder), children: nil)
     }
@@ -189,12 +187,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
 
     var isInitialLoadComplete: Bool { cache.isInitialLoadComplete }
 
-    /// Built once per committed snapshot rather than once per read. `FavoritesTabView` asks for the
-    /// tree three times in a single pass, to filter it, to test it for emptiness and to list its
-    /// folders for the edit dialog, and every one of those used to walk the whole thing again.
-    ///
-    /// Keyed on the cache's revision rather than cleared from the change signal, so the tree can
-    /// never outlive the content it was built from whatever order the cache publishes in.
     var nodes: [FavoriteNode] {
         if let cachedNodes, cachedNodes.revision == cache.contentRevision { return cachedNodes.roots }
         let roots = buildRootNodes()
@@ -224,14 +216,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
         cache.ensureLoaded()
     }
 
-    /// The tab reads the whole Queries tree out of `cache`, which is an observable object of its
-    /// own, and SwiftUI subscribes only to the one a property wrapper names. Without this relay the
-    /// load that finishes after the first render reaches no subscriber, so the tab kept the empty
-    /// tree it was built with until something unrelated happened to redraw it.
-    ///
-    /// No hop onto the next run-loop turn: `objectWillChange` is the signal SwiftUI wants, and the
-    /// cache commits its properties in one synchronous burst, so the redraw that follows reads the
-    /// finished snapshot.
     private func observeCache() {
         cacheCancellable = cache.objectWillChange
             .sink { [weak self] _ in
@@ -337,8 +321,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
             let success = await manager.addFolder(folder)
             if success {
                 services.favoritesExpansionState.setFolderExpanded(folder.id, expanded: true, for: connectionId)
-                /// No wait for the row to appear. The rename request is held until the outline
-                /// actually has that row, which it reports itself.
                 startRenameFolder(folder)
             }
         }
@@ -350,7 +332,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
         }
     }
 
-    /// The editor seeds itself from the folder, so there is no buffer to prime here.
     func startRenameFolder(_ folder: SQLFavoriteFolder) {
         renamingFolderId = folder.id
     }
@@ -362,12 +343,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
         }
     }
 
-    /// The name arrives from the editor rather than through observable state, so a keystroke no
-    /// longer round-trips through the view model on its way to the field.
-    ///
-    /// It renames by id rather than writing back the record the tree was holding. That record
-    /// carries a `connectionId` read when the row was built, and writing it whole would put that
-    /// scope back over one another window had set in the meantime.
     func commitRenameFolder(_ folder: SQLFavoriteFolder, to proposedName: String) {
         let newName = proposedName.trimmingCharacters(in: .whitespaces)
         if renamingFolderId == folder.id {
@@ -379,9 +354,6 @@ internal final class FavoritesSidebarViewModel: ObservableObject {
         }
     }
 
-    /// Whether the folder itself is available in every connection. The queries inside keep the
-    /// scope they already had, and a query the other connections cannot see is simply not drawn
-    /// there, so the folder can arrive empty until those queries are made global too.
     func setFolderGlobal(_ folder: SQLFavoriteFolder, _ isGlobal: Bool) {
         Task {
             _ = await manager.setFolderScope(id: folder.id, connectionId: isGlobal ? nil : connectionId)

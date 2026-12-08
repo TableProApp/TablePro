@@ -10,11 +10,6 @@ import SwiftUI
 import TableProPluginKit
 import Testing
 
-/// The flat sidebar's root, built by the real outline coordinator over the connection's schema service.
-///
-/// The report: a PostgreSQL schema with tables, views and functions, and no procedures, triggers or
-/// types, listed a Procedures and a Triggers section reading "No items" and a Types section with
-/// nothing under it.
 @MainActor
 struct DatabaseTreeFlatRootTests {
     private struct Fixture {
@@ -129,7 +124,6 @@ struct DatabaseTreeFlatRootTests {
         await tearDown(fixture)
     }
 
-    /// Hiding the sections of a fetch that failed would make the refused list read as an empty one.
     @Test("A routine fetch that failed keeps its sections, showing the error")
     func failedFetchKeepsItsSections() async throws {
         let fixture = try await makeFixture { driver in

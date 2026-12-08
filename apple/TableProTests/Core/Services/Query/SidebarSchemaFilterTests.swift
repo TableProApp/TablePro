@@ -11,7 +11,6 @@ import TableProPluginKit
 import TableProTestSupport
 import Testing
 
-/// PGlite keeps every read on the injected session driver and groups by schema.
 @MainActor
 struct SidebarSchemaFilterTests {
     private let service = DatabaseTreeMetadataService.shared

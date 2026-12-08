@@ -166,14 +166,6 @@ internal enum FavoritesMenuSpec {
         ]
     }
 
-    /// A folder is never narrower than what it holds, so a global query is offered only the folders
-    /// that are themselves global. A query belonging to one connection can go anywhere that
-    /// connection can see, a global folder included: a container is allowed to be the wider of the
-    /// two.
-    ///
-    /// Root Level alone is enough to offer the submenu. A query re-homed to the root because its
-    /// folder belongs to another connection still names that folder, and on a connection holding no
-    /// folders of its own there would otherwise be no way to detach it.
     private static func moveToSubmenu(
         _ favorite: SQLFavorite,
         folders: [SQLFavoriteFolder]
@@ -306,7 +298,6 @@ internal enum FavoritesMenuSpec {
         ]
     }
 
-    /// The footer's add button and the empty-area menu share this list.
     internal static func creationSections() -> [FavoritesMenuSection] {
         [
             FavoritesMenuSection([.command(String(localized: "New Query"), .newQuery)]),
@@ -318,7 +309,6 @@ internal enum FavoritesMenuSpec {
         ]
     }
 
-    /// The empty area below the last row, a header, and a Team Library row all land here.
     internal static func backgroundSections(_ context: FavoritesMenuContext) -> [FavoritesMenuSection] {
         var team: [FavoritesMenuItem] = []
         if context.teamLibraryTeams.count == 1, let only = context.teamLibraryTeams.first {

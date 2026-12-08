@@ -88,10 +88,6 @@ internal enum DatabaseTreeMenuSpec {
         context: DatabaseTreeMenuContext,
         row: DatabaseTreeTableRowSource = .list
     ) -> [DatabaseTreeMenuSection] {
-        /// Narrowed to the clicked row's own database, because a queued Truncate or Drop is
-        /// applied by one save against one database. A tree selection can span two of them, and
-        /// the second database's tables would then either run in the first or refuse the whole
-        /// save; asking for them separately is the honest shape.
         let targets = SidebarMenuTarget
             .resolve(clicked: ref, selection: Array(context.selectedTables))
             .filter { $0.database == ref.database }
@@ -124,15 +120,10 @@ internal enum DatabaseTreeMenuSpec {
         return items
     }
 
-    /// A table of a database attached beside the opened file. Export, import, transfer, copy and a
-    /// view's edit all name the table without that database, so they would read or write a same-named
-    /// table in the opened file and are not offered.
     private static func isInAttachedDatabase(_ ref: DatabaseTreeTableRef, context: DatabaseTreeMenuContext) -> Bool {
         context.listsAttachedSchemas && ref.qualifyingSchema != nil
     }
 
-    /// A view's source opens in the read-only DDL viewer, addressed by the row's own database and
-    /// schema so it reads the view the user clicked rather than a same-named one where the browser is.
     private static func sourceObjectRef(for ref: DatabaseTreeTableRef) -> DatabaseObjectRef? {
         DatabaseObjectRef(relation: ref.table, database: ref.database ?? "", schema: ref.qualifyingSchema)
     }
@@ -156,16 +147,11 @@ internal enum DatabaseTreeMenuSpec {
         return items
     }
 
-    /// Everything that moves the object's data somewhere else, in the order the work usually runs:
-    /// out of the table, into it, across to another connection, across to another database.
     private static func dataItems(
         _ ref: DatabaseTreeTableRef,
         targets: [DatabaseTreeTableRef],
         context: DatabaseTreeMenuContext
     ) -> [DatabaseTreeMenuItem] {
-        /// Narrowed to the clicked row's own schema as well as its database, which is what Copy To
-        /// already did alone. A bare name does not identify a table, so a selection spanning two
-        /// schemas handed the dialog names it resolved against one of them.
         let sameScope = targets.filter { $0.qualifyingSchema == ref.qualifyingSchema }
         let names = Set(sameScope.map(\.table.name))
         guard !isInAttachedDatabase(ref, context: context) else {
@@ -190,7 +176,6 @@ internal enum DatabaseTreeMenuSpec {
         } else {
             items.append(.command(String(localized: "Copy To…"), .transferTables(names: names, ref: ref)))
         }
-        /// Beside Maintenance, the other command that runs a server operation on the object's data.
         if DatabaseObjectToolEligibility.canRefresh(
             ref.table.type,
             support: context.objectToolSupport,
@@ -225,8 +210,6 @@ internal enum DatabaseTreeMenuSpec {
         )]
     }
 
-    /// Destructive last, behind its own separator, which is the only way macOS sets one apart:
-    /// `NSMenuItem` has no destructive role and Apple does not colour Finder's Move to Trash.
     private static func writeItems(
         _ ref: DatabaseTreeTableRef,
         targets: [DatabaseTreeTableRef],
@@ -273,8 +256,6 @@ internal enum DatabaseTreeMenuSpec {
         return items
     }
 
-    /// One format is a plain item, several are a submenu, matching what the menu bar's own Import
-    /// command does rather than inventing a second shape for the sidebar.
     private static func importItems(
         _ formats: [ImportFormatOption],
         ref: DatabaseTreeTableRef
@@ -289,9 +270,6 @@ internal enum DatabaseTreeMenuSpec {
         )]
     }
 
-    /// A partition that is a relation of its own gets the full table menu, because everything on it
-    /// works: it can be opened, truncated and dropped by name. One that is not gets copy commands
-    /// alone, because every write on it goes through its parent.
     private static func partitionSections(
         _ ref: DatabaseTreePartitionRef,
         context: DatabaseTreeMenuContext
@@ -427,9 +405,6 @@ internal enum DatabaseTreeMenuSpec {
         ]
     }
 
-    /// An engine whose tree hangs tables off schemas draws no database rows at all, so its schemas
-    /// arrive here rather than as `.schema`. Without this the rename an engine declares and
-    /// implements is unreachable on Snowflake and Trino, which are the two that do.
     private static func hierarchicalSchemaSections(
         _ schema: String,
         context: DatabaseTreeMenuContext
@@ -447,9 +422,6 @@ internal enum DatabaseTreeMenuSpec {
         return [
             DatabaseTreeMenuSection(newSchemaItems(database: context.activeDatabase, context: context)),
             DatabaseTreeMenuSection([.command(String(localized: "Refresh"), .refreshHierarchicalSchema(schema))]),
-            /// Oracle, Snowflake, Trino, Dameng and BigQuery draw their schemas here rather than as
-            /// container rows, and several of them need a schema-scoped source, so leaving Copy To
-            /// on the container path alone put it out of reach on exactly the engines that require it.
             DatabaseTreeMenuSection(searchItems(ref, context: context) + copyItems(ref, context: context)),
             DatabaseTreeMenuSection(writes)
         ]
@@ -469,8 +441,6 @@ internal enum DatabaseTreeMenuSpec {
             ]
         }
         var open: [DatabaseTreeMenuItem] = []
-        /// Omitted rather than disabled: a menu item that can never fire in this state is noise, and
-        /// the HIG prefers removing an item that does not apply over showing it greyed out.
         if targets.count == 1, !isActive(clicked, context: context) {
             open.append(.command(useAsActiveTitle(for: clicked, context: context), .useAsActive(clicked)))
         }
@@ -511,15 +481,10 @@ internal enum DatabaseTreeMenuSpec {
         ) {
             items.append(.command(String(localized: "Export…"), .exportContainers(targets)))
         }
-        /// Offered on a multi-selection where Export is not: `ExportPreselection.canPreselect`
-        /// requires every container to share one database, and backing several databases up into
-        /// one folder is the whole point of the command.
         let backupDatabases = targets.filter { $0.kind == .database }.compactMap(\.database)
         if context.canBackUp, !backupDatabases.isEmpty {
             items.append(.command(backUpTitle(count: backupDatabases.count), .backUpContainers(backupDatabases)))
         }
-        /// Both act on one container: a copy names one source and one target, and a duplicate
-        /// names one new database. A multi-selection would need a target per container.
         if targets.count == 1 {
             items += copyItems(clicked, context: context)
         }
@@ -582,9 +547,6 @@ internal enum DatabaseTreeMenuSpec {
         return items
     }
 
-    /// Duplicate is offered on a database row alone: a schema is duplicated by copying it into a
-    /// schema that exists, which is what Copy To already does, and no engine creates one from a
-    /// `CREATE DATABASE`.
     private static func copyItems(
         _ clicked: DatabaseContainerRef,
         context: DatabaseTreeMenuContext
@@ -599,12 +561,6 @@ internal enum DatabaseTreeMenuSpec {
         return items
     }
 
-    /// A table row's copy carries the whole selection the menu resolved, so right-clicking inside a
-    /// multi-selection copies every table in it rather than only the one under the pointer.
-    /// Switched over the row's own type rather than asked whether it is a view. A materialized view
-    /// answered no and was encoded as a table, which the catalog lists as `.materializedView`, so
-    /// the preselection matched nothing and the sheet opened empty. A foreign table is a proxy for
-    /// rows on another server and the catalog drops it, so it is not offered.
     private static func copySelections(for targets: [DatabaseTreeTableRef]) -> [ObjectCopySelection] {
         targets.compactMap { target in
             guard let kind = copyKind(for: target.table.type) else { return nil }
@@ -617,8 +573,6 @@ internal enum DatabaseTreeMenuSpec {
         case .table, .partitionedTable: return .table
         case .view: return .view
         case .materializedView: return .materializedView
-        /// Copy Object reads sequences through `fetchSequences`, which the MySQL driver leaves at
-        /// the PluginKit default of `[]`, so a sequence offered here would copy nothing.
         case .foreignTable, .systemTable, .externalTable, .sequence: return nil
         }
     }
@@ -655,9 +609,6 @@ internal enum DatabaseTreeMenuSpec {
         ).menuTitle
     }
 
-    /// Both items take an ellipsis, because both open a sheet that asks for more before it can
-    /// complete, which is the HIG's rule for one. Rename does not, because it opens the row's own
-    /// field. The noun is the engine's, so these read "New Dataset\u{2026}" on BigQuery.
     private static func newSchemaItems(
         database: String?,
         context: DatabaseTreeMenuContext
@@ -682,8 +633,6 @@ internal enum DatabaseTreeMenuSpec {
         )]
     }
 
-    /// The engine's own word for the container, so the item reads "Rename Keyspace" on Cassandra
-    /// and "Rename Dataset" on BigQuery. No ellipsis: it opens the row's own field, not a sheet.
     private static func renameTitle(
         for target: DatabaseContainerRef,
         context: DatabaseTreeMenuContext
@@ -708,9 +657,6 @@ internal enum DatabaseTreeMenuSpec {
         return [.command(String(localized: "New Folder"), .tableFolder(.create(container)))]
     }
 
-    /// Filing sits with Add to Favorites, the other command that only organises the list. Move to
-    /// leaves out a folder only when everything selected is already in it, and always offers New
-    /// Folder so the first folder is one step from any row.
     private static func folderItems(_ options: TableFolderMenuOptions?) -> [DatabaseTreeMenuItem] {
         guard let options, !options.targets.isEmpty else { return [] }
         let destinations: [DatabaseTreeMenuItem] = options.folders
@@ -733,7 +679,6 @@ internal enum DatabaseTreeMenuSpec {
         return items
     }
 
-    /// Deleting a folder takes nothing out of the database, so it asks nothing and can be undone.
     private static func folderSections(_ folder: TableFolder) -> [DatabaseTreeMenuSection] {
         [
             DatabaseTreeMenuSection([
@@ -746,12 +691,6 @@ internal enum DatabaseTreeMenuSpec {
 
     // MARK: - Background
 
-    /// The menu for the empty area below the last row, and for the rows that stand for nothing.
-    /// It has to produce at least one item: a menu that updates to nothing still shows an empty frame.
-    ///
-    /// This is where everything scoped to the connection or the sidebar lives, rather than on an
-    /// object row: creating an object names no existing one, the diagram is the whole schema, the
-    /// database filter and View Options are the sidebar's own state.
     private static func backgroundSections(_ context: DatabaseTreeMenuContext) -> [DatabaseTreeMenuSection] {
         let creation = creationSections(context.creationFacts, hidesDatabaseWrites: context.isReadOnly)
             .flatMap(\.items)

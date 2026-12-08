@@ -8,9 +8,6 @@ import Foundation
 import TableProImport
 import TableProPluginKit
 
-/// Linked SQL folders are files on disk, so managing them is storage work rather than view work.
-/// It lived in `FavoritesTabView` alongside the rows it drew, which meant the view owned an
-/// `NSOpenPanel`, two storage classes and the folder watcher.
 extension FavoritesSidebarViewModel {
     internal enum AddFolderOutcome: Equatable {
         case added

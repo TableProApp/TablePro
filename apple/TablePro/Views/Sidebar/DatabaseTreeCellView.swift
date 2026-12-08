@@ -6,9 +6,6 @@
 import AppKit
 import SwiftUI
 
-/// One row of the object tree. All the hosting geometry is `SidebarHostingCellView`'s and the
-/// rename field is `RenamableSidebarCellView`'s; this only knows how to turn a node into the row
-/// it draws, and which glyph that row wears while it is being renamed.
 final class DatabaseTreeCellView: RenamableSidebarCellView<DatabaseTreeRowView> {
     private var renameSymbolName = "tablecells"
 

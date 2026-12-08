@@ -6,10 +6,6 @@
 import AppKit
 import TableProPluginKit
 
-/// Runs what a contextual menu item describes.
-///
-/// Every command arrives with its targets already resolved by the spec, so nothing here re-reads a
-/// selection the user may have changed since the menu opened.
 extension DatabaseTreeOutlineCoordinator {
     internal func perform(_ command: SidebarMenuCommand) {
         switch command {
@@ -227,9 +223,6 @@ extension DatabaseTreeOutlineCoordinator {
         )
     }
 
-    /// A command that opens or edits an object has to reach the database that object lives in
-    /// first, which is what a click on the row would have done. A failed or cancelled switch runs
-    /// nothing: the command would act on a same-named object where the session still is.
     internal func activateThen(_ ref: DatabaseTreeTableRef, _ body: @escaping @MainActor () -> Void) {
         Task { @MainActor in
             guard await activate(ref) else { return }
