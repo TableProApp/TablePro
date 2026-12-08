@@ -43884,7 +43884,7 @@ internal record DurationDisplayInfo {
         ulong MillisecondsValue
     ) : DurationDisplayInfo {}
     
-    public record Seconds (
+    public record SecondsAndHundredths (
         ulong Hundredths
     ) : DurationDisplayInfo {}
     
@@ -43911,7 +43911,7 @@ class FfiConverterTypeDurationDisplayInfo : FfiConverterRustBuffer<DurationDispl
                     FfiConverterUInt64.INSTANCE.Read(stream)
                 );
             case 3:
-                return new DurationDisplayInfo.Seconds(
+                return new DurationDisplayInfo.SecondsAndHundredths(
                     FfiConverterUInt64.INSTANCE.Read(stream)
                 );
             case 4:
@@ -43931,7 +43931,7 @@ class FfiConverterTypeDurationDisplayInfo : FfiConverterRustBuffer<DurationDispl
             case DurationDisplayInfo.Milliseconds variant_value:
                 return 4
                     + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.MillisecondsValue);
-            case DurationDisplayInfo.Seconds variant_value:
+            case DurationDisplayInfo.SecondsAndHundredths variant_value:
                 return 4
                     + FfiConverterUInt64.INSTANCE.AllocationSize(variant_value.Hundredths);
             case DurationDisplayInfo.MinutesAndSeconds variant_value:
@@ -43952,7 +43952,7 @@ class FfiConverterTypeDurationDisplayInfo : FfiConverterRustBuffer<DurationDispl
                 stream.WriteInt(2);
                 FfiConverterUInt64.INSTANCE.Write(variant_value.MillisecondsValue, stream);
                 break;
-            case DurationDisplayInfo.Seconds variant_value:
+            case DurationDisplayInfo.SecondsAndHundredths variant_value:
                 stream.WriteInt(3);
                 FfiConverterUInt64.INSTANCE.Write(variant_value.Hundredths, stream);
                 break;

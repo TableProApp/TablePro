@@ -104,7 +104,8 @@ impl From<ChangeSummary> for ChangeSummaryInfo {
 pub enum DurationDisplayInfo {
     UnderOneMillisecond,
     Milliseconds { milliseconds: u64 },
-    Seconds { hundredths: u64 },
+    // Not `Seconds`: C# nests each case as a type, and MinutesAndSeconds' `seconds` would clash with it.
+    SecondsAndHundredths { hundredths: u64 },
     MinutesAndSeconds { minutes: u64, seconds: u64 },
 }
 
@@ -113,7 +114,7 @@ impl From<DurationDisplay> for DurationDisplayInfo {
         match display {
             DurationDisplay::UnderOneMillisecond => Self::UnderOneMillisecond,
             DurationDisplay::Milliseconds(milliseconds) => Self::Milliseconds { milliseconds },
-            DurationDisplay::Seconds { hundredths } => Self::Seconds { hundredths },
+            DurationDisplay::Seconds { hundredths } => Self::SecondsAndHundredths { hundredths },
             DurationDisplay::MinutesAndSeconds { minutes, seconds } => Self::MinutesAndSeconds { minutes, seconds },
         }
     }
@@ -430,7 +431,7 @@ mod tests {
         );
         assert_eq!(
             duration_display(1_234_000),
-            DurationDisplayInfo::Seconds { hundredths: 123 }
+            DurationDisplayInfo::SecondsAndHundredths { hundredths: 123 }
         );
         assert_eq!(
             duration_display(125_400_000),
