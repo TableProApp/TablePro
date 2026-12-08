@@ -511,7 +511,7 @@ enum CommandRegistry {
         case .navigateForward:
             Command(action, String(localized: "Forward"), .navigation, key: .character("]", command: true, control: true))
         case .newTab:
-            Command(action, String(localized: "New Query Tab"), .navigation, key: .character("t", command: true))
+            Command(action, String(localized: "New Tab"), .navigation, key: .character("t", command: true))
         case .closeTab:
             Command(action, String(localized: "Close Tab"), .navigation, key: .character("w", command: true))
         case .closeOtherTabs:
@@ -529,6 +529,8 @@ enum CommandRegistry {
             Command(action, String(localized: "Pin Tab"), .navigation)
         case .renameTab:
             Command(action, String(localized: "Rename Tab"), .navigation)
+        case .keepTabOpen:
+            Command(action, String(localized: "Keep Tab Open"), .navigation)
         case .quickSwitcher:
             Command(
                 action, String(localized: "Open Quickly…"), .navigation,
@@ -638,7 +640,7 @@ enum CommandRegistry {
                 key: .character("0", command: true, option: true)
             )
         case .toggleTabBar:
-            Command(action, String(localized: "Show Tab Bar"), .navigation)
+            Command(action, String(localized: "Always Show Tab Bar"), .navigation)
         case .showPreviousWorkspace:
             Command(
                 action, String(localized: "Show Previous Connection"), .navigation,

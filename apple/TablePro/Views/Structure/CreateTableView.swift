@@ -43,6 +43,7 @@ struct CreateTableView: View {
             coordinator?.toolbarState.hasCreateTablePending = false
         }
         .onChange(of: draft.isReadyToCreate) { _ in publishReadiness() }
+        .onChange(of: draft.holdsWork) { _ in coordinator?.refreshUnsavedIndicator() }
         .task(id: draft.scope) { await draft.loadTableOptions() }
         .task(id: draft.compositionKey) { await recomposeAfterPause() }
     }

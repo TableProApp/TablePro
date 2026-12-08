@@ -1,21 +1,28 @@
 //
-//  MainSplitViewController+TabStripAccessory.swift
+//  MainSplitViewController+TabBar.swift
 //  TablePro
 //
 
 import AppKit
 
+internal enum EditorTabBarHold: Hashable {
+    case rename
+    case drag
+}
+
 internal extension MainSplitViewController {
-    // At construction, because a window that joins a tab group without activating never runs its appearance lifecycle.
-    func installTabStripAccessory(on window: NSWindow) {
-        guard !window.titlebarAccessoryViewControllers.contains(where: { $0 === tabStripAccessory }) else { return }
-        tabStripAccessory.setBandVisible(false)
-        window.addTitlebarAccessoryViewController(tabStripAccessory)
-        showSelectedTabStrip()
+    // Before macOS 26 the bar stacks above the pane host, outside the backdrop the host draws.
+    static var stackedTabBarBackdrop: NSView? {
+        if #available(macOS 26.0, *) { return nil }
+        return DetailColumnBackdrop.makeView()
     }
 
     func refreshTabStripPane(of workspace: ConnectionWorkspace) {
         let pane = workspace.panes.tabStrip
+        pane.onTabCountChange = { [weak self, weak workspace] in
+            guard let self, let workspace, workspace === self.workspaces.selected else { return }
+            self.applyTabStripVisibility()
+        }
         guard let sessionState = workspace.sessionState else {
             pane.unbind()
             return
@@ -23,42 +30,96 @@ internal extension MainSplitViewController {
         pane.bind(
             tabManager: sessionState.tabManager,
             execution: TabExecutionObservation(owner: sessionState.coordinator),
+            pending: TabPendingChangesObservation(owner: sessionState.coordinator),
             target: workspace.connection.flatMap { PluginManager.shared.containerSwitchTarget(for: $0.type) },
             commands: makeTabCommands(for: workspace, sessionState: sessionState)
         )
     }
 
     func showSelectedTabStrip() {
-        tabStripAccessory.show(workspaces.selected?.panes.tabStrip)
+        tabBar.show(workspaces.selected?.panes.tabStrip)
+        applyTabStripVisibility(animated: false)
+    }
+
+    func applyTabStripVisibility(animated: Bool = true) {
+        let shows = showsEditorTabStrip
+        guard shows == tabBarHost.isHidden else { return }
+        if !shows { tabBar.endEditing() }
+        tabBarHost.setHidden(!shows, animated: animated && view.window?.isVisible == true && !reducesMotion())
+    }
+
+    func holdTabBar(_ hold: EditorTabBarHold, animated: Bool = true) {
+        guard tabBarHolds.insert(hold).inserted else { return }
+        applyTabStripVisibility(animated: animated)
+    }
+
+    func releaseTabBar(_ hold: EditorTabBarHold) {
+        guard tabBarHolds.remove(hold) != nil else { return }
         applyTabStripVisibility()
     }
 
-    func applyTabStripVisibility() {
-        tabStripAccessory.setBandVisible(showsEditorTabStrip)
-    }
-
-    // The menu title names what the command flips, the setting, as Show Connections does.
-    var isTabBarEnabled: Bool {
-        AppSettingsManager.shared.tabs.showTabBar
+    var isAlwaysShowTabBarOn: Bool {
+        AppSettingsManager.shared.tabs.alwaysShowTabBar
     }
 
     var showsEditorTabStrip: Bool {
         ConnectionWindowPaneResolver.showsTabStrip(
-            preferenceEnabled: isTabBarEnabled,
+            alwaysShow: isAlwaysShowTabBarOn || !tabBarHolds.isEmpty,
+            tabCount: workspaces.selected?.sessionState?.tabManager.visibleTabs.count ?? 0,
             pane: currentPane
         )
     }
 
     func toggleTabBar() {
-        AppSettingsManager.shared.tabs.showTabBar.toggle()
+        AppSettingsManager.shared.tabs.alwaysShowTabBar.toggle()
     }
 
-    // The strip holds the field, so the command edits the selected tab where it is drawn.
+    // With the bar hidden a lone preview tab has no tab to double-click, so the Window menu keeps it instead.
+    @objc func keepEditorTabOpen(_ sender: Any?) {
+        guard let manager = workspaces.selected?.sessionState?.tabManager,
+              let id = manager.selectedTab?.id,
+              manager.canPromotePreviewTab(id: id)
+        else { return }
+        manager.promotePreviewTab(id: id)
+        if #available(macOS 14.0, *) {
+            FeatureTipSignals.tableKeptOpen()
+        }
+    }
+
+    var canKeepSelectedEditorTabOpen: Bool {
+        guard let manager = workspaces.selected?.sessionState?.tabManager,
+              let id = manager.selectedTab?.id
+        else { return false }
+        return manager.canPromotePreviewTab(id: id)
+    }
+
+    // The strip holds the field, so a hidden bar shows for the edit and goes again once it ends.
     @objc func renameEditorTab(_ sender: Any?) {
         guard let workspace = workspaces.selected,
               let id = workspace.sessionState?.tabManager.selectedTab?.id
         else { return }
-        workspace.panes.tabStrip.stripView.beginRename(id)
+        let strip = workspace.panes.tabStrip.stripView
+        guard tabBarHost.isHidden else {
+            strip.beginRename(id)
+            return
+        }
+        // At once, so the tabs have their widths before the field goes into one.
+        holdTabBar(.rename, animated: false)
+        view.window?.layoutIfNeeded()
+        // A turn later: the strip is still unwinding its edit when it reports the end.
+        strip.onRenameEnd = { [weak self] in
+            DispatchQueue.main.async { self?.releaseTabBar(.rename) }
+        }
+        strip.beginRename(id)
+        guard !strip.isRenaming else { return }
+        // AppKit can add a shown accessory to the window only on its next layout pass.
+        DispatchQueue.main.async { [weak self, weak strip] in
+            guard let self, let strip else { return }
+            strip.beginRename(id)
+            guard !strip.isRenaming else { return }
+            strip.onRenameEnd = nil
+            self.releaseTabBar(.rename)
+        }
     }
 
     var canRenameSelectedEditorTab: Bool {
@@ -68,14 +129,33 @@ internal extension MainSplitViewController {
         return manager.canRenameTab(id: id)
     }
 
-    private static func tabStripContains(screenPoint: NSPoint) -> Bool {
+    private static func split(at screenPoint: NSPoint) -> MainSplitViewController? {
         let number = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
-        guard let window = NSApp.window(withWindowNumber: number),
-              let split = window.contentViewController as? MainSplitViewController,
-              !split.tabStripAccessory.isHidden
-        else { return false }
-        let band = split.tabStripAccessory.view
+        return NSApp.window(withWindowNumber: number)?.contentViewController as? MainSplitViewController
+    }
+
+    private static func tabStripContains(screenPoint: NSPoint) -> Bool {
+        guard let split = split(at: screenPoint), let window = split.view.window, !split.tabBarHost.isHidden else {
+            return false
+        }
+        let band = split.tabBar.view
         return window.convertToScreen(band.convert(band.bounds, to: nil)).contains(screenPoint)
+    }
+
+    private static weak var splitHoldingTabBarForDrag: MainSplitViewController?
+
+    // A tab dragged over another window of its connection shows that window's hidden bar, as Safari does,
+    // so the tab has a strip to land on. Nil when the drag ends.
+    static func holdTabBarUnderDrag(ofTabFrom connectionId: UUID, at screenPoint: NSPoint?) {
+        holdTabBarForDrag(ofTabFrom: connectionId, over: screenPoint.flatMap { split(at: $0) })
+    }
+
+    static func holdTabBarForDrag(ofTabFrom connectionId: UUID, over split: MainSplitViewController?) {
+        let target = split?.workspaces.selected?.connectionId == connectionId ? split : nil
+        guard target !== splitHoldingTabBarForDrag else { return }
+        splitHoldingTabBarForDrag?.releaseTabBar(.drag)
+        splitHoldingTabBarForDrag = target
+        target?.holdTabBar(.drag)
     }
 
     // The workspace is held weakly: it owns the pane these closures live in.
@@ -158,6 +238,9 @@ internal extension MainSplitViewController {
                 return WindowManager.shared.moveTab(id, into: workspace, at: index)
             },
             isOverTabStrip: { Self.tabStripContains(screenPoint: $0) },
+            dragMoved: { [connectionId = workspace.connectionId] in
+                Self.holdTabBarUnderDrag(ofTabFrom: connectionId, at: $0)
+            },
             // The selection is left alone: selecting first would judge the tab against the grid edits it replaced.
             moveToConnection: { [weak self] id in
                 self?.presentMoveTabPicker(tabId: id)

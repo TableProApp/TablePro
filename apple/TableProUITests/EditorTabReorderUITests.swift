@@ -1,6 +1,6 @@
 import XCTest
 
-// The strip lives in a titlebar accessory, so AppKit's own window drag claims every press on a tab
+// The strip sits right under the toolbar, where AppKit's own window drag can claim every press on a tab
 // unless `EditorTabItemView` refuses `mouseDownCanMoveWindow`. Checking the order alone would pass
 // with the window sliding across the screen (#2438).
 final class EditorTabReorderUITests: UITestCase {

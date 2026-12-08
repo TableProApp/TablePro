@@ -57,8 +57,12 @@ final class EditorTabDetachUITests: UITestCase {
         let detached = windows.matching(NSPredicate(format: "title CONTAINS %@", "genre")).firstMatch
         XCTAssertTrue(detached.waitToExist(timeout: 20), "A window must be titled for the moved tab")
         XCTAssertTrue(
-            waitForPredicate(timeout: 20) { self.editorTabTitles(in: detached) == ["genre"] },
-            "A window holding one tab still shows its strip, got \(editorTabTitles(in: detached))"
+            gridCell(showing: "Rock", in: dataGrid(in: detached)).waitToExist(timeout: 20),
+            "The new window must show the moved table"
+        )
+        XCTAssertTrue(
+            editorTabTitles(in: detached).isEmpty,
+            "A window holding one tab hides its strip, got \(editorTabTitles(in: detached))"
         )
         XCTAssertTrue(
             waitForPredicate(timeout: 20) {

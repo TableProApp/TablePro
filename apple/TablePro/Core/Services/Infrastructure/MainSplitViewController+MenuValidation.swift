@@ -98,6 +98,7 @@ struct MenuValidationContext: Equatable {
     var canCloseAllTabs = false
     var canPinEditorTab = false
     var canRenameEditorTab = false
+    var canKeepEditorTabOpen = false
     var showsEditorTabStrip = false
     var canMoveTabToConnection = false
     var editorTabCount = 0
@@ -508,7 +509,10 @@ extension MainSplitViewController: NSMenuItemValidation {
 
         // The name is typed into the strip, so a hidden strip leaves nowhere to type it.
         case #selector(renameEditorTab(_:)):
-            return context.isConnected && context.showsEditorTabStrip && context.canRenameEditorTab
+            return context.isConnected && context.canRenameEditorTab
+
+        case #selector(keepEditorTabOpen(_:)):
+            return context.isConnected && context.canKeepEditorTabOpen
 
         // Only content shows the strip, so elsewhere the toggle would change nothing on screen.
         case #selector(toggleTabBar(_:)): return context.isConnected
@@ -754,6 +758,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canCloseAllTabs: actions.canCloseAllTabs,
             canPinEditorTab: actions.canTogglePinnedTab,
             canRenameEditorTab: canRenameSelectedEditorTab,
+            canKeepEditorTabOpen: canKeepSelectedEditorTabOpen,
             showsEditorTabStrip: showsEditorTabStrip,
             canMoveTabToConnection: canMoveSelectedTabToConnection,
             editorTabCount: actions.openTabCount,
@@ -912,8 +917,10 @@ extension MainSplitViewController: NSMenuItemValidation {
             setResolvedTitle(TrailingPaneCommandResolver.assistantToggleTitle(trailingPaneCommandContext), on: menuItem)
         case #selector(toggleWorkspaceRail(_:)):
             setTitle(isWorkspaceRailEnabled ? "Hide Connections" : "Show Connections", on: menuItem)
+        // A setting with a checkmark, as in Safari. The title is set too: NSWindow retitles the shared item in a data file window.
         case #selector(toggleTabBar(_:)):
-            setTitle(isTabBarEnabled ? "Hide Tab Bar" : "Show Tab Bar", on: menuItem)
+            setTitle("Always Show Tab Bar", on: menuItem)
+            setState(isAlwaysShowTabBarOn ? .on : .off, on: menuItem)
         case #selector(undo(_:)):
             setResolvedTitle(undoTitle, on: menuItem)
         case #selector(redo(_:)):

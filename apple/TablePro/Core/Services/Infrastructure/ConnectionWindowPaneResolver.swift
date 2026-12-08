@@ -43,9 +43,9 @@ internal enum ConnectionWindowPaneResolver {
         }
     }
 
-    // Any tab count, so the + stays on screen and the content never shifts as tabs open and close.
-    internal static func showsTabStrip(preferenceEnabled: Bool, pane: ConnectionWindowPane) -> Bool {
-        preferenceEnabled && pane == .content
+    // A lone tab has nothing to switch to, as with the system's window tab bar; Always Show Tab Bar keeps it.
+    internal static func showsTabStrip(alwaysShow: Bool, tabCount: Int, pane: ConnectionWindowPane) -> Bool {
+        pane == .content && (alwaysShow || tabCount > 1)
     }
 
     // A lone entry has nothing to switch to. A closing window gets none, which the pane cannot say,

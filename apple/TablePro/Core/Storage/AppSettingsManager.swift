@@ -341,7 +341,7 @@ final class AppSettingsManager {
 
     private func commitTabs(from old: TabSettings, to new: TabSettings) {
         storage.saveTabs(new)
-        if old.showTabBar != new.showTabBar {
+        if old.alwaysShowTabBar != new.alwaysShowTabBar {
             appEvents.editorTabBarVisibilityChanged.send(())
         }
         recordWritten(AppSettingsCategory.tabs)

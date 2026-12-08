@@ -19,6 +19,7 @@ internal final class EditorTabCommandRecorder {
     var tornOff: [(UUID, NSPoint?)] = []
     var moved: [(UUID, Int)] = []
     var received: [(UUID, Int)] = []
+    var dragPoints: [NSPoint?] = []
     var newTabCount = 0
 }
 
@@ -67,6 +68,7 @@ extension EditorTabCommands {
                 return true
             },
             isOverTabStrip: { _ in false },
+            dragMoved: { recorder.dragPoints.append($0) },
             moveToConnection: { recorder.movedToConnection.append($0) },
             offersMoveToConnection: { _ in offersMoveToConnection },
             canMoveToConnection: { _ in canMoveToConnection }
@@ -81,6 +83,7 @@ extension EditorTabItem {
         isSelected: Bool = false,
         isPinned: Bool = false,
         isPreview: Bool = false,
+        hasPendingChanges: Bool = false,
         status: EditorTabStatus = .idle,
         position: Int = 1,
         count: Int = 1
@@ -89,9 +92,11 @@ extension EditorTabItem {
             id: id,
             title: title,
             tooltip: title,
+            symbolName: "doc.text",
             isSelected: isSelected,
             isPinned: isPinned,
             isPreview: isPreview,
+            hasPendingChanges: hasPendingChanges,
             status: status,
             position: position,
             count: count

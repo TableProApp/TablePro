@@ -258,17 +258,28 @@ struct ConnectionWindowPaneResolverTests {
         }
     }
 
-    @Test("The tab strip shows over content while the tab bar setting is on")
-    func tabStripShowsOverContent() {
-        #expect(ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: true, pane: .content))
+    @Test("One tab on content shows no tab bar, as the system's window tab bar does")
+    func oneTabHidesTheBar() {
+        for count in [0, 1] {
+            #expect(!ConnectionWindowPaneResolver.showsTabStrip(alwaysShow: false, tabCount: count, pane: .content))
+        }
     }
 
-    @Test("Hide Tab Bar takes the strip off content")
-    func hiddenTabBarHidesTheStrip() {
-        #expect(!ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: false, pane: .content))
+    @Test("A second tab shows the tab bar")
+    func twoTabsShowTheBar() {
+        for count in [2, 3, 12] {
+            #expect(ConnectionWindowPaneResolver.showsTabStrip(alwaysShow: false, tabCount: count, pane: .content))
+        }
     }
 
-    @Test("A pane with no session behind it shows no tab strip, whatever the setting")
+    @Test("Always Show Tab Bar keeps the bar over a single tab")
+    func alwaysShowKeepsTheBar() {
+        for count in [0, 1, 2] {
+            #expect(ConnectionWindowPaneResolver.showsTabStrip(alwaysShow: true, tabCount: count, pane: .content))
+        }
+    }
+
+    @Test("A pane with no session behind it shows no tab strip, whatever the setting and count")
     func tabStripBandHiddenWithoutContent() {
         for pane in [
             ConnectionWindowPane.connecting,
@@ -276,14 +287,13 @@ struct ConnectionWindowPaneResolverTests {
             .unavailable(.failed(Self.failure)),
             .empty,
         ] {
-            for preferenceEnabled in [true, false] {
-                #expect(
-                    !ConnectionWindowPaneResolver.showsTabStrip(
-                        preferenceEnabled: preferenceEnabled,
-                        pane: pane
-                    ),
-                    "\(pane)"
-                )
+            for alwaysShow in [true, false] {
+                for count in [1, 2] {
+                    #expect(
+                        !ConnectionWindowPaneResolver.showsTabStrip(alwaysShow: alwaysShow, tabCount: count, pane: pane),
+                        "\(pane)"
+                    )
+                }
             }
         }
     }

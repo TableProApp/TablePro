@@ -21,7 +21,7 @@ internal final class WorkspacePanes {
     internal let assistant: NSHostingController<AnyView>
 
     internal let sidebar: NSHostingController<AnyView>
-    // Kept per connection like the other panes, though the window shows it in the titlebar accessory.
+    // Kept per connection like the other panes, though the window shows it in the content column's top bar.
     internal let tabStrip: EditorTabStripPaneController
 
     internal private(set) var renderedKey: WorkspacePaneRenderKey?

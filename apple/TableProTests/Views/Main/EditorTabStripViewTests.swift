@@ -37,7 +37,7 @@ struct EditorTabStripViewTests {
         strip.items.compactMap { strip.itemView(for: $0.id) }
     }
 
-    @Test("Every item gets a view, laid out in order across the track")
+    @Test("Every item gets a view, laid out in order across the run")
     func viewsFollowTheItems() {
         let (strip, window) = makeStrip()
         defer { window.orderOut(nil) }
@@ -48,7 +48,7 @@ struct EditorTabStripViewTests {
         #expect(views(of: strip).allSatisfy { $0.frame.width == strip.run.tabWidth })
     }
 
-    @Test("A band too narrow for the track keeps finite geometry", arguments: [0, 1, 40] as [CGFloat])
+    @Test("A band too narrow for its run keeps finite geometry", arguments: [0, 1, 30] as [CGFloat])
     func narrowBandKeepsFiniteGeometry(width: CGFloat) {
         let (strip, window) = makeStrip(width: max(width, 1))
         defer { window.orderOut(nil) }
@@ -173,6 +173,36 @@ struct EditorTabStripViewTests {
         #expect(!opens(cancelled: true))
         #expect(!opens(overStrip: true))
         #expect(!opens(canTearOff: false))
+    }
+
+    // The window under the drag shows its hidden bar from these, and lets it go on the nil.
+    @Test("A dragged tab reports where it is, and that it ended")
+    func dragReportsItsPosition() throws {
+        let recorder = EditorTabCommandRecorder()
+        let (strip, window) = makeStrip(recorder: recorder)
+        defer { window.orderOut(nil) }
+        let view = try #require(strip.itemView(for: strip.items[1].id))
+        let point = NSPoint(x: 40, y: 60)
+
+        strip.dragMoved(to: point)
+        strip.dragDidEnd(of: view, at: point, operation: .move)
+
+        #expect(recorder.dragPoints == [point, nil])
+    }
+
+    @Test("A drag whose strip is unbound before it ends still reports the end")
+    func unboundDragReportsItsEnd() throws {
+        let recorder = EditorTabCommandRecorder()
+        let (strip, window) = makeStrip(recorder: recorder)
+        defer { window.orderOut(nil) }
+        let view = try #require(strip.itemView(for: strip.items[1].id))
+        let point = NSPoint(x: 40, y: 60)
+
+        strip.dragMoved(to: point)
+        strip.commands = nil
+        strip.dragDidEnd(of: view, at: point, operation: .move)
+
+        #expect(recorder.dragPoints == [point, nil])
     }
 
     @Test("The new tab button runs the command")

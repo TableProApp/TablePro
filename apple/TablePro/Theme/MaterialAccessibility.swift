@@ -15,9 +15,7 @@ internal enum MaterialRole {
     }
 }
 
-/// The one rule for both settings, so a view that answers them by hand cannot drift from the views
-/// that answer them through `themeMaterial`. The editor tab strip is that view: glass has no
-/// `Material` to swap, so it leaves glass behind for its own opaque surfaces instead.
+// The one rule for both settings, so a view that answers them by hand cannot drift from `themeMaterial`.
 internal enum SolidSurfacePreference {
     internal static func prefersSolid(reduceTransparency: Bool, contrast: ColorSchemeContrast) -> Bool {
         reduceTransparency || contrast == .increased

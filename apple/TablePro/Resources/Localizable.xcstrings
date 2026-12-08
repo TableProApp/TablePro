@@ -6904,6 +6904,9 @@
         }
       }
     },
+    "%@, unsaved changes" : {
+
+    },
     "%@, without checking stored values" : {
 
     },
@@ -28625,6 +28628,9 @@
           }
         }
       }
+    },
+    "Always Show Tab Bar" : {
+
     },
     "Always show the filter bar" : {
 
@@ -114460,6 +114466,9 @@
           }
         }
       }
+    },
+    "Keep Tab Open" : {
+
     },
     "Keep Theirs" : {
 

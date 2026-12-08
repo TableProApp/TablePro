@@ -117,7 +117,7 @@ internal extension MainSplitViewController {
                     reference: reference,
                     title: label?.text ?? tab.title,
                     detail: Self.recentTabDetail(container: label?.container, connectionName: connectionName),
-                    symbolName: Self.recentTabSymbol(for: tab)
+                    symbolName: EditorTabSymbol.name(for: tab)
                 )
             }
         }
@@ -156,36 +156,5 @@ internal extension MainSplitViewController {
 
     private static func recentTabDetail(container: String?, connectionName: String?) -> String {
         [container, connectionName].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private static func recentTabSymbol(for tab: QueryTab) -> String {
-        switch tab.tabType {
-        case .query:
-            return "doc.text"
-        case .table:
-            return tab.tableContext.isView ? "eye" : "tablecells"
-        case .createTable:
-            return "tablecells.badge.ellipsis"
-        case .erDiagram:
-            return "point.3.connected.trianglepath.dotted"
-        case .serverDashboard:
-            return "speedometer"
-        case .usersRoles:
-            return "person.2"
-        case .insights:
-            return "chart.bar"
-        case .tableHealth:
-            return "stethoscope"
-        case .objectSource:
-            return "curlybraces.square"
-        case .versionHistory:
-            return "clock.arrow.circlepath"
-        case .tableListing:
-            return "list.bullet.rectangle"
-        case .routineDebug:
-            return "ladybug"
-        case .liveMessages:
-            return "dot.radiowaves.left.and.right"
-        }
     }
 }

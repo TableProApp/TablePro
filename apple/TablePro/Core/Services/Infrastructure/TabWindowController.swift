@@ -106,7 +106,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         window.title = splitVC.windowTitle
         window.subtitle = splitVC.windowSubtitle
         window.representedURL = splitVC.windowRepresentedURL
-        splitVC.installTabStripAccessory(on: window)
         windowBackdrop = ThemeWindowBackdrop(window: window)
 
         super.init(window: window)

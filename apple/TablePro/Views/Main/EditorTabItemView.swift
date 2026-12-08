@@ -9,37 +9,62 @@ extension NSPasteboard.PasteboardType {
     internal static let editorTab = NSPasteboard.PasteboardType("com.TablePro.editor-tab")
 }
 
+internal struct EditorTabContentLayout: Equatable {
+    internal let leadingSlot: CGRect
+    internal let symbol: CGRect
+    internal let title: CGRect
+    internal let trailingSlot: CGRect
+
+    internal init(bounds: CGRect, titleSize: CGSize) {
+        let metrics = EditorTabStripLayout.self
+        let slot = metrics.slotSize
+        let gap = metrics.slotSpacing
+        let fixed = slot * 3 + gap * 3
+        let available = max(bounds.width - metrics.contentInset * 2 - fixed, 0)
+        let titleWidth = min(ceil(titleSize.width), available)
+        let titleHeight = ceil(titleSize.height)
+        let startX = (bounds.midX - (fixed + titleWidth) / 2).rounded()
+        let slotY = (bounds.midY - slot / 2).rounded()
+        leadingSlot = CGRect(x: startX, y: slotY, width: slot, height: slot)
+        symbol = CGRect(x: leadingSlot.maxX + gap, y: slotY, width: slot, height: slot)
+        title = CGRect(
+            x: symbol.maxX + gap,
+            y: (bounds.midY - titleHeight / 2).rounded(),
+            width: titleWidth,
+            height: titleHeight
+        )
+        trailingSlot = CGRect(x: title.maxX + gap, y: slotY, width: slot, height: slot)
+    }
+}
+
 // AppKit on purpose: a tab is a drag source, a key view and a tab button element, none of which a hosted view can be here.
+// It draws nothing itself: the selection is the strip's glass, and the rest are system symbols, a label and controls.
 @MainActor
 internal final class EditorTabItemView: NSView {
     internal private(set) var item: EditorTabItem
     internal weak var strip: EditorTabStripView?
 
-    internal var showsLeadingSeparator = false {
-        didSet { if showsLeadingSeparator != oldValue { needsDisplay = true } }
-    }
-
     internal var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
-            updateCloseButton()
-            needsDisplay = true
+            updateLeadingSlot()
         }
     }
 
     internal var isWindowActive = true {
         didSet {
             guard isWindowActive != oldValue else { return }
-            updateCloseButton()
+            updateLeadingSlot()
             updateTitle()
-            needsDisplay = true
         }
     }
 
-    internal let closeButton: NSButton
+    internal let closeButton = NSButton()
+    internal let pendingDot = NSImageView()
     internal let titleField = NSTextField(labelWithString: "")
     // Its own field, so a snapshot that rewrites the label never touches what is being typed.
     internal private(set) var renameField: EditorTabRenameField?
+    private let symbolView = NSImageView()
     private let pinView = NSImageView()
     private let statusView = NSImageView()
     private let spinner = NSProgressIndicator()
@@ -49,10 +74,7 @@ internal final class EditorTabItemView: NSView {
 
     internal init(item: EditorTabItem) {
         self.item = item
-        closeButton = NSButton()
         super.init(frame: .zero)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
         configureSubviews()
         apply(item)
     }
@@ -69,13 +91,13 @@ internal final class EditorTabItemView: NSView {
     override internal func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     internal func apply(_ newItem: EditorTabItem) {
+        let symbolChanged = newItem.symbolName != item.symbolName || symbolView.image == nil
         item = newItem
         toolTip = newItem.tooltip
-        pinView.isHidden = !newItem.isPinned
+        if symbolChanged { updateSymbol() }
         updateTitle()
         updateStatus()
-        updateCloseButton()
-        needsDisplay = true
+        updateLeadingSlot()
         needsLayout = true
     }
 
@@ -86,10 +108,11 @@ internal final class EditorTabItemView: NSView {
         titleField.setAccessibilityElement(false)
         addSubview(titleField)
 
-        let pinConfiguration = NSImage.SymbolConfiguration(pointSize: EditorTabStripLayout.pinGlyphSize, weight: .regular)
-        pinView.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(pinConfiguration)
-        pinView.contentTintColor = .secondaryLabelColor
+        symbolView.imageScaling = .scaleProportionallyDown
+        symbolView.setAccessibilityElement(false)
+        addSubview(symbolView)
+
+        pinView.image = Self.symbol("pin.fill", pointSize: EditorTabStripLayout.pinGlyphSize)
         pinView.setAccessibilityElement(false)
         addSubview(pinView)
 
@@ -97,24 +120,23 @@ internal final class EditorTabItemView: NSView {
         addSubview(statusView)
 
         spinner.style = .spinning
-        spinner.controlSize = .mini
+        spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         spinner.setAccessibilityElement(false)
         addSubview(spinner)
 
-        let closeConfiguration = NSImage.SymbolConfiguration(
-            pointSize: EditorTabStripLayout.closeGlyphSize,
-            weight: .semibold
-        )
-        closeButton.image = NSImage(
-            systemSymbolName: "xmark",
-            accessibilityDescription: String(localized: "Close Tab")
-        )?.withSymbolConfiguration(closeConfiguration)
+        pendingDot.image = Self.symbol("circle.fill", pointSize: EditorTabStripLayout.pendingDotSize)
+        pendingDot.setAccessibilityElement(false)
+        pendingDot.isHidden = true
+        addSubview(pendingDot)
+
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: String(localized: "Close Tab"))?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(
+                pointSize: EditorTabStripLayout.closeGlyphSize,
+                weight: .semibold
+            ))
         closeButton.imagePosition = .imageOnly
-        closeButton.bezelStyle = .circular
-        closeButton.controlSize = .mini
-        closeButton.showsBorderOnlyWhileMouseInside = true
-        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.isBordered = false
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
         closeButton.toolTip = String(localized: "Close Tab")
@@ -123,11 +145,25 @@ internal final class EditorTabItemView: NSView {
         addSubview(closeButton)
     }
 
+    private static func symbol(_ name: String, pointSize: CGFloat) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular))
+    }
+
+    private func updateSymbol() {
+        symbolView.image = NSImage(systemSymbolName: item.symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(textStyle: .body, scale: .small))
+    }
+
     private func updateTitle() {
         titleField.stringValue = item.title
-        titleField.font = item.isPreview ? Self.previewFont : Self.titleFont
-        titleField.textColor = titleColor
-        pinView.contentTintColor = titleColor
+        titleField.font = item.isPreview ? EditorTabStripLayout.previewFont : EditorTabStripLayout.titleFont
+        let color = titleColor
+        titleField.textColor = color
+        symbolView.contentTintColor = color
+        pinView.contentTintColor = color
+        pendingDot.contentTintColor = color
+        closeButton.contentTintColor = color
     }
 
     private var titleColor: NSColor {
@@ -139,34 +175,45 @@ internal final class EditorTabItemView: NSView {
 
     private func updateStatus() {
         switch item.status {
-        case .idle:
-            statusView.isHidden = true
-            spinner.stopAnimation(nil)
-        case .running:
-            statusView.isHidden = true
-            spinner.startAnimation(nil)
+        case .idle, .running:
+            statusView.image = nil
         case .finished:
-            spinner.stopAnimation(nil)
-            showStatus(symbol: "checkmark.circle.fill", color: .controlAccentColor)
+            statusView.image = Self.status("checkmark.circle.fill", color: .controlAccentColor)
         case .failed:
+            statusView.image = Self.status("exclamationmark.triangle.fill", color: .systemRed)
+        }
+        if item.status == .running {
+            spinner.startAnimation(nil)
+        } else {
             spinner.stopAnimation(nil)
-            showStatus(symbol: "exclamationmark.triangle.fill", color: .systemRed)
         }
     }
 
-    private func showStatus(symbol: String, color: NSColor) {
+    private static func status(_ name: String, color: NSColor) -> NSImage? {
         let configuration = NSImage.SymbolConfiguration(pointSize: EditorTabStripLayout.statusGlyphSize, weight: .regular)
             .applying(NSImage.SymbolConfiguration(hierarchicalColor: color))
-        statusView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)
-        statusView.isHidden = false
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
     }
 
-    // The system bar shows the close button only under the pointer, on the selected tab too.
-    private func updateCloseButton() {
-        closeButton.isHidden = isRenaming
-            || !(isHovered && isWindowActive)
-            || bounds.width < EditorTabStripLayout.minimumContentWidth
+    private var hasRoom: Bool {
+        bounds.width >= EditorTabStripLayout.minimumContentWidth
+    }
+
+    // The close button shows under the pointer, on the selected tab too; unsaved changes keep a dot in its place.
+    private func updateLeadingSlot() {
+        let showsContent = hasRoom && !isRenaming
+        let offersClose = showsContent && isHovered && isWindowActive
+        closeButton.isHidden = !offersClose
+        pendingDot.isHidden = !showsContent || offersClose || !item.hasPendingChanges
+    }
+
+    // The spinner first, then the outcome, then the pin: one slot, so a running pinned tab shows its spinner.
+    private func updateTrailingSlot(showsContent: Bool) {
+        let isRunning = item.status == .running
+        let hasOutcome = item.status == .finished || item.status == .failed
+        spinner.isHidden = !showsContent || !isRunning
+        statusView.isHidden = !showsContent || isRunning || !hasOutcome
+        pinView.isHidden = !showsContent || isRunning || hasOutcome || !item.isPinned
     }
 
     // MARK: - Renaming
@@ -181,7 +228,7 @@ internal final class EditorTabItemView: NSView {
         field.placeholderString = placeholder
         field.delegate = delegate
         field.isHidden = false
-        updateCloseButton()
+        updateLeadingSlot()
         needsLayout = true
         layoutSubtreeIfNeeded()
         return field
@@ -194,7 +241,7 @@ internal final class EditorTabItemView: NSView {
         let text = field.stringValue
         field.delegate = nil
         field.isHidden = true
-        updateCloseButton()
+        updateLeadingSlot()
         needsLayout = true
         layoutSubtreeIfNeeded()
         return text
@@ -215,7 +262,7 @@ internal final class EditorTabItemView: NSView {
         field.focusRingType = .default
         field.usesSingleLineMode = true
         field.alignment = .center
-        field.font = Self.titleFont
+        field.font = EditorTabStripLayout.titleFont
         (field.cell as? NSTextFieldCell)?.isScrollable = true
         // The cell is what assistive technology reads; a label set on the field never reaches it.
         field.cell?.setAccessibilityLabel(String(localized: "Tab Name"))
@@ -228,16 +275,13 @@ internal final class EditorTabItemView: NSView {
 
     override internal func layout() {
         super.layout()
-        let metrics = EditorTabStripLayout.self
-        let hasRoom = bounds.width >= metrics.minimumContentWidth
         let showsContent = hasRoom && !isRenaming
         titleField.isHidden = !showsContent
-        pinView.isHidden = !showsContent || !item.isPinned
-        spinner.isHidden = !showsContent
-        statusView.isHidden = !showsContent || item.status == .idle || item.status == .running
-        updateCloseButton()
+        symbolView.isHidden = !showsContent
+        updateLeadingSlot()
+        updateTrailingSlot(showsContent: showsContent)
         if let renameField, isRenaming {
-            let inset = metrics.renameFieldInset
+            let inset = EditorTabStripLayout.renameFieldInset
             let height = ceil(renameField.intrinsicContentSize.height)
             renameField.frame = CGRect(
                 x: inset,
@@ -247,67 +291,17 @@ internal final class EditorTabItemView: NSView {
             )
             return
         }
-        guard hasRoom else { return }
+        guard showsContent else { return }
 
-        let slot = metrics.accessoryWidth
-        let midY = bounds.midY
-        closeButton.frame = CGRect(x: metrics.accessoryInset, y: midY - slot / 2, width: slot, height: slot)
-        let statusFrame = CGRect(
-            x: bounds.maxX - metrics.accessoryInset - slot,
-            y: midY - slot / 2,
-            width: slot,
-            height: slot
-        )
-        statusView.frame = statusFrame
-        spinner.frame = statusFrame
-
-        let inset = metrics.accessoryInset + slot + metrics.pinSpacing
-        let available = max(bounds.width - inset * 2, 0)
-        let pinWidth = item.isPinned ? metrics.pinGlyphSize + metrics.pinSpacing : 0
-        let textSize = titleField.sizeThatFits(NSSize(width: CGFloat.greatestFiniteMagnitude, height: bounds.height))
-        let textWidth = min(ceil(textSize.width), max(available - pinWidth, 0))
-        let textHeight = ceil(textSize.height)
-        let startX = bounds.midX - (pinWidth + textWidth) / 2
-        pinView.frame = CGRect(
-            x: startX,
-            y: midY - metrics.pinGlyphSize / 2,
-            width: metrics.pinGlyphSize,
-            height: metrics.pinGlyphSize
-        )
-        titleField.frame = CGRect(x: startX + pinWidth, y: midY - textHeight / 2, width: textWidth, height: textHeight)
-    }
-
-    override internal func draw(_ dirtyRect: NSRect) {
-        EditorTabStripPalette.drawing(self) { drawFills() }
-    }
-
-    private func drawFills() {
-        let metrics = EditorTabStripLayout.self
-        if showsLeadingSeparator {
-            EditorTabStripPalette.separatorColor.setFill()
-            NSRect(
-                x: 0,
-                y: bounds.midY - metrics.separatorHeight / 2,
-                width: metrics.separatorWidth,
-                height: metrics.separatorHeight
-            ).fill()
-        }
-        if item.isSelected {
-            EditorTabStripPalette.selectedColor.setFill()
-            capsule(in: bounds).fill()
-            EditorTabStripPalette.selectionEdgeColor.setStroke()
-            let edge = capsule(in: bounds.insetBy(dx: metrics.hairline / 2, dy: metrics.hairline / 2))
-            edge.lineWidth = metrics.hairline
-            edge.stroke()
-        } else if isHovered, isWindowActive {
-            EditorTabStripPalette.hoverColor.setFill()
-            capsule(in: bounds).fill()
-        }
-    }
-
-    private func capsule(in rect: NSRect) -> NSBezierPath {
-        let radius = rect.height / 2
-        return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let titleSize = titleField.sizeThatFits(NSSize(width: CGFloat.greatestFiniteMagnitude, height: bounds.height))
+        let layout = EditorTabContentLayout(bounds: bounds, titleSize: titleSize)
+        closeButton.frame = layout.leadingSlot
+        pendingDot.frame = layout.leadingSlot
+        symbolView.frame = layout.symbol
+        titleField.frame = layout.title
+        spinner.frame = layout.trailingSlot
+        statusView.frame = layout.trailingSlot
+        pinView.frame = layout.trailingSlot
     }
 
     internal func dragImage() -> NSImage {
@@ -408,7 +402,8 @@ internal final class EditorTabItemView: NSView {
     override internal var focusRingMaskBounds: NSRect { bounds }
 
     override internal func drawFocusRingMask() {
-        capsule(in: bounds).fill()
+        let radius = bounds.height / 2
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }
 
     override internal func keyDown(with event: NSEvent) {
@@ -455,9 +450,6 @@ internal final class EditorTabItemView: NSView {
         guard let commands = strip?.commands else { return nil }
         return EditorTabContextMenuBuilder.accessibilityActions(for: item.id, commands: commands)
     }
-
-    private static let titleFont = NSFont.systemFont(ofSize: EditorTabStripLayout.fontSize)
-    private static let previewFont = NSFontManager.shared.convert(titleFont, toHaveTrait: .italicFontMask)
 }
 
 extension EditorTabItemView: NSDraggingSource {
@@ -470,6 +462,10 @@ extension EditorTabItemView: NSDraggingSource {
 
     internal func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 
+    internal func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        strip?.dragMoved(to: screenPoint)
+    }
+
     internal func draggingSession(
         _ session: NSDraggingSession,
         endedAt screenPoint: NSPoint,
@@ -479,7 +475,7 @@ extension EditorTabItemView: NSDraggingSource {
     }
 }
 
-// The strip sits in the titlebar, where a press on a view that allows it drags the window instead.
+// A press in the field places the caret; it must never start a window drag from the bar under the toolbar.
 @MainActor
 internal final class EditorTabRenameField: NSTextField {
     override internal var mouseDownCanMoveWindow: Bool { false }
