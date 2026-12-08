@@ -241,6 +241,7 @@ final class MainContentCoordinator: ObservableObject {
 
     // Not in the view: it dies on every tab and Data/Structure switch, and the close gate must see unseen tabs' staged work.
     @Published var structureSessions: [UUID: StructureEditingSession] = [:]
+    var structureKindRechecks: [UUID: AnyCancellable] = [:]
     @Published var createTableDrafts: [UUID: CreateTableDraft] = [:]
     // Kept here for the same reasons as `structureSessions`.
     @Published var userTypeEditors: [UUID: UserTypeEditorModel] = [:]
@@ -409,6 +410,7 @@ final class MainContentCoordinator: ObservableObject {
     // Sent once a saved rule has masked the rows on screen, so an open Share sheet reads them again.
     let maskingRulesApplied = PassthroughSubject<Void, Never>()
     private var browseContainerCancellable: AnyCancellable?
+    private var catalogKindObservation: AnyCancellable?
 
     @Published var fileConflictRequest: FileConflictRequest?
 
@@ -704,6 +706,9 @@ final class MainContentCoordinator: ObservableObject {
         tabManager.onTabRetargeted = { [weak self] tabId in
             self?.retargetTab(tabId)
         }
+        catalogKindObservation = services.schemaService.onMainActorChange { [weak self] in
+            self?.adoptCatalogKinds()
+        }
 
         // Synchronous: queue .main satisfies assumeIsolated, and the write finishes before exit, unlike Task-based saves.
         terminationObserver = NotificationCenter.default.addObserver(
@@ -936,6 +941,7 @@ final class MainContentCoordinator: ObservableObject {
         sourceFileDiskChangeMonitor.cancel()
         schemaSwitchCancellable = nil
         browseContainerCancellable = nil
+        catalogKindObservation = nil
         fileWatcher?.stopWatching(connectionId: connectionId)
         fileWatcher = nil
         cancelAllQueryTasks()

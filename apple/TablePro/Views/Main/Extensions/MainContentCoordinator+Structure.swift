@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import Combine
 import Foundation
 
 extension MainContentCoordinator {
@@ -11,6 +12,32 @@ extension MainContentCoordinator {
     var activeStructureSession: StructureEditingSession? {
         guard let tab = tabManager.selectedTab, tab.display.resultsViewMode == .structure else { return nil }
         return structureSessions[tab.id]
+    }
+
+    // Rebuilt for the kind the tab learned after Structure showed; a half-typed cell is committed, and staged work keeps it.
+    func releaseStructureSessionBuiltForAnotherKind(ofTab tabId: UUID, committingEdits: Bool = true) {
+        guard let session = structureSessions[tabId],
+              let kind = tabManager.tabs.first(where: { $0.id == tabId })?.tableContext.resolvedObjectKind(),
+              session.objectKind != kind else {
+            structureKindRechecks[tabId] = nil
+            return
+        }
+        var committed = true
+        if committingEdits {
+            committed = session.activeGridModel?.commitEditing() ?? true
+            session.editor.commitPendingEdits()
+        }
+        guard committed, !session.changeManager.hasChanges else {
+            // Rechecked as the session changes, never committing again: that would end whatever the user types next.
+            if structureKindRechecks[tabId] == nil {
+                structureKindRechecks[tabId] = session.onMainActorChange { [weak self] in
+                    self?.releaseStructureSessionBuiltForAnotherKind(ofTab: tabId, committingEdits: false)
+                }
+            }
+            return
+        }
+        structureKindRechecks[tabId] = nil
+        structureSessions.removeValue(forKey: tabId)?.releaseViewWiring()
     }
 
     var activeCreateTableDraft: CreateTableDraft? {

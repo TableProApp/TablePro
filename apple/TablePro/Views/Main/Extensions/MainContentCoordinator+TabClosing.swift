@@ -88,6 +88,7 @@ extension MainContentCoordinator {
             session.releaseViewWiring()
             structureSessions.removeValue(forKey: tabId)
         }
+        prune(&structureKindRechecks, keeping: openTabIds)
     }
 
     // Rewrites only when something went, so a tab change does not pay for a filtered copy every time.
@@ -103,6 +104,7 @@ extension MainContentCoordinator {
         forgetCatalogPage(ofTab: tabId)
         tabSessionRegistry.forgetFreshness(for: tabId)
         structureSessions.removeValue(forKey: tabId)?.releaseViewWiring()
+        structureKindRechecks.removeValue(forKey: tabId)
         createTableDrafts.removeValue(forKey: tabId)
         erDiagramModels.removeValue(forKey: tabId)
         discardTableHealthModels([tabId])
@@ -118,6 +120,7 @@ extension MainContentCoordinator {
     private func releaseResources(of tab: QueryTab) {
         tabsWithStagedPrincipals.remove(tab.id)
         structureSessions.removeValue(forKey: tab.id)?.releaseViewWiring()
+        structureKindRechecks.removeValue(forKey: tab.id)
         createTableDrafts.removeValue(forKey: tab.id)
         userTypeEditors.removeValue(forKey: tab.id)
         erDiagramModels.removeValue(forKey: tab.id)

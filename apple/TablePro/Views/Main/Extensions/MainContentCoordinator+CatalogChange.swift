@@ -30,6 +30,8 @@ extension MainContentCoordinator {
         guard change.connectionId == connectionId else { return }
         schemaColumns.removeAll()
         pruneStaleSidebarState()
+        // The catalog's own reload landed while the change was still applying, when no tab took a kind from it.
+        adoptCatalogKinds()
     }
 
     func applyContainerChange(_ change: DatabaseContainerChange) {

@@ -111,6 +111,17 @@ struct JoinQuerySQLWriterTests {
         #expect(sql?.hasPrefix("SELECT \"orders\".\"id\", \"customers\".\"name\"\nFROM") == true)
     }
 
+    @Test("A column two picked tables share is selected from the table it was checked in only")
+    func sharedColumnNameSelectsItsOwnTable() {
+        var draft = draft(["orders", "customers"])
+        draft.setSelected(true, column: JoinColumnRef(table: "customers", column: "id"), in: graph)
+
+        let sql = writer().sql(for: draft)
+
+        #expect(sql?.hasPrefix("SELECT \"customers\".\"id\"\nFROM") == true)
+        #expect(sql?.contains("SELECT \"orders\".\"id\"") == false)
+    }
+
     @Test("Filters are typed and escaped the way the filter bar writes them, and joined with AND")
     func filters() {
         var draft = draft(["orders", "customers"])

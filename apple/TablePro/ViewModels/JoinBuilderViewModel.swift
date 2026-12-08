@@ -22,6 +22,11 @@ internal struct JoinBuilderLaunchRequest: Identifiable, Equatable, Sendable {
     }
 }
 
+internal enum JoinBuilderTableListRow: Hashable, Sendable {
+    case table(CatalogName)
+    case column(JoinColumnRef)
+}
+
 internal enum JoinBuilderEligibility {
     internal static func supportsJoinBuilder(
         editorLanguage: EditorLanguage,
@@ -102,6 +107,15 @@ internal final class JoinBuilderViewModel: ObservableObject {
                 session: services.databaseManager.driver(for: connection.id)?.sessionLexicalState
             )
         ).sql(for: draft)
+    }
+
+    // Keyed by table and column: two picked tables can share a column name, and a list keyed by the name alone
+    // bound one table's checkbox to the other's column.
+    internal var tableListRows: [JoinBuilderTableListRow] {
+        filteredTables.flatMap { table -> [JoinBuilderTableListRow] in
+            guard isIncluded(table) else { return [.table(table)] }
+            return [.table(table)] + graph.columns(of: table).map { .column(JoinColumnRef(table: table, column: $0)) }
+        }
     }
 
     internal var filterableColumns: [JoinColumnRef] {
