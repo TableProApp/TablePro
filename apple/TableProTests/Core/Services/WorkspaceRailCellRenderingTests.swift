@@ -45,7 +45,7 @@ struct WorkspaceRailCellRenderingTests {
         )
     }
 
-    /// Pinned to the light appearance so the ink and colour counters read the same on any Mac.
+    // Pinned to the light appearance so the ink and colour counters read the same on any Mac.
     private func cell(
         name: String = "production",
         container: String = "app",
@@ -63,8 +63,8 @@ struct WorkspaceRailCellRenderingTests {
         return view
     }
 
-    /// Measured: `cacheDisplay` does capture a layer-backed subview, and `CALayer.render(in:)`
-    /// returns an empty bitmap for this tree whether or not the root is layer-backed.
+    // Measured: `cacheDisplay` does capture a layer-backed subview, and `CALayer.render(in:)`
+    // returns an empty bitmap for this tree whether or not the root is layer-backed.
     private func render(_ view: NSView) -> NSBitmapImageRep? {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -120,6 +120,11 @@ struct WorkspaceRailCellRenderingTests {
         )
     }
 
+    private func symbolFrame(of tile: NSView) -> NSRect {
+        let side = ConnectionTileMetrics.glyphSide(for: tile.frame.width)
+        return NSRect(x: tile.frame.midX - side / 2, y: tile.frame.midY - side / 2, width: side, height: side)
+    }
+
     private func isRedish(_ color: NSColor) -> Bool {
         color.redComponent > 0.55 && color.greenComponent < 0.45 && color.blueComponent < 0.45
     }
@@ -132,32 +137,35 @@ struct WorkspaceRailCellRenderingTests {
         color.brightnessComponent < 0.6
     }
 
-    /// The defect this suite exists for. The band covered the label's whole width; the identity now
-    /// fills the tile, the one Welcome and the switcher draw, and nothing outside it.
-    @Test("The identity colour fills the tile and nothing else")
-    func identityStaysInTheTile() throws {
+    // The defect this suite exists for: a band once covered the label's whole width. The identity now tints only
+    // the engine symbol, on the neutral tile Welcome and the switcher draw too.
+    @Test("The identity colour tints the tile's symbol and nothing else")
+    func identityStaysOnTheSymbol() throws {
         let view = cell(color: .red)
         let rep = try #require(render(view))
         let tile = try #require(view.renderedTile)
-        let tileRect = bitmapRect(tile.frame, in: view, rep: rep)
-        let inside = pixelCount(rep, in: tileRect, matching: isRedish)
+        let symbolRect = bitmapRect(symbolFrame(of: tile), in: view, rep: rep)
+        let onSymbol = pixelCount(rep, in: symbolRect, matching: isRedish)
         let total = pixelCount(rep, matching: isRedish)
 
-        #expect(Double(inside) > Double(tileRect.width * tileRect.height) * 0.4, "the tile is not filled")
-        #expect(total - inside <= Int(tileRect.width + tileRect.height), "identity escaped the tile")
+        #expect(onSymbol > 0, "the symbol carries no identity")
+        #expect(total - onSymbol <= Int(symbolRect.width + symbolRect.height), "identity escaped the symbol")
     }
 
-    /// The rail used to drop identity entirely on the selected row, which is the row whose identity
-    /// the user most needs to confirm.
-    @Test("The identity colour survives selection")
-    func identitySurvivesSelection() throws {
+    // A tinted symbol on the accent selection can vanish, so the selected row's symbol takes the selected-row
+    // foreground, as a source list's own symbols do.
+    @Test("The symbol takes the selected-row foreground")
+    func symbolFollowsSelection() throws {
         let view = cell(color: .red)
         view.backgroundStyle = .emphasized
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let rep = try #require(render(view))
+        let tile = try #require(view.renderedTile)
+        let symbolRect = bitmapRect(symbolFrame(of: tile), in: view, rep: rep)
 
-        #expect(pixelCount(rep, matching: isRedish) > 0, "identity vanished on the selected row")
+        #expect(pixelCount(rep, in: symbolRect, matching: isSelectedText) > 0, "the symbol kept its own tint")
+        #expect(pixelCount(rep, matching: isRedish) == 0, "identity stayed on the accent selection")
     }
 
     @Test("The label adapts to the selected-row foreground")
@@ -180,8 +188,8 @@ struct WorkspaceRailCellRenderingTests {
         #expect(pixelCount(rep, matching: isRedish) == 0)
     }
 
-    /// A tile names only its database, as the spec's tiles-only width does, so two connections with one database
-    /// name differ by their tile and their stack, and help and VoiceOver name the connection.
+    // A tile names only its database, as the spec's tiles-only width does, so two connections with one database
+    // name differ by their tile and their stack, and help and VoiceOver name the connection.
     @Test("Connections with one container still name their connection in help and VoiceOver")
     func duplicateContainersNameTheirConnection() throws {
         let production = cell(name: "podo-prod", container: "gwatop", color: .none)
@@ -216,8 +224,8 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// Measured on the shipped rail: an inline mark before the name truncated "analytics" to
-    /// "an…ics" at the medium width.
+    // Measured on the shipped rail: an inline mark before the name truncated "analytics" to
+    // "an…ics" at the medium width.
     @Test("A status mark leaves a name like analytics untruncated at the medium width")
     func statusMarkLeavesTheNameItsWidth() throws {
         let layout = WorkspaceRailMetrics.medium
@@ -234,8 +242,8 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// The defect behind "1…": a source list rewrote the label to its own 13pt run, which needs more
-    /// height than the row had, so the line was compressed away.
+    // The defect behind "1…": a source list rewrote the label to its own 13pt run, which needs more
+    // height than the row had, so the line was compressed away.
     @Test("The strip's outline leaves a tile's label in its own text style")
     func hostedLabelKeepsItsStyle() throws {
         for layout in Self.layouts {
@@ -275,8 +283,8 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// What #3522 asked for: a name the narrowest strip cuts short reads in full once the strip is
-    /// dragged wide, at its full height.
+    // What #3522 asked for: a name the narrowest strip cuts short reads in full once the strip is
+    // dragged wide, at its full height.
     @Test("A strip dragged wide shows a long name in full")
     func wideStripShowsTheWholeName() throws {
         let tile = entry(name: "vladimir-production.ru", container: "vladimir_group_ledger")
@@ -294,9 +302,9 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// The selection fill covers the whole row, so the cell's own edges are the fill's, and the
-    /// padding inside them is all that separates one tile from the next. Centring an odd number of
-    /// points snaps to whole pixels on a 1x display, so the two sides may differ by one pixel there.
+    // The selection fill covers the whole row, so the cell's own edges are the fill's, and the
+    // padding inside them is all that separates one tile from the next. Centring an odd number of
+    // points snaps to whole pixels on a 1x display, so the two sides may differ by one pixel there.
     @Test("A tile has as much space above its glyph as below its label")
     func hostedTileIsBalanced() throws {
         let cases: [(String, ConnectionDisplayStatus)] = [
@@ -337,9 +345,9 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// The label left the `textField` outlet, which is where the default drag image finds it. Like
-    /// AppKit's own, it is drawn in the normal style from the selected row too, or it would be white
-    /// on a clear image over a light window.
+    // The label left the `textField` outlet, which is where the default drag image finds it. Like
+    // AppKit's own, it is drawn in the normal style from the selected row too, or it would be white
+    // on a clear image over a light window.
     @Test("Dragging an entry carries its label, legible whether or not the entry is selected")
     func dragImageCarriesTheLabel() throws {
         for style in [NSView.BackgroundStyle.normal, .emphasized] {
@@ -358,7 +366,6 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// The tile as Auto Layout places it.
     private func glyphRect(in cell: WorkspaceRailCellView) throws -> NSRect {
         let tile = try #require(cell.renderedTile)
         return tile.alignmentRect(forFrame: tile.frame)
@@ -389,8 +396,8 @@ struct WorkspaceRailCellRenderingTests {
         }
     }
 
-    /// A connection's stack reads as one group only while its tiles sit closer to each other than to
-    /// the next connection's.
+    // A connection's stack reads as one group only while its tiles sit closer to each other than to
+    // the next connection's.
     @Test("Tiles of one connection sit closer together than tiles of different connections")
     func stackedTilesSitCloser() throws {
         for layout in Self.layouts {
@@ -417,9 +424,9 @@ struct WorkspaceRailCellRenderingTests {
     }
 }
 
-/// The strip's own outline in a window, holding real tiles, each entry its own connection's stack
-/// unless two share a connection. Never closed, only released: closing a window inside the test
-/// host can take the host down.
+// The strip's own outline in a window, holding real tiles, each entry its own connection's stack
+// unless two share a connection. Never closed, only released: closing a window inside the test
+// host can take the host down.
 @MainActor
 private final class HostedRail: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     let table = WorkspaceRailOutlineView()
@@ -462,7 +469,7 @@ private final class HostedRail: NSObject, NSOutlineViewDataSource, NSOutlineView
         window.displayIfNeeded()
     }
 
-    /// One device pixel in points, the finest step Auto Layout places a frame on.
+    // One device pixel in points, the finest step Auto Layout places a frame on.
     var pixel: CGFloat {
         1 / max(1, window.backingScaleFactor)
     }

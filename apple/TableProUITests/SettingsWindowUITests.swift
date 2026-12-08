@@ -66,9 +66,14 @@ final class SettingsWindowUITests: UITestCase {
         let app = try launchApp()
         let settings = openSettings(in: app)
         let search = settings.searchFields.matching(identifier: "settings-sidebar-search").firstMatch
-        XCTAssertTrue(waitUntilHittable(search, timeout: 5), "The sidebar must carry its search field")
-        search.click()
-        search.typeText("show partitions")
+        // An AppKit search field's accessibility hit test lands on an ancestor, never the field, so XCUITest never
+        // reads it as hittable; the keyboard reaches it the way the other filter tests reach theirs.
+        app.typeShortcut(.focusSidebarFilter)
+        XCTAssertTrue(
+            waitForPredicate(timeout: 5) { self.holdsKeyboardFocus(search) },
+            "Focus Sidebar Filter must put the keyboard in the sidebar search"
+        )
+        app.typeText("show partitions")
 
         let result = settings.descendants(matching: .any).matching(identifier: "settings-sidebar-row-general.show-partitions").firstMatch
         XCTAssertTrue(waitUntilHittable(result, timeout: 5), "Search must list the Show partitions row under General")

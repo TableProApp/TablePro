@@ -17,7 +17,7 @@ internal final class WorkspaceRailCellView: NSTableCellView {
     private let tile = ConnectionTileView()
     private let label = WorkspaceRailCellView.makeLabel()
     private let statusMark = ConnectionStatusMarkView()
-    // A symbol on the tile's corner, so a held transaction never shares a channel with the identity fill.
+    // A symbol on the tile's corner, so a held transaction never shares a channel with the identity color.
     private let transactionBadge = NSImageView()
     private let content = NSLayoutGuide()
     private var tileWidthConstraint: NSLayoutConstraint?
@@ -245,7 +245,7 @@ internal final class WorkspaceRailCellView: NSTableCellView {
         value.components(separatedBy: .newlines).joined(separator: " ")
     }
 
-    // The identity fill stays lit on the selected row: it is the one thing there the selection cannot restate.
+    // A tinted symbol on the accent selection can vanish, so the selected row takes the selected-row foreground.
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { applyTint() }
     }
