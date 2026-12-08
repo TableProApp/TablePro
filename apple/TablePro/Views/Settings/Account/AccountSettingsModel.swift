@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import TableProFFI
 import TableProHTTP
 
 internal struct AccountRemote<Value: Equatable>: Equatable {
@@ -367,6 +368,12 @@ internal final class AccountSettingsModel: ObservableObject {
     func openPortal(_ url: URL) {
         returnsFromPortal = true
         openURL(url)
+    }
+
+    // A purchase lands on the account on the web too, so the return checks it as a portal visit does.
+    func buyLicense() {
+        Telemetry.shared.upgradeClicked(from: .settings)
+        openPortal(LicensePurchase.url(.settings))
     }
 
     // Remove… on a row: the key flows take a row of an account with end-to-end keys, else the account's own removal

@@ -773,6 +773,22 @@ struct AccountSettingsModelTests {
         #expect(loads.profile == 2)
     }
 
+    @Test("Buy a License on Free opens the pricing page, and the account is checked again on the way back")
+    func buyingChecksTheAccountOnReturn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let opened = OpenedURLs()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle(), openURL: { opened.urls.append($0) })
+        await model.refreshOnVisit()
+        let checks = fixture.backend.refreshCount
+
+        model.buyLicense()
+        #expect(opened.urls == [LicensePurchase.url(.settings)])
+        await model.refreshOnVisit()
+
+        #expect(fixture.backend.refreshCount == checks + 1)
+    }
+
     private static func directory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("AccountSettingsModelTests-\(UUID().uuidString)")
     }

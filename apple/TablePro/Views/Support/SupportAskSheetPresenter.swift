@@ -88,7 +88,7 @@ internal final class SupportAskSheetPresenter: SupportAskPresenting {
         }
         alert.informativeText = paragraphs.joined(separator: "\n\n")
 
-        alert.addButton(withTitle: String(localized: "Buy a License"))
+        alert.addButton(withTitle: LicensePurchase.title)
             .setAccessibilityIdentifier("support-ask-buy")
         AlertHelper.addCancelButton(to: alert, title: String(localized: "Not Now"))
             .setAccessibilityIdentifier("support-ask-not-now")

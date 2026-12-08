@@ -33,3 +33,14 @@ internal enum SupportLinks {
         return url
     }
 }
+
+// Every place that asks the person to buy reads this label and opens this page; the referrer only names the place.
+internal enum LicensePurchase {
+    static var title: String {
+        String(localized: "Buy a License")
+    }
+
+    static func url(_ referrer: SupportReferrerArg) -> URL {
+        SupportLinks.pricing(referrer)
+    }
+}

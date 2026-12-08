@@ -97,6 +97,16 @@ struct SupportLinksTests {
         }
     }
 
+    @Test("Every ask to buy reads Buy a License and opens the pricing page, whichever place it is in")
+    func oneLabelAndOnePageForEveryPurchase() {
+        #expect(LicensePurchase.title == "Buy a License")
+        #expect(LicenseNoticeAction.purchase.title == LicensePurchase.title)
+        #expect(LicenseNoticeAction.purchase.opensPricing)
+        for referrer in Self.everyReferrer {
+            #expect(LicensePurchase.url(referrer) == SupportLinks.pricing(referrer))
+        }
+    }
+
     @Test("The licensing guide is the docs page")
     func licensingGuide() {
         #expect(SupportLinks.licensingGuide.absoluteString == "https://docs.tablepro.app/features/licensing")

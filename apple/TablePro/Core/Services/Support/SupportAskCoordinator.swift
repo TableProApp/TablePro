@@ -166,7 +166,7 @@ internal final class SupportAskCoordinator {
         environment.reportAnswer(answer)
         switch answer {
         case .buy:
-            environment.openPricing(SupportLinks.pricing(.ask))
+            environment.openPricing(LicensePurchase.url(.ask))
         case .signIn:
             environment.signIn()
         case .notNow:

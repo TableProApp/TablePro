@@ -80,9 +80,8 @@ struct SupportView: View {
     private var actions: some View {
         HStack(spacing: 12) {
             if featureAccess.supportAudience == .prospect {
-                Link("Buy a License", destination: SupportLinks.pricing(referrer))
+                LicensePurchaseLink(referrer: referrer)
                     .buttonStyle(.borderedProminent)
-                    .countsUpgradeClicks(from: referrer)
                     .accessibilityIdentifier("support-buy-license")
             }
 

@@ -4,9 +4,8 @@ internal enum LicenseNoticeAction: Equatable {
     case signIn
     // The account's own sign-in over a license key's, for the same account.
     case renewSignIn
+    // Signed out beside Sign In, or the account lacks the feature; the gate's title names the plan when it knows it.
     case purchase
-    // The plan code the gate names, nil when it names none.
-    case upgrade(plan: String?)
     case retryValidation
     // nil opens the Account pane itself.
     case openAccountSettings(page: SettingsPage?)
@@ -15,10 +14,7 @@ internal enum LicenseNoticeAction: Equatable {
         switch self {
         case .signIn: String(localized: "Sign In")
         case .renewSignIn: String(localized: "Sign In…")
-        case .purchase: String(localized: "Purchase License")
-        case .upgrade(let plan):
-            plan.flatMap(AccountCodes.knownPlanName).map { String(format: String(localized: "Upgrade to %@"), $0) }
-                ?? String(localized: "Upgrade Plan")
+        case .purchase: LicensePurchase.title
         case .retryValidation: String(localized: "Try Again")
         case .openAccountSettings: String(localized: "Open Account Settings…")
         }
@@ -26,7 +22,7 @@ internal enum LicenseNoticeAction: Equatable {
 
     var opensPricing: Bool {
         switch self {
-        case .purchase, .upgrade: true
+        case .purchase: true
         case .signIn, .renewSignIn, .retryValidation, .openAccountSettings: false
         }
     }
@@ -95,7 +91,7 @@ internal enum LicensePresentation {
         return LicenseNotice(
             title: feature.planRequirement(plan: plan, hasPaid: state.hasPaid),
             message: feature.featureDescription,
-            action: .upgrade(plan: plan)
+            action: .purchase
         )
     }
 
