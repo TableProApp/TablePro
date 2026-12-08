@@ -22,6 +22,7 @@ struct EditorCodeEditor: View {
     private let row: EditorRow
     @ObservedObject private var store: ConnectionEditorStore
     private let minHeight: CGFloat
+    private let titleOverride: String?
 
     private static let maxHeight: CGFloat = 320
     private static let wellShape = RoundedRectangle(cornerRadius: 6)
@@ -31,13 +32,15 @@ struct EditorCodeEditor: View {
         language: EditorCodeLanguage,
         row: EditorRow,
         store: ConnectionEditorStore,
-        minHeight: CGFloat = 96
+        minHeight: CGFloat = 96,
+        title: String? = nil
     ) {
         _text = text
         self.language = language
         self.row = row
         self.store = store
         self.minHeight = minHeight
+        titleOverride = title
     }
 
     var body: some View {
@@ -61,7 +64,7 @@ struct EditorCodeEditor: View {
             movesFocusOnTab: true,
             style: language == .plain ? .plain : .code,
             drawsBackground: false,
-            accessibilityLabel: sectionTitle
+            accessibilityLabel: title
         )
         .accessibilityIdentifier(row.accessibilityIdentifier)
         if language == .plain {
@@ -71,9 +74,10 @@ struct EditorCodeEditor: View {
         }
     }
 
-    // The section header names the editor on screen, so it names it for VoiceOver too.
-    private var sectionTitle: String? {
-        store.layout.facets.lazy.compactMap { $0.section(containing: row)?.title }.first
+    // The section header names the editor on screen, so it names it for VoiceOver too. A caller that draws the editor
+    // under a header of its own passes that header.
+    private var title: String? {
+        titleOverride ?? store.layout.facets.lazy.compactMap { $0.section(containing: row)?.title }.first
     }
 
     private var font: NSFont {
