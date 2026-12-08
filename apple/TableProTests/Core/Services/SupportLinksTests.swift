@@ -107,6 +107,31 @@ struct SupportLinksTests {
         }
     }
 
+    // A new entry point that brought its own label or link would pass the test above, so the app source is read too.
+    @Test("Only LicensePurchase names a purchase label or builds the pricing link")
+    func purchaseLabelAndPageHaveOneHome() throws {
+        var app = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { app.deleteLastPathComponent() }
+        app.appendPathComponent("TablePro")
+        let home = app.appendingPathComponent("Core/Services/SupportLinks.swift").standardizedFileURL.path
+        let owned = ["\"Buy a License\"", "SupportLinks.pricing("]
+        let retired = ["\"Purchase License\"", "\"Upgrade Plan\"", "\"Upgrade to %@\"", "\"Upgrade…\"", "\"View Plans…\"", "\"See Plans\""]
+        let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var scanned = 0
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            scanned += 1
+            for term in retired {
+                #expect(!source.contains(term), "\(file.lastPathComponent) shows \(term)")
+            }
+            guard file.standardizedFileURL.path != home else { continue }
+            for term in owned {
+                #expect(!source.contains(term), "\(file.lastPathComponent) uses \(term) instead of LicensePurchase")
+            }
+        }
+        #expect(scanned > 100)
+    }
+
     @Test("The licensing guide is the docs page")
     func licensingGuide() {
         #expect(SupportLinks.licensingGuide.absoluteString == "https://docs.tablepro.app/features/licensing")
