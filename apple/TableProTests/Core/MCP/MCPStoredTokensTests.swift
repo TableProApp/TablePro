@@ -98,7 +98,7 @@ struct MCPStoredTokensTests {
 
     @Test("No stored item reads as no tokens, and an unreadable one as unknown")
     func missingAndUnreadable() {
-        #expect(MCPTokenStore.storedUserTokens(credentialStore: CountingCredentialStore(.missing)) == [])
+        #expect(MCPTokenStore.storedUserTokens(credentialStore: CountingCredentialStore(.missing))?.isEmpty == true)
         #expect(MCPTokenStore.storedUserTokens(credentialStore: CountingCredentialStore(.unreadable)) == nil)
     }
 
