@@ -76,6 +76,7 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
                 Text(title)
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("dialog-title")
                 if let lead {
                     Text(lead)
                         .font(.title3)
