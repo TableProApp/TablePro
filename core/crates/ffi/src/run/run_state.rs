@@ -213,7 +213,6 @@ mod tests {
         assert_eq!(
             state.summary(),
             RunOutcomeSummary {
-                statements: 2,
                 result_sets: 1,
                 rows: 1_200,
                 rows_affected: Some(3),

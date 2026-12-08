@@ -73,6 +73,16 @@ struct DeeplinkConnectParsingTests {
         #expect(try table(Self.base + "/table/a%2520b")?.table == "a%20b")
     }
 
+    // Changed on purpose with the core's grammar (core ADR 0122): the app opened a table named `..`.
+    @Test("A dot segment fails rather than resolve to another target", arguments: [
+        "/table/..", "/./table/users", "/table/x/../../query?sql=SELECT%201"
+    ])
+    func dotSegmentsFail(path: String) throws {
+        let link = Self.base + path
+        let url = try #require(URL(string: link))
+        #expect(try failure(link) == .malformedPath(url.path))
+    }
+
     @Test("A query link carries its SQL decoded, a plus sign kept as typed")
     func queryLinks() throws {
         let decoded = try query(Self.base + "/query?sql=SELECT%201%2B2")

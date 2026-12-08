@@ -70,7 +70,7 @@ extension QueryPlanNode {
             actualTotalTime: node.actualTotalTime,
             actualRows: node.actualRows.map(Int.init),
             actualLoops: node.actualLoops.map(Int.init),
-            properties: node.properties,
+            properties: Self.worded(node.properties),
             children: node.children.map(QueryPlanNode.init(core:)),
             costFraction: node.costFraction,
             warnings: node.warnings,
@@ -79,6 +79,14 @@ extension QueryPlanNode {
                 QueryPlanMissingIndex(impact: $0.impact, createStatement: $0.createStatement)
             }
         )
+    }
+
+    // The core marks a MySQL node that never ran with an English value; the app words it.
+    private static func worded(_ properties: [String: String]) -> [String: String] {
+        guard properties["Execution"] == "Never executed" else { return properties }
+        var worded = properties
+        worded["Execution"] = String(localized: "Never executed")
+        return worded
     }
 }
 

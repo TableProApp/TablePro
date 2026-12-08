@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::json::{Object, loose_f64, object, whole_number};
+use super::json::{Object, loose_f64, object, read, whole_number};
 use super::tree;
 use crate::plan::{QueryPlan, QueryPlanNode};
 
@@ -25,7 +25,7 @@ fn parse_json(raw_text: &str) -> Option<QueryPlan> {
     if !trimmed.starts_with('{') {
         return None;
     }
-    let root: Object = serde_json::from_str(trimmed).ok()?;
+    let root: Object = read(trimmed)?;
     let query_block = object(root.get("query_block")?)?;
     let cost = block_cost(&query_block);
 

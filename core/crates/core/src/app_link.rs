@@ -77,6 +77,7 @@ pub fn parse(link: &str) -> Result<AppLink, AppLinkError> {
     let host = url.host_str().unwrap_or_default();
     let segments = segments(&url)?;
     match host {
+        "connect" | "integrations" if has_dot_segment(link.trim()) => Err(AppLinkError::MalformedPath),
         "connect" => connect(&url, &segments),
         "settings" => {
             let mut segments = segments.into_iter();
@@ -146,6 +147,17 @@ fn integrations(segments: &[String]) -> Result<AppLink, AppLinkError> {
         Some("start-mcp") => Ok(AppLink::StartMcpServer),
         _ => Err(AppLinkError::MalformedPath),
     }
+}
+
+// The URL standard resolves `.` and `..`, so `table/..` would open the connection alone: a link opens only what its text
+// names. Read from the raw text, since a parsed URL has already resolved them.
+fn has_dot_segment(link: &str) -> bool {
+    let path = link.split(['?', '#']).next().unwrap_or_default();
+    let after_scheme = path.split_once("://").map_or(path, |(_, rest)| rest);
+    after_scheme
+        .split('/')
+        .skip(1)
+        .any(|segment| matches!(decoded(segment).as_deref(), Some("." | "..")))
 }
 
 fn decoded(text: &str) -> Option<String> {
@@ -303,6 +315,16 @@ mod tests {
                 "link.malformed_path",
             ),
             (format!("tablepro://connect/{ID}/table/%FF"), "link.malformed_path"),
+            (format!("tablepro://connect/{ID}/table/.."), "link.malformed_path"),
+            (format!("tablepro://connect/{ID}/./table/users"), "link.malformed_path"),
+            (
+                format!("tablepro://connect/{ID}/table/x/%2E%2e/../query?sql=SELECT%201"),
+                "link.malformed_path",
+            ),
+            (
+                "tablepro://integrations/pair/../start-mcp".to_owned(),
+                "link.malformed_path",
+            ),
             (
                 "tablepro://connect/production/table/users".to_owned(),
                 "link.invalid_id",

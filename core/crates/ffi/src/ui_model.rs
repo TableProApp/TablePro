@@ -145,7 +145,6 @@ impl From<RunEndKind> for RunEndTag {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct RunOutcomeSummaryInfo {
-    pub statements: u64,
     pub result_sets: u64,
     pub rows: u64,
     pub rows_affected: Option<u64>,
@@ -158,7 +157,6 @@ pub struct RunOutcomeSummaryInfo {
 impl From<RunOutcomeSummary> for RunOutcomeSummaryInfo {
     fn from(summary: RunOutcomeSummary) -> Self {
         Self {
-            statements: summary.statements,
             result_sets: summary.result_sets,
             rows: summary.rows,
             rows_affected: summary.rows_affected,

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::json::{Object, object, str_field, value_to_string, whole_number};
+use super::json::{Object, object, read, str_field, value_to_string, whole_number};
 use crate::plan::{QueryPlan, QueryPlanNode};
 
 /// Keys read into named fields, so they do not repeat in `properties`.
@@ -24,7 +24,7 @@ const KNOWN_KEYS: &[&str] = &[
 
 /// Parse PostgreSQL `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)`.
 pub(super) fn parse(raw_text: &str) -> Option<QueryPlan> {
-    let roots: Vec<Object> = serde_json::from_str(raw_text).ok()?;
+    let roots: Vec<Object> = read(raw_text)?;
     let root = roots.into_iter().next()?;
     let plan = object(root.get("Plan")?)?;
 

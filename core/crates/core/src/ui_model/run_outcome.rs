@@ -9,11 +9,10 @@ pub enum RunEndKind {
     TimedOut,
 }
 
-// A run's counts as its statements finish: what the results area and the history say about it.
+// A run's counts as its results finish: what the results area and the history say about it. It counts no statements,
+// since a procedure's call can return several result sets and then complete as one command.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct RunOutcomeSummary {
-    // Statements that finished, each with a result set or a command's count.
-    pub statements: u64,
     pub result_sets: u64,
     // Rows the result sets returned, whether or not a limit kept them all.
     pub rows: u64,
@@ -26,13 +25,11 @@ pub struct RunOutcomeSummary {
 
 impl RunOutcomeSummary {
     pub fn result_set_finished(&mut self, rows: u64) {
-        self.statements = self.statements.saturating_add(1);
         self.result_sets = self.result_sets.saturating_add(1);
         self.rows = self.rows.saturating_add(rows);
     }
 
     pub fn command_completed(&mut self, rows_affected: Option<u64>) {
-        self.statements = self.statements.saturating_add(1);
         if let Some(rows) = rows_affected {
             self.rows_affected = Some(self.rows_affected.unwrap_or(0).saturating_add(rows));
         }
@@ -107,7 +104,6 @@ mod tests {
         assert_eq!(
             summary,
             RunOutcomeSummary {
-                statements: 5,
                 result_sets: 2,
                 rows: 3,
                 rows_affected: Some(7),

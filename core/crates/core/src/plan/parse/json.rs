@@ -1,6 +1,11 @@
 use std::collections::BTreeMap;
 
+use serde::de::DeserializeOwned;
 use serde_json::Value;
+
+// Foundation's JSONSerialization, which the macOS app read plans with, nests 512 deep. serde_json stops at 128, which the
+// plan of a join of 64 tables passes.
+const MAX_DEPTH: usize = 512;
 
 /// A JSON object. `BTreeMap`, not `serde_json::Map`, which the core disallows for
 /// its key order; a plan's property order does not matter.
@@ -9,6 +14,46 @@ pub(super) type Object = BTreeMap<String, Value>;
 /// Read a JSON object from a value, or None when it is not an object.
 pub(super) fn object(value: &Value) -> Option<Object> {
     serde_json::from_value(value.clone()).ok()
+}
+
+// A plan's JSON, at most MAX_DEPTH deep. The depth is counted before parsing, so a deeper text fails rather than
+// overflows the stack; `parse` gives the parse a stack that holds MAX_DEPTH.
+pub(super) fn read<T: DeserializeOwned>(text: &str) -> Option<T> {
+    if nesting_depth(text) > MAX_DEPTH {
+        return None;
+    }
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    deserializer.disable_recursion_limit();
+    let value = T::deserialize(&mut deserializer).ok()?;
+    deserializer.end().ok()?;
+    Some(value)
+}
+
+fn nesting_depth(text: &str) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    let (mut in_string, mut escaped) = (false, false);
+    for byte in text.bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
 }
 
 pub(super) fn str_field(dict: &Object, key: &str) -> Option<String> {
@@ -38,5 +83,16 @@ pub(super) fn value_to_string(value: &Value) -> String {
         Value::String(text) => text.clone(),
         Value::Null => "null".to_string(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bracket_inside_a_string_does_not_nest() {
+        assert_eq!(nesting_depth(r#"[{"a": "[[{\"[", "b": [1]}]"#), 3);
+        assert_eq!(read::<Vec<Object>>(r#"[{"a": "[[["}]"#).map(|rows| rows.len()), Some(1));
     }
 }
