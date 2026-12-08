@@ -158,6 +158,58 @@ struct ShareSheetModelTests {
         #expect(draft.allowsDownload == nil)
     }
 
+    @Test("On Free each held-back option says so under itself, once, and its own message takes the note's place")
+    func freePlanNotes() async {
+        let model = makeModel(service: FakeShareService(limits: .free()))
+        await model.load()
+
+        #expect(model.expiryPlanNote == formatted("%@ needs the Pro plan.", "“\(ShareExpiry.never.displayName)”"))
+        #expect(model.passwordPlanNote == String(localized: "Needs the Pro plan."))
+        #expect(model.downloadPlanNote == String(localized: "Turning this off needs the Pro plan."))
+        #expect(model.showsPlansLink)
+
+        model.expiry = .never
+        model.password = "secret"
+        model.allowsDownload = false
+        #expect(model.expiryMessage != nil)
+        #expect(model.expiryPlanNote == nil)
+        #expect(model.passwordMessage != nil)
+        #expect(model.passwordPlanNote == nil)
+        #expect(model.downloadMessage != nil)
+        #expect(model.downloadPlanNote == nil)
+    }
+
+    @Test("Pro has no plan notes and no link to the plans")
+    func proHasNoPlanNotes() async {
+        let model = makeModel(service: FakeShareService(limits: .pro()))
+        await model.load()
+
+        #expect(model.phase == .form)
+        #expect(model.expiryPlanNote == nil)
+        #expect(model.passwordPlanNote == nil)
+        #expect(model.downloadPlanNote == nil)
+        #expect(!model.showsPlansLink)
+    }
+
+    @Test("The link to the plans shows on Free in the form and at the cap, and not once the link is made")
+    func plansLinkPlacement() async {
+        let capped = makeModel(service: FakeShareService(limits: .free(live: 5)))
+        await capped.load()
+        #expect(capped.phase == .atCap)
+        #expect(capped.showsPlansLink)
+
+        let model = makeModel(service: FakeShareService(limits: .free()))
+        await model.load()
+        #expect(model.showsPlansLink)
+
+        await model.create()
+        guard case .created = model.phase else {
+            Issue.record("expected the created phase, got \(model.phase)")
+            return
+        }
+        #expect(!model.showsPlansLink)
+    }
+
     @Test("A reload as Free keeps the typed password and Never, and holds Create until the person changes them")
     func downgradeKeepsChoices() async throws {
         let service = FakeShareService()

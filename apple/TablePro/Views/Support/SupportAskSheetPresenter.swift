@@ -68,8 +68,7 @@ internal final class SupportAskSheetPresenter: SupportAskPresenting {
         return true
     }
 
-    /// Buy a License takes Return and Not Now takes Escape. Sign In comes last, so it is never the
-    /// default for someone who only wanted the sheet gone.
+    // Return buys and Escape is Not Now, which macOS shows last; Sign In takes neither key, so closing the sheet never signs in.
     internal static func makeAlert(usageDays: Int, offersSignIn: Bool) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .informational
