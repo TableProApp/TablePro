@@ -144,32 +144,28 @@ struct MainContentView: View {
 
     // Its own function: sheetContent(for:) switches over every sheet and is already at the function length limit.
     @ViewBuilder
-    func transferSheet(
-        tables: Set<String>,
-        schema: String?,
-        destination: DatabaseScope?,
-        dismiss: Binding<Bool>
-    ) -> some View {
+    func transferSheet(launch: TableTransferLaunch, dismiss: Binding<Bool>) -> some View {
         TableTransferSheet(
             isPresented: dismiss,
-            sourceConnection: connectionWithCurrentDatabase,
-            preselectedTables: tables,
-            preselectedSchema: schema,
-            preselectedDestination: destination,
+            sourceConnection: transferSource(launch),
+            launch: launch,
             sheetWork: coordinator.sheetWork
         )
+    }
+
+    // The object copy may have read another database than the one this window browses.
+    private func transferSource(_ launch: TableTransferLaunch) -> DatabaseConnection {
+        var source = connectionWithCurrentDatabase
+        if let database = launch.sourceDatabase, !database.isEmpty { source.database = database }
+        return source
     }
 
     // Copy Rows Instead closes this sheet first: one sheet at a time.
     @ViewBuilder
     func copyObjectsSheet(launch: ObjectCopyLaunchRequest) -> some View {
-        CopyObjectsSheet(launch: launch, connection: connection) { handoff in
+        CopyObjectsSheet(launch: launch, connection: connection) { transfer in
             coordinator.afterSheetDismissal = { [weak coordinator] in
-                coordinator?.openTableTransferSheet(
-                    preselectedTableNames: handoff.tables,
-                    schema: handoff.schema,
-                    destination: handoff.destination
-                )
+                coordinator?.openTableTransferSheet(transfer)
             }
             coordinator.activeSheet = nil
         }

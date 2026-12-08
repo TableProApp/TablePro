@@ -175,24 +175,41 @@ struct ObjectCopyColumnMappingTests {
         #expect(try #require(session.request).columnMappings.isEmpty)
     }
 
-    @Test("A destination the object copy refuses hands its tables to the row copy, aimed at that destination")
+    @Test("A destination the object copy refuses hands its tables to the row copy, read from the same database")
     func refusedEngineOffersTheRowCopy() throws {
         let sourceId = UUID()
         let session = Self.session(sourceId: sourceId)
         session.target = Self.endpoint(connectionId: sourceId, database: "archive")
-        #expect(session.rowCopyHandoff == nil)
+        #expect(session.rowCopyRoute == nil)
 
-        let dynamo = DatabaseEndpoint(
-            scope: DatabaseScope(connectionId: UUID(), database: "events", schema: nil),
-            connectionName: "Events",
-            databaseType: .dynamodb,
-            safeModeLevel: .silent,
-            color: .blue
-        )
-        session.target = dynamo
-        let handoff = try #require(session.rowCopyHandoff)
-        #expect(handoff.tables == ["people"])
-        #expect(handoff.destination == dynamo.scope)
+        session.target = Self.dynamo
+        guard case .available(let launch) = try #require(session.rowCopyRoute) else {
+            Issue.record("expected the row copy to be offered")
+            return
+        }
+        #expect(launch.tables == ["people"])
+        #expect(launch.sourceDatabase == "shop")
+        #expect(launch.destination == Self.dynamo.scope)
+    }
+
+    @Test("Tables ticked across schemas hold the row copy back rather than drop the ones outside the first schema")
+    func rowCopyWaitsForOneSchema() throws {
+        let sourceId = UUID()
+        let session = Self.session(sourceId: sourceId)
+        let people = ObjectCopySelection(kind: .table, name: "people", schema: "public")
+        let events = ObjectCopySelection(kind: .table, name: "events", schema: "audit")
+        session.availableObjects = [people, events]
+        session.selectedObjectIds = [people.id, events.id]
+        session.target = Self.dynamo
+        #expect(session.rowCopyRoute == .spansSchemas)
+
+        session.selectedObjectIds = [events.id]
+        guard case .available(let launch) = try #require(session.rowCopyRoute) else {
+            Issue.record("expected the row copy to be offered")
+            return
+        }
+        #expect(launch.tables == ["events"])
+        #expect(launch.schema == "audit")
     }
 
     @Test("The session sends a pairing and Delete existing rows first only while it adds rows")
@@ -243,6 +260,14 @@ struct ObjectCopyColumnMappingTests {
             color: .blue
         )
     }
+
+    private static let dynamo = DatabaseEndpoint(
+        scope: DatabaseScope(connectionId: UUID(), database: "events", schema: nil),
+        connectionName: "Events",
+        databaseType: .dynamodb,
+        safeModeLevel: .silent,
+        color: .blue
+    )
 
     private static func session(sourceId: UUID) -> ObjectCopySession {
         let session = ObjectCopySession(

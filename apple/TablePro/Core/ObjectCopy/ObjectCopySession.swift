@@ -427,16 +427,21 @@ internal final class ObjectCopySession: ObservableObject {
     }
 
     // The row copy writes into existing tables between any two engines, so a pair the object copy refuses gets it instead.
-    internal var rowCopyHandoff: ObjectCopyRowHandoff? {
+    internal var rowCopyRoute: ObjectCopyRowRoute? {
         guard mode == .copyTo, let target,
               ObjectCopyEligibility.targetRefusal(target) == nil,
               ObjectCopyEligibility.sameObjectRefusal(source: source, target: target) == nil,
               engineRefusal(to: target) != nil else { return nil }
         let tables = selectedObjects.filter(\.kind.carriesRows)
-        let schema = tables.first?.schema ?? source.scope.schema
-        let names = Set(tables.filter { ($0.schema ?? schema) == schema }.map(\.name))
-        guard !names.isEmpty else { return nil }
-        return ObjectCopyRowHandoff(tables: names, schema: schema, destination: target.scope)
+        guard !tables.isEmpty else { return nil }
+        let schemas = Set(tables.map { $0.schema ?? source.scope.schema })
+        guard schemas.count == 1 else { return .spansSchemas }
+        return .available(TableTransferLaunch(
+            tables: Set(tables.map(\.name)),
+            schema: schemas.first.flatMap { $0 },
+            sourceDatabase: source.scope.database,
+            destination: target.scope
+        ))
     }
 
     // MARK: - Review

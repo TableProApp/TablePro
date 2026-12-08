@@ -307,12 +307,8 @@ extension MainContentCoordinator {
     /// Copies rows into another open connection. The tables the user right-clicked travel with the
     /// request rather than being read back from the object browser, which may have moved on by the
     /// time the sheet appears.
-    func openTableTransferSheet(
-        preselectedTableNames: Set<String> = [],
-        schema: String? = nil,
-        destination: DatabaseScope? = nil
-    ) {
-        activeSheet = .transferTables(tables: preselectedTableNames, schema: schema, destination: destination)
+    func openTableTransferSheet(_ launch: TableTransferLaunch = TableTransferLaunch()) {
+        activeSheet = .transferTables(launch)
     }
 
     func openExportQueryResultsDialog() {

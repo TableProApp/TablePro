@@ -68,8 +68,7 @@ extension DatabaseTreeOutlineCoordinator {
         case .transferTables(let names, let ref):
             activateThen(ref) { [weak self] in
                 self?.mainCoordinator?.openTableTransferSheet(
-                    preselectedTableNames: names,
-                    schema: ref.qualifyingSchema
+                    TableTransferLaunch(tables: names, schema: ref.qualifyingSchema)
                 )
             }
         case .importTables(let formatId, let ref):

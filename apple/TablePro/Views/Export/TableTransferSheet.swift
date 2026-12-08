@@ -16,10 +16,7 @@ struct TableTransferSheet: View {
 
     @Binding var isPresented: Bool
     let sourceConnection: DatabaseConnection
-    let preselectedTables: Set<String>
-    // Without it the sheet listed whichever schema the session was browsing and matched the bare names there.
-    var preselectedSchema: String?
-    var preselectedDestination: DatabaseScope?
+    let launch: TableTransferLaunch
     var sheetWork: SheetWorkScope?
 
     @StateObject private var service = TableTransferService()
@@ -164,9 +161,7 @@ struct TableTransferSheet: View {
                 resolvingDestination += 1
                 Task {
                     defer { resolvingDestination -= 1 }
-                    await loadDestinationDatabases()
-                    await loadDestinationSchemas()
-                    await reloadDestinationColumns()
+                    await resolveDestination()
                 }
             }
 
@@ -303,7 +298,7 @@ struct TableTransferSheet: View {
             .map { $0.effectiveConnection ?? $0.connection }
             .filter { !$0.safeModeLevel.blocksAllWrites }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        if let destination = preselectedDestination,
+        if let destination = launch.destination,
            availableDestinations.contains(where: { $0.id == destination.connectionId }) {
             destinationConnectionId = destination.connectionId
         }
@@ -318,14 +313,28 @@ struct TableTransferSheet: View {
                 ExportObjectItem(
                     name: table.name,
                     kind: PluginExportObjectKind.from(tableType: table.type.rawValue),
-                    isSelected: preselectedTables.contains(table.name)
+                    isSelected: launch.tables.contains(table.name)
                 )
             }
             .filter { $0.kind.carriesRows }
         } catch {
             errorMessage = error.localizedDescription
         }
+        // The picker's onChange is not attached yet and never fires for its first value, so a handed-over
+        // destination resolves here, before the form shows it.
+        if destinationConnectionId != nil {
+            resolvingDestination += 1
+            await resolveDestination()
+            resolvingDestination -= 1
+        }
         isLoading = false
+    }
+
+    @MainActor
+    private func resolveDestination() async {
+        await loadDestinationDatabases()
+        await loadDestinationSchemas()
+        await reloadDestinationColumns()
     }
 
     @MainActor
@@ -336,8 +345,8 @@ struct TableTransferSheet: View {
         guard let driver = DatabaseManager.shared.driver(for: destinationConnection.id) else { return }
         do {
             destinationDatabases = try await driver.fetchDatabases()
-            let handedOver = preselectedDestination?.connectionId == destinationConnection.id
-                ? preselectedDestination?.database
+            let handedOver = launch.destination?.connectionId == destinationConnection.id
+                ? launch.destination?.database
                 : nil
             destinationDatabase = [handedOver, destinationConnection.database]
                 .compactMap { $0 }
@@ -365,7 +374,7 @@ struct TableTransferSheet: View {
             }
             guard destinationConnectionId == scope.connectionId, destinationDatabaseName == database else { return }
             destinationSchemas = schemas
-            let handedOver = preselectedDestination.flatMap { destination in
+            let handedOver = launch.destination.flatMap { destination in
                 destination.connectionId == scope.connectionId && destination.database == database
                     ? destination.schema
                     : nil
@@ -474,11 +483,11 @@ struct TableTransferSheet: View {
     // makes the sheet list the rows the user actually right-clicked.
     private var sourceScope: DatabaseScope {
         DatabaseManager.shared.resolvedScope(
-            database: sourceConnection.database, schema: preselectedSchema, for: sourceConnection.id
+            database: sourceConnection.database, schema: launch.schema, for: sourceConnection.id
         ) ?? DatabaseScope(
             connectionId: sourceConnection.id,
             database: sourceConnection.database,
-            schema: preselectedSchema
+            schema: launch.schema
         )
     }
 
@@ -654,4 +663,14 @@ struct TableTransferSheet: View {
             )
         )
     }
+}
+
+// What the row copy starts from: the tables right-clicked in the sidebar, or the ones the object copy handed over.
+struct TableTransferLaunch: Hashable, Sendable {
+    var tables: Set<String> = []
+    // Without it the sheet listed whichever schema the session was browsing and matched the bare names there.
+    var schema: String?
+    // The database the object copy read from; nil means the one the window is browsing.
+    var sourceDatabase: String?
+    var destination: DatabaseScope?
 }

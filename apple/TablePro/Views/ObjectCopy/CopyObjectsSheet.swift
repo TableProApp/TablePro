@@ -13,12 +13,12 @@ internal struct CopyObjectsSheet: View {
 
     @StateObject private var session: ObjectCopySession
     @State private var isChoosingTarget = false
-    private let onCopyRows: ((ObjectCopyRowHandoff) -> Void)?
+    private let onCopyRows: ((TableTransferLaunch) -> Void)?
 
     internal init(
         launch: ObjectCopyLaunchRequest,
         connection: DatabaseConnection,
-        onCopyRows: ((ObjectCopyRowHandoff) -> Void)? = nil
+        onCopyRows: ((TableTransferLaunch) -> Void)? = nil
     ) {
         self.onCopyRows = onCopyRows
         _session = StateObject(wrappedValue: ObjectCopySession(
@@ -121,10 +121,16 @@ internal struct CopyObjectsSheet: View {
             Button(String(localized: "Cancel")) { close() }
                 .keyboardShortcut(.cancelAction)
                 .secondaryActionStyle()
-            if let handoff = session.rowCopyHandoff, let onCopyRows {
-                Button(String(localized: "Copy Rows Instead…")) { onCopyRows(handoff) }
-                    .secondaryActionStyle()
-                    .accessibilityIdentifier("copy-objects-copy-rows")
+            if let route = session.rowCopyRoute, let onCopyRows {
+                Button(String(localized: "Copy Rows Instead…")) {
+                    if case .available(let launch) = route { onCopyRows(launch) }
+                }
+                .secondaryActionStyle()
+                .disabled(route == .spansSchemas)
+                .help(route == .spansSchemas
+                    ? String(localized: "Copy Rows Instead copies tables from one schema. Tick tables from one schema.")
+                    : String(localized: "Copy the rows of the ticked tables into tables that already exist on the target."))
+                .accessibilityIdentifier("copy-objects-copy-rows")
             }
             Button(String(localized: "Continue")) { session.review() }
                 .keyboardShortcut(.defaultAction)
@@ -145,11 +151,10 @@ internal struct CopyObjectsSheet: View {
     }
 }
 
-// What the row copy starts from when the object copy refuses the pair.
-internal struct ObjectCopyRowHandoff: Equatable, Sendable {
-    internal let tables: Set<String>
-    internal let schema: String?
-    internal let destination: DatabaseScope
+internal enum ObjectCopyRowRoute: Equatable {
+    case available(TableTransferLaunch)
+    // The row copy lists one schema, so tables ticked across schemas wait for the user to narrow them, never get dropped.
+    case spansSchemas
 }
 
 // What the sidebar hands the sheet.

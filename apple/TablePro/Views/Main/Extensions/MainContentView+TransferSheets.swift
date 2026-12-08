@@ -84,8 +84,8 @@ extension MainContentView {
                     leftOut: batch.leftOut
                 )
             }
-        case .transferTables(let tables, let schema, let destination):
-            transferSheet(tables: tables, schema: schema, destination: destination, dismiss: dismissBinding)
+        case .transferTables(let launch):
+            transferSheet(launch: launch, dismiss: dismissBinding)
         case .backupDatabase(let databases):
             BackupDatabaseFlow(
                 isPresented: dismissBinding,
