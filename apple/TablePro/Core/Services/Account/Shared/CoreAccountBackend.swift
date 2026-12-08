@@ -261,42 +261,58 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
 // The core calls the callbacks below on threads it lets block; each hops to the main actor and waits there.
 
 // Shows the sign-in page in the window that asked for it, and returns the app.tablepro: redirect.
-nonisolated private final class CoreWebAuthenticator: HostWebAuthenticator, @unchecked Sendable {
-    struct Page: Sendable {
-        let attempt: UUID
+nonisolated final class CoreWebAuthenticator: HostWebAuthenticator, @unchecked Sendable {
+    private struct Call: Sendable {
+        let id: UUID
         let authenticator: any WebAuthenticating
+        // Core threads blocked on a page of this call.
+        var openPages = 0
     }
 
-    private let current = OSAllocatedUnfairLock<Page?>(initialState: nil)
-    // The page a core thread is blocked on, kept until it answers: a cancel that lands after the sign-in call returned
-    // still reaches the page that holds the thread.
-    private let waiting = OSAllocatedUnfairLock<Page?>(initialState: nil)
+    // One lock for the calls, their pages and their ends: a page counted before its call ends closes there, and one
+    // asked for after opens none. Calls can overlap, the tour's sheet and the pane's Sign In, so each keeps its own.
+    private let calls = OSAllocatedUnfairLock<[Call]>(initialState: [])
 
     func begin(_ authenticator: any WebAuthenticating) -> UUID {
-        let page = Page(attempt: UUID(), authenticator: authenticator)
-        current.withLock { $0 = page }
-        return page.attempt
+        let call = Call(id: UUID(), authenticator: authenticator)
+        calls.withLock { $0.append(call) }
+        return call.id
     }
 
-    // The call returned, so the core waits on no page of it. One still open after the core's timeout closes here,
-    // whether or not the core's own cancel found it first.
-    func end(_ attempt: UUID) {
-        current.withLock { if $0?.attempt == attempt { $0 = nil } }
-        guard let open = waiting.withLock({ $0?.attempt == attempt ? $0 : nil }) else { return }
-        Task { @MainActor in open.authenticator.cancel() }
+    // The call returned, so the core waits on no page of it: one it gave up on, at its timeout, closes here.
+    func end(_ id: UUID) {
+        let open = calls.withLock { calls -> (any WebAuthenticating)? in
+            guard let index = calls.firstIndex(where: { $0.id == id }) else { return nil }
+            let call = calls.remove(at: index)
+            return call.openPages > 0 ? call.authenticator : nil
+        }
+        guard let open else { return }
+        Task { @MainActor in open.cancel() }
     }
 
-    func cancel() {
-        let page = waiting.withLock { $0 } ?? current.withLock { $0 }
-        Task { @MainActor in page?.authenticator.cancel() }
-    }
+    // A call's end closes what the core gave up on. This cancel names no call, so one that landed after the next call
+    // began would close that call's page instead.
+    func cancel() {}
 
+    // The core names no call either, so its page is the newest call's.
     func authenticate(url: String, callbackScheme: String) throws -> String {
-        guard let target = URL(string: url), let page = current.withLock({ $0 }) else {
+        guard let target = URL(string: url) else {
+            throw HostBrowserError.Failed(detail: "the sign-in page has no address")
+        }
+        let page = calls.withLock { calls -> (id: UUID, authenticator: any WebAuthenticating)? in
+            guard let index = calls.indices.last else { return nil }
+            calls[index].openPages += 1
+            return (calls[index].id, calls[index].authenticator)
+        }
+        guard let page else {
             throw HostBrowserError.Failed(detail: "no sign-in page is open")
         }
-        waiting.withLock { $0 = page }
-        defer { waiting.withLock { if $0?.attempt == page.attempt { $0 = nil } } }
+        defer {
+            calls.withLock { calls in
+                guard let index = calls.firstIndex(where: { $0.id == page.id }) else { return }
+                calls[index].openPages -= 1
+            }
+        }
         let authenticator = page.authenticator
         let result = BlockingResult<Result<URL, AccountError>>()
         Task { @MainActor in
