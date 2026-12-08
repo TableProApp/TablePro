@@ -105,15 +105,20 @@ internal extension MainSplitViewController {
         }
         // At once, so the tabs have their widths before the field goes into one.
         holdTabBar(.rename, animated: false)
-        view.layoutSubtreeIfNeeded()
+        view.window?.layoutIfNeeded()
         // A turn later: the strip is still unwinding its edit when it reports the end.
         strip.onRenameEnd = { [weak self] in
             DispatchQueue.main.async { self?.releaseTabBar(.rename) }
         }
         strip.beginRename(id)
-        if !strip.isRenaming {
+        guard !strip.isRenaming else { return }
+        // AppKit can add a shown accessory to the window only on its next layout pass.
+        DispatchQueue.main.async { [weak self, weak strip] in
+            guard let self, let strip else { return }
+            strip.beginRename(id)
+            guard !strip.isRenaming else { return }
             strip.onRenameEnd = nil
-            releaseTabBar(.rename)
+            self.releaseTabBar(.rename)
         }
     }
 
@@ -142,9 +147,11 @@ internal extension MainSplitViewController {
     // A tab dragged over another window of its connection shows that window's hidden bar, as Safari does,
     // so the tab has a strip to land on. Nil when the drag ends.
     static func holdTabBarUnderDrag(ofTabFrom connectionId: UUID, at screenPoint: NSPoint?) {
-        let target = screenPoint.flatMap { split(at: $0) }.flatMap {
-            $0.workspaces.selected?.connectionId == connectionId ? $0 : nil
-        }
+        holdTabBarForDrag(ofTabFrom: connectionId, over: screenPoint.flatMap { split(at: $0) })
+    }
+
+    static func holdTabBarForDrag(ofTabFrom connectionId: UUID, over split: MainSplitViewController?) {
+        let target = split?.workspaces.selected?.connectionId == connectionId ? split : nil
         guard target !== splitHoldingTabBarForDrag else { return }
         splitHoldingTabBarForDrag?.releaseTabBar(.drag)
         splitHoldingTabBarForDrag = target

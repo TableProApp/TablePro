@@ -101,7 +101,7 @@ struct WindowMenuTabCommandsTests {
         #expect(ShortcutAction.renameTab.displayName == String(localized: "Rename Tab"))
     }
 
-    @Test("Rename Tab dims with the strip hidden, on a tab that cannot take a name, and while not connected")
+    @Test("Rename Tab works with the strip hidden, and dims on a tab that cannot take a name and while not connected")
     func renameTabEnablement() {
         let selector = #selector(MainSplitViewController.renameEditorTab(_:))
         var context = MenuValidationContext()
@@ -111,9 +111,10 @@ struct WindowMenuTabCommandsTests {
         context.canRenameEditorTab = true
         #expect(MainSplitViewController.isEnabled(selector, context: context))
 
+        // The command shows a hidden strip for the edit.
         var hidden = context
         hidden.showsEditorTabStrip = false
-        #expect(!MainSplitViewController.isEnabled(selector, context: hidden))
+        #expect(MainSplitViewController.isEnabled(selector, context: hidden))
 
         var ineligible = context
         ineligible.canRenameEditorTab = false

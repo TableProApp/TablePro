@@ -122,8 +122,8 @@ extension GlobalStateSuites {
             #expect(MainSplitViewController.isEnabled(rename, context: fixture.split.menuValidationContext))
 
             fixture.split.renameEditorTab(nil)
-            #expect(strip.isRenaming)
-            try await waitUntil { !fixture.split.tabBarHost.isHidden }
+            try await waitUntil { strip.isRenaming }
+            #expect(!fixture.split.tabBarHost.isHidden)
 
             strip.endRename(commit: false)
             try await waitUntil { fixture.split.tabBarHost.isHidden }
@@ -136,15 +136,12 @@ extension GlobalStateSuites {
             defer { Self.close(fixture) }
             let connectionId = fixture.workspace.connectionId
             try await waitUntil { fixture.split.tabBarHost.isHidden }
-            let frame = fixture.window.frame
-            let inside = NSPoint(x: frame.midX, y: frame.midY)
 
-            MainSplitViewController.holdTabBarUnderDrag(ofTabFrom: UUID(), at: inside)
+            MainSplitViewController.holdTabBarForDrag(ofTabFrom: UUID(), over: fixture.split)
             #expect(fixture.split.tabBarHolds.isEmpty)
 
-            MainSplitViewController.holdTabBarUnderDrag(ofTabFrom: connectionId, at: inside)
-            // Another window can sit over the offscreen one, and then nothing here is under the drag.
-            guard fixture.split.tabBarHolds == [.drag] else { return }
+            MainSplitViewController.holdTabBarForDrag(ofTabFrom: connectionId, over: fixture.split)
+            #expect(fixture.split.tabBarHolds == [.drag])
             try await waitUntil { !fixture.split.tabBarHost.isHidden }
 
             MainSplitViewController.holdTabBarUnderDrag(ofTabFrom: connectionId, at: nil)
