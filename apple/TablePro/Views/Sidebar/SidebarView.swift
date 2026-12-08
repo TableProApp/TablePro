@@ -1,10 +1,8 @@
 import SwiftUI
-import TableProFFI
 import TableProPluginKit
 import TableProUtilities
 
 struct SidebarView: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @StateObject private var viewModel: SidebarViewModel
     @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
     @State private var showsSchemaProgress = false
@@ -203,13 +201,6 @@ struct SidebarView: View {
                 }
             case .history, .search:
                 Color.clear
-            }
-            if featureAccess.supportAudience == .prospect {
-                SupportPromptLink(referrer: .sidebar)
-                    .font(.caption)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
             }
         }
         // A new session, or a database whose session is another connection, holds its own temporary tables.
