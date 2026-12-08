@@ -352,11 +352,13 @@ struct EditorTabRenameTests {
         #expect(!holdsFocus(view, in: fixture.window))
     }
 
-    @Test("Scrolling the tab into the strip's edge commits the edit")
-    func squeezedTabCommits() throws {
+    // Tabs no longer narrow toward the strip's edges, so a scrolled-away field keeps its room.
+    @Test("Scrolling the tab out of view keeps its width and the edit open")
+    func scrolledTabKeepsTheEdit() throws {
         let fixture = makeFixture(titles: (1 ... 14).map { "Query \($0)" })
         defer { fixture.window.orderOut(nil) }
         let view = try fixture.tab(0)
+        let width = view.frame.width
         fixture.strip.beginRename(view.item.id)
         #expect(view.isRenaming)
         try type("Scratch", in: view)
@@ -364,9 +366,9 @@ struct EditorTabRenameTests {
         let clip = fixture.strip.scrollView.contentView
         clip.setBoundsOrigin(NSPoint(x: fixture.strip.run.maximumOffset, y: clip.bounds.minY))
 
-        #expect(view.frame.width < EditorTabStripLayout.minimumContentWidth)
-        #expect(!view.isRenaming)
-        #expect(fixture.renamed == ["Scratch"])
+        #expect(view.frame.width == width)
+        #expect(view.isRenaming)
+        #expect(fixture.renamed.isEmpty)
     }
 
     @Test("A press in the field reaches the field, and one beside it the tab")

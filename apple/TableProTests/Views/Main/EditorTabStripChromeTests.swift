@@ -8,6 +8,14 @@ import Testing
 
 @testable import TablePro
 
+// The strip paints nothing under an unselected tab, so the host stands in for the column's window background.
+private final class Backdrop: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+}
+
 @MainActor
 struct EditorTabStripChromeTests {
     private static let width: CGFloat = 600
@@ -41,7 +49,7 @@ struct EditorTabStripChromeTests {
         items: [EditorTabItem] = EditorTabItem.samples(titles: ["Album", "Artist", "Customer"])
     ) -> (NSView, EditorTabStripView) {
         let frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.totalHeight)
-        let host = NSView(frame: frame)
+        let host = Backdrop(frame: frame)
         let strip = EditorTabStripView(frame: NSRect(
             x: 0,
             y: Self.margin,
