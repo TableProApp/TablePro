@@ -1,5 +1,5 @@
 //
-//  BackupPlanSheet.swift
+//  BackupPlanForm.swift
 //  TablePro
 //
 
@@ -7,24 +7,19 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Everything a backup needs, on one sheet: what to include, what format, and where it goes.
-///
-/// One sheet rather than a chain. The HIG asks for one sheet at a time from the main interface,
-/// and this flow used to present a save panel as a sub-sheet over the database picker, so the user
-/// answered "which database" before seeing anything about the file and could not get back.
-internal struct BackupPlanSheet: View {
+// What to include, the format and the folder, on one form: a save panel as a sub-sheet over a database picker made
+// the user answer "which database" before seeing anything about the file, with no way back.
+internal struct BackupPlanForm: View {
     @ObservedObject internal var model: BackupScopeModel
     internal let formats: [NativeDumpDescriptor.ArchiveFormat]
     @Binding internal var formatId: String
     @Binding internal var directory: URL
-    internal let onCancel: () -> Void
-    internal let onStart: () -> Void
 
     @State private var hostWindow: NSWindow?
 
-    /// An engine that cannot narrow says so from the start, because the picker being off is the
-    /// thing the user needs told. An engine that can says nothing until the selection is actually
-    /// narrower than the whole database.
+    // An engine that cannot narrow says so from the start, because the picker being off is the
+    // thing the user needs told. An engine that can says nothing until the selection is actually
+    // narrower than the whole database.
     private var caveat: String? {
         guard model.objectScope.allowsNarrowing else {
             return model.objectScope.narrowedCaveat
@@ -34,31 +29,13 @@ internal struct BackupPlanSheet: View {
     }
 
     internal var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
+        VStack(alignment: .leading, spacing: 12) {
             scopeSection
-            Divider()
+                .frame(minHeight: 220, maxHeight: .infinity)
             settingsSection
-            Divider()
-            footer
         }
-        .frame(width: 520, height: 480)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: 480, idealWidth: 520, minHeight: 360, idealHeight: 420)
         .background { WindowAccessor { window in hostWindow = window } }
-        .onExitCommand(perform: onCancel)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Back Up")
-                .font(.headline)
-            Text("Each database is written to its own file.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
     }
 
     @ViewBuilder
@@ -107,33 +84,10 @@ internal struct BackupPlanSheet: View {
                 }
             }
         }
-        .padding(16)
     }
 
-    private var footer: some View {
-        HStack {
-            Text(model.summary())
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button(String(localized: "Cancel"), action: onCancel)
-                .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Back Up"), action: onStart)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.canRun)
-        }
-        .padding(16)
-    }
-
-    /// A folder, never a file, whatever the format writes.
-    ///
-    /// One database still produces one file, but naming it here would mean two destination controls
-    /// that disagree the moment a second database is ticked. The file's own name is derived from the
-    /// database and the timestamp, which is also what makes several of them land side by side
-    /// without colliding.
-    ///
-    /// `canChooseFiles` and `canChooseDirectories` are assigned after `allowedContentTypes`, which
-    /// NSOpenPanel.h says macOS 27 rewrites them from.
+    // A folder, never a file: each file is named from its database and time, so several land side by side.
+    // `canChooseFiles` and `canChooseDirectories` go after `allowedContentTypes`, which macOS 27 rewrites them from.
     @MainActor
     private func chooseDirectory() async {
         let panel = NSOpenPanel()

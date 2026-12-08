@@ -7,59 +7,66 @@ import AppKit
 import SwiftUI
 import TableProSQLGrammar
 
+// The source file can change by Change File or a drop, so the form always shows before a restore runs.
 struct RestoreDatabaseFlow: View {
     @Binding var isPresented: Bool
     let connection: DatabaseConnection
     let initialDatabase: String
-    let sourceURL: URL
 
     @StateObject private var service = NativeDumpService(kind: .restore)
-    @State private var phase: Phase = .resolvingTarget
+    @State private var sourceURL: URL
+    @State private var fileChoice = 0
+    @State private var databases: [BackupScopeLoader.Container] = []
+    @State private var database: String
+    @State private var isLoadingDatabases = true
+    @State private var phase: Phase = .form
     @State private var hostWindow: NSWindow?
     @State private var progress: TransferProgress?
 
     private enum Phase: Equatable {
-        case resolvingTarget
-        case pickDatabase
+        case form
         case running(database: String)
         case finished(database: String, skippedSettings: [String])
         case failed(message: String, targetMayBeModified: Bool)
         case cancelled
     }
 
+    init(isPresented: Binding<Bool>, connection: DatabaseConnection, initialDatabase: String, sourceURL: URL) {
+        _isPresented = isPresented
+        self.connection = connection
+        self.initialDatabase = initialDatabase
+        _sourceURL = State(initialValue: sourceURL)
+        _database = State(initialValue: initialDatabase)
+    }
+
     var body: some View {
-        Group {
-            switch phase {
-            case .resolvingTarget:
-                resolvingView
-            case .pickDatabase:
-                pickerView
-            case .running(let database):
+        TransferScaffold(
+            String(localized: "Restore Database"),
+            lead: String(localized: "The engine's own tool writes the backup into the database you choose."),
+            stage: stage
+        ) {
+            form
+        } actions: {
+            Button(String(localized: "Cancel")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(String(localized: "Restore")) { Task { await startRestore(database: database) } }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(isLoadingDatabases || database.isEmpty)
+        } running: {
+            if case .running(let database) = phase {
                 TransferProgressSheet(
                     progress: service.state.restoreProgress(database: database, last: progress)
                 ) {
                     service.cancel()
                 }
-            case .finished(let database, let skippedSettings):
-                BackupResultSheet(
+            }
+        } finished: {
+            if let outcome = resultOutcome {
+                BackupTransferResultView(
                     kind: .restore,
-                    outcome: .restoreSuccess(
-                        database: database, source: sourceURL, skippedSettings: skippedSettings),
-                    onClose: { isPresented = false },
-                    onShowInFinder: nil
-                )
-            case .failed(let message, let targetMayBeModified):
-                BackupResultSheet(
-                    kind: .restore,
-                    outcome: .failure(
-                        message: message, targetMayBeModified: targetMayBeModified),
-                    onClose: { isPresented = false },
-                    onShowInFinder: nil
-                )
-            case .cancelled:
-                BackupResultSheet(
-                    kind: .restore,
-                    outcome: .cancelled,
+                    outcome: outcome,
                     onClose: { isPresented = false },
                     onShowInFinder: nil
                 )
@@ -71,64 +78,122 @@ struct RestoreDatabaseFlow: View {
         .onChange(of: serviceState) { newState in
             handleServiceStateChange(newState)
         }
-        .task { await resolveTarget() }
-    }
-
-    private var resolvingView: some View {
-        VStack(spacing: 12) {
-            ProgressView().controlSize(.small)
-            Text("Preparing\u{2026}")
-                .foregroundStyle(.secondary)
+        .onExitCommand {
+            if case .running = phase { return }
+            isPresented = false
         }
-        .frame(width: 480, height: 200)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .task { await loadDatabases() }
     }
 
-    // SQLite and DuckDB report no database list, which would leave the picker with no way forward.
-    @MainActor
-    private func resolveTarget() async {
-        guard phase == .resolvingTarget else { return }
-        let databases = await BackupScopeLoader.databases(for: connection)
-        guard databases.count > 1 else {
-            await startRestore(database: databases.first?.name ?? initialDatabase)
-            return
+    private var stage: TransferStage {
+        switch phase {
+        case .form: return .form
+        case .running: return .running
+        case .finished, .failed, .cancelled: return .finished
         }
-        phase = .pickDatabase
     }
 
-    private var pickerView: some View {
-        VStack(spacing: 0) {
-            sourceBanner
-            Divider()
-            RestoreTargetPicker(
-                connection: connection,
-                currentDatabase: initialDatabase,
-                onCancel: { isPresented = false },
-                onSelect: { database in
-                    Task { await startRestore(database: database) }
+    private var resultOutcome: BackupJobOutcome? {
+        switch phase {
+        case .form, .running:
+            return nil
+        case .finished(let database, let skippedSettings):
+            return .restoreSuccess(database: database, source: sourceURL, skippedSettings: skippedSettings)
+        case .failed(let message, let targetMayBeModified):
+            return .failure(message: message, targetMayBeModified: targetMayBeModified)
+        case .cancelled:
+            return .cancelled
+        }
+    }
+
+    private var form: some View {
+        Form {
+            LabeledContent(String(localized: "Backup File")) {
+                HStack(spacing: 8) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(sourceURL.lastPathComponent)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(sourceURL.path(percentEncoded: false))
+                            if let size = sourceSize {
+                                Text(size)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "doc.zipper")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Button(String(localized: "Change File…")) {
+                        Task { await chooseFile() }
+                    }
                 }
-            )
+            }
+            if databases.count > 1 {
+                Picker(String(localized: "Restore Into"), selection: $database) {
+                    ForEach(databases, id: \.name) { container in
+                        Text(container.displayName).tag(container.name)
+                    }
+                }
+                .pickerStyle(.menu)
+            } else {
+                LabeledContent(String(localized: "Restore Into")) {
+                    if isLoadingDatabases {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text(databases.first?.displayName ?? database)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .frame(minWidth: 440, idealWidth: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .transferFileDrop(isEnabled: phase == .form, choice: $fileChoice) { urls in
+            adopt(urls)
         }
     }
 
-    private var sourceBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "doc.zipper")
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Restore from")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(sourceURL.lastPathComponent)
-                    .font(.body)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer()
+    private var sourceSize: String? {
+        guard let values = try? sourceURL.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey]),
+              values.isDirectory != true, let bytes = values.fileSize else { return nil }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private func adopt(_ urls: [URL]) {
+        let resolution = TransferFileDrop.resolve(
+            urls,
+            rule: .dump(acceptsFolder: RestoreSourcePanel.acceptsFolder(for: connection.type)),
+            formats: [],
+            readsRows: { _ in nil }
+        )
+        guard let file = resolution.files.first, phase == .form else { return }
+        sourceURL = file.url
+    }
+
+    @MainActor
+    private func chooseFile() async {
+        fileChoice += 1
+        let choice = fileChoice
+        guard let url = await RestoreSourcePanel.choose(for: connection.type, window: hostWindow),
+              choice == fileChoice, phase == .form else { return }
+        sourceURL = url
+    }
+
+    // SQLite and DuckDB report no database list, so the one they name is the target.
+    @MainActor
+    private func loadDatabases() async {
+        guard isLoadingDatabases else { return }
+        let loaded = await BackupScopeLoader.databases(for: connection)
+        databases = loaded
+        if !loaded.contains(where: { $0.name == database }) {
+            database = loaded.first?.name ?? initialDatabase
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(width: 480, alignment: .leading)
+        isLoadingDatabases = false
     }
 
     private var serviceState: NativeDumpState { service.state }
@@ -178,10 +243,7 @@ struct RestoreDatabaseFlow: View {
             message: message,
             confirmButton: String(localized: "Restore"),
             window: hostWindow
-        ) else {
-            isPresented = false
-            return
-        }
+        ) else { return }
         guard await NativeDumpPasswordExposure.confirm(
             connection: connection,
             formatId: formatId,
@@ -198,65 +260,5 @@ struct RestoreDatabaseFlow: View {
         } catch {
             phase = .failed(message: error.localizedDescription, targetMayBeModified: false)
         }
-    }
-}
-
-private struct RestoreTargetPicker: View {
-    let currentDatabase: String
-    let databaseType: DatabaseType
-    let connectionId: UUID
-    let onCancel: () -> Void
-    let onSelect: (String) -> Void
-    @StateObject private var viewModel: DatabaseSwitcherViewModel
-
-    init(
-        connection: DatabaseConnection,
-        currentDatabase: String,
-        onCancel: @escaping () -> Void,
-        onSelect: @escaping (String) -> Void
-    ) {
-        self.currentDatabase = currentDatabase
-        self.databaseType = connection.type
-        self.connectionId = connection.id
-        self.onCancel = onCancel
-        self.onSelect = onSelect
-        self._viewModel = StateObject(
-            wrappedValue: DatabaseSwitcherViewModel(
-                connectionId: connection.id,
-                currentDatabase: currentDatabase,
-                databaseType: connection.type,
-                switchTarget: .database,
-                sidebarState: SharedSidebarState.forConnection(connection.id)
-            ))
-    }
-
-    var body: some View {
-        NavigationStack {
-            DatabaseSwitcherList(
-                viewModel: viewModel,
-                currentDatabase: currentDatabase,
-                activeDatabase: currentDatabase,
-                databaseType: databaseType,
-                connectionId: connectionId,
-                commands: nil,
-                onCommit: onSelect,
-                dismiss: onCancel
-            )
-            .navigationTitle(String(localized: "Restore Database"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel"), action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Restore")) {
-                        if let database = viewModel.primarySelection {
-                            onSelect(database)
-                        }
-                    }
-                    .disabled(viewModel.primarySelection == nil)
-                }
-            }
-        }
-        .frame(width: 480, height: 460)
     }
 }

@@ -2,12 +2,8 @@
 //  CopyObjectsSheet.swift
 //  TablePro
 //
-//  Copy To, and Duplicate Database, in one sheet.
-//
-//  Two steps, not one: the issue asks for the script to be shown before
-//  anything runs, and the script cannot be built without reaching both
-//  databases. Configuring costs nothing, so it stays free to change; Continue
-//  is what pays for the reads, and Copy is what writes.
+//  Copy To, and Duplicate Database, in one sheet. Two steps, not one: the script cannot be built without reaching
+//  both databases. Configuring costs nothing, Continue pays for the reads, and Copy writes.
 //
 
 import SwiftUI
@@ -17,8 +13,14 @@ internal struct CopyObjectsSheet: View {
 
     @StateObject private var session: ObjectCopySession
     @State private var isChoosingTarget = false
+    private let onCopyRows: ((TableTransferLaunch) -> Void)?
 
-    internal init(launch: ObjectCopyLaunchRequest, connection: DatabaseConnection) {
+    internal init(
+        launch: ObjectCopyLaunchRequest,
+        connection: DatabaseConnection,
+        onCopyRows: ((TableTransferLaunch) -> Void)? = nil
+    ) {
+        self.onCopyRows = onCopyRows
         _session = StateObject(wrappedValue: ObjectCopySession(
             mode: launch.mode,
             source: launch.source,
@@ -27,20 +29,29 @@ internal struct CopyObjectsSheet: View {
         ))
     }
 
-    // A ZStack, not a Group, so the load runs once and not again when the result replaces the steps.
     internal var body: some View {
-        ZStack {
-            if session.step == .finished, let result = session.result {
-                CopyObjectsResultView(result: result, onDone: { dismiss() })
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    Divider()
-                    content
-                    Divider()
-                    footer
+        TransferScaffold(
+            session.title,
+            lead: session.source.qualifiedDescription,
+            stage: stage
+        ) {
+            content
+                .frame(minWidth: 720, idealWidth: 760, minHeight: 420, idealHeight: 480)
+        } status: {
+            statusText
+        } actions: {
+            actionButtons
+        } running: {
+            TransferProgressSheet(progress: session.transferProgress) { session.cancel() }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("copy-objects-progress")
+        } finished: {
+            if let result = session.result {
+                TransferResultView(TransferResults.objectCopy(result), onDone: { dismiss() }) {
+                    ObjectCopyResultNotes(result: result)
+                } actions: {
+                    EmptyView()
                 }
-                .frame(width: 760, height: 560)
             }
         }
         .task {
@@ -55,57 +66,29 @@ internal struct CopyObjectsSheet: View {
         }
     }
 
-    /// Leaving cancels the work the sheet started. `review()` holds a task that reads both
-    /// databases and promotes its weak `self` to a strong one before the first await, so
-    /// dismissing without this leaves the session and its metadata reads alive with nothing left
-    /// to show them to. `backToConfiguring()` already cancels; the two exits have to agree.
+    private var stage: TransferStage {
+        switch session.step {
+        case .configuring, .reviewing: return .form
+        case .copying: return .running
+        case .finished: return session.result == nil ? .form : .finished
+        }
+    }
+
+    // Leaving cancels the work the sheet started: `review()` holds a task that reads both databases, and
+    // `backToConfiguring()` cancels it too, so the two exits agree.
     private func close() {
         session.cancel()
         dismiss()
     }
-
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(session.title)
-                .font(.title3.weight(.semibold))
-            Text(session.source.qualifiedDescription)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-    }
-
-    // MARK: - Content
 
     @ViewBuilder
     private var content: some View {
         switch session.step {
         case .configuring:
             CopyObjectsConfigureView(session: session, isChoosingTarget: $isChoosingTarget)
-        case .reviewing:
+        case .reviewing, .copying, .finished:
             CopyObjectsReviewView(session: session)
-        case .copying:
-            CopyObjectsProgressView(session: session)
-        case .finished:
-            Color.clear
         }
-    }
-
-    // MARK: - Footer
-
-    @ViewBuilder
-    private var footer: some View {
-        DialogFooter {
-            statusText
-        } actions: {
-            actionButtons
-        }
-        .padding(20)
     }
 
     @ViewBuilder
@@ -125,10 +108,9 @@ internal struct CopyObjectsSheet: View {
             .textSelection(.enabled)
             .help(RevealedText(message).plainText)
         } else if session.step == .configuring, let reason = session.reviewDisabledReason {
-            Text(reason)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+            TransferStatusText(reason)
+        } else if session.step == .reviewing, session.plan?.isEmpty == true {
+            TransferStatusText(String(localized: "Pair a column with Columns… to copy rows."))
         }
     }
 
@@ -136,30 +118,46 @@ internal struct CopyObjectsSheet: View {
     private var actionButtons: some View {
         switch session.step {
         case .configuring:
-            Button(String(localized: "Cancel"), role: .cancel) { close() }
+            Button(String(localized: "Cancel")) { close() }
                 .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            if let route = session.rowCopyRoute, let onCopyRows {
+                Button(String(localized: "Copy Rows Instead…")) {
+                    if case .available(let launch) = route { onCopyRows(launch) }
+                }
+                .secondaryActionStyle()
+                .disabled(route == .spansSchemas)
+                .help(route == .spansSchemas
+                    ? String(localized: "Copy Rows Instead copies tables from one schema. Tick tables from one schema.")
+                    : String(localized: "Copy the rows of the ticked tables into tables that already exist on the target."))
+                .accessibilityIdentifier("copy-objects-copy-rows")
+            }
             Button(String(localized: "Continue")) { session.review() }
                 .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
                 .disabled(session.reviewDisabledReason != nil)
-        case .reviewing:
-            /// Reading the script is where a user decides against the whole copy, so leaving is a
-            /// button here rather than two presses through the step before it.
-            Button(String(localized: "Cancel"), role: .cancel) { close() }
+        case .reviewing, .copying, .finished:
+            // Reading the script is where a user decides against the whole copy, so leaving is a button here.
+            Button(String(localized: "Cancel")) { close() }
                 .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
             Button(String(localized: "Back")) { session.backToConfiguring() }
+                .secondaryActionStyle()
             Button(String(localized: "Copy")) { session.start() }
                 .keyboardShortcut(.defaultAction)
-                .disabled(session.plan == nil)
-        case .copying:
-            TransferStopButton(policy: session.transferProgress.stopPolicy) { session.cancel() }
-        case .finished:
-            Button(String(localized: "Done")) { dismiss() }
-                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(session.plan?.isEmpty ?? true)
         }
     }
 }
 
-/// What the sidebar hands the sheet.
+internal enum ObjectCopyRowRoute: Equatable {
+    case available(TableTransferLaunch)
+    // The row copy lists one schema, so tables ticked across schemas wait for the user to narrow them, never get dropped.
+    case spansSchemas
+}
+
+// What the sidebar hands the sheet.
 internal struct ObjectCopyLaunchRequest: Hashable, Identifiable, Sendable {
     internal let mode: ObjectCopyMode
     internal let source: DatabaseEndpoint
@@ -182,5 +180,19 @@ internal struct ObjectCopyLaunchRequest: Hashable, Identifiable, Sendable {
         case .objects(let objects):
             return objects.map(\.id).sorted().joined(separator: ",")
         }
+    }
+}
+
+internal extension ObjectCopySession {
+    // Several engines answer the row count from statistics, so the total is only ever about.
+    var transferProgress: TransferProgress {
+        TransferProgress(
+            job: .objectCopy,
+            item: currentObject,
+            completed: Int64(copiedRows),
+            total: plan.map { Int64($0.estimatedRowTotal) },
+            unit: .rows,
+            isEstimate: true
+        )
     }
 }

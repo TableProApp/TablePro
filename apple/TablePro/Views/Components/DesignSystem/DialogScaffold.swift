@@ -173,11 +173,17 @@ extension View {
         minHeight: CGFloat? = nil,
         idealHeight: CGFloat? = nil
     ) -> some View {
-        let framed = frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight)
+        frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight)
+            .fittedPresentation()
+    }
+
+    // The sizing alone, for a sheet whose stages each carry their own frame.
+    @ViewBuilder
+    func fittedPresentation() -> some View {
         if #available(macOS 15.0, *) {
-            framed.presentationSizing(.page.fitted(horizontal: true, vertical: true))
+            presentationSizing(.page.fitted(horizontal: true, vertical: true))
         } else {
-            framed
+            self
         }
     }
 }

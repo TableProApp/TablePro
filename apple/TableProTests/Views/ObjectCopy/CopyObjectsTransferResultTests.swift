@@ -24,7 +24,7 @@ struct CopyObjectsTransferResultTests {
             cancelled: false,
             createdDatabase: nil
         )
-        let result = CopyObjectsResultView.transferResult(run)
+        let result = TransferResults.objectCopy(run)
         #expect(result.outcome == .succeededWithIssues)
         #expect(result.title == String(localized: "Copy finished with errors"))
         let details = try #require(result.details)
@@ -40,7 +40,7 @@ struct CopyObjectsTransferResultTests {
             cancelled: true,
             createdDatabase: nil
         )
-        let result = CopyObjectsResultView.transferResult(run)
+        let result = TransferResults.objectCopy(run)
         #expect(result.outcome == .stopped)
         #expect(result.details == nil)
         #expect(!result.message.isEmpty)
@@ -54,6 +54,6 @@ struct CopyObjectsTransferResultTests {
             cancelled: false,
             createdDatabase: nil
         )
-        #expect(CopyObjectsResultView.transferResult(run).outcome == .failed)
+        #expect(TransferResults.objectCopy(run).outcome == .failed)
     }
 }

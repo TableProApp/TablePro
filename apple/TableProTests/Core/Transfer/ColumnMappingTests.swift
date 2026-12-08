@@ -5,7 +5,7 @@ import Testing
 @testable import TablePro
 
 @MainActor
-struct RowImportMappingTests {
+struct ColumnMappingTests {
     private let suite: EphemeralDefaults
 
     init() throws {
@@ -23,11 +23,11 @@ struct RowImportMappingTests {
         names.map { PluginImportField(name: $0, sampleValue: nil, inferredType: .text) }
     }
 
-    private func mapped(_ mapping: RowImportMapping) -> [String?] {
+    private func mapped(_ mapping: ColumnMapping) -> [String?] {
         mapping.rows.map(\.choice.mappedColumn)
     }
 
-    private func rememberShown(_ mapping: RowImportMapping, in scope: TableScope) {
+    private func rememberShown(_ mapping: ColumnMapping, in scope: TableScope) {
         mapping.remember(
             fields: mapping.fields,
             columns: mapping.columns,
@@ -36,7 +36,7 @@ struct RowImportMappingTests {
         )
     }
 
-    private func pick(_ column: String?, for field: String, in mapping: RowImportMapping) throws {
+    private func pick(_ column: String?, for field: String, in mapping: ColumnMapping) throws {
         let index = try #require(mapping.rows.firstIndex { $0.field.name == field })
         mapping.rows[index].choice = ImportFieldChoice(include: column != nil, column: column)
     }
@@ -44,7 +44,7 @@ struct RowImportMappingTests {
     @Test("The mapping picked for a table comes back the next time a file goes into it")
     func pickedMappingComesBack() throws {
         let store = try makeStore()
-        let first = RowImportMapping(store: store)
+        let first = ColumnMapping(store: store)
         first.load(fields: fields(["id", "Name", "E-mail"]), columns: columns, for: people)
         #expect(mapped(first) == ["id", nil, nil])
         #expect(first.showsSavedMapping == false)
@@ -53,7 +53,7 @@ struct RowImportMappingTests {
         try pick("email", for: "E-mail", in: first)
         rememberShown(first, in: people)
 
-        let second = RowImportMapping(store: store)
+        let second = ColumnMapping(store: store)
         second.load(fields: fields(["id", "Name", "E-mail"]), columns: columns, for: people)
 
         #expect(mapped(second) == ["id", "full_name", "email"])
@@ -62,7 +62,7 @@ struct RowImportMappingTests {
 
     @Test("Reading the file again keeps the columns picked in this sheet")
     func reloadKeepsSessionChoices() throws {
-        let mapping = RowImportMapping(store: try makeStore())
+        let mapping = ColumnMapping(store: try makeStore())
         mapping.load(fields: fields(["id", "Name"]), columns: columns, for: people)
         try pick("full_name", for: "Name", in: mapping)
 
@@ -75,7 +75,7 @@ struct RowImportMappingTests {
     func sessionChoiceBeatsRememberedOne() throws {
         let store = try makeStore()
         store.remember(["Name": .column("full_name")], forFields: ["Name"], in: people)
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
         mapping.load(fields: fields(["Name"]), columns: columns, for: people)
         try pick("email", for: "Name", in: mapping)
 
@@ -86,7 +86,7 @@ struct RowImportMappingTests {
 
     @Test("Another table starts from its own remembered mapping, not this one's")
     func clearingForgetsTheSession() throws {
-        let mapping = RowImportMapping(store: try makeStore())
+        let mapping = ColumnMapping(store: try makeStore())
         mapping.load(fields: fields(["Name"]), columns: columns, for: people)
         try pick("full_name", for: "Name", in: mapping)
         let customers = TableScope(connectionId: people.connectionId, database: "shop", schema: nil, table: "customers")
@@ -99,7 +99,7 @@ struct RowImportMappingTests {
 
     @Test("Clearing the rows forgets what they were read for, so the same table is read again")
     func clearingForgetsTheRead() throws {
-        let mapping = RowImportMapping(store: try makeStore())
+        let mapping = ColumnMapping(store: try makeStore())
         mapping.load(fields: fields(["id"]), columns: columns, for: people, read: AnyHashable("people"))
         #expect(mapping.loadedRead == AnyHashable("people"))
 
@@ -113,7 +113,7 @@ struct RowImportMappingTests {
     func matchCommandsRewriteEveryRow() throws {
         let store = try makeStore()
         store.remember(["Name": .column("full_name")], forFields: ["Name"], in: people)
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
         mapping.load(fields: fields(["id", "Name"]), columns: columns, for: people)
 
         mapping.matchByName()
@@ -129,7 +129,7 @@ struct RowImportMappingTests {
 
     @Test("A mapping saved by an import that failed is not announced as restored when the file is read again")
     func ownMappingIsNotReportedAsRestored() throws {
-        let mapping = RowImportMapping(store: try makeStore())
+        let mapping = ColumnMapping(store: try makeStore())
         mapping.load(fields: fields(["id", "Name"]), columns: columns, for: people)
         try pick("full_name", for: "Name", in: mapping)
         rememberShown(mapping, in: people)
@@ -145,7 +145,7 @@ struct RowImportMappingTests {
     func restoredMappingSurvivesAReload() throws {
         let store = try makeStore()
         store.remember(["Name": .column("full_name")], forFields: ["Name"], in: people)
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
         mapping.load(fields: fields(["Name"]), columns: columns, for: people)
 
         mapping.load(fields: fields(["Name"]), columns: columns, for: people)
@@ -157,7 +157,7 @@ struct RowImportMappingTests {
     func savedMappingForAnotherLayoutIsNotOffered() throws {
         let store = try makeStore()
         store.remember(["Full Name": .column("full_name")], forFields: ["Full Name"], in: people)
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
         mapping.load(fields: fields(["id", "email"]), columns: columns, for: people)
         try pick(nil, for: "email", in: mapping)
 
@@ -168,7 +168,7 @@ struct RowImportMappingTests {
     func sessionChoiceWinsOverSavedChoiceForAnotherField() throws {
         let store = try makeStore()
         store.remember(["legacy_email": .column("email")], forFields: ["legacy_email"], in: people)
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
         mapping.load(fields: fields(["Column 1", "Column 2"]), columns: columns, for: people)
         try pick("email", for: "Column 2", in: mapping)
 
@@ -179,7 +179,7 @@ struct RowImportMappingTests {
 
     @Test("Match by Position pairs the fields with the columns in order")
     func matchByPosition() throws {
-        let mapping = RowImportMapping(store: try makeStore())
+        let mapping = ColumnMapping(store: try makeStore())
         mapping.load(fields: fields(["Column 1", "Column 2", "Column 3"]), columns: columns, for: people)
 
         mapping.matchByPosition()
@@ -191,7 +191,7 @@ struct RowImportMappingTests {
     @Test("Nothing is remembered for a table until an import into it starts")
     func nothingIsSavedBeforeImport() throws {
         let store = try makeStore()
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
         mapping.load(fields: fields(["Name"]), columns: columns, for: people)
         try pick("full_name", for: "Name", in: mapping)
 
@@ -202,7 +202,7 @@ struct RowImportMappingTests {
     @Test("A new table remembers only the fields its columns were renamed from or left out")
     func createdTableRemembersRenames() throws {
         let store = try makeStore()
-        let mapping = RowImportMapping(store: store)
+        let mapping = ColumnMapping(store: store)
 
         mapping.remember(
             fields: ["id", "E-mail", "notes"],
@@ -216,12 +216,62 @@ struct RowImportMappingTests {
 
     @Test("Two fields sent to one column are reported")
     func duplicateTargetIsReported() throws {
-        let mapping = RowImportMapping(store: try makeStore())
+        let mapping = ColumnMapping(store: try makeStore())
         mapping.load(fields: fields(["email", "work_email"]), columns: columns, for: people)
         #expect(mapping.mapsOneColumnTwice == false)
 
         try pick("email", for: "work_email", in: mapping)
 
         #expect(mapping.mapsOneColumnTwice)
+    }
+
+    @Test("Two columns whose names differ only in case are two columns, so mapping one field to each is allowed")
+    func caseDistinctColumnsAreNotOneColumn() throws {
+        let mapping = ColumnMapping(store: try makeStore())
+        mapping.load(fields: fields(["Name", "name"]), columns: ["Name", "name"], for: people)
+
+        #expect(mapped(mapping) == ["Name", "name"])
+        #expect(mapping.mapsOneColumnTwice == false)
+    }
+
+    @Test("A copy between two tables starts from the name match and keeps the saved mapping one command away")
+    func copyStartsFromTheNameMatch() throws {
+        let store = try makeStore()
+        store.remember(["Name": .column("full_name")], forFields: ["Name"], in: people)
+        let mapping = ColumnMapping(store: store)
+
+        mapping.load(fields: fields(["id", "Name"]), columns: columns, for: people, appliesSavedMapping: false)
+
+        #expect(mapped(mapping) == ["id", nil])
+        #expect(mapping.showsSavedMapping == false)
+        #expect(mapping.canUseSavedMapping)
+        mapping.useSavedMapping()
+        #expect(mapped(mapping) == ["id", "full_name"])
+    }
+
+    @Test("Pairs seeded for a table win over the name match on its first read")
+    func seedWinsOnFirstRead() {
+        let mapping = ColumnMapping(
+            store: ImportColumnMappingStore(defaults: suite.defaults),
+            seed: (table: people, choices: ["id": .skipped, "mail": ImportFieldChoice(include: true, column: "email")])
+        )
+
+        mapping.load(fields: fields(["id", "mail"]), columns: columns, for: people, appliesSavedMapping: false)
+
+        #expect(mapped(mapping) == [nil, "email"])
+    }
+
+    @Test("Include All ticks every field and a picked column ticks its own")
+    func includeAllAndPick() {
+        let mapping = ColumnMapping(store: ImportColumnMappingStore(defaults: suite.defaults))
+        mapping.load(fields: fields(["id", "Name"]), columns: columns, for: people)
+        #expect(mapping.allIncluded == false)
+
+        mapping.setChoice(ImportFieldChoice(include: true, column: "full_name"), for: "Name")
+        #expect(mapping.allIncluded)
+        #expect(mapped(mapping) == ["id", "full_name"])
+
+        mapping.setAllIncluded(false)
+        #expect(mapping.hasMappedField == false)
     }
 }
