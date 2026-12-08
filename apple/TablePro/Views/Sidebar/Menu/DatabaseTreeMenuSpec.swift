@@ -11,8 +11,10 @@ internal enum DatabaseTreeMenuSpec {
     internal static func sections(for context: DatabaseTreeMenuContext) -> [DatabaseTreeMenuSection] {
         guard let clicked = context.clicked else { return backgroundSections(context) }
         switch clicked {
+        case .favoriteTable(let ref):
+            return tableSections(ref, context: context, row: .favorites)
         case .recentTable(let ref):
-            return tableSections(ref, context: context, isRecentRow: true) + [
+            return tableSections(ref, context: context, row: .recent) + [
                 DatabaseTreeMenuSection([
                     .command(String(localized: "Remove from Recent"), .removeRecent(ref)),
                     .command(String(localized: "Clear Recent Tables"), .clearRecents)
@@ -61,7 +63,9 @@ internal enum DatabaseTreeMenuSpec {
             return redisSections(node)
         case .redisKeysSection:
             return [DatabaseTreeMenuSection([.command(String(localized: "Refresh"), .refreshRedisKeys)])]
-        case .status, .recentSection, .temporarySection:
+        case .recentSection:
+            return [DatabaseTreeMenuSection([.command(String(localized: "Clear Recent Tables"), .clearRecents)])]
+        case .status, .favoritesSection, .temporarySection:
             return backgroundSections(context)
         }
     }
@@ -82,7 +86,7 @@ internal enum DatabaseTreeMenuSpec {
     private static func tableSections(
         _ ref: DatabaseTreeTableRef,
         context: DatabaseTreeMenuContext,
-        isRecentRow: Bool = false
+        row: DatabaseTreeTableRowSource = .list
     ) -> [DatabaseTreeMenuSection] {
         /// Narrowed to the clicked row's own database, because a queued Truncate or Drop is
         /// applied by one save against one database. A tree selection can span two of them, and
@@ -95,10 +99,10 @@ internal enum DatabaseTreeMenuSpec {
             DatabaseTreeMenuSection(openItems(ref, context: context)),
             DatabaseTreeMenuSection(
                 noteItems(ref, targets: targets, context: context)
-                    + (isRecentRow ? [] : folderItems(context.tableFolderOptions))
+                    + (row == .list ? folderItems(context.tableFolderOptions) : [])
             ),
             DatabaseTreeMenuSection(dataItems(ref, targets: targets, context: context)),
-            DatabaseTreeMenuSection(writeItems(ref, targets: targets, context: context, isRecentRow: isRecentRow))
+            DatabaseTreeMenuSection(writeItems(ref, targets: targets, context: context, row: row))
         ]
     }
 
@@ -227,7 +231,7 @@ internal enum DatabaseTreeMenuSpec {
         _ ref: DatabaseTreeTableRef,
         targets: [DatabaseTreeTableRef],
         context: DatabaseTreeMenuContext,
-        isRecentRow: Bool
+        row: DatabaseTreeTableRowSource
     ) -> [DatabaseTreeMenuItem] {
         guard !context.isReadOnly else { return [] }
         var items: [DatabaseTreeMenuItem] = []
@@ -253,7 +257,7 @@ internal enum DatabaseTreeMenuSpec {
             items.append(.command(String(localized: "Edit Comment…"), .editComment(ref)))
         }
         if ObjectRenameEligibility.canRename(table: ref.table, context: context.renameEligibility) {
-            items.append(.command(String(localized: "Rename"), .beginRenameTable(ref: ref, isRecentRow: isRecentRow)))
+            items.append(.command(String(localized: "Rename"), .beginRenameTable(ref: ref, row: row)))
         }
         if SidebarContextMenuLogic.truncateVisible(
             targets: targets, context: context.tableOperationEligibility
@@ -755,13 +759,13 @@ internal enum DatabaseTreeMenuSpec {
         if context.canFilterDatabases {
             filters.append(.command(String(localized: "Filter Databases…"), .filterDatabases))
             if context.hasDatabaseFilter {
-                filters.append(.command(String(localized: "Show All Databases"), .showAllDatabases))
+                filters.append(.command(String(localized: "Clear Database Filter"), .showAllDatabases))
             }
         }
         if context.canFilterSchemas {
             filters.append(.command(String(localized: "Filter Schemas…"), .filterSchemas))
             if context.hasSchemaFilter {
-                filters.append(.command(String(localized: "Show All Schemas"), .showAllSchemas))
+                filters.append(.command(String(localized: "Clear Schema Filter"), .showAllSchemas))
             }
         }
         return [

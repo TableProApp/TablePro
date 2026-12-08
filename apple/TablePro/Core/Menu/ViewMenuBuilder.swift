@@ -40,17 +40,7 @@ enum ViewMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            // These reveal a collapsed sidebar too, where its own scope control is off screen.
-            MenuItemFactory.item(
-                .showTablesList,
-                action: #selector(MainSplitViewController.showTablesSidebarTab(_:)),
-                keyboard: keyboard
-            ),
-            MenuItemFactory.item(
-                .showFavoritesList,
-                action: #selector(MainSplitViewController.showFavoritesSidebarTab(_:)),
-                keyboard: keyboard
-            ),
+            navigatorsSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 .toggleHistory,
                 action: #selector(MainSplitViewController.toggleQueryHistory(_:)),
@@ -97,7 +87,7 @@ enum ViewMenuBuilder {
                 action: #selector(MainSplitViewController.filterDatabases(_:))
             ),
             MenuItemFactory.item(
-                String(localized: "Show All Databases"),
+                String(localized: "Clear Database Filter"),
                 action: #selector(MainSplitViewController.showAllDatabases(_:))
             ),
             MenuItemFactory.item(
@@ -105,10 +95,14 @@ enum ViewMenuBuilder {
                 action: #selector(MainSplitViewController.filterSchemas(_:))
             ),
             MenuItemFactory.item(
-                String(localized: "Show All Schemas"),
+                String(localized: "Clear Schema Filter"),
                 action: #selector(MainSplitViewController.showAllSchemas(_:))
             ),
-            sidebarLayoutSubmenu(),
+            // Titled by validation: Show All Schemas on the engines that group by schema.
+            MenuItemFactory.item(
+                String(localized: "Show All Databases"),
+                action: #selector(MainSplitViewController.toggleShowAllContainers(_:))
+            ),
             connectionSortSubmenu()
         ]
     }
@@ -156,16 +150,16 @@ enum ViewMenuBuilder {
         )
     }
 
-    private static func sidebarLayoutSubmenu() -> NSMenuItem {
-        MenuItemFactory.submenu(String(localized: "Sidebar Layout"), items: [
-            MenuItemFactory.item(
-                String(localized: "Sidebar as List"),
-                action: #selector(MainSplitViewController.useFlatSidebarLayout(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Sidebar as Tree"),
-                action: #selector(MainSplitViewController.useTreeSidebarLayout(_:))
-            )
-        ])
+    // These reveal a collapsed sidebar too, where its own navigator bar is off screen.
+    private static func navigatorsSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        let items: [(ShortcutAction, Selector)] = [
+            (.showObjectsNavigator, #selector(MainSplitViewController.showObjectsNavigator(_:))),
+            (.showQueriesNavigator, #selector(MainSplitViewController.showQueriesNavigator(_:))),
+            (.showHistoryNavigator, #selector(MainSplitViewController.showHistoryNavigator(_:))),
+            (.showSearchNavigator, #selector(MainSplitViewController.showSearchNavigator(_:))),
+        ]
+        return MenuItemFactory.submenu(String(localized: "Navigators"), items: items.map { action, selector in
+            MenuItemFactory.item(action, action: selector, keyboard: keyboard)
+        })
     }
 }

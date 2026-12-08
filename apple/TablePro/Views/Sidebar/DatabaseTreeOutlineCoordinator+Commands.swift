@@ -96,9 +96,9 @@ extension DatabaseTreeOutlineCoordinator {
                 guard let self, let windowState = self.windowState else { return }
                 self.viewModel?.batchToggleDelete(refs: targets, from: windowState)
             }
-        case .beginRenameTable(let ref, let isRecentRow):
+        case .beginRenameTable(let ref, let row):
             activateThen(ref) { [weak self] in
-                self?.beginRename(.table(ref), isRecentRow: isRecentRow)
+                self?.beginRename(.table(ref), row: row)
             }
         case .renameContainer(let ref):
             beginRename(.container(ref))
@@ -153,8 +153,8 @@ extension DatabaseTreeOutlineCoordinator {
         case .openRedisKey(let key, let keyType):
             mainCoordinator?.openRedisKey(key, keyType: keyType)
         case .toggleObjectIcons, .toggleObjectComments, .toggleSystemContainers, .togglePartitions,
-             .setRowSize:
-            _ = SidebarViewOptionsMenu.apply(command)
+             .toggleRowCounts, .toggleShowAllContainers, .setRowSize:
+            _ = SidebarViewOptionsMenu.apply(command, sidebarState: sidebarState, databaseType: databaseType)
         }
     }
 

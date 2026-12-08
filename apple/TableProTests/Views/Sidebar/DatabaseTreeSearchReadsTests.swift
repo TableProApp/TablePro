@@ -66,7 +66,6 @@ struct DatabaseTreeSearchReadsTests {
         coordinator.windowState = windowState
         coordinator.activeDatabase = "shop"
         coordinator.activeSchema = "public"
-        coordinator.showRecentTables = false
         coordinator.searchText = "timesheet"
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator

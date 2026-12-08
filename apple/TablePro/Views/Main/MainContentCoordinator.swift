@@ -226,6 +226,9 @@ final class MainContentCoordinator: ObservableObject {
 
     weak var sidebarViewModel: SidebarViewModel?
 
+    // The Queries navigator's model while it is on screen, which its Add menu in the window chrome creates through.
+    weak var queriesViewModel: FavoritesSidebarViewModel?
+
     weak var usersRolesActions: UsersRolesActionHandler?
 
     // Not in the view: it dies on every tab and Data/Structure switch, and the close gate must see unseen tabs' staged work.

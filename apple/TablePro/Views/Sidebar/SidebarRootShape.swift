@@ -18,15 +18,16 @@ internal enum SidebarRootShape: Equatable {
 }
 
 internal enum SidebarRootShapeResolver {
-    /// `supportsDatabaseTree` arrives already reduced rather than as its three constituent plugin
-    /// lookups, so this stays a pure function of plain values and needs no plugin registry to test.
+    // `showsAllContainers` is Show All Databases, or Show All Schemas on engines grouped by schema.
     internal static func resolve(
         groupingStrategy: GroupingStrategy,
-        sidebarLayout: SidebarLayout,
+        showsAllContainers: Bool,
         supportsDatabaseTree: Bool
     ) -> SidebarRootShape {
-        if groupingStrategy == .hierarchicalSchema { return .hierarchicalSchema }
-        if supportsDatabaseTree, sidebarLayout == .tree { return .databaseTree }
+        if groupingStrategy == .hierarchicalSchema {
+            return showsAllContainers ? .hierarchicalSchema : .flat
+        }
+        if supportsDatabaseTree, showsAllContainers { return .databaseTree }
         return .flat
     }
 }

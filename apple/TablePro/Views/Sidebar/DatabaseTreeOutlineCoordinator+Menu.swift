@@ -16,7 +16,7 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
     internal func menuNeedsUpdate(_ menu: NSMenu) {
         SidebarMenuBuilder.fill(
             menu,
-            with: DatabaseTreeMenuSpec.sections(for: menuContext()),
+            with: DatabaseTreeMenuSpec.sections(for: menuContext(for: clickedNode())),
             target: self,
             action: #selector(performMenuCommand(_:))
         )
@@ -30,8 +30,8 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
         return outlineView.item(atRow: outlineView.clickedRow) as? DatabaseTreeNode
     }
 
-    private func menuContext() -> DatabaseTreeMenuContext {
-        let clicked = clickedNode()
+    // The keyboard asks with the row it acts on, the menu with the row it was opened on.
+    internal func menuContext(for clicked: DatabaseTreeNode?) -> DatabaseTreeMenuContext {
         let clickedRef = clicked.flatMap(DatabaseTreeSelection.tableRef)
         let settings = AppSettingsManager.shared.general
         let selected = Set(selectedRefs())
@@ -87,11 +87,13 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
             objectKindTitles: objectKindTitles(),
             isFavorite: clickedRef.map { isFavorite($0) } ?? false,
             favoriteDatabaseEnvironments: favoriteDatabaseEnvironments(),
-            showObjectIcons: settings.showObjectIcons,
             showObjectComments: settings.showObjectComments,
             showSystemContainers: settings.showSystemContainers,
             showPartitions: settings.showPartitions,
-            rowSize: settings.sidebarRowSize,
+            showRowCounts: settings.showRowCounts,
+            containerOption: sidebarState.flatMap {
+                SidebarViewOptionsMenu.ContainerOption.resolve(databaseType: databaseType, sidebarState: $0)
+            },
             canFilterDatabases: PluginManager.shared.supportsDatabaseTree(for: databaseType)
                 && sidebarState?.sidebarLayout == .tree,
             hasDatabaseFilter: DatabaseTreeVisibility.isFiltering(

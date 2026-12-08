@@ -114,11 +114,10 @@ struct DatabaseTreeMenuSpecTests {
             objectKindTitles: [.table: "Tables"],
             isFavorite: isFavorite,
             favoriteDatabaseEnvironments: favoriteDatabaseEnvironments,
-            showObjectIcons: true,
             showObjectComments: false,
             showSystemContainers: false,
             showPartitions: true,
-            rowSize: .matchSystem,
+            showRowCounts: true,
             canFilterDatabases: canFilterDatabases,
             hasDatabaseFilter: hasDatabaseFilter,
             canFilterSchemas: canFilterSchemas,
@@ -310,7 +309,7 @@ struct DatabaseTreeMenuSpecTests {
         #expect(!flat.contains(.filterDatabases))
     }
 
-    @Test("Show All Databases appears only when a filter is actually on")
+    @Test("Clear Database Filter appears only when a filter is actually on")
     func showAllOnlyWhenFiltered() {
         let filtered = commands(DatabaseTreeMenuSpec.sections(
             for: context(clicked: nil, canFilterDatabases: true, hasDatabaseFilter: true)
@@ -355,39 +354,37 @@ struct DatabaseTreeMenuSpecTests {
             }.first
         }
 
-        #expect(entry(for: .toggleObjectIcons)?.isOn == true)
+        #expect(entry(for: .togglePartitions)?.isOn == true)
         #expect(entry(for: .toggleSystemContainers)?.isOn == false)
+        #expect(entry(for: .toggleObjectIcons) == nil)
     }
 
-    @Test("View Options offers System Databases and Schemas and Partitions beside Icons and Comments")
-    func viewOptionsOfferSystemContainers() {
+    @Test("View Options lists comments, system objects, partitions and row counts, in that order")
+    func viewOptionsOfferTheNavigatorToggles() {
         let sections = SidebarViewOptionsMenu.sections(
-            showObjectIcons: true,
             showObjectComments: true,
             showSystemContainers: true,
             showPartitions: true,
-            rowSize: .matchSystem
+            showRowCounts: true,
+            containers: nil
         )
-        let items = sections.first?.items ?? []
-        let toggles: [SidebarMenuCommand] = items.compactMap { item in
+        let toggles: [SidebarMenuCommand] = (sections.first?.items ?? []).compactMap { item in
             guard case .command(let entry) = item, entry.isOn == true else { return nil }
             return entry.command
         }
-        let expected: [SidebarMenuCommand] = [
-            .toggleObjectIcons, .toggleObjectComments, .toggleSystemContainers, .togglePartitions
-        ]
 
-        #expect(toggles == expected)
+        #expect(toggles == [.toggleObjectComments, .toggleSystemContainers, .togglePartitions, .toggleRowCounts])
+        #expect(sections.count == 1)
     }
 
     @Test("Partitions reports its own state rather than borrowing another option's")
     func viewOptionsReportPartitionState() {
         let sections = SidebarViewOptionsMenu.sections(
-            showObjectIcons: true,
             showObjectComments: true,
             showSystemContainers: true,
             showPartitions: false,
-            rowSize: .matchSystem
+            showRowCounts: true,
+            containers: nil
         )
         let states: [Bool?] = (sections.first?.items ?? []).compactMap { item in
             guard case .command(let entry) = item, entry.command == .togglePartitions else { return nil }
@@ -395,6 +392,26 @@ struct DatabaseTreeMenuSpecTests {
         }
 
         #expect(states == [false])
+    }
+
+    @Test("Show All Databases names schemas on engines that group by schema")
+    func showAllContainersFollowsTheGrouping() {
+        func entry(_ grouping: GroupingStrategy, isOn: Bool) -> SidebarMenuEntry<SidebarMenuCommand>? {
+            let sections = SidebarViewOptionsMenu.sections(
+                showObjectComments: false,
+                showSystemContainers: false,
+                showPartitions: false,
+                showRowCounts: false,
+                containers: SidebarViewOptionsMenu.ContainerOption(groupingStrategy: grouping, isOn: isOn)
+            )
+            guard case .command(let entry) = sections.last?.items.first else { return nil }
+            return entry
+        }
+
+        #expect(entry(.byDatabase, isOn: true)?.title == String(localized: "Show All Databases"))
+        #expect(entry(.byDatabase, isOn: true)?.isOn == true)
+        #expect(entry(.hierarchicalSchema, isOn: false)?.title == String(localized: "Show All Schemas"))
+        #expect(entry(.hierarchicalSchema, isOn: false)?.command == .toggleShowAllContainers)
     }
 
     // MARK: - Tables
@@ -497,7 +514,7 @@ struct DatabaseTreeMenuSpecTests {
         let clicked = tableRef("orders")
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .table(clicked))))
 
-        #expect(issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
     /// No ellipsis, because it opens the row's own field rather than a sheet. Finder spells its
@@ -519,7 +536,7 @@ struct DatabaseTreeMenuSpecTests {
             for: context(clicked: .table(clicked), supportsRename: false)
         ))
 
-        #expect(!issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(!issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
     @Test("Read-only safe mode hides Rename with the other writes")
@@ -529,7 +546,7 @@ struct DatabaseTreeMenuSpecTests {
             for: context(clicked: .table(clicked), isReadOnly: true)
         ))
 
-        #expect(!issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(!issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
     /// A table drawn twice, once in its section and once under Recent, is one object with two
@@ -540,8 +557,8 @@ struct DatabaseTreeMenuSpecTests {
         let clicked = tableRef("orders")
         let issued = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .recentTable(clicked))))
 
-        #expect(issued.contains(.beginRenameTable(ref: clicked, isRecentRow: true)))
-        #expect(!issued.contains(.beginRenameTable(ref: clicked, isRecentRow: false)))
+        #expect(issued.contains(.beginRenameTable(ref: clicked, row: .recent)))
+        #expect(!issued.contains(.beginRenameTable(ref: clicked, row: .list)))
     }
 
     /// Snowflake and Trino hang tables off schemas and draw no database rows, so their schemas

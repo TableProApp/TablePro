@@ -89,6 +89,8 @@ struct MenuValidationContext: Equatable {
     // Without the row check Delete stayed lit with no selection and fell through to the sidebar's drop path, doing nothing.
     var canDeleteSelectedRows: Bool { canDeleteRows && hasRowSelection }
     var canDeleteOrDropSelection: Bool { canDeleteSelectedRows || canDropSelectedTables || canDropSelectedPrincipals }
+    // Set only while the object tree holds the keyboard, where Delete drops the focused row's objects.
+    var focusedTreeCanDrop: Bool?
     // AppKit sends the key equivalent anyway, so enabling over a handler that bails at its first guard swallows Cmd+V silently.
     var canPasteRows = false
     var canCloseOtherTabs = false
@@ -114,7 +116,7 @@ struct MenuValidationContext: Equatable {
     // An engine that cannot skip rows never offers the page commands.
     var canNavigatePages = false
     var canSaveAsFavorite = false
-    var canSwitchSidebarLayout = false
+    var canShowAllContainers = false
     var hasSeveralWorkspaces = false
     // Only embedded engines that lock their database file answer yes, so server connections never show the command at all.
     var canReleaseFileLock = false
@@ -296,7 +298,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(paste(_:)):
             return context.isConnected && context.canPasteRows
         case #selector(delete(_:)):
-            return context.isConnected && context.canDeleteOrDropSelection
+            return context.isConnected && (context.focusedTreeCanDrop ?? context.canDeleteOrDropSelection)
 
         case #selector(copyObjectsToDatabase(_:)):
             return context.canCopyObjects
@@ -352,9 +354,10 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isConnected && context.canNavigateBack
         case #selector(navigateForward(_:)):
             return context.isConnected && context.canNavigateForward
-        case #selector(useFlatSidebarLayout(_:)), #selector(useTreeSidebarLayout(_:)):
-            return context.canSwitchSidebarLayout
-        case #selector(showTablesSidebarTab(_:)), #selector(showFavoritesSidebarTab(_:)):
+        case #selector(toggleShowAllContainers(_:)):
+            return context.canShowAllContainers
+        case #selector(showObjectsNavigator(_:)), #selector(showQueriesNavigator(_:)),
+             #selector(showHistoryNavigator(_:)), #selector(showSearchNavigator(_:)):
             return context.isConnected
         default:
             return isWindowCommandEnabled(selector, context: context)
@@ -764,7 +767,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canNavigateForward: actions.canNavigateForward,
             canNavigatePages: actions.canNavigatePages,
             canSaveAsFavorite: actions.canSaveAsFavorite,
-            canSwitchSidebarLayout: actions.canSwitchSidebarLayout,
+            canShowAllContainers: actions.showAllContainersOption != nil,
             hasSeveralWorkspaces: hasSeveralWorkspaces,
             canReleaseFileLock: canReleaseFileLock,
             canShowTableStructure: actions.canShowTableStructure,
@@ -844,6 +847,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         }
         if action == #selector(openLiveMessages(_:)) {
             context.canOpenLiveMessages = canOpenLiveMessages
+        }
+        if action == #selector(delete(_:)), let tree = focusedObjectTree {
+            context.focusedTreeCanDrop = tree.keyboardDropCommand != nil
         }
         if Self.transactionSelectors.contains(action) {
             context.transaction = transactionMenuState
@@ -958,14 +964,18 @@ extension MainSplitViewController: NSMenuItemValidation {
             setState(isCurrentResultView(menuItem) ? .on : .off, on: menuItem)
         case #selector(toggleManualCommit(_:)):
             applyManualCommitState(to: menuItem)
-        case #selector(useFlatSidebarLayout(_:)):
-            setState(commandActions?.sidebarLayout == .flat ? .on : .off, on: menuItem)
-        case #selector(useTreeSidebarLayout(_:)):
-            setState(commandActions?.sidebarLayout == .tree ? .on : .off, on: menuItem)
-        case #selector(showTablesSidebarTab(_:)):
-            setState(selectedSidebarTab == .tables ? .on : .off, on: menuItem)
-        case #selector(showFavoritesSidebarTab(_:)):
-            setState(selectedSidebarTab == .favorites ? .on : .off, on: menuItem)
+        case #selector(toggleShowAllContainers(_:)):
+            let option = commandActions?.showAllContainersOption
+            setResolvedTitle(option?.title ?? String(localized: "Show All Databases"), on: menuItem)
+            setState(option?.isOn == true ? .on : .off, on: menuItem)
+        case #selector(showObjectsNavigator(_:)):
+            setState(selectedNavigator == .objects ? .on : .off, on: menuItem)
+        case #selector(showQueriesNavigator(_:)):
+            setState(selectedNavigator == .queries ? .on : .off, on: menuItem)
+        case #selector(showHistoryNavigator(_:)):
+            setState(selectedNavigator == .history ? .on : .off, on: menuItem)
+        case #selector(showSearchNavigator(_:)):
+            setState(selectedNavigator == .search ? .on : .off, on: menuItem)
         default:
             return
         }

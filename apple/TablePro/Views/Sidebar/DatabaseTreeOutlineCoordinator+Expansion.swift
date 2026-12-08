@@ -17,8 +17,11 @@ extension DatabaseTreeOutlineCoordinator {
         let searching = !searchText.isEmpty
         for rootNode in resolvedChildren(of: nil) {
             switch rootNode.kind {
+            case .favoritesSection:
+                setExpanded(rootNode, searching || (viewModel?.isFavoritesExpanded ?? true))
+            // The filter's only section, so collapsing it would leave the list blank.
             case .recentSection:
-                setExpanded(rootNode, searching || (viewModel?.isRecentsExpanded ?? true))
+                setExpanded(rootNode, true)
             case .temporarySection:
                 setExpanded(rootNode, searching || (viewModel?.isTemporaryExpanded ?? true))
             default:
@@ -196,8 +199,8 @@ extension DatabaseTreeOutlineCoordinator {
             restoreFolderExpansion(under: node)
         case .objectKindSection, .containerObjectKindSection, .tableFolder, .table, .partition:
             restorePartitionExpansion(under: node)
-        case .recentSection, .recentTable, .temporarySection, .temporaryTable, .routine, .trigger,
-             .userType, .serverObject, .status, .redisKeysSection, .redisNode:
+        case .favoritesSection, .favoriteTable, .recentSection, .recentTable, .temporarySection, .temporaryTable,
+             .routine, .trigger, .userType, .serverObject, .status, .redisKeysSection, .redisNode:
             break
         }
     }
@@ -213,6 +216,8 @@ extension DatabaseTreeOutlineCoordinator {
 
     internal func recordExpansion(_ node: DatabaseTreeNode, expanded: Bool) {
         switch node.kind {
+        case .favoritesSection:
+            viewModel?.isFavoritesExpanded = expanded
         case .recentSection:
             viewModel?.isRecentsExpanded = expanded
         case .temporarySection:
@@ -255,7 +260,8 @@ extension DatabaseTreeOutlineCoordinator {
         case .partition(let ref):
             guard let tableRef = ref.tableRef else { break }
             recordTableExpansion(tableRef, expanded: expanded)
-        case .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status, .redisNode:
+        case .favoriteTable, .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status,
+             .redisNode:
             break
         }
     }
@@ -286,9 +292,9 @@ extension DatabaseTreeOutlineCoordinator {
                 || !hierarchicalSearchSkipsRead(schema)
             else { return }
             loadHierarchicalSchemaObjects(schema)
-        case .recentSection, .recentTable, .temporarySection, .temporaryTable, .foldersSection, .tableFolder,
-             .routine, .trigger, .userType, .serverObject, .status, .objectKindSection, .containerObjectKindSection,
-             .redisKeysSection, .redisNode:
+        case .favoritesSection, .favoriteTable, .recentSection, .recentTable, .temporarySection, .temporaryTable,
+             .foldersSection, .tableFolder, .routine, .trigger, .userType, .serverObject, .status, .objectKindSection,
+             .containerObjectKindSection, .redisKeysSection, .redisNode:
             break
         }
     }

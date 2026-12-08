@@ -28,7 +28,7 @@ struct DatabaseTreeOutlineView: NSViewRepresentable {
     let activeDatabase: String?
     let activeSchema: String?
     let selectedTables: Set<DatabaseTreeTableRef>
-    let showRecentTables: Bool
+    let showsRowCounts: Bool
     let showSystemContainers: Bool
     let showsPartitions: Bool
     let rowSizePreference: SidebarRowSizePreference
@@ -108,6 +108,22 @@ final class DatabaseTreeNSOutlineView: SidebarOutlineView {
 
     override func insertNewline(_ sender: Any?) {
         primaryActionTarget?.performPrimaryAction()
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        removeFocusedRow(sender)
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        removeFocusedRow(sender)
+    }
+
+    private func removeFocusedRow(_ sender: Any?) {
+        guard let target = primaryActionTarget, let command = target.keyboardRemoveCommand else {
+            NSSound.beep()
+            return
+        }
+        target.perform(command)
     }
 }
 

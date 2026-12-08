@@ -32,7 +32,7 @@ final class DatabaseTreeCellView: RenamableSidebarCellView<DatabaseTreeRowView> 
 
     private static func symbolName(for node: DatabaseTreeNode) -> String {
         switch node.kind {
-        case .table(let ref), .recentTable(let ref), .temporaryTable(let ref):
+        case .table(let ref), .favoriteTable(let ref), .recentTable(let ref), .temporaryTable(let ref):
             return TableRowLogic.iconName(for: ref.table.type)
         case .partition:
             return SidebarPartitionRow.iconName
@@ -42,7 +42,7 @@ final class DatabaseTreeCellView: RenamableSidebarCellView<DatabaseTreeRowView> 
             return "folder"
         case .serverObject(let ref):
             return ref.kind.iconName
-        case .routine, .trigger, .userType, .status, .recentSection, .temporarySection, .foldersSection,
+        case .routine, .trigger, .userType, .status, .favoritesSection, .recentSection, .temporarySection, .foldersSection,
              .objectKindSection, .containerObjectKindSection, .hierarchicalSchemaSection, .redisKeysSection, .redisNode:
             return "tablecells"
         }

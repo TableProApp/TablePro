@@ -41,20 +41,42 @@ struct SidebarView: View {
     }
 
     private var hasAnyMatch: Bool {
+        if sidebarState.showsOnlyRecentTables { return hasRecentMatch }
         let declared = SidebarServerObjectKind.declared(by: DatabaseManager.shared.driver(for: connectionId))
         return SidebarObjectKind.ordered(declared: declared).contains { kind in
             countFor(kind: kind) > 0
-        } || !otherSchemaMatches.isEmpty || !attachedSchemaMatches.isEmpty || hasTemporaryMatch || hasRecentMatch
+        } || !otherSchemaMatches.isEmpty || !attachedSchemaMatches.isEmpty || hasTemporaryMatch
     }
 
-    // The outline lists matching Recent rows above everything else, so one is a match the gate must not hide.
+    // The Recent filter lists only recent tables, so they are the only rows a match can come from.
     private var hasRecentMatch: Bool {
-        guard sidebarDisplay.options.showRecentTables else { return false }
-        return !DatabaseTreeFilter.filteredRecentEntries(
+        !DatabaseTreeFilter.filteredRecentEntries(
             sidebarState.recentEntries(inDatabase: activeDatabase),
             searchText: viewModel.filterQuery,
             database: activeDatabase
         ).isEmpty
+    }
+
+    private var hasActiveFilter: Bool {
+        !viewModel.filterQuery.isEmpty || sidebarState.showsOnlyRecentTables
+    }
+
+    // Asked only once no kind has a row: settled in every kind, with no folder the user made.
+    private var holdsNoObjects: Bool {
+        guard rootShape == .flat, sidebarState.redisKeyTreeViewModel == nil, !hasTableFolders else { return false }
+        let declared = SidebarServerObjectKind.declared(by: DatabaseManager.shared.driver(for: connectionId))
+        return DatabaseTreeSidePhases.flatRoot(
+            connectionId: connectionId,
+            declared: viewModel.databaseType.declaredObjectKinds.union(declared.map { SidebarObjectKind.server($0) }),
+            serverKinds: groupingStrategy == .hierarchicalSchema ? [] : declared
+        ).isSettledEmpty
+    }
+
+    private var hasTableFolders: Bool {
+        guard let scope = CatalogEditAdoption().containerScope(
+            database: activeDatabase, schema: coordinator?.toolbarState.currentSchema, connectionId: connectionId
+        ) else { return false }
+        return !TableFolderStorage.shared.layout(in: scope).isEmpty
     }
 
     private var attachedSchemaMatches: [String] {
@@ -121,17 +143,11 @@ struct SidebarView: View {
         PluginManager.shared.databaseGroupingStrategy(for: viewModel.databaseType)
     }
 
-    // The tree shows every schema as a node, so a picker there would name a schema the list is not filtered by.
-    private var supportsSchemaFooter: Bool {
-        guard PluginManager.shared.supportsSchemaSwitching(for: viewModel.databaseType) else { return false }
-        return rootShape == .flat
-    }
-
     // The outline's coordinator calls the same resolver, so the wrapper and the root never describe different sidebars.
     private var rootShape: SidebarRootShape {
         SidebarRootShapeResolver.resolve(
             groupingStrategy: groupingStrategy,
-            sidebarLayout: sidebarState.sidebarLayout,
+            showsAllContainers: sidebarState.showsAllContainers(groupingStrategy: groupingStrategy),
             supportsDatabaseTree: PluginManager.shared.supportsDatabaseTree(for: viewModel.databaseType)
         )
     }
@@ -168,30 +184,32 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            switch sidebarState.selectedSidebarTab {
-            case .tables:
+            switch sidebarState.selectedNavigator {
+            case .objects:
                 if #available(macOS 14.0, *) {
                     FeatureTipInline(tip: OpenQuicklyTip(shortcut: FeatureTipShortcut.display(for: .quickSwitcher)))
                 }
                 tablesContent
-            case .favorites:
+            case .queries:
                 if let coordinator {
-                    FavoritesTabView(
+                    QueriesNavigatorView(
                         connectionId: connectionId,
-                        databaseType: viewModel.databaseType,
                         sharedSidebarState: sidebarState,
-                        coordinator: coordinator,
-                        catalog: catalog
+                        coordinator: coordinator
                     )
                 } else {
                     Color.clear
                 }
+            case .history, .search:
+                Color.clear
             }
-
-            sidebarFooter
-        }
-        .onChange(of: sidebarDisplay.options.showRecentTables) { _ in
-            sidebarState.reloadRecentTablesFromStore()
+            if featureAccess.supportAudience == .prospect {
+                SupportPromptLink(referrer: .sidebar)
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+            }
         }
         // A new session, or a database whose session is another connection, holds its own temporary tables.
         .task(id: TemporaryTableReadKey(connectionId: connectionId, database: activeDatabase, isConnected: isConnected)) {
@@ -238,47 +256,6 @@ struct SidebarView: View {
         }
     }
 
-    // Favorites draws its own bar, because its commands belong to that view.
-    @ViewBuilder
-    private var sidebarFooter: some View {
-        if sidebarState.selectedSidebarTab == .tables {
-            let offersCreation = SidebarCreationFacts.offersAnyCreation(
-                connectionId: connectionId,
-                databaseType: viewModel.databaseType,
-                offersBrowsedFolders: rootShape == .flat
-            )
-            if offersCreation || supportsSchemaFooter || featureAccess.supportAudience == .prospect {
-                SidebarFooterBar {
-                    if offersCreation {
-                        SidebarAddButton(sections: { creationSections() }, isEnabled: isConnected)
-                    }
-                } trailing: {
-                    if supportsSchemaFooter {
-                        SchemaPickerControl(
-                            connectionId: connectionId,
-                            databaseType: viewModel.databaseType,
-                            coordinator: coordinator,
-                            catalog: catalog
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // Built when the menu opens, so the driver probes stay off the redraw path.
-    private func creationSections() -> [DatabaseTreeMenuSection] {
-        DatabaseTreeMenuSpec.creationSections(
-            SidebarCreationFacts.resolve(
-                connectionId: connectionId,
-                databaseType: viewModel.databaseType,
-                offersBrowsedFolders: rootShape == .flat,
-                activeDatabase: activeDatabase
-            ),
-            hidesDatabaseWrites: false
-        )
-    }
-
     @ViewBuilder
     private var tablesContent: some View {
         switch rootShape {
@@ -308,7 +285,7 @@ struct SidebarView: View {
 
     @ViewBuilder
     private var hierarchicalContent: some View {
-        let presentation = SidebarObjectListPresentation.resolveDeferringEmptyStates(
+        let presentation = SidebarContentState.resolveDeferringEmptyStates(
             state: presentedSchemaState,
             hasOutlastedGrace: showsSchemaProgress
         )
@@ -322,7 +299,7 @@ struct SidebarView: View {
                 loadingState
             case .noDatabaseSelected:
                 noDatabaseSelectedState
-            case .noMatch, .list:
+            case .filteredEmpty, .empty, .list:
                 SidebarTreeView(
                     connectionId: connectionId,
                     viewModel: viewModel,
@@ -349,17 +326,20 @@ struct SidebarView: View {
     // A connection's first catalog can land in the turn that commits the restored tab's frame, and building the
     // outline there made one stall of both. The outline goes up in a later turn, the loading state held till then.
     private var presentedSchemaState: SchemaState {
-        SidebarObjectListPresentation.presentedState(schemaService.state(for: connectionId), showsLoaded: showsLoadedCatalog)
+        SidebarContentState.presentedState(schemaService.state(for: connectionId), showsLoaded: showsLoadedCatalog)
     }
 
-    private func objectListPresentation(keys: RedisKeyTreeRows.SearchAnswer) -> SidebarObjectListPresentation {
-        SidebarObjectListPresentation.resolve(
+    private func objectListPresentation(keys: RedisKeyTreeRows.SearchAnswer) -> SidebarContentState {
+        let isFiltering = hasActiveFilter
+        let anyMatch = keys == .match || hasAnyMatch
+        return SidebarContentState.resolve(
             state: presentedSchemaState,
-            hasActiveFilter: !viewModel.filterQuery.isEmpty,
-            hasAnyMatch: keys == .match || hasAnyMatch,
+            hasActiveFilter: isFiltering,
+            hasAnyMatch: anyMatch,
             hasOutlastedGrace: showsSchemaProgress,
             needsDatabaseSelection: needsDatabaseSelection,
-            awaitsSearchListing: keys == .pending || awaitsSearchListing
+            awaitsSearchListing: keys == .pending || awaitsSearchListing,
+            holdsNoObjects: !isFiltering && !anyMatch && holdsNoObjects
         )
     }
 
@@ -404,8 +384,10 @@ struct SidebarView: View {
                 errorState(message: message)
             case .noDatabaseSelected:
                 noDatabaseSelectedState
-            case .noMatch:
-                noMatchState
+            case .filteredEmpty:
+                filteredEmptyState
+            case .empty:
+                emptyState
             case .list:
                 tableList
             }
@@ -417,44 +399,82 @@ struct SidebarView: View {
     }
 
     private var loadingState: some View {
-        ProgressView()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Loading objects")
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func errorState(message: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.title)
-                .foregroundStyle(.orange)
+        UnavailableStateView {
+            Label(String(localized: "Couldn't Load Objects"), systemImage: "exclamationmark.triangle")
+        } description: {
             RevealedTextView(message)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Retry") {
+        } actions: {
+            Button(String(localized: "Retry")) {
                 Task { await schemaService.refresh(connectionId: connectionId) }
             }
-            .controlSize(.small)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 
     private var noDatabaseSelectedState: some View {
         UnavailableStateView {
             Label(String(localized: "No Database Selected"), systemImage: "cylinder")
         } description: {
-            Text("Open a database to browse its tables.")
+            Text("Choose a database to browse its objects.")
         } actions: {
-            Button(String(localized: "Open Database…")) {
+            Button(String(localized: "Choose a Database…")) {
                 coordinator?.commandActions?.openDatabaseSwitcher()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var noMatchState: some View {
-        UnavailableStateView.search(text: viewModel.searchText)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var emptyState: some View {
+        UnavailableStateView {
+            Label(String(localized: "No Tables"), systemImage: "tablecells")
+        } description: {
+            if let activeDatabase {
+                Text(String(format: String(localized: "The database %@ has no tables."), activeDatabase))
+            } else {
+                Text("This database has no tables.")
+            }
+        } actions: {
+            if SidebarCreationFacts.resolve(
+                connectionId: connectionId,
+                databaseType: viewModel.databaseType,
+                offersBrowsedFolders: false,
+                activeDatabase: activeDatabase
+            ).canCreateTable {
+                Button(String(localized: "New Table…")) {
+                    coordinator?.commandActions?.createNewTable()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var filteredEmptyState: some View {
+        UnavailableStateView {
+            Label(filteredEmptyTitle, systemImage: "line.3.horizontal.decrease.circle")
+        } actions: {
+            Button(String(localized: "Clear Filter")) {
+                sidebarState.searchText = ""
+                sidebarState.showsOnlyRecentTables = false
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var filteredEmptyTitle: String {
+        let text = viewModel.filterQuery
+        guard !text.isEmpty else { return String(localized: "No Recent Tables") }
+        return String(format: String(localized: "No Objects Match \u{201C}%@\u{201D}"), text)
     }
 
     private var activeDatabase: String? {
@@ -481,7 +501,7 @@ struct SidebarView: View {
             activeDatabase: activeDatabase,
             activeSchema: coordinator?.toolbarState.currentSchema,
             selectedTables: windowState.selectedTables,
-            showRecentTables: sidebarDisplay.options.showRecentTables,
+            showsRowCounts: sidebarDisplay.options.showRowCounts,
             showSystemContainers: sidebarDisplay.options.showSystemContainers,
             showsPartitions: sidebarDisplay.options.showPartitions,
             rowSizePreference: sidebarDisplay.options.rowSize

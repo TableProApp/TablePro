@@ -89,7 +89,6 @@ struct DatabaseTreeAttachedSchemaTests {
         coordinator.windowState = WindowSidebarState()
         coordinator.viewModel = viewModel
         coordinator.activeDatabase = database
-        coordinator.showRecentTables = false
         coordinator.searchText = searchText
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator

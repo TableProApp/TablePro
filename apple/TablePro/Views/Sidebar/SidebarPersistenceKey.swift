@@ -16,6 +16,10 @@ enum SidebarPersistenceKey {
         "sidebar.\(connectionId.uuidString).recents.expanded"
     }
 
+    static func favoritesExpanded(connectionId: UUID) -> String {
+        "sidebar.\(connectionId.uuidString).favorites.expanded"
+    }
+
     static func foldersExpanded(connectionId: UUID) -> String {
         "sidebar.\(connectionId.uuidString).folders.expanded"
     }
@@ -42,6 +46,10 @@ enum SidebarPersistenceKey {
         "sidebar.layout.\(connectionId.uuidString)"
     }
 
+    static func showsAllSchemas(connectionId: UUID) -> String {
+        "sidebar.showsAllSchemas.\(connectionId.uuidString)"
+    }
+
     // Built-in kinds only; a declared kind's state lives under `serverKindsExpanded`.
     static func expanded(connectionId: UUID, kind: SidebarObjectKind) -> String {
         "sidebar.\(connectionId.uuidString).\(kind.persistenceName).expanded"
@@ -58,12 +66,14 @@ enum SidebarPersistenceKey {
             tablesExpanded(connectionId: connectionId),
             redisKeysExpanded(connectionId: connectionId),
             recentsExpanded(connectionId: connectionId),
+            favoritesExpanded(connectionId: connectionId),
             foldersExpanded(connectionId: connectionId),
             temporaryExpanded(connectionId: connectionId),
             selectedTab(connectionId: connectionId),
             selectedFavorite(connectionId: connectionId),
             favoriteDatabaseEnvironmentFilter(connectionId: connectionId),
             layout(connectionId: connectionId),
+            showsAllSchemas(connectionId: connectionId),
             serverKindsExpanded(connectionId: connectionId)
         ] + SidebarObjectKind.builtIn.map { expanded(connectionId: connectionId, kind: $0) }
     }

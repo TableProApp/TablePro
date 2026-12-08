@@ -29,6 +29,12 @@ final class ActivityDatabaseMenuDelegate: NSObject, NSMenuDelegate {
                 }
             }
             let current = coordinator.activityContainer(.database) ?? ""
+            ActivityScopeMenu.addFavorites(
+                FavoriteDatabasesStorage.shared.favorites(for: connectionId),
+                current: current,
+                action: Self.action,
+                to: menu
+            )
             let sections = DatabaseSwitchList.sections(
                 databases: databases,
                 selected: SharedSidebarState.forConnection(connectionId).databaseFilterSelected,
@@ -98,9 +104,9 @@ final class ActivitySchemaMenuDelegate: NSObject, NSMenuDelegate {
 
 @MainActor
 enum ActivityScopeMenu {
-    static func add(names: [String], current: String?, action: Selector, to menu: NSMenu) {
+    static func add(names: [String], current: String?, action: Selector, to menu: NSMenu, separated: Bool = true) {
         guard !names.isEmpty else { return }
-        if !menu.items.isEmpty {
+        if separated, !menu.items.isEmpty {
             menu.addItem(.separator())
         }
         for name in names {
@@ -109,6 +115,26 @@ enum ActivityScopeMenu {
             item.representedObject = name
             item.state = name == current ? .on : .off
             menu.addItem(item)
+        }
+    }
+
+    // Favorite databases head the menu, one header per environment (SC-5 A).
+    static func addFavorites(
+        _ favorites: Set<FavoriteDatabaseEntry>,
+        current: String?,
+        action: Selector,
+        to menu: NSMenu
+    ) {
+        let groups = FavoriteDatabaseGrouping.groups(entries: favorites, searchText: "", filter: .all)
+        for group in groups {
+            if !menu.items.isEmpty {
+                menu.addItem(.separator())
+            }
+            let onlyUnassigned = groups.count == 1 && group.environment == .unassigned
+            menu.addItem(.sectionHeaderCompat(title: onlyUnassigned
+                ? String(localized: "Favorites")
+                : String(format: String(localized: "Favorites: %@"), group.environment.title)))
+            add(names: group.entries.map(\.database), current: current, action: action, to: menu, separated: false)
         }
     }
 

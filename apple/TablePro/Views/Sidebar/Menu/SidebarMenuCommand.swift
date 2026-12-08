@@ -49,7 +49,7 @@ internal enum SidebarMenuCommand: Equatable {
     /// Renaming runs at once rather than joining the queue, because the row's label is what the
     /// user edits: a queued rename would leave the tree showing a name the server does not have,
     /// and every later command on that row would name an object that does not exist.
-    case beginRenameTable(ref: DatabaseTreeTableRef, isRecentRow: Bool)
+    case beginRenameTable(ref: DatabaseTreeTableRef, row: DatabaseTreeTableRowSource)
     case renameContainer(DatabaseContainerRef)
     case createSchema(database: String?)
     case editSchema(DatabaseContainerRef)
@@ -90,7 +90,16 @@ internal enum SidebarMenuCommand: Equatable {
     case toggleObjectComments
     case toggleSystemContainers
     case togglePartitions
+    case toggleRowCounts
+    case toggleShowAllContainers
     case setRowSize(SidebarRowSizePreference)
+}
+
+// A table can be drawn twice, in its own section and in Favorites or Recent; the field goes on the row clicked.
+internal enum DatabaseTreeTableRowSource: Equatable {
+    case list
+    case favorites
+    case recent
 }
 
 /// Folders only record which objects belong to them, so none of these reaches the database and

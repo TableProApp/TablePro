@@ -15,10 +15,12 @@ import Foundation
 internal enum DatabaseTreeSelection {
     internal static func isSelectable(_ kind: DatabaseTreeNode.Kind) -> Bool {
         switch kind {
-        case .status, .recentSection, .temporarySection, .foldersSection, .objectKindSection, .redisKeysSection:
+        case .status, .favoritesSection, .recentSection, .temporarySection, .foldersSection, .objectKindSection,
+             .redisKeysSection:
             return false
         case .database, .schema, .hierarchicalSchemaSection, .table, .partition, .routine, .trigger, .userType,
-             .serverObject, .recentTable, .temporaryTable, .containerObjectKindSection, .tableFolder, .redisNode:
+             .serverObject, .favoriteTable, .recentTable, .temporaryTable, .containerObjectKindSection, .tableFolder,
+             .redisNode:
             return true
         }
     }
@@ -32,7 +34,7 @@ internal enum DatabaseTreeSelection {
     // A temporary table opens but takes no Table menu command: those run on a pooled connection, where its name
     // reaches the database's own table of that name, if any.
     private static func commandableRef(of node: DatabaseTreeNode) -> DatabaseTreeTableRef? {
-        node.tableRef ?? node.recentTableRef
+        node.tableRef ?? node.shortcutTableRef
     }
 
     /// What the Table menu acts on, and what a queued Truncate or Drop is keyed by. The tree

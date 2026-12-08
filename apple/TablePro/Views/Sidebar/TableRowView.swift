@@ -77,6 +77,8 @@ struct TableRow: View {
     // A partition that is a relation: drawn beside the name like a comment, and never hidden by the comment setting.
     var partitionBound: String?
     var accessibilityKind: String?
+    // The catalog's figure, an estimate on most engines; nil hides it.
+    var rowCount: Int?
     var onToggleFavorite: (() -> Void)?
 
     @State private var isHovered = false
@@ -160,6 +162,14 @@ struct TableRow: View {
             .sidebarRowIcon(visible: showsLeadingIcon)
 
             Spacer(minLength: 4)
+
+            if let rowCount {
+                Text(rowCount, format: .number)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
 
             if let onToggleFavorite {
                 FavoriteStarButton(

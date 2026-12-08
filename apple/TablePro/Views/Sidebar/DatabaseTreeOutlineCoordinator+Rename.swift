@@ -11,10 +11,8 @@ import AppKit
 /// callbacks are `@objc` and reach the coordinator rather than this extension. The session is the
 /// edit; a cell only shows it (`SidebarRenameEditor`).
 extension DatabaseTreeOutlineCoordinator {
-    /// `isRecentRow` is the clicked row, not the object. A table is drawn twice when it is also in
-    /// Recent, and editing the section row instead would put the field on a row the user did not
-    /// click, or on no row at all while that section is collapsed.
-    internal func beginRename(_ target: DatabaseTreeRenameSession.Target, isRecentRow: Bool = false) {
+    // `row` is the clicked row, not the object: the table's own row may be collapsed out of sight.
+    internal func beginRename(_ target: DatabaseTreeRenameSession.Target, row: DatabaseTreeTableRowSource = .list) {
         guard let outlineView else { return }
         endRename(commit: false)
 
@@ -22,7 +20,11 @@ extension DatabaseTreeOutlineCoordinator {
         let name: String
         switch target {
         case .table(let ref):
-            nodeId = isRecentRow ? DatabaseTreeNode.recentTableId(ref) : tableNodeId(for: ref)
+            switch row {
+            case .list: nodeId = tableNodeId(for: ref)
+            case .favorites: nodeId = DatabaseTreeNode.favoriteTableId(ref)
+            case .recent: nodeId = DatabaseTreeNode.recentTableId(ref)
+            }
             name = ref.table.name
         case .container(let ref):
             nodeId = ref.kind == .schema

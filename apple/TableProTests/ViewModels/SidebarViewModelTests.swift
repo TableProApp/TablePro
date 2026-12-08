@@ -795,7 +795,7 @@ struct SidebarViewModelSearchDebounceTests {
         try await debounceStarted()
         clock.advance(by: .milliseconds(50))
 
-        vm.sharedState.favoritesSearchText = "unrelated"
+        vm.sharedState.queriesSearchText = "unrelated"
         await deliverSharedStateChanges()
         #expect(clock.pendingSleeperCount == 1)
 

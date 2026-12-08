@@ -291,7 +291,7 @@ internal enum FavoritesMenuSpec {
         let isGlobal = folder.connectionId == nil
         return [
             FavoritesMenuSection([
-                .command(String(localized: "New Favorite…"), .newFavorite(folderId: folder.id)),
+                .command(String(localized: "New Saved Query…"), .newFavorite(folderId: folder.id)),
                 .command(String(localized: "New Subfolder"), .newFolder(parentId: folder.id))
             ]),
             FavoritesMenuSection([
@@ -311,9 +311,9 @@ internal enum FavoritesMenuSpec {
         [
             FavoritesMenuSection([.command(String(localized: "New Query"), .newQuery)]),
             FavoritesMenuSection([
-                .command(String(localized: "New Favorite…"), .newFavorite(folderId: nil)),
+                .command(String(localized: "New Saved Query…"), .newFavorite(folderId: nil)),
                 .command(String(localized: "New Folder"), .newFolder(parentId: nil)),
-                .command(String(localized: "Add Linked SQL Folder…"), .addLinkedFolder)
+                .command(String(localized: "Link a Folder…"), .addLinkedFolder)
             ])
         ]
     }

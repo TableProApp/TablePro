@@ -74,8 +74,8 @@ struct SidebarContainerChromeTests {
         }
     }
 
-    @Test("Focusing the filter on Tables marks a search started, and ending the edit clears it")
-    func tablesFocusIsMarkedUntilEditingEnds() {
+    @Test("Focusing the filter on Objects marks a search started, and ending the edit clears it")
+    func objectsFocusIsMarkedUntilEditingEnds() {
         let state = SharedSidebarState()
         let host = FilterHost(state: state)
         defer { host.tearDown() }
@@ -88,10 +88,10 @@ struct SidebarContainerChromeTests {
         #expect(!state.isFilterFieldFocused)
     }
 
-    @Test("Focusing the filter on Favorites marks nothing, since that list never reads the all-schema listing")
-    func favoritesFocusIsNotMarked() {
+    @Test("Focusing the filter on Queries marks nothing, since that list never reads the all-schema listing")
+    func queriesFocusIsNotMarked() {
         let state = SharedSidebarState()
-        state.selectedSidebarTab = .favorites
+        state.selectedNavigator = .queries
         let host = FilterHost(state: state)
         defer { host.tearDown() }
 
@@ -101,30 +101,30 @@ struct SidebarContainerChromeTests {
         #expect(!state.isFilterFieldFocused)
     }
 
-    @Test("Flipping to Tables while the field edits marks the search, so the first keystroke does not start the listing")
-    func flipToTablesMarksTheEditingField() async throws {
+    @Test("Flipping to Objects while the field edits marks the search, so the first keystroke does not start the listing")
+    func flipToObjectsMarksTheEditingField() async throws {
         let state = SharedSidebarState()
-        state.selectedSidebarTab = .favorites
+        state.selectedNavigator = .queries
         let host = FilterHost(state: state)
         defer { host.tearDown() }
         host.controller.focusSearchField()
         #expect(!state.isFilterFieldFocused)
 
-        state.selectedSidebarTab = .tables
+        state.selectedNavigator = .objects
 
         try await waitUntil { state.isFilterFieldFocused }
         #expect(host.isFilterEditing)
     }
 
-    @Test("Flipping to Favorites while the field edits clears the mark Tables set")
-    func flipToFavoritesClearsTheMark() async throws {
+    @Test("Flipping to Queries while the field edits clears the mark Objects set")
+    func flipToQueriesClearsTheMark() async throws {
         let state = SharedSidebarState()
         let host = FilterHost(state: state)
         defer { host.tearDown() }
         host.controller.focusSearchField()
         #expect(state.isFilterFieldFocused)
 
-        state.selectedSidebarTab = .favorites
+        state.selectedNavigator = .queries
 
         try await waitUntil { !state.isFilterFieldFocused }
         #expect(host.isFilterEditing)

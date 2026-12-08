@@ -1,80 +1,65 @@
-//
-//  SidebarRootShapeResolverTests.swift
-//  TableProTests
-//
-
 import TableProPluginKit
 import Testing
 
 @testable import TablePro
 
-/// The one thing that still differs between the three sidebar modes now that they share an outline.
 struct SidebarRootShapeResolverTests {
-    /// Oracle, Snowflake, BigQuery and Trino. They have no database dimension, so the layout
-    /// preference cannot apply and the schema shape wins outright.
-    @Test("A hierarchical-schema engine ignores the layout preference")
-    func hierarchicalWinsOverLayout() {
-        for layout in SidebarLayout.allCases {
-            for supportsTree in [true, false] {
-                #expect(
-                    SidebarRootShapeResolver.resolve(
-                        groupingStrategy: .hierarchicalSchema,
-                        sidebarLayout: layout,
-                        supportsDatabaseTree: supportsTree
-                    ) == .hierarchicalSchema
-                )
-            }
+    // Oracle, Snowflake, BigQuery and Trino list objects inside a schema, so Show All Schemas is their tree.
+    @Test("A hierarchical-schema engine shows every schema only under Show All Schemas")
+    func hierarchicalFollowsShowAllSchemas() {
+        for supportsTree in [true, false] {
+            #expect(
+                SidebarRootShapeResolver.resolve(
+                    groupingStrategy: .hierarchicalSchema,
+                    showsAllContainers: true,
+                    supportsDatabaseTree: supportsTree
+                ) == .hierarchicalSchema
+            )
+            #expect(
+                SidebarRootShapeResolver.resolve(
+                    groupingStrategy: .hierarchicalSchema,
+                    showsAllContainers: false,
+                    supportsDatabaseTree: supportsTree
+                ) == .flat
+            )
         }
     }
 
-    @Test("Tree layout gives the database tree when the driver supports one")
-    func treeLayoutUsesDatabaseTree() {
+    @Test("Show All Databases gives the database tree when the driver supports one")
+    func showAllDatabasesUsesDatabaseTree() {
         for grouping in [GroupingStrategy.byDatabase, .bySchema] {
             #expect(
                 SidebarRootShapeResolver.resolve(
                     groupingStrategy: grouping,
-                    sidebarLayout: .tree,
+                    showsAllContainers: true,
                     supportsDatabaseTree: true
                 ) == .databaseTree
             )
         }
     }
 
-    @Test("Flat layout stays flat even when the driver supports a tree")
-    func flatLayoutStaysFlat() {
+    @Test("With Show All Databases off the list stays flat even when the driver supports a tree")
+    func browsedDatabaseStaysFlat() {
         #expect(
             SidebarRootShapeResolver.resolve(
                 groupingStrategy: .bySchema,
-                sidebarLayout: .flat,
+                showsAllContainers: false,
                 supportsDatabaseTree: true
             ) == .flat
         )
     }
 
-    /// Redis, SQLite, MongoDB and the rest. They have no tree to offer, so asking for one changes
-    /// nothing.
-    @Test("A driver with no tree stays flat whatever the layout says")
+    // Redis, SQLite, MongoDB and the rest have no tree to offer.
+    @Test("A driver with no tree stays flat whatever the option says")
     func unsupportedTreeStaysFlat() {
-        for layout in SidebarLayout.allCases {
+        for showsAll in [true, false] {
             #expect(
                 SidebarRootShapeResolver.resolve(
                     groupingStrategy: .flat,
-                    sidebarLayout: layout,
+                    showsAllContainers: showsAll,
                     supportsDatabaseTree: false
                 ) == .flat
             )
         }
-    }
-
-    @Test("Every grouping strategy resolves to a shape")
-    func everyStrategyResolves() {
-        let shapes = [GroupingStrategy.byDatabase, .bySchema, .flat, .hierarchicalSchema].map {
-            SidebarRootShapeResolver.resolve(
-                groupingStrategy: $0,
-                sidebarLayout: .flat,
-                supportsDatabaseTree: true
-            )
-        }
-        #expect(shapes == [.flat, .flat, .flat, .hierarchicalSchema])
     }
 }

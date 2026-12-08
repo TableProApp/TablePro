@@ -55,11 +55,11 @@ struct GeneralSettings: Codable, Equatable {
     // 0 means no limit
     var queryTimeoutSeconds: Int
     var shareAnalytics: Bool
-    var showRecentTables: Bool
     var showObjectComments: Bool
     var showObjectIcons: Bool
     var showSystemContainers: Bool
     var showPartitions: Bool
+    var showRowCounts: Bool
     var showWorkspaceRail: Bool
     var sidebarRowSize: SidebarRowSizePreference
     var connectionHealthCheck: ConnectionHealthCheck
@@ -69,11 +69,11 @@ struct GeneralSettings: Codable, Equatable {
         language: .system,
         queryTimeoutSeconds: 60,
         shareAnalytics: true,
-        showRecentTables: false,
         showObjectComments: true,
         showObjectIcons: true,
         showSystemContainers: false,
         showPartitions: true,
+        showRowCounts: false,
         showWorkspaceRail: true,
         sidebarRowSize: .matchSystem,
         connectionHealthCheck: .every30Seconds
@@ -84,11 +84,11 @@ struct GeneralSettings: Codable, Equatable {
         language: AppLanguage = .system,
         queryTimeoutSeconds: Int = 60,
         shareAnalytics: Bool = true,
-        showRecentTables: Bool = false,
         showObjectComments: Bool = true,
         showObjectIcons: Bool = true,
         showSystemContainers: Bool = false,
         showPartitions: Bool = true,
+        showRowCounts: Bool = false,
         showWorkspaceRail: Bool = true,
         sidebarRowSize: SidebarRowSizePreference = .matchSystem,
         connectionHealthCheck: ConnectionHealthCheck = .every30Seconds
@@ -97,11 +97,11 @@ struct GeneralSettings: Codable, Equatable {
         self.language = language
         self.queryTimeoutSeconds = queryTimeoutSeconds
         self.shareAnalytics = shareAnalytics
-        self.showRecentTables = showRecentTables
         self.showObjectComments = showObjectComments
         self.showObjectIcons = showObjectIcons
         self.showSystemContainers = showSystemContainers
         self.showPartitions = showPartitions
+        self.showRowCounts = showRowCounts
         self.showWorkspaceRail = showWorkspaceRail
         self.sidebarRowSize = sidebarRowSize
         self.connectionHealthCheck = connectionHealthCheck
@@ -115,11 +115,11 @@ struct GeneralSettings: Codable, Equatable {
         queryTimeoutSeconds = container.decodeSetting(.queryTimeoutSeconds, default: fallback.queryTimeoutSeconds)
             .clamped(to: DatabaseConnection.queryTimeoutSecondsRange)
         shareAnalytics = container.decodeSetting(.shareAnalytics, default: fallback.shareAnalytics)
-        showRecentTables = container.decodeSetting(.showRecentTables, default: fallback.showRecentTables)
         showObjectComments = container.decodeSetting(.showObjectComments, default: fallback.showObjectComments)
         showObjectIcons = container.decodeSetting(.showObjectIcons, default: fallback.showObjectIcons)
         showSystemContainers = container.decodeSetting(.showSystemContainers, default: fallback.showSystemContainers)
         showPartitions = container.decodeSetting(.showPartitions, default: fallback.showPartitions)
+        showRowCounts = container.decodeSetting(.showRowCounts, default: fallback.showRowCounts)
         showWorkspaceRail = container.decodeSetting(.showWorkspaceRail, default: fallback.showWorkspaceRail)
         sidebarRowSize = container.decodeSetting(.sidebarRowSize, default: fallback.sidebarRowSize)
         connectionHealthCheck = container.decodeSetting(.connectionHealthCheck, default: fallback.connectionHealthCheck)

@@ -336,8 +336,39 @@ final class MainContentCommandActions: ObservableObject {
         )
     }
 
-    var canSwitchSidebarLayout: Bool {
-        PluginManager.shared.supportsDatabaseTree(for: connection.type)
+    var showAllContainersOption: SidebarViewOptionsMenu.ContainerOption? {
+        SidebarViewOptionsMenu.ContainerOption.resolve(
+            databaseType: connection.type,
+            sidebarState: SharedSidebarState.forConnection(connection.id)
+        )
+    }
+
+    // Built when the Add menu opens, so the driver probes stay off the redraw path.
+    func sidebarCreationSections() -> [DatabaseTreeMenuSection] {
+        let grouping = PluginManager.shared.databaseGroupingStrategy(for: connection.type)
+        let shape = SidebarRootShapeResolver.resolve(
+            groupingStrategy: grouping,
+            showsAllContainers: SharedSidebarState.forConnection(connection.id).showsAllContainers(groupingStrategy: grouping),
+            supportsDatabaseTree: PluginManager.shared.supportsDatabaseTree(for: connection.type)
+        )
+        let database = coordinator?.browseDatabaseName ?? ""
+        return DatabaseTreeMenuSpec.creationSections(
+            SidebarCreationFacts.resolve(
+                connectionId: connection.id,
+                databaseType: connection.type,
+                offersBrowsedFolders: shape == .flat,
+                activeDatabase: database.isEmpty ? nil : database
+            ),
+            hidesDatabaseWrites: false
+        )
+    }
+
+    func toggleShowAllContainers() {
+        _ = SidebarViewOptionsMenu.apply(
+            .toggleShowAllContainers,
+            sidebarState: SharedSidebarState.forConnection(connection.id),
+            databaseType: connection.type
+        )
     }
 
     // Reads what loadSessionContexts fetched: Snowflake (the only one today) pays two round trips for the list.
@@ -378,12 +409,8 @@ final class MainContentCommandActions: ObservableObject {
         SidebarSchemaFilter().keptSchemas(connectionId: connection.id, database: browseDatabaseName) != nil
     }
 
-    var sidebarLayout: SidebarLayout {
+    private var sidebarLayout: SidebarLayout {
         SharedSidebarState.forConnection(connection.id).sidebarLayout
-    }
-
-    func setSidebarLayout(_ layout: SidebarLayout) {
-        SharedSidebarState.forConnection(connection.id).sidebarLayout = layout
     }
 
     // Not the data tab's state in Structure: Add Row there used to light from the rows' editability.
@@ -1153,10 +1180,6 @@ final class MainContentCommandActions: ObservableObject {
 
     func focusSidebarSearch() {
         coordinator?.splitViewController?.focusSidebarSearch()
-    }
-
-    func showSidebarTab(_ tab: SidebarTab) {
-        coordinator?.splitViewController?.setSidebarTab(tab)
     }
 
     func toggleResults() {

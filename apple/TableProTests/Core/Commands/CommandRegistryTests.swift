@@ -60,19 +60,24 @@ struct CommandRegistryTests {
         }
     }
 
-    @Test("Control-Command-1 to 4 stay free for the sidebar navigators")
-    func navigatorKeysAreFree() {
-        let navigators = Set(CommandRegistry.navigatorKeys.map { $0.resolved(on: layout) })
-        #expect(navigators.count == 4)
-        let taken = CommandRegistry.commands.compactMap { $0.defaultKey?.resolved(on: layout) }
+    @Test("Control-Command-1 to 4 belong to the four sidebar navigators and nothing else")
+    func navigatorKeysBelongToTheNavigators() {
+        let navigatorActions: [ShortcutAction] = [
+            .showObjectsNavigator, .showQueriesNavigator, .showHistoryNavigator, .showSearchNavigator,
+        ]
+        let navigators = CommandRegistry.navigatorKeys.map { $0.resolved(on: layout) }
+        #expect(Set(navigators).count == 4)
+        #expect(navigatorActions.map { CommandRegistry.command(for: $0).defaultKey?.resolved(on: layout) } == navigators)
+        let others = CommandRegistry.commands.filter { !navigatorActions.contains($0.action) }
+        let taken = others.compactMap { $0.defaultKey?.resolved(on: layout) }
             + CommandRegistry.ownedKeys.map { $0.key.resolved(on: layout) }
-        #expect(navigators.isDisjoint(with: taken))
+        #expect(Set(navigators).isDisjoint(with: taken))
 
         let menu = MainMenuBuilder.build(keyboard: KeyboardSettings(), modules: Set(AppModule.allCases)).bar
         let digits = flatten(menu).filter {
             $0.keyEquivalentModifierMask == [.command, .control] && ["1", "2", "3", "4"].contains($0.keyEquivalent)
         }
-        #expect(digits.isEmpty, "\(digits.map { $0.title })")
+        #expect(digits.map { $0.title } == SidebarNavigator.allCases.map { $0.title })
     }
 
     // Raw values from before the registry, several of them for commands this change renamed.

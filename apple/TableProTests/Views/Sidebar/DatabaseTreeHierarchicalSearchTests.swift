@@ -69,7 +69,6 @@ struct DatabaseTreeHierarchicalSearchTests {
         coordinator.sidebarState = SharedSidebarState.forConnection(connection.id)
         coordinator.windowState = WindowSidebarState()
         coordinator.activeSchema = "app"
-        coordinator.showRecentTables = false
         coordinator.showSystemContainers = showsSystem
         coordinator.searchText = searchText
         outlineView.dataSource = coordinator

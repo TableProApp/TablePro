@@ -29,7 +29,7 @@ extension MainContentCoordinator {
                 replaceQueryText(inTab: selected.id, range: end, with: "\n\n" + favorite.query)
             }
         } else {
-            runFavoriteInNewTab(favorite)
+            openFavoriteInNewTab(favorite)
         }
     }
 
@@ -111,7 +111,13 @@ extension MainContentCoordinator {
         NSWorkspace.shared.activateFileViewerSelecting([favorite.fileURL])
     }
 
+    // Through the same route as History's Run in New Tab, so a write asks first.
     func runFavoriteInNewTab(_ favorite: SQLFavorite) {
+        openQuery(favorite.query, on: connectionId, databaseName: browseDatabaseName, intent: .runInNewTab)
+    }
+
+    // Opening never runs: the query lands in an empty query tab or a new one.
+    func openFavoriteInNewTab(_ favorite: SQLFavorite) {
         if tabManager.tabs.isEmpty {
             tabManager.addTab(initialQuery: favorite.query)
             return

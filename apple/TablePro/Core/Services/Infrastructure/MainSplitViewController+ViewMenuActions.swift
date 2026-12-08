@@ -32,20 +32,24 @@ extension MainSplitViewController {
     }
 
     // The sidebar is the window's, so these act on it directly; they reveal rather than toggle.
-    @objc func showTablesSidebarTab(_ sender: Any?) {
-        revealSidebarTab(.tables)
+    @objc func showObjectsNavigator(_ sender: Any?) {
+        revealNavigator(.objects)
     }
 
-    @objc func showFavoritesSidebarTab(_ sender: Any?) {
-        revealSidebarTab(.favorites)
+    @objc func showQueriesNavigator(_ sender: Any?) {
+        revealNavigator(.queries)
     }
 
-    @objc func useFlatSidebarLayout(_ sender: Any?) {
-        commandActions?.setSidebarLayout(.flat)
+    @objc func showHistoryNavigator(_ sender: Any?) {
+        revealNavigator(.history)
     }
 
-    @objc func useTreeSidebarLayout(_ sender: Any?) {
-        commandActions?.setSidebarLayout(.tree)
+    @objc func showSearchNavigator(_ sender: Any?) {
+        revealNavigator(.search)
+    }
+
+    @objc func toggleShowAllContainers(_ sender: Any?) {
+        commandActions?.toggleShowAllContainers()
     }
 
     @objc func focusConnections(_ sender: Any?) {

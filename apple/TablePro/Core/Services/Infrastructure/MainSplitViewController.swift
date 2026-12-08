@@ -254,8 +254,11 @@ internal final class MainSplitViewController: NSSplitViewController {
         navigationSidebar.onRailWidthChange = { [weak self] in
             self?.recomputeWindowMinSize()
         }
-        navigationSidebar.objectBrowser.onScopeSelection = { [weak self] tab in
-            self?.setSidebarTab(tab)
+        navigationSidebar.objectBrowser.onNavigatorSelection = { [weak self] navigator in
+            self?.setNavigator(navigator)
+        }
+        navigationSidebar.objectBrowser.fillCreationMenu = { [weak self] menu, navigator in
+            self?.fillSidebarCreationMenu(menu, for: navigator)
         }
         sidebarSplitItem = NSSplitViewItem(sidebarWithViewController: navigationSidebar)
         sidebarSplitItem.canCollapse = true
@@ -995,6 +998,10 @@ internal final class MainSplitViewController: NSSplitViewController {
         navigationSidebar.objectBrowser.hasObjectList
     }
 
+    var focusedObjectTree: DatabaseTreeOutlineCoordinator? {
+        navigationSidebar?.objectBrowser.focusedObjectTree
+    }
+
     @discardableResult
     func focusConnectionsRail() -> Bool {
         guard canFocusConnections, let window = view.window else { return false }
@@ -1065,34 +1072,6 @@ internal final class MainSplitViewController: NSSplitViewController {
         let state = SharedSidebarState.forConnection(connectionId)
         guard !state.filterSelection(for: target).isEmpty else { return }
         state.setFilterSelection([], for: target)
-    }
-
-    var selectedSidebarTab: SidebarTab? {
-        guard sidebarSplitItem?.isCollapsed == false else { return nil }
-        guard let connectionId = currentSession?.connection.id else { return nil }
-        return SharedSidebarState.forConnection(connectionId).selectedSidebarTab
-    }
-
-    func revealSidebarTab(_ tab: SidebarTab) {
-        guard let connectionId = currentSession?.connection.id else { return }
-        SharedSidebarState.forConnection(connectionId).selectedSidebarTab = tab
-        if sidebarSplitItem?.isCollapsed == true {
-            sidebarSplitItem?.animator().isCollapsed = false
-        }
-    }
-
-    func setSidebarTab(_ tab: SidebarTab) {
-        guard let connectionId = currentSession?.connection.id else { return }
-        let sidebarState = SharedSidebarState.forConnection(connectionId)
-
-        if sidebarSplitItem?.isCollapsed == true {
-            sidebarState.selectedSidebarTab = tab
-            sidebarSplitItem?.animator().isCollapsed = false
-        } else if sidebarState.selectedSidebarTab == tab {
-            sidebarSplitItem?.animator().isCollapsed = true
-        } else {
-            sidebarState.selectedSidebarTab = tab
-        }
     }
 
     // MARK: - Dynamic Window Minimum Size

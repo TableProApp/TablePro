@@ -75,6 +75,10 @@ extension DatabaseTreeOutlineCoordinator {
     private func buildChildren(of node: DatabaseTreeNode?) -> [DatabaseTreeNode] {
         guard let node else { return rootNodes() }
         switch node.kind {
+        case .favoritesSection:
+            return favoriteTableRefs().map {
+                self.node(id: DatabaseTreeNode.favoriteTableId($0), kind: .favoriteTable($0))
+            }
         case .recentSection:
             return recentTableRefs().map {
                 self.node(id: DatabaseTreeNode.recentTableId($0), kind: .recentTable($0))
@@ -109,7 +113,7 @@ extension DatabaseTreeOutlineCoordinator {
             return redisChildren(of: nil)
         case .redisNode(let redisNode):
             return redisChildren(of: redisNode)
-        case .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status:
+        case .favoriteTable, .recentTable, .temporaryTable, .routine, .trigger, .userType, .serverObject, .status:
             return []
         }
     }
@@ -162,14 +166,20 @@ extension DatabaseTreeOutlineCoordinator {
     /// Which shape the root takes. The three sidebar modes used to be three views; they are one
     /// outline now and this is the only thing that still differs between them.
     internal var rootShape: SidebarRootShape {
-        SidebarRootShapeResolver.resolve(
-            groupingStrategy: PluginManager.shared.databaseGroupingStrategy(for: databaseType),
-            sidebarLayout: sidebarState?.sidebarLayout ?? .flat,
+        let grouping = PluginManager.shared.databaseGroupingStrategy(for: databaseType)
+        return SidebarRootShapeResolver.resolve(
+            groupingStrategy: grouping,
+            showsAllContainers: sidebarState?.showsAllContainers(groupingStrategy: grouping)
+                ?? (grouping == .hierarchicalSchema),
             supportsDatabaseTree: PluginManager.shared.supportsDatabaseTree(for: databaseType)
         )
     }
 
     private func rootNodes() -> [DatabaseTreeNode] {
+        // The Recent filter narrows every shape to the tables opened lately, as Xcode's recent-files filter does.
+        if showsOnlyRecentTables {
+            return recentTableRefs().isEmpty ? [] : [node(id: DatabaseTreeNode.recentSectionId, kind: .recentSection)]
+        }
         switch rootShape {
         case .databaseTree: return databaseTreeRootNodes()
         case .flat: return flatRootNodes()
@@ -317,14 +327,11 @@ extension DatabaseTreeOutlineCoordinator {
 
     // Declared kinds only, as `sideLoadStates`, so a fetch the engine never runs cannot hold the root on a spinner.
     private var flatSidePhases: DatabaseTreeSidePhases {
-        let declared = declaredObjectKinds
-        return DatabaseTreeSidePhases(
-            routines: schemaService.routinesLoadState(for: connectionId).erased,
-            triggers: declared.contains(.trigger) ? schemaService.triggersLoadState(for: connectionId).erased : nil,
-            types: declared.contains(.type) ? schemaService.userDefinedTypesLoadState(for: connectionId).erased : nil,
-            serverObjects: Dictionary(uniqueKeysWithValues: flatServerKinds.map { kind in
-                (kind.id, schemaService.serverObjectsLoadState(for: connectionId, kindId: kind.id).erased)
-            })
+        DatabaseTreeSidePhases.flatRoot(
+            connectionId: connectionId,
+            declared: declaredObjectKinds,
+            serverKinds: flatServerKinds,
+            schemaService: schemaService
         )
     }
 
@@ -530,8 +537,8 @@ extension DatabaseTreeOutlineCoordinator {
 
     private func sessionSectionNodes() -> [DatabaseTreeNode] {
         var nodes: [DatabaseTreeNode] = []
-        if !recentTableRefs().isEmpty {
-            nodes.append(node(id: DatabaseTreeNode.recentSectionId, kind: .recentSection))
+        if !favoriteTableRefs().isEmpty {
+            nodes.append(node(id: DatabaseTreeNode.favoritesSectionId, kind: .favoritesSection))
         }
         if !temporaryTableRefs().isEmpty {
             nodes.append(node(id: DatabaseTreeNode.temporarySectionId, kind: .temporarySection))
@@ -555,8 +562,29 @@ extension DatabaseTreeOutlineCoordinator {
         }
     }
 
-    private func recentTableRefs() -> [DatabaseTreeTableRef] {
-        guard let sidebarState, showRecentTables else { return [] }
+    internal var showsOnlyRecentTables: Bool {
+        sidebarState?.showsOnlyRecentTables ?? false
+    }
+
+    // The browsed scope only, in the order the list shows them: another schema's favorite opens from there.
+    internal func favoriteTableRefs() -> [DatabaseTreeTableRef] {
+        guard viewModel != nil, hasFavoriteTables else { return [] }
+        let database = browsingDatabase
+        let search = SidebarSearch(searchText)
+        return schemaService.tables(for: connectionId).compactMap { table in
+            let ref = DatabaseTreeTableRef(database: database, schema: table.schema, table: table)
+            guard isFavorite(ref) else { return nil }
+            if !search.isEmpty {
+                guard search.matchesObject(named: table.name, comment: table.comment, database: database, schema: table.schema) else {
+                    return nil
+                }
+            }
+            return ref
+        }
+    }
+
+    internal func recentTableRefs() -> [DatabaseTreeTableRef] {
+        guard let sidebarState else { return [] }
         let database = browsingDatabase
         return DatabaseTreeFilter.filteredRecentEntries(
             sidebarState.recentEntries(inDatabase: database),

@@ -66,7 +66,6 @@ struct DatabaseTreeFlatRootTests {
         coordinator.viewModel = viewModel
         coordinator.activeDatabase = "shop"
         coordinator.activeSchema = "public"
-        coordinator.showRecentTables = false
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator
         coordinator.attach(outlineView: outlineView)

@@ -123,18 +123,17 @@ struct SidebarMenuBuilderTests {
         #expect(submenu?.items.map(\.isSeparatorItem) == [false, true, false])
     }
 
-    /// One source, so the control in the filter row and the empty-area menu can never list
-    /// different options or report a different state.
     @Test("The filter row's control and the empty-area menu show the same options")
     func viewOptionsHaveOneSource() {
-        let fromSettings = SidebarViewOptionsMenu.currentSections()
+        let containers = SidebarViewOptionsMenu.ContainerOption(groupingStrategy: .byDatabase, isOn: true)
+        let fromSettings = SidebarViewOptionsMenu.currentSections(containers: containers)
         let settings = AppSettingsManager.shared.general
         let fromContext = SidebarViewOptionsMenu.sections(
-            showObjectIcons: settings.showObjectIcons,
             showObjectComments: settings.showObjectComments,
             showSystemContainers: settings.showSystemContainers,
             showPartitions: settings.showPartitions,
-            rowSize: settings.sidebarRowSize
+            showRowCounts: settings.showRowCounts,
+            containers: containers
         )
 
         #expect(fromSettings == fromContext)

@@ -42,11 +42,11 @@ internal struct DatabaseTreeMenuContext {
     /// Keyed per database rather than resolved for the clicked row alone, because a right-click
     /// inside a multi-selection acts on the whole selection and those databases need not share a tag.
     internal var favoriteDatabaseEnvironments: [String: FavoriteDatabaseEnvironment] = [:]
-    internal let showObjectIcons: Bool
     internal let showObjectComments: Bool
     internal let showSystemContainers: Bool
     internal let showPartitions: Bool
-    internal let rowSize: SidebarRowSizePreference
+    internal let showRowCounts: Bool
+    internal var containerOption: SidebarViewOptionsMenu.ContainerOption?
     internal var canFilterDatabases: Bool = false
     internal var hasDatabaseFilter: Bool = false
     internal var canFilterSchemas: Bool = false
