@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProTestSupport
 import Testing
 
 @testable import TablePro
@@ -48,6 +49,35 @@ struct EditorTabBarControllerTests {
         host.setHidden(false, animated: false)
         host.setHidden(false, animated: false)
         #expect(!host.isHidden)
+    }
+
+    // A collapsed accessory keeps its views, and VoiceOver and XCUITest would still reach the tabs in it.
+    @Test("A hidden bar takes its strip out of the accessibility tree, and showing it puts the strip back")
+    func hiddenBarLeavesTheAccessibilityTree() {
+        let bar = EditorTabBarController()
+        let (host, _) = host(bar)
+        let strip = EditorTabStripPaneController()
+        bar.show(strip)
+
+        host.setHidden(true, animated: false)
+        #expect(strip.view.isHiddenOrHasHiddenAncestor)
+
+        host.setHidden(false, animated: false)
+        #expect(!strip.view.isHiddenOrHasHiddenAncestor)
+    }
+
+    @Test("An animated hide takes the strip out once the bar has closed, and a show puts it back at once")
+    func animatedHideLeavesTheAccessibilityTree() async throws {
+        let bar = EditorTabBarController()
+        let (host, _) = host(bar)
+        let strip = EditorTabStripPaneController()
+        bar.show(strip)
+
+        host.setHidden(true, animated: true)
+        try await waitUntil { strip.view.isHiddenOrHasHiddenAncestor }
+
+        host.setHidden(false, animated: true)
+        #expect(!strip.view.isHiddenOrHasHiddenAncestor)
     }
 
     @Test("The bar shows one connection's strip at a time and swaps rather than stacking")

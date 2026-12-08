@@ -14,6 +14,7 @@ final class SplitItemTopBar {
     let item: NSSplitViewItem
     private let bar: NSViewController
     private let accessory: NSViewController?
+    private var visibilityChange = 0
 
     init(
         content: NSViewController,
@@ -46,20 +47,28 @@ final class SplitItemTopBar {
         return bar.view.isHidden
     }
 
-    // `hidden` collapses the accessory to no height without removing it, so the bar's views stay built.
+    // `hidden` collapses the accessory to no height without removing it, so the bar's views stay built. Collapsed,
+    // they would stay in the accessibility tree, so the bar itself hides once the accessory has closed.
     func setHidden(_ hidden: Bool, animated: Bool) {
         guard hidden != isHidden else { return }
         guard #available(macOS 26.0, *), let accessory = accessory as? NSSplitViewItemAccessoryViewController else {
             bar.view.isHidden = hidden
             return
         }
+        visibilityChange += 1
+        if !hidden { bar.view.isHidden = false }
         guard animated else {
             accessory.isHidden = hidden
+            bar.view.isHidden = hidden
             return
         }
+        let change = visibilityChange
         NSAnimationContext.runAnimationGroup { context in
             context.allowsImplicitAnimation = true
             accessory.animator().isHidden = hidden
+        } completionHandler: { [weak self] in
+            guard let self, hidden, self.visibilityChange == change else { return }
+            self.bar.view.isHidden = true
         }
     }
 }
