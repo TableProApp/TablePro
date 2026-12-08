@@ -6,7 +6,7 @@
 import AppKit
 import SwiftUI
 
-/// What the connection's editor area shows above the history drawer.
+// What the connection's editor area shows.
 enum EditorAreaContent {
     case query(QueryTabInput)
     case tableTab(TableTabInput)
@@ -22,13 +22,9 @@ struct QueryTabInput {
 
 struct EditorAreaInput {
     var content: EditorAreaContent
-    var history: AnyView
-    var isHistoryCollapsed: Binding<Bool>
-    var historyAutosaveName: String
-    var contentMinimumHeight: CGFloat
 }
 
-/// The query tab in AppKit: the editor pane over a collapsible results pane, SwiftUI only in the panes' leaves.
+// The query tab in AppKit: the editor pane over a collapsible results pane, SwiftUI only in the panes' leaves.
 @MainActor
 final class QueryTabSplitController {
     let split: CollapsibleSplitController
@@ -65,52 +61,29 @@ final class QueryTabSplitController {
     }
 }
 
-/// The connection's editor area: the selected tab's content over the history drawer. It is AppKit down to the
-/// panes because every SwiftUI host above the SQL editor made the window lay out each host again, nested, as the
-/// editor's views went in; opening a connection on a saved query tab stalled the main thread for that.
+// The connection's editor area: the selected tab's content. It is AppKit down to the panes because every SwiftUI host
+// above the SQL editor made the window lay out each host again, nested, as the editor's views went in; opening a
+// connection on a saved query tab stalled the main thread for that.
 @MainActor
 final class EditorAreaController {
-    let drawer: CollapsibleSplitController
-    private let contentHost = WorkspacePaneHost()
-    private let history: NSHostingController<AnyView>
-    private var isHistoryCollapsed: Binding<Bool>
+    let root = WorkspacePaneHost()
     private var querySplit: QueryTabSplitController?
     private(set) var tableTab: TableTabController?
     private var otherContent: NSHostingController<AnyView>?
 
     init(input: EditorAreaInput) {
-        history = NSHostingController(rootView: input.history)
-        history.sizingOptions = []
-        isHistoryCollapsed = input.isHistoryCollapsed
-        drawer = CollapsibleSplitController(
-            top: contentHost,
-            bottom: history,
-            autosaveName: input.historyAutosaveName,
-            topMinimumThickness: input.contentMinimumHeight,
-            bottomMinimumThickness: 180,
-            isBottomCollapsed: input.isHistoryCollapsed.wrappedValue
-        )
-        drawer.onUserCollapseChange = { [weak self] collapsed in
-            guard let self, self.isHistoryCollapsed.wrappedValue != collapsed else { return }
-            self.isHistoryCollapsed.wrappedValue = collapsed
-        }
         show(input.content)
     }
 
     func apply(_ input: EditorAreaInput) {
         TabInvalidationSignposts.shared.record(.editorAreaApply)
-        isHistoryCollapsed = input.isHistoryCollapsed
         show(input.content)
-        // The history root is hosted once in init and left alone: this area belongs to one connection
-        // for its life, so `HistoryPanelView` never changes connection and reassigning its root each
-        // pass only forced SwiftUI to rebuild the drawer. It observes its own state for live updates.
-        drawer.setBottomCollapsed(input.isHistoryCollapsed.wrappedValue)
     }
 
     func teardown() {
         tearDownEditor()
         tearDownTableTab()
-        contentHost.show(nil)
+        root.show(nil)
         otherContent = nil
     }
 
@@ -122,7 +95,7 @@ final class EditorAreaController {
             } else {
                 querySplit = QueryTabSplitController(input: input)
             }
-            contentHost.show(querySplit?.split)
+            root.show(querySplit?.split)
             otherContent = nil
             tearDownTableTab()
         case .tableTab(let input):
@@ -135,7 +108,7 @@ final class EditorAreaController {
             } else {
                 tableTab = TableTabController(input: input)
             }
-            contentHost.show(tableTab)
+            root.show(tableTab)
             tearDownEditor()
             otherContent = nil
         case .view(let view):
@@ -146,7 +119,7 @@ final class EditorAreaController {
                 host.sizingOptions = []
                 otherContent = host
             }
-            contentHost.show(otherContent)
+            root.show(otherContent)
             tearDownEditor()
             tearDownTableTab()
         }
@@ -167,7 +140,7 @@ final class EditorAreaController {
     }
 }
 
-/// The one SwiftUI boundary of the editor area.
+// The one SwiftUI boundary of the editor area.
 struct EditorAreaHost: NSViewControllerRepresentable {
     let input: EditorAreaInput
 
@@ -179,17 +152,17 @@ struct EditorAreaHost: NSViewControllerRepresentable {
         Coordinator()
     }
 
-    func makeNSViewController(context: Context) -> CollapsibleSplitController {
+    func makeNSViewController(context: Context) -> WorkspacePaneHost {
         let area = EditorAreaController(input: input)
         context.coordinator.area = area
-        return area.drawer
+        return area.root
     }
 
-    func updateNSViewController(_ controller: CollapsibleSplitController, context: Context) {
+    func updateNSViewController(_ controller: WorkspacePaneHost, context: Context) {
         context.coordinator.area?.apply(input)
     }
 
-    static func dismantleNSViewController(_ controller: CollapsibleSplitController, coordinator: Coordinator) {
+    static func dismantleNSViewController(_ controller: WorkspacePaneHost, coordinator: Coordinator) {
         coordinator.area?.teardown()
         coordinator.area = nil
     }
@@ -197,7 +170,7 @@ struct EditorAreaHost: NSViewControllerRepresentable {
     // The area fills what it is offered; measuring it would lay out every pane it holds.
     func sizeThatFits(
         _ proposal: ProposedViewSize,
-        nsViewController: CollapsibleSplitController,
+        nsViewController: WorkspacePaneHost,
         context: Context
     ) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()

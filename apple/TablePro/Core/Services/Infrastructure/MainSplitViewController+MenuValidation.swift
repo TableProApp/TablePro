@@ -196,7 +196,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(exportTables(_:)),
              #selector(refreshDatabase(_:)),
              #selector(openQuickSwitcher(_:)),
-             #selector(toggleQueryHistory(_:)),
+             #selector(showQueryHistory(_:)),
              #selector(focusSidebarFilter(_:)),
              #selector(showERDiagram(_:)):
             return context.isConnected
@@ -920,11 +920,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             setResolvedTitle(redoTitle, on: menuItem)
         case #selector(toggleFilterBar(_:)):
             setTitle(commandActions?.isFilterBarVisible == true ? "Hide Filter Bar" : "Show Filter Bar", on: menuItem)
-        case #selector(toggleQueryHistory(_:)):
-            setTitle(
-                commandActions?.isQueryHistoryVisible == true ? "Hide Query History" : "Show Query History",
-                on: menuItem
-            )
         case #selector(toggleResults(_:)):
             setTitle(commandActions?.isResultsVisible == true ? "Hide Results" : "Show Results", on: menuItem)
         case #selector(toggleQueryParameters(_:)):

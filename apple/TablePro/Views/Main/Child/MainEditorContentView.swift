@@ -17,14 +17,9 @@ internal enum ContainerChangeRerunPolicy {
 struct MainEditorContentView: View {
     @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var keyboard = AppSettingsManager.shared.keyboardSlice
-    // Must clear the nested editor/results split's required minimums, or dragging the drawer asks AppKit for an unreachable height.
-    static let tabContentMinimumHeight = CollapsibleSplitController.combinedMinimumThickness
-
     @ObservedObject var tabManager: QueryTabManager
     @ObservedObject var coordinator: MainContentCoordinator
 
-    // Handed in, not resolved in `body` where nothing would observe it: the drawer state is a per-connection singleton.
-    @ObservedObject var historyState: HistoryPanelState
     @ObservedObject var selectedEdits: SelectedTabEdits
     @ObservedObject var catalogSnapshot: ConnectionCatalogSnapshot
     private var changeManager: DataChangeManager { selectedEdits.manager }
@@ -47,23 +42,13 @@ struct MainEditorContentView: View {
     // Table highlight rules live here, not on the tab; unobserved, Add Rule on a table tab changed nothing on screen.
     @ObservedObject private var highlightRuleStorage = HighlightRuleStorage.shared
 
-    // The tip is answered once history has been on screen in the trailing pane.
+    // The tip is answered once the History navigator has been on screen.
     private var showsHistoryTip: Bool {
-        let historyState = HistoryPanelState.forConnection(connectionId)
-        return !historyState.isVisible && !historyState.isCapturePaused
+        !HistoryPanelState.forConnection(connectionId).isCapturePaused
     }
 
     var body: some View {
-        EditorAreaHost(input: EditorAreaInput(
-            content: editorAreaContent,
-            history: AnyView(HistoryPanelView(coordinator: coordinator)),
-            isHistoryCollapsed: Binding(
-                get: { !historyState.isVisible },
-                set: { historyState.isVisible = !$0 }
-            ),
-            historyAutosaveName: SplitViewAutosaveName.historyDrawer(connectionId: connectionId),
-            contentMinimumHeight: Self.tabContentMinimumHeight
-        ))
+        EditorAreaHost(input: EditorAreaInput(content: editorAreaContent))
         .onAppear {
             if let tabId = selectedQueryTab?.id {
                 coordinator.clearRestoredCursor(for: tabId)
@@ -80,20 +65,6 @@ struct MainEditorContentView: View {
                 for: selectedQueryScope,
                 connection: coordinator.connection
             )
-        }
-        .onAppear {
-            if historyState.isVisible {
-                if #available(macOS 14.0, *) {
-                    FeatureTipSignals.queryHistoryShown()
-                }
-            }
-        }
-        .onChange(of: historyState.isVisible) { isVisible in
-            if isVisible {
-                if #available(macOS 14.0, *) {
-                    FeatureTipSignals.queryHistoryShown()
-                }
-            }
         }
         .sheet(item: Binding(
             get: { coordinator.favoriteDialogQuery },

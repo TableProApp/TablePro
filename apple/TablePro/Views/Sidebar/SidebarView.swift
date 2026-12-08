@@ -199,8 +199,18 @@ struct SidebarView: View {
                 } else {
                     Color.clear
                 }
-            case .history, .search:
-                Color.clear
+            case .history:
+                if let coordinator {
+                    HistoryNavigatorView(coordinator: coordinator)
+                } else {
+                    Color.clear
+                }
+            case .search:
+                if let coordinator {
+                    SearchNavigatorView(coordinator: coordinator, database: activeDatabase)
+                } else {
+                    Color.clear
+                }
             }
         }
         // A new session, or a database whose session is another connection, holds its own temporary tables.

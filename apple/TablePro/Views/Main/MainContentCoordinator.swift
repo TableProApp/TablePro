@@ -105,7 +105,6 @@ enum ActiveSheet: Identifiable {
     // Carries the collection and database so the document is saved where it was read, not where the browser points on Save.
     case documentEditor(DocumentEditorRequest)
     case createUserType(database: String?, schema: String?)
-    case searchDatabase(DatabaseSearchSession)
     case joinBuilder(JoinBuilderLaunchRequest)
     case generateRows(RowGenerationSession)
     case share(ShareRequest)
@@ -142,7 +141,6 @@ enum ActiveSheet: Identifiable {
         case .tableRebuildReview: "tableRebuildReview"
         case .documentEditor(let request): "documentEditor-\(request.id.uuidString)"
         case .createUserType(let database, let schema): "createUserType-\(database ?? "")-\(schema ?? "")"
-        case .searchDatabase(let session): "searchDatabase-\(session.id.uuidString)"
         case .joinBuilder(let launch): "joinBuilder-\(launch.id.uuidString)"
         case .generateRows(let session): "generateRows-\(session.id.uuidString)"
         case .share(let request): "share-\(request.id.uuidString)"
@@ -229,6 +227,16 @@ final class MainContentCoordinator: ObservableObject {
     // The Queries navigator's model while it is on screen, which its Add menu in the window chrome creates through.
     weak var queriesViewModel: FavoritesSidebarViewModel?
 
+    // Held here, not in the navigator, which is rebuilt on every navigator switch and would lose its pages and selection.
+    var historyNavigatorModelStorage: HistoryPanelViewModel?
+
+    func historyNavigatorModel() -> HistoryPanelViewModel {
+        if let historyNavigatorModelStorage { return historyNavigatorModelStorage }
+        let model = HistoryPanelViewModel(connectionId: connectionId, services: services)
+        historyNavigatorModelStorage = model
+        return model
+    }
+
     weak var usersRolesActions: UsersRolesActionHandler?
 
     // Not in the view: it dies on every tab and Data/Structure switch, and the close gate must see unseen tabs' staged work.
@@ -312,7 +320,13 @@ final class MainContentCoordinator: ObservableObject {
     @Published var exportPreselection: ExportPreselection?
     @Published var exportFormatId: String?
     // Kept after the sheet closes, so reopening Search Database after opening a result shows the results again.
-    var databaseSearchSession: DatabaseSearchSession?
+    // The Search navigator observes this holder, so a scoped launch replaces the session it shows.
+    let searchNavigator = SearchNavigatorModel()
+
+    var databaseSearchSession: DatabaseSearchSession? {
+        get { searchNavigator.session }
+        set { searchNavigator.session = newValue }
+    }
     var parkedTableLoad: ParkedTableLoad?
     var deferredRestoreLoadTabId: UUID?
 
@@ -938,6 +952,8 @@ final class MainContentCoordinator: ObservableObject {
         draftSaveTask = nil
         redisDatabaseSwitchTask?.cancel()
         redisDatabaseSwitchTask = nil
+        historyNavigatorModelStorage?.deactivate()
+        historyNavigatorModelStorage = nil
         databaseSearchSession?.stop()
         databaseSearchSession = nil
 

@@ -1121,12 +1121,6 @@ final class MainContentCommandActions: ObservableObject {
 
     // MARK: - UI Operations (Group A: Called Directly)
 
-    func toggleHistoryPanel() {
-        guard let connectionId = coordinator?.connectionId else { return }
-        let state = HistoryPanelState.forConnection(connectionId)
-        state.isVisible.toggle()
-    }
-
     func goToPreviousPage() {
         coordinator?.goToPreviousPage()
     }

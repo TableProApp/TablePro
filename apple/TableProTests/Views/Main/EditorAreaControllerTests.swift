@@ -14,18 +14,11 @@ import Testing
 @MainActor
 struct EditorAreaControllerTests {
     private final class Flags {
-        var historyCollapsed = true
         var resultsCollapsed = false
     }
 
     private func input(_ content: EditorAreaContent, flags: Flags) -> EditorAreaInput {
-        EditorAreaInput(
-            content: content,
-            history: AnyView(Text("History")),
-            isHistoryCollapsed: Binding(get: { flags.historyCollapsed }, set: { flags.historyCollapsed = $0 }),
-            historyAutosaveName: "EditorAreaControllerTests.history",
-            contentMinimumHeight: CollapsibleSplitController.combinedMinimumThickness
-        )
+        EditorAreaInput(content: content)
     }
 
     private func query(_ flags: Flags, text: String = "SELECT 1") -> EditorAreaContent {
@@ -67,7 +60,7 @@ struct EditorAreaControllerTests {
         let flags = Flags()
         let area = EditorAreaController(input: input(query(flags), flags: flags))
         defer { area.teardown() }
-        let root = area.drawer.view
+        let root = area.root.view
         root.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
         root.layoutSubtreeIfNeeded()
         let editor = try #require(editors(in: root).first)
@@ -88,7 +81,7 @@ struct EditorAreaControllerTests {
         let flags = Flags()
         let area = EditorAreaController(input: input(query(flags), flags: flags))
         defer { area.teardown() }
-        let root = area.drawer.view
+        let root = area.root.view
         root.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
         root.layoutSubtreeIfNeeded()
         let editor = try #require(editors(in: root).first)
@@ -123,20 +116,5 @@ struct EditorAreaControllerTests {
         // Another tab kind releases it too.
         area.apply(input(.view(AnyView(Text("other"))), flags: flags))
         #expect(area.tableTab == nil)
-    }
-
-    @Test("A divider the user collapses is written back, and the owner's own change is not echoed")
-    func collapseIsReportedOnlyFromTheUser() {
-        let flags = Flags()
-        let area = EditorAreaController(input: input(query(flags), flags: flags))
-        defer { area.teardown() }
-        area.drawer.view.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
-
-        area.drawer.bottomItem.isCollapsed = false
-        #expect(flags.historyCollapsed == false)
-
-        flags.historyCollapsed = true
-        area.apply(input(query(flags), flags: flags))
-        #expect(flags.historyCollapsed)
     }
 }

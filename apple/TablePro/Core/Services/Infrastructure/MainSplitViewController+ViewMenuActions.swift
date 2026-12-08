@@ -108,8 +108,9 @@ extension MainSplitViewController {
         commandActions?.toggleWrapText()
     }
 
-    @objc func toggleQueryHistory(_ sender: Any?) {
-        commandActions?.toggleHistoryPanel()
+    // Command-Y, Safari's History key, reveals the History navigator beside its Control-Command-3.
+    @objc func showQueryHistory(_ sender: Any?) {
+        revealNavigator(.history)
     }
 
     @objc func toggleResults(_ sender: Any?) {

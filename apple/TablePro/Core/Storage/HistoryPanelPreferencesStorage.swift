@@ -1,7 +1,6 @@
 import Foundation
 
 struct HistoryPanelPreferences: Codable, Equatable, Sendable {
-    var isVisible: Bool
     var showsAllConnections: Bool
     var pinnedConnectionId: UUID?
     var sources: Set<QueryHistorySource>
@@ -9,7 +8,6 @@ struct HistoryPanelPreferences: Codable, Equatable, Sendable {
     var outcome: QueryHistoryOutcome
 
     static let `default` = HistoryPanelPreferences(
-        isVisible: false,
         showsAllConnections: false,
         pinnedConnectionId: nil,
         sources: QueryHistorySource.userAuthored,
@@ -18,14 +16,12 @@ struct HistoryPanelPreferences: Codable, Equatable, Sendable {
     )
 
     init(
-        isVisible: Bool = false,
         showsAllConnections: Bool = false,
         pinnedConnectionId: UUID? = nil,
         sources: Set<QueryHistorySource> = QueryHistorySource.userAuthored,
         dateRange: HistoryDateRange = .all,
         outcome: QueryHistoryOutcome = .any
     ) {
-        self.isVisible = isVisible
         self.showsAllConnections = showsAllConnections
         self.pinnedConnectionId = pinnedConnectionId
         self.sources = sources
@@ -36,7 +32,6 @@ struct HistoryPanelPreferences: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = HistoryPanelPreferences.default
-        isVisible = try container.decodeIfPresent(Bool.self, forKey: .isVisible) ?? fallback.isVisible
         showsAllConnections = try container.decodeIfPresent(Bool.self, forKey: .showsAllConnections)
             ?? fallback.showsAllConnections
         pinnedConnectionId = try container.decodeIfPresent(UUID.self, forKey: .pinnedConnectionId)

@@ -85,6 +85,8 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
     /// because which one a list uses is the list's decision, not this type's.
     internal var onSingleClickAction: ((Item.ID) -> Void)?
     internal var onPrimaryAction: (Item.ID) -> Void = { _ in }
+    // Command-Return, for a list whose rows have a second action beside opening.
+    internal var onAlternateAction: ((Item.ID) -> Void)?
     internal var menuItems: ((Set<Item.ID>) -> [FieldDrivenMenuItem])?
     /// A browser takes focus so it can be arrowed through; a chooser leaves focus in its field.
     internal var acceptsFocus = false
@@ -158,6 +160,11 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             tableView.onActivate = { [weak self] in
                 guard let self, let id = owner.selection.first else { return }
                 owner.onPrimaryAction(id)
+            }
+            tableView.onAlternateActivate = { [weak self] in
+                guard let self, let id = owner.selection.first, let action = owner.onAlternateAction else { return false }
+                action(id)
+                return true
             }
             tableView.onDelete = { [weak self] in self?.owner.onDeleteCommand?() }
             tableView.onCopy = { [weak self] in self?.owner.onCopyCommand?() }
@@ -402,6 +409,7 @@ internal final class FieldDrivenRowView: NSTableRowView {
 internal final class FieldDrivenTableView: NSTableView, RowMenuBuildingTableView, ContextMenuRowIdentifying {
     internal var acceptsFocus = false
     internal var onActivate: (() -> Void)?
+    internal var onAlternateActivate: (() -> Bool)?
     internal var onDelete: (() -> Void)?
     internal var onCopy: (() -> Void)?
     internal var rowIdentity: ((Int) -> AnyHashable?)?
@@ -416,6 +424,10 @@ internal final class FieldDrivenTableView: NSTableView, RowMenuBuildingTableView
 
         switch event.keyCode {
         case 36, 76:
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) {
+                if onAlternateActivate?() != true { super.keyDown(with: event) }
+                return
+            }
             onActivate?()
         case 51, 117:
             onDelete?()

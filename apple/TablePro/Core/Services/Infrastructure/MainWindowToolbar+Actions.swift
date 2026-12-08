@@ -60,10 +60,6 @@ extension MainWindowToolbar {
         coordinator?.commandActions?.toggleFilterPanel()
     }
 
-    @objc func performToggleHistory(_ sender: Any?) {
-        coordinator?.commandActions?.toggleHistoryPanel()
-    }
-
     @objc func performExport(_ sender: Any?) {
         coordinator?.commandActions?.exportTables()
     }

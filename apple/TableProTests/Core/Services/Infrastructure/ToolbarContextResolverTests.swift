@@ -476,12 +476,6 @@ struct ToolbarContextResolverTests {
         #expect(Self.enabled(MainWindowToolbar.results, Self.context(tabKind: tabKind)) == (tabKind == .query))
     }
 
-    @Test("Query History answers over a live session and nowhere else")
-    func queryHistoryGating() {
-        #expect(Self.enabled(MainWindowToolbar.history, Self.context()))
-        #expect(!Self.enabled(MainWindowToolbar.history, Self.context(isConnected: false)))
-    }
-
     // A connection that drops with the pane open must still be able to close it.
     @Test("The trailing-pane toggle follows whether the pane can be toggled")
     func trailingPaneToggleFollowsItsOwnRule() {

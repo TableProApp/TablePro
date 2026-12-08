@@ -43,7 +43,7 @@ enum ViewMenuBuilder {
             navigatorsSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 .toggleHistory,
-                action: #selector(MainSplitViewController.toggleQueryHistory(_:)),
+                action: #selector(MainSplitViewController.showQueryHistory(_:)),
                 keyboard: keyboard
             )
         ]

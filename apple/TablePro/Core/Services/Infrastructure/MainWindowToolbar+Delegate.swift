@@ -100,15 +100,6 @@ extension MainWindowToolbar {
                         : "line.3.horizontal.decrease.circle"
                 }
             )
-        case Self.history:
-            return menuOnlyItem(
-                id: itemIdentifier,
-                label: String(localized: "History"),
-                symbol: "clock",
-                action: #selector(performToggleHistory(_:)),
-                shortcut: .toggleHistory,
-                description: String(localized: "Toggle Query History")
-            )
         case Self.exportTables:
             return makeExportItem()
         case Self.importTables:
