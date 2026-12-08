@@ -33,13 +33,12 @@ internal struct ShareSheet: View {
             Divider()
 
             DialogFooter {
-                if let footer = model.footer {
-                    Text(footer)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("share-sheet-usage")
+                // A longer translation of the usage line stacks the link under it rather than cutting the line short.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { footerUsage; plansLink }
+                    VStack(alignment: .leading, spacing: 2) { footerUsage; plansLink }
                 }
+                .font(.callout)
             } actions: {
                 actions
             }
@@ -143,7 +142,7 @@ internal struct ShareSheet: View {
             Section {
                 TextField(String(localized: "Title"), text: $model.title)
                     .accessibilityIdentifier("share-sheet-title")
-                TextField(String(localized: "Note"), text: $model.note, axis: .vertical)
+                TextField(String(localized: "Note"), text: $model.note, prompt: Text("Optional"), axis: .vertical)
                     .lineLimit(2...4)
                     .accessibilityIdentifier("share-sheet-note")
             }
@@ -233,20 +232,27 @@ internal struct ShareSheet: View {
             .fixedSize()
             .accessibilityIdentifier("share-sheet-expiry")
         } label: {
-            proLabel(String(localized: "Expires"), showsTag: !model.isAvailable(.never))
+            Text("Expires")
+            if let note = model.expiryPlanNote {
+                Text(note)
+            }
         }
     }
 
     private var passwordRow: some View {
         LabeledContent {
             // A password the plan no longer allows stays editable, so it can be cleared.
-            SecureField(String(localized: "Password"), text: $model.password)
+            // A grouped form draws the field without a border, so the prompt is what shows it is there.
+            SecureField(String(localized: "Password"), text: $model.password, prompt: Text("Optional"))
                 .labelsHidden()
                 .frame(maxWidth: 220)
                 .disabled(!(model.limits?.allowsPassword ?? false) && model.password.isEmpty)
                 .accessibilityIdentifier("share-sheet-password")
         } label: {
-            proLabel(String(localized: "Password"), showsTag: !(model.limits?.allowsPassword ?? false))
+            Text("Password")
+            if let note = model.passwordPlanNote {
+                Text(note)
+            }
         }
     }
 
@@ -258,18 +264,9 @@ internal struct ShareSheet: View {
                 .disabled(!(model.limits?.allowsDisablingDownload ?? false) && model.allowsDownload)
                 .accessibilityIdentifier("share-sheet-allow-download")
         } label: {
-            proLabel(
-                String(localized: "Allow viewers to download"),
-                showsTag: !(model.limits?.allowsDisablingDownload ?? false)
-            )
-        }
-    }
-
-    private func proLabel(_ title: String, showsTag: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            if showsTag {
-                ProPlanNote(String(localized: "Needs the Pro plan."))
+            Text("Allow viewers to download")
+            if let note = model.downloadPlanNote {
+                Text(note)
             }
         }
     }
@@ -340,7 +337,9 @@ internal struct ShareSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.showsProUpsell {
-                    ProPlanNote(String(localized: "Pro allows up to 1,000."))
+                    Text("Pro allows up to 1,000.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -410,6 +409,27 @@ internal struct ShareSheet: View {
     // MARK: - Buttons
 
     @ViewBuilder
+    private var footerUsage: some View {
+        if let footer = model.footer {
+            Text(footer)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityIdentifier("share-sheet-usage")
+        }
+    }
+
+    @ViewBuilder
+    private var plansLink: some View {
+        if model.showsPlansLink {
+            Link(String(localized: "See Plans"), destination: SupportLinks.pricing(.share))
+                .countsUpgradeClicks(from: .share)
+                .accessibilityHint(Text("Opens the plans in your browser."))
+                .accessibilityIdentifier("share-sheet-plans")
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder
     private var actions: some View {
         switch model.phase {
         case .signedOut:
@@ -468,27 +488,6 @@ private struct TeamChoice: View {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-// Footnote text with a link to the plans in the browser, rather than a badge or a sheet over this sheet.
-private struct ProPlanNote: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(verbatim: text)
-                .foregroundStyle(.secondary)
-            Link(String(localized: "See Plans"), destination: SupportLinks.pricing(.share))
-                .countsUpgradeClicks(from: .share)
-                .accessibilityHint(Text("Opens the plans in your browser."))
-        }
-        .font(.footnote)
-        .fixedSize()
     }
 }
 

@@ -448,6 +448,25 @@ internal final class ShareSheetModel: ObservableObject {
         String(localized: "This option needs TablePro Pro.")
     }
 
+    // Each note names exactly what the plan holds back, and goes quiet while the row's own message says it.
+    var expiryPlanNote: String? {
+        guard let limits, expiryMessage == nil else { return nil }
+        let held = ShareExpiry.allCases.filter { !limits.allows($0) }.map { "“\($0.displayName)”" }
+        guard let first = held.first else { return nil }
+        guard held.count > 1 else { return String(format: String(localized: "%@ needs the Pro plan."), first) }
+        return String(format: String(localized: "%@ need the Pro plan."), ListFormatter.localizedString(byJoining: held))
+    }
+
+    var passwordPlanNote: String? {
+        guard let limits, !limits.allowsPassword, passwordMessage == nil else { return nil }
+        return String(localized: "Needs the Pro plan.")
+    }
+
+    var downloadPlanNote: String? {
+        guard let limits, !limits.allowsDisablingDownload, downloadMessage == nil else { return nil }
+        return String(localized: "Turning this off needs the Pro plan.")
+    }
+
     var canCreate: Bool {
         phase == .form && !isCreating && !isSnapshotTooLarge && !isEveryColumnRemoved && !isPreparingRows
             && !isResultGone && sqlTooLongMessage == nil && passwordMessage == nil && expiryMessage == nil
@@ -617,6 +636,15 @@ internal final class ShareSheetModel: ObservableObject {
 
     var showsProUpsell: Bool {
         target == .personal && limits?.plan == .free
+    }
+
+    // The one way to the plans, beside the usage line, while the form or the cap shows what Pro adds.
+    var showsPlansLink: Bool {
+        guard showsProUpsell else { return false }
+        switch phase {
+        case .form, .atCap: return true
+        case .signedOut, .loading, .loadFailed, .emailUnverified, .sharingDisabled, .created: return false
+        }
     }
 
     private static func sentences(_ first: String, _ second: String) -> String {
