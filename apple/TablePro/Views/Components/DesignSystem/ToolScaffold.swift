@@ -229,20 +229,24 @@ struct ToolPanelHeader<Accessory: View>: View {
 
     private func staleNotice(_ message: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: NoticeSeverity.warning.symbolName)
-                .foregroundStyle(NoticeSeverity.warning.tint)
-                .accessibilityHidden(true)
-            Text(String(localized: "Couldn't refresh"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            // Merged apart from Retry, which a merged element would swallow as one more line of text.
+            HStack(spacing: 4) {
+                Image(systemName: NoticeSeverity.warning.symbolName)
+                    .foregroundStyle(NoticeSeverity.warning.tint)
+                    .accessibilityHidden(true)
+                Text(String(localized: "Couldn't refresh"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(format: String(localized: "Couldn't refresh. %@"), RevealedText(message).plainText))
             if let retry {
                 Button(String(localized: "Retry"), action: retry)
                     .controlSize(.small)
             }
         }
         .help(RevealedText(message).plainText)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(String(format: String(localized: "Couldn't refresh. %@"), RevealedText(message).plainText))
+        .accessibilityElement(children: .contain)
     }
 }
 

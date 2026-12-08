@@ -30,6 +30,11 @@ struct AIChatToolUseBlockView: View {
         return ToolApprovalCenter.shared.isAwaiting(sessionId: sessionId, toolUseId: block.id)
     }
 
+    private var disclosureState: String {
+        guard hasInput else { return "" }
+        return isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed")
+    }
+
     private var shouldShowInput: Bool {
         hasInput && (isExpanded || (isPending && proposedStatement == nil))
     }
@@ -71,6 +76,8 @@ struct AIChatToolUseBlockView: View {
             }
             .buttonStyle(.borderless)
             .help(block.name)
+            // The chevron's turn is the only other sign of it, and VoiceOver reads no rotation.
+            .accessibilityValue(disclosureState)
 
             if isPending, let proposedStatement {
                 CodeWell(proposedStatement, font: themeEngine.valueFontSwiftUI)
