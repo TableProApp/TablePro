@@ -28,6 +28,7 @@ struct TableTransferSheet: View {
     @State private var destinationSchema = ""
     // Loads of the destination's databases and schemas still running: until they end, the scope is not known.
     @State private var resolvingDestination = 0
+    @State private var destinationFailure: String?
     @State private var sourceTables: [ExportObjectItem] = []
     @State private var deleteExistingRows = false
     @State private var wrapInTransaction = true
@@ -65,7 +66,7 @@ struct TableTransferSheet: View {
     }
 
     private var canTransfer: Bool {
-        !isRunning && !selectedTables.isEmpty && destinationScope != nil
+        !isRunning && !selectedTables.isEmpty && destinationScope != nil && destinationFailure == nil
     }
 
     private var stage: TransferStage {
@@ -85,8 +86,8 @@ struct TableTransferSheet: View {
             formContent
                 .frame(minWidth: 480, idealWidth: 520, minHeight: 380, idealHeight: 440)
         } status: {
-            if let errorMessage {
-                TransferStatusText(errorMessage, severity: .error)
+            if let message = errorMessage ?? destinationFailure {
+                TransferStatusText(message, severity: .error)
             } else if selectedTables.isEmpty, !isLoading {
                 TransferStatusText(String(localized: "Choose at least one table to copy."))
             } else if destinationConnection == nil, !isLoading {
@@ -343,17 +344,23 @@ struct TableTransferSheet: View {
         destinationDatabase = ""
         guard let destinationConnection else { return }
         guard let driver = DatabaseManager.shared.driver(for: destinationConnection.id) else { return }
+        let handedOver = launch.destination?.connectionId == destinationConnection.id
+            ? launch.destination?.database
+            : nil
         do {
-            destinationDatabases = try await driver.fetchDatabases()
-            let handedOver = launch.destination?.connectionId == destinationConnection.id
-                ? launch.destination?.database
-                : nil
+            let databases = try await driver.fetchDatabases()
+            // A connection picked while this read ran owns the pickers now.
+            guard destinationConnectionId == destinationConnection.id else { return }
+            destinationDatabases = databases
             destinationDatabase = [handedOver, destinationConnection.database]
                 .compactMap { $0 }
-                .first { destinationDatabases.contains($0) }
-                ?? (destinationDatabases.first ?? "")
+                .first { databases.contains($0) }
+                ?? (databases.first ?? "")
         } catch {
             Self.logger.warning("Failed to list destination databases: \(error.localizedDescription)")
+            // Some drivers list no databases, so this falls back to the connection's own, or the one handed over.
+            guard destinationConnectionId == destinationConnection.id else { return }
+            destinationDatabase = handedOver ?? ""
         }
     }
 
@@ -362,6 +369,7 @@ struct TableTransferSheet: View {
     private func loadDestinationSchemas() async {
         destinationSchemas = []
         destinationSchema = ""
+        destinationFailure = nil
         guard let destinationConnection,
               PluginManager.shared.supportsSchemaSwitching(for: destinationConnection.type) else { return }
         let database = destinationDatabase.isEmpty ? destinationConnection.database : destinationDatabase
@@ -389,6 +397,12 @@ struct TableTransferSheet: View {
             )
         } catch {
             Self.logger.warning("Failed to list destination schemas: \(error.localizedDescription)")
+            guard destinationConnectionId == scope.connectionId, destinationDatabaseName == database else { return }
+            // With no schema the writes would land in the session's default one, so Copy waits for a schema.
+            destinationFailure = String(
+                format: String(localized: "Could not list the schemas of %@: %@"),
+                destinationConnection.name, error.localizedDescription
+            )
         }
     }
 
