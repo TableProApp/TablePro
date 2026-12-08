@@ -716,8 +716,10 @@ struct DataGridEditingTests {
         defer { grid.tearDown() }
         let state = grid.controller.editingState
         let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
-        let session = ValueEditSession(value: "bob", format: .json, stage: grid.controller.poppedOutStager(for: cell.target))
-        state.poppedOutEditor = JSONViewerWindowController()
+        // Text, so the staged value is exactly the draft; a JSON draft stages through the same path.
+        let session = ValueEditSession(value: "bob", format: .text, stage: grid.controller.poppedOutStager(for: cell.target))
+        let window = JSONViewerWindowController()
+        state.poppedOutEditor = window
         state.poppedOutSession = session
         state.poppedOutRow = grid.controller.heldRow(cell)
         session.draft = "bea"
@@ -726,7 +728,33 @@ struct DataGridEditingTests {
 
         #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bea"))
         #expect(!session.isEdited)
-        #expect(state.poppedOutEditor != nil)
+        #expect(state.poppedOutEditor === window)
+    }
+
+    @Test("Leaving a value window keeps a draft that does not parse: the window stays open, detached, with the text")
+    func releasingTheValueWindowKeepsABrokenDraft() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let state = grid.controller.editingState
+        let cell = try #require(grid.controller.editCell(at: GridCoord(row: 1, displayColumn: 1)))
+        let session = ValueEditSession(value: "bob", format: .json, stage: grid.controller.poppedOutStager(for: cell.target))
+        let window = JSONViewerWindowController()
+        state.poppedOutEditor = window
+        state.poppedOutSession = session
+        state.poppedOutRow = grid.controller.heldRow(cell)
+        session.draft = #"{"name": "#
+
+        #expect(grid.model.commitEditing())
+        #expect(session.isEdited)
+
+        grid.controller.releasePoppedOutEditor()
+
+        #expect(session.isRowGone)
+        #expect(session.draft == #"{"name": "#)
+        #expect(state.poppedOutSession == nil)
+        #expect(state.poppedOutEditor == nil)
+        #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bob"))
+        withExtendedLifetime(window) {}
     }
 
     // MARK: - SET picker (interaction 1)

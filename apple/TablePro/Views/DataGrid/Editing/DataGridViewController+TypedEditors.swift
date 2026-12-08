@@ -340,7 +340,7 @@ extension DataGridViewController {
 
     // The popover's text can hold an edit nothing staged yet, so the window opens already Edited over the stored value.
     private func popOutJSONEditor(text: String, baseline: String?, columnName: String, held: DataGridHeldRow) {
-        closePoppedOutEditor()
+        releasePoppedOutEditor()
         let session = ValueEditSession(
             value: baseline,
             draft: text,

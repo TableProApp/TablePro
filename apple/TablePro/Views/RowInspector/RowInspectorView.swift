@@ -181,13 +181,8 @@ internal struct RowInspectorView: View {
         switch InspectorPopOutWindow.resolve(for: kind) {
         case .json:
             let stage: ((String) -> ValueStageResult)? = session.map { session in
-                { draft in
-                    // A layout-only change of the value it opened on writes nothing.
-                    guard let value = JSONViewerWindowController.valueToCommit(saved: draft, baseline: text) else {
-                        return .staged
-                    }
-                    return session.commit(value)
-                }
+                // The session compares the draft with what it staged last; this keeps the layout the value opened with.
+                { draft in session.commit(JsonReindenter.staged(draft, keepingLayoutOf: text)) }
             }
             let window = JSONViewerWindowController.open(
                 session: ValueEditSession(value: text, format: .json, stage: stage),

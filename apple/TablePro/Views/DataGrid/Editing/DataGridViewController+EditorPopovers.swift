@@ -55,6 +55,24 @@ extension DataGridViewController {
         }
     }
 
+    // Leaving a value window for good: an edit that stages goes in; one that cannot (JSON that does not parse, a refused
+    // value) keeps its window open and detached, so the text can still be copied.
+    func releasePoppedOutEditor() {
+        let state = editingState
+        guard let session = state.poppedOutSession, session.isEdited else {
+            closePoppedOutEditor()
+            return
+        }
+        if !session.holdsInvalidJSON, session.commit() == .staged {
+            closePoppedOutEditor()
+            return
+        }
+        session.rowWentAway()
+        state.poppedOutRow = nil
+        state.poppedOutSession = nil
+        state.poppedOutEditor = nil
+    }
+
     func closePoppedOutEditor() {
         let state = editingState
         state.poppedOutRow = nil

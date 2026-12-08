@@ -151,5 +151,7 @@ struct ValueEditSessionTests {
         )
         let ann: ContiguousArray<PluginCellValue> = [.text("ann")]
         #expect(ValueEditRowLocator.locate(rowID: .existing(5), values: ann, in: duplicated, keyColumns: []) == .gone)
+        #expect(ValueEditRowLocator.locate(rowID: .existing(0), values: ann, in: duplicated, keyColumns: []) == .gone)
+        #expect(ValueEditRowLocator.locate(rowID: .existing(1), values: bob, in: Self.rows, keyColumns: []) == .unchanged)
     }
 }

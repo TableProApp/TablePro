@@ -180,6 +180,30 @@ struct DatabaseSearchSessionTests {
         #expect(!session.isRetrying(Self.orders.id))
     }
 
+    @Test("Retry under the summary searches every failed table again, one after another, each in its place")
+    func retryFailuresRunsInOrder() async {
+        let reader = ScriptedSearchReader(catalog: [Self.users, Self.orders, Self.audit])
+        reader.failures = ["users": "lock timeout", "audit": "permission denied"]
+        let session = await makeSession(reader)
+        session.start()
+        await finish(session)
+        #expect(session.failedResults.map(\.target.name) == ["users", "audit"])
+
+        reader.failures = ["audit": "permission denied"]
+        reader.outcomes = ["users": Self.match("email")]
+        session.retryFailures()
+        #expect(session.isRetrying(Self.users.id))
+        #expect(session.isRetrying(Self.audit.id))
+        await session.retryTasks[Self.audit.id]?.value
+
+        #expect(Array(reader.searched.suffix(2)) == ["users", "audit"])
+        #expect(session.matchedResults.map(\.target.name) == ["users"])
+        #expect(session.failedResults.map(\.target.name) == ["audit"])
+        #expect(session.results.map(\.target.name) == ["users", "orders", "audit"])
+        #expect(!session.isRetrying(Self.users.id))
+        #expect(!session.isRetrying(Self.audit.id))
+    }
+
     @Test("Stop cancels a retry still answering and the failure stays listed")
     func stopCancelsARetry() async throws {
         let reader = ScriptedSearchReader(catalog: [Self.orders])

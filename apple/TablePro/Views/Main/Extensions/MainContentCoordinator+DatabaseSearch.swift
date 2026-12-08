@@ -12,6 +12,8 @@ import TableProPluginKit
 @MainActor
 internal final class SearchNavigatorModel: ObservableObject {
     @Published internal var session: DatabaseSearchSession?
+    // False for a search the user aimed at a database, from its sidebar row: that one stays put.
+    internal var followsBrowsedDatabase = true
     @Published internal private(set) var focusRequest = 0
     private var handledFocusRequest = 0
 
@@ -41,23 +43,30 @@ extension MainContentCoordinator {
             database: database?.nilIfEmpty ?? browseDatabaseName,
             schema: schema?.nilIfEmpty
         )
-        _ = databaseSearchSession(for: launch)
+        _ = databaseSearchSession(for: launch, followsBrowsedDatabase: database?.nilIfEmpty == nil && schema == nil)
         splitViewController?.revealNavigator(.search)
         searchNavigator.requestFocus()
     }
 
     // What the navigator shows: the last search, or a new one over the database the window browses. An idle search
-    // left on another database follows the window; one with results stays until the user starts over.
+    // left on another database follows the window, unless the user aimed it there; one with a value stays until the
+    // user starts over.
     func searchNavigatorSession() -> DatabaseSearchSession {
         let current = DatabaseSearchLaunchRequest(database: browseDatabaseName, schema: nil)
         if let session = databaseSearchSession {
             let isIdle = session.step == .configuring && session.options.trimmedTerm.isEmpty
-            guard isIdle, session.launch.database != current.database else { return session }
+            guard isIdle, searchNavigator.followsBrowsedDatabase, session.launch.database != current.database else {
+                return session
+            }
         }
-        return databaseSearchSession(for: current)
+        return databaseSearchSession(for: current, followsBrowsedDatabase: true)
     }
 
-    func databaseSearchSession(for launch: DatabaseSearchLaunchRequest) -> DatabaseSearchSession {
+    func databaseSearchSession(
+        for launch: DatabaseSearchLaunchRequest,
+        followsBrowsedDatabase: Bool
+    ) -> DatabaseSearchSession {
+        searchNavigator.followsBrowsedDatabase = followsBrowsedDatabase
         if let existing = databaseSearchSession, existing.launch == launch {
             return existing
         }

@@ -36,7 +36,7 @@ internal enum InspectorPopOutRegistry {
 @MainActor
 internal final class InspectorPopOutSession {
     private weak var editState: MultiRowEditState?
-    private let target: InspectorDetachedTarget
+    private var target: InspectorDetachedTarget
 
     internal init?(editState: MultiRowEditState, columnIndex: Int) {
         guard let target = editState.holdDetachedField(columnIndex: columnIndex) else { return nil }
@@ -48,7 +48,22 @@ internal final class InspectorPopOutSession {
         InspectorPopOutRegistry.record(window, openedFrom: owner)
     }
 
+    // A failed hold is a reload that moved the records or took them away; the records are looked for once before the
+    // window is told they are gone.
     internal func commit(_ value: String) -> ValueStageResult {
-        editState?.commitDetachedField(value, to: target) == true ? .staged : .rowGone
+        guard let editState, let stager = editState.detachedStager else { return .rowGone }
+        switch stager.inspectorStagingAvailability(tabId: target.tabId) {
+        case .gone:
+            return .rowGone
+        case .busy:
+            NSSound.beep()
+            return .refused
+        case .open:
+            break
+        }
+        if editState.commitDetachedField(value, to: target) { return .staged }
+        guard let moved = stager.relocateInspectorRows(target) else { return .rowGone }
+        target = moved
+        return editState.commitDetachedField(value, to: target) ? .staged : .rowGone
     }
 }

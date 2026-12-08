@@ -32,6 +32,16 @@ struct InspectorDetachedStagingTests {
         )
     }
 
+    private static func userRows(_ records: [(id: String, name: String)]) -> TableRows {
+        TableRows.from(
+            queryRows: records.map { [.text($0.id), .text($0.name), .text("2024-01-01 00:00:00+00"), .text("{\"a\":1}")] },
+            columns: userColumns,
+            columnTypes: userTypes,
+            columnNullable: ["created_at": false],
+            hasAuthoritativeSchema: true
+        )
+    }
+
     private func addTableTab(_ table: String, rows: TableRows, columns: [String]) -> UUID {
         var tab = QueryTab(title: table, query: "SELECT * FROM \(table)", tabType: .table, tableName: table)
         tab.execution.lastExecutedAt = Date()
@@ -116,6 +126,25 @@ struct InspectorDetachedStagingTests {
         #expect(!editState.commitDetachedField("Zed", to: target))
         #expect(!fixture.coordinator.changeManager(forTab: users).hasChanges)
         #expect(value(in: users, rowID: .existing(1), column: 1) == .text("Alice"))
+    }
+
+    @Test("a value window follows its record by key when a reload moves it, and says it is gone once the key is")
+    func valueWindowFollowsItsRecord() throws {
+        let users = usersTab()
+        show(tab: users, rowIDs: [.existing(1)])
+        let session = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+
+        // Another sort: the same records under other row ids.
+        fixture.coordinator.setActiveTableRows(Self.userRows([("2", "Bob"), ("3", "Carol"), ("1", "Alice")]), for: users)
+
+        #expect(session.commit("Zed") == .staged)
+        #expect(change(in: users, rowID: .existing(0), column: 1)?.newValue == .text("Zed"))
+        #expect(value(in: users, rowID: .existing(1), column: 1) == .text("Carol"))
+
+        fixture.coordinator.changeManager(forTab: users).discardChanges()
+        fixture.coordinator.setActiveTableRows(Self.userRows([("1", "Alice"), ("3", "Carol")]), for: users)
+        #expect(session.commit("Zoe") == .rowGone)
+        #expect(!fixture.coordinator.changeManager(forTab: users).hasChanges)
     }
 
     @Test("a row deleted after the window opened takes no edit")

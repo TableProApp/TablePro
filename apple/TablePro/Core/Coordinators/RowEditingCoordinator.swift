@@ -325,6 +325,39 @@ final class RowEditingCoordinator: ObservableObject {
         )
     }
 
+    // A reload hands row ids out by position, so each record is found again by its key, or on a table without one by
+    // every value it was read with.
+    func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget? {
+        guard parent.tabManager.tabs.contains(where: { $0.id == target.tabId }) else { return nil }
+        let tableRows = parent.tabSessionRegistry.tableRows(for: target.tabId)
+        guard let columnIndex = tableRows.columns.firstIndex(of: target.columnName) else { return nil }
+        let keyColumns = parent.changeManager(forTab: target.tabId).primaryKeyColumns.compactMap {
+            tableRows.columns.firstIndex(of: $0)
+        }
+        var rowIDs: [RowID] = []
+        for (rowID, asRead) in zip(target.rowIDs, target.rowsAsRead) {
+            switch ValueEditRowLocator.locate(
+                rowID: rowID,
+                values: ContiguousArray(asRead),
+                in: tableRows,
+                keyColumns: keyColumns
+            ) {
+            case .unchanged:
+                rowIDs.append(rowID)
+            case .moved(let row):
+                rowIDs.append(row.id)
+            case .gone:
+                return nil
+            }
+        }
+        return holdInspectorRows(tabId: target.tabId, columnIndex: columnIndex, rowIDs: rowIDs)
+    }
+
+    func inspectorStagingAvailability(tabId: UUID) -> InspectorStagingAvailability {
+        guard parent.tabManager.tabs.contains(where: { $0.id == tabId }) else { return .gone }
+        return isSaving(tabId: tabId) || parent.tabExecution.isExecuting(tabId) ? .busy : .open
+    }
+
     // Read from the target's own tab: the selected one may be another table with other column types.
     func stageDetachedInspectorEdit(_ text: String, to target: InspectorDetachedTarget) {
         let tableRows = parent.tabSessionRegistry.tableRows(for: target.tabId)

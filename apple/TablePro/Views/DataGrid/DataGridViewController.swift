@@ -122,7 +122,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
         guard newModel !== model else { return }
         _ = commitCellEditing()
         // The value window follows rows of the outgoing model, which this grid stops hearing about.
-        closePoppedOutEditor()
+        releasePoppedOutEditor()
         // Its Apply resolves the column against `self.model`, so a filter left open would hit the new model's column.
         dismissValueFilterPopover()
         // A value load in flight for the outgoing model must not run its command's retry against the new one.
@@ -150,7 +150,7 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     // A new mount of the same model can arrive before this one goes, so only the current mount writes the anchor.
     func dismantle() {
         _ = commitCellEditing()
-        closePoppedOutEditor()
+        releasePoppedOutEditor()
         dismissValueFilterPopover()
         if model.mountedView === self {
             saveViewportAnchor()

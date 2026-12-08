@@ -120,11 +120,21 @@ struct InspectorDetachedTarget: Equatable {
     let rowsAsRead: [[PluginCellValue]]
 }
 
+enum InspectorStagingAvailability: Equatable {
+    case open
+    // Saving or running: the rows are about to be replaced, so an edit waits rather than lands on them.
+    case busy
+    case gone
+}
+
 @MainActor
 protocol InspectorDetachedStaging: AnyObject {
     // Nil once the tab cannot take an edit, or a row is gone or deleted.
     func holdInspectorRows(tabId: UUID, columnIndex: Int, rowIDs: [RowID]) -> InspectorDetachedTarget?
     func stageDetachedInspectorEdit(_ text: String, to target: InspectorDetachedTarget)
+    // The target's records where a reload put them, nil once any of them is gone.
+    func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget?
+    func inspectorStagingAvailability(tabId: UUID) -> InspectorStagingAvailability
 }
 
 @MainActor

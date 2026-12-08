@@ -104,10 +104,14 @@ extension DataGridViewController {
             NSSound.beep()
             return false
         }
-        model.commit(
+        // The model refuses a row marked for deletion or a tab that is saving.
+        guard model.commit(
             [DataGridCellEdit(rowID: target.rowID, columnID: target.columnID, value: .enteredText(text))],
             actionName: String(localized: "Edit Cell")
-        )
+        ) else {
+            NSSound.beep()
+            return false
+        }
         return true
     }
 

@@ -287,26 +287,38 @@ internal final class DatabaseSearchSession: ObservableObject, Identifiable {
 
     // Searches one failed table again with the options of the search that listed it, in its place in the list.
     internal func retry(_ resultId: String) {
-        guard step == .finished, let searched = searchedOptions, !retryingResultIds.contains(resultId),
-              let failed = results.first(where: { $0.id == resultId && $0.failure != nil }) else { return }
-        let target = failed.target
+        retry(results.filter { $0.id == resultId })
+    }
+
+    // Every table that failed, one at a time as the search itself reads them.
+    internal func retryFailures() {
+        retry(failedResults)
+    }
+
+    private func retry(_ candidates: [DatabaseSearchTableResult]) {
+        guard step == .finished, let searched = searchedOptions else { return }
+        let failed = candidates.filter { $0.failure != nil && !retryingResultIds.contains($0.id) }
+        guard !failed.isEmpty else { return }
         let generation = runGeneration
-        retryingResultIds.insert(resultId)
-        retryTasks[resultId] = Task { [weak self] in
-            guard let self else { return }
-            let outcome: DatabaseSearchTableResult.Outcome
-            do {
-                outcome = try await reader.search(target, options: searched)
-            } catch {
-                Self.logger.warning("Search of a table failed again: \(error.publicLogShape, privacy: .public)")
-                outcome = .failed(error.localizedDescription)
+        failed.forEach { retryingResultIds.insert($0.id) }
+        let task = Task { [weak self] in
+            for result in failed {
+                guard let self, !Task.isCancelled, generation == runGeneration else { return }
+                let outcome: DatabaseSearchTableResult.Outcome
+                do {
+                    outcome = try await reader.search(result.target, options: searched)
+                } catch {
+                    Self.logger.warning("Search of a table failed again: \(error.publicLogShape, privacy: .public)")
+                    outcome = .failed(error.localizedDescription)
+                }
+                guard !Task.isCancelled, generation == runGeneration else { return }
+                retryingResultIds.remove(result.id)
+                retryTasks[result.id] = nil
+                guard let index = results.firstIndex(where: { $0.id == result.id }) else { continue }
+                results[index] = DatabaseSearchTableResult(target: result.target, outcome: outcome)
             }
-            guard !Task.isCancelled, generation == runGeneration else { return }
-            retryingResultIds.remove(resultId)
-            retryTasks[resultId] = nil
-            guard let index = results.firstIndex(where: { $0.id == resultId }) else { return }
-            results[index] = DatabaseSearchTableResult(target: target, outcome: outcome)
         }
+        failed.forEach { retryTasks[$0.id] = task }
     }
 
     internal func isRetrying(_ resultId: String) -> Bool {

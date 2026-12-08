@@ -146,9 +146,14 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
                 guard let self, let id = owner.selection.first else { return }
                 owner.onPrimaryAction(id)
             }
+            // A list with its own Command-Return keeps the key even with nothing selected, so it never runs the editor.
             tableView.onAlternateActivate = { [weak self] in
-                guard let self, let id = owner.selection.first, let action = owner.onAlternateAction else { return false }
-                action(id)
+                guard let self, let action = owner.onAlternateAction else { return false }
+                if let id = owner.selection.first {
+                    action(id)
+                } else {
+                    NSSound.beep()
+                }
                 return true
             }
             tableView.onDelete = { [weak self] in self?.owner.onDeleteCommand?() }
@@ -379,6 +384,17 @@ internal final class FieldDrivenTableView: NSTableView, RowMenuBuildingTableView
     internal var rowIdentity: ((Int) -> AnyHashable?)?
 
     override internal var acceptsFirstResponder: Bool { acceptsFocus }
+
+    // The key window offers a key equivalent to its views before the menu bar, so a focused list claims Command-Return
+    // here; otherwise the Run menu item would run the editor's SQL instead of the selected row's.
+    override internal func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard acceptsFocus, window?.firstResponder === self, event.type == .keyDown,
+              event.keyCode == 36 || event.keyCode == 76,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+              let onAlternateActivate
+        else { return super.performKeyEquivalent(with: event) }
+        return onAlternateActivate() || super.performKeyEquivalent(with: event)
+    }
 
     override internal func keyDown(with event: NSEvent) {
         guard acceptsFocus else {

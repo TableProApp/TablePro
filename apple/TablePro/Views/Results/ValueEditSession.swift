@@ -107,15 +107,14 @@ enum ValueEditRowLocator {
         keyColumns: [Int]
     ) -> Outcome {
         let current = rows.row(withID: rowID)
-        if let current, current.values == values {
-            return .unchanged
-        }
         // An inserted row's id names it alone, whatever it holds now.
         if rowID.isInserted {
-            return current.map(Outcome.moved) ?? .gone
+            guard let current else { return .gone }
+            return current.values == values ? .unchanged : .moved(current)
         }
         let keys = keyColumns.filter { values.indices.contains($0) }
         if !keys.isEmpty, keys.count == keyColumns.count {
+            if let current, current.values == values { return .unchanged }
             guard keys.allSatisfy({ !values[$0].isNull }) else { return .gone }
             var found: Row?
             rows.forEachRow { _, row in
@@ -124,11 +123,13 @@ enum ValueEditRowLocator {
             }
             return found.map(Outcome.moved) ?? .gone
         }
+        // Two rows with the same values are two records nothing tells apart, even when one still sits at the old id.
         var matches: [Row] = []
         rows.forEachRow { _, row in
             guard matches.count < 2, row.values == values else { return }
             matches.append(row)
         }
-        return matches.count == 1 ? .moved(matches[0]) : .gone
+        guard matches.count == 1 else { return .gone }
+        return matches[0].id == rowID ? .unchanged : .moved(matches[0])
     }
 }

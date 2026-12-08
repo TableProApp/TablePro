@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 // The navigator's results: where the search stands, then each table that holds the value and each that could not be
-// searched, with its error and a Retry. Return opens a match and retries a failure.
+// searched, with its error. Return opens a match and retries a failure; Retry under the summary retries every failure.
+// A row's cells take no clicks (FieldDrivenList), so the Retry button lives outside the list.
 internal struct DatabaseSearchResultsView: View {
     @ObservedObject internal var session: DatabaseSearchSession
     internal let onOpen: (DatabaseSearchTableResult) -> Void
@@ -42,18 +43,26 @@ internal struct DatabaseSearchResultsView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("database-search-progress")
         } else {
-            Text(DatabaseSearchSummary.finished(
-                term: session.searchedOptions?.trimmedTerm ?? "",
-                matchedTables: session.matchedResults.count,
-                failedTables: session.failedResults.count,
-                completed: session.completedCount,
-                total: session.totalCount,
-                wasStopped: session.wasStopped
-            ))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("database-search-summary")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(DatabaseSearchSummary.finished(
+                    term: session.searchedOptions?.trimmedTerm ?? "",
+                    matchedTables: session.matchedResults.count,
+                    failedTables: session.failedResults.count,
+                    completed: session.completedCount,
+                    total: session.totalCount,
+                    wasStopped: session.wasStopped
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("database-search-summary")
+                if session.step == .finished, !session.failedResults.isEmpty {
+                    Button(String(localized: "Retry")) { session.retryFailures() }
+                        .controlSize(.small)
+                        .disabled(session.failedResults.allSatisfy { session.isRetrying($0.id) })
+                        .accessibilityIdentifier("database-search-retry")
+                }
+            }
         }
     }
 
@@ -80,12 +89,7 @@ internal struct DatabaseSearchResultsView: View {
                 acceptsFocus: true,
                 accessibilityIdentifier: "database-search-results",
                 row: { result in
-                    DatabaseSearchResultRow(
-                        result: result,
-                        isRetrying: session.isRetrying(result.id),
-                        canRetry: session.step == .finished,
-                        onRetry: { session.retry(result.id) }
-                    )
+                    DatabaseSearchResultRow(result: result, isRetrying: session.isRetrying(result.id))
                 }
             )
         }
@@ -151,8 +155,6 @@ internal struct DatabaseSearchResultsView: View {
 private struct DatabaseSearchResultRow: View {
     let result: DatabaseSearchTableResult
     let isRetrying: Bool
-    let canRetry: Bool
-    let onRetry: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 6) {
@@ -185,11 +187,6 @@ private struct DatabaseSearchResultRow: View {
         } else if isRetrying {
             ProgressView()
                 .controlSize(.small)
-        } else if result.failure != nil {
-            Button(String(localized: "Retry"), action: onRetry)
-                .controlSize(.small)
-                .disabled(!canRetry)
-                .accessibilityIdentifier("database-search-retry")
         }
     }
 
