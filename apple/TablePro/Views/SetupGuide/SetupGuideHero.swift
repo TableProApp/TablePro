@@ -92,7 +92,7 @@ internal struct SetupGuideHero: View {
         case .options:
             String(localized: "Changes apply now. You can change them later in Settings.")
         case .signIn:
-            String(localized: "Your account unlocks the features your plan includes, on up to 3 devices. Everything else works without an account.")
+            String(localized: "Your account unlocks the features your plan includes on this Mac. Everything else works without an account.")
         case .usageData:
             String(localized: "Help decide what to improve next. You can change this later in Settings.")
         }

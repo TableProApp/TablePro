@@ -16,8 +16,6 @@ struct SetupGuideAccountStepsTests {
         var usageAllowed = true
         var shares = true
         var writes: [Bool] = []
-        var signInRequests = 0
-        var offers = 0
         var endings: [SetupGuideEnding] = []
     }
 
@@ -34,9 +32,7 @@ struct SetupGuideAccountStepsTests {
             isSignedIn: { account.signedIn },
             offersUsageData: { account.usageAllowed },
             sharesUsageData: { account.shares },
-            setSharesUsageData: { account.writes.append($0) },
-            signIn: { account.signInRequests += 1 },
-            didOfferSignIn: { account.offers += 1 }
+            setSharesUsageData: { account.writes.append($0) }
         ))
         model.onEnd = { account.endings.append($0) }
         model.choose(.newConnection)
@@ -53,7 +49,7 @@ struct SetupGuideAccountStepsTests {
 
         model.primary()
         #expect(model.step == .signIn)
-        #expect(account.offers == 1)
+        #expect(!model.presentsSignIn)
 
         model.primary()
         #expect(model.step == .usageData)
@@ -77,11 +73,10 @@ struct SetupGuideAccountStepsTests {
         model.primary()
 
         #expect(account.endings == [.newConnection])
-        #expect(account.offers == 0)
         #expect(account.writes.isEmpty)
     }
 
-    @Test("Sign In opens the sign-in window and leaves the guide where it is")
+    @Test("Sign In opens the sign-in sheet over the guide and leaves the guide where it is")
     func signInStays() {
         let account = Account()
         let model = Self.model(account)
@@ -89,9 +84,24 @@ struct SetupGuideAccountStepsTests {
 
         model.signIn()
 
-        #expect(account.signInRequests == 1)
+        #expect(model.presentsSignIn)
         #expect(model.step == .signIn)
         #expect(account.endings.isEmpty)
+    }
+
+    @Test("Sign In opens nothing off its page or once the Mac is signed in")
+    func signInOpensNothingElsewhere() {
+        let account = Account()
+        let model = Self.model(account)
+        #expect(model.step == .options)
+
+        model.signIn()
+        #expect(!model.presentsSignIn)
+
+        model.primary()
+        account.signedIn = true
+        model.signIn()
+        #expect(!model.presentsSignIn)
     }
 
     @Test("Skip on Sign In or on usage data changes neither", arguments: [1, 2])
@@ -104,7 +114,7 @@ struct SetupGuideAccountStepsTests {
         model.skip()
 
         #expect(account.writes.isEmpty)
-        #expect(account.signInRequests == 0)
+        #expect(!model.presentsSignIn)
         #expect(account.endings == [.newConnection])
     }
 

@@ -14,6 +14,8 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
     internal let split: SettingsSplitViewController
     // The request a notice asked to review while a sheet was up.
     private var reviewAfterSheet: String?
+    // A location or the sign-in sheet asked for while a sheet was up, shown once it closes (HIG Sheets).
+    private var afterSheet: SettingsRequest?
 
     internal static func present(_ request: SettingsRequest) {
         switch request {
@@ -21,13 +23,22 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
             present(location)
         case .revealPlugin(let pluginId):
             presentPlugin(revealing: pluginId)
+        case .signIn(let entersCompanyServer):
+            presentSignIn(entersCompanyServer: entersCompanyServer)
         }
     }
 
-    // Cmd-, on a visible window only brings it forward; a location navigates unless a sheet is up.
+    // Cmd-, on a visible window only brings it forward; a location navigates, or waits for a sheet that is up.
     internal static func present(_ location: SettingsLocation? = nil) {
         let controller = sharedController(opening: location)
-        controller.prepareToShow(location)
+        controller.open(location)
+        controller.showAndActivate()
+    }
+
+    // Every sign-in outside the Welcome Tour lands here: Settings > Account with its sign-in sheet.
+    internal static func presentSignIn(entersCompanyServer: Bool) {
+        let controller = sharedController(opening: .root(.account))
+        controller.requestSignIn(entersCompanyServer: entersCompanyServer)
         controller.showAndActivate()
     }
 
@@ -114,6 +125,27 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
         fatalError("SettingsWindowController does not support NSCoder init")
     }
 
+    @discardableResult
+    internal func open(_ location: SettingsLocation?) -> Bool {
+        let navigated = prepareToShow(location)
+        if !navigated, location != nil, window?.attachedSheet != nil {
+            afterSheet = .open(location)
+        }
+        return navigated
+    }
+
+    // The sheet never opens on another: one already up keeps the window where it is until it closes.
+    @discardableResult
+    internal func requestSignIn(entersCompanyServer: Bool) -> Bool {
+        guard prepareToShow(.root(.account)) else {
+            afterSheet = .signIn(entersCompanyServer: entersCompanyServer)
+            return false
+        }
+        afterSheet = nil
+        split.models.account.presentSignIn(entersCompanyServer: entersCompanyServer)
+        return true
+    }
+
     // Returns false when nothing navigated: an attached sheet, or no location for a window already on screen.
     @discardableResult
     internal func prepareToShow(_ location: SettingsLocation?) -> Bool {
@@ -186,9 +218,22 @@ internal final class SettingsWindowController: NSWindowController, NSWindowDeleg
     }
 
     internal func windowDidEndSheet(_ notification: Notification) {
-        guard let request = reviewAfterSheet, window?.attachedSheet == nil else { return }
-        reviewAfterSheet = nil
-        Self.reviewApprovalRequest(request)
+        guard window?.attachedSheet == nil else { return }
+        if let request = reviewAfterSheet {
+            reviewAfterSheet = nil
+            Self.reviewApprovalRequest(request)
+        } else if let request = afterSheet {
+            afterSheet = nil
+            // The window had the sheet, so it is already on screen.
+            switch request {
+            case .open(let location):
+                open(location)
+            case .signIn(let entersCompanyServer):
+                requestSignIn(entersCompanyServer: entersCompanyServer)
+            case .revealPlugin:
+                Self.present(request)
+            }
+        }
     }
 
     internal func windowDidBecomeKey(_ notification: Notification) {

@@ -64,6 +64,7 @@ internal final class ShareSheetModel: ObservableObject {
 
     private let service: any ShareService
     private let isSignedIn: @MainActor () -> Bool
+    private let openSignIn: @MainActor () -> Void
     private let copyToClipboard: @MainActor (String) -> Void
     private var signInObservation: AnyCancellable?
     private var sourceObservation: AnyCancellable?
@@ -88,11 +89,13 @@ internal final class ShareSheetModel: ObservableObject {
         service: any ShareService,
         isSignedIn: @escaping @MainActor () -> Bool,
         signInChanges: AnyPublisher<Bool, Never>,
+        openSignIn: @escaping @MainActor () -> Void = { WindowOpener.shared.openAccountSignIn() },
         copyToClipboard: @escaping @MainActor (String) -> Void
     ) {
         self.request = request
         self.service = service
         self.isSignedIn = isSignedIn
+        self.openSignIn = openSignIn
         self.copyToClipboard = copyToClipboard
         self.title = String(String.UnicodeScalarView(request.title.unicodeScalars.prefix(Self.titleLimit)))
         signInObservation = signInChanges
@@ -106,6 +109,11 @@ internal final class ShareSheetModel: ObservableObject {
             self?.sourceChanged()
         }
         scanSQL(request.sql)
+    }
+
+    // Sign In… opens Settings > Account with its sign-in sheet; this sheet loads once the Mac is signed in.
+    func signIn() {
+        openSignIn()
     }
 
     // The sheet went away: nothing it started may finish into a closed sheet or onto the clipboard.

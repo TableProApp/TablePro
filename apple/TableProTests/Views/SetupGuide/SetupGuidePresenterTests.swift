@@ -23,7 +23,6 @@ struct SetupGuidePresenterTests {
         )
         var presented: [SetupGuideGate.Trigger] = []
         var seenWrites = 0
-        var endings = 0
         var routedWorkAsked: [Bool] = []
     }
 
@@ -39,22 +38,18 @@ struct SetupGuidePresenterTests {
             markSeen: {
                 recorder.seenWrites += 1
                 recorder.inputs.hasSeen = true
-            },
-            guideDidEnd: { recorder.endings += 1 }
+            }
         ))
     }
 
-    @Test("An empty library opens the guide once at launch, and closing it marks it seen before the sign-in check")
+    @Test("An empty library opens the guide once at launch, and closing it marks it seen")
     func launchPresentsOnce() {
         let recorder = Recorder()
         let presenter = Self.presenter(recorder)
-        #expect(presenter.isPending, "Undecided with the gate open, the sign-in window waits")
 
         presenter.welcomeDidAppear(hasRoutedWork: false)
         #expect(presenter.state == .presenting)
         #expect(recorder.presented == [.launch])
-        #expect(presenter.isPending)
-        #expect(recorder.endings == 0)
 
         presenter.welcomeDidAppear(hasRoutedWork: false)
         #expect(recorder.presented == [.launch], "Welcome reopening in the same launch decides nothing")
@@ -62,26 +57,22 @@ struct SetupGuidePresenterTests {
         presenter.guideDidClose()
         #expect(presenter.state == .closed)
         #expect(recorder.seenWrites == 1)
-        #expect(recorder.endings == 1)
-        #expect(!presenter.isPending)
     }
 
-    @Test("A launch the gate refuses shows nothing and lets the sign-in window go at once")
+    @Test("A launch the gate refuses shows nothing")
     func launchNotShown() {
         let recorder = Recorder()
         recorder.inputs.connectionCount = 2
         let presenter = Self.presenter(recorder)
-        #expect(!presenter.isPending)
 
         presenter.welcomeDidAppear(hasRoutedWork: false)
 
         #expect(presenter.state == .notShown)
         #expect(recorder.presented.isEmpty)
         #expect(recorder.seenWrites == 0, "A guide that never showed is not seen")
-        #expect(recorder.endings == 1)
     }
 
-    @Test("A sheet a routed request opened on Welcome keeps the guide away, and the sign-in window waits no more")
+    @Test("A sheet a routed request opened on Welcome keeps the guide away")
     func routedWorkWins() {
         let recorder = Recorder()
         let presenter = Self.presenter(recorder)
@@ -91,8 +82,6 @@ struct SetupGuidePresenterTests {
         #expect(recorder.routedWorkAsked.last == true)
         #expect(presenter.state == .notShown)
         #expect(recorder.presented.isEmpty)
-        #expect(!presenter.isPending)
-        #expect(recorder.endings == 1)
     }
 
     @Test("Help > Setup Guide opens it after a launch that did not, and after it was seen")
@@ -106,7 +95,6 @@ struct SetupGuidePresenterTests {
         presenter.presentFromMenu()
         #expect(presenter.state == .presenting)
         #expect(recorder.presented == [.menu])
-        #expect(presenter.isPending)
 
         presenter.guideDidClose()
         presenter.presentFromMenu()

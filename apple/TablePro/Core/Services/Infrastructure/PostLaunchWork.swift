@@ -38,7 +38,6 @@ internal enum PostLaunchWork {
         }
         let supportDirectory = AppStorageEnvironment.shared.supportDirectory
         Task.detached(priority: .utility) { RetiredTableLoadHistory.remove(in: supportDirectory) }
-        SignInPrompt.live.presentIfNeeded()
 
         guard !AppStorageEnvironment.shared.isIsolated else { return }
 

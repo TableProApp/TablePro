@@ -13,7 +13,7 @@ struct LicenseNoticeActionButton: View {
     var body: some View {
         switch action {
         case .signIn:
-            Button(action.title) { SignInWindowController.present() }
+            Button(action.title) { WindowOpener.shared.openAccountSignIn() }
         case .renewSignIn:
             AccountSignInRenewalButton()
         case .purchase, .upgrade:
@@ -164,7 +164,7 @@ extension LicenseNoticeAction {
     func perform(referrer: SupportReferrerArg) {
         switch self {
         case .signIn:
-            SignInWindowController.present()
+            WindowOpener.shared.openAccountSignIn()
         case .renewSignIn:
             Task { await AccountSignInRenewal.run() }
         case .purchase, .upgrade:

@@ -414,7 +414,7 @@ internal struct ShareSheet: View {
         switch model.phase {
         case .signedOut:
             cancelButton
-            Button(String(localized: "Sign In…")) { SignInWindowController.present() }
+            Button(String(localized: "Sign In…")) { model.signIn() }
                 .keyboardShortcut(.defaultAction)
         case .emailUnverified:
             cancelButton

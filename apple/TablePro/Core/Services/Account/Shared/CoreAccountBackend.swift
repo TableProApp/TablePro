@@ -113,23 +113,23 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
 
     func signIn(using authenticator: any WebAuthenticating) async throws(AccountError) {
         let service = try await awaitService()
-        self.authenticator.use(authenticator)
-        defer { self.authenticator.use(nil) }
+        let attempt = self.authenticator.begin(authenticator)
+        defer { self.authenticator.end(attempt) }
         try await Self.signingIn(service, .signIn) { try await service.signIn(cancel: nil) }
     }
 
     func stepUp(acrValues: [String], maxAgeSecs: UInt64?, using authenticator: any WebAuthenticating) async throws(AccountError) {
         let service = try await awaitService()
-        self.authenticator.use(authenticator)
-        defer { self.authenticator.use(nil) }
+        let attempt = self.authenticator.begin(authenticator)
+        defer { self.authenticator.end(attempt) }
         let challenge = StepUpChallengeInfo(acrValues: acrValues, maxAgeSecs: maxAgeSecs)
         try await Self.call(.other) { try await service.stepUp(challenge: challenge, cancel: nil) }
     }
 
     func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError) {
         let service = try await awaitService()
-        self.authenticator.use(authenticator)
-        defer { self.authenticator.use(nil) }
+        let attempt = self.authenticator.begin(authenticator)
+        defer { self.authenticator.end(attempt) }
         let before = service.status()
         do {
             try await service.renewSignIn(cancel: nil)
@@ -261,22 +261,59 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
 // The core calls the callbacks below on threads it lets block; each hops to the main actor and waits there.
 
 // Shows the sign-in page in the window that asked for it, and returns the app.tablepro: redirect.
-nonisolated private final class CoreWebAuthenticator: HostWebAuthenticator, @unchecked Sendable {
-    private let current = OSAllocatedUnfairLock<(any WebAuthenticating)?>(initialState: nil)
-
-    func use(_ authenticator: (any WebAuthenticating)?) {
-        current.withLock { $0 = authenticator }
+nonisolated final class CoreWebAuthenticator: HostWebAuthenticator, @unchecked Sendable {
+    private struct Call: Sendable {
+        let id: UUID
+        let authenticator: any WebAuthenticating
+        // Core threads blocked on a page of this call.
+        var openPages = 0
     }
 
-    func cancel() {
-        let authenticator = current.withLock { $0 }
-        Task { @MainActor in authenticator?.cancel() }
+    // One lock for the calls, their pages and their ends: a page counted before its call ends closes there, and one
+    // asked for after opens none. Calls can overlap, the tour's sheet and the pane's Sign In, so each keeps its own.
+    private let calls = OSAllocatedUnfairLock<[Call]>(initialState: [])
+
+    func begin(_ authenticator: any WebAuthenticating) -> UUID {
+        let call = Call(id: UUID(), authenticator: authenticator)
+        calls.withLock { $0.append(call) }
+        return call.id
     }
 
-    func authenticate(url: String, callbackScheme: String) throws -> String {
-        guard let target = URL(string: url), let authenticator = current.withLock({ $0 }) else {
-            throw HostBrowserError.Failed(detail: "no sign-in window is open")
+    // The call returned, so the core waits on no page of it: one it gave up on, at its timeout, closes here.
+    func end(_ id: UUID) {
+        let open = calls.withLock { calls -> (any WebAuthenticating)? in
+            guard let index = calls.firstIndex(where: { $0.id == id }) else { return nil }
+            let call = calls.remove(at: index)
+            return call.openPages > 0 ? call.authenticator : nil
         }
+        guard let open else { return }
+        Task { @MainActor in open.cancel() }
+    }
+
+    // A call's end closes what the core gave up on. This cancel names no call, so one that landed after the next call
+    // began would close that call's page instead.
+    func cancel() {}
+
+    // The core names no call either, so its page is the newest call's.
+    func authenticate(url: String, callbackScheme: String) throws -> String {
+        guard let target = URL(string: url) else {
+            throw HostBrowserError.Failed(detail: "the sign-in page has no address")
+        }
+        let page = calls.withLock { calls -> (id: UUID, authenticator: any WebAuthenticating)? in
+            guard let index = calls.indices.last else { return nil }
+            calls[index].openPages += 1
+            return (calls[index].id, calls[index].authenticator)
+        }
+        guard let page else {
+            throw HostBrowserError.Failed(detail: "no sign-in page is open")
+        }
+        defer {
+            calls.withLock { calls in
+                guard let index = calls.firstIndex(where: { $0.id == page.id }) else { return }
+                calls[index].openPages -= 1
+            }
+        }
+        let authenticator = page.authenticator
         let result = BlockingResult<Result<URL, AccountError>>()
         Task { @MainActor in
             do throws(AccountError) {
@@ -293,7 +330,7 @@ nonisolated private final class CoreWebAuthenticator: HostWebAuthenticator, @unc
         case .failure(let error)?:
             throw HostBrowserError.Failed(detail: String(describing: error))
         case nil:
-            throw HostBrowserError.Failed(detail: "the sign-in window gave no answer")
+            throw HostBrowserError.Failed(detail: "the sign-in page gave no answer")
         }
     }
 }

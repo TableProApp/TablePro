@@ -1,6 +1,7 @@
 import SwiftUI
 
-// A sheet over Settings > Account, or a step of the sign-in window with Back (HIG Sheets: one sheet at a time).
+// A sheet over Settings > Account, or a step of the sign-in sheet with Back. Either way the key steps a removal opens
+// show in its place, never as a sheet on it (HIG Sheets: one sheet at a time).
 internal struct DeviceLimitView: View {
     struct Step {
         let back: () -> Void
@@ -19,6 +20,33 @@ internal struct DeviceLimitView: View {
     }
 
     var body: some View {
+        ZStack {
+            if let sheet = model.keys.sheet {
+                AccountKeysSheetContent(sheet: sheet, model: model.keys)
+            } else {
+                deviceList
+            }
+        }
+        .onChange(of: model.closes) { closes in
+            guard closes else { return }
+            if let step { step.resolved() } else { dismiss() }
+        }
+        .modifier(AccountKeysPresentations(model: model.keys, showsSheets: false))
+        .alert(
+            model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
+            isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
+            presenting: model.pendingRemoval
+        ) { row in
+            Button(String(localized: "Remove"), role: .destructive) {
+                Task { await model.remove(row) }
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text("TablePro on that device signs out the next time it checks your account, and this Mac takes its place.")
+        }
+    }
+
+    private var deviceList: some View {
         VStack(spacing: 0) {
             header
 
@@ -66,23 +94,6 @@ internal struct DeviceLimitView: View {
             .padding(16)
         }
         .frame(width: 480)
-        .onChange(of: model.closes) { closes in
-            guard closes else { return }
-            if let step { step.resolved() } else { dismiss() }
-        }
-        .modifier(AccountKeysPresentations(model: model.keys))
-        .alert(
-            model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
-            isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
-            presenting: model.pendingRemoval
-        ) { row in
-            Button(String(localized: "Remove"), role: .destructive) {
-                Task { await model.remove(row) }
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text("TablePro on that device signs out the next time it checks your account, and this Mac takes its place.")
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("device-limit-sheet")
     }

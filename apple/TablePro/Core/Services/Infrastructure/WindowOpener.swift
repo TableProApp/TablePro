@@ -7,6 +7,8 @@ internal enum SettingsRequest: Equatable, Sendable {
     case open(SettingsLocation?)
     // A nil id asks for the first plugin that needs an update.
     case revealPlugin(String?)
+    // The sign-in sheet over Settings > Account, the one place sign-in opens outside the Welcome Tour.
+    case signIn(entersCompanyServer: Bool)
 }
 
 @MainActor
@@ -44,6 +46,10 @@ internal final class WindowOpener: ObservableObject {
 
     internal func openSettings(revealingPlugin pluginId: String?) {
         requestSettings(.revealPlugin(pluginId))
+    }
+
+    internal func openAccountSignIn(entersCompanyServer: Bool = false) {
+        requestSettings(.signIn(entersCompanyServer: entersCompanyServer))
     }
 
     private func requestSettings(_ request: SettingsRequest) {

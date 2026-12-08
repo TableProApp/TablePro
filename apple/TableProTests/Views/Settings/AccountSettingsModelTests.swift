@@ -25,6 +25,65 @@ struct AccountSettingsModelTests {
         #expect(model.content.teams?.first?.hasSeat == false)
     }
 
+    @Test("Signed out, the pane opens one sign-in sheet at a time, at the address step when asked")
+    func presentsOneSignInSheet() throws {
+        let fixture = try AccountFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+
+        model.presentSignIn(entersCompanyServer: true)
+        let first = try #require(model.signInRequest)
+        #expect(first.entersCompanyServer)
+
+        model.presentSignIn()
+        #expect(model.signInRequest == first, "A sheet already up is never replaced or stacked")
+
+        model.signInRequest = nil
+        model.presentSignIn()
+        #expect(model.signInRequest?.entersCompanyServer == false)
+    }
+
+    @Test("While the pane's own Sign In has the browser open, a request opens no second sign-in")
+    func paneSignInHoldsTheSheet() async throws {
+        let fixture = try AccountFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        let browser = OpenBrowser()
+
+        let signIn = Task { await model.signIn(using: browser) }
+        try await waitUntil { browser.isOpen }
+        model.presentSignIn()
+
+        #expect(model.signInRequest == nil)
+        browser.cancel()
+        await signIn.value
+        model.presentSignIn()
+        #expect(model.signInRequest != nil)
+    }
+
+    @Test("Signed out on a company server, Use TablePro's Server goes back to tablepro.app")
+    func backToTableProServer() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.services.chooseServer(URL(string: "https://tablepro.example.com")!)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        #expect(!fixture.services.server.isProduction)
+
+        await model.useTableProServer()
+
+        #expect(fixture.services.server.isProduction)
+        #expect(model.signInFailure == nil)
+        #expect(!model.isBusy)
+    }
+
+    @Test("Signed in, a sign-in request opens no sheet: the pane shows the account")
+    func signedInOpensNoSignIn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+
+        model.presentSignIn()
+
+        #expect(model.signInRequest == nil)
+    }
+
     @Test("A reload that fails keeps the teams and devices it loaded before and says why")
     func failedReloadKeepsData() async throws {
         let fixture = try AccountFixture()

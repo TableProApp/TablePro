@@ -10,6 +10,15 @@ internal struct WelcomeGetStartedItem: Identifiable, Equatable {
         case connection
         case theme
         case signIn
+
+        @MainActor
+        internal func perform(opener: WindowOpener = .shared) {
+            switch self {
+            case .connection: opener.openConnectionForm()
+            case .theme: opener.openSettings(tab: .appearance)
+            case .signIn: opener.openAccountSignIn()
+            }
+        }
     }
 
     internal let kind: Kind
@@ -79,19 +88,11 @@ internal struct WelcomeGetStarted: View {
                 .symbolRenderingMode(.hierarchical)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !item.isDone {
-                Button(item.actionTitle) { perform(item.kind) }
+                Button(item.actionTitle) { item.kind.perform() }
                     .controlSize(.small)
                     .accessibilityIdentifier("welcome-get-started-\(item.kind.rawValue)")
             }
         }
         .padding(.vertical, 6)
-    }
-
-    private func perform(_ kind: WelcomeGetStartedItem.Kind) {
-        switch kind {
-        case .connection: WindowOpener.shared.openConnectionForm()
-        case .theme: WindowOpener.shared.openSettings(tab: .appearance)
-        case .signIn: SignInWindowController.present(purpose: .requested)
-        }
     }
 }

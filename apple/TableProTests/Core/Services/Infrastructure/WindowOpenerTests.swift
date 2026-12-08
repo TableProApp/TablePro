@@ -1,5 +1,7 @@
+import Combine
 import Foundation
 @testable import TablePro
+import TableProFFI
 import Testing
 
 // The presenters are WindowOpener.shared's, so one case at a time.
@@ -183,6 +185,55 @@ struct WindowOpenerTests {
         opener.setSettingsPresenter { settings.append($0) }
 
         #expect(settings == [.open(.root(.ai))])
+    }
+
+    // MARK: - Sign-in entry points, each landing on the sign-in sheet over Settings > Account
+
+    @Test("Sign-in asks Settings for its sheet, on tablepro.app or at the company server address")
+    func signInAsksSettingsForTheSheet() {
+        WindowOpener.shared.openAccountSignIn()
+        WindowOpener.shared.openAccountSignIn(entersCompanyServer: true)
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false), .signIn(entersCompanyServer: true)])
+    }
+
+    @Test("A license notice's Sign In opens the sign-in sheet, from Welcome or a feature gate")
+    func licenseNoticeSignsIn() {
+        LicenseNoticeAction.signIn.perform(referrer: .welcome)
+        LicenseNoticeAction.signIn.perform(referrer: .gate(feature: "sync"))
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false), .signIn(entersCompanyServer: false)])
+    }
+
+    @Test("Get Started's Sign In… opens the sign-in sheet, and its theme item Settings > Appearance")
+    func getStartedSignsIn() {
+        WelcomeGetStartedItem.Kind.signIn.perform()
+        WelcomeGetStartedItem.Kind.theme.perform()
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false), .open(.root(.appearance))])
+    }
+
+    @Test("The support ask's Sign In opens the sign-in sheet")
+    func supportAskSignsIn() {
+        SupportAskCoordinator.Environment.live.signIn()
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false)])
+    }
+
+    @Test("The Share sheet's Sign In… opens the sign-in sheet over Settings, not over the Share sheet")
+    func shareSheetSignsIn() {
+        let model = ShareSheetModel(
+            request: .query(title: "Report", sql: "SELECT 1", dialect: "MySQL"),
+            service: FakeShareService(),
+            isSignedIn: { false },
+            signInChanges: Empty().eraseToAnyPublisher(),
+            copyToClipboard: { _ in }
+        )
+
+        model.signIn()
+
+        #expect(opened.settings == [.signIn(entersCompanyServer: false)])
+        model.close()
     }
 
     @Test("A Settings link routes its pane to the presenter")
