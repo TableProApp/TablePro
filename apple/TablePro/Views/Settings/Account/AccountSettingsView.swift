@@ -321,12 +321,9 @@ private struct AccountPlanSection: View {
 
             if content.isFree {
                 LabeledContent {
-                    Button(String(localized: "Upgrade…")) {
-                        Telemetry.shared.upgradeClicked(from: .settings)
-                        model.openPortal(model.services.portal.portalBilling)
-                    }
-                    .fixedSize()
-                    .accessibilityIdentifier("account-upgrade")
+                    Button(LicensePurchase.title) { model.buyLicense() }
+                        .fixedSize()
+                        .accessibilityIdentifier("account-buy-license")
                 } label: {
                     Text("You're on Free")
                     Text("A paid plan adds the features listed under Features.")

@@ -23,11 +23,10 @@ internal struct AccountFeaturesPage: View {
             Section {
                 if offersPurchase {
                     LabeledContent {
-                        Link(String(localized: "View Plans…"), destination: SupportLinks.pricing(.settings))
+                        LicensePurchaseLink(referrer: .settings)
                             .buttonStyle(.bordered)
                             .fixedSize()
-                            .countsUpgradeClicks(from: .settings)
-                            .accessibilityIdentifier("account-view-plans")
+                            .accessibilityIdentifier("account-buy-license")
                     } label: {
                         Text("Paid plans")
                         Text("Compare what each plan includes.")

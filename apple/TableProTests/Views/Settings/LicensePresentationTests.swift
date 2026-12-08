@@ -87,17 +87,17 @@ struct LicensePresentationTests {
         #expect(Self.gate(.teamLibrary, state)?.alternative == .purchase)
     }
 
-    @Test("An account without the feature is offered the upgrade")
+    @Test("An account without the feature is offered the purchase")
     func upgradeGate() {
         let free = AccountState(isSignedIn: true, entitlement: Self.entitlement(features: [], licenses: []))
         let gate = Self.gate(.teamLibrary, free)
         #expect(gate?.title == "Team Library needs a paid plan")
-        #expect(gate?.action == .upgrade(plan: nil))
+        #expect(gate?.action == .purchase)
         #expect(gate?.alternative == nil)
     }
 
     // E2E 0.89.0-beta.4: a Pro account read "Team Library needs a paid plan".
-    @Test("A Pro account without Team Library is told it needs Team, and offered the upgrade to Team")
+    @Test("A Pro account without Team Library is told in the title it needs Team, and offered the purchase")
     func proAccountNeedsTeam() throws {
         let pro = AccountState(
             isSignedIn: true, entitlement: Self.entitlement(features: Self.proFeatures), plans: Self.catalog, hasPaid: true
@@ -106,8 +106,8 @@ struct LicensePresentationTests {
         for feature in [ProFeature.teamLibrary, .teamCatalog] {
             let gate = try #require(Self.gate(feature, pro))
             #expect(gate.title == String(format: "%@ needs a Team plan", feature.displayName))
-            #expect(gate.action == .upgrade(plan: "team"))
-            #expect(gate.action?.title == "Upgrade to Team")
+            #expect(gate.action == .purchase)
+            #expect(gate.action?.title == "Buy a License")
             #expect(gate.action?.opensPricing == true)
         }
         #expect(Self.gate(.compareSync, pro) == nil)
@@ -120,8 +120,8 @@ struct LicensePresentationTests {
         let gate = try #require(Self.gate(.teamLibrary, pro))
 
         #expect(gate.title == "Team Library isn't included in your plan")
-        #expect(gate.action == .upgrade(plan: nil))
-        #expect(gate.action?.title == "Upgrade Plan")
+        #expect(gate.action == .purchase)
+        #expect(gate.action?.title == "Buy a License")
     }
 
     @Test("A plan this build has no name for is named by neither the gate nor its button")
@@ -135,7 +135,7 @@ struct LicensePresentationTests {
         let gate = try #require(Self.gate(.teamLibrary, pro))
 
         #expect(gate.title == "Team Library isn't included in your plan")
-        #expect(gate.action?.title == "Upgrade Plan")
+        #expect(gate.action?.title == "Buy a License")
     }
 
     @Test("Past the device limit the gate opens the Devices page instead of selling the plan this account holds")
@@ -290,8 +290,8 @@ struct LicensePresentationTests {
 
         let buttons = alert.buttons.map { $0.title }
 
-        #expect(LicenseGateAlert.actions(for: gate) == [.upgrade(plan: nil)])
-        #expect(buttons == [LicenseNoticeAction.upgrade(plan: nil).title, String(localized: "Cancel")])
+        #expect(LicenseGateAlert.actions(for: gate) == [.purchase])
+        #expect(buttons == [LicensePurchase.title, String(localized: "Cancel")])
     }
 
     @Test("Welcome offers sign-in to a Mac with no account")

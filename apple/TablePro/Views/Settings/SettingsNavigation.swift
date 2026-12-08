@@ -250,7 +250,7 @@ extension SettingsPane {
                 String(localized: "Plan"),
                 String(localized: "Sign In"),
                 String(localized: "Sign Out…"),
-                String(localized: "Upgrade…"),
+                LicensePurchase.title,
             ]
         }
     }

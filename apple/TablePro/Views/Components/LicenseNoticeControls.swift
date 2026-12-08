@@ -16,9 +16,8 @@ struct LicenseNoticeActionButton: View {
             Button(action.title) { WindowOpener.shared.openAccountSignIn() }
         case .renewSignIn:
             AccountSignInRenewalButton()
-        case .purchase, .upgrade:
-            Link(action.title, destination: SupportLinks.pricing(referrer))
-                .countsUpgradeClicks(from: referrer)
+        case .purchase:
+            LicensePurchaseLink(referrer: referrer)
         case .openAccountSettings(let page):
             Button(action.title) {
                 WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
@@ -41,6 +40,16 @@ struct LicenseNoticeActionButton: View {
                 }
             }
         }
+    }
+}
+
+struct LicensePurchaseLink: View {
+    let referrer: SupportReferrerArg
+
+    var body: some View {
+        Link(LicensePurchase.title, destination: LicensePurchase.url(referrer))
+            .countsUpgradeClicks(from: referrer)
+            .accessibilityHint(Text("Opens the pricing page in your browser."))
     }
 }
 
@@ -167,9 +176,9 @@ extension LicenseNoticeAction {
             WindowOpener.shared.openAccountSignIn()
         case .renewSignIn:
             Task { await AccountSignInRenewal.run() }
-        case .purchase, .upgrade:
+        case .purchase:
             Telemetry.shared.upgradeClicked(from: referrer)
-            WebPageOpener.open(SupportLinks.pricing(referrer), scope: .https)
+            WebPageOpener.open(LicensePurchase.url(referrer), scope: .https)
         case .openAccountSettings(let page):
             WindowOpener.shared.openSettings(page.map { SettingsLocation(page: $0) } ?? .root(.account))
         case .retryValidation:

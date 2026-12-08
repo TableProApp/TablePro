@@ -421,10 +421,8 @@ internal struct ShareSheet: View {
     @ViewBuilder
     private var plansLink: some View {
         if model.showsPlansLink {
-            Link(String(localized: "See Plans"), destination: SupportLinks.pricing(.share))
-                .countsUpgradeClicks(from: .share)
-                .accessibilityHint(Text("Opens the plans in your browser."))
-                .accessibilityIdentifier("share-sheet-plans")
+            LicensePurchaseLink(referrer: .share)
+                .accessibilityIdentifier("share-sheet-buy-license")
                 .fixedSize()
         }
     }
