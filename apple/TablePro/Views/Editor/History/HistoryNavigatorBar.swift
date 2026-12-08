@@ -87,6 +87,8 @@ struct HistoryNavigatorBar: View {
         .labelStyle(.iconOnly)
         .fixedSize()
         .help(String(localized: "Filter History"))
+        // The filled symbol is the only other sign that a filter narrows the list.
+        .accessibilityValue(state.hasNarrowingFilter ? String(localized: "Filtered") : "")
         .accessibilityIdentifier("query-history-filter-menu")
     }
 
