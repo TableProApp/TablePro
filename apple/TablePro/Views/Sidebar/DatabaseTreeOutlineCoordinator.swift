@@ -287,6 +287,8 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
                 && $0.sidebar?.showsAllSchemas == inputs.sidebar?.showsAllSchemas
                 && $0.sidebar?.showsOnlyRecentTables == inputs.sidebar?.showsOnlyRecentTables
         } ?? false
+        // Another shape draws the selected table in another row, so the window's selection is looked up again.
+        if !keepsShape { isModelSelectionAdoptionPending = true }
         rebuild(inputs: inputs, changingRowsOnly: !forced && keepsShape)
     }
 

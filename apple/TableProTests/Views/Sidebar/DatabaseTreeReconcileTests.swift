@@ -432,6 +432,8 @@ struct DatabaseTreeReconcileTests {
         let fixture = try await makeFixture()
         fixture.sidebarState.showsOnlyRecentTables = true
         fixture.coordinator.reconcile()
+        // Reading the rows lays the outline out, as a window does before the next table opens.
+        #expect(fixture.outlineView.numberOfRows == 0)
         let reloads = fixture.outlineView.reloads
 
         fixture.sidebarState.recentTables = [RecentTableEntry(
@@ -478,8 +480,9 @@ struct DatabaseTreeReconcileTests {
         let section = try #require(fixture.coordinator.resolvedChildren(of: nil).first)
         fixture.outlineView.expandItem(section)
         let recent = try #require(fixture.coordinator.resolvedChildren(of: section).first)
-        let ref = try #require(recent.tableRef)
+        let ref = try #require(recent.recentTableRef)
         fixture.outlineView.selectRowIndexes([fixture.outlineView.row(forItem: recent)], byExtendingSelection: false)
+        try await waitUntil { fixture.coordinator.windowState?.selectedTables == [ref] }
 
         #expect(fixture.coordinator.keyboardRemoveCommand == .removeRecent(ref))
 
@@ -487,6 +490,30 @@ struct DatabaseTreeReconcileTests {
         fixture.coordinator.reconcile()
         _ = try select(fixture, named: "orders")
         #expect(fixture.coordinator.keyboardRemoveCommand == nil)
+        await tearDown(fixture)
+    }
+
+    @Test("Turning the Recent filter off keeps the selected table selected, now on its object row")
+    func recentFilterOffKeepsTheSelection() async throws {
+        let fixture = try await makeFixture()
+        fixture.sidebarState.showsOnlyRecentTables = true
+        fixture.sidebarState.recentTables = [RecentTableEntry(
+            database: "shop", schema: nil, name: "orders", isView: false, objectType: nil, openedAt: Date()
+        )]
+        fixture.coordinator.reconcile()
+        let section = try #require(fixture.coordinator.resolvedChildren(of: nil).first)
+        fixture.outlineView.expandItem(section)
+        let recent = try #require(fixture.coordinator.resolvedChildren(of: section).first)
+        let ref = try #require(recent.recentTableRef)
+        fixture.outlineView.selectRowIndexes([fixture.outlineView.row(forItem: recent)], byExtendingSelection: false)
+        try await waitUntil { fixture.coordinator.windowState?.selectedTables == [ref] }
+
+        fixture.sidebarState.showsOnlyRecentTables = false
+        fixture.coordinator.reconcile()
+
+        let row = fixture.outlineView.row(forItem: try tableRow(fixture, named: "orders"))
+        #expect(row >= 0)
+        #expect(fixture.outlineView.selectedRow == row)
         await tearDown(fixture)
     }
 
