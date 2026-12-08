@@ -22,6 +22,15 @@ pub enum SafeModeLevel {
     ReadOnly,
 }
 
+// The four choices a Safe Mode picker shows. Each Ask tile holds two levels, told apart by asking for every statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SafeModeTile {
+    Off,
+    AskFirst,
+    AskWithProof,
+    ReadOnly,
+}
+
 /// What happens to a statement before it is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WriteGate {
@@ -70,6 +79,30 @@ impl SafeModeLevel {
         if picked == stored.enforced() { stored } else { picked }
     }
 
+    // The six levels map one to one onto a tile and the every-statement switch, so a picker never widens or narrows
+    // what another app stored.
+    pub fn tile(self) -> SafeModeTile {
+        match self {
+            Self::Silent => SafeModeTile::Off,
+            Self::Alert | Self::AlertFull => SafeModeTile::AskFirst,
+            Self::SafeMode | Self::SafeModeFull => SafeModeTile::AskWithProof,
+            Self::ReadOnly => SafeModeTile::ReadOnly,
+        }
+    }
+
+    // The switch counts only on an Ask tile.
+    pub fn from_tile(tile: SafeModeTile, every_statement: bool) -> Self {
+        match (tile, every_statement) {
+            (SafeModeTile::Off, _) => Self::Silent,
+            (SafeModeTile::AskFirst, false) => Self::Alert,
+            (SafeModeTile::AskFirst, true) => Self::AlertFull,
+            (SafeModeTile::AskWithProof, false) => Self::SafeMode,
+            (SafeModeTile::AskWithProof, true) => Self::SafeModeFull,
+            (SafeModeTile::ReadOnly, _) => Self::ReadOnly,
+        }
+    }
+
+    // The every-statement switch.
     pub fn confirms_reads(self) -> bool {
         matches!(self, Self::AlertFull | Self::SafeModeFull)
     }
@@ -184,6 +217,23 @@ mod tests {
             SafeModeLevel::edited(SafeModeLevel::Silent, SafeModeLevel::ReadOnly),
             SafeModeLevel::ReadOnly
         );
+    }
+
+    #[test]
+    fn each_level_is_one_tile_and_switch_and_back() {
+        for level in SafeModeLevel::ALL {
+            assert_eq!(
+                SafeModeLevel::from_tile(level.tile(), level.confirms_reads()),
+                level,
+                "{level:?}"
+            );
+        }
+        assert_eq!(SafeModeLevel::from_tile(SafeModeTile::Off, true), SafeModeLevel::Silent);
+        assert_eq!(
+            SafeModeLevel::from_tile(SafeModeTile::ReadOnly, true),
+            SafeModeLevel::ReadOnly
+        );
+        assert_eq!(SafeModeLevel::SafeModeFull.tile(), SafeModeTile::AskWithProof);
     }
 
     #[test]

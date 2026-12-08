@@ -159,6 +159,28 @@ struct PostgreSQLPlanParserTests {
         #expect(parser.parse(rawText: "[{\"NotAPlan\": {}}]") == nil)
     }
 
+    @Test("A whole row count written as a decimal still counts, and a fraction reads as none")
+    func readsWholeDecimalRowCounts() throws {
+        let raw = """
+        [{"Plan": {"Node Type": "Seq Scan", "Plan Rows": 10, "Actual Rows": 3.00, "Actual Loops": 1,
+          "Plans": [{"Node Type": "Index Scan", "Actual Rows": 0.33, "Actual Loops": 3}]}}]
+        """
+        let plan = try #require(parser.parse(rawText: raw))
+        #expect(plan.rootNode.estimatedRows == 10)
+        #expect(plan.rootNode.actualRows == 3)
+        #expect(plan.rootNode.children.first?.actualRows == nil)
+        #expect(plan.rootNode.children.first?.actualLoops == 3)
+    }
+
+    // Changed on purpose with the core's parser (core ADR 0122): the app printed Foundation's descriptions.
+    @Test("A list or a flag among a node's properties reads as JSON")
+    func readsPropertiesAsJSON() throws {
+        let raw = #"[{"Plan": {"Node Type": "Sort", "Sort Key": ["id", "name"], "Parallel Aware": false}}]"#
+        let plan = try #require(parser.parse(rawText: raw))
+        #expect(plan.rootNode.properties["Sort Key"] == #"["id","name"]"#)
+        #expect(plan.rootNode.properties["Parallel Aware"] == "false")
+    }
+
     @Test("A node with no type is labelled rather than dropped")
     func labelsUnknownNodeType() throws {
         let plan = try #require(parser.parse(rawText: "[{\"Plan\": {\"Total Cost\": 1.0}}]"))

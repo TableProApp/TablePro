@@ -6,6 +6,7 @@ use super::{RunEvent, RunOutcome, RunState};
 use crate::error::CoreError;
 use crate::results::ResultSet;
 use crate::runtime::on_runtime;
+use crate::ui_model::RunOutcomeSummaryInfo;
 
 /// The app's handle on a running statement. Dropping it stops the run.
 #[derive(uniffi::Object)]
@@ -47,6 +48,11 @@ impl QueryRun {
 
     pub fn cancel(&self) {
         self.state.cancel.cancel();
+    }
+
+    // The run's counts so far, which a drain leaves in place.
+    pub fn outcome_summary(&self) -> RunOutcomeSummaryInfo {
+        self.state.summary().into()
     }
 
     /// Waits for the run to end. Dropping the wait leaves the run going.

@@ -27,6 +27,7 @@ use crate::catalog::TableName;
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::results::{ResultSet, ResultStore, ValueKind};
 use crate::runtime::on_runtime;
+use crate::ui_model::ChangeSummaryInfo;
 
 // What the user put in a cell. An empty text means what `parse_edit_text` says it means for the column.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -152,6 +153,8 @@ pub struct PendingSummary {
     // A save may have landed; saving again is refused until the tab is reloaded or the changes discarded.
     pub outcome_unknown: bool,
     pub saving: bool,
+    // By row, for the pending bar's breakdown: a deleted row with edits counts once, as a delete.
+    pub changes: ChangeSummaryInfo,
 }
 
 // One statement of a save, with the values it binds as they would be written, NULL included.
@@ -536,6 +539,7 @@ impl TableEditor {
             can_redo: tracker.can_redo(),
             outcome_unknown: matches!(state, tablepro_core::edits::PendingState::OutcomeUnknown(_)),
             saving: matches!(state, tablepro_core::edits::PendingState::Saving),
+            changes: tracker.change_summary().into(),
         }
     }
 

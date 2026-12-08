@@ -26,9 +26,10 @@ pub enum AppLink {
         connection: Uuid,
         sql: String,
     },
-    // A pane the app does not know still opens Settings.
+    // A pane or page the app does not know still opens Settings.
     OpenSettings {
         pane: Option<String>,
+        page: Option<String>,
     },
     // Starts the MCP server where Settings has it on, as macOS's MCP bridge launches the app with it.
     StartMcpServer,
@@ -77,9 +78,13 @@ pub fn parse(link: &str) -> Result<AppLink, AppLinkError> {
     let segments = segments(&url)?;
     match host {
         "connect" => connect(&url, &segments),
-        "settings" => Ok(AppLink::OpenSettings {
-            pane: segments.into_iter().next(),
-        }),
+        "settings" => {
+            let mut segments = segments.into_iter();
+            Ok(AppLink::OpenSettings {
+                pane: segments.next(),
+                page: segments.next(),
+            })
+        }
         "integrations" => integrations(&segments),
         _ => Err(AppLinkError::UnknownHost { host: host.to_owned() }),
     }
@@ -233,13 +238,27 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_link_names_its_pane_or_none() {
-        assert_eq!(parse("tablepro://settings"), Ok(AppLink::OpenSettings { pane: None }));
-        assert_eq!(
-            parse("tablepro://settings/notifications/extra?x=1"),
+    fn a_settings_link_names_its_pane_and_page_or_none() {
+        let settings = |pane: Option<&str>, page: Option<&str>| {
             Ok(AppLink::OpenSettings {
-                pane: Some("notifications".to_owned())
+                pane: pane.map(str::to_owned),
+                page: page.map(str::to_owned),
             })
+        };
+
+        assert_eq!(parse("tablepro://settings"), settings(None, None));
+        assert_eq!(parse("tablepro://settings/"), settings(None, None));
+        assert_eq!(
+            parse("tablepro://settings/notifications?x=1"),
+            settings(Some("notifications"), None)
+        );
+        assert_eq!(
+            parse("tablepro://settings/editor/keyboard/extra"),
+            settings(Some("editor"), Some("keyboard"))
+        );
+        assert_eq!(
+            parse("tablepro://settings/plugins/com.example.my%20plugin"),
+            settings(Some("plugins"), Some("com.example.my plugin"))
         );
     }
 

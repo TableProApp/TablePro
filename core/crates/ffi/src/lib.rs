@@ -29,6 +29,7 @@ mod field_trust;
 mod filter;
 mod foreign_import;
 mod history;
+mod history_filter;
 mod host;
 mod host_key;
 mod host_result;
@@ -64,6 +65,7 @@ mod syntax;
 mod table_folders;
 #[cfg(test)]
 mod test_session;
+mod ui_model;
 pub mod window_abi;
 
 pub use account::{
@@ -106,7 +108,9 @@ pub use designer::{
 pub use drivers::{DataModelTag, DriverInfo, EndpointInfo, EngineCategoryTag, ServerNameOverrideTag};
 pub use dump::{DumpProgress, DumpReportRecord, DumpScopeArg};
 pub use editor::{QueryEditor, RunSettings};
-pub use error::{BoxedErrorInfo, CoreError, ErrorInfo, HostKeyFailure, ServerMessage, TlsFailureTag};
+pub use error::{
+    BoxedErrorInfo, CoreError, ErrorCategoryTag, ErrorInfo, HostKeyFailure, RecoveryTag, ServerMessage, TlsFailureTag,
+};
 pub use export::{ExportFormatTag, ExportProgress};
 pub use favourites::{DatabaseEnvironmentTag, FavouriteDatabaseInfo, FavouriteStore, FavouriteTableInfo};
 pub use filter::{
@@ -124,6 +128,10 @@ pub use history::{
     HistoryOutcomeTag, HistoryPageInfo, HistoryRun, HistoryRunDetails, HistorySourceTag, HistoryStatusTag,
     QueryHistoryStore, StatementTypeTag,
 };
+pub use history_filter::{
+    HistoryPaneFilter, HistoryRangeTag, history_pane_filter_default, history_pane_filter_is_default,
+    history_pane_search,
+};
 pub use host::{
     HostConfig, HostSecretError, HostSecretStore, HostSecrets, ProfileKindTag, SecretDeletionTag, SecretItemTag,
     SecretKindTag,
@@ -139,7 +147,10 @@ pub use import::{
     ImportColumnInfo, LineSpan,
 };
 pub use key_read::{KeyKindTag, KeyReader, KeyTtlTag, KeyWindowInfo};
-pub use keymap::{KeymapBindingInfo, KeymapPlatformTag, KeymapPresetInfo, keymap_preset, keymap_presets};
+pub use keymap::{
+    KeymapBindingInfo, KeymapConflictInfo, KeymapContextTag, KeymapPlatformTag, KeymapPresetInfo,
+    keymap_action_context, keymap_conflicts, keymap_preset, keymap_presets,
+};
 pub use library::{
     AiPolicyTag, ConnectionLibrary, ConnectionRecord, ConnectionSecrets, ExternalAccessTag, GroupRecord, ImportSummary,
     LibraryIconRecord, LibrarySnapshot, ProjectRecord, RemoteFileAccessTag, SafeModeTag, SshAuthTag, SshJumpAuthTag,
@@ -212,6 +223,11 @@ pub use sync::{
 };
 pub use syntax::SqlGrammarTag;
 pub use table_folders::{TableFolderItemRecord, TableFolderRecord, TableFolderStore, TableRefRecord};
+pub use ui_model::{
+    ChangeSummaryInfo, DurationDisplayInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,
+    RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TransferItemStateArg, TransferOutcomeInfo,
+    TransferOverallTag, duration_display, resolve_pane_state, safe_mode_axes, safe_mode_for_tile, transfer_outcome,
+};
 
 use secrecy::{ExposeSecret, SecretString};
 
