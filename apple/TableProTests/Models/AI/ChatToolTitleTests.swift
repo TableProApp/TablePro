@@ -10,6 +10,7 @@ import Testing
 
 struct ChatToolTitleTests {
     @Test("Each built-in tool's card says what it does, not its wire name")
+    @MainActor
     func builtInToolsHaveTitles() {
         for tool in ChatToolBootstrap.makeTools() {
             let title = ChatToolTitle.title(forTool: tool.name, input: .object([:]))
