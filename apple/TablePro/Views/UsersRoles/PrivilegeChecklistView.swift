@@ -124,8 +124,7 @@ struct PrivilegeChecklistView: View {
         }
     }
 
-    /// `DisclosureTableRow` is macOS 14, and `@TableRowBuilder` rejects an `if #available`
-    /// inside it, so the whole table branches. The columns are shared.
+    // `DisclosureTableRow` is macOS 14 and `@TableRowBuilder` rejects `if #available`, so the whole table branches.
     @ViewBuilder
     private var table: some View {
         if #available(macOS 14.0, *) {

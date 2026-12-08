@@ -5,7 +5,6 @@
 
 import AppKit
 
-/// A top pane over a collapsible bottom pane, divider thin and remembered.
 @MainActor
 internal final class CollapsibleSplitController: ResizeCursorSplitViewController {
     nonisolated static let defaultTopMinimumThickness: CGFloat = 100
@@ -13,8 +12,7 @@ internal final class CollapsibleSplitController: ResizeCursorSplitViewController
 
     let topItem: NSSplitViewItem
     let bottomItem: NSSplitViewItem
-    /// The divider is draggable and double-clickable, so AppKit owns the collapsed state as much as the
-    /// owner does; a change the user makes is reported back rather than snapped away on the next update.
+    // AppKit owns the collapsed state as much as the owner does, so a user's change is reported, not snapped back.
     var onUserCollapseChange: ((Bool) -> Void)?
 
     private var lastCollapsedState: Bool
