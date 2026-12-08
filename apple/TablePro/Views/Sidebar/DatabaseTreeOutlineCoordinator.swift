@@ -122,10 +122,7 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
             forName: .favoriteTablesDidChange, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                self.reloadFavorites()
-                // A star adds or removes a row of the Favorites section, not only the star on the row.
-                self.scheduleReconcile(forcing: true)
+                self?.applyFavoriteTablesChange()
             }
         }
         favoritesObservers.withLockUnchecked { $0.append(tableObserver) }
@@ -388,6 +385,17 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
     private func reloadFavorites() {
         favoriteTables = favoriteTablesStorage.favorites(for: connectionId)
         favoriteDatabases = favoriteDatabasesStorage.favorites(for: connectionId)
+    }
+
+    // A star repaints in place. Only a change to the tables the Favorites section lists moves rows, and only those.
+    private func applyFavoriteTablesChange() {
+        let listed = favoriteTableRefs()
+        reloadFavorites()
+        guard favoriteTableRefs() != listed else {
+            refreshVisibleRows()
+            return
+        }
+        rebuild(inputs: nil, changingRowsOnly: true)
     }
 
     private func favoriteEntry(for ref: DatabaseTreeTableRef) -> FavoriteTablesStorage.FavoriteEntry {

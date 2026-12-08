@@ -245,12 +245,13 @@ struct RowImportSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             destinationForm
             contentArea
-                .frame(maxWidth: .infinity, minHeight: 260, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if edit == nil {
                 optionsForm
             }
         }
-        .frame(minWidth: 680, idealWidth: 720, minHeight: 440, idealHeight: 520)
+        // The floor keeps the buttons on a 768 pt screen, where the mapping scrolls; the ideal gives it room elsewhere.
+        .frame(minWidth: 680, idealWidth: 720, minHeight: 390, idealHeight: 600)
         .transferFileDrop(isEnabled: edit == nil && isForm, choice: $fileChoice) { urls in
             adoptDroppedFile(urls)
         }

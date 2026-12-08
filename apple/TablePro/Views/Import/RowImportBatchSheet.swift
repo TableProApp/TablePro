@@ -52,6 +52,7 @@ struct RowImportBatchSheet: View {
     }
 
     // A ZStack, not a Group, whose modifiers reach each phase view: a phase switch must not run onDisappear.
+    // No presentation sizing, as in `TransferScaffold`: each phase's frame sizes the sheet and follows it.
     var body: some View {
         ZStack {
             switch phase {
@@ -69,7 +70,6 @@ struct RowImportBatchSheet: View {
                 )
             }
         }
-        .fittedPresentation()
         .background { signatureObservers }
         .task {
             settingsSnapshot = PluginSettingsSnapshot(plugins: batch.formatIds.compactMap {

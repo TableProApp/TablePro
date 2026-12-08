@@ -274,6 +274,11 @@ internal class UITestCase: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
+    // The element's own double-click on a source list row landed on the row's bottom edge and opened nothing.
+    internal func doubleClickAtCenter(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
+    }
+
     // Click the item without probing it: resolving it opens its menu, and the click's own traversal then
     // fails with "open menu during menu traversal".
     internal func menuItem(_ title: String, under menu: String, in app: XCUIApplication) -> XCUIElement {

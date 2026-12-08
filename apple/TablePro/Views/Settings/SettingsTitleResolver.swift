@@ -55,7 +55,7 @@ internal final class SettingsTitleResolver {
             sources.isSignedIn()
         case .page(.slashCommands):
             sources.isAIEnabled()
-        case .page(.mcpApprovals), .page(.mcpTokens):
+        case .page(.mcpApprovals):
             sources.isMCPEnabled()
         case .page:
             true

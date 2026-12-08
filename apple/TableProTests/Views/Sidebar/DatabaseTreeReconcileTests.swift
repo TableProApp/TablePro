@@ -64,7 +64,7 @@ struct DatabaseTreeReconcileTests {
         let scrollView: NSScrollView
     }
 
-    private func makeFixture() async throws -> Fixture {
+    private func makeFixture(favoriteTablesStorage: FavoriteTablesStorage = .shared) async throws -> Fixture {
         let connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
         let driver = MockDatabaseDriver(connection: connection)
         driver.tablesToReturn = [TestFixtures.makeTableInfo(name: "orders"), TestFixtures.makeTableInfo(name: "customers")]
@@ -89,7 +89,7 @@ struct DatabaseTreeReconcileTests {
             databaseType: .mysql,
             connectionId: connection.id
         )
-        let coordinator = DatabaseTreeOutlineCoordinator()
+        let coordinator = DatabaseTreeOutlineCoordinator(favoriteTablesStorage: favoriteTablesStorage)
         coordinator.connectionId = connection.id
         coordinator.databaseType = .mysql
         coordinator.sidebarState = sidebarState
@@ -301,6 +301,38 @@ struct DatabaseTreeReconcileTests {
 
         #expect(fixture.outlineView.numberOfChildren(ofItem: section) == 3)
         #expect(fixture.outlineView.row(forItem: try tableRow(fixture, named: "invoices")) >= 0)
+        await tearDown(fixture)
+    }
+
+    @Test("Starring a table adds the Favorites section as row changes, and unstarring takes it away the same way")
+    func favoriteMovesOnlyItsSectionRows() async throws {
+        let favoritesSuite = try EphemeralDefaults()
+        let tracker = SyncJournalRecorder()
+        let storage = FavoriteTablesStorage(userDefaults: favoritesSuite.defaults, syncJournal: tracker.journal)
+        let fixture = try await makeFixture(favoriteTablesStorage: storage)
+        let orders = try tableRow(fixture, named: "orders")
+        let ref = try #require(orders.tableRef)
+        let reloads = fixture.outlineView.reloads
+        func favoritesSection() -> DatabaseTreeNode? {
+            fixture.coordinator.resolvedChildren(of: nil).first { $0.id == DatabaseTreeNode.favoritesSectionId }
+        }
+
+        fixture.coordinator.toggleFavorite(ref)
+        try await waitUntil { favoritesSection() != nil }
+
+        let section = try #require(favoritesSection())
+        #expect(fixture.outlineView.row(forItem: section) >= 0)
+        #expect(fixture.outlineView.reloads == reloads)
+        #expect(fixture.outlineView.insertedRows >= 1)
+        #expect(try tableRow(fixture, named: "orders") === orders)
+
+        fixture.coordinator.toggleFavorite(ref)
+        try await waitUntil { favoritesSection() == nil }
+
+        #expect(fixture.outlineView.row(forItem: section) < 0)
+        #expect(fixture.outlineView.reloads == reloads)
+        #expect(fixture.outlineView.removedRows >= 1)
+        #expect(fixture.outlineView.row(forItem: orders) >= 0)
         await tearDown(fixture)
     }
 

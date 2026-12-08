@@ -13,7 +13,9 @@ final class RowImportSourceNameUITests: UITestCase {
         XCTAssertTrue(dataWindow.waitToExist(timeout: 30), "\(fileName) produced no data file window")
         let sheet = openRowImportSheet(from: dataWindow, titled: fileName, into: launch.window, in: app)
 
-        let title = sheet.staticTexts.matching(NSPredicate(format: "value == %@", fileName)).firstMatch
+        // The title is a heading, which publishes its text as the label rather than the value.
+        let title = sheet.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", fileName, fileName))
+            .firstMatch
         XCTAssertTrue(title.waitToExist(timeout: 10), "The sheet must be titled after \(fileName)")
 
         let newTable = sheet.radioButtons["New table"].firstMatch
