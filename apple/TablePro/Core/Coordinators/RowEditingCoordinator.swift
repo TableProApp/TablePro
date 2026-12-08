@@ -322,7 +322,7 @@ final class RowEditingCoordinator: ObservableObject {
             columnName: tableRows.columns[columnIndex],
             rowIDs: rowIDs,
             rowsAsRead: rowsAsRead,
-            origin: ValueEditOrigin(table: tab.tableContext.valueEditTable, columns: tableRows.columns)
+            origin: ValueEditOrigin(table: tab.valueEditTable, columns: tableRows.columns)
         )
     }
 
@@ -331,7 +331,7 @@ final class RowEditingCoordinator: ObservableObject {
     func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget? {
         guard let tab = parent.tabManager.tabs.first(where: { $0.id == target.tabId }) else { return nil }
         let tableRows = parent.tabSessionRegistry.tableRows(for: target.tabId)
-        guard ValueEditOrigin(table: tab.tableContext.valueEditTable, columns: tableRows.columns) == target.origin,
+        guard ValueEditOrigin(table: tab.valueEditTable, columns: tableRows.columns) == target.origin,
               let columnIndex = tableRows.columns.firstIndex(of: target.columnName) else { return nil }
         let keyColumns = parent.changeManager(forTab: target.tabId).primaryKeyColumns.compactMap {
             tableRows.columns.firstIndex(of: $0)

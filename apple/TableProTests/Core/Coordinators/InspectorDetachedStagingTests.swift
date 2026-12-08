@@ -177,6 +177,52 @@ struct InspectorDetachedStagingTests {
         #expect(!fixture.coordinator.changeManager(forTab: other).hasChanges)
     }
 
+    @Test("A value window never follows its key into a pinned result read from another schema")
+    func valueWindowStaysOnItsResultsSchema() throws {
+        var tab = QueryTab(title: "Query 1", query: "SELECT * FROM users", tabType: .query, tableName: "users")
+        tab.tableContext.databaseName = "app"
+        tab.tableContext.schemaName = "public"
+        tab.tableContext.primaryKeyColumns = ["id"]
+        tab.tableContext.isEditable = true
+        tab.execution.lastExecutedAt = Date()
+        let staging = ResultSet(label: "users", tableRows: Self.userRows([("1", "Alice"), ("2", "Bob")]))
+        staging.origin = ResultOrigin(
+            tableName: "users", schemaName: "staging", databaseName: "app",
+            primaryKeyColumns: ["id"], isEditable: true, keysResolved: true
+        )
+        staging.isPinned = true
+        let live = ResultSet(label: "users", tableRows: Self.userRows([("1", "Dan"), ("2", "Erin")]))
+        live.origin = ResultOrigin(
+            tableName: "users", schemaName: "public", databaseName: "app",
+            primaryKeyColumns: ["id"], isEditable: true, keysResolved: true
+        )
+        tab.display.resultSets = [staging, live]
+        tab.display.activeResultSetId = live.id
+        fixture.addTab(tab, rows: live.tableRows)
+        fixture.coordinator.changeManager(forTab: tab.id).configureForTable(
+            tableName: "users",
+            columns: Self.userColumns,
+            primaryKeyColumns: ["id"],
+            databaseType: .postgresql,
+            generatedColumns: [],
+            triggerReload: false
+        )
+
+        show(tab: tab.id, rowIDs: [.existing(1)])
+        let first = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+        fixture.coordinator.applyResultSetSwitch(to: staging.id, in: tab.id)
+        #expect(first.commit("Zed") == .rowGone)
+        #expect(!fixture.coordinator.changeManager(forTab: tab.id).hasChanges)
+
+        // The same result read again keeps its window on the record.
+        fixture.coordinator.applyResultSetSwitch(to: live.id, in: tab.id)
+        show(tab: tab.id, rowIDs: [.existing(1)])
+        let second = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+        fixture.coordinator.setActiveTableRows(Self.userRows([("2", "Erin"), ("1", "Dan")]), for: tab.id)
+        #expect(second.commit("Zoe") == .staged)
+        #expect(change(in: tab.id, rowID: .existing(0), column: 1)?.newValue == .text("Zoe"))
+    }
+
     @Test("a row deleted after the window opened takes no edit")
     func refusesADeletedRow() throws {
         let users = usersTab()

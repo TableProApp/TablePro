@@ -96,12 +96,24 @@ final class ValueEditSession: ObservableObject {
 struct ValueEditOrigin: Equatable {
     let table: String?
     let columns: [String]
+
+    static func table(database: String, schema: String?, name: String?) -> String? {
+        guard let name else { return nil }
+        return [database, schema ?? "", name].joined(separator: "\u{1}")
+    }
 }
 
-extension TabTableContext {
-    var valueEditTable: String? {
-        guard let tableName else { return nil }
-        return [databaseName, schemaName ?? "", tableName].joined(separator: "\u{1}")
+extension QueryTab {
+    // A query tab keeps one schema binding while a pinned result can come from another schema, so the shown result names it.
+    @MainActor var valueEditTable: String? {
+        if tabType == .query, let origin = display.activeResultSet?.origin {
+            return ValueEditOrigin.table(database: origin.databaseName, schema: origin.schemaName, name: origin.tableName)
+        }
+        return ValueEditOrigin.table(
+            database: tableContext.databaseName,
+            schema: tableContext.schemaName,
+            name: tableContext.tableName
+        )
     }
 }
 
