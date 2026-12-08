@@ -60,7 +60,8 @@ struct EditorCodeEditor: View {
             borderType: .noBorder,
             movesFocusOnTab: true,
             style: language == .plain ? .plain : .code,
-            drawsBackground: false
+            drawsBackground: false,
+            accessibilityLabel: sectionTitle
         )
         .accessibilityIdentifier(row.accessibilityIdentifier)
         if language == .plain {
@@ -68,6 +69,11 @@ struct EditorCodeEditor: View {
         } else {
             field.themeBackground(.editorBackground, native: Color.clear, in: Self.wellShape)
         }
+    }
+
+    // The section header names the editor on screen, so it names it for VoiceOver too.
+    private var sectionTitle: String? {
+        store.layout.facets.lazy.compactMap { $0.section(containing: row)?.title }.first
     }
 
     private var font: NSFont {

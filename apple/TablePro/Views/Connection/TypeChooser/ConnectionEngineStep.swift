@@ -138,6 +138,7 @@ struct ConnectionEngineStep: View {
                     }
                 }
                 .listStyle(.inset)
+                .accessibilityLabel(String(localized: "Database Type"))
                 .contextMenu(forSelectionType: DatabaseType.self) { _ in
                     EmptyView()
                 } primaryAction: { selection in
