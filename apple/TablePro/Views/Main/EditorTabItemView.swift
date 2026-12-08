@@ -462,6 +462,10 @@ extension EditorTabItemView: NSDraggingSource {
 
     internal func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 
+    internal func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        strip?.dragMoved(to: screenPoint)
+    }
+
     internal func draggingSession(
         _ session: NSDraggingSession,
         endedAt screenPoint: NSPoint,

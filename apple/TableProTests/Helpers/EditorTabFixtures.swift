@@ -19,6 +19,7 @@ internal final class EditorTabCommandRecorder {
     var tornOff: [(UUID, NSPoint?)] = []
     var moved: [(UUID, Int)] = []
     var received: [(UUID, Int)] = []
+    var dragPoints: [NSPoint?] = []
     var newTabCount = 0
 }
 
@@ -67,6 +68,7 @@ extension EditorTabCommands {
                 return true
             },
             isOverTabStrip: { _ in false },
+            dragMoved: { recorder.dragPoints.append($0) },
             moveToConnection: { recorder.movedToConnection.append($0) },
             offersMoveToConnection: { _ in offersMoveToConnection },
             canMoveToConnection: { _ in canMoveToConnection }

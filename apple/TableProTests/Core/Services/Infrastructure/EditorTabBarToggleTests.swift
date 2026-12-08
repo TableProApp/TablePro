@@ -110,18 +110,46 @@ extension GlobalStateSuites {
             #expect(item.state == .on)
         }
 
-        @Test("A hidden bar leaves Rename Tab with nowhere to type, so it dims")
-        func renameFollowsTheBar() async throws {
+        @Test("Rename Tab over a lone tab shows the bar for the edit and hides it once the edit ends")
+        func renameShowsTheBarForTheEdit() async throws {
             let fixture = try await Self.mountedWindow("Tab bar rename")
             defer { Self.close(fixture) }
             let rename = #selector(MainSplitViewController.renameEditorTab(_:))
+            let strip = fixture.workspace.panes.tabStrip.stripView
             try #require(fixture.split.canRenameSelectedEditorTab)
-
-            #expect(!MainSplitViewController.isEnabled(rename, context: fixture.split.menuValidationContext))
-
-            AppSettingsManager.shared.tabs.alwaysShowTabBar = true
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
 
             #expect(MainSplitViewController.isEnabled(rename, context: fixture.split.menuValidationContext))
+
+            fixture.split.renameEditorTab(nil)
+            #expect(strip.isRenaming)
+            try await waitUntil { !fixture.split.tabBarHost.isHidden }
+
+            strip.endRename(commit: false)
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
+            #expect(fixture.split.tabBarHolds.isEmpty)
+        }
+
+        @Test("A tab dragged over another window of its connection shows that window's bar until it leaves")
+        func dragShowsTheBarUnderIt() async throws {
+            let fixture = try await Self.mountedWindow("Tab bar drag")
+            defer { Self.close(fixture) }
+            let connectionId = fixture.workspace.connectionId
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
+            let frame = fixture.window.frame
+            let inside = NSPoint(x: frame.midX, y: frame.midY)
+
+            MainSplitViewController.holdTabBarUnderDrag(ofTabFrom: UUID(), at: inside)
+            #expect(fixture.split.tabBarHolds.isEmpty)
+
+            MainSplitViewController.holdTabBarUnderDrag(ofTabFrom: connectionId, at: inside)
+            // Another window can sit over the offscreen one, and then nothing here is under the drag.
+            guard fixture.split.tabBarHolds == [.drag] else { return }
+            try await waitUntil { !fixture.split.tabBarHost.isHidden }
+
+            MainSplitViewController.holdTabBarUnderDrag(ofTabFrom: connectionId, at: nil)
+            #expect(fixture.split.tabBarHolds.isEmpty)
+            try await waitUntil { fixture.split.tabBarHost.isHidden }
         }
 
         @Test("Keep Tab Open keeps a lone preview tab while the bar is hidden")

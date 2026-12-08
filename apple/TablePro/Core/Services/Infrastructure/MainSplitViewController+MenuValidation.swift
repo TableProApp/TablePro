@@ -509,7 +509,7 @@ extension MainSplitViewController: NSMenuItemValidation {
 
         // The name is typed into the strip, so a hidden strip leaves nowhere to type it.
         case #selector(renameEditorTab(_:)):
-            return context.isConnected && context.showsEditorTabStrip && context.canRenameEditorTab
+            return context.isConnected && context.canRenameEditorTab
 
         case #selector(keepEditorTabOpen(_:)):
             return context.isConnected && context.canKeepEditorTabOpen

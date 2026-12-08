@@ -181,6 +181,8 @@ struct EditorTabStripChromeTests {
             #expect(strip.selectionView is NSGlassEffectView)
         }
         #expect(!strip.selectionView.isHidden)
+        #expect(strip.selectionView.alphaValue == 1)
+        #expect(strip.selectionView.window === strip.window)
         #expect(strip.selectionView.frame == first.frame)
 
         let titles = ["Album", "Artist", "Customer"]

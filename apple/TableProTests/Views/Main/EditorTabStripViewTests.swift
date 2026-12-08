@@ -175,6 +175,21 @@ struct EditorTabStripViewTests {
         #expect(!opens(canTearOff: false))
     }
 
+    // The window under the drag shows its hidden bar from these, and lets it go on the nil.
+    @Test("A dragged tab reports where it is, and that it ended")
+    func dragReportsItsPosition() throws {
+        let recorder = EditorTabCommandRecorder()
+        let (strip, window) = makeStrip(recorder: recorder)
+        defer { window.orderOut(nil) }
+        let view = try #require(strip.itemView(for: strip.items[1].id))
+        let point = NSPoint(x: 40, y: 60)
+
+        strip.dragMoved(to: point)
+        strip.dragDidEnd(of: view, at: point, operation: .move)
+
+        #expect(recorder.dragPoints == [point, nil])
+    }
+
     @Test("The new tab button runs the command")
     func newTabButton() {
         let recorder = EditorTabCommandRecorder()

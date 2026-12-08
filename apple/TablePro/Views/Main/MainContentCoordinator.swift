@@ -273,6 +273,9 @@ final class MainContentCoordinator: ObservableObject {
     var dataGridEntries: [UUID: DataTabGridEntry] = [:]
     let gridCellsEdited = PassthroughSubject<Void, Never>()
 
+    // Work the toolbar's pending flag misses, such as a Create Table draft not yet ready to create.
+    let unsavedWorkChanged = PassthroughSubject<Void, Never>()
+
     // One-shot: set on an explicit open (Return, double-click), consumed by the grid to take focus. Never set on selection.
     var pendingGridFocusOnOpen = false
 

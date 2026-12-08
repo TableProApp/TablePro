@@ -116,6 +116,9 @@ internal final class MainSplitViewController: NSSplitViewController {
     let tabBar = EditorTabBarController()
     internal private(set) var tabBarHost: SplitItemTopBar!
 
+    // Shows the bar over a single tab while it is renamed or another window's tab is dragged over this one.
+    var tabBarHolds: Set<EditorTabBarHold> = []
+
     var hostsDetachedTab = false
 
     // MARK: - Panel Layout State

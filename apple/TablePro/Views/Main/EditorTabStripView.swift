@@ -35,6 +35,10 @@ internal final class EditorTabStripView: NSView {
     private var laidOutWidth: CGFloat = 0
     private var windowSubscriptions: Set<AnyCancellable> = []
     private var renameSession: EditorTabRenameSession?
+    // Called once when the current edit ends, however it ends.
+    internal var onRenameEnd: (() -> Void)?
+
+    internal var isRenaming: Bool { renameSession != nil }
     private var renameClickMonitor: Any?
     private var pendingRenameId: UUID?
 
@@ -335,6 +339,11 @@ internal final class EditorTabStripView: NSView {
     internal func endRename(commit: Bool, restoringFocus: Bool = true) {
         guard let session = renameSession else { return }
         renameSession = nil
+        defer {
+            let ended = onRenameEnd
+            onRenameEnd = nil
+            ended?()
+        }
         stopWatchingForClickAway()
         guard let view = itemViews[session.tabId] else { return }
         // Text an input method is still composing has posted no change yet, and resigning commits it into the field.
@@ -523,7 +532,12 @@ internal final class EditorTabStripView: NSView {
         self.dragCancelMonitor = nil
     }
 
+    internal func dragMoved(to screenPoint: NSPoint) {
+        commands?.dragMoved(screenPoint)
+    }
+
     internal func dragDidEnd(of view: EditorTabItemView, at screenPoint: NSPoint, operation: NSDragOperation) {
+        defer { commands?.dragMoved(nil) }
         let id = view.item.id
         let wasCancelled = dragWasCancelled || isPrimaryButtonDown()
         stopWatchingForDragCancel()
