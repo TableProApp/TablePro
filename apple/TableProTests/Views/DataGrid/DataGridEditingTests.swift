@@ -144,6 +144,25 @@ struct EditingGrid {
 
 @MainActor
 struct DataGridEditingTests {
+    // MARK: - Context menu
+
+    @Test("The row menu shows the key the menu bar binds to the same command")
+    func rowMenuShowsShortcuts() throws {
+        let grid = EditingGrid()
+        defer { grid.tearDown() }
+        let keyboard = AppSettingsManager.shared.keyboard
+        let menu = try #require(grid.controller.buildRowMenu(row: 0, displayColumn: 1))
+
+        for (title, action) in [("Copy", ShortcutAction.copy), ("Paste", .paste)] {
+            let item = try #require(menu.items.first { $0.title == title })
+            let bound = try #require(keyboard.menuKeyEquivalent(for: action))
+            #expect(item.keyEquivalent == bound.characters)
+            #expect(item.keyEquivalentModifierMask == bound.modifiers)
+        }
+        #expect(DataGridViewController.shortcut(for: .null) == .setValueNull)
+        #expect(DataGridViewController.shortcut(for: .uuid(.v7)) == .generateUUIDv7)
+    }
+
     // MARK: - Field lifecycle
 
     @Test("Beginning an edit mounts the field in that one cell and hands it the field editor")
@@ -728,18 +747,47 @@ struct DataGridTextEditorPopoverTests {
         return Outcome(handled: handled, ending: ending, text: text)
     }
 
-    @Test("Return commits what was typed and Escape cancels it")
+    @Test("Return commits a one-line value and Escape cancels it")
     func returnCommitsEscapeCancels() {
-        let committed = makePopover("a\nb", selection: NSRange(location: 0, length: 0))
-        committed.textView.string = "a\nbc"
+        let committed = makePopover(String(repeating: "a", count: 300), selection: NSRange(location: 0, length: 0))
+        committed.textView.string = "abc"
         let returned = send(#selector(NSResponder.insertNewline(_:)), to: committed)
         #expect(returned.handled)
         #expect(returned.ending == .commit(nil))
-        #expect(returned.text == "a\nbc")
+        #expect(returned.text == "abc")
 
         let cancelled = send(#selector(NSResponder.cancelOperation(_:)), to: makePopover("a\nb", selection: NSRange(location: 0, length: 0)))
         #expect(cancelled.handled)
         #expect(cancelled.ending == .cancel)
+    }
+
+    @Test("In a value with a line break Return is left to the text view, and Command-Return commits")
+    func multiLineReturnInsertsALine() throws {
+        let popover = makePopover("a\nb", selection: NSRange(location: 3, length: 0))
+        let returned = send(#selector(NSResponder.insertNewline(_:)), to: popover)
+        #expect(!returned.handled)
+        #expect(returned.ending == nil)
+
+        var ending: DataGridTextEditorPopover.Ending?
+        popover.onEnd = { reported, _ in ending = reported }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(popover.textView)
+        window.makeFirstResponder(popover.textView)
+        let commandReturn = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        #expect(popover.textView.performKeyEquivalent(with: commandReturn))
+        #expect(ending == .commit(nil))
+        popover.textView.removeFromSuperview()
+    }
+
+    @Test("A read-only viewer closes on Return whatever the value")
+    func viewerClosesOnReturn() {
+        let viewer = send(#selector(NSResponder.insertNewline(_:)), to: makePopover("a\nb", selection: NSRange(location: 0, length: 0), isEditable: false))
+        #expect(viewer.handled)
+        #expect(viewer.ending == .cancel)
     }
 
     // Option-Return is insertNewlineIgnoringFieldEditor:, which a plain text view answers with a line break.

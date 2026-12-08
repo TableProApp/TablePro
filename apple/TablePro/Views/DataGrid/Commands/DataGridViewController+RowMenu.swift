@@ -55,19 +55,39 @@ extension DataGridViewController {
         return menu
     }
 
-    func menuItem(_ title: String, _ action: Selector?, _ represented: Any?) -> NSMenuItem {
+    // The shortcut shows the key the menu bar binds to the same command, as the user set it in Settings.
+    func menuItem(_ title: String, _ action: Selector?, _ represented: Any?, shortcut: ShortcutAction? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         item.representedObject = represented
+        if let shortcut {
+            MenuItemFactory.apply(shortcut: shortcut, keyboard: AppSettingsManager.shared.keyboard, to: item)
+        }
         return item
+    }
+
+    static func shortcut(for command: SetValueCommand) -> ShortcutAction? {
+        switch command {
+        case .empty: .setValueEmpty
+        case .null: .setValueNull
+        case .defaultValue: .setValueDefault
+        case .uuid(.v4): .generateUUIDv4
+        case .uuid(.v7): .generateUUIDv7
+        case .expression: nil
+        }
     }
 
     // MARK: - Groups
 
     private func copyItems(scope: DataGridCommandScope, context: DataGridMenuContext, cell: DataGridCommandCell?) -> [NSMenuItem] {
-        var items = [menuItem(String(localized: "Copy"), #selector(copy(_:)), context)]
+        var items = [menuItem(String(localized: "Copy"), #selector(copy(_:)), context, shortcut: .copy)]
         if cell != nil {
-            items.append(menuItem(String(localized: "Copy Cell Value"), #selector(GridCopyCommandResponding.copyCellValue(_:)), context))
+            items.append(menuItem(
+                String(localized: "Copy Cell Value"),
+                #selector(GridCopyCommandResponding.copyCellValue(_:)),
+                context,
+                shortcut: .copyCellValue
+            ))
         }
         if model.configuration.appliesRowCopyFormat {
             items.append(copyAsItem(scope: scope, context: context, includesInClause: cell != nil))
@@ -79,7 +99,7 @@ extension DataGridViewController {
             }
         }
         if model.configuration.isEditable {
-            items.append(menuItem(String(localized: "Paste"), #selector(paste(_:)), context))
+            items.append(menuItem(String(localized: "Paste"), #selector(paste(_:)), context, shortcut: .paste))
         }
         return items
     }
@@ -87,32 +107,43 @@ extension DataGridViewController {
     private func copyAsItem(scope: DataGridCommandScope, context: DataGridMenuContext, includesInClause: Bool) -> NSMenuItem {
         let commands = gridCommands
         let submenu = NSMenu()
-        let formats: [(String, Selector)] = [
-            (String(localized: "Rows"), #selector(GridRowCopyCommandResponding.copySelectedRows(_:))),
-            (String(localized: "With Headers"), #selector(GridRowCopyCommandResponding.copyRowsWithHeaders(_:))),
-            (String(localized: "JSON"), #selector(GridRowCopyCommandResponding.copyRowsAsJson(_:))),
-            (String(localized: "CSV"), #selector(GridCopyCommandResponding.copyRowsAsCsv(_:))),
-            (String(localized: "CSV with Headers"), #selector(GridCopyCommandResponding.copyRowsAsCsvWithHeaders(_:))),
-            (String(localized: "Markdown"), #selector(GridCopyCommandResponding.copyRowsAsMarkdown(_:))),
+        let formats: [(String, Selector, ShortcutAction)] = [
+            (String(localized: "Rows"), #selector(GridRowCopyCommandResponding.copySelectedRows(_:)), .copyRowsExplicit),
+            (String(localized: "With Headers"), #selector(GridRowCopyCommandResponding.copyRowsWithHeaders(_:)), .copyWithHeaders),
+            (String(localized: "JSON"), #selector(GridRowCopyCommandResponding.copyRowsAsJson(_:)), .copyAsJson),
+            (String(localized: "CSV"), #selector(GridCopyCommandResponding.copyRowsAsCsv(_:)), .copyAsCsv),
+            (
+                String(localized: "CSV with Headers"),
+                #selector(GridCopyCommandResponding.copyRowsAsCsvWithHeaders(_:)),
+                .copyAsCsvWithHeaders
+            ),
+            (String(localized: "Markdown"), #selector(GridCopyCommandResponding.copyRowsAsMarkdown(_:)), .copyAsMarkdown),
         ]
-        for (title, action) in formats {
-            submenu.addItem(menuItem(title, action, context))
+        for (title, action, shortcut) in formats {
+            submenu.addItem(menuItem(title, action, context, shortcut: shortcut))
         }
         if includesInClause, commands.inClauseColumn(scope) != nil {
-            submenu.addItem(menuItem(String(localized: "IN Clause"), #selector(GridCopyCommandResponding.copyRowsAsInClause(_:)), context))
+            submenu.addItem(menuItem(
+                String(localized: "IN Clause"),
+                #selector(GridCopyCommandResponding.copyRowsAsInClause(_:)),
+                context,
+                shortcut: .copyAsInClause
+            ))
         }
         if commands.canCopyAsInsert(scope) {
             submenu.addItem(.separator())
             submenu.addItem(menuItem(
                 String(localized: "INSERT Statement(s)"),
                 #selector(GridCopyCommandResponding.copyRowsAsInsertStatements(_:)),
-                context
+                context,
+                shortcut: .copyAsInsert
             ))
             if commands.canCopyAsUpdate(scope) {
                 submenu.addItem(menuItem(
                     String(localized: "UPDATE Statement(s)"),
                     #selector(GridCopyCommandResponding.copyRowsAsUpdateStatements(_:)),
-                    context
+                    context,
+                    shortcut: .copyAsUpdate
                 ))
             }
         }
@@ -124,7 +155,12 @@ extension DataGridViewController {
     private func resultItems(context: DataGridMenuContext, cell: DataGridCommandCell?) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         if cell != nil, let focus = context.scope(in: model).focus, let editor = valueEditor(at: focus) {
-            items.append(menuItem(Self.valueEditorTitle(editor), #selector(openValueEditorFromMenu(_:)), context))
+            items.append(menuItem(
+                Self.valueEditorTitle(editor),
+                #selector(openValueEditorFromMenu(_:)),
+                context,
+                shortcut: .openValueEditor
+            ))
         }
         if gridCommands.offers(.showRowsAsJSON) {
             items.append(menuItem(String(localized: "Show Row as JSON"), #selector(showRowsAsJSONFromMenu(_:)), context))
@@ -153,7 +189,12 @@ extension DataGridViewController {
             ))
         }
         guard hasValue, commands.offers(.navigateForeignKey) else { return items }
-        items.append(menuItem(String(localized: "Preview Referenced Row"), #selector(previewForeignKeyFromMenu(_:)), context))
+        items.append(menuItem(
+            String(localized: "Preview Referenced Row"),
+            #selector(previewForeignKeyFromMenu(_:)),
+            context,
+            shortcut: .previewFKReference
+        ))
         items.append(menuItem(
             String(format: String(localized: "Open %@"), info.referencedTable),
             #selector(openForeignKeyFromMenu(_:)),
@@ -182,7 +223,8 @@ extension DataGridViewController {
             submenu.addItem(menuItem(
                 SetValueOptions.title(for: command),
                 #selector(applySetValueFromMenu(_:)),
-                DataGridSetValueChoice(context: context, command: command)
+                DataGridSetValueChoice(context: context, command: command),
+                shortcut: Self.shortcut(for: command)
             ))
         }
         if commands.isSetCellsToValueOffered(for: targets) {
@@ -192,7 +234,8 @@ extension DataGridViewController {
             submenu.addItem(menuItem(
                 String(localized: "Set Cells to Value…"),
                 #selector(SetValueCommandResponding.setCellsToValue(_:)),
-                context
+                context,
+                shortcut: .setCellsToValue
             ))
         }
         var items: [NSMenuItem] = []
@@ -210,7 +253,12 @@ extension DataGridViewController {
     private func exportItems(context: DataGridMenuContext) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         if gridCommands.offers(.exportResults) {
-            items.append(menuItem(String(localized: "Export Results…"), #selector(exportResultsFromMenu(_:)), context))
+            items.append(menuItem(
+                String(localized: "Export Results…"),
+                #selector(exportResultsFromMenu(_:)),
+                context,
+                shortcut: .exportResults
+            ))
         }
         if gridCommands.offers(.shareResult), ShareAvailability.isAvailable {
             items.append(menuItem(String(localized: "Share Result…"), #selector(shareResultFromMenu(_:)), context))
@@ -224,10 +272,15 @@ extension DataGridViewController {
     private func rowItems(context: DataGridMenuContext) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         if gridCommands.offers(.duplicateRows) {
-            items.append(menuItem(String(localized: "Duplicate"), #selector(duplicateRowsFromMenu(_:)), context))
+            items.append(menuItem(
+                String(localized: "Duplicate"),
+                #selector(duplicateRowsFromMenu(_:)),
+                context,
+                shortcut: .duplicateRow
+            ))
         }
         if gridCommands.offers(.deleteRows) {
-            items.append(menuItem(String(localized: "Delete"), #selector(delete(_:)), context))
+            items.append(menuItem(String(localized: "Delete"), #selector(delete(_:)), context, shortcut: .delete))
         }
         return items
     }

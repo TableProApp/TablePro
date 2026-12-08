@@ -24,14 +24,13 @@ extension MainContentCoordinator {
         return model
     }
 
-    /// The commit control and Preview SQL describe the tab on screen only.
+    // The commit control and Preview SQL describe the tab on screen only.
     func publishUserTypeEditorState(tabId: UUID, hasChanges: Bool) {
         guard tabManager.selectedTabId == tabId else { return }
         toolbarState.hasTypeChanges = hasChanges
     }
 
-    /// `onDisappear` is not ordered against the incoming view's `onAppear`, so the flag is set for
-    /// whatever is selected now rather than cleared.
+    // `onDisappear` is not ordered against the incoming `onAppear`, so the flag follows the selected tab.
     func releaseUserTypeEditorState(tabId: UUID) {
         guard tabManager.selectedTabId != tabId else { return }
         let selected = tabManager.selectedTabId.flatMap { userTypeEditors[$0] }
@@ -92,8 +91,7 @@ extension MainContentCoordinator {
 
     // MARK: - Tables using a type
 
-    /// A column declared with a type takes its labels, fields and checks from it, so after a change
-    /// to a type every table tab on that database, in every window, reads its definition again.
+    // A column takes labels, fields and checks from its type, so every table tab on the database rereads.
     static func refreshTableDefinitions(connectionId: UUID, database: String) {
         for coordinator in activeCoordinators.values where coordinator.connectionId == connectionId {
             coordinator.refreshTableDefinitions(inDatabase: database)
@@ -109,8 +107,7 @@ extension MainContentCoordinator {
 
     // MARK: - New Type
 
-    /// A nil database or schema is the one the sidebar is browsing, resolved now so the sheet
-    /// creates the type where the user right-clicked even if the browser moves meanwhile.
+    // Resolved now, so the type lands where the user right-clicked even if the browser moves.
     func newUserType(database: String?, schema: String?) {
         guard !safeModeLevel.blocksAllWrites else { return }
         let scope = services.databaseManager.resolvedScope(database: database, schema: schema, for: connectionId)
@@ -189,14 +186,9 @@ extension MainContentCoordinator {
 
     // MARK: - Drop
 
+    // Staged like a sidebar Drop Table: the alert asks about Cascade, and Save runs it (D-22).
     func dropUserType(_ ref: DatabaseTreeUserTypeRef) {
-        guard !safeModeLevel.blocksAllWrites,
-              let scope = services.databaseManager.resolvedScope(
-                  database: ref.database,
-                  schema: ref.schema,
-                  for: connectionId
-              )
-        else { return }
+        guard !safeModeLevel.blocksAllWrites else { return }
         let support = DatabaseObjectToolEligibility.Support.of(services.databaseManager.driver(for: connectionId))
         let prompt = UserTypeDropPrompt(
             qualifiedName: ref.type.qualifiedName,
@@ -204,33 +196,26 @@ extension MainContentCoordinator {
         )
         UserTypeDropAlert.present(prompt: prompt, window: contentWindow) { [weak self] cascade in
             guard let self, let cascade else { return }
-            self.runUserTypeDrop(ref, cascade: cascade, scope: scope)
+            self.stageObjectOperation(.dropType(ref, cascade: cascade))
         }
     }
 
-    private func runUserTypeDrop(_ ref: DatabaseTreeUserTypeRef, cascade: Bool, scope: DatabaseScope) {
-        Task {
-            do {
-                try await UserTypeDropping.drop(
-                    ref.type,
-                    cascade: cascade,
-                    in: scope,
-                    connection: connection,
-                    isConfirmationPreCleared: true
-                )
-            } catch ExecutionGateError.cancelledByUser {
-                return
-            } catch {
-                Self.userTypeLogger.error("Drop Type failed: \(error.publicLogShape, privacy: .public)")
-                AlertHelper.showErrorSheet(
-                    title: String(localized: "Drop Failed"),
-                    message: error.localizedDescription,
-                    window: contentWindow
-                )
-                return
-            }
-            closeTabsForRemovedObjects(ids: userTypeTabIds(database: ref.database, schema: ref.schema, name: ref.type.name))
-            if cascade { Self.refreshTableDefinitions(connectionId: connectionId, database: scope.database) }
+    func runStagedUserTypeDrop(_ ref: DatabaseTreeUserTypeRef, cascade: Bool) async throws {
+        guard let scope = services.databaseManager.resolvedScope(
+            database: ref.database,
+            schema: ref.schema,
+            for: connectionId
+        ) else {
+            throw DatabaseObjectCommandError.notConnected
         }
+        try await UserTypeDropping.drop(
+            ref.type,
+            cascade: cascade,
+            in: scope,
+            connection: connection,
+            isConfirmationPreCleared: true
+        )
+        closeTabsForRemovedObjects(ids: userTypeTabIds(database: ref.database, schema: ref.schema, name: ref.type.name))
+        if cascade { Self.refreshTableDefinitions(connectionId: connectionId, database: scope.database) }
     }
 }

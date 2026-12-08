@@ -26,6 +26,7 @@ struct TableTabControllerTests {
         errorBanner: Bool = false,
         outdatedNotice: Bool = false,
         filterChrome: Bool = false,
+        pendingChanges: Bool = false,
         statusBar: Bool = true
     ) -> TableTabInput {
         TableTabInput(
@@ -36,13 +37,14 @@ struct TableTabControllerTests {
             outdatedNotice: outdatedNotice ? AnyView(Text("old")) : nil,
             filterChrome: filterChrome ? AnyView(Text("filter")) : nil,
             content: AnyView(Color.clear),
+            pendingChanges: pendingChanges ? AnyView(Text("pending")) : nil,
             statusBar: statusBar ? AnyView(Text("status")) : nil
         )
     }
 
     // Order of the stack's arranged subviews, fixed by TableTabController.orderedHosts.
     private enum Leaf: Int {
-        case featureTip, resultSetBar, errorBanner, outdatedNotice, filterChrome, content, status
+        case featureTip, resultSetBar, errorBanner, outdatedNotice, filterChrome, content, pendingChanges, status
     }
 
     @Test("Each bar shows or hides by whether the input carries it")
@@ -50,18 +52,33 @@ struct TableTabControllerTests {
         let controller = TableTabController(input: input(token: token(), errorBanner: true))
         let stack = try #require(controller.view as? NSStackView)
         let views = stack.arrangedSubviews
-        #expect(views.count == 7)
+        #expect(views.count == 8)
         #expect(views[Leaf.featureTip.rawValue].isHidden)
         #expect(views[Leaf.resultSetBar.rawValue].isHidden)
         #expect(!views[Leaf.errorBanner.rawValue].isHidden)
         #expect(views[Leaf.outdatedNotice.rawValue].isHidden)
         #expect(views[Leaf.filterChrome.rawValue].isHidden)
         #expect(!views[Leaf.content.rawValue].isHidden)
+        #expect(views[Leaf.pendingChanges.rawValue].isHidden)
         #expect(!views[Leaf.status.rawValue].isHidden)
 
         controller.apply(input(token: token(), errorBanner: false, filterChrome: true))
         #expect(views[Leaf.errorBanner.rawValue].isHidden)
         #expect(!views[Leaf.filterChrome.rawValue].isHidden)
+    }
+
+    @Test("Pending changes show between the grid and the status bar, without touching the grid")
+    func pendingChangesBarSitsAboveStatus() throws {
+        let id = UUID()
+        let controller = TableTabController(input: input(token: token(tabId: id)))
+        let stack = try #require(controller.view as? NSStackView)
+
+        controller.apply(input(token: token(tabId: id), pendingChanges: true))
+        #expect(!stack.arrangedSubviews[Leaf.pendingChanges.rawValue].isHidden)
+        #expect(controller.contentHostUpdateCount == 1)
+
+        controller.apply(input(token: token(tabId: id)))
+        #expect(stack.arrangedSubviews[Leaf.pendingChanges.rawValue].isHidden)
     }
 
     @Test("A hidden status bar hides its leaf")

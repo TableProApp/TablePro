@@ -88,9 +88,13 @@ struct MainContentView: View {
 
     var body: some View {
         bodyContent
-            .sheet(item: $coordinator.activeSheet) { sheet in
+            .sheet(item: $coordinator.activeSheet, onDismiss: {
+                let action = coordinator.afterSheetDismissal
+                coordinator.afterSheetDismissal = nil
+                action?()
+            }, content: { sheet in
                 sheetContent(for: sheet)
-            }
+            })
             .confirmationDialog(
                 coordinator.containerDropRequest?.title ?? "",
                 isPresented: dropConfirmationBinding,
@@ -98,7 +102,8 @@ struct MainContentView: View {
                 presenting: coordinator.containerDropRequest
             ) { request in
                 Button(request.confirmButtonTitle, role: .destructive) {
-                    Task { await dropContainers(request) }
+                    coordinator.stageContainerDrop(request)
+                    coordinator.containerDropRequest = nil
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {
                     coordinator.containerDropRequest = nil
@@ -115,11 +120,6 @@ struct MainContentView: View {
                 if !newValue { coordinator.containerDropRequest = nil }
             }
         )
-    }
-
-    private func dropContainers(_ request: DatabaseDropRequest) async {
-        await coordinator.dropContainers(request)
-        coordinator.containerDropRequest = nil
     }
 
     // MARK: - Sheet Content
@@ -226,7 +226,13 @@ struct MainContentView: View {
         case .copyObjects(let launch):
             CopyObjectsSheet(launch: launch, connection: connection)
         case .editObjectComment(let target):
-            ObjectCommentSheet(target: target, connection: connection)
+            ObjectCommentSheet(
+                target: target,
+                connection: connection,
+                stagedComment: coordinator.stagedComment(on: target)
+            ) { draft in
+                coordinator.stageComment(draft, on: target)
+            }
         case .setSequenceNextValue(let target):
             SetSequenceValueSheet(target: target, connection: connection)
         case .editSequence(let target):
@@ -326,16 +332,30 @@ struct MainContentView: View {
             isPresented: dismiss,
             statements: coordinator.toolbarState.previewStatements,
             databaseType: coordinator.toolbarState.databaseType,
-            primaryAction: coordinator.activeStructureSession.flatMap { session -> SQLReviewSheet.PrimaryAction? in
-                guard session.hasChanges else { return nil }
-                return SQLReviewSheet.PrimaryAction(
-                    title: String(localized: "Save Changes"),
-                    isDestructive: false,
-                    work: .immediate {
-                        coordinator.activeSheet = nil
-                        session.save()
-                    }
-                )
+            primaryAction: sqlPreviewPrimaryAction
+        )
+    }
+
+    // The sheet saves what it shows: the staged structure, or else the grid's edits and the sidebar's table operations.
+    private var sqlPreviewPrimaryAction: SQLReviewSheet.PrimaryAction? {
+        if let session = coordinator.activeStructureSession, session.hasChanges {
+            return SQLReviewSheet.PrimaryAction(
+                title: String(localized: "Save Changes"),
+                isDestructive: false,
+                work: .immediate {
+                    coordinator.activeSheet = nil
+                    session.save()
+                }
+            )
+        }
+        guard let commandActions, commandActions.hasDataWork,
+              coordinator.saveBlockingIssue(forTab: tabManager.selectedTabId) == nil else { return nil }
+        return SQLReviewSheet.PrimaryAction(
+            title: String(localized: "Save Changes"),
+            isDestructive: false,
+            work: .immediate {
+                coordinator.afterSheetDismissal = { commandActions.saveChanges() }
+                coordinator.activeSheet = nil
             }
         )
     }
@@ -348,6 +368,7 @@ struct MainContentView: View {
             showsStructure: tabManager.selectedTab?.display.resultsViewMode == .structure,
             pendingTruncates: pendingTruncates,
             pendingDeletes: pendingDeletes,
+            stagedObjectCount: coordinator.stagedObjectOperations.count,
             hasStructureChanges: selectedStructureSession?.hasChanges ?? false,
             diagramEditsRevision: toolbarState.diagramEditsRevision,
             selectedTabId: tabManager.selectedTabId,
@@ -587,7 +608,12 @@ struct MainContentView: View {
             },
             onGoToPage: { page in
                 coordinator.goToPage(page)
-            }
+            },
+            stagedObjects: StagedObjectNames(
+                truncated: pendingTruncates.map(\.table.name),
+                dropped: pendingDeletes.map(\.table.name),
+                objectChanges: coordinator.stagedObjectOperations.map(\.summary)
+            )
         )
     }
 }

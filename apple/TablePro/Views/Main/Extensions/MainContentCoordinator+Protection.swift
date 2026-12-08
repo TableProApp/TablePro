@@ -6,6 +6,7 @@ extension MainContentCoordinator {
     var hasPendingDestructiveTableOps: Bool {
         guard let session = DatabaseManager.shared.session(for: connectionId) else { return false }
         return !session.pendingTruncates.isEmpty || !session.pendingDeletes.isEmpty
+            || !session.pendingObjectOperations.isEmpty
     }
 
     var hasSidebarEdits: Bool {

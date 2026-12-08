@@ -765,6 +765,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.changeManager.clearChangesAndUndoHistory()
         pendingTruncates.wrappedValue.removeAll()
         pendingDeletes.wrappedValue.removeAll()
+        coordinator?.unstageObjectOperations()
         trailingPaneState.inspector.editState.clearEdits()
         finish(asBatchSurvivor: asBatchSurvivor)
     }
@@ -830,21 +831,6 @@ final class MainContentCommandActions: ObservableObject {
     }
 
     // MARK: - Data Operations (Group A: Called Directly)
-
-    var hasDataWork: Bool {
-        coordinator?.changeManager.hasChanges == true
-            || !pendingTruncates.wrappedValue.isEmpty
-            || !pendingDeletes.wrappedValue.isEmpty
-    }
-
-    // What Save would write for the grid: cell edits and the staged TRUNCATE and DROP.
-    func discardDataWork() {
-        var truncates = pendingTruncates.wrappedValue
-        var deletes = pendingDeletes.wrappedValue
-        coordinator?.handleDiscard(pendingTruncates: &truncates, pendingDeletes: &deletes)
-        pendingTruncates.wrappedValue = truncates
-        pendingDeletes.wrappedValue = deletes
-    }
 
     func restorePreviousValues() {
         guard coordinator?.admitsSheetCommand() == true else { return }
@@ -1307,12 +1293,13 @@ final class MainContentCommandActions: ObservableObject {
     }
 
     private var hasPendingTableOps: Bool {
-        !pendingTruncates.wrappedValue.isEmpty || !pendingDeletes.wrappedValue.isEmpty
+        !pendingTruncates.wrappedValue.isEmpty || !pendingDeletes.wrappedValue.isEmpty || coordinator?.stagedObjectOperations.isEmpty == false
     }
 
     private func clearPendingTableOps() {
         pendingTruncates.wrappedValue.removeAll()
         pendingDeletes.wrappedValue.removeAll()
+        coordinator?.unstageObjectOperations()
     }
 
     private func setupDataBroadcastObservers() {
@@ -1472,5 +1459,26 @@ extension MainContentCommandActions {
             DataGridCommandScope(selection: model.selection, focus: nil, isRowHeader: true),
             as: commands.rowCopyFormat
         )
+    }
+}
+
+// Same file: these read the private staged truncates and drops.
+extension MainContentCommandActions {
+    var hasDataWork: Bool { hasRowOrTableWork || coordinator?.stagedObjectOperations.isEmpty == false }
+
+    var hasRowOrTableWork: Bool {
+        coordinator?.changeManager.hasChanges == true
+            || !pendingTruncates.wrappedValue.isEmpty
+            || !pendingDeletes.wrappedValue.isEmpty
+    }
+
+    // What Save would write for the grid: cell edits, the staged TRUNCATE and DROP, and the sidebar's object changes.
+    func discardDataWork() {
+        var truncates = pendingTruncates.wrappedValue
+        var deletes = pendingDeletes.wrappedValue
+        coordinator?.handleDiscard(pendingTruncates: &truncates, pendingDeletes: &deletes)
+        pendingTruncates.wrappedValue = truncates
+        pendingDeletes.wrappedValue = deletes
+        coordinator?.unstageObjectOperations()
     }
 }

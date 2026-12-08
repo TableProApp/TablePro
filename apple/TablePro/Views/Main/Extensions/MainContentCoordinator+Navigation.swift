@@ -682,39 +682,15 @@ extension MainContentCoordinator {
         )
     }
 
-    /// Drop every container in the request, reporting the ones that failed.
-    /// A failure on one target never stops the rest: the user asked for all of them.
-    func dropContainers(_ request: DatabaseDropRequest) async {
-        var failures: [(name: String, message: String)] = []
-
+    func stageContainerDrop(_ request: DatabaseDropRequest) {
         for target in request.targets {
-            do {
-                try await dropContainer(target)
-                services.catalogChangeService.record(.containerDropped(target, connectionId: connectionId))
-            } catch {
-                let failure = GatedOperationFailure(error)
-                if failure.reportsFailure {
-                    navigationLogger.error(
-                        "Failed to drop \(target.id, privacy: .public): \(error.publicLogShape, privacy: .public)"
-                    )
-                }
-                if let message = failure.message { failures.append((target.name, message)) }
-            }
+            stageObjectOperation(.dropContainer(target, dropsDependentObjects: request.dropsDependentObjects))
         }
-
-        guard !failures.isEmpty else { return }
-        AlertHelper.showErrorSheet(
-            title: String(localized: "Drop Failed"),
-            message: dropFailureMessage(failures),
-            window: contentWindow
-        )
     }
 
-    /// Through the container DDL path, like every other write: a drop used to call the driver
-    /// directly, so Safe Mode's confirmation and Touch ID tiers never fired and no audit record
-    /// was written for the operation that destroys the most. The driver runs the drop itself, so
-    /// there is no statement to show and the description is what the gate presents.
-    private func dropContainer(_ target: DatabaseContainerRef) async throws {
+    // Through the container DDL path, so Safe Mode, Touch ID and the audit record apply. The driver runs the drop
+    // itself, so there is no statement to show and the description is what the gate presents.
+    func dropContainer(_ target: DatabaseContainerRef) async throws {
         guard let scope = DatabaseManager.shared.resolvedScope(
             database: target.kind == .database ? nil : target.database, schema: nil, for: connectionId
         ) else {
@@ -732,16 +708,14 @@ extension MainContentCoordinator {
             scope: scope,
             databaseType: connection.type,
             event: nil,
-            /// The sidebar already presented the destructive confirmation, once for the whole
-            /// batch. Without this the gate presents its own on top, asking twice for one drop and
-            /// once per target for a multi-row selection. Touch ID and the audit record still apply.
+            // The sidebar confirmed when the drop was staged, once for the whole batch, and Save ran it.
+            // Without this the gate asks again per target. Touch ID and the audit record still apply.
             isConfirmationPreCleared: true
         ) { driver in
             switch kind {
             case .database:
-                /// PostgreSQL refuses to drop a database while a backend is attached to it, and the
-                /// connection kept for it and the pooled ones are such backends. Closed only here,
-                /// once the drop is authorized: a refused drop must not end the session on it.
+                // PostgreSQL refuses to drop a database a backend is attached to, pooled ones included. Closed only
+                // once the drop is authorized: a refused drop must not end the session on it.
                 await MainActor.run {
                     MetadataConnectionPool.shared.closeAll(connectionId: connectionId, database: name)
                     DatabaseManager.shared.sessionLanes.close(database: name, for: connectionId)
@@ -750,12 +724,6 @@ extension MainContentCoordinator {
             case .schema: try await driver.dropSchema(name: name)
             }
         }
-    }
-
-    private func dropFailureMessage(_ failures: [(name: String, message: String)]) -> String {
-        failures
-            .map { String(format: String(localized: "%1$@: %2$@"), $0.name, $0.message) }
-            .joined(separator: "\n")
     }
 
     // MARK: - Redis Database Selection

@@ -27,6 +27,8 @@ final class DataGridTextEditorPopover: NSObject, NSPopoverDelegate, NSTextViewDe
     let popover = NSPopover()
     let textView: DataGridPopoverTextView
     let isEditable: Bool
+    // Fixed at open: a value with a line break takes Return as a new line and commits on Command-Return.
+    let takesReturnAsLine: Bool
     var onEnd: ((Ending, String) -> Void)?
 
     private var hasEnded = false
@@ -36,6 +38,7 @@ final class DataGridTextEditorPopover: NSObject, NSPopoverDelegate, NSTextViewDe
 
     init(text: String, isEditable: Bool, cellWidth: CGFloat, scope: ThemeScope) {
         self.isEditable = isEditable
+        takesReturnAsLine = isEditable && text.containsLineBreak
         let font = ThemeEngine.shared.dataGridFonts.regular
         let size = Self.contentSize(for: text, cellWidth: cellWidth, font: font)
         let scrollView = NSScrollView(frame: NSRect(origin: .zero, size: size))
@@ -162,6 +165,7 @@ final class DataGridTextEditorPopover: NSObject, NSPopoverDelegate, NSTextViewDe
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         switch commandSelector {
         case #selector(NSResponder.insertNewline(_:)):
+            guard !takesReturnAsLine else { return false }
             end(isEditable ? .commit(nil) : .cancel)
             return true
         case #selector(NSResponder.cancelOperation(_:)):
@@ -251,13 +255,22 @@ final class DataGridPopoverTextView: NSTextView {
 
     override var undoManager: UndoManager? { storedUndoManager }
 
-    // Cmd+S saves what is typed: commit first, then let Save run.
+    // Cmd+S saves what is typed: commit first, then let Save run. Cmd+Return commits, ahead of the menu's Run.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if modifiers == .command, event.charactersIgnoringModifiers == "s", let editorPopover, editorPopover.isEditable {
+        guard modifiers == .command, let editorPopover, editorPopover.isEditable else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch event.charactersIgnoringModifiers {
+        case "s":
             editorPopover.end(.commit(nil))
             return false
+        case "\r", "\u{3}":
+            guard !hasMarkedText() else { return super.performKeyEquivalent(with: event) }
+            editorPopover.end(.commit(nil))
+            return true
+        default:
+            return super.performKeyEquivalent(with: event)
         }
-        return super.performKeyEquivalent(with: event)
     }
 }

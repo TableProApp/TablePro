@@ -27,6 +27,7 @@ struct TableTabInput {
     var outdatedNotice: AnyView?
     var filterChrome: AnyView?
     var content: AnyView
+    var pendingChanges: AnyView?
     var statusBar: AnyView?
 }
 
@@ -43,6 +44,7 @@ final class TableTabController: NSViewController {
     private let outdatedNoticeHost = TableTabController.makeBarHost()
     private let filterChromeHost = TableTabController.makeBarHost()
     private let contentHost = NSHostingView(rootView: AnyView(Color.clear))
+    private let pendingChangesHost = TableTabController.makeBarHost()
     private let statusHost = TableTabController.makeBarHost()
     private var lastContentToken: TableTabContentToken?
     // Counts reassignments of the content hosting view: a bar or status pass must not touch the grid, so a
@@ -50,7 +52,10 @@ final class TableTabController: NSViewController {
     private(set) var contentHostUpdateCount = 0
 
     private var orderedHosts: [NSView] {
-        [featureTipHost, resultSetBarHost, errorBannerHost, outdatedNoticeHost, filterChromeHost, contentHost, statusHost]
+        [
+            featureTipHost, resultSetBarHost, errorBannerHost, outdatedNoticeHost, filterChromeHost, contentHost,
+            pendingChangesHost, statusHost
+        ]
     }
 
     init(input: TableTabInput) {
@@ -107,6 +112,7 @@ final class TableTabController: NSViewController {
         }
         lastContentToken = input.contentToken
 
+        setLeaf(pendingChangesHost, input.pendingChanges)
         setLeaf(statusHost, input.statusBar)
     }
 

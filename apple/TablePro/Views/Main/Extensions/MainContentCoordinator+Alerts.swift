@@ -7,71 +7,105 @@
 //
 
 import AppKit
+import Combine
 import Foundation
 
 extension MainContentCoordinator {
-    // MARK: - Discard Changes Confirmation
+    // MARK: - Unsaved Changes
 
-    /// Confirm discarding unsaved changes
-    /// - Parameter action: The action that requires discarding changes
-    /// - Returns: true if user confirmed, false if cancelled
-    func confirmDiscardChanges(action: DiscardAction, window: NSWindow? = nil) async -> Bool {
-        guard !isShowingConfirmAlert else { return false }
+    // Save runs the window's Save and continues only once nothing is left unsaved; Don't Save leaves the discard to the caller.
+    func resolveUnsavedChanges(
+        forTab tabId: UUID?,
+        action: DiscardAction,
+        includingTableOperations: Bool = false
+    ) async -> UnsavedChangesOutcome {
+        guard !isShowingConfirmAlert else { return .keep }
+        var prompt = discardPrompt(forTab: tabId, includingTableOperations: includingTableOperations)
+        prompt.consequence = action.consequence
         isShowingConfirmAlert = true
-        defer { isShowingConfirmAlert = false }
+        let decision = await answerDiscardPrompt(prompt, contentWindow)
+        isShowingConfirmAlert = false
+        switch decision {
+        case .cancel:
+            return .keep
+        case .dontSave:
+            return .discard
+        case .save:
+            guard prompt.canSave else { return .keep }
+            let saved: Bool
+            if let saveBeforeDiscardableAction {
+                saved = await saveBeforeDiscardableAction(tabId)
+            } else if includingTableOperations {
+                saved = await commandActions?.saveDataWorkAwaiting(onTab: tabId) ?? false
+            } else {
+                saved = await commandActions?.saveRowEditsAwaiting(onTab: tabId) ?? false
+            }
+            guard saved else { return .keep }
+            let manager = tabId.map { changeManager(forTab: $0) } ?? changeManager
+            guard !manager.hasChanges else { return .keep }
+            // The save reloads the tab it wrote; the action that asked would find the tab busy and do nothing.
+            if let tabId { await untilRunsSettle(onTab: tabId) }
+            return .saved
+        }
+    }
 
-        let message = discardMessage(for: action)
-        return await AlertHelper.confirmDestructive(
-            title: String(localized: "Discard Unsaved Changes?"),
-            message: message,
-            confirmButton: String(localized: "Discard"),
-            cancelButton: String(localized: "Cancel"),
-            window: window
+    // A run raises the prompt flag before its approval and starts executing before it lowers it.
+    private func untilRunsSettle(onTab tabId: UUID) async {
+        if isShowingSafeModePrompt {
+            await withCheckedContinuation { safeModePromptLoweredWaiters.append($0) }
+        }
+        guard tabExecution.isExecuting(tabId) else { return }
+        for await registry in $tabExecution.values where !registry.isExecuting(tabId) {
+            return
+        }
+    }
+
+    func discardPrompt(forTab tabId: UUID?, includingTableOperations: Bool) -> DiscardPrompt {
+        let tab = tabId.flatMap { id in tabManager.tabs.first { $0.id == id } }
+        let manager = tabId.map { changeManager(forTab: $0) } ?? changeManager
+        let session = services.databaseManager.session(for: connectionId)
+        let tableOperations = includingTableOperations
+            ? (session?.pendingTruncates.count ?? 0) + (session?.pendingDeletes.count ?? 0)
+                + (session?.pendingObjectOperations.count ?? 0)
+            : 0
+        let subject = manager.hasChanges
+            ? (tab?.tableContext.tableName ?? tab?.title ?? connection.name)
+            : connection.name
+        return DiscardPrompt(
+            subject: subject,
+            changeCount: manager.pending.summary.total + tableOperations,
+            blockingIssue: saveBlockingIssue(forTab: tabId, includingTableOperations: includingTableOperations)
         )
     }
 
-    /// Generate appropriate message for discard action type
-    private func discardMessage(for action: DiscardAction) -> String {
-        switch action {
-        case .refresh:
-            return String(localized: "Refreshing will discard all unsaved changes.")
-        case .sort:
-            return String(localized: "Sorting will reload data and discard all unsaved changes.")
-        case .pagination:
-            return String(localized: "Navigating to another page will discard all unsaved changes.")
-        case .filter:
-            return String(localized: "Applying or clearing filters will reload data and discard all unsaved changes.")
-        case .run:
-            return String(localized: "Running the query will replace this result and discard all unsaved changes.")
-        case .resultSwitch:
-            return String(localized: "Showing another result will discard all unsaved changes.")
-        case .resultClose:
-            return String(localized: "Closing this result will discard all unsaved changes.")
-        case .clearResults:
-            return String(localized: "Clearing the results will discard all unsaved changes.")
-        /// Worded for both directions, because Forward reaches the same guard. Naming Back here
-        /// misstated the operation the user was approving whenever they stepped forward.
-        case .navigation:
-            return String(localized: "Moving through this tab's history replaces what it is showing and will discard all unsaved changes.")
-        /// No mention of reloading, unlike sort and the WHERE filter: a value filter narrows the
-        /// rows already loaded and never re-queries.
-        case .displayOrder:
-            return String(localized: "Changing which rows are shown will discard all unsaved changes.")
-        /// Named for the reload, like sort and the WHERE filter, because that is what costs the
-        /// edits: the table is fetched again with a different column list.
-        case .columnVisibility:
-            return String(localized: "Showing or hiding columns will reload data and discard all unsaved changes.")
-        case .containerChange:
-            return String(localized: "Moving this tab to another database or schema will discard all unsaved changes.")
+    // Why Save could not write these changes now, nil when it can; a prompt then offers only Cancel and Don't Save.
+    func saveBlockingIssue(forTab tabId: UUID?, includingTableOperations: Bool = true) -> String? {
+        if safeModeLevel.blocksAllWrites {
+            return String(localized: "This connection is read-only.")
+        }
+        guard services.databaseManager.session(for: connectionId)?.reportedStatus.isConnected == true else {
+            return String(localized: "Not connected to the database.")
+        }
+        guard tabId == nil || tabManager.selectedTabId == tabId else {
+            return String(localized: "Show the tab to save its changes.")
+        }
+        let session = includingTableOperations ? services.databaseManager.session(for: connectionId) : nil
+        do {
+            _ = try buildDataWritePlan(
+                pendingTruncates: session?.pendingTruncates ?? [],
+                pendingDeletes: session?.pendingDeletes ?? [],
+                tableOperationOptions: session?.tableOperationOptions ?? [:]
+            )
+            return nil
+        } catch {
+            return [error.localizedDescription, (error as? DataWriteError)?.recoverySuggestion]
+                .compactMap { $0 }
+                .joined(separator: " ")
         }
     }
 
     // MARK: - Error Alerts
 
-    /// Show save changes error as a sheet
-    /// - Parameters:
-    ///   - error: The error that occurred
-    ///   - window: Parent window (optional)
     func showSaveError(_ error: Error, window: NSWindow?) {
         AlertHelper.showErrorSheet(
             title: String(localized: "Failed to Save Changes"),

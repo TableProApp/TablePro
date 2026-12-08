@@ -24,6 +24,19 @@ struct PendingChanges: Equatable {
     var isEmpty: Bool { changes.isEmpty }
     var hasChanges: Bool { !isEmpty }
 
+    // One per row, as the pending changes bar counts: a new row with values is added, not also edited.
+    var summary: PendingChangeSummary {
+        var summary = PendingChangeSummary()
+        for change in changes {
+            switch change.type {
+            case .insert: summary.added += 1
+            case .update: summary.edited += 1
+            case .delete: summary.deleted += 1
+            }
+        }
+        return summary
+    }
+
     // MARK: - Read
 
     func isRowDeleted(_ rowID: RowID) -> Bool {
@@ -81,7 +94,7 @@ struct PendingChanges: Equatable {
         return first.map { changes[$0] }
     }
 
-    /// The row's cells that hold a SQL expression now: a new row's from its insert, a saved row's from its edits.
+    // A new row's from its insert, a saved row's from its edits.
     func expressionColumns(forRow rowID: RowID) -> Set<Int> {
         if let insert = change(forRow: rowID, type: .insert) {
             return insert.expressionColumns
@@ -209,13 +222,10 @@ struct PendingChanges: Equatable {
         return true
     }
 
-    /// Undo a batch of inserted rows. Returns the saved values for each row in the same order.
     mutating func undoBatchRowInsertion(rowIDs: [RowID], columnCount: Int) -> [[PluginCellValue]] {
         let validRows = rowIDs.filter { insertedRowIDs.contains($0) }
 
-        /// `insertedRowData` holds the whole row. `cellChanges` holds only the columns the user
-        /// typed, so rebuilding from it drops the untouched ones and slides the rest left: a name
-        /// typed into the third column comes back in the first.
+        // `cellChanges` holds only the typed columns, so rebuilding from it slides the rest left.
         let rowValues = validRows.map { rowID in
             insertedRowData[rowID] ?? Array(repeating: PluginCellValue.null, count: columnCount)
         }
@@ -228,7 +238,7 @@ struct PendingChanges: Equatable {
 
     // MARK: - Replay (driven by NSUndoManager invocation)
 
-    /// Re-apply a deletion during undo replay (skips undo registration).
+    // Undo replay: registers no undo.
     mutating func reapplyRowDeletion(rowID: RowID, originalRow: [PluginCellValue], absentColumns: Set<Int> = []) {
         recordRowDeletion(rowID: rowID, originalRow: originalRow, absentColumns: absentColumns)
     }
@@ -274,7 +284,7 @@ struct PendingChanges: Equatable {
         }
     }
 
-    /// Replace an inserted row's cell value during undo replay (no undo).
+    // Undo replay: registers no undo.
     mutating func updateInsertedCellDirectly(
         rowID: RowID,
         columnIndex: Int,
@@ -320,7 +330,7 @@ struct PendingChanges: Equatable {
         write(reverted, intoRun: runIdx, at: updateIdx)
     }
 
-    /// Insert a synthetic .insert RowChange for undo replay (e.g., after redoing a deletion's undo).
+    // Undo replay, such as redoing a deletion's undo.
     mutating func reinsertRow(
         rowID: RowID,
         columns: [String],
@@ -346,7 +356,7 @@ struct PendingChanges: Equatable {
         }
     }
 
-    /// Insert a batch of rows (for undo replay of a batch deletion's undo).
+    // Undo replay of a batch deletion's undo.
     mutating func reinsertBatch(
         rowIDs: [RowID],
         rowValues: [[PluginCellValue]],
@@ -375,12 +385,11 @@ struct PendingChanges: Equatable {
         }
     }
 
-    /// Save inserted-row values for a redo replay closure that may need them.
     func savedInsertedValues(forRow rowID: RowID) -> [PluginCellValue]? {
         insertedRowData[rowID]
     }
 
-    /// The columns an inserted row has no field for, saved beside its values for the same replay.
+    // The columns an inserted row has no field for, kept for the same replay.
     func insertedAbsentColumns(forRow rowID: RowID) -> Set<Int> {
         change(forRow: rowID, type: .insert)?.absentColumns ?? []
     }

@@ -14,9 +14,10 @@ struct UserTypeDropPrompt: Equatable {
     }
 
     var informativeText: String {
-        offersCascade
+        let failure = offersCascade
             ? String(localized: "This cannot be undone. Without Cascade, the drop fails while a column, function or other type still uses it.")
             : String(localized: "This cannot be undone. The drop fails while a column or other object still uses it.")
+        return failure + "\n\n" + String(localized: "Nothing is dropped until you save your changes.")
     }
 
     var cascadeTitle: String { String(localized: "Cascade") }
@@ -26,14 +27,14 @@ struct UserTypeDropPrompt: Equatable {
     }
 }
 
-/// The type drop's one confirmation. It asks the Cascade question the gate cannot, so the run that
-/// follows tells the gate it was confirmed rather than asking twice.
+// The type drop's one confirmation. It asks the Cascade question the gate cannot, so the Save that
+// runs the staged drop tells the gate it was confirmed rather than asking twice.
 @MainActor
 enum UserTypeDropAlert {
     private static let accessoryWidth: CGFloat = 300
     private static let descriptionIndent: CGFloat = 20
 
-    /// - Parameter completion: nil when cancelled, otherwise whether to cascade.
+    // Completion gets nil when cancelled, otherwise whether to cascade.
     static func present(
         prompt: UserTypeDropPrompt,
         window: NSWindow?,

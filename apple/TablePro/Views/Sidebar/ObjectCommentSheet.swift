@@ -6,7 +6,7 @@
 import os
 import SwiftUI
 
-// An explicit Save, not a field that commits on blur: the write is a server statement a stray click would run.
+// An explicit Done, not a field that commits on blur; the comment then waits for the window's Save (SC-8).
 struct ObjectCommentSheet: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     private static let logger = Logger(subsystem: "com.TablePro", category: "ObjectCommentSheet")
@@ -14,7 +14,6 @@ struct ObjectCommentSheet: View {
     private enum Phase: Equatable {
         case loading
         case editing
-        case saving
         case loadFailed(String)
     }
 
@@ -22,10 +21,11 @@ struct ObjectCommentSheet: View {
 
     let target: DatabaseObjectTarget
     let connection: DatabaseConnection
+    var stagedComment: String?? = .none
+    let onStage: (ObjectCommentDraft) -> Void
 
     @State private var draft = ObjectCommentDraft(original: nil)
     @State private var phase: Phase = .loading
-    @State private var saveError: String?
     @FocusState private var isEditorFocused: Bool
 
     var body: some View {
@@ -74,7 +74,7 @@ struct ObjectCommentSheet: View {
                     Task { await load() }
                 }
             }
-        case .editing, .saving:
+        case .editing:
             editor
         }
     }
@@ -84,38 +84,28 @@ struct ObjectCommentSheet: View {
             TextEditor(text: $draft.text)
                 .font(themeEngine.valueFontSwiftUI)
                 .focused($isEditorFocused)
-                .disabled(phase == .saving)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
                         .stroke(Color(nsColor: .separatorColor))
                 )
                 .accessibilityLabel(String(localized: "Comment"))
                 .accessibilityIdentifier("object-comment-editor")
-            if let saveError {
-                NoticeLabel(saveError, severity: .error)
-                    .font(.callout)
-                    .textSelection(.enabled)
-            } else {
-                Text("Leave the comment empty to remove it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Leave the comment empty to remove it. The change is written when you save.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var buttonBar: some View {
         HStack {
-            if phase == .saving {
-                ProgressView()
-                    .controlSize(.small)
-            }
             Spacer()
             Button(String(localized: "Cancel")) {
                 dismiss()
             }
             .keyboardShortcut(.cancelAction)
-            Button(draft.removesComment ? String(localized: "Remove Comment") : String(localized: "Save")) {
-                Task { await save() }
+            Button(draft.removesComment ? String(localized: "Remove Comment") : String(localized: "Done")) {
+                onStage(draft)
+                dismiss()
             }
             .keyboardShortcut(.defaultAction)
             .disabled(phase != .editing || !draft.hasChanges)
@@ -129,24 +119,12 @@ struct ObjectCommentSheet: View {
         phase = .loading
         do {
             let comment = try await ObjectCommentEditing.currentComment(of: target)
-            draft = ObjectCommentDraft(original: comment)
+            draft = ObjectCommentDraft(original: comment, staged: stagedComment)
             phase = .editing
             isEditorFocused = true
         } catch {
             Self.logger.error("Failed to read comment: \(error.publicLogShape, privacy: .public)")
             phase = .loadFailed(error.localizedDescription)
-        }
-    }
-
-    private func save() async {
-        phase = .saving
-        saveError = nil
-        do {
-            try await ObjectCommentEditing.setComment(draft.commentToSave, on: target, connection: connection)
-            dismiss()
-        } catch {
-            saveError = GatedOperationFailure(error).message
-            phase = .editing
         }
     }
 }

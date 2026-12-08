@@ -27,6 +27,24 @@ enum DiscardAction {
     case columnVisibility
     case run
     case containerChange
+
+    var consequence: String {
+        switch self {
+        case .refresh: String(localized: "Refresh reloads the rows.")
+        case .sort: String(localized: "Sorting reloads the rows.")
+        case .pagination: String(localized: "Another page replaces these rows.")
+        case .filter: String(localized: "Filtering reloads the rows.")
+        case .resultSwitch: String(localized: "Another result replaces this one.")
+        case .resultClose: String(localized: "Closing this result removes its rows.")
+        case .clearResults: String(localized: "Clearing removes the results.")
+        // Back and Forward both reach this guard, so it names neither.
+        case .navigation: String(localized: "Moving through this tab's history replaces what it shows.")
+        case .displayOrder: String(localized: "Changing which rows show replaces them.")
+        case .columnVisibility: String(localized: "Showing or hiding columns reloads the rows.")
+        case .run: String(localized: "Running the query replaces this result.")
+        case .containerChange: String(localized: "Moving this tab to another database or schema reloads it.")
+        }
+    }
 }
 
 struct DisplayFormatsCacheEntry {
@@ -390,10 +408,21 @@ final class MainContentCoordinator: ObservableObject {
     // Guards re-entrant confirm dialogs (nested run loop during runModal).
     internal var isShowingConfirmAlert = false
 
+    // Tests answer the unsaved-changes prompt and the save it can start; the app shows the alert and runs the window's Save.
+    internal var answerDiscardPrompt: @MainActor (DiscardPrompt, NSWindow?) async -> DiscardDecision = { prompt, window in
+        await DiscardDecision.ask(prompt, window: window)
+    }
+    internal var saveBeforeDiscardableAction: (@MainActor (UUID?) async -> Bool)?
+    // Tests run staged object operations against a recorder; nil runs them on the server.
+    internal var stagedObjectOperationPerformer: (@MainActor (StagedObjectOperation) async throws -> Void)?
+    // A Save chosen inside a sheet runs once the sheet is gone: while it is attached the sheet gate refuses it.
+    internal var afterSheetDismissal: (@MainActor () -> Void)?
+
     // Lowered by whichever run raised it, so a table load it turned away is retried whatever path asked.
     internal var isShowingSafeModePrompt = false {
         didSet { safeModePromptDidChange(wasShowing: oldValue) }
     }
+    internal var safeModePromptLoweredWaiters: [CheckedContinuation<Void, Never>] = []
 
     var tableLoadTurnedAwayByPrompt: ParkedTableLoad?
 
