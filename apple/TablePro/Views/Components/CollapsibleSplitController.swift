@@ -11,12 +11,6 @@ internal final class CollapsibleSplitController: ResizeCursorSplitViewController
     nonisolated static let defaultTopMinimumThickness: CGFloat = 100
     nonisolated static let defaultBottomMinimumThickness: CGFloat = 150
 
-    /// What a split using the defaults needs before its own constraints become unsatisfiable.
-    /// An enclosing split whose pane hosts one of these must not promise less than this.
-    nonisolated static var combinedMinimumThickness: CGFloat {
-        defaultTopMinimumThickness + defaultBottomMinimumThickness + 10
-    }
-
     let topItem: NSSplitViewItem
     let bottomItem: NSSplitViewItem
     /// The divider is draggable and double-clickable, so AppKit owns the collapsed state as much as the
