@@ -29,7 +29,7 @@ final class SearchDatabaseUITests: UITestCase {
         let results = window.tables.matching(identifier: "database-search-results").firstMatch
         let match = results.tableRows.element(boundBy: 0)
         XCTAssertTrue(waitUntilHittable(match, timeout: 20), "The match must be listed")
-        match.doubleClick()
+        doubleClickAtCenter(match)
 
         XCTAssertTrue(
             waitForPredicate(timeout: 30) { self.editorTabs(titled: "artist", in: window).firstMatch.exists },

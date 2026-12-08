@@ -66,8 +66,4 @@ final class SidebarTableTabUITests: UITestCase {
             present.allSatisfy { self.hasTab($0, in: window) } && !absent.contains { self.hasTab($0, in: window) }
         }
     }
-
-    private func doubleClickAtCenter(_ element: XCUIElement) {
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
-    }
 }

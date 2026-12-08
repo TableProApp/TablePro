@@ -14,6 +14,8 @@ internal enum TransferStage: Equatable {
 // Export, the imports, backup, restore, Copy To and Duplicate Database: the form's steps on the dialog scaffold, then
 // the shared progress, then the shared result, each in place of the last inside one sheet.
 // A ZStack, not a Group, whose modifiers reach each stage: a stage switch must not run onDisappear.
+// No presentation sizing: a fitted sheet kept its opening width when Export's columns widened, and on macOS 27 it took a
+// minimum height of about 930 pt from the row import form, past the bottom of a 768 pt screen.
 internal struct TransferScaffold<Form: View, Status: View, Actions: View, Running: View, Finished: View>: View {
     private let title: String
     private let lead: String?
@@ -61,7 +63,6 @@ internal struct TransferScaffold<Form: View, Status: View, Actions: View, Runnin
                 finished
             }
         }
-        .fittedPresentation()
     }
 }
 
