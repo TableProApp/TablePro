@@ -97,13 +97,58 @@ struct SupportLinksTests {
         }
     }
 
-    @Test("Every ask to buy reads Buy a License and opens the pricing page, whichever place it is in")
-    func oneLabelAndOnePageForEveryPurchase() {
+    @Test("Every ask to buy reads Buy a License, and signed out opens the pricing page, whichever place it is in")
+    func oneLabelAndThePricingPageSignedOut() {
+        let signedOut = AccountState()
         #expect(LicensePurchase.title == "Buy a License")
         #expect(LicenseNoticeAction.purchase.title == LicensePurchase.title)
-        #expect(LicenseNoticeAction.purchase.opensPricing)
+        #expect(LicenseNoticeAction.purchase.opensPurchase)
+        #expect(LicensePurchase.hint(state: signedOut) == "Opens the pricing page in your browser.")
         for referrer in Self.everyReferrer {
-            #expect(LicensePurchase.url(referrer) == SupportLinks.pricing(referrer))
+            #expect(LicensePurchase.url(referrer, state: signedOut) == SupportLinks.pricing(referrer))
+        }
+    }
+
+    // The pricing page checks out a guest, so its order goes to the account of the email that paid.
+    @Test("Signed in, every ask to buy opens the portal's checkout for the account, tagged with the place")
+    func signedInBuysForTheAccount() throws {
+        let signedIn = AccountState(isSignedIn: true)
+        #expect(LicensePurchase.hint(state: signedIn) == "Opens checkout for your account in your browser.")
+        for referrer in Self.everyReferrer {
+            let parts = try #require(Self.components(LicensePurchase.url(referrer, state: signedIn)))
+
+            #expect(parts.host == "account.tablepro.app")
+            #expect(parts.path == "/buy")
+            #expect(parts.queryItems == [URLQueryItem(name: "utm_source", value: SupportLinks.code(referrer))])
+        }
+    }
+
+    @Test("Signed in, a gate buys the plan the server's catalog says unlocks its feature")
+    func gateBuysTheCatalogPlan() throws {
+        let state = AccountState(isSignedIn: true, plans: [.teamLibrary: "team", .queryInsights: "starter"])
+        let team = try #require(Self.components(LicensePurchase.url(.gate(feature: ProFeature.teamLibrary.rawValue), state: state)))
+        let pro = try #require(Self.components(LicensePurchase.url(.gate(feature: ProFeature.queryInsights.rawValue), state: state)))
+        let unknown = try #require(Self.components(LicensePurchase.url(.gate(feature: ProFeature.compareSync.rawValue), state: state)))
+
+        #expect(team.queryItems == [URLQueryItem(name: "plan", value: "team"), URLQueryItem(name: "utm_source", value: "app-gate-team-library")])
+        #expect(pro.queryItems == [URLQueryItem(name: "plan", value: "starter"), URLQueryItem(name: "utm_source", value: "app-gate-query-insights")])
+        #expect(unknown.queryItems == [URLQueryItem(name: "utm_source", value: "app-gate-compare-sync")])
+    }
+
+    @Test("Signed in to a company server, whose portal sells nothing, an ask to buy opens the pricing page")
+    func companyServerOpensThePricingPage() throws {
+        let company = AccountServer(
+            apiOrigin: try #require(URL(string: "https://api.example.com")),
+            accountOrigin: try #require(URL(string: "https://account.example.com")),
+            host: "example.com",
+            isProduction: false,
+            isManaged: true,
+            othersAllowed: false
+        )
+        let state = AccountState(isSignedIn: true, server: company)
+        #expect(LicensePurchase.hint(state: state) == "Opens the pricing page in your browser.")
+        for referrer in Self.everyReferrer {
+            #expect(LicensePurchase.url(referrer, state: state) == SupportLinks.pricing(referrer))
         }
     }
 

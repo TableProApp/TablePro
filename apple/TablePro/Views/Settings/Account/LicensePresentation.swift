@@ -20,7 +20,7 @@ internal enum LicenseNoticeAction: Equatable {
         }
     }
 
-    var opensPricing: Bool {
+    var opensPurchase: Bool {
         switch self {
         case .purchase: true
         case .signIn, .renewSignIn, .retryValidation, .openAccountSettings: false

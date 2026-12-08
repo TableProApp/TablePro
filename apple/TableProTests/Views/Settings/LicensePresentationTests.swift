@@ -44,7 +44,7 @@ struct LicensePresentationTests {
         #expect(gate.action == .renewSignIn)
         #expect(gate.alternative == nil)
         #expect(LicenseNoticeAction.renewSignIn.title == "Sign In…")
-        #expect(!LicenseNoticeAction.renewSignIn.opensPricing)
+        #expect(!LicenseNoticeAction.renewSignIn.opensPurchase)
         #expect(Self.gate(.iCloudSync, state) == nil)
     }
 
@@ -108,7 +108,7 @@ struct LicensePresentationTests {
             #expect(gate.title == String(format: "%@ needs a Team plan", feature.displayName))
             #expect(gate.action == .purchase)
             #expect(gate.action?.title == "Buy a License")
-            #expect(gate.action?.opensPricing == true)
+            #expect(gate.action?.opensPurchase == true)
         }
         #expect(Self.gate(.compareSync, pro) == nil)
     }
@@ -211,7 +211,7 @@ struct LicensePresentationTests {
         for state in states {
             let gate = Self.gate(feature, state)
             #expect(gate != nil)
-            #expect(gate?.action?.opensPricing == false)
+            #expect(gate?.action?.opensPurchase == false)
             #expect(gate?.alternative == nil)
         }
     }

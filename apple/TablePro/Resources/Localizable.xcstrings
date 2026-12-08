@@ -149409,6 +149409,9 @@
         }
       }
     },
+    "Opens checkout for your account in your browser." : {
+
+    },
     "Opens database URLs and files, runs queries and exports tables from the terminal. Run `tablepro help` to see every command." : {
       "localizations" : {
         "fr" : {
