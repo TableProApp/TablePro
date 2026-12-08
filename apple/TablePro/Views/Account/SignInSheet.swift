@@ -53,11 +53,14 @@ internal struct SignInSheet: View {
             } else {
                 // On the steps, not the ZStack: a container around the device list would take its identifier.
                 step
-                    .fittedSheet(minWidth: 400, idealWidth: 460)
+                    .frame(width: 460)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("sign-in-sheet")
             }
         }
+        // Not fittedSheet: a fitted presentation keeps the height it opened with, so a notice under the address or the
+        // next step was cut off. A fixed size resizes the sheet with its step.
+        .fixedSize(horizontal: false, vertical: true)
         // Every way the sheet goes, Cancel or not: nothing it started may open the browser afterwards.
         .onDisappear { model.cancel() }
     }

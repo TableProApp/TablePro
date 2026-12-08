@@ -6,23 +6,6 @@ import Testing
 
 @MainActor
 struct AccountSettingsModelTests {
-    @MainActor
-    private final class HeldBrowser: WebAuthenticating {
-        private var waiting: CheckedContinuation<Void, Never>?
-
-        var isOpen: Bool { waiting != nil }
-
-        func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
-            await withCheckedContinuation { waiting = $0 }
-            throw .canceled
-        }
-
-        func cancel() {
-            waiting?.resume()
-            waiting = nil
-        }
-    }
-
     @Test("Signed in, the pane loads the account's teams and devices")
     func reloadLoadsTeamsAndDevices() async throws {
         let fixture = try AccountFixture()
@@ -63,7 +46,7 @@ struct AccountSettingsModelTests {
     func paneSignInHoldsTheSheet() async throws {
         let fixture = try AccountFixture()
         let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
-        let browser = HeldBrowser()
+        let browser = OpenBrowser()
 
         let signIn = Task { await model.signIn(using: browser) }
         try await waitUntil { browser.isOpen }

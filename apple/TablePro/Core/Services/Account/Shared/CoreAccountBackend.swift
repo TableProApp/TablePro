@@ -113,23 +113,23 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
 
     func signIn(using authenticator: any WebAuthenticating) async throws(AccountError) {
         let service = try await awaitService()
-        self.authenticator.use(authenticator)
-        defer { self.authenticator.use(nil) }
+        let attempt = self.authenticator.begin(authenticator)
+        defer { self.authenticator.end(attempt) }
         try await Self.signingIn(service, .signIn) { try await service.signIn(cancel: nil) }
     }
 
     func stepUp(acrValues: [String], maxAgeSecs: UInt64?, using authenticator: any WebAuthenticating) async throws(AccountError) {
         let service = try await awaitService()
-        self.authenticator.use(authenticator)
-        defer { self.authenticator.use(nil) }
+        let attempt = self.authenticator.begin(authenticator)
+        defer { self.authenticator.end(attempt) }
         let challenge = StepUpChallengeInfo(acrValues: acrValues, maxAgeSecs: maxAgeSecs)
         try await Self.call(.other) { try await service.stepUp(challenge: challenge, cancel: nil) }
     }
 
     func renewSignIn(using authenticator: any WebAuthenticating) async throws(AccountError) {
         let service = try await awaitService()
-        self.authenticator.use(authenticator)
-        defer { self.authenticator.use(nil) }
+        let attempt = self.authenticator.begin(authenticator)
+        defer { self.authenticator.end(attempt) }
         let before = service.status()
         do {
             try await service.renewSignIn(cancel: nil)
@@ -262,26 +262,42 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
 
 // Shows the sign-in page in the window that asked for it, and returns the app.tablepro: redirect.
 nonisolated private final class CoreWebAuthenticator: HostWebAuthenticator, @unchecked Sendable {
-    private let current = OSAllocatedUnfairLock<(any WebAuthenticating)?>(initialState: nil)
-    // The one a core thread is blocked on, kept until it answers: a cancel that lands after the sign-in call returned
-    // still reaches the page that holds the thread.
-    private let waiting = OSAllocatedUnfairLock<(any WebAuthenticating)?>(initialState: nil)
+    struct Page: Sendable {
+        let attempt: UUID
+        let authenticator: any WebAuthenticating
+    }
 
-    func use(_ authenticator: (any WebAuthenticating)?) {
-        current.withLock { $0 = authenticator }
+    private let current = OSAllocatedUnfairLock<Page?>(initialState: nil)
+    // The page a core thread is blocked on, kept until it answers: a cancel that lands after the sign-in call returned
+    // still reaches the page that holds the thread.
+    private let waiting = OSAllocatedUnfairLock<Page?>(initialState: nil)
+
+    func begin(_ authenticator: any WebAuthenticating) -> UUID {
+        let page = Page(attempt: UUID(), authenticator: authenticator)
+        current.withLock { $0 = page }
+        return page.attempt
+    }
+
+    // The call returned, so the core waits on no page of it. One still open after the core's timeout closes here,
+    // whether or not the core's own cancel found it first.
+    func end(_ attempt: UUID) {
+        current.withLock { if $0?.attempt == attempt { $0 = nil } }
+        guard let open = waiting.withLock({ $0?.attempt == attempt ? $0 : nil }) else { return }
+        Task { @MainActor in open.authenticator.cancel() }
     }
 
     func cancel() {
-        let authenticator = waiting.withLock { $0 } ?? current.withLock { $0 }
-        Task { @MainActor in authenticator?.cancel() }
+        let page = waiting.withLock { $0 } ?? current.withLock { $0 }
+        Task { @MainActor in page?.authenticator.cancel() }
     }
 
     func authenticate(url: String, callbackScheme: String) throws -> String {
-        guard let target = URL(string: url), let authenticator = current.withLock({ $0 }) else {
+        guard let target = URL(string: url), let page = current.withLock({ $0 }) else {
             throw HostBrowserError.Failed(detail: "no sign-in page is open")
         }
-        waiting.withLock { $0 = authenticator }
-        defer { waiting.withLock { $0 = nil } }
+        waiting.withLock { $0 = page }
+        defer { waiting.withLock { if $0?.attempt == page.attempt { $0 = nil } } }
+        let authenticator = page.authenticator
         let result = BlockingResult<Result<URL, AccountError>>()
         Task { @MainActor in
             do throws(AccountError) {

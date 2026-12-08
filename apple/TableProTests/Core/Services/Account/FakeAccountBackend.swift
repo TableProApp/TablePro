@@ -64,6 +64,9 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     var onTokenRejected: (@Sendable (FakeAccountBackend) -> Void)?
     // Holds a sign-in after the browser answered, where the core exchanges the code for tokens.
     var tokenExchange: AsyncGate?
+    // Holds a server choice where the core runs discovery and the license check.
+    var discovery: AsyncGate?
+    private var discoveries = 0
 
     init(server: FakeAccountServer, now: @escaping @Sendable () -> Date) {
         self.fakeServer = server
@@ -247,6 +250,10 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         locked { renewalFailure = error }
     }
 
+    var discoveryCount: Int {
+        locked { discoveries }
+    }
+
     var renewalCount: Int {
         locked { renewals }
     }
@@ -329,6 +336,8 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     }
 
     func chooseServer(_ url: URL?) async throws(AccountError) {
+        locked { discoveries += 1 }
+        await discovery?.wait()
         let refusal: AccountError? = locked {
             if managed?.othersAllowed == false { return .companyServer(.managed) }
             if let host = url?.host, let problem = refusedAddresses[host] { return .companyServer(problem) }

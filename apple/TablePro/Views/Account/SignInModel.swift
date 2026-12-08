@@ -80,6 +80,7 @@ internal final class SignInModel: ObservableObject {
         let watched = AnswerWatch(authenticator) { [weak self] in self?.isFinishing = true }
         self.authenticator = watched
         defer {
+            watched.close()
             self.authenticator = nil
             isFinishing = false
         }
@@ -189,6 +190,7 @@ internal final class SignInModel: ObservableObject {
 private final class AnswerWatch: WebAuthenticating {
     private let inner: any WebAuthenticating
     private let answered: @MainActor () -> Void
+    private var isOpen = true
 
     init(_ inner: any WebAuthenticating, answered: @escaping @MainActor () -> Void) {
         self.inner = inner
@@ -197,12 +199,19 @@ private final class AnswerWatch: WebAuthenticating {
 
     func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
         let callback = try await inner.authenticate(url: url, callbackScheme: callbackScheme)
+        // The page can answer just as Cancel lands, or after the sign-in gave up on it: neither answer is kept.
+        guard isOpen else { throw .canceled }
         answered()
         return callback
     }
 
     func cancel() {
+        isOpen = false
         inner.cancel()
+    }
+
+    func close() {
+        isOpen = false
     }
 }
 

@@ -18,24 +18,32 @@ struct SignInModelTests {
         }
     }
 
-    // Holds the browser page open until cancel, as ASWebAuthenticationSession does.
+    // Answers as FakeAuthenticator does, and counts the cancels that reach the page.
     @MainActor
-    private final class OpenBrowser: WebAuthenticating {
-        private(set) var opened = 0
-        private var waiting: CheckedContinuation<Void, Never>?
+    private final class AnsweringBrowser: WebAuthenticating {
+        private let answer: FakeAuthenticator
+        private(set) var cancels = 0
+        // Runs as the page answers, before the answer reaches the sign-in.
+        var onAnswer: @MainActor () -> Void = {}
 
-        var isOpen: Bool { waiting != nil }
+        init(server: FakeAccountServer) {
+            answer = FakeAuthenticator(server: server)
+        }
 
         func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
-            opened += 1
-            await withCheckedContinuation { waiting = $0 }
-            throw .canceled
+            let callback = try await answer.authenticate(url: url, callbackScheme: callbackScheme)
+            onAnswer()
+            return callback
         }
 
         func cancel() {
-            waiting?.resume()
-            waiting = nil
+            cancels += 1
         }
+    }
+
+    @MainActor
+    private final class Ended {
+        var value = false
     }
 
     @Test("Signing in from the sheet ends signed in, with the account and its plan")
@@ -143,18 +151,58 @@ struct SignInModelTests {
         let model = SignInModel(services: fixture.services)
         let exchange = AsyncGate()
         fixture.backend.tokenExchange = exchange
+        defer { Task { await exchange.open() } }
+        let browser = AnsweringBrowser(server: fixture.server)
 
-        let signIn = Task { await model.signIn(using: FakeAuthenticator(server: fixture.server)) }
-        await exchange.arrived(1)
-        #expect(model.isFinishing)
+        let signIn = Task { await model.signIn(using: browser) }
+        try await waitUntil { model.isFinishing }
 
         model.cancel()
+        #expect(browser.cancels == 0, "Cancel reaches no page once the core holds the answer")
         await exchange.open()
         try await waitUntil { !model.isSigningIn }
         await signIn.value
 
         #expect(model.phase == .signedIn(email: "ada@m16.example", plan: "Pro, Lifetime"))
         #expect(!model.isFinishing)
+    }
+
+    @Test("Cancel that lands as the page answers keeps nothing")
+    func cancelAsThePageAnswersKeepsNothing() async throws {
+        let fixture = try AccountFixture()
+        let model = SignInModel(services: fixture.services)
+        let browser = AnsweringBrowser(server: fixture.server)
+        browser.onAnswer = { [weak model] in model?.cancel() }
+
+        await model.signIn(using: browser)
+
+        #expect(browser.cancels == 1)
+        #expect(model.phase == .ready)
+        #expect(!model.isFinishing)
+        #expect(!fixture.access.state.isSignedIn)
+    }
+
+    @Test("Closed while discovery runs, the sheet opens no browser after it")
+    func closedDuringDiscoveryOpensNoBrowser() async throws {
+        let fixture = try AccountFixture()
+        let discovery = AsyncGate()
+        fixture.backend.discovery = discovery
+        defer { Task { await discovery.open() } }
+        let model = SignInModel(services: fixture.services, entersCompanyServer: true)
+        model.companyServerAddress = "tablepro.example.com"
+        let browser = OpenBrowser()
+        defer { browser.cancel() }
+
+        let attempt = Task { await model.signInToCompanyServer(using: browser) }
+        try await waitUntil { fixture.backend.discoveryCount == 1 }
+        model.cancel()
+        await discovery.open()
+        try await waitUntil { !model.isSigningIn || browser.isOpen }
+        browser.cancel()
+        await attempt.value
+
+        #expect(browser.opened == 0)
+        #expect(!fixture.access.state.isSignedIn)
     }
 
     @Test("Once the sheet is closed, no sign-in opens the browser", arguments: [false, true])
@@ -166,14 +214,16 @@ struct SignInModelTests {
         defer { browser.cancel() }
 
         model.cancel()
+        let ended = Ended()
         let attempt = Task {
             if companyServer {
                 await model.signInToCompanyServer(using: browser)
             } else {
                 await model.signIn(using: browser)
             }
+            ended.value = true
         }
-        try await waitUntil { browser.isOpen || model.phase == .ready }
+        try await waitUntil { ended.value || browser.isOpen }
         browser.cancel()
         await attempt.value
 

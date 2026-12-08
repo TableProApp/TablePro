@@ -5,6 +5,7 @@
 
 import AppKit
 import ApplicationServices
+import Combine
 import SwiftUI
 @testable import TablePro
 import TableProFFI
@@ -15,8 +16,25 @@ import Testing
 struct SignInSheetTests {
     nonisolated private static let now = Date(timeIntervalSince1970: 1_793_000_000)
 
+    private struct OfflineBrowser: WebAuthenticating {
+        func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
+            throw .network("offline")
+        }
+    }
+
+    final class Presented: ObservableObject {
+        @Published var isOn = true
+    }
+
     private static func element(_ identifier: String, in window: NSWindow) -> AXUIElement? {
         HostedAccessibility.element(identifier, in: window)
+    }
+
+    private static func isEnabled(_ identifier: String, in window: NSWindow) -> Bool? {
+        guard let element = element(identifier, in: window) else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &value) == .success else { return nil }
+        return (value as? Bool) ?? (value as? NSNumber)?.boolValue
     }
 
     @Test("The sheet opens on the sign-in step, with Use a Company Server… as a step of it")
@@ -76,6 +94,75 @@ struct SignInSheetTests {
         #expect(window.attachedSheet == nil, "The device list is a step of the sheet, never a sheet on it")
     }
 
+    @Test("Cancel is off once the browser answered, while the core keeps the sign-in")
+    func cancelIsOffOnceAnswered() async throws {
+        let fixture = try AccountFixture()
+        let exchange = AsyncGate()
+        fixture.backend.tokenExchange = exchange
+        defer { Task { await exchange.open() } }
+        let window = try await HostedAccessibility.host(
+            SignInSheet(services: fixture.services, authenticator: { FakeAuthenticator(server: fixture.server) }),
+            showing: "sign-in-sign-in"
+        )
+        defer { window.orderOut(nil) }
+        #expect(Self.isEnabled("sign-in-cancel", in: window) == true)
+
+        HostedAccessibility.press(try #require(Self.element("sign-in-sign-in", in: window)))
+
+        try await waitUntil { Self.isEnabled("sign-in-cancel", in: window) == false }
+        await exchange.open()
+        try await waitUntil { Self.element("sign-in-done", in: window) != nil }
+        #expect(fixture.access.state.isSignedIn)
+    }
+
+    @Test("A sheet that goes away by any path ends the browser page it opened")
+    func goingAwayEndsTheBrowserPage() async throws {
+        let fixture = try AccountFixture()
+        let browser = OpenBrowser()
+        defer { browser.cancel() }
+        let window = try await HostedAccessibility.host(
+            SignInSheet(services: fixture.services, authenticator: { browser }),
+            showing: "sign-in-sign-in"
+        )
+        defer { window.orderOut(nil) }
+
+        HostedAccessibility.press(try #require(Self.element("sign-in-sign-in", in: window)))
+        try await waitUntil { browser.isOpen }
+        window.contentView = NSView()
+
+        try await waitUntil { !browser.isOpen }
+        #expect(browser.opened == 1)
+        #expect(!fixture.access.state.isSignedIn)
+    }
+
+    @Test("A notice that appears grows the sheet, so its buttons stay in view")
+    func noticeGrowsTheSheet() async throws {
+        let fixture = try AccountFixture()
+        let presented = Presented()
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        host.isReleasedWhenClosed = false
+        host.contentView = NSHostingView(rootView: SheetHost(presented: presented) {
+            SignInSheet(services: fixture.services, authenticator: { OfflineBrowser() })
+        })
+        host.orderFront(nil)
+        defer {
+            presented.isOn = false
+            host.orderOut(nil)
+        }
+        try await waitUntil { (host.attachedSheet?.frame.height ?? 0) > 100 }
+        let sheet = try #require(host.attachedSheet)
+        let opened = sheet.frame.height
+
+        #expect(HostedAccessibility.performKeyEquivalent("\r", keyCode: 36, in: sheet))
+
+        try await waitUntil { sheet.frame.height > opened }
+    }
+
     @Test("A key step a removal opens shows in place of the device list, never as a sheet on it")
     func keyStepsShowInPlace() async throws {
         let fixture = try AccountFixture(now: { Self.now })
@@ -105,5 +192,16 @@ struct SignInSheetTests {
         try await waitUntil { model.keys.sheet != nil }
         try await waitUntil { Self.element("device-limit-sheet", in: window) == nil }
         #expect(window.attachedSheet == nil)
+    }
+}
+
+private struct SheetHost<Sheet: View>: View {
+    @ObservedObject var presented: SignInSheetTests.Presented
+    @ViewBuilder let sheet: () -> Sheet
+
+    var body: some View {
+        Color.clear
+            .frame(width: 640, height: 480)
+            .sheet(isPresented: $presented.isOn, content: sheet)
     }
 }
