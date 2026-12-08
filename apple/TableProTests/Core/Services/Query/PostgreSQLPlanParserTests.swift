@@ -181,6 +181,22 @@ struct PostgreSQLPlanParserTests {
         #expect(plan.rootNode.properties["Parallel Aware"] == "false")
     }
 
+    @Test("A plan 255 nodes deep reads whole, as Foundation read it")
+    func readsDeepPlans() throws {
+        var node = #"{"Node Type": "Result"}"#
+        for _ in 1..<255 {
+            node = #"{"Node Type": "Nested Loop", "Plans": [\#(node)]}"#
+        }
+        let plan = try #require(parser.parse(rawText: #"[{"Plan": \#(node)}]"#))
+        var levels = 1
+        var current = plan.rootNode
+        while let child = current.children.first {
+            current = child
+            levels += 1
+        }
+        #expect(levels == 255)
+    }
+
     @Test("A node with no type is labelled rather than dropped")
     func labelsUnknownNodeType() throws {
         let plan = try #require(parser.parse(rawText: "[{\"Plan\": {\"Total Cost\": 1.0}}]"))

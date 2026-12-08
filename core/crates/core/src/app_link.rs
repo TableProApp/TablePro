@@ -150,8 +150,10 @@ fn integrations(segments: &[String]) -> Result<AppLink, AppLinkError> {
 }
 
 // The URL standard resolves `.` and `..`, so `table/..` would open the connection alone: a link opens only what its text
-// names. Read from the raw text, since a parsed URL has already resolved them.
+// names. Read from the raw text, since a parsed URL has already resolved them, less the tabs and line breaks the
+// standard drops first.
 fn has_dot_segment(link: &str) -> bool {
+    let link: String = link.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
     let path = link.split(['?', '#']).next().unwrap_or_default();
     let after_scheme = path.split_once("://").map_or(path, |(_, rest)| rest);
     after_scheme
@@ -323,6 +325,14 @@ mod tests {
             ),
             (
                 "tablepro://integrations/pair/../start-mcp".to_owned(),
+                "link.malformed_path",
+            ),
+            (
+                "tablepro://integrations/pair/.\n./start-mcp".to_owned(),
+                "link.malformed_path",
+            ),
+            (
+                "tablepro://integrations/x/\t../start-mcp".to_owned(),
                 "link.malformed_path",
             ),
             (

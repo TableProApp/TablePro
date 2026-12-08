@@ -9,18 +9,36 @@ mod tree;
 
 use super::{ExplainPlanFormat, QueryPlan};
 
-// Parsing recurses once per level of JSON, up to 512 deep (json::read), and the caller's thread may be a pool's with
-// a small stack.
-const JSON_PARSE_STACK: usize = 32 << 20;
+// Parsing recurses once per level of JSON, up to 512 deep (json::read), and so does walking the tree it builds; the
+// caller's thread may be a pool's with a small stack.
+const PARSE_STACK: usize = 32 << 20;
 
 /// Parse an engine's EXPLAIN output into a [`QueryPlan`], keyed by the variant's
 /// [`ExplainPlanFormat`] string. None when the format has no structured parser or
 /// the text does not parse as that format (the app shows the raw text instead).
 pub fn parse(format: &str, raw_text: &str) -> Option<QueryPlan> {
+    parse_then(format, raw_text, |plan| plan)
+}
+
+// As `parse`, with `then` run on the parse's own stack too, for a caller that walks the whole tree, such as the FFI's
+// conversion. None also when no thread could start.
+pub fn parse_then<T: Send>(format: &str, raw_text: &str, then: impl FnOnce(QueryPlan) -> T + Send) -> Option<T> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("plan-parse".to_owned())
+            .stack_size(PARSE_STACK)
+            .spawn_scoped(scope, || parse_here(format, raw_text).map(then))
+            .ok()?
+            .join()
+            .ok()?
+    })
+}
+
+fn parse_here(format: &str, raw_text: &str) -> Option<QueryPlan> {
     if format == ExplainPlanFormat::POSTGRES_JSON.as_str() {
-        on_own_stack(|| postgres::parse(raw_text))
+        postgres::parse(raw_text)
     } else if format == ExplainPlanFormat::MYSQL_COMPOSITE.as_str() {
-        on_own_stack(|| mysql::parse(raw_text))
+        mysql::parse(raw_text)
     } else if format == ExplainPlanFormat::SQLITE_QUERY_PLAN.as_str() {
         sqlite::parse(raw_text)
     } else {
@@ -28,22 +46,11 @@ pub fn parse(format: &str, raw_text: &str) -> Option<QueryPlan> {
     }
 }
 
-fn on_own_stack(parse: impl FnOnce() -> Option<QueryPlan> + Send) -> Option<QueryPlan> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .name("plan-parse".to_owned())
-            .stack_size(JSON_PARSE_STACK)
-            .spawn_scoped(scope, parse)
-            .ok()?
-            .join()
-            .ok()?
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // Nests 2 * nodes + 1 deep.
     fn postgres_chain(nodes: usize) -> String {
         let mut node = r#"{"Node Type": "Result"}"#.to_owned();
         for _ in 1..nodes {
@@ -54,7 +61,7 @@ mod tests {
 
     #[test]
     fn a_plan_nests_as_deep_as_foundation_reads() {
-        let plan = parse(ExplainPlanFormat::POSTGRES_JSON.as_str(), &postgres_chain(200)).expect("a plan");
+        let plan = parse(ExplainPlanFormat::POSTGRES_JSON.as_str(), &postgres_chain(255)).expect("a plan");
 
         let mut node = &plan.root;
         let mut levels = 1;
@@ -62,8 +69,8 @@ mod tests {
             node = child;
             levels += 1;
         }
-        assert_eq!(levels, 200);
-        assert!(parse(ExplainPlanFormat::POSTGRES_JSON.as_str(), &postgres_chain(300)).is_none());
+        assert_eq!(levels, 255);
+        assert!(parse(ExplainPlanFormat::POSTGRES_JSON.as_str(), &postgres_chain(256)).is_none());
     }
 
     #[test]

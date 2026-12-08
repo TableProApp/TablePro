@@ -95,4 +95,12 @@ mod tests {
         assert_eq!(nesting_depth(r#"[{"a": "[[{\"[", "b": [1]}]"#), 3);
         assert_eq!(read::<Vec<Object>>(r#"[{"a": "[[["}]"#).map(|rows| rows.len()), Some(1));
     }
+
+    #[test]
+    fn json_reads_512_deep_and_no_deeper() {
+        let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+
+        assert!(read::<Value>(&nested(MAX_DEPTH)).is_some());
+        assert!(read::<Value>(&nested(MAX_DEPTH + 1)).is_none());
+    }
 }
