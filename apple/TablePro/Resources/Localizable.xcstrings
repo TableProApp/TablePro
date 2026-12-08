@@ -60569,6 +60569,12 @@
     "Copy rows as:" : {
 
     },
+    "Copy Rows Instead copies tables from one schema. Tick tables from one schema." : {
+
+    },
+    "Copy Rows Instead…" : {
+
+    },
     "Copy rows into %@ on the server" : {
       "localizations" : {
         "fr" : {
@@ -60760,6 +60766,9 @@
           }
         }
       }
+    },
+    "Copy the rows of the ticked tables into tables that already exist on the target." : {
+
     },
     "Copy the setup into %@" : {
 
@@ -62310,6 +62319,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法安裝範例資料庫：%@"
+          }
+        }
+      }
+    },
+    "Could not list the schemas of %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Could not list the schemas of %1$@: %2$@"
           }
         }
       }
@@ -151854,6 +151873,9 @@
     "Paintbrush" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Pair a column with Columns… to copy rows." : {
+
     },
     "Pairing Failed" : {
       "localizations" : {
