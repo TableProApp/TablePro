@@ -5,7 +5,7 @@
 
 import AppKit
 
-// Decides once per launch whether the guide opens, and holds the sign-in window back while it may.
+// Decides once per launch whether the guide opens.
 @MainActor
 internal final class SetupGuidePresenter {
     internal enum State: Equatable {
@@ -19,7 +19,6 @@ internal final class SetupGuidePresenter {
         var launchInputs: @MainActor (_ hasRoutedWork: Bool) -> SetupGuideGate.Inputs
         var present: @MainActor (SetupGuideGate.Trigger) -> Void
         var markSeen: @MainActor () -> Void
-        var guideDidEnd: @MainActor () -> Void
     }
 
     internal static let shared = SetupGuidePresenter(environment: .live)
@@ -31,24 +30,11 @@ internal final class SetupGuidePresenter {
         self.environment = environment
     }
 
-    // The sign-in window waits while the guide is up, or could still open this launch.
-    internal var isPending: Bool {
-        switch state {
-        case .presenting:
-            true
-        case .undecided:
-            SetupGuideGate.shouldPresent(environment.launchInputs(false))
-        case .notShown, .closed:
-            false
-        }
-    }
-
     // Welcome's first frame; only the first of a launch decides.
     internal func welcomeDidAppear(hasRoutedWork: Bool) {
         guard state == .undecided else { return }
         guard SetupGuideGate.shouldPresent(environment.launchInputs(hasRoutedWork)) else {
             state = .notShown
-            environment.guideDidEnd()
             return
         }
         state = .presenting
@@ -64,7 +50,6 @@ internal final class SetupGuidePresenter {
     internal func guideDidClose() {
         environment.markSeen()
         state = .closed
-        environment.guideDidEnd()
     }
 }
 
@@ -88,8 +73,7 @@ internal extension SetupGuidePresenter.Environment {
                 )
             },
             present: { SetupGuideWindowController.present(trigger: $0) },
-            markSeen: { AppSettingsStorage.shared.markSetupGuideSeen() },
-            guideDidEnd: { SignInPrompt.live.presentIfNeeded() }
+            markSeen: { AppSettingsStorage.shared.markSetupGuideSeen() }
         )
     }
 }

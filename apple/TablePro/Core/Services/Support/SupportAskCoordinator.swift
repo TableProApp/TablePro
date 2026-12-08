@@ -191,10 +191,12 @@ internal final class SupportAskCoordinator {
 }
 
 extension SupportAskCoordinator {
-    static let shared = SupportAskCoordinator(
-        store: .shared,
-        presenter: SupportAskSheetPresenter(),
-        environment: Environment(
+    static let shared = SupportAskCoordinator(store: .shared, presenter: SupportAskSheetPresenter(), environment: .live)
+}
+
+extension SupportAskCoordinator.Environment {
+    @MainActor static var live: SupportAskCoordinator.Environment {
+        SupportAskCoordinator.Environment(
             hasPaid: { FeatureAccess.shared.state.hasPaid },
             isRestored: { FeatureAccess.shared.state.isRestored },
             isSignedIn: { FeatureAccess.shared.state.isSignedIn },
@@ -206,11 +208,11 @@ extension SupportAskCoordinator {
                 Telemetry.shared.upgradeClicked(from: .ask)
                 NSWorkspace.shared.open(url)
             },
-            signIn: { SignInWindowController.present() },
+            signIn: { WindowOpener.shared.openAccountSignIn() },
             reportShown: { Telemetry.shared.supportAskShown() },
             reportAnswer: { Telemetry.shared.supportAskAnswered($0) },
             now: { Date() },
             accountChanges: AppEvents.shared.licenseStatusDidChange.eraseToAnyPublisher()
         )
-    )
+    }
 }

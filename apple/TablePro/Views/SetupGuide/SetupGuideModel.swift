@@ -80,8 +80,6 @@ internal final class SetupGuideModel: ObservableObject {
         var offersUsageData: @MainActor () -> Bool = { false }
         var sharesUsageData: @MainActor () -> Bool = { false }
         var setSharesUsageData: @MainActor (Bool) -> Void = { _ in }
-        var signIn: @MainActor () -> Void = {}
-        var didOfferSignIn: @MainActor () -> Void = {}
 
         @MainActor internal static var live: Dependencies {
             Dependencies(
@@ -96,12 +94,7 @@ internal final class SetupGuideModel: ObservableObject {
                 isSignedIn: { AccountServices.shared.isSignedIn || AccountServices.shared.hasLicenseKeyToExchange },
                 offersUsageData: { ManagedPolicyCenter.shared.snapshot.allowsUsageData },
                 sharesUsageData: { AppSettingsManager.shared.general.shareAnalytics },
-                setSharesUsageData: { AppSettingsManager.shared.general.shareAnalytics = $0 },
-                signIn: { SignInWindowController.present(purpose: .firstLaunch) },
-                // The guide asked, so the one-time sign-in window after it does not ask again.
-                didOfferSignIn: {
-                    AppStorageEnvironment.shared.defaults.set(true, forKey: PreferenceKeys.signInPromptShown.name)
-                }
+                setSharesUsageData: { AppSettingsManager.shared.general.shareAnalytics = $0 }
             )
         }
     }
@@ -130,6 +123,8 @@ internal final class SetupGuideModel: ObservableObject {
     // Seeded from the setting the first time the page opens, so Back and Continue keep the choice; written back only
     // on finishing there, only if it changed, and only while the organization still allows usage data.
     @Published internal var sharesUsageData = false
+    // The sign-in sheet over the Sign In page, the tour's own: it never leaves the tour for Settings.
+    @Published internal var presentsSignIn = false
     private var sharedUsageDataBefore: Bool?
     internal private(set) var importedAppId: String?
     internal private(set) var isWaitingForProbe = false
@@ -280,7 +275,8 @@ internal final class SetupGuideModel: ObservableObject {
     }
 
     internal func signIn() {
-        dependencies.signIn()
+        guard step == .signIn, !dependencies.isSignedIn() else { return }
+        presentsSignIn = true
     }
 
     // The last page this run can reach numbers the total, so a signed-in Mac does not finish on "Step 4 of 6".
@@ -353,14 +349,13 @@ internal final class SetupGuideModel: ObservableObject {
         switch next {
         case .import: beginScan()
         case .options: prepareShortcuts()
-        case .signIn: dependencies.didOfferSignIn()
         case .usageData:
             if sharedUsageDataBefore == nil {
                 let current = dependencies.sharesUsageData()
                 sharedUsageDataBefore = current
                 sharesUsageData = current
             }
-        case .origin, .firstConnection: break
+        case .origin, .firstConnection, .signIn: break
         }
     }
 

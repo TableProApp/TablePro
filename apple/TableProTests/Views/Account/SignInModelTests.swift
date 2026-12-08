@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -17,7 +18,27 @@ struct SignInModelTests {
         }
     }
 
-    @Test("Signing in from the window ends signed in, with the account and its plan")
+    // Holds the browser page open until cancel, as ASWebAuthenticationSession does.
+    @MainActor
+    private final class OpenBrowser: WebAuthenticating {
+        private(set) var opened = 0
+        private var waiting: CheckedContinuation<Void, Never>?
+
+        var isOpen: Bool { waiting != nil }
+
+        func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
+            opened += 1
+            await withCheckedContinuation { waiting = $0 }
+            throw .canceled
+        }
+
+        func cancel() {
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
+    @Test("Signing in from the sheet ends signed in, with the account and its plan")
     func signInSucceeds() async throws {
         let fixture = try AccountFixture()
         let model = SignInModel(services: fixture.services)
@@ -39,7 +60,7 @@ struct SignInModelTests {
         #expect(model.phase == .signedIn(email: "ada@m16.example", plan: "Free"))
     }
 
-    @Test("Closing the sign-in sheet leaves the window as it was, without an error")
+    @Test("Closing the browser page leaves the sheet as it was, without an error")
     func canceledSignIn() async throws {
         let fixture = try AccountFixture()
         let model = SignInModel(services: fixture.services)
@@ -64,7 +85,7 @@ struct SignInModelTests {
         #expect(model.phase == .signedIn(email: "ada@m16.example", plan: "Pro, Lifetime"))
     }
 
-    @Test("Past the device limit the window shows the device list once, and Back returns to the summary")
+    @Test("Past the device limit the sheet goes on to the device list once, and Back returns to the summary")
     func deviceLimit() async throws {
         let fixture = try AccountFixture()
         await fixture.server.set { $0.deviceLimitReached = true }
@@ -82,7 +103,7 @@ struct SignInModelTests {
         #expect(!model.showsDevices)
     }
 
-    @Test("Removing a device in the list leaves the window signed in with the plan")
+    @Test("Removing a device in the list leaves the sheet signed in with the plan")
     func deviceLimitResolved() async throws {
         let fixture = try AccountFixture()
         await fixture.server.set { $0.deviceLimitReached = true }
@@ -96,7 +117,110 @@ struct SignInModelTests {
         #expect(!model.showsDevices)
     }
 
+    @Test("Cancel while the browser page is open ends the sign-in and keeps nothing")
+    func cancelWhileTheBrowserIsOpen() async throws {
+        let fixture = try AccountFixture()
+        let model = SignInModel(services: fixture.services)
+        let browser = OpenBrowser()
+        defer { browser.cancel() }
+
+        let signIn = Task { await model.signIn(using: browser) }
+        try await waitUntil { browser.isOpen }
+        #expect(model.isSigningIn)
+        #expect(!model.isFinishing)
+
+        model.cancel()
+        try await waitUntil { !model.isSigningIn }
+        await signIn.value
+
+        #expect(model.phase == .ready)
+        #expect(!fixture.access.state.isSignedIn)
+    }
+
+    @Test("Once the browser answered, Cancel no longer stops the sign-in the core is keeping")
+    func cancelAfterTheAnswerKeepsTheSignIn() async throws {
+        let fixture = try AccountFixture()
+        let model = SignInModel(services: fixture.services)
+        let exchange = AsyncGate()
+        fixture.backend.tokenExchange = exchange
+
+        let signIn = Task { await model.signIn(using: FakeAuthenticator(server: fixture.server)) }
+        await exchange.arrived(1)
+        #expect(model.isFinishing)
+
+        model.cancel()
+        await exchange.open()
+        try await waitUntil { !model.isSigningIn }
+        await signIn.value
+
+        #expect(model.phase == .signedIn(email: "ada@m16.example", plan: "Pro, Lifetime"))
+        #expect(!model.isFinishing)
+    }
+
+    @Test("Once the sheet is closed, no sign-in opens the browser", arguments: [false, true])
+    func canceledSheetOpensNoBrowser(companyServer: Bool) async throws {
+        let fixture = try AccountFixture()
+        let model = SignInModel(services: fixture.services, entersCompanyServer: companyServer)
+        model.companyServerAddress = "tablepro.example.com"
+        let browser = OpenBrowser()
+        defer { browser.cancel() }
+
+        model.cancel()
+        let attempt = Task {
+            if companyServer {
+                await model.signInToCompanyServer(using: browser)
+            } else {
+                await model.signIn(using: browser)
+            }
+        }
+        try await waitUntil { browser.isOpen || model.phase == .ready }
+        browser.cancel()
+        await attempt.value
+
+        #expect(browser.opened == 0)
+        #expect(model.server.isProduction, "Nothing is chosen for a sheet that is gone")
+        #expect(!fixture.access.state.isSignedIn)
+    }
+
     // MARK: - Use a Company Server
+
+    @Test("Opened on Use a Company Server, the sheet starts at the address with nothing to go back to")
+    func opensOnTheAddress() throws {
+        let fixture = try AccountFixture()
+
+        let fromPane = SignInModel(services: fixture.services, entersCompanyServer: true)
+        #expect(fromPane.entersCompanyServer)
+        #expect(fromPane.opensOnCompanyServer)
+
+        let plain = SignInModel(services: fixture.services)
+        #expect(!plain.entersCompanyServer)
+        plain.showCompanyServer()
+        #expect(plain.entersCompanyServer)
+        #expect(!plain.opensOnCompanyServer, "Reached from the sign-in step, Back returns there")
+    }
+
+    @Test("An address Continue refuses says why under the field, and an empty one says nothing", arguments: [
+        ("", false),
+        ("   ", false),
+        ("http://tablepro.example.com", true),
+        ("https://tablepro.example.com/path", true),
+        ("https://user@tablepro.example.com", true),
+        ("tablepro.example.com", false),
+        ("https://tablepro.example.com", false),
+        ("http://localhost:8080", false),
+    ])
+    func addressProblem(address: String, refused: Bool) throws {
+        let fixture = try AccountFixture()
+        let model = SignInModel(services: fixture.services, entersCompanyServer: true)
+
+        model.companyServerAddress = address
+
+        #expect((model.addressProblem != nil) == refused)
+        if refused {
+            #expect(model.addressProblem == AccountError.CompanyServerProblem.invalidAddress.description)
+            #expect(model.companyServerURL == nil)
+        }
+    }
 
     @Test("Use a Company Server runs discovery on the address, then signs in to that server")
     func companyServerSignIn() async throws {
@@ -179,7 +303,7 @@ struct SignInModelTests {
         #expect(model.phase == .ready)
     }
 
-    @Test("Back on tablepro.app after a company server, the window signs in there again")
+    @Test("Back on tablepro.app after a company server, the sheet signs in there again")
     func backToTableProServer() async throws {
         let fixture = try AccountFixture()
         try await fixture.services.chooseServer(URL(string: "https://tablepro.example.com")!)

@@ -263,20 +263,25 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
 // Shows the sign-in page in the window that asked for it, and returns the app.tablepro: redirect.
 nonisolated private final class CoreWebAuthenticator: HostWebAuthenticator, @unchecked Sendable {
     private let current = OSAllocatedUnfairLock<(any WebAuthenticating)?>(initialState: nil)
+    // The one a core thread is blocked on, kept until it answers: a cancel that lands after the sign-in call returned
+    // still reaches the page that holds the thread.
+    private let waiting = OSAllocatedUnfairLock<(any WebAuthenticating)?>(initialState: nil)
 
     func use(_ authenticator: (any WebAuthenticating)?) {
         current.withLock { $0 = authenticator }
     }
 
     func cancel() {
-        let authenticator = current.withLock { $0 }
+        let authenticator = waiting.withLock { $0 } ?? current.withLock { $0 }
         Task { @MainActor in authenticator?.cancel() }
     }
 
     func authenticate(url: String, callbackScheme: String) throws -> String {
         guard let target = URL(string: url), let authenticator = current.withLock({ $0 }) else {
-            throw HostBrowserError.Failed(detail: "no sign-in window is open")
+            throw HostBrowserError.Failed(detail: "no sign-in page is open")
         }
+        waiting.withLock { $0 = authenticator }
+        defer { waiting.withLock { $0 = nil } }
         let result = BlockingResult<Result<URL, AccountError>>()
         Task { @MainActor in
             do throws(AccountError) {
@@ -293,7 +298,7 @@ nonisolated private final class CoreWebAuthenticator: HostWebAuthenticator, @unc
         case .failure(let error)?:
             throw HostBrowserError.Failed(detail: String(describing: error))
         case nil:
-            throw HostBrowserError.Failed(detail: "the sign-in window gave no answer")
+            throw HostBrowserError.Failed(detail: "the sign-in page gave no answer")
         }
     }
 }

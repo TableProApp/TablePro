@@ -7,6 +7,7 @@ import Foundation
 @testable import TablePro
 import TableProCloudAPI
 import TableProFFI
+import TableProTestSupport
 
 struct FakeEntitlementAnswer: @unchecked Sendable {
     let isOffline: Bool
@@ -61,6 +62,8 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     private var renewalFailure: AccountError?
     // Runs as the core is told its token was refused, as if the person changed server at that moment.
     var onTokenRejected: (@Sendable (FakeAccountBackend) -> Void)?
+    // Holds a sign-in after the browser answered, where the core exchanges the code for tokens.
+    var tokenExchange: AsyncGate?
 
     init(server: FakeAccountServer, now: @escaping @Sendable () -> Date) {
         self.fakeServer = server
@@ -220,6 +223,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
         guard URLComponents(url: callback, resolvingAgainstBaseURL: false)?
             .queryItems?.contains(where: { $0.name == "code" }) == true
         else { throw .invalidResponse }
+        await tokenExchange?.wait()
         try await adopt(await fakeServer.entitlementAnswer(), refreshing: false, method: .interactive)
     }
 

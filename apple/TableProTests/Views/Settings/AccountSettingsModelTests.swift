@@ -6,6 +6,23 @@ import Testing
 
 @MainActor
 struct AccountSettingsModelTests {
+    @MainActor
+    private final class HeldBrowser: WebAuthenticating {
+        private var waiting: CheckedContinuation<Void, Never>?
+
+        var isOpen: Bool { waiting != nil }
+
+        func authenticate(url: URL, callbackScheme: String) async throws(AccountError) -> URL {
+            await withCheckedContinuation { waiting = $0 }
+            throw .canceled
+        }
+
+        func cancel() {
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
     @Test("Signed in, the pane loads the account's teams and devices")
     func reloadLoadsTeamsAndDevices() async throws {
         let fixture = try AccountFixture()
@@ -23,6 +40,65 @@ struct AccountSettingsModelTests {
         #expect(model.devices.value?.map { $0.id } == [FakeAccountServer.deviceID])
         #expect(model.content.devices?.first?.isThisDevice == true)
         #expect(model.content.teams?.first?.hasSeat == false)
+    }
+
+    @Test("Signed out, the pane opens one sign-in sheet at a time, at the address step when asked")
+    func presentsOneSignInSheet() throws {
+        let fixture = try AccountFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+
+        model.presentSignIn(entersCompanyServer: true)
+        let first = try #require(model.signInRequest)
+        #expect(first.entersCompanyServer)
+
+        model.presentSignIn()
+        #expect(model.signInRequest == first, "A sheet already up is never replaced or stacked")
+
+        model.signInRequest = nil
+        model.presentSignIn()
+        #expect(model.signInRequest?.entersCompanyServer == false)
+    }
+
+    @Test("While the pane's own Sign In has the browser open, a request opens no second sign-in")
+    func paneSignInHoldsTheSheet() async throws {
+        let fixture = try AccountFixture()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        let browser = HeldBrowser()
+
+        let signIn = Task { await model.signIn(using: browser) }
+        try await waitUntil { browser.isOpen }
+        model.presentSignIn()
+
+        #expect(model.signInRequest == nil)
+        browser.cancel()
+        await signIn.value
+        model.presentSignIn()
+        #expect(model.signInRequest != nil)
+    }
+
+    @Test("Signed out on a company server, Use TablePro's Server goes back to tablepro.app")
+    func backToTableProServer() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.services.chooseServer(URL(string: "https://tablepro.example.com")!)
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+        #expect(!fixture.services.server.isProduction)
+
+        await model.useTableProServer()
+
+        #expect(fixture.services.server.isProduction)
+        #expect(model.signInFailure == nil)
+        #expect(!model.isBusy)
+    }
+
+    @Test("Signed in, a sign-in request opens no sheet: the pane shows the account")
+    func signedInOpensNoSignIn() async throws {
+        let fixture = try AccountFixture()
+        try await fixture.signIn()
+        let model = AccountSettingsModel(services: fixture.services, deviceKeys: .idle())
+
+        model.presentSignIn()
+
+        #expect(model.signInRequest == nil)
     }
 
     @Test("A reload that fails keeps the teams and devices it loaded before and says why")

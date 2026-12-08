@@ -393,7 +393,7 @@ struct SupportAskCoordinatorTests {
         #expect(harness.reportedAnswers == [.buy])
     }
 
-    @Test("Signed out, the ask offers Sign In, which opens the sign-in window and nothing else")
+    @Test("Signed out, the ask offers Sign In, which opens the sign-in sheet and nothing else")
     func signInAnswer() async throws {
         let harness = try Harness.ready()
         defer { harness.tearDown() }

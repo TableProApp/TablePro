@@ -194274,6 +194274,9 @@
     "Sign in to %@" : {
 
     },
+    "Sign In to %@" : {
+
+    },
     "Sign in to Google with your browser?" : {
       "localizations" : {
         "fr" : {
@@ -194462,6 +194465,9 @@
 
     },
     "Sign in to TablePro again, then try again." : {
+
+    },
+    "Sign in to tablepro.app instead of your organization's server." : {
 
     },
     "Sign in to use your ChatGPT subscription" : {
@@ -210210,6 +210216,9 @@
           }
         }
       }
+    },
+    "TablePro server" : {
+
     },
     "TablePro signs RSA keys with rsa-sha2-256 or rsa-sha2-512, not with ssh-rsa, which uses SHA-1." : {
       "extractionState" : "manual",
@@ -244228,6 +244237,9 @@
         }
       }
     },
+    "Use TablePro's Server" : {
+
+    },
     "Use TablePro's Server Instead" : {
 
     },
@@ -252818,6 +252830,9 @@
       }
     },
     "You're signed in" : {
+
+    },
+    "You're Signed In" : {
 
     },
     "You're the only owner or admin of %@, and others there hold the team key. Make another holder an admin first, so they can confirm you after the reset." : {

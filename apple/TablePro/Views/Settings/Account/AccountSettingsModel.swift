@@ -82,6 +82,7 @@ internal final class AccountSettingsModel: ObservableObject {
         case removing(String)
         case importing
         case usingKey
+        case choosingServer
     }
 
     struct Loader {
@@ -104,6 +105,8 @@ internal final class AccountSettingsModel: ObservableObject {
     @Published private(set) var signInFailure: String?
     @Published var actionFailure: AccountActionFailure?
     @Published var presentsDeviceLimit = false
+    // The sign-in sheet: Use a Company Server… here, or a sign-in asked for anywhere else in the app.
+    @Published var signInRequest: SignInRequest?
     @Published var presentsLicenseKey = false
     // Read once when the sheet opens, not on every render: it comes from the Keychain.
     @Published private(set) var licenseKeyPrefill: String?
@@ -432,6 +435,26 @@ internal final class AccountSettingsModel: ObservableObject {
     func presentLicenseKey() {
         licenseKeyPrefill = services.storedLicenseKey
         presentsLicenseKey = true
+    }
+
+    // A Mac already signed in has nothing to sign in to, and one the pane is signing in waits for that browser page.
+    func presentSignIn(entersCompanyServer: Bool = false) {
+        guard !services.isSignedIn, !isBusy, signInRequest == nil else { return }
+        signInRequest = SignInRequest(entersCompanyServer: entersCompanyServer)
+    }
+
+    // Signed out on a company server that a configuration profile does not lock: back to tablepro.app.
+    func useTableProServer() async {
+        guard activity == nil else { return }
+        signInFailure = nil
+        activity = .choosingServer
+        defer { activity = nil }
+        do throws(AccountError) {
+            // Nil would fall back to a server a configuration profile sets as the default.
+            try await services.chooseServer(AccountServer.production.apiOrigin)
+        } catch {
+            signInFailure = error.friendlyDescription
+        }
     }
 
     func presentDeviceLimitIfReached() {

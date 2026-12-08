@@ -15,7 +15,6 @@ internal enum WindowIdentifier {
     internal static let acknowledgements = "acknowledgements"
     internal static let support = "support"
     internal static let compareSync = "compare-sync"
-    internal static let signIn = "sign-in"
     // Never under the `welcome` prefix: every connection open closes the windows that match it.
     internal static let setupGuide = "setup-guide"
 

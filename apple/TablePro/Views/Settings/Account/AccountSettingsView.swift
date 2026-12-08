@@ -200,7 +200,7 @@ private struct AccountIdentitySection: View {
         if server.isProduction, server.othersAllowed {
             LabeledContent {
                 Button(String(localized: "Use a Company Server…")) {
-                    SignInWindowController.present(entersCompanyServer: true)
+                    model.presentSignIn(entersCompanyServer: true)
                 }
                 .disabled(model.isBusy)
                 .fixedSize()
@@ -208,6 +208,18 @@ private struct AccountIdentitySection: View {
             } label: {
                 Text("Company server")
                 Text("Sign in to your organization's own TablePro server.")
+            }
+        } else if server.othersAllowed {
+            LabeledContent {
+                Button(String(localized: "Use TablePro's Server")) {
+                    Task { await model.useTableProServer() }
+                }
+                .disabled(model.isBusy)
+                .fixedSize()
+                .accessibilityIdentifier("account-use-tablepro-server")
+            } label: {
+                Text("TablePro server")
+                Text("Sign in to tablepro.app instead of your organization's server.")
             }
         }
 

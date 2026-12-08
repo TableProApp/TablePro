@@ -75,6 +75,9 @@ private struct AccountPresentations: ViewModifier {
                     context.navigation.removeRoute(route)
                 }
             }
+            .sheet(item: $model.signInRequest) { request in
+                SignInSheet(services: model.services, entersCompanyServer: request.entersCompanyServer)
+            }
             .sheet(isPresented: $model.presentsDeviceLimit) {
                 DeviceLimitView(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
             }
