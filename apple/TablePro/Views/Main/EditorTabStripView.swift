@@ -30,6 +30,8 @@ internal final class EditorTabStripView: NSView {
     private var dragHasLeftStrip = false
     private var dragWasCancelled = false
     private var dragCancelMonitor: Any?
+    // Kept for the whole session: an unbind mid-drag drops the commands, and the window under the drag still needs the nil.
+    private var dragReporter: ((NSPoint?) -> Void)?
     private var incomingIndex: Int?
     private var hoverArea: NSTrackingArea?
     private var laidOutWidth: CGFloat = 0
@@ -533,11 +535,15 @@ internal final class EditorTabStripView: NSView {
     }
 
     internal func dragMoved(to screenPoint: NSPoint) {
-        commands?.dragMoved(screenPoint)
+        if dragReporter == nil { dragReporter = commands?.dragMoved }
+        dragReporter?(screenPoint)
     }
 
     internal func dragDidEnd(of view: EditorTabItemView, at screenPoint: NSPoint, operation: NSDragOperation) {
-        defer { commands?.dragMoved(nil) }
+        defer {
+            (dragReporter ?? commands?.dragMoved)?(nil)
+            dragReporter = nil
+        }
         let id = view.item.id
         let wasCancelled = dragWasCancelled || isPrimaryButtonDown()
         stopWatchingForDragCancel()

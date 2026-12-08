@@ -190,6 +190,21 @@ struct EditorTabStripViewTests {
         #expect(recorder.dragPoints == [point, nil])
     }
 
+    @Test("A drag whose strip is unbound before it ends still reports the end")
+    func unboundDragReportsItsEnd() throws {
+        let recorder = EditorTabCommandRecorder()
+        let (strip, window) = makeStrip(recorder: recorder)
+        defer { window.orderOut(nil) }
+        let view = try #require(strip.itemView(for: strip.items[1].id))
+        let point = NSPoint(x: 40, y: 60)
+
+        strip.dragMoved(to: point)
+        strip.commands = nil
+        strip.dragDidEnd(of: view, at: point, operation: .move)
+
+        #expect(recorder.dragPoints == [point, nil])
+    }
+
     @Test("The new tab button runs the command")
     func newTabButton() {
         let recorder = EditorTabCommandRecorder()
