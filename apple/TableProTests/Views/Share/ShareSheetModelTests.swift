@@ -158,25 +158,39 @@ struct ShareSheetModelTests {
         #expect(draft.allowsDownload == nil)
     }
 
-    @Test("On Free each held-back option says so under itself, once, and its own message takes the note's place")
+    @Test("On Free each held-back option has its own note, and only that row's own message silences it")
     func freePlanNotes() async {
         let model = makeModel(service: FakeShareService(limits: .free()))
         await model.load()
+        let expiryNote = formatted("%@ needs the Pro plan.", "“\(ShareExpiry.never.displayName)”")
+        let passwordNote = String(localized: "Needs the Pro plan.")
+        let downloadNote = String(localized: "Turning this off needs the Pro plan.")
 
-        #expect(model.expiryPlanNote == formatted("%@ needs the Pro plan.", "“\(ShareExpiry.never.displayName)”"))
-        #expect(model.passwordPlanNote == String(localized: "Needs the Pro plan."))
-        #expect(model.downloadPlanNote == String(localized: "Turning this off needs the Pro plan."))
+        #expect(model.expiryPlanNote == expiryNote)
+        #expect(model.passwordPlanNote == passwordNote)
+        #expect(model.downloadPlanNote == downloadNote)
         #expect(model.showsPlansLink)
 
+        let allowedExpiry = model.expiry
         model.expiry = .never
-        model.password = "secret"
-        model.allowsDownload = false
         #expect(model.expiryMessage != nil)
         #expect(model.expiryPlanNote == nil)
+        #expect(model.passwordPlanNote == passwordNote)
+        #expect(model.downloadPlanNote == downloadNote)
+        model.expiry = allowedExpiry
+
+        model.password = "secret"
         #expect(model.passwordMessage != nil)
         #expect(model.passwordPlanNote == nil)
+        #expect(model.expiryPlanNote == expiryNote)
+        #expect(model.downloadPlanNote == downloadNote)
+        model.password = ""
+
+        model.allowsDownload = false
         #expect(model.downloadMessage != nil)
         #expect(model.downloadPlanNote == nil)
+        #expect(model.expiryPlanNote == expiryNote)
+        #expect(model.passwordPlanNote == passwordNote)
     }
 
     @Test("Pro has no plan notes and no link to the plans")

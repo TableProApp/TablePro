@@ -33,20 +33,10 @@ internal struct ShareSheet: View {
             Divider()
 
             DialogFooter {
-                HStack(spacing: 6) {
-                    if let footer = model.footer {
-                        Text(footer)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("share-sheet-usage")
-                    }
-                    if model.showsPlansLink {
-                        Link(String(localized: "See Plans"), destination: SupportLinks.pricing(.share))
-                            .countsUpgradeClicks(from: .share)
-                            .accessibilityHint(Text("Opens the plans in your browser."))
-                            .accessibilityIdentifier("share-sheet-plans")
-                            .fixedSize()
-                    }
+                // A longer translation of the usage line stacks the link under it rather than cutting the line short.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { footerUsage; plansLink }
+                    VStack(alignment: .leading, spacing: 2) { footerUsage; plansLink }
                 }
                 .font(.callout)
             } actions: {
@@ -417,6 +407,27 @@ internal struct ShareSheet: View {
     }
 
     // MARK: - Buttons
+
+    @ViewBuilder
+    private var footerUsage: some View {
+        if let footer = model.footer {
+            Text(footer)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityIdentifier("share-sheet-usage")
+        }
+    }
+
+    @ViewBuilder
+    private var plansLink: some View {
+        if model.showsPlansLink {
+            Link(String(localized: "See Plans"), destination: SupportLinks.pricing(.share))
+                .countsUpgradeClicks(from: .share)
+                .accessibilityHint(Text("Opens the plans in your browser."))
+                .accessibilityIdentifier("share-sheet-plans")
+                .fixedSize()
+        }
+    }
 
     @ViewBuilder
     private var actions: some View {
