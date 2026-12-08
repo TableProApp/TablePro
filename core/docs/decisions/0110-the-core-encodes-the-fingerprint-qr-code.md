@@ -1,6 +1,6 @@
 # 0110: The core encodes the fingerprint QR code
 
-- **Status**: Accepted; amends 0056
+- **Status**: Accepted; amends 0056; how the text is split into segments amended by 0123
 - **Date**: 2026-11-30
 
 ## Context
