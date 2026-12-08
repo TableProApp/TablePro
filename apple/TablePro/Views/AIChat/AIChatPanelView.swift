@@ -89,12 +89,11 @@ struct AIChatPanelView: View {
     }
 
     private var emptyState: some View {
-        EmptyStateView(
-            icon: "sparkles",
+        StatePane(.empty(PaneState.Empty(
             title: String(localized: "Ask AI about your database"),
-            description: String(localized: "AI responses may be inaccurate")
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            message: String(localized: "AI responses may be inaccurate"),
+            systemImage: "sparkles"
+        )))
     }
 
     // The empty pane and the footer under a transcript say the same thing.
@@ -123,16 +122,14 @@ struct AIChatPanelView: View {
     }
 
     private var noProviderState: some View {
-        EmptyStateView(
-            icon: "sparkles",
+        StatePane(.unavailable(PaneState.Unavailable(
             title: Self.noProviderTitle,
-            description: Self.noProviderDetail,
-            actionTitle: String(localized: "Settings…"),
-            action: {
+            message: Self.noProviderDetail,
+            systemImage: "sparkles",
+            action: PaneAction(String(localized: "Settings…")) {
                 WindowOpener.shared.openSettings(tab: .ai)
             }
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )))
     }
 
     private func errorBanner(_ message: String) -> some View {

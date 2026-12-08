@@ -179,12 +179,11 @@ struct QueryPlanResultView: View {
             ServerOutputView(output: serverOutput)
 
         case (_, .empty):
-            EmptyStateView(
-                icon: "chart.bar.doc.horizontal",
+            StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Plan Available"),
-                description: String(localized: "This database did not return a query plan for the statement.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                message: String(localized: "This database did not return a query plan for the statement."),
+                systemImage: "chart.bar.doc.horizontal"
+            )))
 
         case (_, .rawOnly(let text)):
             VStack(spacing: 0) {

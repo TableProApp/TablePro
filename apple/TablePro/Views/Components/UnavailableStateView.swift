@@ -50,8 +50,4 @@ internal extension UnavailableStateView where Label == SwiftUI.Label<Text, Image
                 : Text(String(format: String(localized: "No results for \"%@\"."), text))
         )
     }
-
-    static var search: UnavailableStateView {
-        UnavailableStateView(String(localized: "No Results"), systemImage: "magnifyingglass")
-    }
 }

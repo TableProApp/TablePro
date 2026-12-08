@@ -65,15 +65,6 @@ final class HeldRowsGridAdapter: ObservableObject {
         model.apply(.cellsChanged(cells))
     }
 
-    // An owner that sorts its rows itself reports the sort it applied, so the header shows it.
-    func showSort(_ sort: SortState) {
-        guard model.store.sortState != sort else { return }
-        model.store.sortState = sort
-        guard sortsHeldRows else { return }
-        displayedRows = TableRowsSorting.sorted(heldRows, by: sort)
-        model.reloadRows()
-    }
-
     func storageIndex(of rowID: RowID) -> Int? {
         displayedRows.index(of: rowID)
     }

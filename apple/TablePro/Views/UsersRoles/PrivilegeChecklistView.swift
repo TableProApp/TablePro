@@ -99,13 +99,11 @@ struct PrivilegeChecklistView: View {
                 description: Text("Select an object on the left to edit its privileges.")
             )
         } else if let error = viewModel.grantsError {
-            EmptyStateView(
-                icon: "exclamationmark.triangle",
+            StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Unable to Load Privileges"),
-                description: error,
-                actionTitle: String(localized: "Retry"),
-                action: { Task { await reloadGrants() } }
-            )
+                message: error,
+                primary: PaneAction(String(localized: "Retry")) { Task { await reloadGrants() } }
+            )))
         } else if viewModel.privilegeSections.isEmpty {
             emptyPrivileges
         } else {

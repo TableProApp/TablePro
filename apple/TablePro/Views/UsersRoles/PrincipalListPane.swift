@@ -51,23 +51,20 @@ struct PrincipalListPane: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = viewModel.loadError {
-            EmptyStateView(
-                icon: "exclamationmark.triangle",
+            StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Unable to Load Users and Roles"),
-                description: error,
-                actionTitle: String(localized: "Retry"),
-                action: { Task { await viewModel.load(forceReload: true) } }
-            )
+                message: error,
+                primary: PaneAction(String(localized: "Retry")) { Task { await viewModel.load(forceReload: true) } }
+            )))
         } else if rows.isEmpty, !viewModel.principalFilter.isEmpty {
             UnavailableStateView.search(text: viewModel.principalFilter)
         } else if rows.isEmpty {
-            EmptyStateView(
-                icon: "person.2",
+            StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Users or Roles"),
-                description: String(localized: "This server has no users or roles you can manage."),
-                actionTitle: String(localized: "New User or Role"),
-                action: { viewModel.activeSheet = .create }
-            )
+                message: String(localized: "This server has no users or roles you can manage."),
+                systemImage: "person.2",
+                primary: PaneAction(String(localized: "New User or Role")) { viewModel.activeSheet = .create }
+            )))
         } else {
             table
         }
