@@ -675,21 +675,44 @@ final class DataGridModel: ObservableObject {
 
     @discardableResult
     func commit(_ edits: [DataGridCellEdit], actionName: String) -> Bool {
-        guard let actions else { return false }
-        let current = rows
-        let resolved = edits.compactMap { resolve($0, in: current) }
-        guard !resolved.isEmpty else { return false }
-        return actions.gridCommit(resolved, actionName: actionName)
+        commitOutcome(edits, actionName: actionName) == .committed
     }
 
-    private func resolve(_ edit: DataGridCellEdit, in rows: TableRows) -> DataGridResolvedEdit? {
+    // Tells an edit that changes nothing from one the model or its owner refused, for a value window that closes on
+    // the first and keeps its draft on the second.
+    func commitOutcome(_ edits: [DataGridCellEdit], actionName: String) -> DataGridCommitOutcome {
+        guard let actions else { return .refused }
+        let current = rows
+        var resolved: [DataGridResolvedEdit] = []
+        var isRefused = false
+        for edit in edits {
+            switch resolve(edit, in: current) {
+            case .edit(let edit):
+                resolved.append(edit)
+            case .unchanged:
+                break
+            case .refused:
+                isRefused = true
+            }
+        }
+        guard !resolved.isEmpty else { return isRefused ? .refused : .unchanged }
+        return actions.gridCommit(resolved, actionName: actionName) ? .committed : .refused
+    }
+
+    private enum Resolution {
+        case edit(DataGridResolvedEdit)
+        case unchanged
+        case refused
+    }
+
+    private func resolve(_ edit: DataGridCellEdit, in rows: TableRows) -> Resolution {
         guard let column = columns.column(id: edit.columnID) ?? columnOutsidePresentation(edit.columnID, in: rows),
               isColumnWritable(column),
-              let storageIndex = rows.index(of: edit.rowID) else { return nil }
-        guard let row = rows.materializedRow(at: storageIndex) else { return nil }
+              let storageIndex = rows.index(of: edit.rowID) else { return .refused }
+        guard let row = rows.materializedRow(at: storageIndex) else { return .refused }
         let dataIndex = column.dataIndex
-        guard dataIndex < row.values.count, changeState?.isRowDeleted(edit.rowID) != true else { return nil }
-        guard rows.unloadedByteCount(row.id, column: dataIndex) == nil else { return nil }
+        guard dataIndex < row.values.count, changeState?.isRowDeleted(edit.rowID) != true else { return .refused }
+        guard rows.unloadedByteCount(row.id, column: dataIndex) == nil else { return .refused }
 
         let newValue: PluginCellValue
         let isExpression: Bool
@@ -710,13 +733,13 @@ final class DataGridModel: ObservableObject {
                 newValue = entered
                 isExpression = false
             } else {
-                return nil
+                return .refused
             }
         case .value(let value, let expression):
             newValue = value
             isExpression = expression
         case .removeField:
-            guard configuration.traits.supportsFieldRemoval else { return nil }
+            guard configuration.traits.supportsFieldRemoval else { return .refused }
             newValue = .null
             isExpression = false
             removesField = true
@@ -730,9 +753,9 @@ final class DataGridModel: ObservableObject {
         )
         let wasExpression = changeState?.isExpression(rowID: row.id, columnIndex: dataIndex) ?? false
         guard oldValue != newValue || absence.wasAbsent != absence.isAbsent || wasExpression != isExpression else {
-            return nil
+            return .unchanged
         }
-        return DataGridResolvedEdit(
+        return .edit(DataGridResolvedEdit(
             rowID: row.id,
             dataIndex: dataIndex,
             columnName: column.name,
@@ -741,7 +764,7 @@ final class DataGridModel: ObservableObject {
             originalRow: Array(row.values),
             absence: absence,
             isExpression: isExpression
-        )
+        ))
     }
 
     // An owner-built edit can target a column the user hid.

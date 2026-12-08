@@ -178,6 +178,7 @@ extension MainContentCoordinator {
         let isEditable = isSelected && canEditActiveResult
         var configuration = DataGridConfiguration()
         configuration.primaryKeyColumns = tab.tableContext.primaryKeyColumns
+        configuration.recordTable = tab.tableContext.valueEditTable
         configuration.showRowNumbers = AppSettingsManager.shared.dataGrid.showRowNumbers
         configuration.appliesRowSortPreferences = true
         configuration.appliesRowCopyFormat = true

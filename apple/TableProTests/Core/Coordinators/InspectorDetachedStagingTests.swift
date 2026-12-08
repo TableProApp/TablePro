@@ -147,6 +147,36 @@ struct InspectorDetachedStagingTests {
         #expect(!fixture.coordinator.changeManager(forTab: users).hasChanges)
     }
 
+    @Test("A value window never follows its record into another table, or into the same columns read in another order")
+    func valueWindowStaysOnItsOrigin() throws {
+        let users = usersTab()
+        show(tab: users, rowIDs: [.existing(1)])
+        let session = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+
+        // Rerun as another table with the same columns and the same key values.
+        let index = try #require(fixture.coordinator.tabManager.tabs.firstIndex { $0.id == users })
+        fixture.coordinator.tabManager.tabs[index].tableContext.tableName = "customers"
+        fixture.coordinator.setActiveTableRows(Self.userRows([("2", "Dan"), ("1", "Erin")]), for: users)
+        #expect(session.commit("Zed") == .rowGone)
+
+        let other = usersTab()
+        show(tab: other, rowIDs: [.existing(1)])
+        let reordered = try #require(InspectorPopOutSession(editState: editState, columnIndex: 1))
+        fixture.coordinator.setActiveTableRows(
+            TableRows.from(
+                queryRows: [[.text("Bob"), .text("2"), .text("2024-01-01 00:00:00+00"), .text("{\"a\":1}")]],
+                columns: ["name", "id", "created_at", "doc"],
+                columnTypes: [Self.userTypes[1], Self.userTypes[0], Self.userTypes[2], Self.userTypes[3]],
+                columnNullable: ["created_at": false],
+                hasAuthoritativeSchema: true
+            ),
+            for: other
+        )
+        #expect(reordered.commit("Zoe") == .rowGone)
+        #expect(!fixture.coordinator.changeManager(forTab: users).hasChanges)
+        #expect(!fixture.coordinator.changeManager(forTab: other).hasChanges)
+    }
+
     @Test("a row deleted after the window opened takes no edit")
     func refusesADeletedRow() throws {
         let users = usersTab()

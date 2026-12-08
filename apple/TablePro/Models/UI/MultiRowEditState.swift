@@ -118,6 +118,7 @@ struct InspectorDetachedTarget: Equatable {
     let columnName: String
     let rowIDs: [RowID]
     let rowsAsRead: [[PluginCellValue]]
+    var origin = ValueEditOrigin(table: nil, columns: [])
 }
 
 enum InspectorStagingAvailability: Equatable {

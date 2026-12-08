@@ -27,6 +27,7 @@ final class DataGridEditingState {
     weak var poppedOutEditor: JSONViewerWindowController?
     weak var poppedOutSession: ValueEditSession?
     var poppedOutRow: DataGridHeldRow?
+    var poppedOutOrigin: ValueEditOrigin?
 
     var foreignKeyPreview: NSPopover?
     var foreignKeyPreviewModel: FKPreviewModel?

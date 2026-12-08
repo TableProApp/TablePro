@@ -91,6 +91,20 @@ final class ValueEditSession: ObservableObject {
     }
 }
 
+// What a value window's record was read from. Another table, or another column list after a re-run, holds other
+// records, so the window never follows its record across either.
+struct ValueEditOrigin: Equatable {
+    let table: String?
+    let columns: [String]
+}
+
+extension TabTableContext {
+    var valueEditTable: String? {
+        guard let tableName else { return nil }
+        return [databaseName, schemaName ?? "", tableName].joined(separator: "\u{1}")
+    }
+}
+
 // Where a value window's row went after the grid's rows changed: still where it was, moved to another id (a reload
 // hands out ids by position), or gone. A key identifies the record; a keyless table only by every value it was read with.
 enum ValueEditRowLocator {

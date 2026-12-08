@@ -104,15 +104,28 @@ extension DataGridViewController {
             NSSound.beep()
             return false
         }
-        // The model refuses a row marked for deletion or a tab that is saving.
-        guard model.commit(
+        model.commit(
             [DataGridCellEdit(rowID: target.rowID, columnID: target.columnID, value: .enteredText(text))],
             actionName: String(localized: "Edit Cell")
-        ) else {
-            NSSound.beep()
-            return false
-        }
+        )
         return true
+    }
+
+    // A value window keeps its draft when the model refuses it (a row marked for deletion, a tab that is saving).
+    static func stageEnteredText(_ text: String?, to target: DataGridEditTarget, in model: DataGridModel?) -> DataGridCommitOutcome {
+        guard let model else { return .refused }
+        if refusesEntry(text, for: target, in: model) {
+            NSSound.beep()
+            return .refused
+        }
+        let outcome = model.commitOutcome(
+            [DataGridCellEdit(rowID: target.rowID, columnID: target.columnID, value: .enteredText(text))],
+            actionName: String(localized: "Edit Cell")
+        )
+        if outcome == .refused {
+            NSSound.beep()
+        }
+        return outcome
     }
 
     @discardableResult

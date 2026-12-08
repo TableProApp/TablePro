@@ -69,13 +69,24 @@ extension DataGridViewController {
         }
         session.rowWentAway()
         state.poppedOutRow = nil
+        state.poppedOutOrigin = nil
         state.poppedOutSession = nil
         state.poppedOutEditor = nil
+    }
+
+    // The window follows its record only within the table and column list it was read from.
+    func adoptPoppedOutEditor(_ window: JSONViewerWindowController, session: ValueEditSession, row: DataGridHeldRow) {
+        let state = editingState
+        state.poppedOutEditor = window
+        state.poppedOutSession = session
+        state.poppedOutRow = row
+        state.poppedOutOrigin = ValueEditOrigin(table: model.configuration.recordTable, columns: model.rows.columns)
     }
 
     func closePoppedOutEditor() {
         let state = editingState
         state.poppedOutRow = nil
+        state.poppedOutOrigin = nil
         state.poppedOutSession = nil
         guard let window = state.poppedOutEditor else { return }
         state.poppedOutEditor = nil
@@ -146,6 +157,14 @@ extension DataGridViewController {
         let state = editingState
         guard state.poppedOutEditor != nil, let session = state.poppedOutSession else {
             state.poppedOutRow = nil
+            state.poppedOutOrigin = nil
+            return
+        }
+        guard state.poppedOutOrigin == ValueEditOrigin(table: model.configuration.recordTable, columns: model.rows.columns)
+        else {
+            state.poppedOutRow = nil
+            state.poppedOutOrigin = nil
+            session.rowWentAway()
             return
         }
         let keyColumns = model.configuration.primaryKeyColumns.compactMap { model.rows.columns.firstIndex(of: $0) }
@@ -164,6 +183,7 @@ extension DataGridViewController {
             session.retarget(to: poppedOutStager(for: target), value: value)
         case .gone:
             state.poppedOutRow = nil
+            state.poppedOutOrigin = nil
             session.rowWentAway()
         }
     }

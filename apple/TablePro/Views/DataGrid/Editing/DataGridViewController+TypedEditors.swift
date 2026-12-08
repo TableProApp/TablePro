@@ -347,24 +347,24 @@ extension DataGridViewController {
             format: .json,
             stage: poppedOutStager(for: held.target)
         )
-        let window = JSONViewerWindowController.open(session: session, columnName: columnName)
-        editingState.poppedOutEditor = window
-        editingState.poppedOutSession = session
-        editingState.poppedOutRow = held
+        adoptPoppedOutEditor(JSONViewerWindowController.open(session: session, columnName: columnName), session: session, row: held)
     }
 
     // Staged against what the cell holds now, which an earlier Command-S may have changed, so a layout-only change
     // writes nothing.
     func poppedOutStager(for target: DataGridEditTarget) -> (String) -> ValueStageResult {
         { [weak self, weak model = self.model] text in
-            guard let model, let row = model.rows.row(withID: target.rowID),
+            // A presentation can name another table after the rows reloaded, so the origin is checked here too.
+            guard let self, let model,
+                  editingState.poppedOutOrigin == ValueEditOrigin(table: model.configuration.recordTable, columns: model.rows.columns),
+                  let row = model.rows.row(withID: target.rowID),
                   let column = model.columns.column(id: target.columnID) else { return .rowGone }
             guard let value = JSONViewerWindowController.valueToCommit(
                 saved: text,
                 baseline: row[column.dataIndex].asText
             ) else { return .staged }
-            guard Self.commitEnteredText(value, to: target, in: model) else { return .refused }
-            self?.refreshHeldRows()
+            guard Self.stageEnteredText(value, to: target, in: model) != .refused else { return .refused }
+            refreshHeldRows()
             return .staged
         }
     }

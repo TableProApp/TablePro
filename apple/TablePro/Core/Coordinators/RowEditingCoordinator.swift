@@ -300,7 +300,7 @@ final class RowEditingCoordinator: ObservableObject {
 
     // A claimed execution or a landing save replaces the rows, which clears anything staged on them meanwhile.
     func holdInspectorRows(tabId: UUID, columnIndex: Int, rowIDs: [RowID]) -> InspectorDetachedTarget? {
-        guard !rowIDs.isEmpty, parent.tabManager.tabs.contains(where: { $0.id == tabId }),
+        guard !rowIDs.isEmpty, let tab = parent.tabManager.tabs.first(where: { $0.id == tabId }),
               !isSaving(tabId: tabId), !parent.tabExecution.isExecuting(tabId) else { return nil }
         let tableRows = parent.tabSessionRegistry.tableRows(for: tabId)
         guard tableRows.columns.indices.contains(columnIndex) else { return nil }
@@ -321,16 +321,18 @@ final class RowEditingCoordinator: ObservableObject {
             columnIndex: columnIndex,
             columnName: tableRows.columns[columnIndex],
             rowIDs: rowIDs,
-            rowsAsRead: rowsAsRead
+            rowsAsRead: rowsAsRead,
+            origin: ValueEditOrigin(table: tab.tableContext.valueEditTable, columns: tableRows.columns)
         )
     }
 
     // A reload hands row ids out by position, so each record is found again by its key, or on a table without one by
     // every value it was read with.
     func relocateInspectorRows(_ target: InspectorDetachedTarget) -> InspectorDetachedTarget? {
-        guard parent.tabManager.tabs.contains(where: { $0.id == target.tabId }) else { return nil }
+        guard let tab = parent.tabManager.tabs.first(where: { $0.id == target.tabId }) else { return nil }
         let tableRows = parent.tabSessionRegistry.tableRows(for: target.tabId)
-        guard let columnIndex = tableRows.columns.firstIndex(of: target.columnName) else { return nil }
+        guard ValueEditOrigin(table: tab.tableContext.valueEditTable, columns: tableRows.columns) == target.origin,
+              let columnIndex = tableRows.columns.firstIndex(of: target.columnName) else { return nil }
         let keyColumns = parent.changeManager(forTab: target.tabId).primaryKeyColumns.compactMap {
             tableRows.columns.firstIndex(of: $0)
         }

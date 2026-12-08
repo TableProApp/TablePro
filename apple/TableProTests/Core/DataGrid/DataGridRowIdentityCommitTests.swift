@@ -244,4 +244,19 @@ struct DataGridRowIdentityCommitTests {
         #expect(!manager.hasChanges)
         #expect(owner.tableRows.value(at: 1, column: 1) == .text("inactive"))
     }
+
+    @Test("A commit tells an edit that changes nothing from one the model refuses")
+    func commitOutcomeSeparatesUnchangedFromRefused() throws {
+        let manager = makeManager()
+        let (model, owner) = makeGrid(manager: manager)
+        defer { withExtendedLifetime(owner) {} }
+
+        #expect(model.commitOutcome([edit(.existing(0), Self.status, "active")], actionName: "Edit Cell") == .unchanged)
+        #expect(model.commitOutcome([edit(.existing(0), Self.status, "archived")], actionName: "Edit Cell") == .committed)
+
+        let original = try #require(owner.tableRows.row(withID: .existing(1)))
+        manager.recordRowDeletion(rowID: .existing(1), originalRow: Array(original.values))
+        #expect(model.commitOutcome([edit(.existing(1), Self.status, "archived")], actionName: "Edit Cell") == .refused)
+        #expect(owner.commitCount == 1)
+    }
 }
