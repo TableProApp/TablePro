@@ -44,6 +44,8 @@ struct ImportDialog: View {
 
     @State private var hasPreviewError = false
     @State private var isDropTargeted = false
+    // Each pick or drop takes a number, so a drop whose file arrives late cannot replace a newer choice.
+    @State private var fileChoice = 0
     @State private var loadFileTask: Task<Void, Never>?
     @State private var importTask: Task<Void, Never>?
 
@@ -351,6 +353,7 @@ struct ImportDialog: View {
             in: window
         )
         guard let url else { return }
+        fileChoice += 1
         adoptFile(url)
     }
 
@@ -377,9 +380,12 @@ struct ImportDialog: View {
         guard case .form = phase,
               let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
         else { return false }
+        fileChoice += 1
+        let choice = fileChoice
         provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
             guard let data = data as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
             Task { @MainActor in
+                guard choice == fileChoice, isPresented, case .form = phase else { return }
                 adoptFile(url)
             }
         }

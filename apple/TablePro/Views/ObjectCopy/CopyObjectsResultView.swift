@@ -40,37 +40,47 @@ internal struct CopyObjectsResultView: View {
     @ViewBuilder
     private var notes: some View {
         if result.createdDatabase != nil || result.pendingInSessionTransaction || !result.warnings.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                if let database = result.createdDatabase {
-                    Label(
-                        String(format: String(localized: "Created the database %@."), database),
-                        systemImage: "cylinder.split.1x2"
-                    )
-                    .foregroundStyle(.secondary)
-                }
-                if result.pendingInSessionTransaction {
-                    Label(
-                        String(
-                            localized: """
-                                This copy ran inside the transaction already open on this \
-                                connection. Commit it to keep the copy, or roll it back to \
-                                discard it.
-                                """
-                        ),
-                        systemImage: "clock.arrow.circlepath"
-                    )
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, warning in
-                    NoticeLabel(warning, severity: .warning)
-                        .textSelection(.enabled)
-                }
+            // A copy of many tables can warn once per table, so the notes scroll and Done stays in view.
+            ScrollView {
+                notesList
             }
-            .font(.callout)
+            .frame(maxHeight: 220)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("copy-objects-result")
         }
+    }
+
+    private var notesList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let database = result.createdDatabase {
+                Label(
+                    String(format: String(localized: "Created the database %@."), database),
+                    systemImage: "cylinder.split.1x2"
+                )
+                .foregroundStyle(.secondary)
+            }
+            if result.pendingInSessionTransaction {
+                Label(
+                    String(
+                        localized: """
+                            This copy ran inside the transaction already open on this \
+                            connection. Commit it to keep the copy, or roll it back to \
+                            discard it.
+                            """
+                    ),
+                    systemImage: "clock.arrow.circlepath"
+                )
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, warning in
+                NoticeLabel(warning, severity: .warning)
+                    .textSelection(.enabled)
+            }
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static func title(_ result: ObjectCopyRunResult) -> String {
