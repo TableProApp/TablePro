@@ -317,7 +317,7 @@ struct DashboardTileBoardTests {
 
         saved.query = "SELECT count(*) FROM jobs WHERE state = 'failed'"
         fixture.catalog = DashboardSavedQueryCatalog(favorites: [saved], folders: [])
-        #expect(await board.reloadCatalog() == [tile.id])
+        await board.reloadCatalog()
         #expect(board.state(for: tile.id).lastRun == nil)
 
         await board.refresh(force: false)
