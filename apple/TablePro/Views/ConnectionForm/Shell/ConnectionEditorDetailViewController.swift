@@ -57,7 +57,6 @@ final class ConnectionEditorDetailViewController: NSViewController {
         case .recordMissing:
             shown = recordMissingHost ?? makeRecordMissingHost()
         }
-        // Its own hosts only: a split item's accessory is also a child of the item's view controller.
         let hosts: [NSViewController] = Array(paneHosts.values) + [recordMissingHost].compactMap { $0 }
         for host in hosts where host !== shown && host.view.superview != nil {
             host.view.removeFromSuperview()

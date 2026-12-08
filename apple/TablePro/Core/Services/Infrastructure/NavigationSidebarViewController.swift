@@ -26,7 +26,7 @@ internal final class NavigationSidebarViewController: NSViewController {
 
     internal init() {
         let railController = WorkspaceRailViewController()
-        let objectBrowser = SidebarContainerViewController(placesFilterBarInSplitItem: true)
+        let objectBrowser = SidebarContainerViewController()
         self.railController = railController
         self.objectBrowser = objectBrowser
         self.railItem = NSSplitViewItem(viewController: railController)
@@ -65,9 +65,6 @@ internal final class NavigationSidebarViewController: NSViewController {
         railItem.canCollapse = false
         browserItem.minimumThickness = Self.objectBrowserMinimumThickness
         browserItem.holdingPriority = .defaultLow
-        if #available(macOS 26.0, *), let filterBar = objectBrowser.bottomAccessory {
-            browserItem.addBottomAlignedAccessoryViewController(filterBar)
-        }
 
         let splitView = splitController.splitView
         splitView.isVertical = true

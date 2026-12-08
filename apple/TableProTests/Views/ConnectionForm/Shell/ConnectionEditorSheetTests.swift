@@ -53,12 +53,6 @@ struct ConnectionEditorSheetTests {
         return Editor(controller: controller, content: try #require(controller.form))
     }
 
-    @available(macOS 26.0, *)
-    private func tabAccessory(of controller: Editor) -> NSSplitViewItemAccessoryViewController? {
-        let split = controller.detail.parent as? NSSplitViewController
-        return split?.splitViewItem(for: controller.detail)?.topAlignedAccessoryViewControllers.first
-    }
-
     private func newConnection(_ fixture: ConnectionEditorStoreFixture) -> ConnectionEditorSheetController {
         ConnectionEditorSheetController(newConnectionMaking: { fixture.makeStore($0) })
     }
@@ -147,10 +141,13 @@ struct ConnectionEditorSheetTests {
         let strip = try #require(control.superview)
         #expect(control.window === controller.window)
         #expect(!control.isDescendant(of: controller.detail.view))
-        if #available(macOS 26.0, *) {
-            let accessory = try #require(tabAccessory(of: controller))
-            #expect(control.isDescendant(of: accessory.view))
-        }
+        // A nested split item's accessory gets AppKit's hard edge, a lighter band than the sheet in dark mode.
+        let ancestors = sequence(first: control as NSView) { $0.superview }
+        #expect(!ancestors.contains { $0 is NSSplitView })
+        let stripFrame = strip.convert(strip.bounds, to: nil)
+        let paneFrame = controller.detail.view.convert(controller.detail.view.bounds, to: nil)
+        let pixel = 1 / (controller.window?.backingScaleFactor ?? 1)
+        #expect(stripFrame.minY >= paneFrame.maxY - pixel)
 
         control.selectedSegment = try #require(segment(of: .network, in: controller))
         _ = control.sendAction(control.action, to: control.target)
@@ -536,7 +533,7 @@ struct ConnectionEditorSheetTests {
         defer { controller.close() }
 
         #expect(controller.tabBar.tabs.isEmpty)
-        #expect(controller.tabBar.control.isHidden)
+        #expect(controller.tabBar.control.isHiddenOrHasHiddenAncestor)
         #expect(controller.content.header?.isHidden == true)
         #expect(controller.detail.shownContent == .recordMissing)
         #expect(controller.closeVerdict == .close)
@@ -556,11 +553,8 @@ struct ConnectionEditorSheetTests {
         fixture.events.connectionUpdated.send(nil)
 
         try await waitUntil { controller.detail.shownContent == .recordMissing }
-        #expect(control.isHidden)
-        if #available(macOS 26.0, *) {
-            let accessory = try #require(tabAccessory(of: controller))
-            #expect(accessory.isHidden)
-        }
+        #expect(control.isHiddenOrHasHiddenAncestor)
+        #expect(control.superview?.isHidden == true)
     }
 
     // MARK: - Size
