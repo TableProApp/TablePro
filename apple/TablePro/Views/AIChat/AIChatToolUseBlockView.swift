@@ -30,6 +30,12 @@ struct AIChatToolUseBlockView: View {
         return ToolApprovalCenter.shared.isAwaiting(sessionId: sessionId, toolUseId: block.id)
     }
 
+    // A pending call with no statement shows its input whatever the toggle says, so the state follows what is drawn.
+    private var disclosureState: String {
+        guard hasInput else { return "" }
+        return shouldShowInput ? String(localized: "Expanded") : String(localized: "Collapsed")
+    }
+
     private var shouldShowInput: Bool {
         hasInput && (isExpanded || (isPending && proposedStatement == nil))
     }
@@ -61,7 +67,7 @@ struct AIChatToolUseBlockView: View {
                         Image(systemName: "chevron.right")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .rotationEffect(.degrees(shouldShowInput ? 90 : 0))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -71,6 +77,8 @@ struct AIChatToolUseBlockView: View {
             }
             .buttonStyle(.borderless)
             .help(block.name)
+            // The chevron's turn is the only other sign of it, and VoiceOver reads no rotation.
+            .accessibilityValue(disclosureState)
 
             if isPending, let proposedStatement {
                 CodeWell(proposedStatement, font: themeEngine.valueFontSwiftUI)

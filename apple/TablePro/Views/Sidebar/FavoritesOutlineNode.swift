@@ -74,18 +74,6 @@ internal struct FavoriteTableRow: Equatable, Identifiable {
         FavoritesOutlineNode.tableId(database: entry.database, schema: entry.schema, name: entry.name)
     }
 
-    internal var knownType: TableInfo.TableType? {
-        listedTable?.type
-    }
-
-    internal var verifiedType: TableInfo.TableType? {
-        isVerified ? knownType : nil
-    }
-
-    internal var opensReadOnly: Bool {
-        verifiedType.map { !$0.allowsRowEditing } ?? true
-    }
-
     internal var table: TableInfo {
         listedTable ?? TableInfo(name: entry.name, type: .table, rowCount: nil, schema: entry.schema)
     }

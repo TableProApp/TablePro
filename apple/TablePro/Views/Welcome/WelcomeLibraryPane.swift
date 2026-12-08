@@ -51,31 +51,28 @@ internal struct WelcomeLibraryPane: View {
                     .padding([.horizontal, .bottom], 24)
             }
         case .emptyProject(let project):
-            EmptyStateView(
-                icon: "cylinder.split.1x2",
+            StatePane(.empty(PaneState.Empty(
                 title: String(format: String(localized: "No Connections in %@"), project),
-                description: String(localized: "Add a connection, or move one here from All Connections."),
-                actionTitle: String(localized: "New Connection"),
-                action: { WindowOpener.shared.openConnectionForm() }
-            )
+                message: String(localized: "Add a connection, or move one here from All Connections."),
+                systemImage: "cylinder.split.1x2",
+                primary: PaneAction(String(localized: "New Connection")) { WindowOpener.shared.openConnectionForm() }
+            )))
         case .noSearchMatch(let term):
             UnavailableStateView.search(text: term)
         case .noProjectSearchMatch(let term, let project):
-            EmptyStateView(
-                icon: "magnifyingglass",
+            StatePane(.empty(PaneState.Empty(
                 title: String(format: String(localized: "No results in %@"), project),
-                description: String(format: String(localized: "No results for \"%@\"."), term),
-                actionTitle: String(localized: "Search All Connections"),
-                action: { viewModel.searchAllConnections() }
-            )
+                message: String(format: String(localized: "No results for \"%@\"."), term),
+                systemImage: "magnifyingglass",
+                primary: PaneAction(String(localized: "Search All Connections")) { viewModel.searchAllConnections() }
+            )))
         case .noFilterMatch:
-            EmptyStateView(
-                icon: "tag",
+            StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Matching Connections"),
-                description: String(localized: "No connections have the selected tags."),
-                actionTitle: String(localized: "Clear Filters"),
-                action: { viewModel.clearTagFilters() }
-            )
+                message: String(localized: "No connections have the selected tags."),
+                systemImage: "tag",
+                primary: PaneAction(String(localized: "Clear Filters")) { viewModel.clearTagFilters() }
+            )))
         }
     }
 

@@ -50,8 +50,7 @@ enum QueryPlanViewMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// What the pane can actually show for this result, resolved once so the view never has to
-/// guess whether a plan is missing because the driver returned nothing or because parsing failed.
+// Tells a driver that returned nothing apart from a plan that failed to parse.
 enum QueryPlanPresentation {
     case empty
     case parsed(QueryPlan)
@@ -104,9 +103,7 @@ struct QueryPlanResultView: View {
     @ObservedObject var planState: QueryPlanViewState
     @ObservedObject private var comparison: QueryPlanComparisonModel
 
-    /// Resolved once per plan rather than per body evaluation. Working it out costs a walk of the
-    /// whole tree for each metric, and the toolbar asks for it several times per render, which a
-    /// ten-thousand-node MySQL tree plan would feel.
+    // Once per plan: each metric walks the whole tree, which a ten-thousand-node plan would feel on every render.
     @State private var availableMetrics: [QueryPlanBarMetric] = []
 
     private var presentation: QueryPlanPresentation {
@@ -179,12 +176,11 @@ struct QueryPlanResultView: View {
             ServerOutputView(output: serverOutput)
 
         case (_, .empty):
-            EmptyStateView(
-                icon: "chart.bar.doc.horizontal",
+            StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Plan Available"),
-                description: String(localized: "This database did not return a query plan for the statement.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                message: String(localized: "This database did not return a query plan for the statement."),
+                systemImage: "chart.bar.doc.horizontal"
+            )))
 
         case (_, .rawOnly(let text)):
             VStack(spacing: 0) {
@@ -261,9 +257,7 @@ struct QueryPlanResultView: View {
         .paneBarBackground(Color(nsColor: .controlBackgroundColor))
     }
 
-    /// Which earlier run this plan is measured against. It sits in the pane's own bar beside the
-    /// mode switch, where Xcode's comparison editor puts its revision chooser, so changing the
-    /// baseline never leaves the plan.
+    // Beside the mode switch, where Xcode's comparison editor puts its revision chooser.
     @ViewBuilder
     private var baselinePicker: some View {
         if comparison.baselines.isEmpty {
@@ -301,9 +295,7 @@ struct QueryPlanResultView: View {
         }
     }
 
-    /// Which metric the tree charts. The stored choice is only honoured when this plan reports it,
-    /// and a plan that does not is answered with a sensible default rather than by overwriting the
-    /// preference: opening one SQLite plan should not lose the metric chosen for PostgreSQL.
+    // A plan without the stored metric gets a default, so one SQLite plan never overwrites the PostgreSQL choice.
     private var barMetric: QueryPlanBarMetric? {
         if let stored = QueryPlanBarMetric(rawValue: storedBarMetric), availableMetrics.contains(stored) {
             return stored
@@ -311,7 +303,7 @@ struct QueryPlanResultView: View {
         return QueryPlanMetricIndex.defaultMetric(among: availableMetrics)
     }
 
-    /// Absent when the plan reports nothing to chart, which is four of the seven plan formats.
+    // Four of the seven plan formats report nothing to chart.
     @ViewBuilder
     private var metricPicker: some View {
         if availableMetrics.count > 1, let selected = barMetric {

@@ -99,13 +99,11 @@ struct PrivilegeChecklistView: View {
                 description: Text("Select an object on the left to edit its privileges.")
             )
         } else if let error = viewModel.grantsError {
-            EmptyStateView(
-                icon: "exclamationmark.triangle",
+            StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Unable to Load Privileges"),
-                description: error,
-                actionTitle: String(localized: "Retry"),
-                action: { Task { await reloadGrants() } }
-            )
+                message: error,
+                primary: PaneAction(String(localized: "Retry")) { Task { await reloadGrants() } }
+            )))
         } else if viewModel.privilegeSections.isEmpty {
             emptyPrivileges
         } else {
@@ -126,8 +124,7 @@ struct PrivilegeChecklistView: View {
         }
     }
 
-    /// `DisclosureTableRow` is macOS 14, and `@TableRowBuilder` rejects an `if #available`
-    /// inside it, so the whole table branches. The columns are shared.
+    // `DisclosureTableRow` is macOS 14 and `@TableRowBuilder` rejects `if #available`, so the whole table branches.
     @ViewBuilder
     private var table: some View {
         if #available(macOS 14.0, *) {

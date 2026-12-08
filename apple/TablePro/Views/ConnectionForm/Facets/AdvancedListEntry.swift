@@ -63,7 +63,7 @@ struct AdvancedListEntry<Title: View, Value: View>: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help(String(localized: "Actions"))
-        .accessibilityLabel(actionsLabel)
         .accessibilityIdentifier("\(identifier)-actions")
+        .menuAccessibilityLabel(actionsLabel)
     }
 }

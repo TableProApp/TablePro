@@ -172,9 +172,12 @@ struct TriggerDetailView: View {
                 TriggerActionBar(triggers: triggers, state: state, canEdit: canEdit, onNew: newTrigger, onEdit: editTrigger, onDelete: { pendingDelete = $0 })
                 Divider()
             }
-            EmptyStateView.triggers()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .gridStandInBackground()
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "No Triggers"),
+                message: String(localized: "This table has no triggers. Triggers run automatically when rows are inserted, updated, or deleted."),
+                systemImage: "bolt"
+            )))
+            .gridStandInBackground()
         }
         .sheet(item: $editorSheet, content: makeEditorSheet(for:))
     }

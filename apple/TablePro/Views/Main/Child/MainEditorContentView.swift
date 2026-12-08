@@ -805,11 +805,6 @@ struct MainEditorContentView: View {
         .id(resultSet.id)
     }
 
-    // Asked of the resolver so it cannot disagree with what was rendered, as a hand-written copy once did.
-    private func showsGrid(tab: QueryTab, rows: TableRows) -> Bool {
-        resultPresentation(for: tab, rows: rows).content == .grid
-    }
-
     private func emptyResultView(executionTime: TimeInterval?) -> some View {
         let description: String? = executionTime.map { String(format: "%.3fs", $0) }
         return UnavailableStateView {

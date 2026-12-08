@@ -113,6 +113,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
                 symbol: tagsSymbol,
                 menu: tagsMenu
             )
+            item.image = Self.tagsImage(symbol: tagsSymbol)
             tagsItem = item
             return item
         case .welcomeSort:
@@ -132,6 +133,14 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
 
     internal static func tagsSymbol(isActive: Bool) -> String {
         isActive ? "tag.fill" : "tag"
+    }
+
+    // The filled symbol is the only other sign that a tag filter hides connections.
+    private static func tagsImage(symbol: String) -> NSImage? {
+        let description = symbol == tagsSymbol(isActive: true)
+            ? String(localized: "Tags, Filtered")
+            : String(localized: "Tags")
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: description)
     }
 
     private func makeMenuItem(
@@ -198,7 +207,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     private func showTagsSymbol(_ symbol: String) {
         guard symbol != tagsSymbol else { return }
         tagsSymbol = symbol
-        tagsItem?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: String(localized: "Tags"))
+        tagsItem?.image = Self.tagsImage(symbol: symbol)
     }
 
     // MARK: - Actions

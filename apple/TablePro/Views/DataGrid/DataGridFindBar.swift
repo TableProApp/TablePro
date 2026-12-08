@@ -156,8 +156,8 @@ struct DataGridFindBar: View {
         .labelStyle(.iconOnly)
         .fixedSize()
         .help(String(localized: "Find Options"))
-        .accessibilityLabel(String(localized: "Find Options"))
         .accessibilityIdentifier("grid-find-options")
+        .menuAccessibilityLabel(String(localized: "Find Options"))
     }
 
     @ViewBuilder

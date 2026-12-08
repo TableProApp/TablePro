@@ -148,7 +148,7 @@ private struct LinkedFolderRow: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help(String(localized: "Actions"))
-                .accessibilityLabel(String(format: String(localized: "Actions for %@"), folder.name))
+                .menuAccessibilityLabel(String(format: String(localized: "Actions for %@"), folder.name))
             }
         } label: {
             VStack(alignment: .leading, spacing: 1) {

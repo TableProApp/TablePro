@@ -92,34 +92,6 @@ struct StatePaneContentTests {
         )))
         #expect(titleOnly.accessibilityLabel == "No Selection")
     }
-
-    @Test("EmptyStateView hands its fields to the pane, the footer as the footnote")
-    func emptyStateViewWrapsThePane() {
-        let view = EmptyStateView(
-            icon: "link",
-            title: "No Foreign Keys",
-            description: "Nothing references another table.",
-            actionTitle: "Add Foreign Key",
-            action: {},
-            secondaryActionTitle: "Import",
-            secondaryAction: {},
-            footerText: "Foreign keys keep rows consistent."
-        )
-        let content = StatePaneContent(view.state)
-        #expect(content.kind == .empty)
-        #expect(content.systemImage == "link")
-        #expect(content.title == "No Foreign Keys")
-        #expect(content.message == "Nothing references another table.")
-        #expect(content.primary?.title == "Add Foreign Key")
-        #expect(content.secondary.map { $0.title } == ["Import"])
-        #expect(content.footnote == "Foreign keys keep rows consistent.")
-    }
-
-    @Test("A title with no action closure offers no button")
-    func emptyStateViewDropsAnActionWithoutAClosure() {
-        let content = StatePaneContent(EmptyStateView(icon: "tray", title: "Empty", actionTitle: "Add").state)
-        #expect(content.actions.isEmpty)
-    }
 }
 
 struct DialogFooterKeysTests {

@@ -75,6 +75,7 @@ struct WelcomeActionsPanel: View {
             .menuStyle(.button)
             .secondaryActionStyle()
             .accessibilityIdentifier("welcome-import-menu")
+            .menuAccessibilityLabel(String(localized: "Import Connections…"))
         }
         .flexibleButtonSizing()
         .heroControlSize()

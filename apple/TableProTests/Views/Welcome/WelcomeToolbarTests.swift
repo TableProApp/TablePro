@@ -233,7 +233,7 @@ struct WelcomeToolbarTests {
         #expect(titles == ["prod", "eu-west"])
     }
 
-    @Test("Two tags add Match and Clear Filters, and fill the Tags glyph")
+    @Test("Two tags add Match and Clear Filters, and fill the Tags glyph and say so")
     func tagsMenuFiltersByTag() throws {
         #expect(controller.tagsSymbol == WelcomeToolbarController.tagsSymbol(isActive: false))
 
@@ -242,6 +242,7 @@ struct WelcomeToolbarTests {
 
         #expect(fixture.viewModel.tagFilterIds == [fixture.prod.id, fixture.euWest.id])
         #expect(controller.tagsSymbol == WelcomeToolbarController.tagsSymbol(isActive: true))
+        #expect(try item(.welcomeTags).image?.accessibilityDescription == "Tags, Filtered")
         let tags = try menu(.welcomeTags)
         #expect(tags.item(withTitle: "prod")?.state == .on)
         #expect(tags.item(withTitle: "Any Selected Tag")?.state == .on)
@@ -252,6 +253,7 @@ struct WelcomeToolbarTests {
         try choose("Clear Filters", in: try menu(.welcomeTags))
         #expect(fixture.viewModel.tagFilterIds.isEmpty)
         #expect(controller.tagsSymbol == WelcomeToolbarController.tagsSymbol(isActive: false))
+        #expect(try item(.welcomeTags).image?.accessibilityDescription == "Tags")
     }
 
     @Test("Typing sets the query, and a query the model clears empties the field")

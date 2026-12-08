@@ -74,7 +74,7 @@ final class ResultSetTabsControl: NSSegmentedControl {
         adoptTabsRole()
         target = self
         action = #selector(segmentChosen(_:))
-        setAccessibilityLabel(String(localized: "Results"))
+        setCellAccessibilityLabel(String(localized: "Results"))
         setAccessibilityIdentifier("result-set-tabs")
     }
 

@@ -20,6 +20,7 @@ internal final class SidebarNavigatorBar: NSSegmentedControl {
             )
             setToolTip(title, forSegment: index)
         }
+        setCellAccessibilityLabel(String(localized: "Navigators"))
         setAccessibilityIdentifier("sidebar-navigator-bar")
     }
 

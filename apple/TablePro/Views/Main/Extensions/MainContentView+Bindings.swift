@@ -128,20 +128,6 @@ extension MainContentView {
         )
     }
 
-    // MARK: - Results View Mode Binding
-
-    var resultsViewModeBinding: Binding<ResultsViewMode> {
-        Binding(
-            get: { coordinator.tabManager.selectedTab?.display.resultsViewMode ?? .data },
-            set: { newValue in
-                if let index = coordinator.tabManager.selectedTabIndex {
-                    coordinator.commitActiveGridEdit()
-                    coordinator.tabManager.mutate(at: index) { $0.display.resultsViewMode = newValue }
-                }
-            }
-        )
-    }
-
     // MARK: - Current Tab Accessor
 
     var currentTab: QueryTab? {

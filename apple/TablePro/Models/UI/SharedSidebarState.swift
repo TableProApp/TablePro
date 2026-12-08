@@ -157,10 +157,6 @@ final class SharedSidebarState: ObservableObject {
         )
     }
 
-    func reloadRecentTablesFromStore() {
-        recentTables = RecentTablesStore.shared.entries(connectionId: connectionId)
-    }
-
     private func normalizedDatabase(_ database: String?) -> String? {
         guard let database, !database.isEmpty else { return nil }
         return database
