@@ -16,10 +16,13 @@ final class SoftwareUpdater: ObservableObject {
 
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "SoftwareUpdater")
 
-    private let controller: SPUStandardUpdaterController
+    // Sparkle keeps its switches and last check time in the main bundle's standard defaults (SUHost, Sparkle 2.10.0) and
+    // takes no other domain at run time, so an isolated store builds no Sparkle and keeps the same keys in its own suite.
+    private let controller: SPUStandardUpdaterController?
     // Retained here because `SPUStandardUpdaterController` holds both delegates weakly.
     private let delegate = SoftwareUpdaterDelegate()
-    private let defaults = AppStorageEnvironment.shared.defaults
+    private let defaults: UserDefaults
+    private let infoDictionary: [String: Any]
     private var observations: [NSKeyValueObservation] = []
     private var hasStarted = false
     private var installOnQuitNow: (() -> Void)?
@@ -34,12 +37,30 @@ final class SoftwareUpdater: ObservableObject {
     @Published private(set) var lastUpdateCheckDate: Date?
     @Published private(set) var channel: UpdateChannel = .stable
 
-    private init() {
-        controller = SPUStandardUpdaterController(
-            startingUpdater: false,
-            updaterDelegate: delegate,
-            userDriverDelegate: delegate
+    private convenience init() {
+        let environment = AppStorageEnvironment.shared
+        self.init(
+            usesSparkle: environment.isProductionStore,
+            defaults: environment.defaults,
+            infoDictionary: Bundle.main.infoDictionary ?? [:],
+            seededPhase: UITestLaunchEnvironment.updatePhase
         )
+    }
+
+    internal init(
+        usesSparkle: Bool,
+        defaults: UserDefaults,
+        infoDictionary: [String: Any],
+        seededPhase: AppUpdatePhase? = nil
+    ) {
+        self.defaults = defaults
+        self.infoDictionary = infoDictionary
+        controller = usesSparkle
+            ? SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: delegate)
+            : nil
+        if let seededPhase, !usesSparkle {
+            phase = seededPhase
+        }
         delegate.owner = self
         observeUpdater()
         refreshFromUpdater()
@@ -47,19 +68,19 @@ final class SoftwareUpdater: ObservableObject {
 
     // Started by AppDelegate at launch: a restored session with analytics off builds nothing that reads `shared`.
     func start() {
-        guard Self.isUpdatingEnabled, !hasStarted else { return }
+        guard Self.isUpdatingEnabled, let controller, !hasStarted else { return }
         hasStarted = true
         controller.startUpdater()
         refreshFromUpdater()
     }
 
-    var updater: SPUUpdater {
-        controller.updater
+    private var updater: SPUUpdater? {
+        controller?.updater
     }
 
     // Brings a deferred update forward in Sparkle's own window, or starts a check when none is waiting.
     func checkForUpdates() {
-        controller.checkForUpdates(nil)
+        controller?.checkForUpdates(nil)
     }
 
     // Sparkle quits through the normal terminate path; a quit the user cancels leaves the handler usable again.
@@ -70,26 +91,33 @@ final class SoftwareUpdater: ObservableObject {
     }
 
     func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
-        updater.automaticallyChecksForUpdates = enabled
+        if let updater {
+            updater.automaticallyChecksForUpdates = enabled
+        } else {
+            defaults.set(enabled, forKey: SparkleUpdatePreferences.automaticChecksKey)
+        }
         refreshFromUpdater()
     }
 
     func setAutomaticallyDownloadsUpdates(_ enabled: Bool) {
-        updater.automaticallyDownloadsUpdates = enabled
+        if let updater {
+            updater.automaticallyDownloadsUpdates = enabled
+        } else if allowsAutomaticUpdates {
+            defaults.set(enabled, forKey: SparkleUpdatePreferences.automaticallyUpdateKey)
+        }
         refreshFromUpdater()
     }
 
     func setChannel(_ channel: UpdateChannel) {
         UpdateChannel.select(channel, in: defaults)
         if hasStarted {
-            updater.resetUpdateCycleAfterShortDelay()
+            updater?.resetUpdateCycleAfterShortDelay()
         }
         refreshFromUpdater()
     }
 
     func resetUpdatePreferences() {
-        // Sparkle reads these through `SUHost`, which uses the main bundle's own domain, never a redirected suite.
-        SparkleUpdatePreferences.reset(in: UserDefaults.standard)
+        SparkleUpdatePreferences.reset(in: controller == nil ? defaults : UserDefaults.standard)
         UpdateChannel.clearSelection(in: defaults)
         refreshFromUpdater()
         Self.logger.info("Update preferences reset to the values declared in Info.plist")
@@ -149,7 +177,7 @@ final class SoftwareUpdater: ObservableObject {
     }
 
     private func observeUpdater() {
-        let updater = controller.updater
+        guard let updater else { return }
         func mirror<Value>(_ keyPath: KeyPath<SPUUpdater, Value>) -> NSKeyValueObservation {
             updater.observe(keyPath, options: [.new]) { [weak self] _, _ in
                 // A managed preference reaches `SUHost`'s defaults observer off the main thread.
@@ -166,7 +194,17 @@ final class SoftwareUpdater: ObservableObject {
     }
 
     private func refreshFromUpdater() {
-        let updater = controller.updater
+        channel = UpdateChannel.selected(in: defaults)
+        guard let updater else {
+            let stored = SparkleUpdatePreferences.Snapshot(defaults: defaults, infoDictionary: infoDictionary)
+            canCheckForUpdates = false
+            automaticallyChecksForUpdates = stored.automaticallyChecks
+            automaticallyDownloadsUpdates = stored.automaticallyDownloads
+            allowsAutomaticUpdates = stored.allowsAutomaticUpdates
+            updateCheckInterval = stored.checkInterval
+            lastUpdateCheckDate = stored.lastCheck
+            return
+        }
         canCheckForUpdates = updater.canCheckForUpdates
         automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
         automaticallyDownloadsUpdates = updater.automaticallyDownloadsUpdates
@@ -174,7 +212,6 @@ final class SoftwareUpdater: ObservableObject {
         updateCheckInterval = updater.updateCheckInterval
         // Not KVO-compliant, so it is read here and on the update-cycle callback.
         lastUpdateCheckDate = updater.lastUpdateCheckDate
-        channel = UpdateChannel.selected(in: defaults)
     }
 }
 
@@ -217,7 +254,7 @@ extension SoftwareUpdaterDelegate: SPUUpdaterDelegate {
         owner?.recordUpdatePrepared(item)
     }
 
-    // The update Sparkle downloaded on its own; returning true keeps the handler for Relaunch to Update.
+    // The update Sparkle downloaded on its own; returning true keeps the handler for Install Update.
     func updater(
         _ updater: SPUUpdater,
         willInstallUpdateOnQuit item: SUAppcastItem,

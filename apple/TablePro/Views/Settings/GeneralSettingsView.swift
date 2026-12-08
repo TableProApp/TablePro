@@ -186,7 +186,7 @@ private struct SoftwareUpdateDrillRow: View {
         SettingsDrillRow(
             route: SettingsRoute.page(.softwareUpdate),
             title: SettingsPage.softwareUpdate.title,
-            value: updates.status.indicatorTitle
+            value: updates.status.pendingTitle
         )
         .settingsRow(.drill(.softwareUpdate))
     }

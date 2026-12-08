@@ -19,7 +19,6 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
 
     private let viewModel: WelcomeViewModel
     private let toolbarController: WelcomeToolbarController
-    private var updateIndicator: UpdateIndicatorAccessory?
 
     internal static func present() {
         let controller = shared ?? WelcomeWindowController(viewModel: WelcomeViewModel())
@@ -69,7 +68,6 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
         self.toolbarController = toolbarController
         window.contentViewController = WelcomeSplitViewController(viewModel: viewModel)
         window.contentMinSize = Self.minimumContentSize
-        updateIndicator = UpdateIndicatorAccessory(window: window)
         super.init(window: window)
         window.delegate = self
 

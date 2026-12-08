@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProConnectionLibrary
 import TableProPluginKit
 
 extension MainWindowToolbar {
@@ -45,28 +46,35 @@ extension MainWindowToolbar {
     }
 
     var currentActivity: ToolbarActivity {
-        let phase = host?.workspaces.selected?.phase
+        let connectionStatus = host?.selectedConnectionStatus ?? .notConnected
+        let connectionAction = host?.menuConnectionAction
         guard let coordinator else {
-            guard workspaceConnection != nil else { return .empty }
+            guard let connection = workspaceConnection else { return .empty }
             return ToolbarActivity.resolve(
-                phase: phase,
-                connectionState: nil,
+                connection: connectionStatus,
                 isExecuting: false,
                 executionStartedAt: nil,
                 switchable: [],
                 isFileBased: false,
                 database: nil,
                 schema: nil,
-                safeMode: safeModeStatus
+                safeMode: safeModeStatus,
+                environment: ConnectionEnvironment.stored(in: connection.additionalFields),
+                connectionAction: connectionAction
             )
         }
         let state = coordinator.toolbarState
         let type = state.databaseType
         let tabId = coordinator.tabManager.selectedTab?.id
         let execution = coordinator.tabExecution
+        let session = DatabaseManager.shared.activeSessions[coordinator.connectionId]
         return ToolbarActivity.resolve(
-            phase: phase,
-            connectionState: state.connectionState,
+            connection: connectionStatus,
+            switchingTo: Self.databaseSwitchTarget(
+                status: connectionStatus,
+                session: session,
+                windowIsSwitching: coordinator.browseCursorCoordinator.pendingRequest != nil
+            ),
             isExecuting: tabId.map { execution.isBusy($0) } ?? false,
             executionStartedAt: tabId.flatMap { execution.startedAt($0) },
             switchable: PluginManager.shared.switchableContainers(for: type),
@@ -78,8 +86,23 @@ extension MainWindowToolbar {
                 ToolbarActivity.Scope(entityName: PluginManager.shared.schemaEntityName(for: type), name: $0)
             },
             safeMode: safeModeStatus,
+            environment: ConnectionEnvironment.stored(in: (session?.connection ?? coordinator.connection).additionalFields),
+            connectionAction: connectionAction,
             runLocked: coordinator.runLockedContainers
         )
+    }
+
+    // A first connect also reads connected while its session still says connecting, so only this window's own switch
+    // counts. `moveSessionOntoDatabase` names the target on the session before it redials.
+    static func databaseSwitchTarget(
+        status: ConnectionDisplayStatus,
+        session: ConnectionSession?,
+        windowIsSwitching: Bool
+    ) -> String? {
+        guard windowIsSwitching, case .connected = status, let session, session.recovery == nil,
+              case .connecting = session.reportedStatus else { return nil }
+        let target = session.connection.database
+        return target.isEmpty ? nil : target
     }
 
     var currentViewSwitcherState: ToolbarViewSwitcherState {
@@ -100,6 +123,7 @@ extension MainWindowToolbar {
             safeModeMenuDelegate: safeModeMenuDelegate
         )
         item.activityProvider = { [weak self] in self?.currentActivity ?? .empty }
+        item.onStatusAction = { [weak self] in self?.host?.retryConnection() }
         item.validate()
         return item
     }

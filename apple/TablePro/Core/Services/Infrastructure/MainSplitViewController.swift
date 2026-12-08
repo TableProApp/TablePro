@@ -87,6 +87,7 @@ internal final class MainSplitViewController: NSSplitViewController {
 
     private weak var observedDatabaseState: ConnectionToolbarState?
     private var databaseTitleCancellable: AnyCancellable?
+    private var activityPresenceCancellable: AnyCancellable?
 
     var confirmDeleteConversation: @MainActor (String, NSWindow?) async -> Bool = { title, window in
         await AlertHelper.confirmDestructive(
@@ -422,6 +423,7 @@ internal final class MainSplitViewController: NSSplitViewController {
     func pointToolbar(at coordinator: MainContentCoordinator?) {
         guard let window = view.window else { return }
         let owner = toolbarOwner ?? MainWindowToolbar()
+        if toolbarOwner == nil { observeActivityPresence(of: owner.managedToolbar) }
         toolbarOwner = owner
         owner.windowController = self
         owner.repoint(to: coordinator)
@@ -434,6 +436,7 @@ internal final class MainSplitViewController: NSSplitViewController {
     func invalidateToolbar() {
         toolbarOwner?.invalidate()
         toolbarOwner = nil
+        activityPresenceCancellable = nil
         if isViewLoaded { view.window?.toolbar = nil }
     }
 
@@ -443,6 +446,8 @@ internal final class MainSplitViewController: NSSplitViewController {
         for workspace in workspaces.workspaces {
             reconcileStatus(of: workspace)
         }
+        // A recovery attempt or a database switch changes no phase, and the activity area reads the status only when validated.
+        toolbarOwner?.managedToolbar.validateVisibleItems()
     }
 
     private func reconcileStatus(of workspace: ConnectionWorkspace) {
@@ -569,6 +574,7 @@ internal final class MainSplitViewController: NSSplitViewController {
             pane: currentPane,
             connection: paneConnection,
             databaseName: displayedDatabaseName,
+            toolbarNamesDatabase: toolbarNamesDatabase(for: paneConnection),
             tab: sessionState?.tabManager.selectedTab,
             hasTabs: !(sessionState?.tabManager.visibleTabs.isEmpty ?? true),
             queryLanguageName: paneConnection.map { PluginManager.shared.queryLanguageName(for: $0.type) } ?? nil
@@ -576,6 +582,35 @@ internal final class MainSplitViewController: NSSplitViewController {
         windowTitle = resolved.title
         windowSubtitle = resolved.subtitle
         windowRepresentedURL = resolved.representedURL
+    }
+
+    internal func toolbarNamesDatabase(for connection: DatabaseConnection?) -> Bool {
+        guard let connection, Self.showsActivityArea(in: toolbarOwner?.managedToolbar) else { return false }
+        return ToolbarActivity.namesDatabase(for: connection.type)
+    }
+
+    // The window subtitle leaves the database to the activity area, so it takes it back while the area is gone: the
+    // toolbar hidden, or the area taken out of it.
+    internal static func showsActivityArea(in toolbar: NSToolbar?) -> Bool {
+        guard let toolbar, toolbar.isVisible else { return false }
+        return toolbar.items.contains { $0.itemIdentifier == MainWindowToolbar.activity }
+    }
+
+    private func observeActivityPresence(of toolbar: NSToolbar) {
+        let center = NotificationCenter.default
+        let itemChanges = Publishers.Merge(
+            center.publisher(for: NSToolbar.willAddItemNotification, object: toolbar),
+            center.publisher(for: NSToolbar.didRemoveItemNotification, object: toolbar)
+        )
+        .filter { ($0.userInfo?["item"] as? NSToolbarItem)?.itemIdentifier == MainWindowToolbar.activity }
+        .map { _ in () }
+        activityPresenceCancellable = toolbar.publisher(for: \.isVisible)
+            .dropFirst()
+            .map { _ in () }
+            .merge(with: itemChanges)
+            // An added item reaches `items` only after its notification.
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.applyWindowTitle() }
     }
 
     // The session's database once it has one, so a switch reaches the subtitle; the record's until then.

@@ -73,7 +73,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
     private var activity: NSUserActivity?
 
     private let windowBackdrop: ThemeWindowBackdrop
-    private let updateIndicator: UpdateIndicatorAccessory
 
     // Set while a close question is open: its sheet attaches a moment after the click, and a second click would ask twice.
     private(set) var pendingCloseAnswer: Task<Void, Never>?
@@ -109,7 +108,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         window.representedURL = splitVC.windowRepresentedURL
         splitVC.installTabStripAccessory(on: window)
         windowBackdrop = ThemeWindowBackdrop(window: window)
-        updateIndicator = UpdateIndicatorAccessory(window: window)
 
         super.init(window: window)
 

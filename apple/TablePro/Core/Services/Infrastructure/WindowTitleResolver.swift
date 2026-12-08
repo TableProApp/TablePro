@@ -27,17 +27,19 @@ enum WindowTitleResolver {
     }
 
     // A window that is not showing content names its connection, never a tab it stopped showing. Wherever the title is
-    // not the connection, the subtitle names it and its database, so the connection stays named with the rail hidden.
+    // not the connection, the subtitle names it, so it stays named with the rail hidden, and its database or file only
+    // where the toolbar's centre has no database menu to show it.
     static func resolveWindow(
         pane: ConnectionWindowPane,
         connection: DatabaseConnection?,
         databaseName: String?,
+        toolbarNamesDatabase: Bool = false,
         tab: QueryTab?,
         hasTabs: Bool,
         queryLanguageName: String?
     ) -> ResolvedWindowTitle {
         let connectionName = connection?.name ?? ""
-        let location = subtitle(connectionName: connectionName, databaseName: databaseName)
+        let location = subtitle(connectionName: connectionName, databaseName: toolbarNamesDatabase ? nil : databaseName)
 
         guard pane == .content else {
             return connectionTitle(connectionName)

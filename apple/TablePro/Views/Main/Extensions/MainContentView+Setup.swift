@@ -129,6 +129,7 @@ extension MainContentView {
             pane: .content,
             connection: connection,
             databaseName: toolbarState.currentDatabase.isEmpty ? connection.database : toolbarState.currentDatabase,
+            toolbarNamesDatabase: coordinator.splitViewController?.toolbarNamesDatabase(for: connection) ?? false,
             tab: selectedTab,
             hasTabs: !tabManager.visibleTabs.isEmpty,
             queryLanguageName: PluginManager.shared.queryLanguageName(for: connection.type)

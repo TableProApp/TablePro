@@ -97,6 +97,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         OperationCompletionReporter.shared.setUp()
         AgentAttentionNotifier.shared.setUp()
         ApprovalRequestNotifier.shared.setUp()
+        UpdateReadyNotifier.shared.setUp()
         ChatToolBootstrap.register()
 
         // Not post-launch work: a crashed run's tunnel still holds its port when a restored connection reconnects.
