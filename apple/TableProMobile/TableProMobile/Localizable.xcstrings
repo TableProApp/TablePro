@@ -16721,6 +16721,8 @@
       "generatesSymbol" : false
     },
     "Not Connected" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {

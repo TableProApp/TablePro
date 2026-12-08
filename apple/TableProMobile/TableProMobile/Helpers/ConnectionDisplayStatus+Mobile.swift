@@ -20,11 +20,8 @@ extension ConnectionDisplayStatus {
 
     // The engine leaves the resting states unmarked; the Info row still names them.
     var restingTitle: String? {
-        switch self {
-        case .connected: String(localized: "Connected")
-        case .notConnected: String(localized: "Not Connected")
-        case .connecting, .reconnecting, .lost, .failed: nil
-        }
+        let presentation = ConnectionStatusPresentation(self)
+        return presentation.title == nil ? presentation.label : nil
     }
 }
 

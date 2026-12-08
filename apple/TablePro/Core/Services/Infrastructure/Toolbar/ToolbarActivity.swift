@@ -8,8 +8,8 @@ import TableProConnectionLibrary
 import TableProPluginKit
 
 // What the toolbar's centre says about the connection on screen. The rail and the window subtitle name the connection
-// itself, so this starts at the database. A connection that is up says nothing: only work in flight and a connection
-// that needs the user show, in the rail's words (`ConnectionStatusPresentation`).
+// itself, so this starts at the database. Its status is the rail's word (`ConnectionStatusPresentation`), "Connected"
+// at rest, so an engine with no database or schema part still shows more than Safe Mode.
 internal struct ToolbarActivity: Equatable {
     internal enum Status: Equatable {
         case connection(ConnectionDisplayStatus)
@@ -67,17 +67,23 @@ internal struct ToolbarActivity: Equatable {
         }
     }
 
-    // Nil at rest and during a run.
-    internal var statusTitle: String? {
+    // A run keeps "Connected" until its spinner shows in the word's place (`ToolbarRunReveal`).
+    internal var statusTitle: String {
         switch status {
-        case .running, .connection(.connected):
-            return nil
+        case .running:
+            return ConnectionStatusPresentation(.connected).label
         case .switchingDatabase(let database):
             return String(format: String(localized: "Switching to %@…"), database)
-        case .connection(.notConnected):
-            return String(localized: "Not Connected")
         case .connection(let connection):
-            return ConnectionStatusPresentation(connection).title
+            return ConnectionStatusPresentation(connection).label
+        }
+    }
+
+    // A session that is up, idle or running: the states whose word a revealed run spinner stands in for.
+    internal var isUp: Bool {
+        switch status {
+        case .running, .connection(.connected): true
+        case .connection, .switchingDatabase: false
         }
     }
 
@@ -104,10 +110,16 @@ internal struct ToolbarActivity: Equatable {
     }
 
     internal var statusHelp: String? {
-        guard case .connection(let connection) = status else { return statusTitle }
-        let presentation = ConnectionStatusPresentation(connection)
-        guard case .notConnected = connection else { return presentation.help }
-        return presentation.primaryActionTitle
+        switch status {
+        case .running:
+            return nil
+        case .switchingDatabase:
+            return statusTitle
+        case .connection(.notConnected):
+            return ConnectionStatusPresentation(.notConnected).primaryActionTitle
+        case .connection(let connection):
+            return ConnectionStatusPresentation(connection).help
+        }
     }
 
     internal static func resolve(
@@ -190,7 +202,7 @@ internal struct ToolbarActivity: Equatable {
         return String(format: String(localized: "Running, %@ s"), Self.elapsedText(since: since, now: now))
     }
 
-    // VoiceOver reads the whole area as one sentence, "connected" included, though nothing on screen says it.
+    // VoiceOver reads the whole area as one sentence: "Database main, Schema public, connected, Safe Mode: Off".
     internal func accessibilityLabel(at now: ContinuousClock.Instant = .now) -> String {
         var parts: [String] = []
         for scope in [database, schema].compactMap({ $0 }) {
@@ -204,7 +216,7 @@ internal struct ToolbarActivity: Equatable {
         case .running:
             parts.append(runningText(at: now))
         case .switchingDatabase:
-            parts.append(statusTitle ?? "")
+            parts.append(statusTitle)
         case .connection(let connection):
             parts.append(ConnectionStatusPresentation(connection).accessibilityStatus)
         }

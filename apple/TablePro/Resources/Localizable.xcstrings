@@ -141448,6 +141448,8 @@
       }
     },
     "Not Connected" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
