@@ -179,22 +179,32 @@ enum AboutPanelCredits {
             .foregroundColor: NSColor.secondaryLabelColor
         ]
         let credits = NSMutableAttributedString()
-        let links: [(String, String)] = [
-            (String(localized: "Website"), MainMenuLink.website),
-            ("GitHub", MainMenuLink.repository),
-            (String(localized: "Documentation"), MainMenuLink.documentation),
-            (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString),
-            (String(localized: "Acknowledgements"), MainMenuLink.acknowledgements)
+        // Two lines, so the panel's width never wraps a separator to the start of a line.
+        let lines: [[(String, String)]] = [
+            [
+                (String(localized: "Website"), MainMenuLink.website),
+                ("GitHub", MainMenuLink.repository),
+                (String(localized: "Documentation"), MainMenuLink.documentation)
+            ],
+            [
+                (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString),
+                (String(localized: "Acknowledgements"), MainMenuLink.acknowledgements)
+            ]
         ]
-        for (index, link) in links.enumerated() {
-            if index > 0 {
-                credits.append(NSAttributedString(string: "  |  ", attributes: style))
+        for (lineIndex, links) in lines.enumerated() {
+            if lineIndex > 0 {
+                credits.append(NSAttributedString(string: "\n", attributes: style))
             }
-            let attributed = NSMutableAttributedString(string: link.0, attributes: style)
-            if let url = URL(string: link.1) {
-                attributed.addAttribute(.link, value: url, range: NSRange(location: 0, length: attributed.length))
+            for (index, link) in links.enumerated() {
+                if index > 0 {
+                    credits.append(NSAttributedString(string: "  |  ", attributes: style))
+                }
+                let attributed = NSMutableAttributedString(string: link.0, attributes: style)
+                if let url = URL(string: link.1) {
+                    attributed.addAttribute(.link, value: url, range: NSRange(location: 0, length: attributed.length))
+                }
+                credits.append(attributed)
             }
-            credits.append(attributed)
         }
         let centered = NSMutableParagraphStyle()
         centered.alignment = .center
