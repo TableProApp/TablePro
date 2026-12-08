@@ -43,37 +43,9 @@ internal enum ConnectionWindowPaneResolver {
         }
     }
 
-    // Agent mode shows its conversation before a session exists, except over a failed or ended attempt: only the browse side offers its retry and edit actions.
-    internal static func detailMode(
-        for pane: ConnectionWindowPane,
-        contentMode: ConnectionWorkspaceContentMode
-    ) -> ConnectionWorkspaceContentMode {
-        switch contentMode {
-        case .browse:
-            return .browse
-        case .agent:
-            switch pane {
-            case .connecting, .content:
-                return .agent
-            case .unavailable, .empty:
-                return .browse
-            }
-        }
-    }
-
     // Any tab count, so the + stays on screen and the content never shifts as tabs open and close.
-    // Agent mode's conversation replaces the browse content the tabs belong to.
-    internal static func showsTabStrip(
-        preferenceEnabled: Bool,
-        pane: ConnectionWindowPane,
-        contentMode: ConnectionWorkspaceContentMode
-    ) -> Bool {
-        switch contentMode {
-        case .browse:
-            return preferenceEnabled && pane == .content
-        case .agent:
-            return false
-        }
+    internal static func showsTabStrip(preferenceEnabled: Bool, pane: ConnectionWindowPane) -> Bool {
+        preferenceEnabled && pane == .content
     }
 
     // A lone entry has nothing to switch to. A closing window gets none, which the pane cannot say,

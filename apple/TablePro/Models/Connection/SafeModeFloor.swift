@@ -6,33 +6,17 @@
 import Foundation
 import TableProUIModels
 
-/// The weakest Safe Mode level a connection may run at, and why it cannot go lower.
-///
-/// A floor is never written into the user's own setting: switching the connection's type, turning
-/// the remote file off or removing the configuration profile hands back the level the user chose.
 internal struct SafeModeFloor: Equatable, Sendable {
     internal enum Reason: Equatable, Sendable {
-        /// The engine accepts no writes at all.
         case readOnlyEngine
-        /// The driver opens a working copy of a file on an SSH server, and nothing on this Mac
-        /// writes that copy back.
         case remoteDatabaseFile
-        /// A configuration profile sets a minimum level for every connection.
         case managedPolicy
-        /// A window is showing this connection in Agent mode, where every write the assistant
-        /// proposes waits for a person.
         case agentMode
     }
 
     let level: SafeModeLevel
     let reason: Reason
 
-    /// The strictest floor that applies, not the first one found.
-    ///
-    /// Several of these can be true at once, and the old first-match chain was only correct while
-    /// they happened to be listed strictest first. Adding a fourth, independently-true condition
-    /// makes that accidental: an agent-mode floor listed before a managed policy would have been
-    /// answered instead of it. Taking the maximum by `strictness` says what is meant.
     static func resolve(
         isEngineReadOnly: Bool,
         opensRemoteDatabaseFile: Bool,
@@ -63,9 +47,6 @@ internal struct SafeModeFloor: Equatable, Sendable {
         allows(candidate) ? candidate : level
     }
 
-    /// The reason in a few words, for a line with no room for the sentence: the agent conversation's
-    /// context strip carries this beside the level's symbol and keeps `explanation` for its tooltip
-    /// and for VoiceOver. The menu and the toolbar have the room and print the sentence itself.
     var summary: String {
         switch reason {
         case .readOnlyEngine: return String(localized: "Read-only database")
@@ -90,7 +71,7 @@ internal struct SafeModeFloor: Equatable, Sendable {
             )
         case .agentMode:
             return String(
-                localized: "This connection is open in Agent mode, so every write the assistant proposes waits for you."
+                localized: "An Assistant conversation on this connection can run queries, so every write waits for you."
             )
         }
     }

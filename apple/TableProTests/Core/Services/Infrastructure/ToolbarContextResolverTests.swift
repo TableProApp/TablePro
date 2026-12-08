@@ -30,7 +30,6 @@ struct ToolbarContextResolverTests {
     private static func context(
         tabKind: TabType? = .table,
         resultsMode: ResultsViewMode? = .data,
-        contentMode: ConnectionWorkspaceContentMode = .browse,
         isConnected: Bool = true,
         pendingChange: PendingChangeKind? = nil,
         hasQueryText: Bool = false,
@@ -40,7 +39,6 @@ struct ToolbarContextResolverTests {
         ToolbarContext(
             tabKind: tabKind,
             resultsMode: resultsMode,
-            contentMode: contentMode,
             isConnected: isConnected,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: isConnected,
@@ -58,10 +56,8 @@ struct ToolbarContextResolverTests {
     private static var everyContext: [ToolbarContext] {
         var contexts: [ToolbarContext] = []
         for tabKind in tabKinds + [nil] {
-            for contentMode in ConnectionWorkspaceContentMode.allCases {
-                for isConnected in [true, false] {
-                    contexts.append(context(tabKind: tabKind, contentMode: contentMode, isConnected: isConnected))
-                }
+            for isConnected in [true, false] {
+                contexts.append(context(tabKind: tabKind, isConnected: isConnected))
             }
         }
         return contexts
@@ -117,19 +113,6 @@ struct ToolbarContextResolverTests {
         #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, resultsMode: .chart)))
         #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, isConnected: false)))
         #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .query)))
-        #expect(!Self.enabled(MainWindowToolbar.filter, Self.context(tabKind: .table, contentMode: .agent)))
-    }
-
-    @Test("Agent mode keeps the window's own items and drops the browse commands")
-    func agentModeShowsFour() {
-        let hidden = Self.hidden(Self.context(tabKind: .query, contentMode: .agent))
-        #expect(Self.visibleCount(Self.context(tabKind: .query, contentMode: .agent)) == 4)
-        for identifier in [
-            MainWindowToolbar.saveChanges, MainWindowToolbar.viewSwitcher, MainWindowToolbar.run, MainWindowToolbar.stop,
-            MainWindowToolbar.filter,
-        ] {
-            #expect(hidden.contains(identifier), "\(identifier.rawValue) stayed in Agent mode")
-        }
     }
 
     // An item the user dragged in from the palette is opt-in, so it stays where they put it and dims.
@@ -198,7 +181,6 @@ struct ToolbarContextResolverTests {
         let busy = ToolbarContext(
             tabKind: .query,
             resultsMode: .data,
-            contentMode: .browse,
             isConnected: false,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: false,
@@ -240,7 +222,6 @@ struct ToolbarContextResolverTests {
         let key = ToolbarContext.VisibilityKey(
             tabKind: .createTable,
             resultsMode: .structure,
-            contentMode: .agent,
             supportsImport: true,
             hasPendingChange: true
         )
@@ -412,10 +393,8 @@ struct ToolbarContextResolverTests {
         #expect(ToolbarContextResolver.prominentItem(for: Self.context(tabKind: tabKind)) == nil)
     }
 
-    @Test("Agent mode and a window with no tab have no prominent action")
-    func noProminenceOutsideABrowseTab() {
-        let agent = Self.context(tabKind: .query, contentMode: .agent, pendingChange: .data)
-        #expect(ToolbarContextResolver.prominentItem(for: agent) == nil)
+    @Test("A window with no tab has no prominent action")
+    func noProminenceWithoutATab() {
         #expect(ToolbarContextResolver.prominentItem(for: Self.context(tabKind: nil)) == nil)
     }
 
@@ -497,11 +476,9 @@ struct ToolbarContextResolverTests {
         #expect(Self.enabled(MainWindowToolbar.results, Self.context(tabKind: tabKind)) == (tabKind == .query))
     }
 
-    // The drawer is not mounted in Agent mode, and toggling it there sprang it open on the way back to browsing.
-    @Test("Query History answers while browsing a live session and nowhere else")
+    @Test("Query History answers over a live session and nowhere else")
     func queryHistoryGating() {
         #expect(Self.enabled(MainWindowToolbar.history, Self.context()))
-        #expect(!Self.enabled(MainWindowToolbar.history, Self.context(contentMode: .agent)))
         #expect(!Self.enabled(MainWindowToolbar.history, Self.context(isConnected: false)))
     }
 
@@ -512,7 +489,6 @@ struct ToolbarContextResolverTests {
 
         let context = ToolbarContext(
             tabKind: .table,
-            contentMode: .browse,
             isConnected: false,
             hasSelectedWorkspace: true,
             canToggleTrailingPane: true
@@ -532,7 +508,6 @@ struct ToolbarContextResolverTests {
 
         let blocked = ToolbarContext(
             tabKind: .table,
-            contentMode: .browse,
             isConnected: true,
             hasSelectedWorkspace: true,
             pendingChange: .data,

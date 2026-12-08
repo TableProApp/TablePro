@@ -18,16 +18,13 @@ extension MainSplitViewController {
         commandActions?.discardChanges()
     }
 
-    /// New Tab and Close Tab used to run AppKit's own `newWindowForTab:` and `performClose:`,
-    /// which named windows because a tab was a window. They act on the tab list now, so the
-    /// menu and the strip's own controls cannot disagree.
     @objc func newEditorTab(_ sender: Any?) {
         commandActions?.newTab()
     }
 
-    // The strip's words for the same command. Agent mode shows no tab, so it names what a window with none would close.
+    // The strip's words for the same command; a window with no tab names what it would close.
     var closeCommandTitle: String? {
-        if contentMode == .browse, commandActions?.hasOpenTab == true { return String(localized: "Close Tab") }
+        if commandActions?.hasOpenTab == true { return String(localized: "Close Tab") }
         if let workspace = workspaces.selected,
            let entry = WorkspaceCloseAction.closableEntry(
                connectionId: workspace.connectionId,
@@ -44,10 +41,6 @@ extension MainSplitViewController {
         guard let actions = commandActions else {
             guard let connectionId = workspaces.selectedConnectionId else { return false }
             WindowManager.shared.closeWindow(for: connectionId)
-            return true
-        }
-        guard contentMode == .browse else {
-            actions.closeWorkspace()
             return true
         }
         // A window holding only a moved tab closes with it, after `closeTabAwaiting` so a cancelled save prompt keeps both.
@@ -71,9 +64,6 @@ extension MainSplitViewController {
         return true
     }
 
-    /// The window built to hold a moved tab, now down to that one tab, with the connection still
-    /// hosted elsewhere. `hostsDetachedTab` is what separates it from the window it came from,
-    /// which can be in the identical state and must keep the ordinary last-tab behaviour.
     private var isDetachedSingleTabWindow: Bool {
         guard hostsDetachedTab,
               workspaces.count == 1,
@@ -83,8 +73,6 @@ extension MainSplitViewController {
         return WindowManager.shared.workspaces(for: workspace.connectionId).count > 1
     }
 
-    /// The contextual menu on a rail row offers this too, and the HIG requires every context-menu
-    /// command to be reachable from the menu bar.
     @objc func closeConnection(_ sender: Any?) {
         guard let connectionId = workspaces.selectedConnectionId else { return }
         Task { await ConnectionCloseAction.close(connectionId: connectionId) }
@@ -139,10 +127,6 @@ extension MainSplitViewController {
         commandActions?.importData()
     }
 
-    /// One named format, from a list `ImportFormatMenuDelegate` filled. Its own selector rather
-    /// than a second reading of `importData(_:)`, because that one is the menu bar's Import Data
-    /// and carries ⇧⌘I: AppKit ignores a key equivalent on an item that owns a submenu, so the
-    /// shortcut has to stay on a leaf that needs no format.
     @objc func importDataFormat(_ sender: Any?) {
         guard let formatId = (sender as? NSMenuItem)?.representedObject as? String else { return }
         commandActions?.importTables(formatId: formatId)

@@ -6,7 +6,7 @@
 import Foundation
 
 // What a sheet's owner stops when it goes away for good. A pane leaving the window on a connection
-// switch or an Agent mode toggle is not that, which is why this is not `onDisappear`.
+// switch is not that, which is why this is not `onDisappear`.
 @MainActor
 internal final class SheetWorkScope {
     private var stops: [UUID: @MainActor () -> Void] = [:]

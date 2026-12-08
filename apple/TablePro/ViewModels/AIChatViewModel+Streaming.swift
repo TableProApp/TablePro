@@ -148,6 +148,8 @@ extension AIChatViewModel {
                 self.capturePromptContext(settings: settings)
             }
             await MainActor.run {
+                // A cancel landing after the last check still reaches here first: both run on the main actor.
+                guard !Task.isCancelled else { return }
                 self.runStream(
                     chatMessages: chatMessages,
                     promptContext: promptContext,
@@ -170,7 +172,7 @@ extension AIChatViewModel {
         includeWalkthroughDirective: Bool = false,
         registry: ChatToolRegistry? = nil
     ) {
-        let chatMode = settings.chatMode
+        let chatMode = permission
         let scope = ChatToolScope(sessionId: sessionId, connectionId: connection?.id, mode: chatMode)
         let roundtripLimit = min(
             settings.effectiveMaxToolRoundtrips ?? Self.hardToolRoundtripCeiling,
@@ -287,7 +289,7 @@ extension AIChatViewModel {
                 guard !Task.isCancelled else { return }
                 let finalAssistantID = currentAssistantID
                 await MainActor.run { [weak self] in
-                    guard let self else { return }
+                    guard let self, !Task.isCancelled else { return }
                     self.finalizeStreamingMessage(id: finalAssistantID)
                     self.resolveWalkthroughIfNeeded(id: finalAssistantID)
                     self.streamingState = .idle
@@ -308,11 +310,11 @@ extension AIChatViewModel {
                            self.messages[idx].blocks.isEmpty {
                             self.messages.remove(at: idx)
                         }
+                        self.streamingTask = nil
                     } else {
+                        // The cancel already settled the state, and a turn started since owns it now.
                         self.finalizeStreamingMessage(id: failedAssistantID)
-                        self.streamingState = .idle
                     }
-                    self.streamingTask = nil
                 }
             }
         }
@@ -590,7 +592,7 @@ extension AIChatViewModel {
 
     private func pauseAtToolLimit(assistantID: UUID, count: Int) async {
         await MainActor.run { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             self.finalizeStreamingMessage(id: assistantID)
             if let idx = self.messages.firstIndex(where: { $0.id == assistantID }),
                self.messages[idx].blocks.isEmpty {

@@ -10,9 +10,6 @@ struct ChatComposerTextView: NSViewRepresentable {
     let maxLines: Int
     let isCommittingMention: Bool
     let acceptsImages: Bool
-    let paintsHighlight: Bool
-    let highlightEnabled: Bool
-    let onToggleHighlight: () -> Void
     let onTextChange: (String, Int) -> Void
     let onSubmit: () -> Void
     let onCommitMention: () -> Bool
@@ -29,13 +26,11 @@ struct ChatComposerTextView: NSViewRepresentable {
         textView.acceptsImagePaste = acceptsImages
         textView.onPasteImageData = onPasteImageData
         textView.onPasteImageFailed = onPasteImageFailed
-        textView.highlightEnabled = highlightEnabled
-        textView.onToggleHighlight = onToggleHighlight
 
         let scrollView = ChatComposerScrollView.make(documentView: textView)
         scrollView.minLines = minLines
         scrollView.maxLines = maxLines
-        scrollView.focusRingType = ComposerHighlightPreference.focusRingType(paintsHighlight: paintsHighlight)
+        scrollView.focusRingType = .exterior
 
         textView.onFocusChange = { [weak coordinator = context.coordinator] focused in
             coordinator?.handleFocusChange(focused)
@@ -61,14 +56,6 @@ struct ChatComposerTextView: NSViewRepresentable {
         context.coordinator.refresh(from: self)
         scrollView.minLines = minLines
         scrollView.maxLines = maxLines
-        textView.highlightEnabled = highlightEnabled
-        textView.onToggleHighlight = onToggleHighlight
-
-        let ringType = ComposerHighlightPreference.focusRingType(paintsHighlight: paintsHighlight)
-        if scrollView.focusRingType != ringType {
-            scrollView.focusRingType = ringType
-            scrollView.noteFocusRingMaskChanged()
-        }
 
         // Replacing the string under marked text cancels the input method's composition.
         if textView.string != text, !textView.hasMarkedText() {
@@ -199,8 +186,6 @@ final class ChatComposerNSTextView: NSTextView {
     var acceptsImagePaste: Bool = false
     var onPasteImageData: ((Data, String) -> Void)?
     var onPasteImageFailed: ((String) -> Void)?
-    var highlightEnabled: Bool = true
-    var onToggleHighlight: (() -> Void)?
 
     static func make() -> ChatComposerNSTextView {
         let textView = ChatComposerNSTextView()
@@ -268,26 +253,6 @@ final class ChatComposerNSTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         onFocusChange?(window?.firstResponder === self)
-    }
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event) ?? NSMenu()
-        if !menu.items.isEmpty {
-            menu.addItem(.separator())
-        }
-        let item = NSMenuItem(
-            title: String(localized: "Highlight When Focused"),
-            action: #selector(toggleComposerHighlight(_:)),
-            keyEquivalent: ""
-        )
-        item.target = self
-        item.state = highlightEnabled ? .on : .off
-        menu.addItem(item)
-        return menu
-    }
-
-    @objc private func toggleComposerHighlight(_ sender: Any?) {
-        onToggleHighlight?()
     }
 
     override func didChangeText() {

@@ -212,6 +212,7 @@ struct AIChatMessageView: View, Equatable {
 
 private struct AIChatBlockView: View, Equatable {
     @ObservedObject var block: ChatContentBlock
+    @Environment(\.chatToolCalls) private var toolCalls
 
     static func == (lhs: AIChatBlockView, rhs: AIChatBlockView) -> Bool {
         lhs.block === rhs.block
@@ -223,7 +224,7 @@ private struct AIChatBlockView: View, Equatable {
             MarkdownView(source: text, isStreaming: block.isStreaming)
                 .padding(.horizontal, 8)
         case .toolUse(let useBlock):
-            AIChatToolUseBlockView(block: useBlock)
+            AIChatToolUseBlockView(block: useBlock, result: toolCalls.result(answering: block.id))
         case .toolResult(let resultBlock):
             AIChatToolResultBlockView(block: resultBlock)
         case .attachment:
@@ -241,8 +242,6 @@ private struct AIChatBlockView: View, Equatable {
     }
 }
 
-/// The system's own progress indicator rather than three bouncing dots, which read as decoration
-/// rather than as the app waiting on a reply, and which no other surface in the app uses.
 struct ChatTypingIndicatorView: View {
     var body: some View {
         ProgressView()

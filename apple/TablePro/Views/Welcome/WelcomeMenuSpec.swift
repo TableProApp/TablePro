@@ -9,9 +9,7 @@ import TableProConnectionLibrary
 internal enum WelcomeMenuCommand: Equatable {
     case connect([LibraryRowID])
     case disconnect(UUID)
-    /// Open the connection and hand its window to the agent, which is the welcome window's second
-    /// way in. Its own command rather than a mode on Connect, because they land somewhere different.
-    case startAgentSession(UUID)
+    case openWithAssistant(UUID)
     case edit(UUID)
     // A Team Library row, edited in the connection form and published back to its team.
     case editTeamConnection(UUID)
@@ -169,7 +167,7 @@ internal enum WelcomeMenuSpec {
         let connectTitle = context.reconnectableConnectionIds.contains(id) ? Titles.reconnect : Titles.connect(count: 1)
         var primary: [WelcomeMenuItem] = [
             .command(connectTitle, .connect(context.rows)),
-            .command(Titles.startAgentSession, .startAgentSession(id)),
+            .command(Titles.openWithAssistant, .openWithAssistant(id)),
         ]
         if context.disconnectableConnectionIds.contains(id) {
             primary.append(.command(Titles.disconnect, .disconnect(id)))
@@ -491,7 +489,7 @@ internal extension WelcomeMenuSpec {
         static var topLevel: String { String(localized: "Top Level") }
         static var deleteGroup: String { String(localized: "Delete Group…") }
 
-        static let startAgentSession = String(localized: "Open in Agent Mode")
+        static let openWithAssistant = String(localized: "Open with Assistant")
 
         static func connect(count: Int) -> String {
             count == 1

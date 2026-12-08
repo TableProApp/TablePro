@@ -21,8 +21,6 @@ private final class RecordingToolbar: NSToolbar {
     }
 }
 
-/// Every toolbar item answers from `ToolbarContextResolver`, so the rules are pinned against a
-/// `ToolbarContext` value, and the cases that need a live toolbar build one.
 @MainActor
 struct MainWindowToolbarValidationTests {
     private let sessionScopedIdentifiers: [NSToolbarItem.Identifier] = [
@@ -68,8 +66,6 @@ struct MainWindowToolbarValidationTests {
         return (owner, toolbar)
     }
 
-    /// `onMainActorChange` delivers through `RunLoop.main.perform`, which runs blocks in the order
-    /// they were queued, so this returns after every callback a change queued before it.
     private func runLoopTurn() async {
         await withCheckedContinuation { continuation in
             RunLoop.main.perform { continuation.resume() }
@@ -92,8 +88,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.saveChanges, makeContext(pendingChange: .data)))
     }
 
-    /// The defect `PendingChangeKind` was introduced for: staged principals are a pending change,
-    /// and the commit control has to answer for them like any other kind.
     @Test("Save Changes answers for every kind of staged change", arguments: [
         PendingChangeKind.data, .structure, .createTable, .principals, .file,
     ])
@@ -107,8 +101,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.saveChanges, context) == false)
     }
 
-    /// The results pane belongs to the query editor. The shipped rule was `!isTableTab`, which
-    /// enabled it on the five kinds that have no results pane at all.
     @Test("Results answers on a query tab and nowhere else", arguments: [
         TabType.query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .objectSource,
     ])
@@ -144,8 +136,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.previewSQL, both))
     }
 
-    /// A dirty query file raises the commit control and has no grid SQL to preview. The two are
-    /// computed from different inputs, and this is the case that tells them apart.
     @Test("A dirty query file lights Save and leaves Preview SQL dim")
     func dirtyFileIsNotPreviewable() {
         let context = makeContext(pendingChange: .file, hasDataPendingChanges: false)
@@ -161,19 +151,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.activity, disconnected))
         #expect(isEnabled(MainWindowToolbar.history, disconnected) == false)
         #expect(isEnabled(MainWindowToolbar.history, makeContext()))
-    }
-
-    /// The drawer is not mounted in Agent mode, and toggling it there flipped a persisted flag that
-    /// sprang it open on the way back to browsing.
-    @Test("History is gated on browsing")
-    func historyIsGatedOnBrowsing() {
-        let agent = ToolbarContext(
-            tabKind: .query,
-            contentMode: .agent,
-            isConnected: true,
-            hasSelectedWorkspace: true
-        )
-        #expect(isEnabled(MainWindowToolbar.history, agent) == false)
     }
 
     @Test("The activity area needs a selected workspace, not a session")
@@ -195,8 +172,6 @@ struct MainWindowToolbarValidationTests {
         }
     }
 
-    /// The old switch ended in `default: return true`, so every identifier nobody had thought about
-    /// was live, including over a window with no coordinator and no session.
     @Test("An unknown identifier does not answer")
     func unknownIdentifierIsDisabled() {
         let unknown = NSToolbarItem.Identifier("com.test.unknown")
@@ -204,10 +179,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(unknown, makeContext(connected: false)) == false)
     }
 
-    /// On macOS 13 the delegate builds its own Inspector item targeting the toolbar, so this arm is
-    /// what that button draws. It follows whether the pane can be toggled, which is AppKit's own
-    /// rule on 14 and later: a connection that drops with the pane open can still close it, and a
-    /// live session is not by itself a reason to open one.
     @Test("The inspector toggle answers whether the pane can be toggled, not whether a session is up")
     func inspectorFollowsTheTrailingPane() {
         let closable = ToolbarContext(
@@ -224,8 +195,6 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.inspector, stranded) == false)
     }
 
-    /// The health monitor writes `.connecting` on every reconnect attempt while the window keeps
-    /// showing the session's tabs and rows, so a backoff must not gray the toolbar out.
     @Test("A session that is up or reconnecting counts as live")
     func connectedAndReconnectingCountAsLiveSession() {
         #expect(MainWindowToolbar.hasLiveSession(.connected) == true)
@@ -234,8 +203,6 @@ struct MainWindowToolbarValidationTests {
         #expect(MainWindowToolbar.hasLiveSession(.error("boom")) == false)
     }
 
-    /// The connection's state and whether a query is running are two axes. They shared one case
-    /// until #2342, which is how a connection that was merely dialing painted the query indicator.
     @Test("A running query does not change what the connection state says")
     func runningQueryDoesNotChangeConnectionState() {
         let state = ConnectionToolbarState()
@@ -249,7 +216,6 @@ struct MainWindowToolbarValidationTests {
         #expect(MainWindowToolbar.hasLiveSession(state.connectionState) == false)
     }
 
-    /// A failure's message is part of the state, so the same failure has to compare equal to itself.
     @Test("A connection error keeps its message through the mapping")
     func connectionErrorKeepsItsMessage() {
         #expect(ToolbarConnectionState(status: .error("boom")) == .error("boom"))
@@ -339,9 +305,6 @@ struct MainWindowToolbarValidationTests {
         #expect(cleanSnapshot.hasDataPendingChanges == false)
     }
 
-    /// The overflow menu validates as menu items, through `validateMenuItem`, so it has to reach the
-    /// same resolver the buttons do. `pendingChange` is what `updateToolbarPendingState()` writes
-    /// beside `hasPendingChanges`, and it is the one the commit control reads.
     @Test("Overflow Save and Preview use the pending-change predicates")
     func overflowPendingActionsValidateAgainstCurrentState() throws {
         let coordinatorFixture = makeFixture()
@@ -458,8 +421,6 @@ struct MainWindowToolbarRepointTests {
         CoordinatorFixture(connection: TestFixtures.makeConnection(database: "db_a"))
     }
 
-    /// The window keeps one toolbar and points it at whichever connection it is showing, so a
-    /// switch has to change what the items are about without rebuilding them.
     @Test("Repointing changes the subject the items read")
     func repointChangesTheSubject() {
         let firstFixture = makeFixture()
@@ -478,9 +439,6 @@ struct MainWindowToolbarRepointTests {
         #expect(owner.coordinator == nil)
     }
 
-    /// `windowDidBecomeKey` runs on every activation with the connection unchanged, so without the
-    /// guard the window would re-observe, re-label and re-validate every item each time it came
-    /// forward.
     @Test("Repointing to the same coordinator is a no-op")
     func repointToSameCoordinatorIsIgnored() {
         let coordinatorFixture = makeFixture()
@@ -492,10 +450,6 @@ struct MainWindowToolbarRepointTests {
         #expect(owner.coordinator === coordinator)
     }
 
-    /// The item is built once and outlives every connection the window shows, so anything it reads
-    /// has to be resolved when it is asked, not when it was vended. Capturing the coordinator left
-    /// the glyph reporting the results pane of the connection the user had switched away from, and
-    /// pinned it to the collapsed glyph for good once that coordinator went away.
     @Test("The Results glyph follows the repointed connection")
     func resultsSymbolFollowsTheRepointedConnection() throws {
         let collapsedFixture = makeFixture()
@@ -524,10 +478,6 @@ struct MainWindowToolbarRepointTests {
         #expect(provider() == "rectangle.bottomhalf.inset.filled")
     }
 
-    /// The delegate used to answer nil for every identifier when it had no coordinator. Measured on
-    /// macOS 27 across separate launches, AppKit prunes an identifier from the saved arrangement as
-    /// soon as the delegate stops vending it, so a vend that answered nil in that state removed the
-    /// user's placed items for good.
     @Test("The delegate builds every advertised item with no subject")
     func delegateNeverAnswersNil() {
         let owner = MainWindowToolbar()
@@ -633,8 +583,6 @@ struct MainWindowToolbarAddRowValidationTests {
         ))
     }
 
-    /// Reachable without a licence on purpose: the gate is at the point of use, where it can say
-    /// what the licence buys. A dimmed item explains nothing.
     @Test("Restore Previous Values follows the tab, not the licence")
     func restorePreviousValuesValidation() {
         #expect(ToolbarContextResolver.isEnabled(

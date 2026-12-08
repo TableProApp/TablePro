@@ -8,20 +8,27 @@ final class MCPSettingsModel: ObservableObject {
     @Published private(set) var tokenStore: MCPTokenStore?
     @Published private(set) var tokens: [MCPAuthToken] = []
     @Published private(set) var hasLoadedTokens = false
+    // Set when the Keychain could not be read, so the list says so rather than showing no tokens.
+    @Published private(set) var tokensUnreadable = false
     @Published private(set) var grants: [MCPConnectionGrant] = []
     @Published private(set) var hasLoadedGrants = false
     @Published private(set) var connectionNames: [UUID: String] = [:]
     @Published private(set) var tokenNames: [UUID: String] = [:]
 
     private let manager: MCPServerManager
+    private let readStoredTokens: @Sendable () -> [MCPAuthToken]?
     private var storeSubscription: AnyCancellable?
     private var tokenTask: Task<Void, Never>?
     private var grantTask: Task<Void, Never>?
     private var tokenGeneration = 0
     private var grantGeneration = 0
 
-    init(manager: MCPServerManager) {
+    init(
+        manager: MCPServerManager,
+        readStoredTokens: @escaping @Sendable () -> [MCPAuthToken]? = { MCPTokenStore.storedUserTokens() }
+    ) {
         self.manager = manager
+        self.readStoredTokens = readStoredTokens
     }
 
     convenience init() {
@@ -35,6 +42,11 @@ final class MCPSettingsModel: ObservableObject {
 
     var activeTokenCount: Int {
         tokens.filter { $0.isEffectivelyActive }.count
+    }
+
+    // Only the running server's store writes tokens; a second store would race it over the one Keychain item.
+    var canManageTokens: Bool {
+        tokenStore != nil
     }
 
     func activate() {
@@ -58,10 +70,23 @@ final class MCPSettingsModel: ObservableObject {
     func reloadTokens() async {
         tokenGeneration += 1
         let generation = tokenGeneration
-        guard let store = tokenStore else { return }
+        guard let store = tokenStore else {
+            await reloadStoredTokens(generation: generation)
+            return
+        }
         let listed = await store.list()
         guard generation == tokenGeneration, store === tokenStore else { return }
         tokens = listed.filter(\.isUserManaged)
+        tokensUnreadable = false
+        hasLoadedTokens = true
+    }
+
+    private func reloadStoredTokens(generation: Int) async {
+        let read = readStoredTokens
+        let stored = await Task.detached(priority: .userInitiated) { read() }.value
+        guard generation == tokenGeneration, tokenStore == nil else { return }
+        tokens = stored ?? []
+        tokensUnreadable = stored == nil
         hasLoadedTokens = true
     }
 
@@ -69,7 +94,7 @@ final class MCPSettingsModel: ObservableObject {
         grantGeneration += 1
         let generation = grantGeneration
         let loaded = await manager.connectionGrants()
-        let named = await tokenStore?.list() ?? []
+        let named = await tokenStore?.list() ?? tokens
         guard generation == grantGeneration else { return }
         grants = loaded.sorted { $0.grantedAt > $1.grantedAt }
         tokenNames = Dictionary(named.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -147,7 +172,10 @@ final class MCPSettingsModel: ObservableObject {
         tokenStore = store
         tokenTask?.cancel()
         tokenTask = nil
-        guard let store else { return }
+        guard let store else {
+            tokenTask = Task { [weak self] in await self?.reloadTokens() }
+            return
+        }
         let changes = store.membershipChanges.changes()
         tokenTask = Task { [weak self] in
             await self?.reloadTokens()

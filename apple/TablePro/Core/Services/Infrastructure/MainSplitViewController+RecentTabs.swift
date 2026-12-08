@@ -22,7 +22,7 @@ internal extension MainSplitViewController {
     }
 
     var canSwitchToRecentTab: Bool {
-        isConnected && contentMode != .agent && hasRecentTabToSwitchTo
+        isConnected && hasRecentTabToSwitchTo
     }
 
     // A connection with no tab of its own can still switch to another connection's.
@@ -46,7 +46,7 @@ internal extension MainSplitViewController {
         )
     }
 
-    // A tab behind a connecting or failed pane, or behind Agent mode, could not be seen after switching to it.
+    // A tab behind a connecting or failed pane could not be seen after switching to it.
     private var recentTabWorkspaces: [ConnectionWorkspace] {
         workspaces.workspaces.filter(showsTabs)
     }
@@ -55,7 +55,6 @@ internal extension MainSplitViewController {
         workspace.sessionState != nil
             && workspace.phase == .connected
             && workspace.resolvedPane == .content
-            && workspace.resolvedContentMode == .browse
     }
 
     // Decided from the window, not cached per coordinator: a window has one answer and every connection must hear it,

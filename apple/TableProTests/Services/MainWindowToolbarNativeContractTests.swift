@@ -398,8 +398,6 @@ struct MainWindowToolbarSingleSourceTests {
     func subtitleNamesTheConnection() {
         let resolved = WindowTitleResolver.resolveWindow(
             pane: .content,
-            contentMode: .browse,
-            agentSessionTitle: nil,
             connection: TestFixtures.makeConnection(name: "Shop (local)", database: "myapp", type: .postgresql),
             databaseName: "main",
             tab: nil,

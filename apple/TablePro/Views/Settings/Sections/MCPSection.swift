@@ -1,7 +1,7 @@
 import SwiftUI
 import TableProMCP
 
-// The MCP Server sections of the AI pane. Access and Server show while the server is on.
+// The MCP Server sections of the AI pane. Tokens show while the server is off too; Access and Server only while it is on.
 struct MCPSection: View {
     @Binding var settings: MCPSettings
     @ObservedObject var model: MCPSettingsModel
@@ -39,6 +39,9 @@ struct MCPSection: View {
                 }
                 .settingsRow(.mcpActivity)
             }
+
+            SettingsDrillRow(route: SettingsRoute.page(.mcpTokens), title: "Tokens", value: tokensValue)
+                .settingsRow(.drill(.mcpTokens))
         } header: {
             Text("MCP Server")
         }
@@ -75,9 +78,6 @@ struct MCPSection: View {
                     : nil
             )
             .settingsRow(.drill(.mcpApprovals))
-
-            SettingsDrillRow(route: SettingsRoute.page(.mcpTokens), title: "Tokens", value: tokensValue)
-                .settingsRow(.drill(.mcpTokens))
 
             Toggle(isOn: $settings.allowsHiddenConnectionListing) {
                 Text(verbatim: SettingsRow.mcpHiddenListing.title)
@@ -167,8 +167,8 @@ struct MCPSection: View {
     }
 
     private var tokensValue: String? {
-        guard model.tokenStore != nil else { return String(localized: "Unavailable") }
         guard model.hasLoadedTokens else { return nil }
+        if model.tokensUnreadable { return String(localized: "Unavailable") }
         if model.tokens.isEmpty { return String(localized: "None") }
         return String(format: String(localized: "%lld active"), model.activeTokenCount)
     }

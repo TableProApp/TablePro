@@ -123,13 +123,10 @@ extension MainContentView {
         tabManager.selectedTabId.flatMap { coordinator.structureSessions[$0] }
     }
 
-    // The edited dot is written directly: the unsaved work it reports stays in the window under an agent conversation.
     func updateWindowTitleAndFileState() {
         let selectedTab = tabManager.selectedTab
         let resolved = WindowTitleResolver.resolveWindow(
             pane: .content,
-            contentMode: .browse,
-            agentSessionTitle: nil,
             connection: connection,
             databaseName: toolbarState.currentDatabase.isEmpty ? connection.database : toolbarState.currentDatabase,
             tab: selectedTab,

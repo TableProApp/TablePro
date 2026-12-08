@@ -19,6 +19,8 @@ internal struct AgentSessionStore: Sendable {
         )
     }
 
+    internal var fileURL: URL { file.url }
+
     internal func load() -> [AgentSessionRecord] {
         file.read().value ?? []
     }

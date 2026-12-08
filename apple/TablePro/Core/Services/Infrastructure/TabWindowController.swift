@@ -7,23 +7,14 @@ import AppKit
 import os
 import SwiftUI
 
-/// The conformance is what makes the drag methods reachable. `NSWindow` does not adopt
-/// `NSDraggingDestination`, so without it Swift emits no selector for these and AppKit, which
-/// dispatches a drag by selector, runs `NSWindow`'s own refusal instead.
 @MainActor
 private final class EditorWindow: ContentWindow, NSDraggingDestination {
-    /// A window that draws its own tabs says so by redefining the close command, which is the
-    /// mechanism AppKit gives native tabbed windows for free. The editor's meaning of Close lives
-    /// in one place behind it, so the menu, the keyboard and any other sender cannot disagree.
     override func performClose(_ sender: Any?) {
         let editor = contentViewController as? MainSplitViewController
         guard editor?.closeFrontmostTab() != true else { return }
         super.performClose(sender)
     }
 
-    /// The window's first focus belongs to the tab it shows. AppKit reads `initialFirstResponder`
-    /// once, as the window is first placed on screen, so it is named as soon as the content that
-    /// owns the answer is installed.
     override var contentViewController: NSViewController? {
         didSet {
             initialFirstResponder = (contentViewController as? MainSplitViewController)?
@@ -31,8 +22,6 @@ private final class EditorWindow: ContentWindow, NSDraggingDestination {
         }
     }
 
-    /// Deciding what a drag carries reads the head of each file, and `draggingUpdated:` fires on
-    /// every pointer move. A drag session's pasteboard cannot change while it is in flight.
     private var dragSessionOperation: NSDragOperation?
 
     func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -95,12 +84,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         await RunningWorkApproval.confirm(prompt, window: window)
     }
 
-    /// `adopting` carries a connection that is moving here from another window, whole. Everything
-    /// the user has in it lives on that object, so the window takes it rather than building a
-    /// second one around the same connection.
-    ///
-    /// `pinnedWindowSize` is the screenshot size, passed in so a test can build the real window at
-    /// one without the UI test sandbox.
     internal init(
         payload: EditorTabPayload,
         sessionState: SessionStateFactory.SessionState? = nil,
@@ -144,18 +127,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         fatalError("TabWindowController does not support NSCoder init")
     }
 
-    /// Every frame the window starts with is settled here, before it is shown or laid out. A resize
-    /// issued from inside the window's own layout pass lands under `_layoutSubtreeWithOldSize:`,
-    /// which has already captured the old size and resizes the content view by the difference a
-    /// second time. Measured on macOS 27 with a 1200x800 window pinned to 1512x861 from a SwiftUI
-    /// `viewDidMoveToWindow`, which is where the screenshot pin used to run: the split view came out
-    /// 1824x922 at y -61, so the sidebar's top row sat under the titlebar and the inspector divider
-    /// stood 312pt past the window's edge, taking the toolbar's trailing items into the overflow
-    /// menu. Activating the window afterwards did not repair it.
-    ///
-    /// Placed before the controller becomes the window's delegate, so the starting frame is not
-    /// filed under `frameAutosaveName` as if the user had chosen it. A pinned size is not theirs.
-    /// The frame is still saved on close.
     private static func placeInitialFrame(of window: NSWindow, pinnedSize: CGSize?) {
         let visibleFrame = (window.screen ?? NSScreen.main)?.visibleFrame
         if let pinnedSize {
@@ -173,7 +144,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         window.center()
     }
 
-    /// The one place an editor window's chrome is configured, so a test can hold the whole shape.
     internal static func makeEditorWindow() -> NSWindow {
         let window = EditorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1_200, height: 800),
@@ -246,10 +216,10 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         Self.lifecycleLogger.debug("[switch] windowDidBecomeKey seq=\(seq) total ms=\(Int(Date().timeIntervalSince(t0) * 1_000))")
     }
 
-    // Every undo domain registering on the window lands in the selected connection's history for the mode on screen.
+    // Every undo domain registering on the window lands in the selected connection's history.
     internal func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
         guard let host = window.contentViewController as? MainSplitViewController else { return nil }
-        return host.workspaces.selected?.activeUndoManager
+        return host.workspaces.selected?.undoManager
     }
 
     internal func windowDidResignKey(_ notification: Notification) {
@@ -291,7 +261,7 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         return false
     }
 
-    // No browse content has mounted (Agent mode while still connecting), so nothing is unsaved, yet an agent reply can run.
+    // No browse content has mounted while still connecting, so nothing is unsaved, yet an Assistant reply can run.
     private func asksToStopWork(in host: MainSplitViewController, closing window: NSWindow) -> Bool {
         let work = runningWork(.window(ids: [], connectionIds: Set(host.workspaces.connectionIds)))
         guard let prompt = RunningWorkPrompt.make(action: .close, work: work) else { return true }
@@ -359,9 +329,6 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Every connection the window hosts, not just the one it was opened for: a connect still
-    /// dialing in a background workspace has to be called off too, or it completes into a window
-    /// that no longer exists.
     private func cancelPendingConnectionIfNeeded() {
         guard let splitVC = window?.contentViewController as? MainSplitViewController else { return }
         for connectionId in splitVC.workspaces.connectionIds {

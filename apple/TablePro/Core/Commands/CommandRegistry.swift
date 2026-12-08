@@ -550,20 +550,6 @@ enum CommandRegistry {
                 action, String(localized: "Show Assistant"), .navigation,
                 key: .character("a", command: true, option: true)
             )
-        // Not Shift-Cmd-A, Apple's Deselect All, which Clear Selection waits for.
-        case .toggleAgentMode:
-            Command(
-                action, String(localized: "Toggle Agent Mode"), .navigation,
-                key: .character("a", command: true, shift: true, option: true)
-            )
-        case .newAgentSession:
-            Command(action, String(localized: "New Session"), .navigation)
-        case .openAgentSession:
-            Command(action, String(localized: "Open Session"), .navigation)
-        case .closeAgentSession:
-            Command(action, String(localized: "Close Session"), .navigation)
-        case .deleteAgentSession:
-            Command(action, String(localized: "Delete Session…"), .navigation)
         case .newAIConversation:
             Command(action, String(localized: "New Conversation"), .navigation)
         case .toggleFilters:

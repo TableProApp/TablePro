@@ -116,7 +116,7 @@ struct WelcomeMenuSpecTests {
         ))
         let all = titles(sections)
 
-        #expect(all.first == ["Connect", "Open in Agent Mode"])
+        #expect(all.first == ["Connect", "Open with Assistant"])
         #expect(all.last == ["Delete…"])
         #expect(all.flatMap { $0 }.contains("Rename"))
         #expect(all.flatMap { $0 }.contains("Move to Group"))
@@ -280,8 +280,6 @@ struct WelcomeMenuSpecTests {
         #expect(symbols == [SidebarMenuSymbol(systemName: LibraryGlyph.groupSymbol("server.rack"), color: .green)])
     }
 
-    /// Each candidate colour is previewed on the glyph the group actually draws, so picking a
-    /// colour shows what the row will look like.
     @Test("The Color submenu previews every colour on the group's own symbol")
     func colorSubmenuPreviewsGroupSymbol() throws {
         let group = ConnectionGroup(name: "Servers", color: .blue, iconName: "server.rack")

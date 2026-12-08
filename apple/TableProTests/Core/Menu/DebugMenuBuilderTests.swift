@@ -144,7 +144,7 @@ struct DebugMenuBuilderTests {
         }
     }
 
-    @Test("Each Debug command follows the debug tab in front, and Agent mode dims them all")
+    @Test("Each Debug command follows the debug tab in front")
     func debugCommandsFollowTheSession() {
         var context = MenuValidationContext()
         context.isConnected = true
@@ -177,14 +177,5 @@ struct DebugMenuBuilderTests {
         #expect(MainSplitViewController.resolvedEnablement(
             #selector(MainSplitViewController.chooseRoutineToDebug(_:)), context: disconnected
         ) == false)
-
-        var agent = context
-        agent.isAgentMode = true
-        for (selector, _) in expected {
-            #expect(
-                MainSplitViewController.resolvedEnablement(selector, context: agent) == false,
-                "\(NSStringFromSelector(selector))"
-            )
-        }
     }
 }

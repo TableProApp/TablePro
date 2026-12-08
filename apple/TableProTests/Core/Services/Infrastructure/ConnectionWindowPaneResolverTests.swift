@@ -23,9 +23,6 @@ struct ConnectionWindowPaneResolverTests {
         .actionRequired(failure, .installPlugin)
     ]
 
-    private static let everyPane: [ConnectionWindowPane] =
-        [.content, .connecting, .empty] + everyUnavailableReason.map { .unavailable($0) }
-
     @Test("A failed connection shows its own pane, never a spinner and never a blank window")
     func failureResolvesToUnavailablePane() {
         let pane = ConnectionWindowPaneResolver.pane(
@@ -39,10 +36,6 @@ struct ConnectionWindowPaneResolverTests {
         #expect(pane != .empty)
     }
 
-    /// The pane used to decide whether the window had a sidebar and an inspector at all, which is
-    /// what made a connect slower than half a second rebuild the window twice. It answers for the
-    /// detail pane's content and for nothing else now; the only thing left reading it is the strip,
-    /// through this one property.
     @Test("Only content counts as content")
     func onlyContentHasContent() {
         #expect(ConnectionWindowPane.content.hasContent)
@@ -75,9 +68,6 @@ struct ConnectionWindowPaneResolverTests {
 
     // MARK: - Dialling
 
-    /// There is no timer in here any more. A connect reports itself from the moment it starts, and
-    /// the wait that decides whether a card is ever drawn lives in the view, where it changes what
-    /// is revealed rather than what the window is built from.
     @Test("A connect resolves to its own pane from the first frame")
     func connectingResolvesImmediately() {
         #expect(ConnectionWindowPaneResolver.pane(
@@ -87,10 +77,6 @@ struct ConnectionWindowPaneResolverTests {
         ) == .connecting)
     }
 
-    /// `.idle` answers for a window that has finished dialling and for one that has not begun, and
-    /// only the caller knows which. `awaitsAutoConnect` is that answer, known when the workspace is
-    /// built, so the window says it is coming up instead of reporting a failure that has not
-    /// happened and then correcting itself half a second later.
     @Test("A window about to dial is not a window that failed to")
     func idleAwaitingAutoConnectIsConnecting() {
         #expect(ConnectionWindowPaneResolver.pane(
@@ -111,8 +97,6 @@ struct ConnectionWindowPaneResolverTests {
         ) == .unavailable(.notConnected))
     }
 
-    /// A session that is already up outranks the intent to dial, so a window adopting one never
-    /// shows a connecting card over content it already has.
     @Test("A renderable session outranks the intent to dial")
     func renderableSessionWinsOverAutoConnect() {
         #expect(ConnectionWindowPaneResolver.pane(
@@ -123,8 +107,6 @@ struct ConnectionWindowPaneResolverTests {
         ) == .content)
     }
 
-    /// A window with no connection record has nothing to dial, so the intent cannot turn an empty
-    /// window into one that looks like it is working.
     @Test("Connecting needs a connection to be connecting to")
     func noConnectionStaysEmpty() {
         #expect(ConnectionWindowPaneResolver.pane(
@@ -141,8 +123,6 @@ struct ConnectionWindowPaneResolverTests {
         ) == .empty)
     }
 
-    /// A server that refuses in 20ms is an answer, not a wait, and the intent to dial cannot hold
-    /// a settled phase back.
     @Test("A settled phase ignores the intent to dial")
     func settledPhasesIgnoreTheIntentToDial() {
         #expect(ConnectionWindowPaneResolver.pane(
@@ -249,8 +229,6 @@ struct ConnectionWindowPaneResolverTests {
         }
     }
 
-    /// `.idle` is left out on purpose: it is the one phase that can resolve to a card, and only
-    /// for a window whose intent to dial is already recorded. Its own rules are above.
     @Test("No combination of inputs shows a spinner for a phase that is not connecting")
     func spinnerOnlyForConnecting() {
         let phases: [ConnectionWindowPhase] = [
@@ -282,12 +260,12 @@ struct ConnectionWindowPaneResolverTests {
 
     @Test("The tab strip shows over content while the tab bar setting is on")
     func tabStripShowsOverContent() {
-        #expect(ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: true, pane: .content, contentMode: .browse))
+        #expect(ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: true, pane: .content))
     }
 
     @Test("Hide Tab Bar takes the strip off content")
     func hiddenTabBarHidesTheStrip() {
-        #expect(!ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: false, pane: .content, contentMode: .browse))
+        #expect(!ConnectionWindowPaneResolver.showsTabStrip(preferenceEnabled: false, pane: .content))
     }
 
     @Test("A pane with no session behind it shows no tab strip, whatever the setting")
@@ -302,54 +280,11 @@ struct ConnectionWindowPaneResolverTests {
                 #expect(
                     !ConnectionWindowPaneResolver.showsTabStrip(
                         preferenceEnabled: preferenceEnabled,
-                        pane: pane,
-                        contentMode: .browse
+                        pane: pane
                     ),
                     "\(pane)"
                 )
             }
-        }
-    }
-
-    // The conversation replaces the browse content the tabs belong to.
-    @Test("Agent mode shows no tab strip, whatever the pane or the setting")
-    func tabStripBandHiddenInAgentMode() {
-        for pane in Self.everyPane {
-            for preferenceEnabled in [true, false] {
-                #expect(
-                    !ConnectionWindowPaneResolver.showsTabStrip(
-                        preferenceEnabled: preferenceEnabled,
-                        pane: pane,
-                        contentMode: .agent
-                    ),
-                    "\(pane), setting \(preferenceEnabled)"
-                )
-            }
-        }
-    }
-
-    @Test("Browsing always draws the browse tree in the detail column")
-    func browsingDrawsTheBrowseTree() {
-        for pane in Self.everyPane {
-            #expect(ConnectionWindowPaneResolver.detailMode(for: pane, contentMode: .browse) == .browse, "\(pane)")
-        }
-    }
-
-    /// The conversation is drawn while connecting on purpose: the prompt the user typed is what
-    /// they are waiting with.
-    @Test("Agent mode draws the conversation over a connection that is up or coming up")
-    func agentModeDrawsTheConversation() {
-        #expect(ConnectionWindowPaneResolver.detailMode(for: .content, contentMode: .agent) == .agent)
-        #expect(ConnectionWindowPaneResolver.detailMode(for: .connecting, contentMode: .agent) == .agent)
-    }
-
-    /// The error, Retry, sign-in and Manage Connections live on the browse side's unavailable
-    /// screen, and a composer with none of them is a dead end.
-    @Test("Agent mode hands the detail column back over a connection that cannot be reached")
-    func agentModeYieldsToTheUnavailableScreen() {
-        let panes: [ConnectionWindowPane] = [.empty] + Self.everyUnavailableReason.map { .unavailable($0) }
-        for pane in panes {
-            #expect(ConnectionWindowPaneResolver.detailMode(for: pane, contentMode: .agent) == .browse, "\(pane)")
         }
     }
 }

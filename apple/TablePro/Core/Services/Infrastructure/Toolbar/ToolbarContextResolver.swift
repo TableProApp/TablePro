@@ -52,7 +52,7 @@ internal enum ToolbarContextResolver {
     // what that tab is for. Create Table keeps its commit verb prominent throughout, since its pending change rises and
     // falls with every keystroke.
     internal static func prominentItem(for context: ToolbarContext) -> NSToolbarItem.Identifier? {
-        guard context.contentMode == .browse, let tabKind = context.tabKind else { return nil }
+        guard let tabKind = context.tabKind else { return nil }
         if tabKind == .createTable { return MainWindowToolbar.saveChanges }
         if let pendingChange = context.pendingChange, pendingChange != .file { return MainWindowToolbar.saveChanges }
         if tabKind == .query { return MainWindowToolbar.run }
@@ -63,25 +63,11 @@ internal enum ToolbarContextResolver {
         var hidden: Set<NSToolbarItem.Identifier> = []
 
         // The debug controls exist only while the module is on, and mean something only over a debug tab.
-        if key.contentMode == .agent || (key.tabKind != nil && key.tabKind != .routineDebug) {
+        if key.tabKind != nil && key.tabKind != .routineDebug {
             hidden.formUnion(MainWindowToolbar.debugItemIdentifiers)
         }
-
-        switch key.contentMode {
-        case .agent:
-            // Agent mode mounts no browse views to update these controls.
-            hidden.formUnion([
-                MainWindowToolbar.filter,
-                MainWindowToolbar.saveChanges,
-                MainWindowToolbar.viewSwitcher,
-                MainWindowToolbar.run,
-                MainWindowToolbar.stop,
-            ])
-            return hidden
-        case .browse:
-            hidden.formUnion(browseHidden(key))
-            return hidden
-        }
+        hidden.formUnion(browseHidden(key))
+        return hidden
     }
 
     private static func browseHidden(_ key: ToolbarContext.VisibilityKey) -> Set<NSToolbarItem.Identifier> {
@@ -114,26 +100,6 @@ internal enum ToolbarContextResolver {
         return hidden
     }
 
-    // Agent mode mounts no browse content. `MenuContentModeParityTests` holds these to the menu bar's `agentModeSelectors`.
-    private static let browseContentIdentifiers: Set<NSToolbarItem.Identifier> = [
-        MainWindowToolbar.refresh,
-        MainWindowToolbar.saveChanges,
-        MainWindowToolbar.run,
-        MainWindowToolbar.stop,
-        MainWindowToolbar.addRow,
-        MainWindowToolbar.restorePreviousValues,
-        MainWindowToolbar.previewSQL,
-        MainWindowToolbar.results,
-        MainWindowToolbar.filter,
-        MainWindowToolbar.history,
-        MainWindowToolbar.newTab,
-        MainWindowToolbar.quickSwitcher,
-        MainWindowToolbar.exportTables,
-        MainWindowToolbar.importTables,
-        MainWindowToolbar.navigateBack,
-        MainWindowToolbar.navigateForward,
-    ]
-
     // The same commands as the menu bar's `sheetCommandSelectors`: a window with a sheet attached takes no second one.
     private static let sheetCommandIdentifiers: Set<NSToolbarItem.Identifier> = [
         MainWindowToolbar.saveChanges,
@@ -148,7 +114,6 @@ internal enum ToolbarContextResolver {
         _ identifier: NSToolbarItem.Identifier,
         context: ToolbarContext
     ) -> Bool {
-        if context.contentMode == .agent, browseContentIdentifiers.contains(identifier) { return false }
         if context.isPresentingSheet, sheetCommandIdentifiers.contains(identifier) { return false }
         switch identifier {
         case MainWindowToolbar.activity, MainWindowToolbar.viewSwitcher:

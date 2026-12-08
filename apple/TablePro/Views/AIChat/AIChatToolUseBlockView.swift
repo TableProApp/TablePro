@@ -9,6 +9,8 @@ import TableProMCP
 struct AIChatToolUseBlockView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let block: ToolUseBlock
+    // The reply that answered this call. Its turn is hidden from the transcript, so the call card shows it.
+    var result: ToolResultBlock?
 
     @State private var isExpanded: Bool = false
 
@@ -43,14 +45,16 @@ struct AIChatToolUseBlockView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 4) {
-                        Text(callingLabel)
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                        Text(block.name)
+                        Text(title)
                             .fontWeight(.semibold)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if let status = ChatToolTitle.status(for: block.approvalState) {
+                            Text(status)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
                     }
                     .font(.caption)
                     if hasInput {
@@ -66,6 +70,7 @@ struct AIChatToolUseBlockView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.borderless)
+            .help(block.name)
 
             if isPending, let proposedStatement {
                 CodeWell(proposedStatement, font: themeEngine.valueFontSwiftUI)
@@ -86,6 +91,11 @@ struct AIChatToolUseBlockView: View {
                 CodeWell(prettyInput, font: Self.inputFont)
             }
 
+            if let queryResult {
+                AIChatQueryResultView(result: queryResult, statement: proposedStatement)
+                    .padding(.horizontal, -8)
+            }
+
             if isAwaitingAnswer {
                 ToolApprovalActionsRow(
                     toolUseId: block.id,
@@ -98,8 +108,14 @@ struct AIChatToolUseBlockView: View {
         .padding(.horizontal, 8)
     }
 
-    /// A destructive statement is confirmed every time it is proposed. No standing grant, no Safe
-    /// Mode level and no earlier answer covers the next one.
+    private static let queryTools: Set<String> = ["execute_query", "confirm_destructive_operation"]
+
+    private var queryResult: ChatQueryResult? {
+        guard let result, !result.isError, Self.queryTools.contains(block.name) else { return nil }
+        let decoded = ChatQueryResult.decode(result.content)
+        return decoded == .unreadable ? nil : decoded
+    }
+
     private var allowsStandingGrant: Bool {
         ChatToolRegistry.shared.tool(named: block.name)?.mode != .agentOnly
     }
@@ -134,8 +150,6 @@ struct AIChatToolUseBlockView: View {
         )
     }
 
-    /// The statement itself, when the call carries one, so the user answers about SQL rather than
-    /// about a tool name with a JSON blob under it. The whole input stays behind the disclosure.
     private var proposedStatement: String? {
         guard case .object(let fields) = block.input,
               case .string(let query)? = fields["query"],
@@ -143,13 +157,8 @@ struct AIChatToolUseBlockView: View {
         return query
     }
 
-    private var callingLabel: String {
-        switch block.approvalState {
-        case .pending:   return String(localized: "Pending approval for")
-        case .cancelled: return String(localized: "Cancelled")
-        case .denied:    return String(localized: "Blocked")
-        case .approved:  return String(localized: "Calling")
-        }
+    private var title: String {
+        ChatToolTitle.title(forTool: block.name, input: block.input)
     }
 
     private var hasInput: Bool {

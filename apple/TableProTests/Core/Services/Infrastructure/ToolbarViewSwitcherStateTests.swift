@@ -27,7 +27,6 @@ struct ToolbarViewSwitcherStateTests {
     func segmentsFollowTheResult() {
         let state = ToolbarViewSwitcherState.resolve(
             tabKind: .query,
-            contentMode: .browse,
             availableModes: [.data, .json, .chart, .map],
             selected: .map
         )
@@ -41,7 +40,6 @@ struct ToolbarViewSwitcherStateTests {
     func selectionReconciles() {
         let state = ToolbarViewSwitcherState.resolve(
             tabKind: .query,
-            contentMode: .browse,
             availableModes: [.data, .json, .chart],
             selected: .map
         )
@@ -51,23 +49,19 @@ struct ToolbarViewSwitcherStateTests {
     // The first run must not reflow the titlebar, so a tab with no result keeps its kind's segments, dimmed.
     @Test("A tab with no result yet keeps its kind's segments, dimmed")
     func noResultKeepsTheBaseSegments() {
-        let state = ToolbarViewSwitcherState.resolve(tabKind: .table, contentMode: .browse, availableModes: [], selected: .data)
+        let state = ToolbarViewSwitcherState.resolve(tabKind: .table, availableModes: [], selected: .data)
         #expect(state.modes == [.data, .structure, .json, .chart])
         #expect(state.selected == nil)
         #expect(!state.isEnabled)
     }
 
-    @Test("Agent mode and tab kinds without result views offer nothing")
+    @Test("Tab kinds without result views offer nothing")
     func nothingToSwitch() {
         #expect(
-            ToolbarViewSwitcherState.resolve(tabKind: .table, contentMode: .agent, availableModes: [.data], selected: .data)
+            ToolbarViewSwitcherState.resolve(tabKind: .erDiagram, availableModes: [.data], selected: nil)
                 == .empty
         )
-        #expect(
-            ToolbarViewSwitcherState.resolve(tabKind: .erDiagram, contentMode: .browse, availableModes: [.data], selected: nil)
-                == .empty
-        )
-        #expect(ToolbarViewSwitcherState.resolve(tabKind: nil, contentMode: .browse, availableModes: [], selected: nil) == .empty)
+        #expect(ToolbarViewSwitcherState.resolve(tabKind: nil, availableModes: [], selected: nil) == .empty)
     }
 
     @Test("Option-Command-1 to 6 pick the views in segment order")

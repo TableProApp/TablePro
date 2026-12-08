@@ -20,7 +20,6 @@ internal extension MainWindowToolbar {
         return ToolbarContext.VisibilityKey(
             tabKind: tab?.tabType,
             resultsMode: tab?.display.resultsViewMode,
-            contentMode: host?.contentMode ?? .browse,
             supportsImport: databaseType.map { PluginManager.shared.supportsImport(for: $0) } ?? false,
             stagesObjectChanges: tab?.tabType == .objectSource && tab?.display.objectRef?.kind == .userType,
             showsDebugItems: debugItemsEnabled(),
@@ -32,7 +31,7 @@ internal extension MainWindowToolbar {
     func currentContext() -> ToolbarContext {
         let host = self.host
         let state = coordinator?.toolbarState
-        let debugger = (host?.contentMode ?? .browse) == .browse ? coordinator?.frontRoutineDebugController : nil
+        let debugger = coordinator?.frontRoutineDebugController
         let tabId = coordinator?.tabManager.selectedTab?.id
         let execution = coordinator?.tabExecution
         return ToolbarContext(

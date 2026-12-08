@@ -311,15 +311,11 @@ struct MainMenuShortcutCoverageTests {
         #expect(item?.keyEquivalentModifierMask == [.command, .shift])
     }
 
-    // Each was pointer-only before: two toolbar segments, an Edit item with no action id, five Agent and assistant buttons.
+    // Each was pointer-only before: two toolbar segments, an Edit item with no action id, an assistant button.
     private static let displacedCommands: [(action: ShortcutAction, title: String)] = [
         (.showTablesList, String(localized: "Show Tables")),
         (.showFavoritesList, String(localized: "Show Favorites")),
         (.restorePreviousValues, String(localized: "Restore Previous Values…")),
-        (.newAgentSession, String(localized: "New Session")),
-        (.openAgentSession, String(localized: "Open Session")),
-        (.closeAgentSession, String(localized: "Close Session")),
-        (.deleteAgentSession, String(localized: "Delete Session…")),
         (.newAIConversation, String(localized: "New Conversation")),
     ]
 
@@ -428,35 +424,43 @@ extension GlobalStateSuites {
     }
 }
 
-// Sessions and conversations had no menu-bar home, so their seven commands couldn't be searched, rebound or reached.
+// The Assistant's conversation commands live under Query; File > Session went with the window's Agent mode.
 @MainActor
-struct FileSessionMenuTests {
-    private func sessionMenu() -> NSMenu? {
-        buildMenu().items.first { $0.title == String(localized: "File") }?
-            .submenu?.items.first { $0.title == String(localized: "Session") }?
+struct QueryAssistantMenuTests {
+    private func assistantMenu() -> NSMenu? {
+        buildMenu().items.first { $0.title == String(localized: "Query") }?
+            .submenu?.items.first { $0.title == String(localized: "Assistant") }?
             .submenu
     }
 
-    @Test("The submenu carries the session lifecycle and the conversation commands, in that order")
-    func sessionMenuOrder() throws {
-        let titles = try #require(sessionMenu()).items.map(\.title)
+    @Test("The submenu carries the conversation commands, then the query commands")
+    func assistantMenuOrder() throws {
+        let titles = try #require(assistantMenu()).items.map(\.title)
         #expect(titles == [
-            String(localized: "New Session"),
-            String(localized: "Open Session"),
-            String(localized: "Recent Sessions"),
-            String(localized: "Close Session"),
-            String(localized: "Delete Session…"),
-            "",
             String(localized: "New Conversation"),
             String(localized: "Conversation History"),
+            String(localized: "Delete Conversation…"),
             String(localized: "Clear Recents…"),
+            "",
+            String(localized: "Review with AI"),
+            String(localized: "Explain with AI"),
+            String(localized: "Optimize with AI"),
         ])
+    }
+
+    @Test("File has no Session submenu and View has no Mode submenu")
+    func agentModeMenusAreGone() {
+        let menu = buildMenu()
+        let file = menu.items.first { $0.title == String(localized: "File") }?.submenu
+        let view = menu.items.first { $0.title == String(localized: "View") }?.submenu
+        #expect(file?.items.contains { $0.title == String(localized: "Session") } == false)
+        #expect(view?.items.contains { $0.title == String(localized: "Mode") } == false)
     }
 
     // The list rows are exempt: AppKit points a submenu container at its own submenuAction:, and the delegate builds the rows.
     @Test("Every leaf carries an action and leaves its target nil")
     func everyLeafIsACommand() throws {
-        let leaves = try #require(sessionMenu()).items.filter { !$0.isSeparatorItem && $0.submenu == nil }
+        let leaves = try #require(assistantMenu()).items.filter { !$0.isSeparatorItem && $0.submenu == nil }
         #expect(leaves.count == 6)
         for leaf in leaves {
             #expect(leaf.action != nil, "\(leaf.title) can never enable")
@@ -464,22 +468,11 @@ struct FileSessionMenuTests {
         }
     }
 
-    // AppKit ignores a key equivalent on an item that owns a submenu, so the rebindable Open Session must be a leaf.
-    @Test("Open Session is a leaf, so a binding it is given can fire")
-    func openSessionIsALeaf() throws {
-        let item = try #require(
-            sessionMenu()?.items.first { $0.title == String(localized: "Open Session") }
+    @Test("Conversation History fills itself when it opens")
+    func historyIsDelegateDriven() throws {
+        let submenu = try #require(
+            assistantMenu()?.items.first { $0.title == String(localized: "Conversation History") }?.submenu
         )
-        #expect(item.submenu == nil)
-        #expect(item.action == #selector(MainSplitViewController.openAgentSession(_:)))
-        #expect(item.identifier == MenuItemFactory.identifier(for: .openAgentSession))
-    }
-
-    @Test("Both lists fill themselves when they open", arguments: [
-        String(localized: "Recent Sessions"), String(localized: "Conversation History"),
-    ])
-    func listsAreDelegateDriven(title: String) throws {
-        let submenu = try #require(sessionMenu()?.items.first { $0.title == title }?.submenu)
         #expect(submenu.delegate != nil, "The set changes while the menu is closed, so it is built on open")
         #expect(submenu.items.isEmpty, "The list is filled when it opens, not at build time")
     }
@@ -487,11 +480,11 @@ struct FileSessionMenuTests {
     // AIChatViewModel and AgentSessionRegistry aren't responders; a command named on either reaches nothing and draws dead.
     @Test("Each command reaches the window rather than a view model nothing can resolve")
     func everyCommandIsAWindowSelector() throws {
-        var actions = try #require(sessionMenu()).items
+        var actions = try #require(assistantMenu()).items
             .filter { $0.submenu == nil }
             .compactMap(\.action)
         #expect(actions.count == 6)
-        actions.append(contentsOf: [AgentSessionMenuDelegate.action, ConversationHistoryMenuDelegate.action])
+        actions.append(ConversationHistoryMenuDelegate.action)
         for action in actions {
             #expect(
                 MainSplitViewController.instancesRespond(to: action),
@@ -849,9 +842,6 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
         context.isConnected = true
         #expect(enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
-        context.isAgentMode = true
-        #expect(!enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
-        context.isAgentMode = false
         context.canToggleWrapText = false
         #expect(!enabled(#selector(MainSplitViewController.toggleWrapText(_:)), context))
     }
@@ -884,26 +874,6 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.showTableHealth(_:)), context))
         context.hasDatabase = true
         #expect(enabled(#selector(MainSplitViewController.showTableHealth(_:)), context))
-    }
-
-    // Each opens a tab in browse content, which Agent mode does not mount.
-    @Test("Agent mode dims the commands that open a connection's tool tabs")
-    func toolTabsDimInAgentMode() {
-        var context = capableContext()
-        context.isConnected = true
-        let toolTabs = [
-            #selector(MainSplitViewController.showServerDashboard(_:)),
-            #selector(MainSplitViewController.showUsersAndRoles(_:)),
-            #selector(MainSplitViewController.showQueryInsights(_:)),
-            #selector(MainSplitViewController.showTableHealth(_:))
-        ]
-        for selector in toolTabs {
-            #expect(enabled(selector, context), "\(selector) is dim while browsing")
-        }
-        context.isAgentMode = true
-        for selector in toolTabs {
-            #expect(!enabled(selector, context), "\(selector) stayed lit in Agent mode")
-        }
     }
 
     // Everything else is switched on, so isConnected is the only thing left that can disable them.
@@ -1038,44 +1008,6 @@ struct MainMenuValidationTests {
         context.canEditDocument = true
         context.isReadOnly = true
         #expect(!enabled(#selector(MainSplitViewController.editDocument(_:)), context))
-    }
-
-    // Agent mode keeps the coordinator with the user's last row and tab, so only the mode can dim these.
-    @Test("Agent mode dims Edit Document and Insert Document over the row the coordinator still holds")
-    func documentCommandsDimInAgentMode() {
-        var context = capableContext()
-        context.isConnected = true
-        let documentCommands = [
-            #selector(MainSplitViewController.editDocument(_:)),
-            #selector(MainSplitViewController.insertDocument(_:))
-        ]
-        for selector in documentCommands {
-            #expect(enabled(selector, context), "\(selector) is dim while browsing")
-        }
-        context.isAgentMode = true
-        for selector in documentCommands {
-            #expect(!enabled(selector, context), "\(selector) stayed lit in Agent mode")
-        }
-    }
-
-    // Each opens a tab, and Agent mode does not mount the tab strip, so the tab would wait unseen behind the conversation.
-    @Test("Agent mode dims the commands that open a database tool's tab")
-    func databaseToolsDimInAgentMode() {
-        var context = capableContext()
-        context.isConnected = true
-        let toolCommands = [
-            #selector(MainSplitViewController.showServerDashboard(_:)),
-            #selector(MainSplitViewController.showQueryInsights(_:)),
-            #selector(MainSplitViewController.showUsersAndRoles(_:)),
-            #selector(MainSplitViewController.showERDiagram(_:))
-        ]
-        for selector in toolCommands {
-            #expect(enabled(selector, context), "\(selector) is dim while browsing")
-        }
-        context.isAgentMode = true
-        for selector in toolCommands {
-            #expect(!enabled(selector, context), "\(selector) stayed lit in Agent mode")
-        }
     }
 
     @Test("A stale selection does not keep content commands enabled without a connection")
@@ -1285,9 +1217,6 @@ struct MainMenuValidationTests {
         #expect(!enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
         context.isConnected = true
         #expect(enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
-        context.isAgentMode = true
-        #expect(!enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
-        context.isAgentMode = false
         context.canBuildJoinQuery = false
         #expect(!enabled(#selector(MainSplitViewController.buildJoinQuery(_:)), context))
     }
@@ -1385,59 +1314,6 @@ struct DatabaseMenuCommandTests {
             == #selector(MainSplitViewController.requestDisconnect))
         #expect(items.first { $0.title == String(localized: "Reconnect") }?.action
             == #selector(MainSplitViewController.retryConnection))
-    }
-}
-
-@MainActor
-struct MainMenuBuilderTests {
-    private func modeItems(in menu: NSMenu) throws -> [NSMenuItem] {
-        let view = try #require(menu.items.first { $0.title == String(localized: "View") }?.submenu)
-        let mode = try #require(view.items.first { $0.title == String(localized: "Mode") }?.submenu)
-        return mode.items.filter { $0.action == #selector(MainSplitViewController.setContentModeFromMenu(_:)) }
-    }
-
-    // With no connection window nothing validates the pair, so a fresh menu bar ticks neither.
-    @Test("View > Mode never ticks both Browse and Agent")
-    func modePairIsNeverBothTicked() throws {
-        let items = try modeItems(in: buildMenu())
-        #expect(items.map(\.title) == ConnectionWorkspaceContentMode.allCases.map(\.localizedTitle))
-        #expect(items.allSatisfy { $0.state == .off })
-
-        let connection = TestFixtures.makeConnection(name: "Mode pair")
-        for mode in ConnectionWorkspaceContentMode.allCases {
-            let workspace = ConnectionWorkspace(
-                connectionId: connection.id,
-                payload: nil,
-                autoConnect: false,
-                payloadConnection: connection,
-                session: nil,
-                sessionState: nil,
-                trailingPaneState: nil,
-                phase: .connecting
-            )
-            workspace.contentMode = mode
-            let controller = MainSplitViewController(payload: nil, sessionState: nil, adopting: workspace)
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1_000, height: 600),
-                styleMask: [.titled],
-                backing: .buffered,
-                defer: false
-            )
-            window.isReleasedWhenClosed = false
-            window.contentViewController = controller
-            defer {
-                window.contentViewController = nil
-                workspace.teardown()
-            }
-
-            for item in items {
-                _ = controller.validateMenuItem(item)
-            }
-
-            let ticked = items.filter { $0.state == .on }
-            #expect(ticked.count == 1, "\(mode)")
-            #expect(ticked.first?.representedObject as? String == workspace.resolvedContentMode.rawValue, "\(mode)")
-        }
     }
 }
 

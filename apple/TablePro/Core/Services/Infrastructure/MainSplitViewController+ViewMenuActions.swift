@@ -25,17 +25,6 @@ extension MainSplitViewController {
         activateWorkspace(offsetBy: 1)
     }
 
-    // View > Mode names the mode in `representedObject`; an item without one does nothing.
-    @objc func setContentModeFromMenu(_ sender: Any?) {
-        guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
-              let mode = ConnectionWorkspaceContentMode(rawValue: raw) else { return }
-        setContentMode(mode)
-    }
-
-    @objc func toggleContentModeFromMenu(_ sender: Any?) {
-        toggleContentMode(sender)
-    }
-
     @objc func setResultView(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let mode = ResultsViewMode(rawValue: raw) else { return }
@@ -165,9 +154,9 @@ extension MainSplitViewController: ZoomCommandResponding {
 }
 
 extension MainSplitViewController {
-    // Nil off a browsing, connected window, so View > Columns never lists another result's columns.
+    // Nil off a connected window, so View > Columns never lists another result's columns.
     var resultColumnMenuState: ResultColumnMenuState? {
-        guard contentMode == .browse, isConnected else { return nil }
+        guard isConnected else { return nil }
         return commandActions?.resultColumnMenuState
     }
 

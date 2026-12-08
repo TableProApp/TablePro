@@ -87,7 +87,6 @@ extension MainWindowToolbar {
         guard context.hasSelectedWorkspace, let actions = coordinator?.commandActions else { return .empty }
         return ToolbarViewSwitcherState.resolve(
             tabKind: context.tabKind,
-            contentMode: context.contentMode,
             availableModes: actions.availableResultsViewModes,
             selected: actions.resultsViewMode
         )

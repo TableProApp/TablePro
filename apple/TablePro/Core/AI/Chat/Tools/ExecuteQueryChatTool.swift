@@ -75,7 +75,7 @@ struct ExecuteQueryChatTool: ChatTool {
                     allowsDestructive: false,
                     allowsMultiStatement: capabilities.contains(.mayRunMultiStatement),
                     destructiveAlternative: String(
-                        localized: "In Agent mode, use confirm_destructive_operation with the explicit confirmation phrase."
+                        localized: "At the Full Access level, use confirm_destructive_operation with the explicit confirmation phrase."
                     ),
                     allowsOnlyDataStatements: context.chatMode != .agent
                 )

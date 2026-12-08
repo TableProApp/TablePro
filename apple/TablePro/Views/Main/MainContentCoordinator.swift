@@ -182,7 +182,7 @@ final class MainContentCoordinator: ObservableObject {
         tabManager.openingDatabase(browsing: browseDatabaseName)
     }
     var safeModeLevel: SafeModeLevel { toolbarState.safeModeLevel }
-    // The floor includes Agent mode's; the Safe Mode list offers levels from it and the toolbar tooltip explains it.
+    // The floor includes the Assistant's; the Safe Mode list offers levels from it and the toolbar tooltip explains it.
     var safeModeStatus: SafeModeStatus {
         SafeModeStatus(level: safeModeLevel, floor: AgentModeSafeModeFloor.effectiveFloor(for: connection))
     }

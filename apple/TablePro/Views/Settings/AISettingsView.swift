@@ -127,7 +127,7 @@ struct AISettingsView: View {
                     appleIntelligenceSection
                 }
                 inlineSuggestionsSection
-                agentSection
+                toolCallSection
                 contextSection
                 Section {
                     SlashCommandsDrillRow(storage: CustomSlashCommandStorage.shared)
@@ -214,7 +214,7 @@ struct AISettingsView: View {
             if settings.providers.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("No providers")
-                    Text("Add one to use chat and Agent mode.")
+                    Text("Add one to use the Assistant.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -276,7 +276,7 @@ struct AISettingsView: View {
                 Text(verbatim: SettingsRow.appleIntelligence.title)
                 if let appleIntelligence {
                     Text(verbatim: appleIntelligence.unavailableExplanation
-                        ?? String(localized: "Runs on this Mac and sends nothing over the network. Chat and Agent mode keep the active provider."))
+                        ?? String(localized: "Runs on this Mac and sends nothing over the network. The Assistant keeps the active provider."))
                 }
             }
             .disabled(appleIntelligence?.isAvailable == false && !settings.useAppleIntelligence)
@@ -327,7 +327,7 @@ struct AISettingsView: View {
         )
     }
 
-    private var agentSection: some View {
+    private var toolCallSection: some View {
         Section {
             Toggle(isOn: $settings.maxToolRoundtripsEnabled) {
                 SettingsRowLabel(.toolCallLimit)
@@ -344,7 +344,7 @@ struct AISettingsView: View {
             )
             .disabled(!settings.maxToolRoundtripsEnabled)
         } header: {
-            Text("Agent")
+            Text("Tool Calls")
         }
     }
 

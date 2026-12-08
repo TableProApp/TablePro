@@ -9,6 +9,8 @@ import AppKit
 enum QueryMenuBuilder {
     static let explainVariantsIdentifier = NSUserInterfaceItemIdentifier("menu.query.explainWith")
     private static let explainVariantDelegate = ExplainVariantMenuDelegate()
+    // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
+    private static let conversationHistoryDelegate = ConversationHistoryMenuDelegate()
 
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.menu(String(localized: "Query"), items: [
@@ -125,6 +127,21 @@ enum QueryMenuBuilder {
     private static func assistantSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
         MenuItemFactory.submenu(String(localized: "Assistant"), items: [
             MenuItemFactory.item(
+                .newAIConversation,
+                action: #selector(MainSplitViewController.newAIConversation(_:)),
+                keyboard: keyboard
+            ),
+            conversationHistorySubmenu(),
+            MenuItemFactory.item(
+                String(localized: "Delete Conversation…"),
+                action: #selector(MainSplitViewController.deleteAIConversation(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Clear Recents…"),
+                action: #selector(MainSplitViewController.clearAIConversations(_:))
+            ),
+            MenuItemFactory.separator,
+            MenuItemFactory.item(
                 .aiReviewQuery,
                 action: #selector(MainSplitViewController.reviewQueryWithAI(_:)),
                 keyboard: keyboard
@@ -140,5 +157,12 @@ enum QueryMenuBuilder {
                 keyboard: keyboard
             )
         ])
+    }
+
+    // Filled when it opens, since the set changes with every reply.
+    private static func conversationHistorySubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Conversation History"), items: [])
+        container.submenu?.delegate = conversationHistoryDelegate
+        return container
     }
 }

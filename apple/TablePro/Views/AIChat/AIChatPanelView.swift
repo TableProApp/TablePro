@@ -10,8 +10,6 @@ struct AIChatPanelView: View {
     var editorSnapshot: (() -> AssistantEditorSnapshot)?
 
     @ObservedObject var viewModel: AIChatViewModel
-    // A reading measure in the window's content column, where filling it would run a line the whole window wide.
-    var contentWidth: ChatContentWidth = .pane
     @ObservedObject private var aiSettings = AppSettingsManager.shared.aiSlice
     @ObservedObject private var copilotService = CopilotService.shared
     @StateObject private var mentionState = MentionPopoverState()
@@ -41,7 +39,7 @@ struct AIChatPanelView: View {
             } else if viewModel.messages.isEmpty {
                 emptyState
             } else {
-                AIChatTranscriptView(viewModel: viewModel, contentWidth: contentWidth)
+                AIChatTranscriptView(viewModel: viewModel)
             }
 
             if let error = viewModel.errorMessage {
@@ -119,7 +117,7 @@ struct AIChatPanelView: View {
                     WindowOpener.shared.openSettings(tab: .ai)
                 }
             }
-            .chatColumn(contentWidth)
+            .frame(maxWidth: .infinity)
             .paneBarBackground()
         }
     }
@@ -157,8 +155,7 @@ struct AIChatPanelView: View {
                 }
             }
         }
-        // Capped like the transcript, while the bar material spans the pane.
-        .chatColumn(contentWidth)
+        .frame(maxWidth: .infinity)
         .paneBarBackground()
     }
 
@@ -176,28 +173,26 @@ struct AIChatPanelView: View {
                 }
 
                 let acceptsImages = viewModel.activeProviderSupportsImages
-                let highlightEnabled = aiSettings.value.composerHighlightEnabled
                 ChatComposerDraftReader(draft: viewModel.composerDraft) { text in
-                    composer(text: text, acceptsImages: acceptsImages, highlightEnabled: highlightEnabled)
+                    composer(text: text, acceptsImages: acceptsImages)
                 }
 
                 HStack(alignment: .center, spacing: 8) {
                     mentionMenu
                     slashCommandMenu
-                    modeMenu
+                    permissionMenu
                     modelPicker
                     Spacer(minLength: 0)
                     sendOrStopButton
                 }
             }
-            // Capped before the padding, so the composer's leading edge lines up with the transcript's first character.
-            .chatColumn(contentWidth)
+            .frame(maxWidth: .infinity)
             .padding(8)
         }
     }
 
     // Built by the draft reader on each keystroke, so it takes what it shows rather than looking it up again.
-    private func composer(text: Binding<String>, acceptsImages: Bool, highlightEnabled: Bool) -> some View {
+    private func composer(text: Binding<String>, acceptsImages: Bool) -> some View {
         ChatComposerView(
             text: text,
             placeholder: String(localized: "Ask about your database…"),
@@ -222,10 +217,6 @@ struct AIChatPanelView: View {
             },
             onImageAttachmentFailed: { message in
                 viewModel.reportImageAttachmentFailure(message)
-            },
-            highlightEnabled: highlightEnabled,
-            onToggleHighlight: {
-                aiSettings.value.composerHighlightEnabled.toggle()
             }
         )
     }
@@ -243,9 +234,12 @@ struct AIChatPanelView: View {
         }
     }
 
-    private var modeMenu: some View {
-        Menu {
-            Picker(String(localized: "Mode"), selection: $aiSettings.value.chatMode) {
+    // This conversation's level. The footnotes say what it allows and whether Safe Mode holds it back here.
+    private var permissionMenu: some View {
+        let level = viewModel.permission
+        let cap = level.safeModeCap(liveSafeModeLevel)
+        return Menu {
+            Picker(String(localized: "Permission"), selection: permissionBinding) {
                 ForEach(AIChatMode.allCases) { mode in
                     Label(mode.displayName, systemImage: mode.symbolName)
                         .tag(mode)
@@ -253,10 +247,15 @@ struct AIChatPanelView: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            Divider()
+            Text(level.helpText)
+            if let cap {
+                Text(cap)
+            }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: aiSettings.value.chatMode.symbolName)
-                Text(aiSettings.value.chatMode.displayName)
+                Image(systemName: level.symbolName)
+                Text(level.displayName)
                     .lineLimit(1)
             }
             .font(.caption)
@@ -265,7 +264,20 @@ struct AIChatPanelView: View {
         .menuStyle(.button)
         .buttonStyle(.borderless)
         .fixedSize()
-        .help(aiSettings.value.chatMode.helpText)
+        .help(cap ?? level.helpText)
+        .accessibilityLabel(String(format: String(localized: "Permission: %@"), level.displayName))
+    }
+
+    private var permissionBinding: Binding<AIChatMode> {
+        Binding(
+            get: { viewModel.permission },
+            set: { viewModel.setPermission($0) }
+        )
+    }
+
+    // The level in force, which a floor may have raised above the one stored on the connection.
+    private var liveSafeModeLevel: SafeModeLevel {
+        DatabaseManager.shared.activeSessions[connection.id]?.safeModeLevel ?? connection.safeModeLevel
     }
 
     @ViewBuilder

@@ -5,29 +5,22 @@
 
 import SwiftUI
 
-// The connection's session, which the registry owns; Agent mode shows the same conversation in the middle column.
+// The connection's session, which the registry owns, so every window showing the connection shows one conversation.
 internal struct AssistantPaneView: View {
     private let connection: DatabaseConnection
     @ObservedObject private var state: AssistantState
     private let paneState: TrailingPaneState
-    private let contentMode: ConnectionWorkspaceContentMode
 
-    internal init(
-        connection: DatabaseConnection,
-        paneState: TrailingPaneState,
-        contentMode: ConnectionWorkspaceContentMode
-    ) {
+    internal init(connection: DatabaseConnection, paneState: TrailingPaneState) {
         self.connection = connection
         _state = ObservedObject(wrappedValue: paneState.assistant)
         self.paneState = paneState
-        self.contentMode = contentMode
     }
 
     var body: some View {
         VStack(spacing: 0) {
             TrailingPaneHeaderView(
                 surface: .assistant,
-                contentMode: contentMode,
                 paneState: paneState
             ) { section in
                 menuSection(section)
@@ -52,7 +45,7 @@ internal struct AssistantPaneView: View {
         }
     }
 
-    // Sent through the responder chain like File > Session, so one place decides each command and asks before Clear Recents.
+    // Sent through the responder chain like Query > Assistant, so one place decides each command and asks before deleting.
     @ViewBuilder
     private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
         switch section {
@@ -66,12 +59,18 @@ internal struct AssistantPaneView: View {
             conversationHistory
         case .clearRecents:
             Button(role: .destructive) {
+                NSApp.sendAction(#selector(MainSplitViewController.deleteAIConversation(_:)), to: nil, from: nil)
+            } label: {
+                Label(String(localized: "Delete Conversation…"), systemImage: "trash")
+            }
+            .disabled(state.viewModelIfActivated?.activeConversationID == nil)
+            Button(role: .destructive) {
                 NSApp.sendAction(#selector(MainSplitViewController.clearAIConversations(_:)), to: nil, from: nil)
             } label: {
-                Label(String(localized: "Clear Recents"), systemImage: "trash")
+                Label(String(localized: "Clear Recents…"), systemImage: "trash.slash")
             }
             .disabled(conversations.isEmpty)
-        case .jsonReading, .resultView:
+        case .jsonReading:
             EmptyView()
         }
     }
