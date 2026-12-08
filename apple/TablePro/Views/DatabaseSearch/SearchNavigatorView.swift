@@ -175,7 +175,7 @@ private struct SearchNavigatorContent: View {
                 Label(String(localized: "Search Database"), systemImage: "magnifyingglass")
             } description: {
                 Text(String(
-                    format: String(localized: "Type a value and press Return to find the tables of %@ that hold it. Number, date and UUID columns are searched when the value reads as one."),
+                    format: String(localized: "Type a value and press Return to find the tables of %@ that hold it. Numbers, dates and UUIDs search those columns too."),
                     session.scopeDescription
                 ))
             }

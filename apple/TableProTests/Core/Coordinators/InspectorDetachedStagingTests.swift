@@ -144,7 +144,7 @@ struct InspectorDetachedStagingTests {
         #expect(!editState.commitDetachedField("Zed", to: target))
     }
 
-    @Test("typing goes on across the window's own writes, as one typed run")
+    @Test("the window's own writes keep the hold on its record")
     func ownWritesKeepTheHold() throws {
         let users = usersTab()
         show(tab: users, rowIDs: [.existing(1)])

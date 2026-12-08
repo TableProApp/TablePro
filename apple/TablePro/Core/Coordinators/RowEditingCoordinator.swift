@@ -345,11 +345,11 @@ final class RowEditingCoordinator: ObservableObject {
         } else {
             return
         }
-        // A value window commits per keystroke like its field, so its typing folds into one undo step the same way.
+        // A value window stages once per close or Command-S, so each is its own undo step.
         stageInspectorEdits(
             valuesByRow: Dictionary(target.rowIDs.map { ($0, value) }, uniquingKeysWith: { first, _ in first }),
             columnIndex: columnIndex,
-            continuity: .typing,
+            continuity: .discrete,
             expressionRowIDs: isExpression ? Set(target.rowIDs) : [],
             inTab: target.tabId
         )

@@ -25,6 +25,7 @@ final class DataGridEditingState {
     let typedPopoverObserver = DataGridPopoverCloseObserver()
 
     weak var poppedOutEditor: JSONViewerWindowController?
+    weak var poppedOutSession: ValueEditSession?
     var poppedOutRow: DataGridHeldRow?
 
     var foreignKeyPreview: NSPopover?
@@ -85,6 +86,11 @@ extension DataGridViewController {
             }
         }
         flushDeferredCommit()
+        // Owners end editing before a save or a reload. The value window stays to follow its row, so its edit is staged
+        // with the rest, unless it is JSON that does not parse.
+        if let valueWindow = editingState.poppedOutSession, valueWindow.isEdited, !valueWindow.holdsInvalidJSON {
+            valueWindow.commit()
+        }
         closeCellPopovers()
         return committed
     }
@@ -99,6 +105,7 @@ extension DataGridViewController {
                 finishTextPopover(.cancel)
             }
         }
+        editingState.poppedOutSession?.cancel()
         closeCellPopovers()
     }
 

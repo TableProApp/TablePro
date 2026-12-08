@@ -415,7 +415,8 @@ final class MultiRowEditState: ObservableObject {
         }
     }
 
-    func updateField(at index: Int, value: String?) {
+    // A field folds its typing into one undo step; a value window stages once per close or Command-S, each its own step.
+    func updateField(at index: Int, value: String?, continuity: FieldEditContinuity = .typing) {
         guard index < fields.count else { return }
         let hadPendingEdit = fields[index].hasEdit
         let original = fields[index].originalValue
@@ -431,9 +432,9 @@ final class MultiRowEditState: ObservableObject {
         fields[index].pendingValue = pending
         // The field keeps its empty text while staging NULL; the NULL pill would take it away mid-typing.
         if let expression {
-            onFieldExpressionChanged?(index, expression, .typing)
+            onFieldExpressionChanged?(index, expression, continuity)
         } else if let staged {
-            onFieldChanged?(index, staged, .typing)
+            onFieldChanged?(index, staged, continuity)
         } else if hadPendingEdit {
             // originalValue nil is a stored NULL, disagreeing rows or a missing field; one value wrote NULL into every row.
             let absentRows = configuredAbsentRows(atColumn: index)
@@ -441,7 +442,7 @@ final class MultiRowEditState: ObservableObject {
             if fields[index].hasMultipleValues || !absentRows.isEmpty || !expressionRows.isEmpty {
                 onFieldReverted?(index, configuredValues(atColumn: index), absentRows, expressionRows)
             } else {
-                onFieldChanged?(index, storedCell(original, atColumn: index), .typing)
+                onFieldChanged?(index, storedCell(original, atColumn: index), continuity)
             }
         }
     }
@@ -492,7 +493,7 @@ final class MultiRowEditState: ObservableObject {
         else { return false }
         if tabId == target.tabId, rowIDs == target.rowIDs, columns[safe: target.columnIndex] == target.columnName,
            fields.indices.contains(target.columnIndex) {
-            updateField(at: target.columnIndex, value: value)
+            updateField(at: target.columnIndex, value: value, continuity: .discrete)
         } else {
             stager.stageDetachedInspectorEdit(value, to: target)
         }

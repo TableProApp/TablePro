@@ -5,6 +5,7 @@
 
 import AppKit
 import SwiftUI
+import TableProPluginKit
 
 extension DataGridViewController {
     // An .applicationDefined popover the grid forgot would strand on screen.
@@ -57,6 +58,7 @@ extension DataGridViewController {
     func closePoppedOutEditor() {
         let state = editingState
         state.poppedOutRow = nil
+        state.poppedOutSession = nil
         guard let window = state.poppedOutEditor else { return }
         state.poppedOutEditor = nil
         window.close()
@@ -69,7 +71,6 @@ extension DataGridViewController {
             editingState.textPopover = nil
         }
         closeTypedPopover()
-        closePoppedOutEditor()
         closeForeignKeyPreview()
     }
 
@@ -84,7 +85,6 @@ extension DataGridViewController {
         state.poppedOutRow = refreshed(state.poppedOutRow)
     }
 
-    // The detached window needs no cell to point at, so it stays while its record exists.
     func followRowChangesWithPopovers() {
         let state = editingState
         if let session = state.session, session.editor == .textPopover, let popover = state.textPopover {
@@ -113,15 +113,41 @@ extension DataGridViewController {
             }
         }
         if let held = state.poppedOutRow {
-            let rows = model.rows
-            let holds = rows.row(withID: held.target.rowID).map { $0.values == held.values } ?? false
-            if !holds {
-                closePoppedOutEditor()
-            }
+            followPoppedOutRow(held)
         }
         // The value filter lists the values it opened over, which a reload, insert or removal makes stale.
         dismissValueFilterPopover()
         followActiveCellWithForeignKeyPreview()
+    }
+}
+
+extension DataGridViewController {
+    // The detached window needs no cell to point at, so it follows its record to wherever the page put it, and stays
+    // open saying so once the page no longer has it.
+    private func followPoppedOutRow(_ held: DataGridHeldRow) {
+        let state = editingState
+        guard state.poppedOutEditor != nil, let session = state.poppedOutSession else {
+            state.poppedOutRow = nil
+            return
+        }
+        let keyColumns = model.configuration.primaryKeyColumns.compactMap { model.rows.columns.firstIndex(of: $0) }
+        switch ValueEditRowLocator.locate(
+            rowID: held.target.rowID,
+            values: held.values,
+            in: model.rows,
+            keyColumns: keyColumns
+        ) {
+        case .unchanged:
+            return
+        case .moved(let row):
+            let target = DataGridEditTarget(rowID: row.id, columnID: held.target.columnID)
+            state.poppedOutRow = DataGridHeldRow(target: target, values: row.values)
+            let value = model.columns.column(id: target.columnID).map { row[$0.dataIndex].asText } ?? nil
+            session.retarget(to: poppedOutStager(for: target), value: value)
+        case .gone:
+            state.poppedOutRow = nil
+            session.rowWentAway()
+        }
     }
 }
 

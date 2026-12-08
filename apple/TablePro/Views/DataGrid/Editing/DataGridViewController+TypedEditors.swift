@@ -338,22 +338,35 @@ extension DataGridViewController {
         }
     }
 
-    // Save compares against the stored value: the popover's text can hold an edit nothing committed yet.
+    // The popover's text can hold an edit nothing staged yet, so the window opens already Edited over the stored value.
     private func popOutJSONEditor(text: String, baseline: String?, columnName: String, held: DataGridHeldRow) {
         closePoppedOutEditor()
-        let target = held.target
-        let window = JSONViewerWindowController.open(
-            text: text,
-            baseline: baseline,
-            columnName: columnName,
-            isEditable: true,
-            onCommit: { [weak self, weak model = self.model] value in
-                Self.commitEnteredText(value, to: target, in: model)
-                self?.refreshHeldRows()
-            }
+        let session = ValueEditSession(
+            value: baseline,
+            draft: text,
+            format: .json,
+            stage: poppedOutStager(for: held.target)
         )
+        let window = JSONViewerWindowController.open(session: session, columnName: columnName)
         editingState.poppedOutEditor = window
+        editingState.poppedOutSession = session
         editingState.poppedOutRow = held
+    }
+
+    // Staged against what the cell holds now, which an earlier Command-S may have changed, so a layout-only change
+    // writes nothing.
+    func poppedOutStager(for target: DataGridEditTarget) -> (String) -> ValueStageResult {
+        { [weak self, weak model = self.model] text in
+            guard let model, let row = model.rows.row(withID: target.rowID),
+                  let column = model.columns.column(id: target.columnID) else { return .rowGone }
+            guard let value = JSONViewerWindowController.valueToCommit(
+                saved: text,
+                baseline: row[column.dataIndex].asText
+            ) else { return .staged }
+            guard Self.commitEnteredText(value, to: target, in: model) else { return .refused }
+            self?.refreshHeldRows()
+            return .staged
+        }
     }
 
     func showJSONViewer(for cell: DataGridEditCell) {
@@ -366,7 +379,10 @@ extension DataGridViewController {
                 onDismiss: dismiss,
                 onPopOut: { text in
                     dismiss()
-                    JSONViewerWindowController.open(text: text, columnName: name, isEditable: false, onCommit: nil)
+                    JSONViewerWindowController.open(
+                        session: ValueEditSession(value: text, format: .json, stage: nil),
+                        columnName: name
+                    )
                 }
             )
         }

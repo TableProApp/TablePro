@@ -177,15 +177,21 @@ internal struct RowInspectorView: View {
         let isEditable = context.isEditable && !context.isRowDeleted && !field.isServerOwned
         // Held when it opens, not looked up per keystroke: the window outlives the selection and the tab it opened on.
         let session = isEditable ? InspectorPopOutSession(editState: state.editState, columnIndex: field.columnIndex) : nil
-        let commit: ((String) -> Void)? = session.map { session in { session.commit($0) } }
 
         switch InspectorPopOutWindow.resolve(for: kind) {
         case .json:
+            let stage: ((String) -> ValueStageResult)? = session.map { session in
+                { draft in
+                    // A layout-only change of the value it opened on writes nothing.
+                    guard let value = JSONViewerWindowController.valueToCommit(saved: draft, baseline: text) else {
+                        return .staged
+                    }
+                    return session.commit(value)
+                }
+            }
             let window = JSONViewerWindowController.open(
-                text: text,
-                columnName: field.columnName,
-                isEditable: commit != nil,
-                onCommit: commit
+                session: ValueEditSession(value: text, format: .json, stage: stage),
+                columnName: field.columnName
             )
             session?.attach(window, openedFrom: paneState)
         case .php:
@@ -198,11 +204,10 @@ internal struct RowInspectorView: View {
                 columnName: field.columnName
             )
         case .text:
+            let stage: ((String) -> ValueStageResult)? = session.map { session in { session.commit($0) } }
             let window = TextViewerWindowController.open(
-                text: text,
-                columnName: field.columnName,
-                isEditable: commit != nil,
-                onCommit: commit
+                session: ValueEditSession(value: text, format: .text, stage: stage),
+                columnName: field.columnName
             )
             session?.attach(window, openedFrom: paneState)
         }

@@ -31,11 +31,11 @@ internal enum InspectorPopOutRegistry {
     }
 }
 
-// An editable pop-out's writes, held to the tab and records it opened on. It closes rather than write elsewhere.
+// An editable pop-out's writes, held to the tab and records it opened on. Once those are gone it reports so, and the
+// window keeps the text to copy rather than write it elsewhere.
 @MainActor
 internal final class InspectorPopOutSession {
     private weak var editState: MultiRowEditState?
-    private weak var window: ValueViewerWindowController?
     private let target: InspectorDetachedTarget
 
     internal init?(editState: MultiRowEditState, columnIndex: Int) {
@@ -45,14 +45,10 @@ internal final class InspectorPopOutSession {
     }
 
     internal func attach(_ window: ValueViewerWindowController, openedFrom owner: TrailingPaneState) {
-        self.window = window
         InspectorPopOutRegistry.record(window, openedFrom: owner)
     }
 
-    internal func commit(_ value: String) {
-        guard editState?.commitDetachedField(value, to: target) != true else { return }
-        NSSound.beep()
-        window?.close()
-        window = nil
+    internal func commit(_ value: String) -> ValueStageResult {
+        editState?.commitDetachedField(value, to: target) == true ? .staged : .rowGone
     }
 }

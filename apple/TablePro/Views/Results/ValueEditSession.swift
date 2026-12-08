@@ -1,0 +1,134 @@
+import Combine
+import Foundation
+import TableProPluginKit
+
+enum ValueStageResult: Equatable {
+    case staged
+    case refused
+    case rowGone
+}
+
+// One value window's edit. What is typed stays in the window, which says Edited, until the window closes or Command-S
+// stages it; Escape drops it. When the page reloads the owner points the session at the row's new place, or tells it
+// the row is gone, and the window keeps the text so it can still be copied.
+@MainActor
+final class ValueEditSession: ObservableObject {
+    enum Format: Equatable {
+        case text
+        case json
+    }
+
+    let format: Format
+    let isEditable: Bool
+    @Published var draft: String
+    @Published private(set) var staged: String
+    @Published private(set) var isRowGone = false
+    private var stage: ((String) -> ValueStageResult)?
+
+    // `draft` differs from `value` when the window opens on an edit a popover had not staged yet.
+    init(value: String?, draft: String? = nil, format: Format, stage: ((String) -> ValueStageResult)?) {
+        self.format = format
+        self.isEditable = stage != nil
+        self.staged = value ?? ""
+        self.draft = draft ?? value ?? ""
+        self.stage = stage
+    }
+
+    var isEdited: Bool {
+        guard isEditable else { return false }
+        switch format {
+        case .text:
+            return draft != staged
+        case .json:
+            return JsonReindenter.normalize(draft) != JsonReindenter.normalize(staged)
+        }
+    }
+
+    var canCommit: Bool {
+        isEditable && !isRowGone
+    }
+
+    // A blank JSON value clears the cell, which is not broken JSON.
+    var holdsInvalidJSON: Bool {
+        format == .json && isEdited && !draft.isEmpty && !draft.isValidJson
+    }
+
+    @discardableResult
+    func commit() -> ValueStageResult {
+        guard isEdited else { return .staged }
+        guard canCommit, let stage else { return .rowGone }
+        let result = stage(draft)
+        switch result {
+        case .staged:
+            staged = draft
+        case .rowGone:
+            rowWentAway()
+        case .refused:
+            break
+        }
+        return result
+    }
+
+    func cancel() {
+        draft = staged
+    }
+
+    // An untouched draft follows the row's current value; an edited one stays and is compared against it.
+    func retarget(to stage: @escaping (String) -> ValueStageResult, value: String?) {
+        let current = value ?? ""
+        let wasEdited = isEdited
+        self.stage = stage
+        isRowGone = false
+        staged = current
+        if !wasEdited {
+            draft = current
+        }
+    }
+
+    func rowWentAway() {
+        stage = nil
+        isRowGone = true
+    }
+}
+
+// Where a value window's row went after the grid's rows changed: still where it was, moved to another id (a reload
+// hands out ids by position), or gone. A key identifies the record; a keyless table only by every value it was read with.
+enum ValueEditRowLocator {
+    enum Outcome: Equatable {
+        case unchanged
+        case moved(Row)
+        case gone
+    }
+
+    static func locate(
+        rowID: RowID,
+        values: ContiguousArray<PluginCellValue>,
+        in rows: TableRows,
+        keyColumns: [Int]
+    ) -> Outcome {
+        let current = rows.row(withID: rowID)
+        if let current, current.values == values {
+            return .unchanged
+        }
+        // An inserted row's id names it alone, whatever it holds now.
+        if rowID.isInserted {
+            return current.map(Outcome.moved) ?? .gone
+        }
+        let keys = keyColumns.filter { values.indices.contains($0) }
+        if !keys.isEmpty, keys.count == keyColumns.count {
+            guard keys.allSatisfy({ !values[$0].isNull }) else { return .gone }
+            var found: Row?
+            rows.forEachRow { _, row in
+                guard found == nil, keys.allSatisfy({ row[$0] == values[$0] }) else { return }
+                found = row
+            }
+            return found.map(Outcome.moved) ?? .gone
+        }
+        var matches: [Row] = []
+        rows.forEachRow { _, row in
+            guard matches.count < 2, row.values == values else { return }
+            matches.append(row)
+        }
+        return matches.count == 1 ? .moved(matches[0]) : .gone
+    }
+}
