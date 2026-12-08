@@ -69,6 +69,8 @@ struct SidebarNavigatorBarTests {
 
         #expect(labels == SidebarNavigator.allCases.map { $0.title })
         #expect(bar.accessibilityLabel() == "Navigators")
+        // Under the tabs role the cell is the element VoiceOver reads.
+        #expect(bar.cell?.accessibilityLabel() == "Navigators")
     }
 
     @Test("The selected navigator reads back, and nil selects nothing")

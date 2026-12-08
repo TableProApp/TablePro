@@ -125,8 +125,8 @@ private struct SSHAndProxiesJumpHostSection: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help(String(localized: "Actions"))
-        .accessibilityLabel(String(format: String(localized: "Actions for %@"), title))
         .accessibilityIdentifier("\(identifier)-actions")
+        .menuAccessibilityLabel(String(format: String(localized: "Actions for %@"), title))
     }
 
     private var keyFileRow: some View {

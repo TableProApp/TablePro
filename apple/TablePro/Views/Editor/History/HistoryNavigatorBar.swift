@@ -90,6 +90,7 @@ struct HistoryNavigatorBar: View {
         // The filled symbol is the only other sign that a filter narrows the list.
         .accessibilityValue(state.hasNarrowingFilter ? String(localized: "Filtered") : "")
         .accessibilityIdentifier("query-history-filter-menu")
+        .menuAccessibilityLabel(String(localized: "Filter History"))
     }
 
     private var actionsMenu: some View {
@@ -111,6 +112,7 @@ struct HistoryNavigatorBar: View {
         .fixedSize()
         .help(String(localized: "History Actions"))
         .accessibilityIdentifier("query-history-actions-menu")
+        .menuAccessibilityLabel(String(localized: "History Actions"))
     }
 
     private var pausedNotice: some View {

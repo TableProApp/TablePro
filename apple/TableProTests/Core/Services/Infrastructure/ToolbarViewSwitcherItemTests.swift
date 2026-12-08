@@ -54,4 +54,11 @@ struct ToolbarViewSwitcherItemTests {
 
         #expect(tab.picks == [modes[0]])
     }
+
+    // In the tabs role the cell is what assistive clients read, and it ignores a label set on the control.
+    @Test("The switcher's tab group names itself on its cell")
+    func tabGroupIsNamed() throws {
+        let control = try #require(item.view as? NSSegmentedControl)
+        #expect(control.cell?.accessibilityLabel() == "View")
+    }
 }

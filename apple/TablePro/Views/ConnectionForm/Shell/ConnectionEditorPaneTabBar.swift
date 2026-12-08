@@ -47,7 +47,7 @@ final class ConnectionEditorPaneTabBar: NSObject {
         control.action = #selector(segmentChanged(_:))
         control.adoptTabsRole()
         control.setAccessibilityIdentifier(Self.identifier)
-        control.setAccessibilityLabel(String(localized: "Connection Settings"))
+        control.setCellAccessibilityLabel(String(localized: "Connection Settings"))
     }
 
     func show(_ tabs: [ConnectionEditorPaneTab], selecting pane: ConnectionEditorPane?) {

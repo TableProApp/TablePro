@@ -262,7 +262,7 @@ struct AIChatPanelView: View {
         .buttonStyle(.borderless)
         .fixedSize()
         .help(cap ?? level.helpText)
-        .accessibilityLabel(String(format: String(localized: "Permission: %@"), level.displayName))
+        .menuAccessibilityLabel(String(format: String(localized: "Permission: %@"), level.displayName))
     }
 
     private var permissionBinding: Binding<AIChatMode> {

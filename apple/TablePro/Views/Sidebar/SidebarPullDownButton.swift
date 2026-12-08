@@ -26,7 +26,7 @@ internal final class SidebarPullDownButton: NSPopUpButton {
         imagePosition = .imageOnly
         (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         setAccessibilityIdentifier(identifier)
-        setAccessibilityLabel(label)
+        setCellAccessibilityLabel(label)
         toolTip = label
         let menu = NSMenu()
         menu.delegate = self

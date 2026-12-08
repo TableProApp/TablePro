@@ -103,9 +103,9 @@ private struct SearchNavigatorContent: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help(String(localized: "Match Options"))
-        .accessibilityLabel(String(localized: "Match Options"))
         .accessibilityValue(matchTitle)
         .accessibilityIdentifier("database-search-match")
+        .menuAccessibilityLabel(String(localized: "Match Options"))
     }
 
     private var matchTitle: String {
@@ -138,9 +138,9 @@ private struct SearchNavigatorContent: View {
         .fixedSize()
         .disabled(session.catalogState != .loaded)
         .help(String(localized: "Tables to Search"))
-        .accessibilityLabel(String(localized: "Tables to Search"))
         .accessibilityValue(session.scopeTitle)
         .accessibilityIdentifier("database-search-scope")
+        .menuAccessibilityLabel(String(localized: "Tables to Search"))
         .popover(isPresented: $showsTablePicker, arrowEdge: .bottom) {
             DatabaseSearchTableListView(session: session)
                 .frame(width: 320, height: 420)

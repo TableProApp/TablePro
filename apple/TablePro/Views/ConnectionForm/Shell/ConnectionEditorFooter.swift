@@ -127,8 +127,8 @@ struct ConnectionEditorFooter: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help(String(localized: "More"))
-        .accessibilityLabel(String(localized: "More"))
         .accessibilityIdentifier("connection-form-more")
+        .menuAccessibilityLabel(String(localized: "More"))
     }
 
     // A menu item draws a template image in its own text colour, so the red is baked into a non-template copy.

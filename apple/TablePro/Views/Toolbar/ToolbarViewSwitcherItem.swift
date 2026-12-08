@@ -26,7 +26,7 @@ internal final class ToolbarViewSwitcherItem: NSToolbarItem {
         control.target = self
         control.action = #selector(segmentChosen(_:))
         control.adoptTabsRole()
-        control.setAccessibilityLabel(label)
+        control.setCellAccessibilityLabel(label)
         view = control
 
         overflowMenu.autoenablesItems = false

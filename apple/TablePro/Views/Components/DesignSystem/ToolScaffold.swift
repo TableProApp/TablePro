@@ -179,9 +179,9 @@ struct ToolRefreshControls: View {
         }
         .fixedSize()
         .help(String(localized: "Auto Refresh"))
-        .accessibilityLabel(String(localized: "Auto Refresh"))
         .accessibilityValue(autoRefreshTitle(autoRefresh))
         .accessibilityIdentifier("tool-auto-refresh")
+        .menuAccessibilityLabel(String(localized: "Auto Refresh"))
     }
 
     private func autoRefreshTitle(_ autoRefresh: ToolAutoRefresh) -> String {

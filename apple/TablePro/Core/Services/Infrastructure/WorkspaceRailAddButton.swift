@@ -17,7 +17,7 @@ internal final class WorkspaceRailAddButton: NSPopUpButton {
         (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         setContentHuggingPriority(.required, for: .horizontal)
         setAccessibilityIdentifier("workspace-rail-add")
-        setAccessibilityLabel(String(localized: "Open Connection"))
+        setCellAccessibilityLabel(String(localized: "Open Connection"))
         toolTip = String(localized: "Open Connection")
         menu = Self.makeMenu()
     }

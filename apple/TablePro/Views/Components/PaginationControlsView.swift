@@ -127,9 +127,9 @@ struct PaginationControlsView: View {
         .fixedSize()
         .disabled(pagination.isLoading)
         .help(String(localized: "Rows per page and Go to Page"))
-        .accessibilityLabel(String(localized: "Page"))
         .accessibilityValue(label.accessibilityValue)
         .accessibilityIdentifier("pagination-page-indicator")
+        .menuAccessibilityLabel(String(localized: "Page"))
         .popover(isPresented: $showJumpPopover, arrowEdge: .top) {
             jumpPopover
         }
