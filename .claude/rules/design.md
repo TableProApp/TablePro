@@ -20,7 +20,8 @@ paths:
 - **Glass comes from the system:** `.buttonStyle(.glass)` and `.glassProminent`, `glassEffect` on a custom control inside a `GlassEffectContainer` with the controls beside it, so they blend and morph together, and in AppKit `NSButton.BezelStyle.glass`, `NSGlassEffectView` with the content in its `contentView`, and `NSGlassEffectContainerView`. All are macOS 26.
 - **No glass on content, no glass cards, no glass on glass.** A list filling a glass sidebar or inspector takes `.splitItemGlassBackground()`, never a material of its own.
 - **A floating bar has no divider and no background of its own.** It is a `safeAreaBar`, and the automatic scroll edge effect separates it from content (AppKit `NSScrollEdgeEffectStyle`, 26.1). At rest no content sits under it.
-- **Tabs or controls over a view controller's scrolling content sit in `AccessoryBarController`:** the top accessory of the content's split item (`NSSplitViewItemAccessoryViewController`), where AppKit draws the automatic edge. On macOS 27 a `safeAreaBar` draws no automatic edge under custom controls, so rows read through them.
+- **Tabs or controls over the detail column's scrolling content sit in `SplitItemTopBar`:** the top accessory of the window's content split item (`NSSplitViewItemAccessoryViewController`), where AppKit draws the automatic edge. On macOS 27 a `safeAreaBar` draws no automatic edge under custom controls, so rows read through them.
+- **A split item accessory goes only on the window's own split view.** On a nested split view's item, and on the window's sidebar item over more than one scroll view, AppKit backs it with the hard edge: an opaque band over the glass, and a lighter one in a dark sheet. A bar there stacks above or below its content, as the sidebar's filter bar (`SidebarContainerViewController`) and the connection editor's tabs do.
 - **Status that isn't a control isn't glass:** plain text and a system progress indicator. A toolbar item that only reports is unbordered (`isBordered = false`, SwiftUI `.sharedBackgroundVisibility(.hidden)`).
 
 ## Hierarchy and layout
@@ -55,7 +56,7 @@ paths:
   - `.controlSize(.extraLarge)`: `.large` on macOS 13, where it doesn't exist.
   - `glassEffect` on a custom control: the system material in the same shape through `themeMaterial(_:_:in:)`, as `DiagramZoomToolbar` does. `GlassEffectContainer`: its content alone.
   - `safeAreaBar`: `safeAreaInset`.
-  - `NSSplitViewItemAccessoryViewController`: the bar stacked above the content, in `AccessoryBarController`.
+  - `NSSplitViewItemAccessoryViewController`: the bar stacked above the content, in `SplitItemTopBar`.
   - A concentric shape: `RoundedRectangle(cornerRadius:style: .continuous)`, the one place a fixed radius stays.
   - `.buttonSizing(.flexible)`: the label at `.frame(maxWidth: .infinity)`.
   - `.presentationSizing(.fitted)`: the hosting controller's preferred content size.

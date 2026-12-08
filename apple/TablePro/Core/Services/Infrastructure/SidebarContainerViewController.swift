@@ -38,10 +38,8 @@ internal final class SidebarContainerViewController: NSViewController {
         self?.fillOptionsMenu(menu)
     }
     private lazy var filterRow = NSStackView(views: [addButton, searchField, recentButton, optionsButton])
+    // Stacked under the list: as this split item's accessory AppKit backs it with the hard edge, a band over the glass.
     private let filterBar = NSView()
-    // From macOS 26 the bar is the bottom accessory of the browser's split item, where AppKit draws the scroll edge
-    // effect over the list; earlier systems stack it under the list.
-    private var filterBarAccessory: NSViewController?
     private let listHost = WorkspacePaneHost()
     private var sidebarState: SharedSidebarState?
     // The navigator the field's focus was last written for; a rebind to another connection does not move it.
@@ -56,23 +54,13 @@ internal final class SidebarContainerViewController: NSViewController {
     // The window fills the Add menu, since its items reach the window's controller or the Queries navigator.
     internal var fillCreationMenu: ((NSMenu, SidebarNavigator) -> Void)?
 
-    internal init(placesFilterBarInSplitItem: Bool = false) {
+    internal init() {
         super.init(nibName: nil, bundle: nil)
-        if #available(macOS 26.0, *), placesFilterBarInSplitItem {
-            let accessory = NSSplitViewItemAccessoryViewController()
-            accessory.view = filterBar
-            filterBarAccessory = accessory
-        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("SidebarContainerViewController does not support NSCoder init")
-    }
-
-    @available(macOS 26.0, *)
-    internal var bottomAccessory: NSSplitViewItemAccessoryViewController? {
-        filterBarAccessory as? NSSplitViewItemAccessoryViewController
     }
 
     internal func show(_ controller: NSViewController?) {
@@ -92,18 +80,13 @@ internal final class SidebarContainerViewController: NSViewController {
     }
 
     internal var isFilterBarHidden: Bool {
-        if #available(macOS 26.0, *), let accessory = bottomAccessory { return accessory.isHidden }
-        return filterBar.isHidden
+        filterBar.isHidden
     }
 
     // History and Search draw their own fields on top, so the bar shows for Objects and Queries only.
     private func applyFilterBarVisibility() {
         let navigator = sidebarState?.selectedNavigator ?? .objects
         let hidden = navigator == .history || navigator == .search
-        if #available(macOS 26.0, *), let accessory = bottomAccessory {
-            accessory.isHidden = hidden
-            return
-        }
         guard isViewLoaded else { return }
         filterBar.isHidden = hidden
         listAboveFilterBar?.isActive = !hidden
@@ -179,21 +162,17 @@ internal final class SidebarContainerViewController: NSViewController {
             hostingView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
 
-        if filterBarAccessory == nil {
-            filterBar.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(filterBar)
-            let listAboveFilterBar = hostingView.bottomAnchor.constraint(equalTo: filterBar.topAnchor)
-            self.listAboveFilterBar = listAboveFilterBar
-            listAtBottom = hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-            NSLayoutConstraint.activate([
-                filterBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                filterBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                filterBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                listAboveFilterBar,
-            ])
-        } else {
-            hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor).isActive = true
-        }
+        filterBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(filterBar)
+        let listAboveFilterBar = hostingView.bottomAnchor.constraint(equalTo: filterBar.topAnchor)
+        self.listAboveFilterBar = listAboveFilterBar
+        listAtBottom = hostingView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        NSLayoutConstraint.activate([
+            filterBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            filterBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            filterBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            listAboveFilterBar,
+        ])
         applyFilterBarVisibility()
     }
 

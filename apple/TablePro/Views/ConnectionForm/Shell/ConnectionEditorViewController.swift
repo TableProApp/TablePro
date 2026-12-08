@@ -15,7 +15,9 @@ final class ConnectionEditorViewController: NSViewController {
     let store: ConnectionEditorStore
     let tabBar: ConnectionEditorPaneTabBar
     let detail: ConnectionEditorDetailViewController
-    let paneBar: AccessoryBarController
+    // Stacked over the pane: as a nested split item's accessory AppKit backs it with the hard edge, a lighter band in
+    // dark mode.
+    private let tabStrip: NSView
     private(set) var header: NSHostingView<ConnectionEditorHeader>?
     private(set) var footer: NSHostingView<ConnectionEditorFooter>?
     private let onBack: (() -> Void)?
@@ -33,7 +35,7 @@ final class ConnectionEditorViewController: NSViewController {
         let detail = ConnectionEditorDetailViewController(store: store, onCloseMissingRecord: { relay.editor?.requestClose() })
         self.tabBar = tabBar
         self.detail = detail
-        paneBar = AccessoryBarController(content: detail, bar: Self.tabStrip(holding: tabBar.control))
+        tabStrip = Self.tabStrip(holding: tabBar.control)
         super.init(nibName: nil, bundle: nil)
         relay.editor = self
         // Before the sheet exists, so its title is never blank.
@@ -71,12 +73,13 @@ final class ConnectionEditorViewController: NSViewController {
             bar.setContentHuggingPriority(.defaultLow, for: .horizontal)
             bar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        addChild(paneBar)
-        paneBar.view.setContentHuggingPriority(.defaultLow, for: .vertical)
-        paneBar.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        addChild(detail)
+        let pane = detail.view
+        pane.setContentHuggingPriority(.defaultLow, for: .vertical)
+        pane.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
         // The footer sits under the pane, never over it, so the last row is never hidden behind the buttons.
-        let stack = NSStackView(views: [header, paneBar.view, footer])
+        let stack = NSStackView(views: [header, tabStrip, pane, footer])
         stack.orientation = .vertical
         stack.alignment = .centerX
         // The pane takes the height the header, tabs and footer leave.
@@ -94,7 +97,8 @@ final class ConnectionEditorViewController: NSViewController {
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             header.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            paneBar.view.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            tabStrip.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            pane.widthAnchor.constraint(equalTo: stack.widthAnchor),
             footer.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         view = root
@@ -108,7 +112,8 @@ final class ConnectionEditorViewController: NSViewController {
         strip.addSubview(control)
         NSLayoutConstraint.activate([
             control.topAnchor.constraint(equalTo: strip.topAnchor),
-            control.bottomAnchor.constraint(equalTo: strip.bottomAnchor),
+            // The pane clips its rows at its top edge, so they never scroll up against the tabs.
+            strip.bottomAnchor.constraint(equalToSystemSpacingBelow: control.bottomAnchor, multiplier: 1),
             control.centerXAnchor.constraint(equalTo: strip.centerXAnchor),
             control.leadingAnchor.constraint(greaterThanOrEqualTo: strip.leadingAnchor, constant: 20),
         ])
@@ -151,8 +156,7 @@ final class ConnectionEditorViewController: NSViewController {
         }
         let isRecordMissing = store.isRecordMissing
         header?.isHidden = isRecordMissing
-        tabBar.control.isHidden = isRecordMissing
-        paneBar.isBarHidden = isRecordMissing
+        tabStrip.isHidden = isRecordMissing
         tabBar.show(ConnectionEditorPaneTab.tabs(for: store), selecting: isRecordMissing ? nil : store.selectedPane)
         detail.show(isRecordMissing ? .recordMissing : .pane(store.selectedPane))
     }

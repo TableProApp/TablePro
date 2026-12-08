@@ -1,54 +1,14 @@
 //
-//  AccessoryBarController.swift
+//  SplitItemTopBar.swift
 //  TablePro
 //
 
 import AppKit
 
-// A bar of controls above a view controller's scrolling content, in a split view of its own.
-@MainActor
-final class AccessoryBarController: NSViewController {
-    let content: NSViewController
-    private let topBar: SplitItemTopBar
-
-    var isBarHidden = false {
-        didSet { topBar.setHidden(isBarHidden, animated: false) }
-    }
-
-    init(content: NSViewController, bar: NSView) {
-        self.content = content
-        let holder = NSViewController()
-        holder.view = bar
-        topBar = SplitItemTopBar(content: content, bar: holder) { NSSplitViewItem(viewController: $0) }
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("AccessoryBarController does not support NSCoder init")
-    }
-
-    override func loadView() {
-        let split = NSSplitViewController()
-        split.addSplitViewItem(topBar.item)
-        addChild(split)
-        let body = split.view
-        let root = NSView()
-        body.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(body)
-        NSLayoutConstraint.activate([
-            body.topAnchor.constraint(equalTo: root.topAnchor),
-            body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            body.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
-        view = root
-    }
-}
-
-// The one fallback for a bar over a split item's content. From macOS 26 it is the item's top accessory, where AppKit
-// draws the automatic scroll edge under it and insets the content; a SwiftUI `safeAreaBar` draws none under custom
-// controls on macOS 27. Earlier systems stack the bar above the content, on the backdrop when one is given.
+// The one fallback for a bar over the content of a split item of the window's own split view. From macOS 26 it is the
+// item's top accessory, where AppKit draws the automatic scroll edge under it and insets the content; a SwiftUI
+// `safeAreaBar` draws none under custom controls on macOS 27. Earlier systems stack the bar above the content, on the
+// backdrop when one is given. A nested split view's item backs an accessory with the hard edge, an opaque band.
 @MainActor
 final class SplitItemTopBar {
     let item: NSSplitViewItem
