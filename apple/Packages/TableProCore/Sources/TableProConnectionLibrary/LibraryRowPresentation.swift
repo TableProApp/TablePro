@@ -58,9 +58,7 @@ public struct LibraryRowPresentation: Equatable, Sendable {
 
     // A live session reads as text; a session on its way or gone carries the status symbol instead.
     public var statusText: String? {
-        let presentation = ConnectionStatusPresentation(status)
-        if let title = presentation.title { return title }
-        return status == .connected ? String(localized: "Connected") : nil
+        status == .notConnected ? nil : ConnectionStatusPresentation(status).label
     }
 
     // The tile is hidden from VoiceOver, so the label names the engine a custom icon may replace.

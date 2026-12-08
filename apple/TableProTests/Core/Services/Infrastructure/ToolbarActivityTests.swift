@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 @testable import TablePro
 import TableProConnectionLibrary
+import TableProPluginKit
 import TableProTestSupport
 import Testing
 
@@ -45,18 +46,50 @@ struct ToolbarActivityTests {
 
     // MARK: - Status
 
-    @Test("A live session says nothing, and a run in the selected tab shows no word")
-    func restAndRunCarryNoWord() {
+    @Test("A live session reads Connected, and a run in the selected tab keeps the word")
+    func restAndRunReadConnected() {
         let start = ContinuousClock.now
         let rest = Self.resolve()
         #expect(rest.status == .connection(.connected))
-        #expect(rest.statusTitle == nil)
+        #expect(rest.statusTitle == String(localized: "Connected"))
+        #expect(rest.statusHelp == nil)
+        #expect(rest.isUp)
         #expect(!rest.showsProgress)
 
         let running = Self.resolve(isExecuting: true, startedAt: start)
         #expect(running.status == .running(since: start))
-        #expect(running.statusTitle == nil)
+        #expect(running.statusTitle == String(localized: "Connected"))
+        #expect(running.isUp)
         #expect(!running.showsProgress, "a run's spinner waits for the reveal policy")
+    }
+
+    @MainActor
+    @Test("Every engine reads Connected at rest, with or without a database or schema part")
+    func everyEngineReadsConnectedAtRest() throws {
+        let types = DatabaseType.allKnownTypes
+        #expect(types.contains(.sqlite))
+        #expect(types.contains(.postgresql))
+        let view = Self.makeView()
+        let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
+
+        for type in types {
+            let activity = ToolbarActivity.resolve(
+                connection: .connected,
+                isExecuting: false,
+                executionStartedAt: nil,
+                switchable: PluginManager.shared.switchableContainers(for: type),
+                isFileBased: PluginManager.shared.connectionMode(for: type) == .fileBased,
+                database: Self.database,
+                schema: Self.schema,
+                safeMode: SafeModeStatus(level: .silent, floor: nil)
+            )
+            view.apply(activity, force: true)
+            let shown = Self.drawn(in: stack)
+            #expect(activity.statusTitle == String(localized: "Connected"), "\(type.rawValue)")
+            #expect(shown.compactMap { $0 as? NSTextField }.map(\.stringValue) == [String(localized: "Connected")], "\(type.rawValue)")
+            #expect(!shown.contains { $0 is NSProgressIndicator }, "\(type.rawValue)")
+            #expect(Self.statusButton(in: stack)?.isHidden != false, "\(type.rawValue)")
+        }
     }
 
     @Test("Dialing and redialing read the rail's words with progress", arguments: [
@@ -181,7 +214,7 @@ struct ToolbarActivityTests {
         #expect(ToolbarActivity.elapsedText(since: now + .seconds(2), now: now) == zero)
     }
 
-    @Test("VoiceOver hears connected and the environment though neither is drawn as a status")
+    @Test("VoiceOver reads the scopes, connected, then the environment with Safe Mode")
     func accessibilityLabelReadsInOrder() {
         let safeMode = SafeModeStatus(level: .alert, floor: nil)
         let activity = Self.resolve(safeMode: safeMode, environment: .production)
@@ -273,15 +306,15 @@ struct ToolbarActivityTests {
         let safeMode = SafeModeStatus(level: .silent, floor: nil)
 
         view.apply(Self.resolve(switchable: [.database], isFileBased: true, safeMode: safeMode), force: true)
-        let safeModeOnly = view.intrinsicContentSize.width
+        let statusAndSafeMode = view.intrinsicContentSize.width
         view.apply(Self.resolve(safeMode: safeMode), force: true)
         let scoped = view.intrinsicContentSize.width
         view.apply(Self.resolve(safeMode: safeMode, environment: .production), force: true)
         let withEnvironment = view.intrinsicContentSize.width
 
-        #expect(safeModeOnly > 0)
-        #expect(safeModeOnly < 80)
-        #expect(scoped > safeModeOnly)
+        #expect(statusAndSafeMode > 0)
+        #expect(statusAndSafeMode < 140, "Connected and the Safe Mode symbol take \(statusAndSafeMode) pt")
+        #expect(scoped > statusAndSafeMode)
         #expect(scoped < 380, "short names once sat in a 380 pt area")
         #expect(withEnvironment > scoped)
     }
@@ -370,20 +403,52 @@ struct ToolbarActivityTests {
     }
 
     @MainActor
-    @Test("At rest no status text or spinner is drawn")
-    func restDrawsNoStatus() throws {
+    @Test("At rest the status reads Connected with no spinner")
+    func restDrawsConnected() throws {
         let view = Self.makeView()
         view.apply(Self.resolve(safeMode: SafeModeStatus(level: .silent, floor: nil)), force: true)
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
-        let shown = stack.arrangedSubviews.filter { !$0.isHidden }
-        #expect(!shown.contains { $0 is NSTextField })
+        let shown = Self.drawn(in: stack)
+        #expect(shown.compactMap { $0 as? NSTextField }.map(\.stringValue) == [String(localized: "Connected")])
         #expect(!shown.contains { $0 is NSProgressIndicator })
         #expect(Self.statusButton(in: stack)?.isHidden != false)
 
         view.apply(Self.resolve(connection: .connecting), force: true)
-        let dialing = stack.arrangedSubviews.filter { !$0.isHidden }
+        let dialing = Self.drawn(in: stack)
         #expect(dialing.contains { $0 is NSProgressIndicator })
         #expect(dialing.compactMap { $0 as? NSTextField }.first?.stringValue == String(localized: "Connecting"))
+    }
+
+    // A spinner beside "Connected" reads as a dial, and a run that resized the area made a scope blink as it ended.
+    @MainActor
+    @Test("A run keeps Connected through the grace, then its spinner takes the word's place at the same width")
+    func runSpinnerTakesTheWordsPlace() throws {
+        let rest = Self.makeView()
+        rest.apply(Self.resolve(), force: true)
+        let fast = Self.makeView()
+        fast.apply(Self.resolve(isExecuting: true, startedAt: .now), force: true)
+        let fastStack = try #require(fast.subviews.compactMap { $0 as? NSStackView }.first)
+        let early = Self.drawn(in: fastStack)
+        #expect(early.compactMap { $0 as? NSTextField }.map(\.stringValue) == [String(localized: "Connected")])
+        #expect(!early.contains { $0 is NSProgressIndicator })
+
+        let slow = Self.makeView()
+        slow.apply(Self.resolve(isExecuting: true, startedAt: .now - .seconds(3)), force: true)
+        let slowStack = try #require(slow.subviews.compactMap { $0 as? NSStackView }.first)
+        let revealed = Self.drawn(in: slowStack)
+        #expect(revealed.contains { $0 is NSProgressIndicator })
+        #expect(!revealed.contains { $0 is NSTextField })
+        #expect(slow.intrinsicContentSize.width == rest.intrinsicContentSize.width)
+        #expect(fast.intrinsicContentSize.width == rest.intrinsicContentSize.width)
+
+        slow.apply(Self.resolve(connection: .reconnecting(attempt: 1, of: 10)), force: true)
+        let redialing = Self.drawn(in: slowStack)
+        #expect(redialing.filter { $0 is NSProgressIndicator }.count == 1)
+        #expect(
+            redialing.compactMap { $0 as? NSTextField }.map(\.stringValue)
+                == [ConnectionStatusPresentation(.reconnecting(attempt: 1, of: 10)).label],
+            "a dial names itself while a run's spinner still dwells"
+        )
     }
 
     @MainActor
@@ -467,7 +532,7 @@ struct ToolbarActivityTests {
     func chevronIsHiddenFromAccessibility() throws {
         let view = Self.makeView()
         view.apply(Self.resolve(), force: true)
-        // At rest nothing but the scopes speaks, and they show once the area has a width to fit them in.
+        // The scopes show once the area has a width to fit them in.
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 28)
         view.layoutSubtreeIfNeeded()
         let stack = try #require(view.subviews.compactMap { $0 as? NSStackView }.first)
@@ -605,6 +670,14 @@ struct ToolbarActivityTests {
             "at \(candidate) pt the \(button.accessibilityLabel() ?? "scope") button is \(width) pt",
             sourceLocation: sourceLocation
         )
+    }
+
+    // The views the area draws, with the status slot's word or run spinner in place of the slot.
+    @MainActor
+    private static func drawn(in stack: NSStackView) -> [NSView] {
+        stack.arrangedSubviews.filter { !$0.isHidden }.flatMap { view in
+            type(of: view) == NSView.self ? view.subviews.filter { !$0.isHidden } : [view]
+        }
     }
 
     @MainActor

@@ -5,9 +5,8 @@
 
 import AppKit
 
-// The toolbar's centre, after Xcode's scheme and destination: the database and schema as menus, then the Safe Mode
-// level opening its menu. A connection that is up says nothing; work in flight and a connection that needs the user show
-// between them. One item, so it centres, overflows and reads to VoiceOver as one thing.
+// The toolbar's centre, after Xcode's scheme and destination: the database and schema as menus, the connection's status,
+// then the Safe Mode level opening its menu. One item, so it centres, overflows and reads to VoiceOver as one thing.
 @MainActor
 internal final class ToolbarActivityItem: NSToolbarItem {
     internal var activityProvider: (@MainActor () -> ToolbarActivity)?
@@ -137,8 +136,13 @@ internal final class ToolbarActivityView: NSView {
     private let databaseButton: NSPopUpButton
     private let scopeSeparator = NSImageView()
     private let schemaButton: NSPopUpButton
-    private let spinner = RunSpinner()
+    private let spinner = NSProgressIndicator()
+    // The status word and, in its place, a run's spinner. The slot keeps the word's width, so a run moves nothing: the
+    // reveal timer fires outside NSToolbar's validation pass, where the toolbar resized the area a few frames late and a
+    // scope fitted to the old width blinked out.
+    private let statusSlot = NSView()
     private let statusLabel = NSTextField(labelWithString: "")
+    private let runSpinner = RunSpinner()
     private let statusButton = NSButton(title: "", target: nil, action: nil)
     private let safeModeButton: NSPopUpButton
     private let stack = NSStackView()
@@ -188,15 +192,30 @@ internal final class ToolbarActivityView: NSView {
         // An image view reads through its cell; hiding only the view left VoiceOver reading "Forward".
         scopeSeparator.cell?.setAccessibilityElement(false)
 
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.isDisplayedWhenStopped = false
-        spinner.helpProvider = { [weak self] in self?.activity.runningText() ?? "" }
+        for indicator in [spinner, runSpinner] {
+            indicator.style = .spinning
+            indicator.controlSize = .small
+            indicator.isDisplayedWhenStopped = false
+        }
+        runSpinner.helpProvider = { [weak self] in self?.activity.runningText() ?? "" }
 
         statusLabel.font = NSFont.preferredFont(forTextStyle: .body)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultHigh + 10, for: .horizontal)
+        // Outside a stack a hidden label keeps its constraints, so the slot holds its width.
+        for view in [statusLabel, runSpinner] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            statusSlot.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            statusLabel.leadingAnchor.constraint(equalTo: statusSlot.leadingAnchor),
+            statusLabel.trailingAnchor.constraint(equalTo: statusSlot.trailingAnchor),
+            statusLabel.topAnchor.constraint(equalTo: statusSlot.topAnchor),
+            statusLabel.bottomAnchor.constraint(equalTo: statusSlot.bottomAnchor),
+            runSpinner.centerXAnchor.constraint(equalTo: statusSlot.centerXAnchor),
+            runSpinner.centerYAnchor.constraint(equalTo: statusSlot.centerYAnchor),
+        ])
 
         // Borderless inside the area's one capsule; the symbol takes the title's color, never a status tint.
         statusButton.isBordered = false
@@ -217,7 +236,7 @@ internal final class ToolbarActivityView: NSView {
         let databaseFloor = databaseButton.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.scopeFloor)
         databaseFloor.priority = Self.yieldsToToolbar + 46
 
-        for view in [databaseButton, scopeSeparator, schemaButton, spinner, statusLabel, statusButton, safeModeButton] {
+        for view in [databaseButton, scopeSeparator, schemaButton, spinner, statusSlot, statusButton, safeModeButton] {
             stack.addArrangedSubview(view)
         }
         stack.orientation = .horizontal
@@ -285,7 +304,7 @@ internal final class ToolbarActivityView: NSView {
     }
 
     private func applyStatus(_ next: ToolbarActivity) {
-        let title = next.statusTitle ?? ""
+        let title = next.statusTitle
         if next.needsConnection {
             statusButton.title = title
             // VoiceOver reads the image's description, which defaults to the symbol's own name ("flash off").
@@ -295,9 +314,10 @@ internal final class ToolbarActivityView: NSView {
             statusButton.isEnabled = next.statusAction != nil
         }
         setHidden(!next.needsConnection, statusButton)
+        setHidden(next.needsConnection, statusSlot)
+        show(spinner, next.showsProgress)
         statusLabel.stringValue = next.needsConnection ? "" : title
         statusLabel.toolTip = next.needsConnection ? nil : next.statusHelp
-        setHidden(next.needsConnection || title.isEmpty, statusLabel)
     }
 
     @objc private func statusButtonClicked(_ sender: NSButton) {
@@ -306,11 +326,14 @@ internal final class ToolbarActivityView: NSView {
     }
 
     // A run's spinner waits out the grace and then stays for the dwell (`ToolbarRunReveal`); a dial's shows at once.
+    // A run's spinner takes the place of "Connected" rather than sit beside it, where it would read as a dial.
     private func refreshRunReveal() {
         revealTimer?.cancel()
         revealTimer = nil
         let wait = runReveal.update(isRunning: activity.isRunning, since: activity.runStartedAt, now: .now)
-        showSpinner(activity.showsProgress || (runReveal.isRevealed && !activity.needsConnection))
+        let runShows = runReveal.isRevealed && activity.isUp
+        setHidden(runShows, statusLabel)
+        show(runSpinner, runShows)
         guard let wait, window != nil else { return }
         revealTimer = Task { @MainActor [weak self] in
             try? await Task.sleep(for: wait)
@@ -319,16 +342,14 @@ internal final class ToolbarActivityView: NSView {
         }
     }
 
-    private func showSpinner(_ shows: Bool) {
-        guard spinner.isHidden == shows else { return }
-        spinner.isHidden = !shows
+    private func show(_ indicator: NSProgressIndicator, _ shows: Bool) {
+        guard indicator.isHidden == shows else { return }
+        indicator.isHidden = !shows
         if shows {
-            spinner.startAnimation(nil)
+            indicator.startAnimation(nil)
         } else {
-            spinner.stopAnimation(nil)
+            indicator.stopAnimation(nil)
         }
-        updateIdealWidth(natural: measureScopeFit())
-        needsLayout = true
     }
 
     override internal var intrinsicContentSize: NSSize {
