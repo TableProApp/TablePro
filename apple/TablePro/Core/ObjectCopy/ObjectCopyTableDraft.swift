@@ -12,22 +12,20 @@
 import Foundation
 import TableProPluginKit
 
-/// One table's decisions, made before any driver is opened so the two scoped calls that follow can
-/// each run over the whole list.
+// One table's decisions, made before any driver is opened so the two scoped calls that follow can
+// each run over the whole list.
 internal struct ObjectCopyTableDraft {
     let selection: ObjectCopySelection
-    /// Kept for the dependency order, which waits until every scope has been read.
+    // Kept for the dependency order, which waits until every scope has been read.
     let read: TableStructureRead
     let snapshot: TableStructureSnapshot
-    /// The same table said in the target's own types, which is what the target driver is handed.
-    /// Identical to `snapshot` whenever the two engines share a type family, apart from an index the
-    /// target cannot write.
+    // The table in the target's types; equals `snapshot` within one type family, minus indexes the target can't write.
     let targetStructure: TableStructureSnapshot
     let sourceSchema: String?
     let targetSchema: String?
     let targetTable: String
-    /// Read with these, written with those. A case-insensitive match pairs two spellings of one
-    /// column, and each side has to be quoted the way its own server spells it.
+    // Read with these, written with those. A case-insensitive match pairs two spellings of one
+    // column, and each side has to be quoted the way its own server spells it.
     let sourceColumns: [String]
     let targetColumns: [String]
     // Keyed by target column. The INSERT binds a MySQL BIT as a number, not as text whose bytes it would store.
@@ -37,16 +35,19 @@ internal struct ObjectCopyTableDraft {
     let emptiesFirst: Bool
     let copiesData: Bool
     let copiesIdentityColumn: Bool
-    /// True when the two engines do not share a type family, so the structure was rewritten and
-    /// the values need reshaping on the way in.
+    // True when the two engines do not share a type family, so the structure was rewritten and
+    // the values need reshaping on the way in.
     let isCrossEngine: Bool
     let conversionNotes: [CrossEngineConversionNote]
     let coercer: CrossEngineValueCoercer?
-    /// The `WHERE` and row limit the user set on this table, or nil for every row.
+    // The `WHERE` and row limit the user set on this table, or nil for every row.
     let rowScope: PluginExportRowScope?
     let note: String?
-    /// False for a MySQL table whose storage engine keeps its rows through a ROLLBACK, such as MyISAM.
+    // False for a MySQL table whose storage engine keeps its rows through a ROLLBACK, such as MyISAM.
     let rollsBack: Bool
+    // Set only where the copy adds rows to a table the target already has, the one case whose columns can be paired
+    // by hand.
+    let columnChoices: ObjectCopyColumnChoices?
 
     init(
         selection: ObjectCopySelection,
@@ -64,9 +65,7 @@ internal struct ObjectCopyTableDraft {
         self.snapshot = snapshot
         self.rowScope = request.rowScope(for: selection)
         self.sourceSchema = sourceSchema
-        /// Never the source's. A target endpoint that names no schema means the target driver's
-        /// own current scope, and inheriting the source's put a SQL Server `dbo` into a MySQL
-        /// INSERT, naming a database that engine does not have.
+        // Never the source's: inheriting it put a SQL Server `dbo` into a MySQL INSERT.
         self.targetSchema = targetSchema
 
         let keepsTargetStructure = existsInTarget && request.existingPolicy != .replace
@@ -74,8 +73,8 @@ internal struct ObjectCopyTableDraft {
         self.writesStructure = writesStructure
         self.dropsFirst = writesStructure && existsInTarget
 
-        /// The target's own name when it already has the table, because a case-insensitive match
-        /// pairs `Orders` with `orders` and the INSERT has to quote the one that exists.
+        // The target's own name when it already has the table, because a case-insensitive match
+        // pairs `Orders` with `orders` and the INSERT has to quote the one that exists.
         self.targetTable = (writesStructure ? nil : targetSnapshot?.name) ?? snapshot.name
 
         let translation = CrossEngineStructureTranslator.translate(
@@ -90,26 +89,32 @@ internal struct ObjectCopyTableDraft {
             storageEngine: writesStructure ? translation.snapshot.engine : targetSnapshot?.engine,
             databaseType: request.target.databaseType
         )
-        /// Only a run that writes the structure has anything to report about it. Appending into a
-        /// table the target already has changes no type, so a list of conversions would describe
-        /// DDL that is not going to run.
+        // Appending into an existing table changes no type, so only a structure write reports conversions.
         self.conversionNotes = writesStructure ? translation.notes : []
 
-        /// Read from the driver's own columns rather than from the snapshot. SQL Server computed
-        /// columns and ClickHouse ALIAS columns set `isGenerated` with no expression, and
-        /// PostgreSQL reports identity through `identityKind`; the snapshot conversion keeps
-        /// neither, so those columns looked ordinary and writable.
-        ///
-        /// A computed column is the exception once the engines differ: its expression cannot come
-        /// across, so the copy creates it as an ordinary column, and a column the target will never
-        /// compute has to be written or it arrives empty.
+        // From the driver's columns: the snapshot drops SQL Server computed, ClickHouse ALIAS and PostgreSQL identity flags.
+        // Across engines a computed column arrives as an ordinary one, so it has to be written.
         let carriesGeneratedColumns = translation.translated && writesStructure
-        let pairs = Self.writableColumnPairs(
+        let matched = Self.writableColumnPairs(
             columns: read.columns,
             snapshot: carriesGeneratedColumns ? translation.snapshot : snapshot,
             targetSnapshot: writesStructure ? nil : targetSnapshot,
             includesGenerated: carriesGeneratedColumns
         )
+        let choices: ObjectCopyColumnChoices? = {
+            guard request.content.includesData, keepsTargetStructure, let targetSnapshot else { return nil }
+            let sources = Self.writableColumnPairs(columns: read.columns, snapshot: snapshot, targetSnapshot: nil)
+                .map(\.source)
+            let targets = targetSnapshot.columns.filter { $0.generationExpression == nil }.map(\.name)
+            return ObjectCopyColumnChoices(
+                sourceColumns: sources,
+                targetColumns: targets,
+                matched: matched,
+                mapping: request.columnMappings[selection.id]
+            )
+        }()
+        self.columnChoices = choices
+        let pairs = choices?.pairs ?? matched
         self.sourceColumns = pairs.map(\.source)
         self.targetColumns = pairs.map(\.target)
         self.targetColumnTypeNames = Self.typeNames(
@@ -118,24 +123,19 @@ internal struct ObjectCopyTableDraft {
         let copiesData = request.content.includesData && !pairs.isEmpty && (writesStructure || existsInTarget)
         self.copiesData = copiesData
 
-        /// A data-only replace has no DROP and CREATE to clear the table, so it is emptied instead,
-        /// and only where rows are going back into it. Emptying without that condition deleted
-        /// every row of a table whose columns the target does not share, and then wrote nothing:
-        /// the step was dropped from the data phase for having no writable column while its DELETE
-        /// stayed in the clear phase, and the review said only that the two sides shared no column.
+        // Emptied only where rows go back in: a step with no writable column would delete rows and write none.
         self.emptiesFirst = copiesData
             && existsInTarget
-            && request.existingPolicy == .replace
             && !writesStructure
+            && (request.existingPolicy == .replace
+                || (request.existingPolicy == .appendData && request.emptiesExistingTables))
 
         let written = Set(pairs.map { $0.source.lowercased() })
         self.copiesIdentityColumn = request.content.includesData && read.columns.contains {
             written.contains($0.name.lowercased()) && ($0.isIdentity || $0.extra?.lowercased().contains("auto_increment") == true)
         }
 
-        /// Built from whichever side decides the target's types: the translation when the copy
-        /// creates the table, and the target's own structure when it appends into one that is
-        /// already there and whose columns the user may have declared differently.
+        // From whichever side decides the target's types: the translation for a new table, the target's own for an existing one.
         self.coercer = Self.coercer(
             for: pairs,
             translation: translation,
@@ -154,13 +154,7 @@ internal struct ObjectCopyTableDraft {
         }
     }
 
-    /// The columns the copy writes, paired source spelling to target spelling.
-    ///
-    /// The source's own order, without the ones the server computes: an `INSERT` into a generated
-    /// column is rejected by every engine that has them. When the target's structure is not being
-    /// written the answer narrows to what both sides have, matched without regard to case, because
-    /// a column the target lacks cannot be written to and one it has that the source lacks keeps
-    /// its default.
+    // Source order, without generated columns. Without a structure write, only columns both sides have, matched case-insensitively.
     static func writableColumnPairs(
         columns: [PluginColumnInfo],
         snapshot: TableStructureSnapshot,
@@ -175,8 +169,8 @@ internal struct ObjectCopyTableDraft {
             .map(\.name)
         guard let targetSnapshot else { return sourceColumns.map { ($0, $0) } }
 
-        /// Exact spellings first. PostgreSQL allows quoted `Orders` and `orders` in one schema, so
-        /// folding case unconditionally resolved either to whichever row came back first.
+        // Exact spellings first. PostgreSQL allows quoted `Orders` and `orders` in one schema, so
+        // folding case unconditionally resolved either to whichever row came back first.
         var exact: [String: String] = [:]
         var folded: [String: [String]] = [:]
         for column in targetSnapshot.columns where column.generationExpression == nil {
@@ -203,9 +197,7 @@ internal struct ObjectCopyTableDraft {
         return names
     }
 
-    /// Nil where the two engines share a type family, and nil where the columns that are written
-    /// hold nothing whose spelling differs between them. A copy that needs no reshaping runs the
-    /// loop it ran before this existed.
+    // Nil when nothing written needs reshaping, so such a copy runs the plain loop.
     static func coercer(
         for pairs: [(source: String, target: String)],
         translation: CrossEngineStructureTranslator.Result,
@@ -214,9 +206,7 @@ internal struct ObjectCopyTableDraft {
     ) -> CrossEngineValueCoercer? {
         guard translation.translated, !pairs.isEmpty else { return nil }
         let source = SQLTypeFamily.of(request.source.databaseType)
-        /// The target's own columns when the copy appends into a table that is already there, and
-        /// the translation's when it creates one. The user may have declared an existing table's
-        /// columns differently from anything this copy would have chosen.
+        // An existing table's own columns, since the user may have declared them differently from the translation.
         let declared = targetSnapshot.map {
             CrossEngineStructureTranslator.kinds(
                 of: $0, family: SQLTypeFamily.of(request.target.databaseType)
@@ -236,14 +226,60 @@ internal struct ObjectCopyTableDraft {
         return coercer.isNeeded ? coercer : nil
     }
 
-    /// Matched without regard to case, the way the column pairing itself is: PostgreSQL allows
-    /// quoted `Orders` and `orders` in one schema and the two sides need not spell one the same.
+    // Matched without regard to case, the way the column pairing itself is: PostgreSQL allows
+    // quoted `Orders` and `orders` in one schema and the two sides need not spell one the same.
     private static func folded(
         _ kinds: [String: CanonicalTypeKind]
     ) -> [String: CanonicalTypeKind] {
         var folded: [String: CanonicalTypeKind] = [:]
         for (name, kind) in kinds { folded[name.lowercased()] = kind }
         return folded
+    }
+}
+
+// The columns a copy into an existing table can pair: every writable source column in its own order, every writable
+// target column, and the pairs the run writes.
+internal struct ObjectCopyColumnChoices: Sendable, Equatable {
+    let sourceColumns: [String]
+    let targetColumns: [String]
+    let pairs: [(source: String, target: String)]
+    let isMappedByHand: Bool
+
+    init(
+        sourceColumns: [String],
+        targetColumns: [String],
+        matched: [(source: String, target: String)],
+        mapping: [String: String]?
+    ) {
+        self.sourceColumns = sourceColumns
+        self.targetColumns = targetColumns
+        guard let mapping else {
+            self.pairs = matched
+            self.isMappedByHand = false
+            return
+        }
+        // A mapping saved before the target changed can name a column it no longer has, or one twice; those pairs
+        // are dropped rather than written blind.
+        let writable = Set(targetColumns)
+        var taken: Set<String> = []
+        self.pairs = sourceColumns.compactMap { source in
+            guard let target = mapping[source], writable.contains(target), taken.insert(target).inserted else {
+                return nil
+            }
+            return (source, target)
+        }
+        self.isMappedByHand = true
+    }
+
+    var mapping: [String: String] {
+        Dictionary(pairs.map { ($0.source, $0.target) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.sourceColumns == rhs.sourceColumns
+            && lhs.targetColumns == rhs.targetColumns
+            && lhs.mapping == rhs.mapping
+            && lhs.isMappedByHand == rhs.isMappedByHand
     }
 }
 
@@ -274,8 +310,8 @@ internal enum ObjectCopyError: LocalizedError {
     }
 }
 
-/// The read side of a table copy: the exact columns that will be written, in the order they will be
-/// written, so the stream and the INSERT cannot drift apart.
+// The read side of a table copy: the exact columns that will be written, in the order they will be
+// written, so the stream and the INSERT cannot drift apart.
 internal enum ObjectCopySelectQuery {
     internal static func build(
         columns: [String],
@@ -291,9 +327,7 @@ internal enum ObjectCopySelectQuery {
         let source = SchemaQualifiedName.render(
             name: table, schema: schema, databaseType: databaseType, quote: driver.quoteIdentifier
         )
-        /// `sanitizedFilter` rather than `filter`. The text is the user's own SQL against their own
-        /// connection, but it is spliced into this statement, and the sanitizer is what keeps it to
-        /// the single expression the field is for.
+        // `sanitizedFilter` keeps the spliced text to the single expression the field is for.
         return SQLRowLimitClause.select(
             columns: list,
             from: source,

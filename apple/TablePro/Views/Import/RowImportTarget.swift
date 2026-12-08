@@ -39,7 +39,7 @@ internal struct RowImportTarget {
         }
 
         internal var mapsOneColumnTwice: Bool {
-            let targets = choices.compactMap { $0.mappedColumn?.lowercased() }
+            let targets = choices.compactMap(\.mappedColumn)
             return Set(targets).count != targets.count
         }
 

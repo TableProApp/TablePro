@@ -11,7 +11,6 @@ import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
 import TableProUtilities
-import UniformTypeIdentifiers
 
 // Menu and toolbar commands call methods directly; NotificationCenter stays only for multi-listener broadcasts.
 @MainActor
@@ -1027,49 +1026,8 @@ final class MainContentCommandActions: ObservableObject {
 
     private func presentRestoreSourcePicker() async {
         guard coordinator?.admitsSheetCommand() == true else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = restoreSourceContentTypes
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = restoreAcceptsDirectory
-        panel.title = String(localized: "Choose Dump File")
-        panel.prompt = String(localized: "Choose")
-        panel.message = restoreSourceMessage
-
-        let response: NSApplication.ModalResponse
-        if let window = NSApp.keyWindow {
-            response = await panel.beginSheetModal(for: window)
-        } else {
-            response = panel.runModal()
-        }
-        guard response == .OK, let url = panel.url else { return }
+        guard let url = await RestoreSourcePanel.choose(for: connection.type, window: NSApp.keyWindow) else { return }
         coordinator?.activeSheet = .restoreDatabase(fileURL: url)
-    }
-
-    private var restoreSourceContentTypes: [UTType] {
-        let extensions = NativeDumpRegistry.formats(for: connection.type)
-            .map(\.fileExtension)
-            .filter { !$0.isEmpty }
-        let types = extensions.compactMap { UTType(filenameExtension: $0) }
-        guard restoreAcceptsDirectory else { return types + [.data] }
-        return types + [.folder, .data]
-    }
-
-    // DuckDB restores a .duckdb file or a folder of Parquet.
-    private var restoreAcceptsDirectory: Bool {
-        NativeDumpRegistry.formats(for: connection.type).contains { $0.producesDirectory }
-    }
-
-    private var restoreSourceMessage: String {
-        let descriptions = NativeDumpRegistry.formats(for: connection.type)
-            .map(\.contentDescription)
-            .filter { !$0.isEmpty }
-        guard let joined = descriptions.formatted(.list(type: .or)).nilIfEmpty else {
-            return String(localized: "Select a dump file this engine's own tool wrote.")
-        }
-        return String(format: String(localized: "Select a dump this connection's engine wrote: %@."), joined)
     }
 
     func saveAsFavorite() {

@@ -52,36 +52,19 @@ struct TableTransferState {
     var warnings: [String] = []
 }
 
-/// Copies rows straight from one connection into another, with no file in between.
-///
-/// The two halves of the file-based flow already exist and already fit together: an export data
-/// source streams rows out of one connection, an import sink writes rows into another. This joins
-/// them, so a transfer costs one read and one write rather than a dump the user has to name, save,
-/// find and import.
-///
-/// It moves rows, not structure. The destination table has to exist, because inventing DDL that
-/// crosses engines is a different problem from copying rows and getting it half right would create
-/// tables whose types quietly do not match.
+// An export source feeding an import sink, with no file between. Rows, not structure: the destination table must exist.
 @MainActor
 final class TableTransferService: ObservableObject {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "TableTransfer")
 
-    /// What a transfer holds before it hands rows to the sink, bounded in bytes as well as rows: a
-    /// row count says nothing about size, and 500 rows of three 1 MB values is a gigabyte and a half
-    /// resident before the first statement is written.
-    ///
-    /// The byte half is a residency bound, not a statement bound, so it is far larger than one
-    /// statement: the sink applies `SQLWriteBatchBudget` again and is what keeps a statement under
-    /// the server's packet limit. Sized as a statement instead, a row carrying a wide column the
-    /// mapping discards would close the batch on bytes the sink never sends, turning one round trip
-    /// into one per row.
+    // Bounds residency in bytes as well as rows; the sink applies `SQLWriteBatchBudget` again per statement.
     nonisolated static let batchBudget = SQLWriteBatchBudget(maxRows: 500, maxBytes: 64 * 1_048_576)
 
     @Published var state = TableTransferState()
 
-    /// The same stop, in a form a `@Sendable` closure may read. `isCancelled` is main-actor
-    /// isolated, and the sink splits one hand-off into many statements off that actor, so it needs
-    /// its own view of the flag rather than a hop per statement.
+    // The same stop, in a form a `@Sendable` closure may read. `isCancelled` is main-actor
+    // isolated, and the sink splits one hand-off into many statements off that actor, so it needs
+    // its own view of the flag rather than a hop per statement.
     private let cancellationFlag = TransferCancellationFlag()
 
     private var isCancelled: Bool {
@@ -89,8 +72,8 @@ final class TableTransferService: ObservableObject {
         set { cancellationFlag.isCancelled = newValue }
     }
 
-    /// Cleared once, before the run's first cancellable step. The sheet reads both sides' columns
-    /// before `transfer()` is reached, and a Stop pressed during that read has to survive into it.
+    // Cleared once, before the run's first cancellable step. The sheet reads both sides' columns
+    // before `transfer()` is reached, and a Stop pressed during that read has to survive into it.
     func prepareForRun() {
         isCancelled = false
     }
@@ -106,8 +89,8 @@ final class TableTransferService: ObservableObject {
         let destinationSchema: String?
         let columnMapping: [String: [String: String]]
 
-        /// The source columns per table, so a mapping can be matched by name without re-reading the
-        /// source schema mid-transfer.
+        // The source columns per table, so a mapping can be matched by name without re-reading the
+        // source schema mid-transfer.
         let sourceColumns: [String: [String]]
 
         let deleteExistingRows: Bool
@@ -134,12 +117,7 @@ final class TableTransferService: ObservableObject {
         }
     }
 
-    /// Authorizes the transfer once through the execution gate, then runs it inside leases on both
-    /// drivers, so every statement lands on the database the sheet named rather than wherever
-    /// either shared driver was last parked. The gate asks before either lease is taken, so a
-    /// prompt nobody has answered yet holds no connection. `confirmedByCaller` is a delete of the
-    /// destination's rows the sheet already confirmed in its own words; Touch ID still applies. At
-    /// Read-Only on the source, a row filter meets the gate first, as a Run of it would.
+    // The gate asks before either lease, so an unanswered prompt holds no connection; leases pin both sides to the sheet's databases.
     func run(
         request: Request,
         source: DatabaseScope,
@@ -180,10 +158,7 @@ final class TableTransferService: ObservableObject {
 
         let destinationRoute = manager.executionRoute(for: destination)
         try await manager.withMetadataDriver(scope: source, workload: .bulk) { sourceDriver in
-            /// A transfer writes, inside its own transaction, across many statements. Left
-            /// untracked it registers nothing, so an unrelated Stop falls back to the session
-            /// driver and aborts it part-applied, and the health check counts the connection as
-            /// idle and pings straight into it.
+            // Tracked, so an unrelated Stop can't abort it part-applied and the health check doesn't ping into it.
             try await manager.withScopedDriver(
                 scope: destination,
                 route: destinationRoute,
@@ -210,9 +185,9 @@ final class TableTransferService: ObservableObject {
         guard !rowObjects.isEmpty else { throw TableTransferError.noTablesSelected }
         try Self.refuseContestedMappings(request.columnMapping, for: rowObjects)
 
-        /// The flag is cleared on the way out, never on the way in. A Stop pressed while the sheet
-        /// was still reading both sides' columns arrives before this line, and clearing it here
-        /// threw that press away and started the transfer the user had just stopped.
+        // The flag is cleared on the way out, never on the way in. A Stop pressed while the sheet
+        // was still reading both sides' columns arrives before this line, and clearing it here
+        // threw that press away and started the transfer the user had just stopped.
         state = TableTransferState(isTransferring: true, totalTables: rowObjects.count)
         defer {
             state.isTransferring = false
@@ -224,7 +199,7 @@ final class TableTransferService: ObservableObject {
             databaseType: request.sourceType,
             safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(sourceDriver.connection.id)
         )
-        /// The destination can be the user's own editor session, so the scopes close on every exit.
+        // The destination can be the user's own editor session, so the scopes close on every exit.
         let scopes = await openSessionScopes(
             for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
         do {
@@ -290,16 +265,8 @@ final class TableTransferService: ObservableObject {
         let target: [String: CanonicalTypeKind]
     }
 
-    // The source and target column kinds a cross-engine transfer reshapes values by, the same input Object
-    // Copy feeds `CrossEngineValueCoercer`. Nil when the two sides share a type family, since then nothing
-    // needs reshaping. A catalog read that fails propagates and stops the transfer: coercion that cannot
-    // read the schema it needs would write values the target stores wrong (a BIT as its decimal, a boolean
-    // as `t`) while reporting success, so it fails closed, as the destination catalog read already does.
-    //
-    // Read before the row stream opens: a catalog read queued behind the source's own open stream waits for
-    // the whole table, and behind DuckDB's bounded one never ends. The catalog, not the stream header,
-    // because a fresh PostgreSQL session's header names a bit column `unknown` and MySQL's drops the width
-    // of a BIT(1).
+    // Read from the catalog before the row stream opens, since a read queued behind the stream can wait for the
+    // whole table. A failed read stops the transfer rather than write values the target stores wrong.
     static func crossEngineColumnKinds(
         for object: ExportObjectItem,
         source: ExportDataSourceAdapter,
@@ -349,26 +316,23 @@ final class TableTransferService: ObservableObject {
         return kinds
     }
 
-    /// Checked for every table before the first is written: the INSERT would name the contested
-    /// column twice, and the server refuses it only after "Delete existing rows first" has already
-    /// emptied the table, permanently when the table is not wrapped in a transaction.
+    // Checked for every table before the first is written: the INSERT would name the contested
+    // column twice, and the server refuses it only after "Delete existing rows first" has already
+    // emptied the table, permanently when the table is not wrapped in a transaction.
     nonisolated static func refuseContestedMappings(
         _ mappings: [String: [String: String]],
         for objects: [ExportObjectItem]
     ) throws {
         for object in objects {
             guard let mapping = mappings[object.name] else { continue }
-            let contested = TableColumnMatcher.contestedDestinations(in: mapping)
+            let contested = contestedDestinations(in: mapping)
             guard contested.isEmpty else {
                 throw TableTransferError.contestedDestination(table: object.name, columns: contested)
             }
         }
     }
 
-    /// The sink writes by column name and skips any field the mapping does not name, so an empty
-    /// mapping writes nothing and reports every row as unmapped. A caller that supplies no mapping
-    /// gets one matched by name, and a table whose columns match nothing is refused by name here
-    /// rather than failing on its first batch with the sink's generic message.
+    // An empty mapping writes nothing, so a missing one is matched by name and a table matching nothing is refused here.
     private func resolveMapping(
         for object: ExportObjectItem,
         request: Request,
@@ -393,17 +357,27 @@ final class TableTransferService: ObservableObject {
         }
 
         let sourceColumns = request.sourceColumns[object.name] ?? []
-        let match = TableColumnMatcher.match(source: sourceColumns, destination: destinationColumns)
-        guard !match.isEmpty else {
+        let mapping = ImportColumnMatcher.nameMapping(fields: sourceColumns, columns: destinationColumns)
+        guard !mapping.isEmpty else {
             throw TableTransferError.noMatchingColumns(table: object.name)
         }
-        if !match.unmatchedSource.isEmpty {
+        let unmatched = sourceColumns.filter { mapping[$0] == nil }
+        if !unmatched.isEmpty {
             state.warnings.append(String(
                 format: String(localized: "%1$@: %2$@ had no column of that name on the destination."),
                 object.name,
-                match.unmatchedSource.joined(separator: ", ")))
+                unmatched.joined(separator: ", ")))
         }
-        return match.mapping
+        return mapping
+    }
+
+    // The INSERT would name each of these twice, which every engine refuses.
+    nonisolated static func contestedDestinations(in mapping: [String: String]) -> [String] {
+        var sourceCount: [String: Int] = [:]
+        for target in mapping.values {
+            sourceCount[target, default: 0] += 1
+        }
+        return sourceCount.filter { $0.value > 1 }.keys.sorted()
     }
 
     private func transferOne(
@@ -448,9 +422,9 @@ final class TableTransferService: ObservableObject {
         do {
             if request.deleteExistingRows {
                 try await sink.deleteAllRowsFromTargetTable()
-                /// The delete is the destructive half. A Stop arriving while it ran, or while an
-                /// empty source stream was awaiting, used to reach the commit without another loop
-                /// iteration and make the deletion permanent.
+                // The delete is the destructive half. A Stop arriving while it ran, or while an
+                // empty source stream was awaiting, used to reach the commit without another loop
+                // iteration and make the deletion permanent.
                 try checkCancellation()
             }
             wroteAnything = try await Self.copyRows(
@@ -459,8 +433,8 @@ final class TableTransferService: ObservableObject {
             )
             // The throttle can hold back the last batches, and the commit below can take a while.
             state.transferredRows = startingCount + written.total
-            /// The last awaited write is not followed by a loop check, so without this a Stop during
-            /// it committed anyway and reported success.
+            // The last awaited write is not followed by a loop check, so without this a Stop during
+            // it committed anyway and reported success.
             try checkCancellation()
             if request.wrapInTransaction {
                 try await sink.commitTransaction()
@@ -527,9 +501,9 @@ final class TableTransferService: ObservableObject {
         return wroteAnything
     }
 
-    /// A row arrives as positional values and the sink writes by column name, so the two are
-    /// zipped here. A row shorter than its header is padded with nulls rather than dropped: a
-    /// driver that omits trailing nulls would otherwise lose whole rows silently.
+    // A row arrives as positional values and the sink writes by column name, so the two are
+    // zipped here. A row shorter than its header is padded with nulls rather than dropped: a
+    // driver that omits trailing nulls would otherwise lose whole rows silently.
     nonisolated static func dictionary(columns: [String], row: [PluginCellValue]) -> [String: PluginCellValue] {
         var values: [String: PluginCellValue] = [:]
         values.reserveCapacity(columns.count)
@@ -545,8 +519,8 @@ final class TableTransferService: ObservableObject {
     }
 }
 
-/// The rows a transfer wrote, counted off the main actor. Every batch yields its count, the stream keeps only the
-/// newest, and the sheet takes one at most every `interval`; the final total is read once the copy ends.
+// The rows a transfer wrote, counted off the main actor. Every batch yields its count, the stream keeps only the
+// newest, and the sheet takes one at most every `interval`; the final total is read once the copy ends.
 internal final class TransferRowCount: @unchecked Sendable {
     internal static let interval = Duration.milliseconds(100)
 
@@ -575,9 +549,9 @@ internal final class TransferRowCount: @unchecked Sendable {
     }
 }
 
-/// A stop the sink can see from off the main actor. `TableTransferService` is `@MainActor`, and the
-/// sink now sends several statements per hand-off, so without this a Stop was followed by every
-/// remaining INSERT of the batch.
+// A stop the sink can see from off the main actor. `TableTransferService` is `@MainActor`, and the
+// sink now sends several statements per hand-off, so without this a Stop was followed by every
+// remaining INSERT of the batch.
 internal final class TransferCancellationFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false

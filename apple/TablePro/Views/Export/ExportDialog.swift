@@ -119,19 +119,39 @@ struct ExportDialog: View {
 
     // MARK: - Body
 
-    // A ZStack, not a Group, whose modifiers reach each phase view: a phase switch must not run onDisappear.
     var body: some View {
-        ZStack {
+        TransferScaffold(String(localized: "Export"), stage: stage) {
+            formContent
+        } status: {
+            if !exportsSingleResult {
+                profileMenu
+            }
+        } actions: {
+            Button(String(localized: "Cancel")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+                .disabled(isExporting)
+            Button(String(localized: "Export…")) {
+                run.task = Task {
+                    await performExport()
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
+            .disabled(isExportDisabled)
+        } running: {
             switch phase {
-            case .form:
-                formView
             case .installing(let install):
                 PluginInstallProgressSheet(install: install)
             case .running:
                 ExportProgressSheet(service: exportService ?? waitingService, fileName: config.fileName) {
                     run.stop()
                 }
-            case .finished(let result):
+            case .form, .finished:
+                EmptyView()
+            }
+        } finished: {
+            if case .finished(let result) = phase {
                 resultView(result)
             }
         }
@@ -186,31 +206,32 @@ struct ExportDialog: View {
         }
     }
 
-    private var formView: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if !exportsSingleResult {
-                    tableSelectionView
-                        .frame(minWidth: leftPanelWidth, maxWidth: .infinity)
-
-                    Divider()
-                }
-
-                exportOptionsView
-                    .frame(width: Self.optionsPanelWidth)
-            }
-            .frame(minHeight: 320, idealHeight: 420, maxHeight: .infinity)
-
-            Divider()
-
-            footerView
+    private var stage: TransferStage {
+        switch phase {
+        case .form: return .form
+        case .installing, .running: return .running
+        case .finished: return .finished
         }
+    }
+
+    private var formContent: some View {
+        HStack(spacing: 0) {
+            if !exportsSingleResult {
+                tableSelectionView
+                    .frame(minWidth: leftPanelWidth, maxWidth: .infinity)
+
+                Divider()
+            }
+
+            exportOptionsView
+                .frame(width: Self.optionsPanelWidth)
+        }
+        .frame(minHeight: 320, idealHeight: 420, maxHeight: .infinity)
         .frame(
             minWidth: dialogWidth,
             idealWidth: dialogWidth,
             maxWidth: exportsSingleResult ? dialogWidth : .infinity
         )
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     @ViewBuilder
@@ -326,8 +347,8 @@ struct ExportDialog: View {
 
     // MARK: - Layout Constants
 
-    /// The options column is an inspector: it holds one control per option and gains nothing from
-    /// being wider. The tree beside it takes every point the user drags the sheet out to.
+    // The options column is an inspector: it holds one control per option and gains nothing from
+    // being wider. The tree beside it takes every point the user drags the sheet out to.
     private static let optionsPanelWidth: CGFloat = 280
 
     private var leftPanelWidth: CGFloat {
@@ -481,8 +502,8 @@ struct ExportDialog: View {
         )
     }
 
-    /// A profile can name objects of a kind a collapsed schema has not read yet, so those schemas
-    /// are read before it is matched against the tree.
+    // A profile can name objects of a kind a collapsed schema has not read yet, so those schemas
+    // are read before it is matched against the tree.
     @MainActor
     private func applyProfile(_ profile: ExportProfile) async {
         profileApplication &+= 1
@@ -640,32 +661,6 @@ struct ExportDialog: View {
         }
     }
 
-    // MARK: - Footer
-
-    private var footerView: some View {
-        DialogFooter {
-            if !exportsSingleResult {
-                profileMenu
-            }
-        } actions: {
-            Button("Cancel") {
-                isPresented = false
-            }
-            .disabled(isExporting)
-
-            Button("Export…") {
-                run.task = Task {
-                    await performExport()
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(isExportDisabled)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
     // MARK: - Computed Properties
 
     private var selectedCount: Int {
@@ -682,9 +677,9 @@ struct ExportDialog: View {
         return objects.filter { plugin.isExportable(optionValues: $0.optionValues, kind: $0.kind) }
     }
 
-    /// The kinds the chosen format can write, narrowed to the kinds a driver can actually list. A
-    /// format that declares none of its own receives tables and views, which is what every format
-    /// written before object scope expects.
+    // The kinds the chosen format can write, narrowed to the kinds a driver can actually list. A
+    // format that declares none of its own receives tables and views, which is what every format
+    // written before object scope expects.
     private var supportedObjectKinds: Set<PluginExportObjectKind> {
         guard let plugin = currentPlugin else { return [.table, .view] }
         return Set(type(of: plugin).supportedObjectKinds)
@@ -715,9 +710,9 @@ struct ExportDialog: View {
         }
     }
 
-    /// A format change changes which object kinds can be written. Kinds the new format cannot
-    /// write are dropped from the tree, and a format that reaches further than the last load did is
-    /// what makes a reload worth its round trips.
+    // A format change changes which object kinds can be written. Kinds the new format cannot
+    // write are dropped from the tree, and a format that reaches further than the last load did is
+    // what makes a reload worth its round trips.
     @MainActor
     private func reconcileObjectKindsForFormat() async {
         guard case .tables(let connection, _) = mode else { return }
@@ -784,20 +779,17 @@ struct ExportDialog: View {
         )
     }
 
-    /// The sidebar lists exactly what the export scope already points at, so the rows carry
-    /// no qualifier. Naming the database here would reach the export data source as a schema
-    /// on the engines that group by schema, which is a different container.
+    // The sidebar lists exactly what the export scope already points at, so the rows carry
+    // no qualifier. Naming the database here would reach the export data source as a schema
+    // on the engines that group by schema, which is a different container.
     private func populateFromSidebarTables(of connection: DatabaseConnection) {
         guard !sidebarTables.isEmpty else { return }
-        /// These rows are the sidebar's, so they belong to the database being browsed. When the
-        /// dialog is scoped somewhere else they are the wrong tables under the right name, and a
-        /// failed load would leave them on screen looking like that database's contents.
+        // These rows are the sidebar's, so they belong to the database being browsed. When the
+        // dialog is scoped somewhere else they are the wrong tables under the right name, and a
+        // failed load would leave them on screen looking like that database's contents.
         guard preselection.scopedDatabase == nil else { return }
         let dbName = connection.database
-        /// The preload can only build a database-shaped container, so a preselection scoped to a
-        /// schema is evaluated against the wrong one here and records every row unselected. The
-        /// snapshot it leaves is keyed by bare container name, so a database and a schema that
-        /// share one, `app` and `app`, then restore that stale answer over the real preselection.
+        // The preload builds only database containers, so a schema-scoped preselection would be read against the wrong one.
         guard preselection.scope(covers: .database(dbName)) else { return }
         // Sequences arrive with the tree, as sequences where the format writes them.
         let objectItems = sidebarTables.filter { $0.type != .sequence }.map { table in
@@ -864,8 +856,8 @@ struct ExportDialog: View {
         ExportDriverMetadataReader(scope: exportScope)
     }
 
-    /// A saved selection names its schemas on purpose, so the sidebar's schema filter must not make
-    /// it report its objects as gone.
+    // A saved selection names its schemas on purpose, so the sidebar's schema filter must not make
+    // it report its objects as gone.
     private func treeBuilder(for connection: DatabaseConnection) -> ExportTreeBuilder {
         let savedContainers = ExportProfileStorage.shared.profiles(for: connection.id)
             .flatMap { $0.entries.map(\.container) }
@@ -905,7 +897,7 @@ struct ExportDialog: View {
         }
     }
 
-    /// A container the read found nothing in is dropped, the rule the tree is built with.
+    // A container the read found nothing in is dropped, the rule the tree is built with.
     @MainActor
     private func mergeUnloadedObjects(_ loaded: [ExportObjectItem], databaseID: UUID, generation: Int) {
         guard generation == treeGeneration,
@@ -967,8 +959,8 @@ struct ExportDialog: View {
         }
     }
 
-    /// Counts pick between an explicit singular and plural key. Automatic grammar agreement is a
-    /// SwiftUI `Text` facility: `String(localized:)` returns `^[table](inflect: true)` verbatim.
+    // Counts pick between an explicit singular and plural key. Automatic grammar agreement is a
+    // SwiftUI `Text` facility: `String(localized:)` returns `^[table](inflect: true)` verbatim.
     private func savePanelMessage(formatName: String) -> String {
         if case .streamingQuery = mode {
             return String(format: String(localized: "Export query results to %@"), formatName)
@@ -991,15 +983,15 @@ struct ExportDialog: View {
         return String(format: template, Int64(count), formatName)
     }
 
-    /// The database this dialog exports from. Its connection carries the database the sheet
-    /// was opened against, and `resolvedScope` falls back to where the user is browsing when
-    /// that connection has no database of its own.
+    // The database this dialog exports from. Its connection carries the database the sheet
+    // was opened against, and `resolvedScope` falls back to where the user is browsing when
+    // that connection has no database of its own.
     private var exportScope: DatabaseScope? {
         guard let connection else { return nil }
         return DatabaseManager.shared.resolvedScope(database: connection.database, schema: nil, for: connection.id)
     }
 
-    /// The name of that database, for the container refs the preselection is matched against.
+    // The name of that database, for the container refs the preselection is matched against.
     private var exportDatabaseName: String {
         exportScope?.database ?? connection?.database ?? ""
     }

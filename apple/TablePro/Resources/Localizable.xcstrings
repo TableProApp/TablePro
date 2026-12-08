@@ -36269,6 +36269,9 @@
         }
       }
     },
+    "Back Up Database" : {
+
+    },
     "Back Up Database…" : {
 
     },
@@ -36690,6 +36693,9 @@
       }
     },
     "Backup Failed" : {
+
+    },
+    "Backup File" : {
 
     },
     "Backup finished" : {
@@ -45695,6 +45701,9 @@
         }
       }
     },
+    "Choose at least one table to copy." : {
+
+    },
     "Choose at least one table to search." : {
 
     },
@@ -46261,6 +46270,12 @@
           }
         }
       }
+    },
+    "Choose which source column writes each destination column" : {
+
+    },
+    "Choose which source column writes each target column" : {
+
     },
     "Choose which version the team library keeps" : {
 
@@ -52444,6 +52459,9 @@
         }
       }
     },
+    "Columns for %@" : {
+
+    },
     "Columns in declaration order" : {
       "localizations" : {
         "fr" : {
@@ -52577,6 +52595,9 @@
           }
         }
       }
+    },
+    "Columns…" : {
+
     },
     "Comfortable" : {
       "localizations" : {
@@ -59036,6 +59057,12 @@
           }
         }
       }
+    },
+    "Copy %1$lld table into %2$@?" : {
+
+    },
+    "Copy %1$lld tables into %2$@?" : {
+
     },
     "Copy %lld Names" : {
       "comment" : "A button that copies the names of the selected containers to the clipboard.",
@@ -107339,6 +107366,12 @@
         }
       }
     },
+    "Include %@" : {
+
+    },
+    "Include All" : {
+
+    },
     "Include at least one object to generate a script for it." : {
       "localizations" : {
         "fr" : {
@@ -134571,6 +134604,9 @@
           }
         }
       }
+    },
+    "No columns paired" : {
+
     },
     "No Comparison Yet" : {
       "localizations" : {
@@ -174204,6 +174240,9 @@
           }
         }
       }
+    },
+    "Restore Into" : {
+
     },
     "Restore into “%@”?" : {
       "localizations" : {
@@ -216864,6 +216903,9 @@
     "The descriptor set names an unknown field type %llu." : {
 
     },
+    "The destination changed while the copy started. Check it and copy again." : {
+
+    },
     "The destination changed while the transfer started. Check it and transfer again." : {
 
     },
@@ -217423,6 +217465,9 @@
         }
       }
     },
+    "The engine's own tool writes the backup into the database you choose." : {
+
+    },
     "The export file could not be written." : {
       "localizations" : {
         "fr" : {
@@ -217831,6 +217876,9 @@
           }
         }
       }
+    },
+    "The file runs on this connection." : {
+
     },
     "The file was removed outside TablePro, possibly on another Mac." : {
       "localizations" : {
@@ -225150,6 +225198,12 @@
           }
         }
       }
+    },
+    "The target keeps its structure and its rows, and the source's rows are added. Pair the columns by hand in the next step." : {
+
+    },
+    "The target keeps its structure, its rows are deleted, and the source's rows are written." : {
+
     },
     "The target keeps what it has and the object is left out." : {
       "localizations" : {

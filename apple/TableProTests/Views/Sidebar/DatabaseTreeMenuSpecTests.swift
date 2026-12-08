@@ -890,10 +890,10 @@ struct DatabaseTreeMenuSpecTests {
         #expect(commands(sections[sections.count - 1].items) == [.removeRecent(ref), .clearRecents])
     }
 
-    /// A bare name does not identify a table: `orders` exists in every schema. Export and Transfer
+    /// A bare name does not identify a table: `orders` exists in every schema. Export and Copy To
     /// used to hand the dialog every same-database name, which it then resolved against whichever
     /// schema it considered current, so exporting `reporting.orders` ticked `public.orders`.
-    @Test("Export and Transfer carry only the clicked row's schema")
+    @Test("Export and the row transfer carry only the clicked row's schema")
     func exportAndTransferStayInTheClickedSchema() {
         let clicked = DatabaseTreeTableRef(
             database: "app", schema: "reporting",
@@ -904,7 +904,7 @@ struct DatabaseTreeMenuSpecTests {
             table: TableInfo(name: "users", type: .table, rowCount: nil, schema: "public")
         )
         let issued = commands(DatabaseTreeMenuSpec.sections(
-            for: context(clicked: .table(clicked), selectedTables: [clicked, elsewhere])
+            for: context(clicked: .table(clicked), selectedTables: [clicked, elsewhere], canCopyObjects: false)
         ))
 
         #expect(issued.contains(.exportTables(names: ["orders"], ref: clicked)))
@@ -1269,7 +1269,23 @@ struct DatabaseTreeMenuSpecTests {
         #expect(names == [["orders"]])
     }
 
-    @Test("An engine that cannot copy offers neither command")
+    @Test("A table offers one Copy To: the object copy on a SQL engine, the row transfer on any other")
+    func oneCopyToPerTable() {
+        let ref = tableRef("orders")
+        let sql = DatabaseTreeMenuSpec.sections(for: context(clicked: .table(ref), selectedTables: [ref]))
+        let other = DatabaseTreeMenuSpec.sections(for: context(
+            clicked: .table(ref), selectedTables: [ref], canCopyObjects: false
+        ))
+
+        #expect(titles(sql).filter { $0 == "Copy To\u{2026}" }.count == 1)
+        #expect(titles(other).filter { $0 == "Copy To\u{2026}" }.count == 1)
+        #expect(!titles(sql).contains("Transfer To\u{2026}"))
+        #expect(!titles(other).contains("Transfer To\u{2026}"))
+        #expect(!commands(sql).contains { if case .transferTables = $0 { return true } else { return false } })
+        #expect(commands(other).contains(.transferTables(names: ["orders"], ref: ref)))
+    }
+
+    @Test("An engine that cannot copy objects offers no object copy and no Duplicate Database")
     func ineligibleEngineHidesCopying() {
         let ref = tableRef("orders")
         let tableCommands = commands(DatabaseTreeMenuSpec.sections(for: context(
@@ -1386,9 +1402,9 @@ struct DatabaseTreeMenuSpecTests {
 
         #expect(commands(sections).contains(.generateRows(ref)))
         #expect(titles(sections).contains("Generate Rows\u{2026}"))
-        let transfer = titles(sections).firstIndex(of: "Transfer To\u{2026}")
+        let copy = titles(sections).firstIndex(of: "Copy To\u{2026}")
         let generate = titles(sections).firstIndex(of: "Generate Rows\u{2026}")
-        #expect(generate.map { index in transfer.map { index < $0 } ?? false } == true)
+        #expect(generate.map { index in copy.map { index < $0 } ?? false } == true)
     }
 
     @Test("Generate Rows is not offered on a view, on a read-only connection, or on an engine that cannot write rows")

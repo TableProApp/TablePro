@@ -21,9 +21,11 @@ struct RowImportSheet: View {
 
     @Binding var isPresented: Bool
     let connection: DatabaseConnection
-    let fileURL: URL
-    let sourceName: String
-    let formatId: String
+    // A file dropped on the form replaces these, as a new pick would.
+    @State private var fileURL: URL
+    @State private var sourceName: String
+    @State private var formatId: String
+    @State private var fileChoice = 0
 
     let edit: RowImportSheetEdit?
 
@@ -39,6 +41,7 @@ struct RowImportSheet: View {
         let destination: Destination
         let scope: DatabaseScope?
         let table: String?
+        let file: URL
         let signature: String
         let attempt: Int
     }
@@ -65,7 +68,7 @@ struct RowImportSheet: View {
 
     @State private var isLoadingTables = false
     @State private var selectedTargetTable: String?
-    @StateObject private var mapping = RowImportMapping()
+    @StateObject private var mapping = ColumnMapping()
     @State private var newTableName: String = ""
 
     @State private var proposedTableName: String = ""
@@ -101,9 +104,9 @@ struct RowImportSheet: View {
     ) {
         _isPresented = isPresented
         self.connection = connection
-        self.fileURL = fileURL
-        self.sourceName = sourceName
-        self.formatId = formatId
+        _fileURL = State(initialValue: fileURL)
+        _sourceName = State(initialValue: sourceName)
+        _formatId = State(initialValue: formatId)
         self.edit = edit
         guard let edit else {
             _scope = State(initialValue: DatabaseManager.shared.browseScope(for: connection.id))
@@ -117,7 +120,7 @@ struct RowImportSheet: View {
         _proposedTableName = State(initialValue: target.proposedTableName)
         _newTable = State(initialValue: target.newTable)
         _newTablePlanner = State(initialValue: edit.planner)
-        _mapping = StateObject(wrappedValue: RowImportMapping(seed: target.mapping.map { mapping in
+        _mapping = StateObject(wrappedValue: ColumnMapping(seed: target.mapping.map { mapping in
             (TableScope(table: mapping.table, in: edit.scope), mapping.choicesByField)
         }))
     }
@@ -144,17 +147,33 @@ struct RowImportSheet: View {
         return nil
     }
 
-    // A ZStack, not a Group, whose modifiers reach each phase view: a phase switch must not run onDisappear.
     var body: some View {
-        ZStack {
-            switch phase {
-            case .form:
-                formView
-            case .running:
-                if let service = importService {
-                    ImportProgressView(service: service)
-                }
-            case .finished(let result):
+        TransferScaffold(
+            sourceName,
+            lead: String(localized: "Import rows into a table"),
+            stage: stage
+        ) {
+            formContent
+        } status: {
+            if let message = validationMessage {
+                TransferStatusText(message, severity: .error)
+            } else if isLoadingContext {
+                ProgressView().controlSize(.small)
+            }
+        } actions: {
+            Button(String(localized: "Cancel")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(edit == nil ? String(localized: "Import") : String(localized: "Done")) { performImport() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(!canImport)
+        } running: {
+            if let service = importService {
+                ImportProgressView(service: service)
+            }
+        } finished: {
+            if case .finished(let result) = phase {
                 TransferResultView(
                     result,
                     onBack: result.returnsToForm ? { phase = .form } : nil,
@@ -213,32 +232,54 @@ struct RowImportSheet: View {
         }
     }
 
-    private var formView: some View {
-        VStack(spacing: 0) {
-            headerView
-                .padding()
-            Divider()
+    private var stage: TransferStage {
+        switch phase {
+        case .form: return .form
+        case .running: return .running
+        case .finished: return .finished
+        }
+    }
 
+    // A batch's edit step keeps its file: the batch owns which files run.
+    private var formContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
             destinationForm
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-            Divider()
-
             contentArea
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-
+                .frame(maxWidth: .infinity, minHeight: 260, maxHeight: .infinity)
             if edit == nil {
                 optionsForm
-                    .padding(.horizontal)
-                    .padding(.vertical, 10)
-                Divider()
             }
-
-            footerView
-                .padding()
         }
-        .frame(minWidth: 720, minHeight: 560, idealHeight: 640, maxHeight: .infinity)
+        .frame(minWidth: 680, idealWidth: 720, minHeight: 440, idealHeight: 520)
+        .transferFileDrop(isEnabled: edit == nil && isForm, choice: $fileChoice) { urls in
+            adoptDroppedFile(urls)
+        }
+    }
+
+    private var isForm: Bool {
+        if case .form = phase { return true }
+        return false
+    }
+
+    private func adoptDroppedFile(_ urls: [URL]) {
+        let lookup = ImportFormatLookup.live
+        let resolution = TransferFileDrop.resolve(
+            urls,
+            rule: .rows,
+            formats: lookup.offeredFormats(connection.type),
+            readsRows: lookup.requiresTargetTable
+        )
+        guard let file = resolution.files.first, isForm else { return }
+        if file.formatId != formatId,
+           let settable = pluginManager.importPlugin(forFormat: file.formatId) as? any SettablePluginDiscoverable {
+            settingsSnapshot?.include(settable)
+        }
+        fileURL = file.url
+        sourceName = file.url.lastPathComponent
+        formatId = file.formatId
+        detectionSignature = currentPlugin?.fieldDetectionSignature ?? ""
+        loadError = nil
+        suggestNewTableName()
     }
 
     private func closeAfterRun() {
@@ -249,25 +290,6 @@ struct RowImportSheet: View {
     }
 
     // MARK: - Header / forms
-
-    private var headerView: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: currentPlugin.map { type(of: $0).iconName } ?? "tablecells")
-                .font(.title)
-                .foregroundStyle(.blue)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(sourceName)
-                    .font(.headline)
-                Text("Import rows into a table")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if isLoadingContext {
-                ProgressView().controlSize(.small)
-            }
-        }
-    }
 
     private var destinationForm: some View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 10) {
@@ -380,23 +402,6 @@ struct RowImportSheet: View {
         }
     }
 
-    private var footerView: some View {
-        DialogFooter {
-            if let message = validationMessage {
-                NoticeLabel(message, severity: .error)
-                    .font(.caption)
-                    .lineLimit(2)
-            }
-        } actions: {
-            Button("Cancel") { isPresented = false }
-                .keyboardShortcut(.cancelAction)
-            Button(edit == nil ? String(localized: "Import") : String(localized: "Done")) { performImport() }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canImport)
-                .keyboardShortcut(.defaultAction)
-        }
-    }
-
     // MARK: - Content tables
 
     @ViewBuilder
@@ -466,75 +471,13 @@ struct RowImportSheet: View {
         }
     }
 
-    private var mappingToolbar: some View {
-        RowImportMappingToolbar(
+    private var mappingTable: some View {
+        ColumnMappingEditor(
             mapping: mapping,
             tableName: selectedTargetTable ?? "",
-            fieldsFollowFileOrder: currentPlugin.map { type(of: $0).sourceFieldsFollowFileOrder } ?? false
+            sourceTitle: String(localized: "Field"),
+            fieldsFollowSourceOrder: currentPlugin.map { type(of: $0).sourceFieldsFollowFileOrder } ?? false
         )
-    }
-
-    private var mappingTable: some View {
-        VStack(spacing: 0) {
-            mappingToolbar
-                .padding(.horizontal)
-                .padding(.vertical, 6)
-            Divider()
-            HStack(spacing: 12) {
-                Toggle(String(localized: "Import all fields"), isOn: allMappingsIncluded)
-                    .labelsHidden()
-                    .help(String(localized: "Import all fields"))
-                    .accessibilityLabel(Text("Import all fields"))
-                    .frame(width: 16)
-                Text("Field")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Column")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 240, alignment: .leading)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
-            Divider()
-
-            ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(mapping.rows) { row in
-                        mappingRow(row)
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-            }
-        }
-    }
-
-    private func mappingRow(_ row: RowImportMapping.Row) -> some View {
-        HStack(spacing: 12) {
-            Toggle(row.field.name, isOn: mappingBinding(row).choice.include)
-                .labelsHidden()
-                .accessibilityLabel(Text(String(format: String(localized: "Import %@"), row.field.name)))
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.field.name).lineLimit(1)
-                if let sample = row.field.sampleValue, !sample.isEmpty {
-                    Text(sample).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Picker(String(format: String(localized: "Column for %@"), row.field.name),
-                   selection: mappingBinding(row).choice.column) {
-                Text("Skip").tag(String?.none)
-                ForEach(mapping.columns, id: \.self) { column in
-                    Text(column).tag(String?.some(column))
-                }
-            }
-            .labelsHidden()
-            .frame(width: 240, alignment: .leading)
-            .disabled(!row.choice.include)
-        }
     }
 
     private var newColumnsTable: some View {
@@ -627,25 +570,11 @@ struct RowImportSheet: View {
 
     // MARK: - Bindings
 
-    private func mappingBinding(_ row: RowImportMapping.Row) -> Binding<RowImportMapping.Row> {
-        guard let index = mapping.rows.firstIndex(where: { $0.id == row.id }) else {
-            return .constant(row)
-        }
-        return $mapping.rows[index]
-    }
-
     private func columnBinding(_ row: NewTableColumn) -> Binding<NewTableColumn> {
         guard let index = newTable.columns.firstIndex(where: { $0.id == row.id }) else {
             return .constant(row)
         }
         return $newTable.columns[index]
-    }
-
-    private var allMappingsIncluded: Binding<Bool> {
-        Binding(
-            get: { !mapping.rows.isEmpty && mapping.rows.allSatisfy(\.choice.include) },
-            set: { mapping.setAllIncluded($0) }
-        )
     }
 
     private var matchKey: ImportMatchKey? {
@@ -675,7 +604,7 @@ struct RowImportSheet: View {
         switch destination {
         case .existingTable:
             if mapping.mapsOneColumnTwice {
-                return String(localized: "Each column can be mapped from only one field.")
+                return ColumnMappingEditor.mapsOneColumnTwiceMessage
             }
             guard selectedTargetTable != nil, currentReadHasLanded else { return nil }
             return ImportRowWritingProblem.of(
@@ -795,6 +724,7 @@ struct RowImportSheet: View {
             destination: destination,
             scope: isExisting ? scope : nil,
             table: isExisting ? selectedTargetTable : nil,
+            file: fileURL,
             signature: detectionSignature,
             attempt: readAttempts[destination, default: 0]
         )

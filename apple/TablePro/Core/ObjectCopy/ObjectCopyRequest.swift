@@ -13,7 +13,7 @@
 import Foundation
 import TableProPluginKit
 
-/// Which halves of an object take part.
+// Which halves of an object take part.
 internal enum ObjectCopyContent: String, CaseIterable, Hashable, Sendable {
     case structure
     case data
@@ -31,10 +31,9 @@ internal enum ObjectCopyContent: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// What to do about an object the target already has.
-///
-/// There is no silent default here. Overwriting is a drop, and appending into a table whose rows
-/// are already there duplicates them, so the choice is made before the run rather than guessed.
+// What to do about an object the target already has.
+// There is no silent default here. Overwriting is a drop, and appending into a table whose rows
+// are already there duplicates them, so the choice is made before the run rather than guessed.
 internal enum ObjectCopyExistingPolicy: String, CaseIterable, Hashable, Sendable {
     case skip
     case replace
@@ -48,21 +47,21 @@ internal enum ObjectCopyExistingPolicy: String, CaseIterable, Hashable, Sendable
         }
     }
 
-    /// Only `replace` drops what the target already has.
+    // Only `replace` drops what the target already has.
     internal var dropsTargetObject: Bool { self == .replace }
 }
 
-/// Where the copy is written.
+// Where the copy is written.
 internal enum ObjectCopyDestination: Hashable, Sendable {
-    /// A database that is already there. The endpoint names it, including its schema where the
-    /// engine has schemas.
+    // A database that is already there. The endpoint names it, including its schema where the
+    // engine has schemas.
     case existing(DatabaseEndpoint)
-    /// A database this run creates first, on the connection `base` reaches. `values` are the
-    /// answers to the driver's own `createDatabaseFormSpec`, so charset and collation are the
-    /// user's rather than the server's default.
+    // A database this run creates first, on the connection `base` reaches. `values` are the
+    // answers to the driver's own `createDatabaseFormSpec`, so charset and collation are the
+    // user's rather than the server's default.
     case newDatabase(base: DatabaseEndpoint, name: String, values: [String: String])
 
-    /// The database the objects land in, which for a new database is the one about to be created.
+    // The database the objects land in, which for a new database is the one about to be created.
     internal var endpoint: DatabaseEndpoint {
         switch self {
         case .existing(let endpoint): return endpoint
@@ -81,20 +80,15 @@ internal enum ObjectCopyPreselection: Hashable, Sendable {
     case objects([ObjectCopySelection])
 }
 
-/// One object the user chose to copy.
-///
-/// A name is not an identity. PostgreSQL and Oracle both allow `f(integer)` and `f(text)` at once,
-/// and every engine with triggers allows the same trigger name on two tables. Keying on the name
-/// alone gave those objects one `Hashable` value and one `id`, so the picker collapsed them into
-/// one row and the planner's dictionaries kept whichever arrived last.
+// Not keyed on the name alone: overloads like `f(integer)` and `f(text)`, and same-named triggers, are separate.
 internal struct ObjectCopySelection: Hashable, Identifiable, Sendable {
     internal let kind: CompareObjectKind
     internal let name: String
     internal let schema: String?
-    /// A routine's argument list, which is what tells two overloads apart. Nil for every kind that
-    /// cannot be overloaded.
+    // A routine's argument list, which is what tells two overloads apart. Nil for every kind that
+    // cannot be overloaded.
     internal let signature: String?
-    /// The table a trigger hangs off. Nil for everything else.
+    // The table a trigger hangs off. Nil for everything else.
     internal let owner: String?
 
     internal init(
@@ -122,8 +116,8 @@ internal struct ObjectCopySelection: Hashable, Identifiable, Sendable {
         return "\(schema).\(name)"
     }
 
-    /// What the object list shows. A bare name is ambiguous exactly where the identity needed the
-    /// extra part, so the row carries it too.
+    // What the object list shows. A bare name is ambiguous exactly where the identity needed the
+    // extra part, so the row carries it too.
     internal var displayName: String {
         if let signature, !signature.isEmpty { return "\(name)\(signature)" }
         if let owner, !owner.isEmpty {
@@ -141,16 +135,14 @@ internal struct ObjectCopyRequest: Sendable {
     internal let existingPolicy: ObjectCopyExistingPolicy
     internal let errorHandling: ImportErrorHandling
     internal let wrapEachTableInTransaction: Bool
-    /// A `WHERE` and a row limit per table, keyed by `ObjectCopySelection.id`.
-    ///
-    /// The same type the export tree narrows a table with, so the rule that a filter is one
-    /// expression is written once. That rule is not cosmetic: the text is spliced into a `SELECT`,
-    /// and `sanitizedFilter` is what stops a second statement riding in with it.
-    ///
-    /// It narrows the rows only. A copy that also wrote the structure would otherwise create a
-    /// table whose columns and whose `INSERT` disagreed, so `PluginExportRowScope.columns` is
-    /// deliberately not carried.
+    // Keyed by `ObjectCopySelection.id`. Rows only: carrying `PluginExportRowScope.columns` would make a structure
+    // copy's table and INSERT disagree.
     internal let rowScopes: [String: PluginExportRowScope]
+    // Source column to target column, keyed by `ObjectCopySelection.id`, for a table the copy adds rows to. Absent
+    // means the columns pair by name.
+    internal let columnMappings: [String: [String: String]]
+    // Add rows to it, with the target's rows deleted first: the policy the table transfer offered.
+    internal let emptiesExistingTables: Bool
 
     internal init(
         source: DatabaseEndpoint,
@@ -160,7 +152,9 @@ internal struct ObjectCopyRequest: Sendable {
         existingPolicy: ObjectCopyExistingPolicy,
         errorHandling: ImportErrorHandling = .stopAndRollback,
         wrapEachTableInTransaction: Bool = true,
-        rowScopes: [String: PluginExportRowScope] = [:]
+        rowScopes: [String: PluginExportRowScope] = [:],
+        columnMappings: [String: [String: String]] = [:],
+        emptiesExistingTables: Bool = false
     ) {
         self.source = source
         self.destination = destination
@@ -170,10 +164,12 @@ internal struct ObjectCopyRequest: Sendable {
         self.errorHandling = errorHandling
         self.wrapEachTableInTransaction = wrapEachTableInTransaction
         self.rowScopes = rowScopes
+        self.columnMappings = columnMappings
+        self.emptiesExistingTables = emptiesExistingTables
     }
 
-    /// The rows this table contributes, with the column subset dropped so the scope can only ever
-    /// narrow rows.
+    // The rows this table contributes, with the column subset dropped so the scope can only ever
+    // narrow rows.
     internal func rowScope(for selection: ObjectCopySelection) -> PluginExportRowScope? {
         guard let scope = rowScopes[selection.id], !scope.isUnrestricted else { return nil }
         return PluginExportRowScope(filter: scope.filter, rowLimit: scope.rowLimit)

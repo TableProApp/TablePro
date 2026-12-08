@@ -144,14 +144,35 @@ struct MainContentView: View {
 
     // Its own function: sheetContent(for:) switches over every sheet and is already at the function length limit.
     @ViewBuilder
-    func transferSheet(tables: Set<String>, schema: String?, dismiss: Binding<Bool>) -> some View {
+    func transferSheet(
+        tables: Set<String>,
+        schema: String?,
+        destination: DatabaseScope?,
+        dismiss: Binding<Bool>
+    ) -> some View {
         TableTransferSheet(
             isPresented: dismiss,
             sourceConnection: connectionWithCurrentDatabase,
             preselectedTables: tables,
             preselectedSchema: schema,
+            preselectedDestination: destination,
             sheetWork: coordinator.sheetWork
         )
+    }
+
+    // Copy Rows Instead closes this sheet first: one sheet at a time.
+    @ViewBuilder
+    func copyObjectsSheet(launch: ObjectCopyLaunchRequest) -> some View {
+        CopyObjectsSheet(launch: launch, connection: connection) { handoff in
+            coordinator.afterSheetDismissal = { [weak coordinator] in
+                coordinator?.openTableTransferSheet(
+                    preselectedTableNames: handoff.tables,
+                    schema: handoff.schema,
+                    destination: handoff.destination
+                )
+            }
+            coordinator.activeSheet = nil
+        }
     }
 
     // Live: each edit reaches the grid behind the sheet. A rule left without a value is dropped when the sheet closes.
@@ -224,7 +245,7 @@ struct MainContentView: View {
                 }
             )
         case .copyObjects(let launch):
-            CopyObjectsSheet(launch: launch, connection: connection)
+            copyObjectsSheet(launch: launch)
         case .editObjectComment(let target):
             ObjectCommentSheet(
                 target: target,

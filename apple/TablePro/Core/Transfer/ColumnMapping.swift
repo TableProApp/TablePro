@@ -1,5 +1,5 @@
 //
-//  RowImportMapping.swift
+//  ColumnMapping.swift
 //  TablePro
 //
 
@@ -7,9 +7,9 @@ import Combine
 import Foundation
 import TableProPluginKit
 
-/// The mapping of a row import into an existing table, held outside the sheet so its rules are testable.
+// Which source field writes which column of an existing table, for row import, a batch's edit step and Copy To.
 @MainActor
-internal final class RowImportMapping: ObservableObject {
+internal final class ColumnMapping: ObservableObject {
     internal struct Row: Identifiable {
         let field: PluginImportField
         var choice: ImportFieldChoice
@@ -22,18 +22,18 @@ internal final class RowImportMapping: ObservableObject {
     @Published internal var rows: [Row] = []
     @Published internal private(set) var table: TableScope?
 
-    /// Set when a table is picked or the saved mapping is put back, never by a reload, so a failed
-    /// import does not announce the user's own mapping as restored.
+    // Set when a table is picked or the saved mapping is put back, never by a reload, so a failed import does not
+    // announce the user's own mapping as restored.
     @Published internal private(set) var showsSavedMapping = false
     @Published private var saved: [String: ImportMappingOverride] = [:]
 
-    /// Cleared with the rows, so picking a table again always reads it again.
+    // Cleared with the rows, so picking a table again always reads it again.
     internal private(set) var loadedRead: AnyHashable?
 
     private let store: ImportColumnMappingStore
 
-    /// Choices made for this table before the sheet opened, by a run of several files, put ahead of the saved ones
-    /// on the first read of that table.
+    // Choices made for this table before the sheet opened, by a run of several files or an earlier edit, put ahead of
+    // the saved ones on the first read of that table.
     private var seed: (table: TableScope, choices: [String: ImportFieldChoice])?
 
     internal init(
@@ -65,17 +65,22 @@ internal final class RowImportMapping: ObservableObject {
         rows.contains { $0.choice.mappedColumn != nil }
     }
 
+    // Exact names: the choices are the catalog's spellings, and PostgreSQL holds `Name` and `name` as two columns.
     internal var mapsOneColumnTwice: Bool {
-        let targets = rows.compactMap { $0.choice.mappedColumn?.lowercased() }
+        let targets = rows.compactMap(\.choice.mappedColumn)
         return Set(targets).count != targets.count
     }
 
-    /// Only when the saved mapping covers a field of this file.
+    // Only when the saved mapping covers a field of this source.
     internal var canUseSavedMapping: Bool {
         guard !saved.isEmpty else { return false }
         let restored = savedChoices
         guard restored != choices else { return false }
         return !ImportColumnMatcher.restoredFields(saved, fields: fields, columns: columns, choices: restored).isEmpty
+    }
+
+    internal var allIncluded: Bool {
+        !rows.isEmpty && rows.allSatisfy(\.choice.include)
     }
 
     internal func clear() {
@@ -88,17 +93,19 @@ internal final class RowImportMapping: ObservableObject {
         loadedRead = nil
     }
 
-    /// A reload of the same table prefers this sheet's choices, then the saved ones, then the name match.
+    // A reload of the same table prefers this sheet's choices, then the saved ones, then the name match. A copy between
+    // two tables starts from the name match, and its saved mapping is one Use Saved Mapping away.
     internal func load(
         fields: [PluginImportField],
         columns: [String],
         matchKeys: [ImportMatchKey] = [],
         for scope: TableScope,
-        read: AnyHashable? = nil
+        read: AnyHashable? = nil,
+        appliesSavedMapping: Bool = true
     ) {
         let remembered = store.overrides(for: scope)
         let reloading = table == scope
-        var tiers = [remembered.mapValues(\.choice)]
+        var tiers = appliesSavedMapping ? [remembered.mapValues(\.choice)] : []
         if reloading {
             let session = Dictionary(rows.map { ($0.field.name, $0.choice) }, uniquingKeysWith: { first, _ in first })
             tiers.insert(session, at: 0)
@@ -112,7 +119,7 @@ internal final class RowImportMapping: ObservableObject {
         self.matchKeys = matchKeys
         let names = fields.map(\.name)
         apply(ImportColumnMatcher.resolve(fields: names, columns: columns, preferring: tiers), to: fields)
-        showsSavedMapping = (reloading ? showsSavedMapping : true) && appliesSavedChoice
+        showsSavedMapping = (reloading ? showsSavedMapping : appliesSavedMapping) && appliesSavedChoice
         loadedRead = read
     }
 
@@ -137,8 +144,13 @@ internal final class RowImportMapping: ObservableObject {
         }
     }
 
-    /// Called when an import starts, whether it succeeds or not, with the plan it runs: a mapping built
-    /// by hand is the costliest part of the sheet to redo.
+    internal func setChoice(_ choice: ImportFieldChoice, for field: String) {
+        guard let index = rows.firstIndex(where: { $0.field.name == field }) else { return }
+        rows[index].choice = choice
+    }
+
+    // Called when a run starts, whether it succeeds or not, with the plan it runs: a mapping built by hand is the
+    // costliest part of the sheet to redo.
     internal func remember(
         fields: [String],
         columns: [String],

@@ -177,10 +177,14 @@ internal enum DatabaseTreeMenuSpec {
         if context.canGenerateRows, !context.isReadOnly, RowGenerationEligibility.appliesTo(ref.table.type) {
             items.append(.command(String(localized: "Generate Rows…"), .generateRows(ref)))
         }
-        items.append(.command(String(localized: "Transfer To…"), .transferTables(names: names, ref: ref)))
-        let copyable = copySelections(for: sameScope)
-        if context.canCopyObjects, !copyable.isEmpty {
-            items.append(.command(String(localized: "Copy To…"), .copyObjectsTo(objects: copyable, ref: ref)))
+        // One Copy To: the object copy needs a SQL source, and the row transfer reads any other engine's rows.
+        if context.canCopyObjects {
+            let copyable = copySelections(for: sameScope)
+            if !copyable.isEmpty {
+                items.append(.command(String(localized: "Copy To…"), .copyObjectsTo(objects: copyable, ref: ref)))
+            }
+        } else {
+            items.append(.command(String(localized: "Copy To…"), .transferTables(names: names, ref: ref)))
         }
         /// Beside Maintenance, the other command that runs a server operation on the object's data.
         if DatabaseObjectToolEligibility.canRefresh(

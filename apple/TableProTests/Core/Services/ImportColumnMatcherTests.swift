@@ -21,6 +21,20 @@ struct ImportColumnMatcherTests {
         #expect(choices[1] == .skipped)
     }
 
+    @Test("Twins on both sides each reach their own column")
+    func twinsReachTheirOwnColumns() {
+        let mapping = ImportColumnMatcher.nameMapping(fields: ["Name", "name"], columns: ["name", "Name"])
+
+        #expect(mapping == ["Name": "Name", "name": "name"])
+    }
+
+    @Test("A column twin left over is matched ignoring case once the exact spelling is taken")
+    func leftoverTwinMatchesIgnoringCase() {
+        let mapping = ImportColumnMatcher.nameMapping(fields: ["NAME", "Name"], columns: ["Name", "name"])
+
+        #expect(mapping == ["Name": "Name", "NAME": "name"])
+    }
+
     @Test("Two fields that fold to one column do not both claim it")
     func nameMatchClaimsEachColumnOnce() {
         let choices = ImportColumnMatcher.byName(fields: ["email", "EMAIL"], columns: columns)

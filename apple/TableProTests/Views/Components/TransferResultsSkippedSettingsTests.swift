@@ -3,15 +3,15 @@ import Testing
 
 @testable import TablePro
 
-struct BackupResultSheetSkippedSettingsTests {
+struct TransferResultsSkippedSettingsTests {
     @Test("No note when nothing was skipped")
     func noSettings() {
-        #expect(BackupResultSheet.skippedSettingsNote([]) == nil)
+        #expect(TransferResults.skippedSettingsNote([]) == nil)
     }
 
     @Test("One setting is named on its own")
     func oneSetting() {
-        let note = BackupResultSheet.skippedSettingsNote(["transaction_timeout"])
+        let note = TransferResults.skippedSettingsNote(["transaction_timeout"])
         #expect(note?.contains("transaction_timeout") == true)
     }
 
@@ -21,7 +21,7 @@ struct BackupResultSheetSkippedSettingsTests {
             "lock_timeout", "idle_in_transaction_session_timeout", "transaction_timeout",
             "row_security", "default_table_access_method"
         ]
-        let note = BackupResultSheet.skippedSettingsNote(settings)
+        let note = TransferResults.skippedSettingsNote(settings)
         for setting in settings {
             #expect(note?.contains(setting) == true)
         }

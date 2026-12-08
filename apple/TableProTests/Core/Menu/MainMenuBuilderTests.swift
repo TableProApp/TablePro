@@ -1286,6 +1286,17 @@ struct DatabaseMenuCommandTests {
         databaseMenu()?.items.first { $0.title == title }?.submenu
     }
 
+    @Test("Object holds one Copy To beside Duplicate Database, and no Transfer To anywhere in Database")
+    func oneCopyToInObject() {
+        let object = submenu(String(localized: "Object"))?.items.map(\.title) ?? []
+        let copy = String(localized: "Copy To\u{2026}")
+
+        #expect(object.filter { $0 == copy }.count == 1)
+        #expect(object.contains(String(localized: "Duplicate Database\u{2026}")))
+        #expect(!databaseItems().contains { $0.title.hasPrefix("Transfer") })
+        #expect(databaseItems().filter { $0.title == copy }.count == 1)
+    }
+
     @Test("Every command deferred from the first pass is present")
     func deferredCommandsArePresent() {
         let titles = databaseItems().map(\.title)

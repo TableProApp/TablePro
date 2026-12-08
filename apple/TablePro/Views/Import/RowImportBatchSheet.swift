@@ -7,7 +7,6 @@ import AppKit
 import Combine
 import SwiftUI
 import TableProPluginKit
-import UniformTypeIdentifiers
 
 struct RowImportBatchSheet: View {
     private enum Phase {
@@ -29,7 +28,6 @@ struct RowImportBatchSheet: View {
     @StateObject private var batch: RowImportBatch
     @State private var phase: Phase = .list
     @State private var shownFormat: String?
-    @State private var isDropTargeted = false
 
     @State private var settingsSnapshot: PluginSettingsSnapshot?
     @State private var importSucceeded = false
@@ -71,6 +69,7 @@ struct RowImportBatchSheet: View {
                 )
             }
         }
+        .fittedPresentation()
         .background { signatureObservers }
         .task {
             settingsSnapshot = PluginSettingsSnapshot(plugins: batch.formatIds.compactMap {
@@ -97,60 +96,48 @@ struct RowImportBatchSheet: View {
     }
 
     private var listView: some View {
-        VStack(spacing: 0) {
-            headerView
-                .padding()
-            Divider()
-
-            fileTable
-                .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
-                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                    accept(providers)
-                }
-                .overlay {
-                    if isDropTargeted {
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(Color.accentColor, lineWidth: 2)
-                            .allowsHitTesting(false)
+        DialogScaffold(
+            ImportService.batchName(fileCount: batch.files.count),
+            lead: String(localized: "Import the rows of each file into its own table")
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                fileTable
+                    .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
+                    .transferFileDrop(isEnabled: isList, choice: nil) { urls in
+                        let lookup = ImportFormatLookup.live
+                        adopt(TransferFileDrop.resolve(
+                            urls,
+                            rule: .rowFiles,
+                            formats: lookup.offeredFormats(connection.type),
+                            readsRows: lookup.requiresTargetTable
+                        ))
                     }
+                if !batch.leftOut.isEmpty || batch.tableListError != nil {
+                    notes
                 }
-            if !batch.leftOut.isEmpty || batch.tableListError != nil {
-                notes
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
+                optionsForm
             }
-            Divider()
-
-            optionsForm
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-            Divider()
-
-            footerView
-                .padding()
+            .frame(minWidth: 740, idealWidth: 780, minHeight: 480, idealHeight: 560)
+        } auxiliary: {
+            if let message = batch.problem, !batch.isReading || batch.includedFiles.isEmpty {
+                TransferStatusText(message, severity: .error)
+            } else if batch.isReading || batch.isLoadingTables {
+                TransferStatusText(String(localized: "Reading the files…"))
+            }
+        } actions: {
+            Button(String(localized: "Cancel")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+            Button(String(localized: "Import")) { performImport() }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .disabled(!batch.canImport)
         }
-        .frame(minWidth: 780, minHeight: 600, idealHeight: 680, maxHeight: .infinity)
     }
 
-    // MARK: - Header
-
-    private var headerView: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "tablecells")
-                .font(.title)
-                .foregroundStyle(.blue)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ImportService.batchName(fileCount: batch.files.count))
-                    .font(.headline)
-                Text("Import the rows of each file into its own table")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if batch.isLoadingTables || batch.isReading {
-                ProgressView().controlSize(.small)
-            }
-        }
+    private var isList: Bool {
+        if case .list = phase { return true }
+        return false
     }
 
     // MARK: - Files
@@ -274,22 +261,6 @@ struct RowImportBatchSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func accept(_ providers: [NSItemProvider]) -> Bool {
-        let lookup = ImportFormatLookup.live
-        let options = lookup.offeredFormats(connection.type)
-        let rowFormats = Set(options.map(\.id).filter { lookup.requiresTargetTable($0) == true })
-        guard !rowFormats.isEmpty else { return false }
-        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
-                guard let data = data as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
-                Task { @MainActor in
-                    adopt(ImportBatchFiles.resolve([url], among: options) { rowFormats.contains($0) })
-                }
-            }
-        }
-        return true
-    }
-
     private func adopt(_ resolution: ImportBatchFiles.Resolution) {
         let newFormats = Set(resolution.files.map(\.formatId)).subtracting(batch.formatIds)
         batch.add(resolution)
@@ -371,29 +342,6 @@ struct RowImportBatchSheet: View {
         pluginManager.importPlugin(forFormat: formatId)
     }
 
-    // MARK: - Footer
-
-    private var footerView: some View {
-        DialogFooter {
-            if let message = batch.problem, !batch.isReading || batch.includedFiles.isEmpty {
-                NoticeLabel(message, severity: .error)
-                    .font(.caption)
-                    .lineLimit(2)
-            } else if batch.isReading {
-                Text("Reading the files…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } actions: {
-            Button("Cancel") { isPresented = false }
-                .keyboardShortcut(.cancelAction)
-            Button("Import") { performImport() }
-                .buttonStyle(.borderedProminent)
-                .disabled(!batch.canImport)
-                .keyboardShortcut(.defaultAction)
-        }
-    }
-
     // MARK: - Bindings
 
     private func includedBinding(_ id: RowImportBatch.File.ID) -> Binding<Bool> {
@@ -446,7 +394,7 @@ struct RowImportBatchSheet: View {
                     }
                 }
                 for mapping in plan.mappings {
-                    RowImportMapping.remember(
+                    ColumnMapping.remember(
                         fields: mapping.fields,
                         columns: mapping.columns,
                         columnMapping: mapping.columnMapping,

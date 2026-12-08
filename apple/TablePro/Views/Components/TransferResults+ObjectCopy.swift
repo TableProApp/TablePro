@@ -1,24 +1,13 @@
 //
-//  CopyObjectsResultView.swift
+//  TransferResults+ObjectCopy.swift
 //  TablePro
 //
 
 import SwiftUI
 
-// The shared transfer result. A stopped copy keeps what it already wrote, so it reports that rather than a verdict.
-internal struct CopyObjectsResultView: View {
-    internal let result: ObjectCopyRunResult
-    internal let onDone: () -> Void
-
-    internal var body: some View {
-        TransferResultView(Self.transferResult(result), onDone: onDone) {
-            notes
-        } actions: {
-            EmptyView()
-        }
-    }
-
-    internal static func transferResult(_ result: ObjectCopyRunResult) -> TransferResult {
+extension TransferResults {
+    // A stopped copy keeps what it already wrote, so it reports that rather than a verdict.
+    internal static func objectCopy(_ result: ObjectCopyRunResult) -> TransferResult {
         let outcome: TransferResult.Outcome
         if result.cancelled {
             outcome = .stopped
@@ -31,14 +20,40 @@ internal struct CopyObjectsResultView: View {
         let report = failures.joined(separator: "\n")
         return TransferResult(
             outcome: outcome,
-            title: title(result),
-            message: summary(result),
+            title: objectCopyTitle(result),
+            message: objectCopySummary(result),
             details: failures.isEmpty ? nil : TransferResult.Details(shown: report, copied: report)
         )
     }
 
-    @ViewBuilder
-    private var notes: some View {
+    private static func objectCopyTitle(_ result: ObjectCopyRunResult) -> String {
+        if result.cancelled { return String(localized: "Copy stopped") }
+        if result.failedCount > 0 { return String(localized: "Copy finished with errors") }
+        return String(localized: "Copy finished")
+    }
+
+    private static func objectCopySummary(_ result: ObjectCopyRunResult) -> String {
+        let objects = String(
+            format: result.succeededCount == 1
+                ? String(localized: "%@ object")
+                : String(localized: "%@ objects"),
+            result.succeededCount.formatted(.number.grouping(.automatic))
+        )
+        let rows = String(
+            format: result.rowsCopied == 1
+                ? String(localized: "%@ row")
+                : String(localized: "%@ rows"),
+            result.rowsCopied.formatted(.number.grouping(.automatic))
+        )
+        return String(format: String(localized: "%1$@, %2$@."), objects, rows)
+    }
+}
+
+// What a copy leaves to say beside its verdict: the database it created, a transaction still open, per-table warnings.
+internal struct ObjectCopyResultNotes: View {
+    let result: ObjectCopyRunResult
+
+    var body: some View {
         if result.createdDatabase != nil || result.pendingInSessionTransaction || !result.warnings.isEmpty {
             // A copy of many tables can warn once per table, so the notes scroll and Done stays in view.
             ScrollView {
@@ -81,27 +96,5 @@ internal struct CopyObjectsResultView: View {
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private static func title(_ result: ObjectCopyRunResult) -> String {
-        if result.cancelled { return String(localized: "Copy stopped") }
-        if result.failedCount > 0 { return String(localized: "Copy finished with errors") }
-        return String(localized: "Copy finished")
-    }
-
-    private static func summary(_ result: ObjectCopyRunResult) -> String {
-        let objects = String(
-            format: result.succeededCount == 1
-                ? String(localized: "%@ object")
-                : String(localized: "%@ objects"),
-            result.succeededCount.formatted(.number.grouping(.automatic))
-        )
-        let rows = String(
-            format: result.rowsCopied == 1
-                ? String(localized: "%@ row")
-                : String(localized: "%@ rows"),
-            result.rowsCopied.formatted(.number.grouping(.automatic))
-        )
-        return String(format: String(localized: "%1$@, %2$@."), objects, rows)
     }
 }
