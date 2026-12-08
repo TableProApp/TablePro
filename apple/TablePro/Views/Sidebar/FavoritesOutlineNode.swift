@@ -69,3 +69,31 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
 
     internal static func teamQueryId(_ clientId: String) -> String { "favteam\u{1}\(clientId)" }
 }
+
+// Starred tables moved to the Objects navigator; the outline keeps the kind until its table rows go.
+internal struct FavoriteTableRow: Equatable, Identifiable {
+    internal let entry: FavoriteTablesStorage.FavoriteEntry
+    internal let listedTable: TableInfo?
+    internal let isVerified: Bool
+    internal let otherSchema: String?
+
+    internal var id: String {
+        FavoritesOutlineNode.tableId(database: entry.database, schema: entry.schema, name: entry.name)
+    }
+
+    internal var knownType: TableInfo.TableType? {
+        listedTable?.type
+    }
+
+    internal var verifiedType: TableInfo.TableType? {
+        isVerified ? knownType : nil
+    }
+
+    internal var opensReadOnly: Bool {
+        verifiedType.map { !$0.allowsRowEditing } ?? true
+    }
+
+    internal var table: TableInfo {
+        listedTable ?? TableInfo(name: entry.name, type: .table, rowCount: nil, schema: entry.schema)
+    }
+}

@@ -105,6 +105,38 @@ struct CoordinatorQueryRoutingTests {
 
     /// The drawer lists other connections' queries once the scope widens, and running one of those
     /// against whatever is in front of the user is worse than the dead click this replaced.
+    @Test("A saved query's Run in New Tab runs it in a second tab and leaves the front tab alone", .timeLimit(.minutes(1)))
+    @MainActor
+    func savedQueryRunInNewTabRuns() async {
+        let (coordinator, tabManager) = makeCoordinator()
+        defer { coordinator.teardown() }
+        let gate = RunRecordingGate()
+        coordinator.executionGate = gate
+        tabManager.addTab(initialQuery: "SELECT 1", databaseName: "testdb")
+
+        coordinator.runFavoriteInNewTab(SQLFavorite(name: "Genres", query: "SELECT * FROM Genre"))
+
+        #expect(tabManager.tabs.count == 2)
+        #expect(tabManager.tabs[0].content.query == "SELECT 1")
+        #expect(tabManager.selectedTab?.content.query == "SELECT * FROM Genre")
+        let request = await gate.firstRequest()
+        #expect(request.sql == "SELECT * FROM Genre")
+    }
+
+    @Test("Opening a saved query fills an empty query tab and runs nothing")
+    @MainActor
+    func openingASavedQueryNeverRuns() {
+        let (coordinator, tabManager) = makeCoordinator()
+        defer { coordinator.teardown() }
+        tabManager.addTab(initialQuery: "", databaseName: "testdb")
+
+        coordinator.openFavoriteInNewTab(SQLFavorite(name: "Genres", query: "SELECT * FROM Genre"))
+
+        #expect(tabManager.tabs.count == 1)
+        #expect(tabManager.tabs[0].content.query == "SELECT * FROM Genre")
+        #expect(!coordinator.isSelectedTabBusy)
+    }
+
     @Test("A query from another connection goes to that connection, never into this tab list")
     @MainActor
     func routesAForeignQueryToItsOwnConnection() {
